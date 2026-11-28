@@ -9,6 +9,7 @@ import {
 } from "../../apps/admin-web/src/templates-admin.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
+import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.mjs";
 
 const script = localizedAdminScript("ja");
 const origin = "https://renderer.invalid";
@@ -67,6 +68,9 @@ type JobFixture = Omit<typeof job, "previews"> & {
     sha256: string;
   }>;
 };
+type BackupPruneResponse =
+  | BackupRetentionRun
+  | { status: "failed"; warnings: string[] };
 let browser: Browser | undefined;
 const pages: Page[] = [];
 beforeAll(async () => {
@@ -141,12 +145,7 @@ async function fixture(
   const retentionStatus: {
     policy: unknown;
     plan: typeof initialPlan | typeof proposedPlan;
-    lastRun: {
-      at: string;
-      status: string;
-      deleted: string[];
-      warnings: string[];
-    };
+    lastRun: BackupRetentionRun;
   } = {
     policy: null,
     plan: initialPlan,
@@ -192,7 +191,7 @@ async function fixture(
           confirmedBy: userId,
         };
         retentionStatus.plan = proposedPlan;
-        const prune = retention.failPrune
+        const prune: BackupPruneResponse = retention.failPrune
           ? { status: "failed", warnings: ["BACKUP_CONTROL_UNAVAILABLE"] }
           : {
               at: "2026-11-28T09:00:00.000Z",
@@ -201,7 +200,7 @@ async function fixture(
               warnings: proposedPlan.warnings,
             };
         if ("deleted" in prune) {
-          retentionStatus.lastRun = { ...prune, deleted: prune.deleted };
+          retentionStatus.lastRun = prune;
           retentionStatus.plan = {
             ...proposedPlan,
             delete: [],
