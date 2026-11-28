@@ -71,6 +71,13 @@ describe("cache-free CI validation", () => {
     expect(workflow).toContain('TEST_BROWSER_TOUCH: "1"');
     expect(workflow).toContain("pnpm test:browser:built");
     expect(workflow).toContain("--frozen-lockfile");
+    const buildStep = "Install and build Web test dependencies without a cache";
+    expect(workflowStepRun(workflow, buildStep)).toBe(
+      workflowStepRun(read(".github/workflows/ci.yml"), buildStep),
+    );
+    expect(workflowStepRun(workflow, buildStep)).toContain(
+      "--filter '@latex-renderer/remote-mcp^...' build",
+    );
     expect(workflow).not.toContain("continue-on-error");
     expect(workflow).not.toContain("actions/cache");
     expect(workflow).not.toContain("contents: write");

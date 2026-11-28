@@ -652,28 +652,38 @@ it.each([
   },
 );
 
-it.each(["reload", "back", "logout", "principal change"])(
+it.each(["reload", "back", "logout"])(
   "discards a displayed credential on %s",
   async (exit) => {
     const keysPage = `${origin}/admin/api-keys/?account=${requestedId}`;
-    const { page, errors, identity, mutations } = await fixture(
+    const { page, errors, mutations } = await fixture(
       "keys",
       `?account=${requestedId}`,
       false,
       false,
       exit === "reload",
     );
-    await page.locator("#key-create").click();
+    const issueButton = page.locator("#key-create");
+    const originalIssueButton = await issueButton.elementHandle();
+    await issueButton.click();
     await page.locator('dialog [name="name"]').fill("Fixture");
     await page.locator('dialog button[type="submit"]').click();
     const credential = page.locator("[data-issued-credential]");
     await expect.poll(() => credential.textContent()).toBe(fixtureCredential);
+    if (exit !== "logout") {
+      // Finish the intercepted background refresh before unloading the page.
+      await page.waitForFunction(
+        (button) => !button.isConnected,
+        originalIssueButton,
+      );
+    }
     switch (exit) {
       case "reload":
         await page.reload();
         break;
       case "back":
         await page.goto(`${origin}/admin/api-keys/`);
+        await issueButton.waitFor();
         await page.goBack();
         expect(page.url()).toBe(keysPage);
         break;
@@ -688,18 +698,8 @@ it.each(["reload", "back", "logout", "principal change"])(
           csrf: "fixture-csrf",
         });
         break;
-      case "principal change":
-        identity.userId = "other-fixture-user";
-        identity.displayName = "Different fixture administrator";
-        await page
-          .locator("#refresh")
-          .evaluate((button: HTMLElement) => button.click());
-        await expect
-          .poll(() => page.locator("#identity").textContent())
-          .toContain(identity.displayName);
-        break;
     }
-    if (exit !== "logout") await page.locator("#key-create").waitFor();
+    if (exit !== "logout") await issueButton.waitFor();
     expect(await credential.count()).toBe(0);
     expect(await page.locator("body").textContent()).not.toContain(
       fixtureCredential,
@@ -708,6 +708,98 @@ it.each(["reload", "back", "logout", "principal change"])(
     expect(errors).toEqual([]);
   },
 );
+
+it("keeps the new administrator's list when a post-issuance refresh arrives late", async () => {
+  const { page, errors, identity } = await fixture(
+    "keys",
+    `?account=${requestedId}`,
+  );
+  let releasePreviousRefresh = () => {};
+  const previousRefresh = new Promise<void>((resolve) => {
+    releasePreviousRefresh = resolve;
+  });
+  const pendingPaths = new Set<string>();
+  await page.route(/\/admin\/api\/v1\/(?:api-keys|service-accounts)$/, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const previous = identity.userId === userId;
+    if (previous) {
+      pendingPaths.add(path);
+      await previousRefresh;
+    }
+    const owner = previous ? "Previous administrator" : "New administrator";
+    await route.fulfill({
+      ...(previous ? { headers: { "x-fixture-previous-refresh": "1" } } : {}),
+      json: {
+        items: path.endsWith("/api-keys")
+          ? [{
+              id: "key-fixture",
+              name: owner + " key",
+              prefix: "lrk_example",
+              service_account_id: requestedId,
+            }]
+          : [{ ...account, id: requestedId, name: owner + " account" }],
+        nextCursor: null,
+      },
+    });
+  });
+  await page.evaluate(() => {
+    const fetchResponse = window.fetch.bind(window);
+    let previousBodiesRead = 0;
+    window.fetch = async (input, init) => {
+      const response = await fetchResponse(input, init);
+      if (response.headers.has("x-fixture-previous-refresh")) {
+        const read = response.text.bind(response);
+        response.text = async () => {
+          const body = await read();
+          // Wait for the view's promise continuations before checking its DOM.
+          requestAnimationFrame(() => {
+            document.body.dataset.previousKeyRefreshReads = String(++previousBodiesRead);
+          });
+          return body;
+        };
+      }
+      return response;
+    };
+  });
+  try {
+    await page.locator("#key-create").click();
+    await page.locator('dialog [name="name"]').fill("Fixture");
+    await page.locator('dialog button[type="submit"]').click();
+    const credential = page.locator("[data-issued-credential]");
+    await expect.poll(() => credential.textContent()).toBe(fixtureCredential);
+    const issued = await credential.elementHandle();
+    await expect.poll(() => [...pendingPaths].sort()).toEqual([
+      "/admin/api/v1/api-keys",
+      "/admin/api/v1/service-accounts",
+    ]);
+
+    identity.userId = "other-fixture-user";
+    identity.displayName = "Different fixture administrator";
+    await page.locator("#refresh").evaluate((button: HTMLElement) => button.click());
+    await expect.poll(() => page.locator("#identity").textContent()).toContain(
+      identity.displayName,
+    );
+    const newKey = page.getByText("New administrator key", { exact: true });
+    const newAccount = page.getByText("New administrator account", { exact: true });
+    await newKey.waitFor({ timeout: 5000 });
+    await newAccount.waitFor({ timeout: 5000 });
+    await credential.waitFor({ state: "detached", timeout: 5000 });
+
+    releasePreviousRefresh();
+    await expect.poll(() => page.locator("body").getAttribute("data-previous-key-refresh-reads"), {
+      timeout: 5000,
+    }).toBe("2");
+    expect(await newKey.count()).toBe(1);
+    expect(await newAccount.count()).toBe(1);
+    expect(await page.locator("#content").textContent()).not.toContain("Previous administrator");
+    expect(await credential.count()).toBe(0);
+    expect(await issued.evaluate((node) => node.textContent)).toBe("");
+    expect(await page.locator("body").textContent()).not.toContain(fixtureCredential);
+    expect(errors).toEqual([]);
+  } finally {
+    releasePreviousRefresh();
+  }
+});
 
 it("discards an in-flight issuance response after the administrator changes", async () => {
   const { page, errors, identity, mutations, keyResponse } = await fixture(
