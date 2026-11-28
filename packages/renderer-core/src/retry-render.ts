@@ -32,7 +32,7 @@ export function retryRenderJob(
     const replay = findOperationRequest(database, actor, request, timestamp);
     if (replay !== undefined) return options.readJob(replay);
     const previous = options.readJob(jobId);
-    const retryId = registerWholeRenderRetry(database, options.limits, {
+    const { id: retryId } = registerWholeRenderRetry(database, options.limits, {
       originalId: previous.id,
       timestamp,
       notRetryable: "Only a terminal Job can be retried",

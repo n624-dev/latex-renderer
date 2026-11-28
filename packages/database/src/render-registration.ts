@@ -7,6 +7,7 @@ import {
   assertRenderAdmission,
   type RenderAdmissionLimits,
 } from "./render-admission.js";
+import type { JobRow } from "./repositories/jobs.js";
 import type { SourceRow } from "./repositories/sources.js";
 
 export interface RenderRegistrationLimits extends RenderAdmissionLimits {
@@ -222,7 +223,7 @@ export function registerReservedRender(
 }
 
 /** The caller checks access to the original Job within the write transaction. */
-export function registerWholeRenderRetry(
+export function registerWholeRenderRetry<Authorization>(
   db: RendererDatabase,
   limits: RenderRegistrationLimits,
   input: {
@@ -231,8 +232,9 @@ export function registerWholeRenderRetry(
     notRetryable: string;
     sourceUnavailable: (sourceId: string | null) => AppError;
     checkSourceBeforeAdmission?: true;
+    authorize?: (source: JobRow) => Authorization;
   },
-): string {
+) {
   const source = db.jobs.findRetrySource(input.originalId);
   if (source === undefined)
     throw new AppError("JOB_NOT_RETRYABLE", input.notRetryable, 409);
@@ -254,6 +256,7 @@ export function registerWholeRenderRetry(
       throw input.sourceUnavailable(sourceId);
   };
   if (input.checkSourceBeforeAdmission) requireReadySource();
+  const authorization = input.authorize?.(source);
   assertRenderAdmission(
     db,
     { userId: source.user_id, serviceAccountId: source.service_account_id },
@@ -269,5 +272,5 @@ export function registerWholeRenderRetry(
     rendererVersion: limits.rendererVersion,
     reservedOutputBytes: limits.maxOutputBytes,
   });
-  return id;
+  return { id, authorization };
 }

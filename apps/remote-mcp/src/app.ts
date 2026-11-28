@@ -80,19 +80,23 @@ const registerSchema = z
 const OAUTH_CSRF_COOKIE = "oauth_csrf";
 const OAUTH_CSRF_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 
-export function createRemoteMcpApp(dependencies: RemoteMcpAppDependencies) {
+type RemoteMcpEnvironment = {
+  Variables: {
+    mcpAccess: ReturnType<RemoteOAuthService["verifyAccessToken"]>;
+    mcpStage: McpStage | undefined;
+  };
+};
+
+export function createRemoteMcpApp(
+  dependencies: RemoteMcpAppDependencies,
+): Hono<RemoteMcpEnvironment> {
   const deps = {
     ...dependencies,
     publicOrigin: exactHttpsOrigin(dependencies.publicOrigin),
   };
   if (deps.oauth.issuer !== deps.publicOrigin)
     throw new Error("Remote MCP issuer must match its canonical public origin");
-  const app = new Hono<{
-      Variables: {
-        mcpAccess: ReturnType<RemoteOAuthService["verifyAccessToken"]>;
-        mcpStage: McpStage | undefined;
-      };
-    }>(),
+  const app = new Hono<RemoteMcpEnvironment>(),
     registrationLimiter =
       deps.registrationLimiter ?? new AnonymousRegistrationLimiter(),
     loginContinuations = new RemoteMcpLoginContinuations(deps.database);
@@ -539,7 +543,8 @@ export function createRemoteMcpApp(dependencies: RemoteMcpAppDependencies) {
   app.get("/health", (c) => c.json({ status: "ok" }));
   app.onError((error, c) => {
     const safe = safeError(error),
-      oauth = c.req.path.startsWith("/oauth/");
+      oauth =
+        c.req.path.startsWith("/oauth/") && c.req.path !== localApprovalPath;
     if (error instanceof RegistrationError)
       c.header("Retry-After", String(error.retryAfter));
     else if (safe.status === 503)
