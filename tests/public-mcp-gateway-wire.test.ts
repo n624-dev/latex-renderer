@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -300,6 +300,7 @@ async function rendererFixture(
     return {
       database,
       renders,
+      storage,
       userId,
       gateway,
       direct: (name: string, args: Record<string, unknown>) =>
@@ -467,7 +468,7 @@ describe("public gateway wire", () => {
       },
       publicMaxBytes,
     );
-    const { database, direct, gateway } = fixture;
+    const { database, direct, gateway, storage } = fixture;
     const capabilities = await direct("get_renderer_capabilities", {});
     const sourceLimits = {
       inlineBytes: 64 * 1024,
@@ -532,8 +533,12 @@ describe("public gateway wire", () => {
           base64: archive.toString("base64"),
         }),
       ).toMatchObject(accepted);
+      const sourceId = gateway.open(uploadId);
+      const uploadRoot = join(storage, "sources", sourceId);
+      expect(await readdir(join(uploadRoot, ".chunks"))).toEqual(["0"]);
       return {
-        sourceId: gateway.open(uploadId),
+        sourceId,
+        uploadRoot,
         result: await gateway.call("finalize_source_upload", { uploadId }),
       };
     };
@@ -556,6 +561,9 @@ describe("public gateway wire", () => {
       },
     });
     expect(database.sources.get(overLimit.sourceId)).toBeUndefined();
+    await expect(readdir(overLimit.uploadRoot)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     expect(
       database.raw.prepare("SELECT COUNT(*) AS n FROM jobs").get(),
     ).toEqual({
