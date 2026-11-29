@@ -259,10 +259,17 @@ export function createRemoteMcpHandler(
       server.registerTool(
         "get_render_quality_report",
         definitions.get_render_quality_report,
-        ({ jobId: id, pdfSha256 }) =>
+        ({ jobId: id, pdfSha256, cursor }) =>
           execute("get_render_quality_report", identity, renders, 45, () =>
             Promise.resolve(
-              renders.pdfInspection(identity, id, pdfSha256, false),
+              renders.pdfInspection(
+                identity,
+                id,
+                pdfSha256,
+                false,
+                undefined,
+                cursor,
+              ),
             ),
           ),
       );

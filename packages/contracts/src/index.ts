@@ -195,6 +195,11 @@ export const pdfInspectionInputSchema = z.union([
   pdfSheetQuerySchema,
 ]);
 export type PdfInspectionInput = z.infer<typeof pdfInspectionInputSchema>;
+export const pdfObservationNames = [
+  "page-info",
+  "extracted-text",
+  "font-info",
+] as const;
 const probeTeXName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/);
 const probeFontName = z
   .string()
