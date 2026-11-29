@@ -37,6 +37,8 @@ export async function waitForPreview(
   };
   const existing = available();
   if (existing) return existing;
+  const expired = db.previews.expiration(jobId, policy);
+  if (expired) throw expired;
   const count = waiting.get(db) ?? 0;
   if (count >= 32)
     throw new AppError(
@@ -62,10 +64,9 @@ export async function waitForPreview(
       const row = available();
       if (row) return row;
       if (!db.previews.verifiedPdf(jobId, policy))
-        throw new AppError(
-          "ARTIFACT_NOT_FOUND",
-          "Artifact does not exist",
-          404,
+        throw (
+          db.previews.expiration(jobId, policy) ??
+          new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404)
         );
       const request = db.previews.get(jobId, page);
       if (request?.status === "failed") throw previewFailure(request);
