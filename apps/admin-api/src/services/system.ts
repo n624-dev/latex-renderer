@@ -68,7 +68,10 @@ export class AdminSystemService {
         "normal",
       ),
       worker: rendering.mode,
-      rendering,
+      rendering: {
+        ...rendering,
+        queues: this.deps.database.worker.queueStatus(),
+      },
       jobs: this.deps.database.jobs.statusCounts(),
       cleanupBacklog: this.deps.database.cleanupBacklog(
         this.deps.artifactRetentionHours,
