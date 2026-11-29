@@ -1,4 +1,5 @@
 import type { AdminMessage } from "../../admin-messages.js";
+import { workerUnavailableLabel } from "./worker-status.js";
 
 type Data = Readonly<Record<string, unknown>>;
 type JobRow = Data & { id: string; status: string; created_at: string };
@@ -97,6 +98,9 @@ export function createDashboard(view: DashboardView) {
       Object.hasOwn(workerLabels, rendering.state)
         ? rendering.state
         : status.worker;
+    const workerLabel =
+      workerUnavailableLabel(rendering?.state, rendering?.reason, t) ??
+      label(workerState, workerLabels);
     const httpServices = object(status.httpServices);
     const activeCount = rows(status.jobs).reduce((sum, row) => {
       if (typeof row.status !== "string" || !active.has(row.status)) return sum;
@@ -134,7 +138,7 @@ export function createDashboard(view: DashboardView) {
 <article class="card"><h2>${esc(t("jobs"))}</h2><p>${esc(t("itemCount", { count: jobsCount }))}</p><p class="muted">${esc(t("runningOrQueuedCount", { count: activeCount }))}</p><a href="/admin/jobs/">${esc(t("review"))}</a></article>
 <article class="card"><h2>${esc(t("systemStatus"))}</h2><p><span class="status ${healthy ? "active" : "failed"}">${esc(t(healthy ? "healthy" : "needsAttention"))}</span></p>
 <dl class="summary-grid"><div><dt>${esc(t("maintenance"))}</dt><dd>${esc(label(status.maintenance, maintenanceLabels))}</dd></div>
-<div><dt>${esc(t("worker"))}</dt><dd>${esc(label(workerState, workerLabels))}</dd></div>
+<div><dt>${esc(t("worker"))}</dt><dd>${esc(workerLabel)}</dd></div>
 <div><dt>${esc(t("writes"))}</dt><dd>${esc(t(status.writeEnabled === true ? "enabled" : "paused"))}</dd></div></dl>
 <a href="/admin/system/">${esc(t("viewStatusAndSettings"))}</a></article></div>` +
       view.section(

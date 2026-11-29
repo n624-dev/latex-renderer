@@ -8,6 +8,7 @@ import type {
   RenderStorageLimits,
 } from "@latex-renderer/database";
 import type { TicketService } from "@latex-renderer/ticket";
+import type { WorkerHealth } from "../../../deploy/scripts/worker-health.mjs";
 import type { ImageManagerClient } from "./services/image-manager.js";
 import type { UpdateManagerClient } from "./services/update-manager.js";
 
@@ -23,7 +24,7 @@ export interface AdminActor extends AppActor {
 }
 
 export interface AdminDependencies extends RenderStorageLimits {
-  workerStatus?: () => { operational: boolean; state: string };
+  workerStatus?: () => WorkerHealth;
   httpServices?: () => {
     managed: boolean;
     services: { service: string; state: string; operational: boolean }[];
