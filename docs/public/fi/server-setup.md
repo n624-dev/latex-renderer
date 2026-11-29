@@ -56,7 +56,7 @@ Jos otat uudessa asennuksessa käyttöön salasanat ja OIDC:n, rekisteröi omist
 sudo n624-latex server setup --cui
 ```
 
-Kun muutat käytössä olevaa palvelinta, syötä jokainen asetus tai säilytä nykyinen painamalla Enter tyhjässä kentässä. Jos haluat ensiasennuksessa lähiverkon automaattisen HTTPS:n, valitse `LAN` ja seuraa ohjeita.
+Avaa luokka ja valitse muutettavat asetukset. Säilytä nykyinen arvo painamalla Enter. Palaa valikkoon tarkistamaan muutokset. Automaattinen lähiverkon HTTPS valitaan verkko- ja HTTPS-asetuksissa.
 
 ### Ei-vuorovaikutteinen määritys {#non-interactive-server-settings}
 

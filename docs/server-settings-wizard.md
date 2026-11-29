@@ -39,8 +39,9 @@ migration before changing it.
 ## Select scope and one frontend
 
 Managed HTTP services can wait without a Node process and restart on access.
-The [non-interactive commands](#non-interactive-server-settings) expose HTTP,
-Worker, and Manager idle policy alongside the Runtime and authentication settings.
+The wizards and [non-interactive commands](#non-interactive-server-settings)
+expose HTTP, Worker, and Manager idle policy alongside the Runtime and
+authentication settings.
 See [HTTP idle settings and lifecycle](http-service-idle.md).
 
 Run from a trusted root terminal. Replace `--web` with `--cui` to finish entirely
@@ -55,9 +56,14 @@ node /opt/latex-renderer/current/deploy/scripts/server-setup.mjs --web --initial
 node /opt/latex-renderer/current/deploy/scripts/server-setup.mjs --web --ingress
 ```
 
-Existing scope requires a configured database, enabled owner and healthy
-services. It never creates/reset owners or keys. Provision new login credentials
-before enabling a method. Use normal Updater flows for code/image updates.
+Existing scope requires a configured database and healthy services. Choose
+Native Password, OIDC, Password and OIDC, or Access on a Cloudflare deployment.
+The wizard shows the applicable provider fields and checks whether an active
+Owner can sign in under the target policy. When preparation is required, enter
+the existing Owner's user ID and the target credential in the wizard. Applying
+runs Owner preparation first as a separate operation, then applies the settings.
+Preparation can remain committed if the switch fails. Use the Updater for
+code and image updates.
 Standalone existing-settings apply and rollback include the Gateway that depends
 on the Internal API; success requires Gateway service activation and `3105`
 health, not only working authentication endpoints. Cloudflare leaves unrelated
@@ -83,8 +89,7 @@ non-root deployment user with a non-root primary group for later Updater builds.
 The Docker worker must belong to the application service group. Missing
 prerequisites fail; the wizard never changes group membership to repair them.
 
-Ingress scope requires an existing dedicated managed standalone/custom TLS
-service. Owner/auth/image/keys and unknown environment settings are preserved.
+Ingress scope requires an existing dedicated managed Standalone HTTPS service. Owner/auth/image/keys and unknown environment settings are preserved.
 Legacy global Nginx migration is not supported. Managed standalone/custom TLS
 can be changed to automatic LAN HTTPS, including the local ACME and optional
 Keyless choices described in the [LAN HTTPS guide](akebi-lan-https.md).
@@ -93,13 +98,26 @@ scope; Cloudflare remains a separate deployment choice.
 
 ## Review and secrets
 
-The wizards use a shared format-4 review. Use the non-interactive commands
-for settings that lack dedicated wizard controls. Application limits use
-bytes and seconds and apply at the application level. Fixed DB/storage paths are
+In Web, open the applicable category and expand Advanced settings for additional
+fields. Each setting shows its current, default and effective values, where the
+effective value comes from, and applicable units and limits. In CUI, pick a
+category, select the items you want to edit, then return to the menu to review.
+Both wizards show the changes and affected services before applying. The review
+also identifies incompatible sign-in sessions and the session impact of any
+Owner preparation. For scripts, use `server config preview` and `server config
+apply` with `--set` or `--file`.
+
+If an Admin database override differs from the host value, Setup displays both
+values and the effective result. Use the System configuration in Admin Web or
+`n624-latex admin system config reset KEY --reason "Use host value" --yes` to
+remove the override. Data retention is managed through the existing Admin
+controls.
+
+Application limits use bytes and seconds and apply at the application level. Fixed DB/storage paths are
 `/var/lib/latex-renderer/renderer.sqlite3` and `/var/lib/latex-renderer/storage`.
 Worker timeout is at most 840 seconds within the existing drain budget.
 
-Memory fields use MiB in CUI/Web and bytes in the advanced review/environment.
+Memory fields use MiB in CUI/Web and bytes in the automation CLI.
 The minimum available RAM is a start condition; it does not reserve RAM or limit
 a running render. RAM is allocated on demand up to the separately configured
 ceiling (for example 1024MiB or 2048MiB). Additional swap is another bounded
@@ -109,7 +127,9 @@ observations never shrink either the reviewed admission setting or RAM ceiling.
 
 Initial owner credentials, deployment user, enabled OIDC client secret and
 custom TLS are separate transient inputs. Web accepts PEM contents; CUI reads
-bounded regular PEM files without following symlinks. Password confirmation and
+bounded regular PEM files without following symlinks. In an existing custom TLS
+installation, leave both PEM fields empty to reuse the installed certificate
+and key if they match the proposed origin. Password confirmation and
 the actual runtime hashing/password policy apply. TLS checks hostname, validity
 and matching certificate/key. Never put secrets in a settings patch, argv, URLs or logs.
 
@@ -117,9 +137,8 @@ Automatic LAN HTTPS uses a non-secret provider/address/domain review and explici
 CA terms acceptance for local ACME. It generates the installation's keys locally;
 do not supply a shared certificate/private key. Web and CUI support the same
 provider and fallback settings. Optional invitation codes are separate secret
-inputs bound to the selected authority. Operating a self-hosted authority has
-its own protected CA/EAB configuration; these credentials are never wizard JSON
-or client-side registration secrets. Custom TLS continues to use the separately
+inputs bound to the selected authority. Configure CA and EAB credentials in the
+protected configuration of the self-hosted authority. Custom TLS uses the separately
 provided certificate/key, and Cloudflare does not require LAN CA enrollment.
 
 Password + OIDC bootstraps with Password; register OIDC identity explicitly
@@ -274,8 +293,10 @@ release source running as `latex-renderer`. It confirms the exact credential and
 session revocations in the database. Recovery preserves those committed changes.
 Authentication cutover checks Owner access against the target policy again after
 the credential-writing services stop. An active OIDC
-configuration must be disabled before staging a different secret for another
-issuer or client. Confirm sign-in and a representative render after cutover.
+configuration must be disabled before staging a secret for another issuer or
+client ID. The staged secret is bound to that pair. When enabling OIDC from a
+disabled legacy configuration with an unbound secret, stage it for the target
+pair first. Confirm sign-in and a representative render after cutover.
 
 ### JSON results and exit codes
 
@@ -292,7 +313,7 @@ transaction result. Failure returns `ok: false` and `error.code` and
 | ---: | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 |    0 | Success                      | Apply, unchanged, status, or completed recovery                                                                         |
 |    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER` |
-|    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`                                                    |
+|    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`, `OIDC_SECRET_REQUIRED`                            |
 |    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`                                                                                |
 |    5 | Recovery required            | `RECOVERY_REQUIRED`                                                                                                     |
 
