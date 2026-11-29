@@ -803,7 +803,12 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         );
         const withWhite = await preview(false, "Updated Reference");
         const raster = (path: string) =>
-          runPdfTool(f, path, "pdftoppm", ["-r", "45", "-singlefile", "/input.pdf"]);
+          runPdfTool(f, path, "pdftoppm", [
+            "-r",
+            "45",
+            "-singlefile",
+            "/input.pdf",
+          ]);
         expect(raster(withWhite).equals(raster(withBlack))).toBe(false);
         draft = await f.renders.draftFiles.saveDraftText(
           actor,
@@ -1391,6 +1396,39 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(
           f.database.raw.prepare("PRAGMA foreign_key_check").all(),
         ).toEqual([]);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.each([
+    { maxUploadBytes: 1024, maxExtractedBytes: 2048, maxZipEntries: 3 },
+    {
+      maxUploadBytes: 24 * MIB,
+      maxExtractedBytes: 120 * MIB,
+      maxZipEntries: 1200,
+    },
+  ])(
+    "reports the source-ticket ZIP limits in Remote MCP capabilities (%o)",
+    async (limits) => {
+      const f = await sourcePipelineFixture(limits, { inProcess: true });
+      try {
+        const { maxZipEntries, maxExtractedBytes } = defined(
+          await f.client.sourceLimits(),
+        );
+        expect({ maxZipEntries, maxExtractedBytes }).toEqual({
+          maxZipEntries: limits.maxZipEntries,
+          maxExtractedBytes: limits.maxExtractedBytes,
+        });
+        const result = await f.renders.rendererCapabilities(
+          { userId: "pipeline_user", scopes: ["mcp:read"] },
+          "test",
+        );
+        expect(result.capabilities.sourceLimits).toMatchObject({
+          maxZipEntries,
+          maxExtractedBytes,
+        });
       } finally {
         await f.close();
       }
