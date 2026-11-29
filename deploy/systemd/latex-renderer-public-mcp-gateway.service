@@ -14,6 +14,9 @@ StateDirectoryMode=0700
 EnvironmentFile=/etc/latex-renderer-mcp-gateway/gateway.env
 Environment=NODE_USE_SYSTEM_CA=1
 ExecStart=/usr/local/bin/node apps/public-mcp-gateway/dist/server.js
+LogNamespace=latex-renderer-mcp-gateway
+StandardOutput=journal
+StandardError=journal
 Restart=on-failure
 RestartSec=5s
 UMask=0077
