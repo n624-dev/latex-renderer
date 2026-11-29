@@ -33,6 +33,7 @@ import {
 import { createPublicMcp } from "../apps/public-mcp-gateway/src/public-mcp.js";
 import {
   isRecord,
+  maxPublicReferenceLength,
   RelayReferences,
 } from "../apps/public-mcp-gateway/src/relay-references.js";
 import {
@@ -951,6 +952,55 @@ describe("public gateway wire", () => {
           }
         }
       }
+    } finally {
+      store.close();
+    }
+  });
+
+  it("accepts a public reference at the published length limit and rejects one character more", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const fixture = catalogFixture(store);
+      const {
+        result: { tools },
+      } = await fixture.catalog();
+      const tool = tools.find(({ name }) => name === "search_packages");
+      if (!tool) throw new Error("Missing search_packages");
+      const validate = new Ajv2020().compile(tool.inputSchema);
+
+      // The unpadded base64url payload includes a 12-byte nonce and a 16-byte tag.
+      const payloadBytes = Math.floor(
+        ((maxPublicReferenceLength - "lrref_".length) * 3) / 4,
+      );
+      const cursor = "1".repeat(payloadBytes - 28);
+      const query = "ams";
+      const atLimit = { query, cursor: fixture.seal(cursor, "cursor") };
+      const overLimit = { query, cursor: fixture.seal(`${cursor}1`, "cursor") };
+      expect(atLimit.cursor).toHaveLength(maxPublicReferenceLength);
+      expect(overLimit.cursor).toHaveLength(maxPublicReferenceLength + 1);
+
+      expect(validate(atLimit)).toBe(true);
+      expect(
+        (await fixture.call(tool.name, atLimit)).result.structuredContent,
+      ).toMatchObject({ success: true });
+      expect(fixture.forward).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          operation: {
+            method: "tools/call",
+            name: tool.name,
+            arguments: { query, cursor },
+          },
+        }),
+      );
+      fixture.forward.mockClear();
+
+      expect(validate(overLimit)).toBe(false);
+      expect(validate.errors?.[0]?.keyword).toBe("maxLength");
+      expect(
+        (await fixture.call(tool.name, overLimit)).result.structuredContent
+          .error,
+      ).toEqual({ code: "invalid_reference" });
+      expect(fixture.forward).not.toHaveBeenCalled();
     } finally {
       store.close();
     }
