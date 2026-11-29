@@ -593,7 +593,11 @@ describe("local MCP v2", () => {
         },
       });
       await expect(
-        call("get_render_quality_report", { jobId, pdfSha256 }),
+        call("get_render_quality_report", {
+          jobId,
+          pdfSha256,
+          cursor: "encoded-cursor",
+        }),
       ).resolves.toMatchObject({
         structuredContent: {
           success: true,
@@ -617,7 +621,7 @@ describe("local MCP v2", () => {
           body: JSON.stringify({ version: 5 }),
         },
         {
-          path: `/api/v1/job-tickets/${jobId}/pdf-inspection?pdfSha256=${pdfSha256}`,
+          path: `/api/v1/job-tickets/${jobId}/pdf-inspection?pdfSha256=${pdfSha256}&cursor=encoded-cursor`,
           method: "GET",
           body: undefined,
         },

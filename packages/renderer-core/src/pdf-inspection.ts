@@ -6,9 +6,15 @@ import {
   artifactRetentionExpiresAt,
   PDF_INSPECTOR_VERSION,
   type JobRow,
+  type PdfInspectionRow,
   type RendererDatabase,
 } from "@latex-renderer/database";
-import { AppError, nowIso } from "@latex-renderer/shared";
+import {
+  AppError,
+  decodePageCursor,
+  encodePageCursor,
+  nowIso,
+} from "@latex-renderer/shared";
 import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import type { RendererSourceStore } from "./source-store.js";
 
@@ -36,6 +42,59 @@ export function requireMatchingJobPdf(
   return pdf;
 }
 
+type StoredReport = {
+  continuations?: Record<string, unknown[]>;
+};
+
+function readInspectionReport(
+  row: PdfInspectionRow | undefined,
+  cursor?: string,
+): unknown {
+  const position = decodePageCursor(cursor, ["inspection", "check", "index"]);
+  const stored = row?.result_json
+    ? (JSON.parse(row.result_json) as StoredReport | null)
+    : null;
+  const { continuations, ...report } = stored ?? {};
+  const inspectionId = row?.id;
+  const invalidCursor = () =>
+    new AppError(
+      "INVALID_CURSOR",
+      "Cursor is invalid for this PDF inspection",
+      400,
+    );
+  if (inspectionId === undefined || continuations === undefined) {
+    if (position !== undefined) throw invalidCursor();
+    return stored;
+  }
+  const next = (check: string, index: number) =>
+    encodePageCursor({ inspection: inspectionId, check, index: String(index) });
+  if (position === undefined) {
+    return {
+      ...report,
+      nextCursors: Object.fromEntries(
+        Object.keys(continuations).map((check) => [check, next(check, 0)]),
+      ),
+    };
+  }
+  const { inspection, check } = position;
+  const index = Number(position.index);
+  const parts = Object.hasOwn(continuations, check)
+    ? continuations[check]
+    : undefined;
+  const page = parts?.[index];
+  if (
+    inspection !== inspectionId ||
+    String(index) !== position.index ||
+    page === undefined
+  )
+    throw invalidCursor();
+  return {
+    ...report,
+    checks: { [check]: page },
+    nextCursors: parts?.[index + 1] ? { [check]: next(check, index + 1) } : {},
+  };
+}
+
 export function inspectJobPdf(
   database: RendererDatabase,
   jobId: string,
@@ -46,6 +105,7 @@ export function inspectJobPdf(
     retentionHours: number;
     request: boolean;
     params?: PdfInspectionInput | undefined;
+    cursor?: string | undefined;
   },
 ) {
   const geometry =
@@ -105,19 +165,17 @@ export function inspectJobPdf(
       );
     const row = options.request
       ? database.pdfInspections.request(pdf, expiresAt, nowIso(), geometry)
-      : database.pdfInspections.forArtifact(pdf, geometry);
+      : database.pdfInspections.forArtifact(pdf, geometry, true);
     return {
       jobId,
       revisionId: job.project_revision_id,
       pdfSha256: pdf.sha256,
       generation: pdf.storage_generation ?? null,
-      inspectorVersion: PDF_INSPECTOR_VERSION,
+      inspectorVersion: row?.inspector_version ?? PDF_INSPECTOR_VERSION,
       expiresAt,
       state: row?.status ?? ("not_requested" as const),
       errorCode: row?.error_code ?? null,
-      report: row?.result_json
-        ? (JSON.parse(row.result_json) as unknown)
-        : null,
+      report: readInspectionReport(row, options.cursor),
     };
   };
   return options.request ? database.transaction(lookup) : lookup();
