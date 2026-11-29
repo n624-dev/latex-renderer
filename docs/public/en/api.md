@@ -26,7 +26,7 @@ Send all credentials in the HTTP header `Authorization: Bearer <TOKEN>`.
 - **API key (`lrk_...`).** Use it for source reservation, job creation, saved projects, reissuing job tokens (`job-tickets`), and retrying SVG extraction.
   - `render:create` permits job creation, creating, renaming, or deleting projects, saving revisions, and setting revision protection.
   - `render:read:own` permits refreshing short-lived tokens for your jobs and viewing projects and history.
-  - `render:project:read` — Read saved-revision files and Source ZIPs, check project storage usage, and plan revision cleanup. Select it explicitly when issuing a key.
+  - `render:project:read` — Read saved-revision files, diffs, and Source ZIPs, check project storage usage, and plan revision cleanup. Select it explicitly when issuing a key.
   - `render:project:state:read` — Read document conditions, the adopted revision, and PDF review records.
   - `render:project:state:write` — Change document conditions, adopt a revision, and record a PDF review.
   - `render:project:delete` — Apply saved-revision cleanup.
@@ -71,6 +71,7 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Save a ready source as an immutable revision |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Get the job history for a revision |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | List saved revision files or read text by supplying `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Compare one file across two saved revisions of the same Project. Continue with `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Render a revision again |
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Read conditions, adoption, and optional revision change history |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |

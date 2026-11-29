@@ -708,6 +708,62 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "416": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /api/v1/projects/{projectId}/revision-diff:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+    post:
+      summary: Compare one file in two saved revisions of the same Project
+      description: >-
+        Read-only operation requiring the render:project:read scope and Project ownership.
+        Text input is limited to 1 MiB per revision. Follow nextOffset in UTF-16 code units
+        until it is null. Binary files return a binary marker and empty text. The JSON
+        request body is limited to 8 KiB.
+      security: [{ renderApiKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [before, after, path]
+              properties:
+                before: { $ref: "#/components/schemas/RevisionDiffSelector" }
+                after: { $ref: "#/components/schemas/RevisionDiffSelector" }
+                path: { type: string, minLength: 1, maxLength: 2048 }
+                offset: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: A page of the saved revision diff
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [projectId, before, after, path, kind, text, unit, offset, nextOffset, totalUnits]
+                properties:
+                  projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
+                  before: { $ref: "#/components/schemas/RevisionDiffSide" }
+                  after: { $ref: "#/components/schemas/RevisionDiffSide" }
+                  path: { type: string }
+                  kind: { type: string, enum: [text, binary] }
+                  text: { type: string }
+                  unit: { type: string, enum: [utf16] }
+                  offset: { type: integer, minimum: 0 }
+                  nextOffset: { type: [integer, "null"], minimum: 0 }
+                  totalUnits: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "411": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "416": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revisions/{revisionId}/render:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -1325,6 +1381,19 @@ components:
               maxItems: 4
               uniqueItems: true
               items: { type: integer, minimum: 1, maximum: 100 }
+    RevisionDiffSelector:
+      type: object
+      additionalProperties: false
+      required: [revisionId]
+      properties:
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+    RevisionDiffSide:
+      type: object
+      additionalProperties: false
+      required: [revisionId, exists]
+      properties:
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        exists: { type: boolean }
     AttachRevisionRequest:
       type: object
       additionalProperties: false

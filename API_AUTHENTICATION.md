@@ -7,7 +7,7 @@
 | `POST /api/v1/job-tickets/:jobId` | long-lived `lrk_` render key |
 | Project list/detail and revision job history under `/api/v1/projects` | `lrk_` render key with `render:read:own`. Projects are shared across keys for the same user |
 | Project create/rename/delete, revision attach and render under `/api/v1/projects*` | `lrk_` render key with `render:create` |
-| Saved-revision files and Source ZIP, project storage usage, and cleanup planning | `lrk_` render key with `render:project:read` |
+| Saved-revision files, file diffs, and Source ZIP, project storage usage, and cleanup planning | `lrk_` render key with `render:project:read` |
 | View document conditions, adopted revision, or PDF reviews | `lrk_` render key with `render:project:state:read` |
 | Change document conditions, adopt a revision, or record a PDF review | `lrk_` render key with `render:project:state:write` |
 | Set or clear saved-revision protection | `lrk_` render key with `render:create` |

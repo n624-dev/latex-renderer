@@ -114,6 +114,111 @@ it("reads saved revision files only with the explicit scope and matching owner",
   expect((await requestZip(own.token)).status).toBe(410);
 });
 
+it("compares the same saved revision file through the Local Gateway and Remote service", async () => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "saved-revision-diff-"));
+  roots.push(storageRoot);
+  const f = fixture({ maxStorage: 2 * 1024 * 1024, maxQueue: 20, storageRoot });
+  const origin = "https://latex.example.com";
+  const remote = new RemoteRenderService(f.database, storageRoot, "test", origin);
+  const owner = { userId: "user", scopes: ["mcp:read", "mcp:render"] } as const;
+  const projectId = remote.createProject(owner, "Diff Project").id;
+  const path = "章 1.tex";
+  async function saveRevision(project: string, text: string) {
+    const source = await remote.createSource(owner, [
+      { path, text },
+      { path: "figure.png", text: "binary fixture" },
+    ]);
+    return remote.attachProjectRevision(owner, {
+      projectId: project,
+      sourceId: source.id,
+      entrypoint: path,
+      displayName: "Revision",
+      originalFilename: "source.zip",
+      outputs: ["pdf"],
+    }).id;
+  }
+  const before = await saveRevision(projectId, "old\n");
+  const after = await saveRevision(projectId, `${"𠮷".repeat(2100)}\n`);
+  const otherProject = remote.createProject(owner, "Other Project").id;
+  const unrelated = await saveRevision(otherProject, "unrelated\n");
+  const input = {
+    projectId,
+    before: { revisionId: before },
+    after: { revisionId: after },
+    path,
+  };
+  const timestamp = new Date().toISOString();
+  f.database.users.insertInvitation({
+    id: "other",
+    displayName: "Other",
+    role: "user",
+    createdBy: "test",
+    timestamp,
+  });
+  f.database.serviceAccounts.insert({
+    id: "other-account",
+    ownerUserId: "other",
+    name: "Other",
+    clientType: "generic",
+    timestamp,
+  });
+  const readKey = insertKey(f, "service", ["render:project:read"]);
+  const defaultKey = insertKey(f, "service");
+  const otherKey = insertKey(f, "other-account", ["render:project:read"]);
+  vi.stubGlobal("fetch", async (url: URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    if (typeof init?.body === "string")
+      headers.set("Content-Length", String(Buffer.byteLength(init.body)));
+    const request = new Request(url, { ...init, headers });
+    const route = gatewayRoute(url.pathname, request.method);
+    if (typeof route !== "object") throw new Error("Missing Gateway route");
+    const response = await proxyGatewayJson({
+      ...route,
+      request,
+      requestId: "revision-diff-fixture",
+      fetchUpstream: (target, options) =>
+        Promise.resolve(f.app.request(target, options)),
+    });
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    return response;
+  });
+  const compare = (token: string, args: Record<string, unknown> = input) =>
+    new RendererClient(origin, token).runAuthoringOperation(
+      "get_project_revision_diff",
+      args,
+    );
+  const first = await remote.getProjectRevisionDiff(owner, input);
+  expect(first.unit).toBe("utf16");
+  if (first.nextOffset === null) throw new Error("Expected a second diff page");
+  await expect(compare(readKey.token)).resolves.toEqual(first);
+  const next = { ...input, offset: first.nextOffset };
+  await expect(compare(readKey.token, next)).resolves.toEqual(
+    await remote.getProjectRevisionDiff(owner, next),
+  );
+  await expect(
+    compare(readKey.token, { ...input, path: "figure.png" }),
+  ).resolves.toMatchObject({ kind: "binary", text: "", nextOffset: null });
+  await expect(compare(defaultKey.token)).rejects.toMatchObject({
+    status: 403,
+    code: "INSUFFICIENT_SCOPE",
+  });
+  const unavailableRevision = { status: 404, code: "PROJECT_REVISION_NOT_FOUND" };
+  await expect(compare(otherKey.token)).rejects.toMatchObject(unavailableRevision);
+  await expect(
+    compare(readKey.token, { ...input, after: { revisionId: unrelated } }),
+  ).rejects.toMatchObject(unavailableRevision);
+  await expect(
+    compare(readKey.token, { ...input, path: "missing.tex" }),
+  ).rejects.toMatchObject({
+    status: 404,
+    code: "SOURCE_FILE_NOT_FOUND",
+  });
+  await expect(compare(readKey.token, { ...input, offset: -1 })).rejects.toMatchObject({
+    status: 400,
+    code: "INVALID_REQUEST",
+  });
+});
+
 it("enforces the state and cleanup scope split and reuses Project state and retention rules", async () => {
   const f = fixture({ maxStorage: 10000, maxQueue: 20 });
   const timestamp = new Date().toISOString();

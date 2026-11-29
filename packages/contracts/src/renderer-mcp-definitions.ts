@@ -2710,6 +2710,11 @@ const requestJobPdfInspectionRoute = {
 } as const;
 
 export const rendererApiAuthoringRoutes = {
+  get_project_revision_diff: {
+    method: "POST",
+    resource: "project",
+    suffix: "/revision-diff",
+  },
   get_project_document_state: {
     method: "GET",
     resource: "project",

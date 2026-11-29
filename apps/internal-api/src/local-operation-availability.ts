@@ -41,6 +41,7 @@ export const localOperationScopes = {
   get_project_revision_downloads: "render:project:read",
   list_project_revision_files: "render:project:read",
   get_project_revision_file: "render:project:read",
+  get_project_revision_diff: "render:project:read",
   get_project_storage_usage: "render:project:read",
   plan_project_revision_cleanup: "render:project:read",
   apply_project_revision_cleanup: "render:project:delete",
@@ -70,6 +71,7 @@ export const localOperationScopes = {
 
 const storageOperations = new Set<keyof typeof localOperationScopes>([
   "get_project_revision_downloads", "list_project_revision_files", "get_project_revision_file",
+  "get_project_revision_diff",
   "get_project_draft", "get_project_draft_file", "open_project_draft",
   "apply_project_changes", "save_project_draft", "render_project_draft", "get_render_diagnostics",
   "read_render_log", "get_render_quality_report", "request_render_quality_report",
