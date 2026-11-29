@@ -98,6 +98,7 @@
   "renderDiagnostics": "Renderöinnin diagnostiikka",
   "renderMetadataOrSvgArtifact": "muunnoksen metatiedot tai SVG-tulos",
   "renderPreviewReady": "Renderöinnin esikatselu: valmis.",
+  "renderQualityComparisonDetails": "Syötetiedostojen ja renderöintiasetusten erot näkyvät structuredContent-kentässä.",
   "renderSavedProjectRevision": "Muunna tallennettu projektiversio",
   "renderedPdf": "muunnettu PDF",
   "rendererCapabilities": "muuntimen ominaisuudet",

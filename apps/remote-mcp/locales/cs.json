@@ -98,6 +98,7 @@
   "renderDiagnostics": "Diagnostika vykreslování",
   "renderMetadataOrSvgArtifact": "metadata vykreslení nebo artefakt SVG",
   "renderPreviewReady": "Náhled vykreslování: připraveno k použití.",
+  "renderQualityComparisonDetails": "Rozdíly ve vstupních souborech a nastavení vykreslování najdete v poli structuredContent.",
   "renderSavedProjectRevision": "Vykreslit uloženou revizi projektu",
   "renderedPdf": "vykreslené PDF",
   "rendererCapabilities": "schopnosti vykreslovače",

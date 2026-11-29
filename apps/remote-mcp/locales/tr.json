@@ -98,6 +98,7 @@
   "renderDiagnostics": "İşleme tanılaması",
   "renderMetadataOrSvgArtifact": "işleme üst verileri veya SVG çıktısı",
   "renderPreviewReady": "İşleme önizlemesi: hazır.",
+  "renderQualityComparisonDetails": "Girdi dosyaları ve işleme ayarlarındaki farklar için structuredContent alanına bakın.",
   "renderSavedProjectRevision": "Kaydedilmiş proje revizyonunu işle",
   "renderedPdf": "işlenmiş PDF",
   "rendererCapabilities": "işleyici yetenekleri",

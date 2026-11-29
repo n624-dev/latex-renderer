@@ -250,12 +250,13 @@ export class ProjectsRepository {
   revisionOwned(
     revisionId: string,
     ownerUserId: string,
+    { includeDeleted = false } = {},
   ): ProjectRevisionRow | undefined {
     return this.db
       .prepare(
         `SELECT r.* FROM project_revisions r
          JOIN projects p ON p.id=r.project_id
-         WHERE r.id=? AND p.owner_user_id=? AND p.deleted_at IS NULL`,
+         WHERE r.id=? AND p.owner_user_id=?${includeDeleted ? "" : " AND p.deleted_at IS NULL"}`,
       )
       .get(revisionId, ownerUserId) as unknown as
       ProjectRevisionRow | undefined;

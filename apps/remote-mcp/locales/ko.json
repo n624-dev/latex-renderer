@@ -98,6 +98,7 @@
   "renderDiagnostics": "렌더링 진단",
   "renderMetadataOrSvgArtifact": "렌더링 메타데이터 또는 SVG 결과물",
   "renderPreviewReady": "렌더링 미리보기: 준비되었습니다.",
+  "renderQualityComparisonDetails": "입력 파일과 렌더링 설정의 차이는 structuredContent에서 확인할 수 있습니다.",
   "renderSavedProjectRevision": "저장된 프로젝트 리비전 렌더링",
   "renderedPdf": "렌더링된 PDF",
   "rendererCapabilities": "렌더러 지원 기능",

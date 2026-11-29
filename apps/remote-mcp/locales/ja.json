@@ -98,6 +98,7 @@
   "renderDiagnostics": "レンダリング診断",
   "renderMetadataOrSvgArtifact": "レンダリングのメタデータ または SVG成果物",
   "renderPreviewReady": "レンダリングのプレビュー：準備完了。",
+  "renderQualityComparisonDetails": "入力ファイルとレンダリング設定の差分は structuredContent で確認できます。",
   "renderSavedProjectRevision": "保存済みプロジェクトリビジョンをレンダリング",
   "renderedPdf": "レンダリング済みPDF",
   "rendererCapabilities": "レンダラーの対応機能",

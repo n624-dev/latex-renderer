@@ -1,6 +1,7 @@
 import {
   pdfInspectionInputSchema,
   type PdfInspectionInput,
+  type RenderManifestInputFiles,
 } from "@latex-renderer/contracts";
 import {
   artifactRetentionExpiresAt,
@@ -182,6 +183,7 @@ export function inspectJobPdf(
 }
 
 export function compareJobPdfInspections(
+  database: RendererDatabase,
   before: { jobId: string; pdfSha256: string },
   after: { jobId: string; pdfSha256: string },
   inspect: (target: {
@@ -266,11 +268,81 @@ export function compareJobPdfInspections(
           ? ("same_observation" as const)
           : ("changed_observation" as const)
         : ("not_checked" as const),
+    sourceFileDiff: compareInputFiles(
+      database.jobs.inputFileHashes(leftJob.id),
+      database.jobs.inputFileHashes(rightJob.id),
+    ),
+    renderSettingsDiff: compareRenderSettings(database, leftJob, rightJob),
     documentMeaning: "not_checked" as const,
     sameEngine: leftJob.engine === rightJob.engine,
     sameRuntime:
       leftJob.runtime_digest === null || rightJob.runtime_digest === null
         ? null
         : leftJob.runtime_digest === rightJob.runtime_digest,
+  };
+}
+
+function compareInputFiles(
+  before: RenderManifestInputFiles | null,
+  after: RenderManifestInputFiles | null,
+) {
+  if (before === null || after === null) return null;
+  const left = new Map(before.files.map(({ path, sha256 }) => [path, sha256]));
+  const right = new Map(after.files.map(({ path, sha256 }) => [path, sha256]));
+  const added = before.truncated
+    ? []
+    : after.files.filter(({ path }) => !left.has(path));
+  const removed = after.truncated
+    ? []
+    : before.files.filter(({ path }) => !right.has(path));
+  const changed = before.files.flatMap(({ path, sha256: beforeSha256 }) => {
+    const afterSha256 = right.get(path);
+    return afterSha256 === undefined || beforeSha256 === afterSha256
+      ? []
+      : [{ path, beforeSha256, afterSha256 }];
+  });
+  return {
+    added,
+    removed,
+    changed,
+    truncated: before.truncated || after.truncated,
+  };
+}
+
+function compareRenderSettings(
+  database: RendererDatabase,
+  before: JobRow,
+  after: JobRow,
+) {
+  const profile = (job: JobRow) => {
+    if (job.project_revision_id === null) return null;
+    const revision = database.projects.revisionOwned(
+      job.project_revision_id,
+      job.user_id,
+      { includeDeleted: true },
+    );
+    // Schemas before the authoring profile migration have no profile column.
+    return revision &&
+      "authoring_profile" in revision &&
+      typeof revision.authoring_profile === "string"
+      ? revision.authoring_profile
+      : null;
+  };
+  const change = <T>(before: T, after: T) =>
+    JSON.stringify(before) === JSON.stringify(after)
+      ? undefined
+      : { before, after };
+  return {
+    engine: change(before.engine, after.engine),
+    outputs: change(
+      database.jobs.outputs(before).sort(),
+      database.jobs.outputs(after).sort(),
+    ),
+    entrypoint: change(before.entrypoint, after.entrypoint),
+    dateProfile: change(
+      database.jobs.reproducibility(before.id) ?? null,
+      database.jobs.reproducibility(after.id) ?? null,
+    ),
+    authoringProfile: change(profile(before), profile(after)),
   };
 }

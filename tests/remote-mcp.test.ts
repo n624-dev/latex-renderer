@@ -5295,12 +5295,150 @@ describe("Remote MCP HTTP server", () => {
       navigation: "not_checked",
       visual: "not_checked",
       documentMeaning: "not_checked",
+      sourceFileDiff: null,
+      renderSettingsDiff: {},
       visualCoverage: {
         comparedPages: 0,
         changedPreviewPages: [],
         maxPageSidePixels: 512,
         pagePairing: "physical_page_number",
       },
+    });
+  });
+
+  it("compares recorded file hashes and settings for the two exact rendered revisions", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const identity = { userId: "user_test", scopes: ["mcp"] as const };
+    const { id: projectId } = f.renders.createProject(
+      identity,
+      "Compare revisions",
+    );
+    // Exercise the pinned profile column from slice 036 on this pre-036 schema.
+    const db = f.database.raw;
+    if (
+      !db
+        .prepare("PRAGMA table_info(project_revisions)")
+        .all()
+        .some(({ name }) => name === "authoring_profile")
+    )
+      db.exec(
+        "ALTER TABLE project_revisions ADD COLUMN authoring_profile TEXT",
+      );
+    const recordFiles = db.prepare(
+      "UPDATE jobs SET input_file_hashes_json=? WHERE id=?",
+    );
+    const render = async (updated: boolean) => {
+      const files = [
+        { path: "chapter.tex", text: updated ? "New" : "Old" },
+        { path: "main.tex", text: "Main" },
+        { path: "other.tex", text: "Other entrypoint" },
+        updated
+          ? { path: "new.tex", text: "Added" }
+          : { path: "old.tex", text: "Removed" },
+      ].sort((a, b) => a.path.localeCompare(b.path));
+      const source = await f.renders.createSource(identity, files);
+      const { id: revisionId } = f.renders.attachProjectRevision(identity, {
+        projectId,
+        sourceId: source.id,
+        entrypoint: updated ? "other.tex" : "main.tex",
+        displayName: "Revision",
+        originalFilename: "source.zip",
+        engine: updated ? "lualatex" : "pdflatex",
+        outputs: ["pdf"],
+      });
+      if (updated)
+        db.prepare(
+          "UPDATE project_revisions SET authoring_profile=? WHERE id=?",
+        ).run("tagged-ja-v1", revisionId);
+      const { id: jobId } = await f.renders.renderProjectRevision(
+        identity,
+        projectId,
+        revisionId,
+        updated ? ["pdf", "svg"] : undefined,
+        undefined,
+        updated ? { mode: "fixed", date: "2026-01-01T00:00:00Z" } : undefined,
+      );
+      const hashes = files.map(({ path, text }) => ({
+        path,
+        sha256: digest(text),
+      }));
+      recordFiles.run(
+        JSON.stringify({ files: hashes, truncated: false }),
+        jobId,
+      );
+      db.prepare(
+        "UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?",
+      ).run(new Date().toISOString(), jobId);
+      await mkdir(join(f.storage, "jobs", jobId, "output"), {
+        recursive: true,
+      });
+      await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
+      return {
+        target: { jobId, pdfSha256: digest(TEST_PDF) },
+        revisionId,
+        hashes,
+      };
+    };
+    // The comparison direction is independent of which saved revision is latest.
+    const after = await render(true);
+    const before = await render(false);
+    f.database.projects.softDelete(
+      projectId,
+      identity.userId,
+      new Date().toISOString(),
+    );
+    const compare = async () =>
+      structuredResult(
+        await callTool(f.app, token, 1, "compare_render_quality", {
+          before: before.target,
+          after: after.target,
+        }),
+      );
+    const changed = [
+      {
+        path: "chapter.tex",
+        beforeSha256: digest("Old"),
+        afterSha256: digest("New"),
+      },
+    ];
+    const removed = [{ path: "old.tex", sha256: digest("Removed") }];
+    const result = await compare();
+    expect(result).toMatchObject({
+      before: { ...before.target, revisionId: before.revisionId },
+      after: { ...after.target, revisionId: after.revisionId },
+      samePdfBytes: true,
+      sourceComparison: "changed_observation",
+    });
+    expect(result.sourceFileDiff).toEqual({
+      added: [{ path: "new.tex", sha256: digest("Added") }],
+      removed,
+      changed,
+      truncated: false,
+    });
+    expect(result.renderSettingsDiff).toEqual({
+      engine: { before: "pdflatex", after: "lualatex" },
+      outputs: { before: ["pdf"], after: ["pdf", "svg"] },
+      entrypoint: { before: "main.tex", after: "other.tex" },
+      dateProfile: {
+        before: null,
+        after: { mode: "fixed", epochSeconds: 1767225600 },
+      },
+      authoringProfile: { before: null, after: "tagged-ja-v1" },
+    });
+
+    recordFiles.run(
+      JSON.stringify({
+        files: before.hashes.slice(0, 3),
+        truncated: true,
+      }),
+      before.target.jobId,
+    );
+    expect((await compare()).sourceFileDiff).toEqual({
+      added: [],
+      removed,
+      changed,
+      truncated: true,
     });
   });
 

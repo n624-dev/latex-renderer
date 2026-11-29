@@ -98,6 +98,7 @@
   "renderDiagnostics": "Diagnostica del rendering",
   "renderMetadataOrSvgArtifact": "metadati del rendering o artefatto SVG",
   "renderPreviewReady": "Anteprima del rendering: pronto all’uso.",
+  "renderQualityComparisonDetails": "Consulta structuredContent per le differenze nei file di input e nelle impostazioni di rendering.",
   "renderSavedProjectRevision": "Renderizza una revisione salvata del progetto",
   "renderedPdf": "PDF renderizzato",
   "rendererCapabilities": "funzionalità del renderer",

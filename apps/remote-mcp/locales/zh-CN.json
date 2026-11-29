@@ -98,6 +98,7 @@
   "renderDiagnostics": "渲染诊断",
   "renderMetadataOrSvgArtifact": "渲染元数据 或 SVG 产物",
   "renderPreviewReady": "渲染预览：已就绪。",
+  "renderQualityComparisonDetails": "输入文件和渲染设置的差异见 structuredContent。",
   "renderSavedProjectRevision": "渲染已保存的项目修订",
   "renderedPdf": "渲染的 PDF",
   "rendererCapabilities": "渲染器功能",
