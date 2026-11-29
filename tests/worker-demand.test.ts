@@ -154,6 +154,7 @@ it("reports a listening Worker as idle while cleanup is the only demand", () => 
   expect(readWorkerHealth({ path, databasePath, run })).toEqual({
     operational: false,
     state: "unavailable",
+    reason: "activation_wait",
   });
 });
 
@@ -259,6 +260,8 @@ class Clock(health.datetime.datetime):
 health.datetime.datetime = Clock
 snapshot = health.snapshot(path, lambda: states, lambda: heartbeat)
 result = dict(state=snapshot['worker'], operational=snapshot['rendering'])
+if 'workerReason' in snapshot:
+    result['reason'] = snapshot['workerReason']
 class Connection:
     def __init__(self, path):
         self.request = io.BytesIO(f'GET {path} HTTP/1.1\r\n\r\n'.encode('ascii'))
@@ -268,10 +271,13 @@ class Connection:
         return self.request
     def sendall(self, data):
         self.status = int(data.split(b' ', 2)[1])
+        self.body = json.loads(data.split(b'\r\n\r\n', 1)[1])
 result['http'] = []
 for endpoint in ('/health', '/api/v1/health', '/health/status', '/health/rendering'):
     connection = Connection(endpoint)
     health.respond(connection, lambda: snapshot)
+    if endpoint in ('/health/status', '/health/rendering'):
+        assert connection.body == snapshot
     result['http'].append(connection.status)
 if check_demand:
     db = sqlite3.connect('file:' + path + '?mode=ro', uri=True)
@@ -303,6 +309,7 @@ print(json.dumps(result))
     http: number[];
     state: string;
     operational: boolean;
+    reason?: string;
   };
   return { node, python, pythonDemand, http };
 }
@@ -411,10 +418,9 @@ it.each(demandCases)(
       ),
     ).toEqual(expected);
     expect(pythonDemand).toEqual(expected);
-    const health = {
-      operational: !interactive,
-      state: interactive ? "unavailable" : "idle",
-    };
+    const health = interactive
+      ? { operational: false, state: "unavailable", reason: "activation_wait" }
+      : { operational: true, state: "idle" };
     expect([node, python]).toEqual([health, health]);
     expect(http).toEqual([200, 200, 200, interactive ? 503 : 200]);
   },
@@ -459,6 +465,25 @@ it.each([
   {
     name: "starting",
     service: { ...active, ActiveState: "activating" },
+    state: "unavailable",
+  },
+  {
+    name: "failed service with pending work and a listening socket",
+    service: { ...active, ActiveState: "failed" },
+    pending: true,
+    state: "unavailable",
+    reason: "service_failed",
+  },
+  {
+    name: "inactive service with a failed result and pending work",
+    service: { ActiveState: "inactive", MainPID: "0", Result: "exit-code" },
+    pending: true,
+    state: "unavailable",
+    reason: "service_failed",
+  },
+  {
+    name: "incomplete service status without a result",
+    service: { ...active, Result: "" },
     state: "unavailable",
   },
   {
@@ -514,8 +539,9 @@ it.each([
   { name: "missing DB", fault: "missing", state: "unavailable" },
 ])(
   "shares health semantics for $name",
-  ({ mode, state, fault, ...options }) => {
+  ({ mode, state, fault, pending, reason, ...options }) => {
     const f = fixture();
+    if (pending) f.database.exec("INSERT INTO jobs VALUES ('queued',NULL)");
     if (mode)
       f.database
         .prepare("INSERT INTO system_settings VALUES ('worker_mode',?)")
@@ -532,39 +558,34 @@ it.each([
     const expected = {
       state,
       operational: state === "idle" || state === "running",
+      ...(reason && { reason }),
     };
     expect([node, python]).toEqual([expected, expected]);
     expect(http).toEqual([200, 200, 200, expected.operational ? 200 : 503]);
   },
 );
 
-it(
-  "agrees on the configured pause while the last heartbeat still says running",
-  () => {
-    const f = fixture();
-    f.database.exec(
-      `INSERT INTO system_settings VALUES ('worker_mode','"paused"')`,
-    );
-    const { node, python } = healthReaders(f, { service: active });
-    expect(python).toEqual({ state: "paused", operational: false });
-    expect(node).toEqual(python);
-  },
-);
+it("agrees on the configured pause while the last heartbeat still says running", () => {
+  const f = fixture();
+  f.database.exec(
+    `INSERT INTO system_settings VALUES ('worker_mode','"paused"')`,
+  );
+  const { node, python } = healthReaders(f, { service: active });
+  expect(python).toEqual({ state: "paused", operational: false });
+  expect(node).toEqual(python);
+});
 
-it(
-  "agrees on unavailable health when the database is corrupt during a fresh heartbeat",
-  () => {
-    const f = fixture();
-    const databasePath = join(f.root, "corrupt");
-    writeFileSync(databasePath, "not a SQLite database");
-    const { node, python } = healthReaders(f, {
-      service: active,
-      databasePath,
-    });
-    expect(python).toEqual({ state: "unavailable", operational: false });
-    expect(node).toEqual(python);
-  },
-);
+it("agrees on unavailable health when the database is corrupt during a fresh heartbeat", () => {
+  const f = fixture();
+  const databasePath = join(f.root, "corrupt");
+  writeFileSync(databasePath, "not a SQLite database");
+  const { node, python } = healthReaders(f, {
+    service: active,
+    databasePath,
+  });
+  expect(python).toEqual({ state: "unavailable", operational: false });
+  expect(node).toEqual(python);
+});
 
 it("notifies after commit, observes committed state, and never notifies on rollback", () => {
   const db = new RendererDatabase(":memory:");
