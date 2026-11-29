@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "恢复未保存的编辑",
+    discardUnsaved: "舍弃未保存的编辑",
     reviewConflict: "检查编辑冲突",
     saveUnsavedCopy: "保存副本",
     currentServerFile: "服务器版本",

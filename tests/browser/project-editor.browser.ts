@@ -12,6 +12,7 @@ import type { ClientDistribution } from "../../apps/admin-web/src/client-distrib
 
 const origin = "http://127.0.0.1:43128";
 const projectId = `project_${"a".repeat(32)}`;
+const otherProjectId = `project_${"b".repeat(32)}`;
 const jobId = `job_${"1".repeat(32)}`;
 const failedJobId = `job_${"2".repeat(32)}`;
 const editorPath = `/app/projects/${projectId}/edit/`;
@@ -747,6 +748,138 @@ describe("Project editor", () => {
 });
 
 describe("Project editor failure recovery", () => {
+  it("offers an unsaved edit after reload only for the same user and Project", async () => {
+    const f = await editorRecoveryFixture({ pausedClock: true });
+    const prompt = f.page.locator("#editor-recovery-dialog");
+    try {
+      await f.source.press("Home");
+      await f.page.keyboard.insertText("Unsaved ");
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("unsaved");
+      await f.reloadWithUnsavedEdit();
+      await prompt.waitFor();
+      expect(await f.source.count()).toBe(0);
+      expect(f.state.writes).toEqual([]);
+
+      await f.page.goto(`${origin}/app/projects/${otherProjectId}/edit/`);
+      await f.source.waitFor();
+      expect(await prompt.isHidden()).toBe(true);
+      expect(await f.source.textContent()).toBe("Other Project");
+
+      f.state.userId = "other-user";
+      await f.page.goto(origin + editorPath);
+      await f.source.waitFor();
+      expect(await prompt.isHidden()).toBe(true);
+      expect(await f.source.textContent()).toBe("Original");
+
+      f.state.userId = "fixture-user";
+      await f.page.reload();
+      await prompt.getByRole("button", { name: "未保存の編集を復元" }).click();
+      await expect.poll(() => f.source.textContent()).toBe("Unsaved Original");
+      await f.page.clock.runFor(1500);
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("saved");
+      expect(f.state.writes).toEqual([
+        { path: "main.tex", version: 1, text: "Unsaved Original" },
+      ]);
+      await f.page.reload();
+      await f.source.waitFor();
+      expect(await prompt.isHidden()).toBe(true);
+      expect(await f.source.textContent()).toBe("Unsaved Original");
+
+      await f.source.press("Home");
+      await f.page.keyboard.insertText("Discard me ");
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("unsaved");
+      await f.reloadWithUnsavedEdit();
+      await prompt.getByRole("button", { name: "未保存の編集を破棄" }).click();
+      await expect.poll(() => f.source.textContent()).toBe("Unsaved Original");
+      await f.page.reload();
+      await f.source.waitFor();
+      expect(await prompt.isHidden()).toBe(true);
+      expect(f.state.writes).toHaveLength(1);
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it("routes a recovered edit based on an older version through conflict review", async () => {
+    const f = await editorRecoveryFixture({ pausedClock: true });
+    try {
+      await f.source.press("Home");
+      await f.page.keyboard.insertText("Local ");
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("unsaved");
+      f.state.version++;
+      f.state.files.set("main.tex", "Server changed");
+      await f.reloadWithUnsavedEdit();
+      await f.page.locator("#editor-recovery-restore").click();
+      await expect.poll(() => f.source.textContent()).toBe("Local Original");
+      await f.page.clock.runFor(1600);
+      expect(f.state.writes).toEqual([]);
+
+      await f.page.locator("#editor-review-conflict").click();
+      await expect
+        .poll(() => f.page.locator("#editor-conflict-server").textContent())
+        .toBe("Server changed");
+      await f.page.locator("#editor-conflict-apply").click();
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("saved");
+      expect(f.state.writes).toEqual([
+        { path: "main.tex", version: 2, text: "Local Original" },
+      ]);
+      await f.page.reload();
+      await f.source.waitFor();
+      expect(await f.page.locator("#editor-recovery-dialog").isHidden()).toBe(
+        true,
+      );
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it("keeps edits made during an in-flight save on the newly saved version", async () => {
+    const f = await editorRecoveryFixture({ pausedClock: true });
+    const hold = holdEditorRequest();
+    try {
+      f.state.holdSave = hold.promise;
+      await f.source.press("Home");
+      await f.page.keyboard.insertText("First ");
+      await f.page.clock.runFor(1500);
+      await expect.poll(() => f.state.writes).toHaveLength(1);
+      await f.page.keyboard.insertText("Second ");
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("unsaved");
+      hold.resolve();
+      await expect
+        .poll(() => f.page.locator("#editor-retry-save").isEnabled())
+        .toBe(true);
+
+      await f.reloadWithUnsavedEdit();
+      await f.page.locator("#editor-recovery-restore").click();
+      await expect
+        .poll(() => f.source.textContent())
+        .toBe("First Second Original");
+      await f.page.clock.runFor(1500);
+      await expect
+        .poll(() => f.state.writes.at(-1))
+        .toEqual({
+          path: "main.tex",
+          version: 2,
+          text: "First Second Original",
+        });
+    } finally {
+      hold.resolve();
+      await f.page.close();
+    }
+  });
+
   it("discards the old buffer when a committed rename is followed by a failed read", async () => {
     const f = await editorRecoveryFixture();
     try {
@@ -975,6 +1108,7 @@ async function editorRecoveryFixture({
   });
   page.setDefaultTimeout(4000);
   const state = {
+    userId: "fixture-user",
     version: 1,
     entrypoint: "main.tex",
     files: new Map([["main.tex", "Original"]]),
@@ -1019,9 +1153,19 @@ async function editorRecoveryFixture({
         });
       if (path === "/auth/session") return json({ csrfToken: "fixture" });
       if (path === "/app/api/v1/me")
-        return json({ isAdmin: false, resolvedDisplayLocale: "ja" });
+        return json({
+          userId: state.userId,
+          isAdmin: false,
+          resolvedDisplayLocale: "ja",
+        });
       if (path === "/app/api/v1/environment")
         return json({ engines: ["lualatex"] });
+      const otherDraft = `/app/api/v1/projects/${otherProjectId}/draft`;
+      if (path === otherDraft) return json(draft());
+      if (path === otherDraft + "/file")
+        return json({ text: "Other Project", version: state.version });
+      if (path === otherDraft + "/preview")
+        return json({ latest: null, successful: null });
       if (path === draftPath) {
         if (request.method() === "PATCH") {
           const edit = request.postDataJSON() as {
@@ -1111,6 +1255,10 @@ async function editorRecoveryFixture({
       state,
       openOptions,
       saveStatus: page.locator("#editor-save-status"),
+      reloadWithUnsavedEdit() {
+        page.once("dialog", (dialog) => void dialog.accept());
+        return page.reload();
+      },
       async fileAction(selector: string, name: string) {
         await openOptions("file");
         page.once("dialog", (dialog) => void dialog.accept(name));
