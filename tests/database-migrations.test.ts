@@ -1,80 +1,35 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { RendererDatabase } from "../packages/database/src/index.js";
-import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
+import {
+  applyDatabaseMigrations,
+  latestDatabaseMigration,
+} from "../packages/database/src/migrations.js";
+import { schemaSql } from "../packages/database/src/schema.js";
 
 const roots: string[] = [];
-const initialSql = readFileSync(
-  new URL("../deploy/migrations/001_initial.sql", import.meta.url),
-  "utf8",
-);
-const deploymentMigration = readFileSync(
-  new URL(
-    "../deploy/migrations/002_users_access_subject_nullable.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const sourcesMigration = readFileSync(
-  new URL("../deploy/migrations/003_sources.sql", import.meta.url),
-  "utf8",
-);
-const remoteMcpMigration = readFileSync(
-  new URL("../deploy/migrations/004_remote_mcp.sql", import.meta.url),
-  "utf8",
-);
-const webAppMigration = readFileSync(
-  new URL("../deploy/migrations/005_web_app_projects.sql", import.meta.url),
-  "utf8",
-);
-const svgOutputsMigration = readFileSync(
-  new URL("../deploy/migrations/006_svg_outputs.sql", import.meta.url),
-  "utf8",
-);
-const browserAuthMigration = readFileSync(
-  new URL("../deploy/migrations/007_browser_auth.sql", import.meta.url),
-  "utf8",
-);
-const workerLeaseFencingMigration = readFileSync(
-  new URL("../deploy/migrations/008_worker_lease_fencing.sql", import.meta.url),
-  "utf8",
-);
-const cleanupStateMigration = readFileSync(
-  new URL("../deploy/migrations/009_cleanup_state.sql", import.meta.url),
-  "utf8",
-);
-const admissionReservationsMigration = readFileSync(
-  new URL(
-    "../deploy/migrations/010_admission_reservations.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const uploadClaimLeasesMigration = readFileSync(
-  new URL("../deploy/migrations/011_upload_claim_leases.sql", import.meta.url),
-  "utf8",
-);
-const projectRevisionOutputsMigration = readFileSync(
-  new URL(
-    "../deploy/migrations/014_project_revision_outputs.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const sourceUploadConcurrencyMigration = readFileSync(
-  new URL(
-    "../deploy/migrations/015_source_upload_concurrency.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const apiKeyKindMigration = readFileSync(
-  new URL("../deploy/migrations/016_api_key_kind.sql", import.meta.url),
-  "utf8",
-);
+const migrationsDirectory = new URL("../deploy/migrations/", import.meta.url);
+const numberedSql = readdirSync(migrationsDirectory)
+  .filter((name) => /^(00[1-9]|01[0-6])_.*\.sql$/.test(name))
+  .sort()
+  .map((name) => readFileSync(new URL(name, migrationsDirectory), "utf8"));
+const initialSql = migrationSql(1);
+const deploymentMigration = migrationSql(2);
+const sourcesMigration = migrationSql(3);
+const remoteMcpMigration = migrationSql(4);
+const webAppMigration = migrationSql(5);
+const svgOutputsMigration = migrationSql(6);
+const browserAuthMigration = migrationSql(7);
+const workerLeaseFencingMigration = migrationSql(8);
+const cleanupStateMigration = migrationSql(9);
+const admissionReservationsMigration = migrationSql(10);
+const uploadClaimLeasesMigration = migrationSql(11);
+const projectRevisionOutputsMigration = migrationSql(14);
+const sourceUploadConcurrencyMigration = migrationSql(15);
+const apiKeyKindMigration = migrationSql(16);
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });
@@ -115,7 +70,9 @@ describe("database migration 002", () => {
         .prepare("SELECT version FROM schema_migrations ORDER BY version")
         .all(),
     ).toEqual(
-      Array.from({ length: latestDatabaseMigration }, (_, index) => ({ version: index + 1 })),
+      Array.from({ length: latestDatabaseMigration }, (_, index) => ({
+        version: index + 1,
+      })),
     );
 
     expect(() => migrated.migrate()).not.toThrow();
@@ -637,6 +594,244 @@ describe("database migration 002", () => {
   });
 });
 
+describe("legacy migration schema parity", () => {
+  it("matches the numbered SQL at each historical migration checkpoint", () => {
+    using runtime = new DatabaseSync(":memory:");
+    using numbered = new DatabaseSync(":memory:");
+    runtime.exec(initialSql);
+    seedLegacyUsers(runtime);
+
+    const checkpoints = [2, 3, 4, 5, 6, 7, 15, 16];
+    const schemas = new Map<number, ReturnType<typeof normalizedSchema>>();
+    runtime.function("capture_schema", (version) => {
+      if (typeof version === "number" && checkpoints.includes(version))
+        schemas.set(version, normalizedSchema(runtime));
+      return null;
+    });
+    // The marker is written after the migration DDL, before a later migration
+    // can rebuild the same table. This trigger exists only on this connection.
+    runtime.exec(`
+      CREATE TEMP TRIGGER capture_migration_schema
+      AFTER INSERT ON schema_migrations
+      BEGIN SELECT capture_schema(NEW.version); END;
+    `);
+    applyRuntimeThrough16(runtime);
+
+    expect([...schemas.keys()]).toEqual(checkpoints);
+    for (const [index, sql] of numberedSql.entries()) {
+      const version = index + 1;
+      numbered.exec(sql);
+      const schema = schemas.get(version);
+      if (schema) {
+        alignEarlyColumns(schema, version);
+        expect(schema, `migration ${version}`).toEqual(
+          normalizedSchema(numbered),
+        );
+        expect(numbered.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      }
+    }
+    expect(runtime.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
+  it.each(["fresh database", "version 1 database"])(
+    "matches the numbered schema through 016 after bootstrapping a %s",
+    (start) => {
+      using runtime = new DatabaseSync(":memory:");
+      using numbered = new DatabaseSync(":memory:");
+      if (start === "version 1 database") runtime.exec(initialSql);
+      runtime.exec(schemaSql);
+      applyRuntimeThrough16(runtime);
+      applyNumberedThrough16(numbered);
+
+      const schema = normalizedSchema(runtime);
+      alignEarlyColumns(schema, 16);
+      alignNumberedColumns(schema, "sources", [
+        "upload_received_bytes INTEGER NOT NULL DEFAULT 0 CHECK(upload_received_bytes >= 0)",
+        "upload_lease_owner TEXT",
+        "upload_lease_expires_at TEXT",
+      ]);
+      if (start === "fresh database") {
+        alignNumberedColumns(schema, "api_keys", [
+          "kind TEXT NOT NULL DEFAULT 'render' CHECK(kind IN ('render','admin'))",
+        ]);
+      }
+      expect(schema).toEqual(normalizedSchema(numbered));
+      expect(runtime.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    },
+  );
+
+  it.each([
+    { marked: false, kindPresent: true, expectedKind: "admin" },
+    { marked: true, kindPresent: true, expectedKind: "render" },
+    { marked: true, kindPresent: false, expectedKind: "admin" },
+  ])(
+    "reconciles existing upload columns with markers=$marked and kind present=$kindPresent",
+    ({ marked, kindPresent, expectedKind }) => {
+      using db = new DatabaseSync(":memory:");
+      applyNumberedThrough16(db);
+      const expectedSchema = normalizedSchema(db);
+      db.exec(`
+        DROP INDEX idx_sources_upload_lease;
+        ALTER TABLE sources DROP COLUMN upload_lease_expires_at;
+        ALTER TABLE sources DROP COLUMN upload_lease_owner;
+        UPDATE schema_migrations SET applied_at='restored' WHERE version IN (15,16);
+      `);
+      if (!kindPresent) db.exec("ALTER TABLE api_keys DROP COLUMN kind");
+      if (!marked)
+        db.exec("DELETE FROM schema_migrations WHERE version IN (15,16)");
+      const markers = db.prepare(
+        "SELECT version, applied_at FROM schema_migrations WHERE version IN (15,16) ORDER BY version",
+      );
+      const markersBefore = markers.all();
+
+      seedLegacyUsers(db);
+      const timestamp = "2026-01-01T00:00:00Z";
+      db.prepare(
+        `INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+         VALUES ('sa_legacy','user_owner','Legacy','generic',?,?)`,
+      ).run(timestamp, timestamp);
+      db.prepare(
+        `INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
+         VALUES ('key_legacy','sa_legacy','Legacy','lra_legacy','hash','v1','[]',?,'test')`,
+      ).run(timestamp);
+      const insertSource = db.prepare(
+        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,upload_received_bytes)
+         VALUES (?,'user_owner',10,?,?,?,?,?,?,?)`,
+      );
+      for (const [id, status, bytes] of [
+        ["empty", "ready", 0],
+        ["partial", "ready", 3],
+        ["reserved", "reserved", 0],
+      ] as const) {
+        insertSource.run(
+          id,
+          "a".repeat(64),
+          id,
+          status,
+          timestamp,
+          timestamp,
+          timestamp,
+          bytes,
+        );
+      }
+
+      expect(() => db.exec(sourceUploadConcurrencyMigration)).toThrow(
+        "duplicate column name: upload_received_bytes",
+      );
+      if (kindPresent) {
+        expect(() => db.exec(apiKeyKindMigration)).toThrow(
+          "duplicate column name: kind",
+        );
+      }
+      applyRuntimeThrough16(db);
+
+      expect(normalizedSchema(db)).toEqual(expectedSchema);
+      expect(
+        db
+          .prepare("SELECT id, upload_received_bytes FROM sources ORDER BY id")
+          .all(),
+      ).toEqual([
+        { id: "empty", upload_received_bytes: 10 },
+        { id: "partial", upload_received_bytes: 3 },
+        { id: "reserved", upload_received_bytes: 0 },
+      ]);
+      expect(db.prepare("SELECT kind FROM api_keys").get()).toEqual({
+        kind: expectedKind,
+      });
+      expect(markers.all().map(({ version }) => version)).toEqual([15, 16]);
+      if (marked) expect(markers.all()).toEqual(markersBefore);
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    },
+  );
+});
+
+function applyNumberedThrough16(db: DatabaseSync): void {
+  for (const sql of numberedSql) db.exec(sql);
+}
+
+function migrationSql(version: number): string {
+  const sql = numberedSql[version - 1];
+  if (sql === undefined) throw new Error(`Missing numbered SQL for ${version}`);
+  return sql;
+}
+
+function applyRuntimeThrough16(db: DatabaseSync): void {
+  // Keep later migrations out of the comparison while using the real runner.
+  const markApplied = db.prepare(
+    "INSERT INTO schema_migrations VALUES (?, 'fixture')",
+  );
+  for (let version = 17; version <= latestDatabaseMigration; version += 1)
+    markApplied.run(version);
+  applyDatabaseMigrations(db);
+}
+
+function normalizeSql(sql: string): string {
+  return sql.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|\w+|[^\s]/g)?.join(" ") ?? "";
+}
+
+function normalizedSchema(db: DatabaseSync) {
+  return db
+    .prepare(
+      "SELECT type, name, tbl_name, sql FROM main.sqlite_master ORDER BY type, name",
+    )
+    .all()
+    .map(({ type, name, tbl_name, sql }) => ({
+      type,
+      name,
+      tbl_name,
+      sql: typeof sql === "string" ? normalizeSql(sql) : null,
+    }));
+}
+
+function alignEarlyColumns(
+  schema: ReturnType<typeof normalizedSchema>,
+  version: number,
+): void {
+  // Runtime 004/005 create these columns inline. Numbered 012/014 append them.
+  if (version >= 4) {
+    alignNumberedColumns(
+      schema,
+      "remote_mcp_authorization_codes",
+      [
+        "user_security_version INTEGER NOT NULL DEFAULT 1 CHECK(user_security_version > 0)",
+      ],
+      version >= 12,
+    );
+  }
+  if (version >= 5) {
+    alignNumberedColumns(
+      schema,
+      "project_revisions",
+      [
+        `outputs_json TEXT NOT NULL DEFAULT '["pdf"]' CHECK(json_valid(outputs_json))`,
+      ],
+      version >= 14,
+      " , UNIQUE ( project_id , revision_number )",
+    );
+  }
+}
+
+function alignNumberedColumns(
+  schema: ReturnType<typeof normalizedSchema>,
+  table: string,
+  definitions: string[],
+  includedInNumberedSchema = true,
+  before = " )",
+): void {
+  const row = schema.find(({ name }) => name === table);
+  const columns = normalizeSql(definitions.join(","));
+  if (!row?.sql?.includes(`${columns} , `)) {
+    throw new Error(`Expected ${columns} before the end of ${table}`);
+  }
+  row.sql = row.sql.replace(`${columns} , `, "");
+  if (includedInNumberedSchema) {
+    const offset = row.sql.lastIndexOf(before);
+    if (offset < 0)
+      throw new Error(`Missing column insertion point in ${table}`);
+    row.sql = `${row.sql.slice(0, offset)} , ${columns}${row.sql.slice(offset)}`;
+  }
+}
+
 describe("numbered SQL application lifecycle", () => {
   it("leaves both the migration marker and schema unchanged if a numbered migration fails", () => {
     const database = new RendererDatabase(":memory:");
@@ -650,13 +845,27 @@ describe("numbered SQL application lifecycle", () => {
       `);
       expect(() => database.migrate()).toThrow("already exists");
       expect(database.raw.isTransaction).toBe(false);
-      expect(database.raw.prepare("SELECT 1 FROM schema_migrations WHERE version=32").get()).toBeUndefined();
-      expect(database.raw.prepare("PRAGMA table_info(api_keys)").all().map(({ name }) => name))
-        .not.toContain("rotation_root_id");
+      expect(
+        database.raw
+          .prepare("SELECT 1 FROM schema_migrations WHERE version=32")
+          .get(),
+      ).toBeUndefined();
+      expect(
+        database.raw
+          .prepare("PRAGMA table_info(api_keys)")
+          .all()
+          .map(({ name }) => name),
+      ).not.toContain("rotation_root_id");
       database.raw.exec("DROP INDEX idx_api_keys_active_rotation");
       database.migrate();
-      expect(database.raw.prepare("SELECT 1 FROM schema_migrations WHERE version=32").get()).toBeDefined();
-      expect(database.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(
+        database.raw
+          .prepare("SELECT 1 FROM schema_migrations WHERE version=32")
+          .get(),
+      ).toBeDefined();
+      expect(database.raw.prepare("PRAGMA foreign_key_check").all()).toEqual(
+        [],
+      );
     } finally {
       database.close();
     }
@@ -667,9 +876,12 @@ describe("numbered SQL application lifecycle", () => {
     try {
       database.migrate();
       const next = latestDatabaseMigration + 1;
-      database.raw.prepare("INSERT INTO schema_migrations VALUES (?,?)")
+      database.raw
+        .prepare("INSERT INTO schema_migrations VALUES (?,?)")
         .run(next, new Date().toISOString());
-      expect(() => database.migrate()).toThrow(`Database schema ${next} requires a newer application`);
+      expect(() => database.migrate()).toThrow(
+        `Database schema ${next} requires a newer application`,
+      );
     } finally {
       database.close();
     }
