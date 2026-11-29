@@ -1,4 +1,9 @@
 export const english = {
+  renderNow: "Render now",
+  selectSourceOwnerKey: "Select a render key",
+  noSourceOwnerKeys: "No render keys available",
+  sourceRegistered: "Source registered.",
+  includeSvgOutput: "Include SVG output",
   aNewJobWillBeCreated: "A new job will be created with the original input.",
   aShortLivedReferenceForPassing:
     "A short-lived reference for passing the same input to Remote MCP.",
@@ -413,6 +418,11 @@ export const english = {
   readSharedDrafts: "Read shared project drafts",
   editSharedDrafts: "Open, edit and save shared project drafts",
   inspectOwnedPdfs: "Inspect PDFs from jobs owned by this key",
+  readProjectDocumentState:
+    "View document conditions, adopted revisions, and PDF reviews",
+  writeProjectDocumentState:
+    "Change document conditions, adopt revisions, and record PDF reviews",
+  applyProjectRevisionCleanup: "Apply saved revision cleanup",
   renderReadScope:
     "{scope}: Renew a short-lived token for your own job. Use it to check status, retrieve results, cancel or delete the job.",
   renderTarget: "Render target",
@@ -437,9 +447,43 @@ export const english = {
     "Restore the previous working environment",
   result: "Result",
   resume: "Resume",
+  retentionConfirm: "Confirm retention limits",
+  retentionCurrentPlan: "Current retention plan",
+  retentionCurrentPolicy: "Current limits",
+  retentionDaily: "Daily",
   retentionDeadline: "Retention deadline:",
   retentionDeadline2: "Retention deadline",
+  retentionDeletedArchives: "Deleted backups",
+  retentionDeletionList: "Backups marked for deletion",
+  retentionFirstBackupRequired:
+    "Create the first backup to get suggested limits.",
   retentionForUnusedInputFiles: "Retention for unused input files",
+  retentionImmediateDeletion:
+    "Confirming saves these limits and immediately deletes eligible local backups. Deletion is permanent.",
+  retentionLastRun: "Last prune run",
+  retentionLimitsSummary:
+    "{maxAgeDays} days / {maxGenerations} generations / {maxTotalBytes} bytes",
+  retentionMaxAge: "Maximum age (days)",
+  retentionMaxBytes: "Maximum total size (bytes)",
+  retentionMaxGenerations: "Maximum generations",
+  retentionNoDeletedArchives: "No backups were deleted.",
+  retentionNoDeletions: "No backups would be deleted.",
+  retentionProtectedOverAge: "A protected backup exceeds the age limit.",
+  retentionProtectedOverBytes: "Protected backups exceed the total size limit.",
+  retentionProtectedOverGenerations:
+    "Protected backups exceed the generation limit.",
+  retentionProtection:
+    "The newest backup and the latest restore-verified backup are protected.",
+  retentionReasonRequired: "Enter a reason for changing retention limits.",
+  retentionSaveAndPrune: "Save limits and prune now",
+  retentionSavedPruneFailed:
+    "Retention limits saved. Immediate pruning failed.",
+  retentionSavedPruneSucceeded: "Retention limits saved and pruning completed.",
+  retentionSchedule: "Backup schedule",
+  retentionSuggestedLimits: "Suggested limits",
+  retentionTitle: "Backup retention",
+  retentionUnavailable: "Could not load backup retention status.",
+  retentionUnconfirmed: "No retention limits confirmed",
   retriedFrom: "Retried from:",
   retryFailedJobsOnly: "Retry failed jobs only",
   retryJob: "Retry job",

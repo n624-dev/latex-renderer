@@ -218,6 +218,23 @@ describe.skipIf(realPipelineImage !== undefined)(
       }
     });
 
+    it(
+      "returns JOB_NOT_FOUND on a first inspection request by another user",
+      async () => {
+        const f = await savedPdfFixture();
+        try {
+          expect(
+            f.database.remoteMcp.principal(outsider.userId),
+          ).toBeUndefined();
+          expect(() =>
+            f.renders.pdfInspection(outsider, f.job.id, f.pdf.sha256, true),
+          ).toThrow(expect.objectContaining({ code: "JOB_NOT_FOUND" }));
+        } finally {
+          await f.close();
+        }
+      },
+    );
+
     it.each([true, false])(
       "returns JOB_NOT_FOUND without writes on first inspection by another user (request=%s)",
       async (request) => {

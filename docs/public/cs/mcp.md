@@ -40,19 +40,20 @@ Předejte asistentovi text dokumentu pro vytvoření PDF a SVG, diagnostiku chyb
 
 > [!DETAILS] Nástroje a podrobnosti pro vývojáře
 >
-> | Kategorie | Nástroje |
-> | --- | --- |
-> | Profil | `get_profile` |
-> | Zdroj | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref` |
+> | Kategorie        | Nástroje                                                                                                                                                                                                              |
+> | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | Profil           | `get_profile`                                                                                                                                                                                                         |
+> | Zdroj            | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Uložené projekty | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
-> | Sazba | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render` |
-> | Kontrola | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts` |
-> | Prostředí | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts` |
+> | Sazba            | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
+> | Kontrola         | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
+> | Prostředí        | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identita a oprávnění.** `get_profile` vrací pouze neprůhledné stabilní ID ověřeného uživatele. Zůstává stejné při obnovení tokenů i opětovném připojení. E-mail a zobrazované jméno se nevracejí. Každý nástroj v seznamu uvádí své rozsahy OAuth a ověřuje je při spuštění.
 > - **Vytváření vstupů a limity**
 >   - Pro malý vstup s více soubory zavolejte `create_source` s textem nebo base64. Platí nejvýše 4 MiB celkem, 1 MiB na soubor a 100 souborů. Jsou-li limity serveru přísnější, mají přednost. Kontroluje se i výsledný ZIP.
 >   - Větší ZIP rezervujte přes `begin_source_upload`, posílejte části v base64 do 512 KiB pomocí `upload_source_chunk` v pořadí posunů a nahrání dokončete přes `finalize_source_upload`. Výchozí limity jsou 20 MiB na ZIP, 100 MiB po rozbalení, 500 souborů a 20 MiB na soubor. Nedokončené nahrávání vyprší po 10 minutách. V `get_renderer_capabilities` zjistíte přímé limity `directBytes`, `directFiles`, `directFileBytes` a limity ZIP `uploadBytes`, `files`, `fileBytes`.
+>   - Při překročení limitu velikosti souboru v revizi chyba uvede limit v bajtech a odkáže na nahrávání po částech. Pokud `finalize_source_upload` odmítne ZIP kvůli překročení limitu, rezervace i nahrané části se ihned odstraní.
 >   - `update_source_file` a `delete_source_file` ponechají původní vstup a vrátí novou neměnnou revizi. Vstupy vytvořené v Remote MCP lze rovnou vykreslit pomocí `sourceId`. Přes `create_source_ref` vytvořte `sourceRef` pouze tehdy, když potřebujete na 15 minut předat přístup jinému rozhraní v rámci stejného vlastníka.
 > - **Projekty a revize.** Vytvořte cílový projekt přes `create_project` a připravený vstup uložte jako pevnou revizi přes `attach_project_revision`. Úpravou pomocí `update_project_file` nebo `delete_project_file` společně vytvoříte nový vstup a revizi a původní zachováte. `render_project_revision` vytvoří převod spojený s historií. Projekty daného uživatele sdílí web, CLI i veřejné API. Tyto operace lze kombinovat s dočasnými vstupy a úlohami. Mažte jen na výslovnou žádost uživatele.
 > - **Včasné PDF a opakování SVG.** Stáhněte PDF, jakmile je definitivní. `stages.pdf` a `stages.svg` popisují jednotlivé fáze, stav úlohy celkový výsledek. Selže-li jen SVG, `retry_svg_render` zopakuje extrakci se zachováním PDF, ID úlohy a vstupu. Pro opětovné odeslání stejného požadavku použijte stejné `idempotencyKey`, pro další pokus jiné. Nejvýše 8 pokusů včetně prvního neprodlužuje dobu uchování PDF. U starých úloh bez kontrolního bodu použijte `retry_render`. V `get_render_diagnostics` nastavte `stage` na `pdf` nebo `svg` pro načtení protokolu příslušné fáze. Při vynechání má přednost selhání SVG.
@@ -87,18 +88,24 @@ Pro opravu nezměněných registrací vytvořených staženým instalátorem pou
 
 ## Nástroje Local MCP {#local-mcpのツール}
 
-| Nástroj | Operace |
-| --- | --- |
-| `upload_source` | Připraví složku nebo ZIP jako vstup |
-| `create_render_job` | Vytvoří úlohu z `sourceId + entrypoint` a volitelně požádá o SVG v `outputs` |
-| `render_project` | Připraví vstup, převede jej a stáhne výsledek jedním voláním, volitelně se SVG v `outputs` |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | Čte projekty, revize a historii úloh |
-| `create_project` / `rename_project` / `delete_project` | Spravuje uložené projekty |
-| `attach_project_revision` / `render_project_revision` | Uloží nahraný vstup a vytvoří úlohu z pevné revize |
-| `get_render_status` | Zjistí stav úlohy |
-| `download_render_artifacts` | Stáhne PDF, SVG, protokoly a strukturované chyby |
-| `cancel_render` | Zruší aktivní úlohu |
-| `delete_render` | Odstraní dokončenou úlohu |
+| Nástroj                                                                                                    | Operace                                                                                                               |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | Připraví složku nebo ZIP jako vstup                                                                                   |
+| `create_render_job`                                                                                        | Vytvoří úlohu z `sourceId + entrypoint` a volitelně požádá o SVG v `outputs`                                          |
+| `render_project`                                                                                           | Připraví vstup, převede jej a stáhne výsledek jedním voláním, volitelně se SVG v `outputs`                            |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Čte projekty, revize a historii úloh                                                                                  |
+| `create_project` / `rename_project` / `delete_project`                                                     | Spravuje uložené projekty                                                                                             |
+| `attach_project_revision` / `render_project_revision`                                                      | Uloží nahraný vstup a vytvoří úlohu z pevné revize                                                                    |
+| `get_render_status`                                                                                        | Zjistí stav úlohy                                                                                                     |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | Zobrazit prostředí vykreslování a profily pro tvorbu dokumentů (`render:create`)                                      |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | Ověřit nebo vyhledat balíčky a písma (`render:create`)                                                                |
+| `check_document_requirements` / `probe_document_requirements`                                              | Ověřit požadavky dokumentu nebo naplánovat zkušební vykreslení (`render:create`)                                      |
+| `retry_render` / `retry_svg_render`                                                                        | Opakovat celou úlohu nebo jen převod SVG (`render:create`)                                                            |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Číst diagnostiku, části protokolu a manifest vlastní úlohy (`render:read:own`)                                        |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Získat výřez nebo přehled stránek PDF, vyhledat pozici přes SyncTeX nebo porovnat kontroly PDF (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | Stáhne PDF, SVG, protokoly a strukturované chyby                                                                      |
+| `cancel_render`                                                                                            | Zruší aktivní úlohu                                                                                                   |
+| `delete_render`                                                                                            | Odstraní dokončenou úlohu                                                                                             |
 
 > [!DETAILS] Pravidla nástrojů Local MCP
 >

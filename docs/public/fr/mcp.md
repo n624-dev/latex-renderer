@@ -40,19 +40,20 @@ Transmettez le texte à l’assistant pour produire un PDF et des SVG, diagnosti
 
 > [!DETAILS] Outils et détails pour les développeurs
 >
-> | Catégorie | Outils |
-> | --- | --- |
-> | Profil | `get_profile` |
-> | Source | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref` |
+> | Catégorie           | Outils                                                                                                                                                                                                                |
+> | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | Profil              | `get_profile`                                                                                                                                                                                                         |
+> | Source              | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Projets enregistrés | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
-> | Rendu | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render` |
-> | Inspection | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts` |
-> | Environnement | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts` |
+> | Rendu               | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
+> | Inspection          | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
+> | Environnement       | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identité et permissions.** `get_profile` renvoie uniquement un identifiant opaque et stable de l’utilisateur connecté. Il reste identique après un renouvellement de jeton ou une reconnexion et n’inclut ni adresse électronique ni nom affiché. Chaque outil publie ses portées OAuth dans la liste et les contrôle à l’exécution.
 > - **Création des sources et limites**
 >   - Pour de petites entrées multifichiers, appelez `create_source` avec du texte ou du base64. Les limites sont de 4 Mio au total, 1 Mio par fichier et 100 fichiers. Les limites du serveur priment si elles sont inférieures. Le ZIP final est également contrôlé.
 >   - Réservez un ZIP plus volumineux avec `begin_source_upload`, transmettez dans l’ordre des offsets des fragments base64 d’au plus 512 Kio avec `upload_source_chunk`, puis terminez avec `finalize_source_upload`. Les limites par défaut sont de 20 Mio par ZIP, 100 Mio après extraction, 500 fichiers et 20 Mio par fichier. Les envois incomplets expirent après 10 minutes. Consultez `get_renderer_capabilities` pour les limites des envois directs `directBytes`, `directFiles`, `directFileBytes` et les limites des ZIP `uploadBytes`, `files`, `fileBytes`.
+>   - Si un fichier dépasse la taille autorisée lors d’une mise à jour de révision, l’erreur indique la limite en octets et renvoie à l’envoi par fragments. Si `finalize_source_upload` rejette un ZIP qui dépasse une limite, la réservation et les fragments sont supprimés immédiatement.
 >   - `update_source_file` et `delete_source_file` préservent les sources précédentes et renvoient une nouvelle révision immuable. Les sources créées dans Remote MCP peuvent être rendues directement avec `sourceId`. Utilisez `create_source_ref` pour créer un `sourceRef` uniquement si vous avez besoin de transférer l’accès à une autre interface du même propriétaire pendant 15 minutes.
 > - **Projets et révisions.** Créez la destination avec `create_project` et enregistrez les sources préparées comme révision figée avec `attach_project_revision`. Modifiez-les avec `update_project_file` ou `delete_project_file` pour enregistrer ensemble un nouveau jeu de sources et une nouvelle révision tout en préservant l’ancienne. `render_project_revision` crée une conversion liée à l’historique. Les projets de l’utilisateur sont partagés avec le web, la CLI et l’API publique. Ce fonctionnement peut être combiné aux sources et tâches temporaires. Ne supprimez un élément que sur demande explicite de l’utilisateur.
 > - **PDF anticipé et nouvelles tentatives SVG.** Téléchargez le PDF dès qu’il est définitif. `stages.pdf` et `stages.svg` indiquent le résultat de chaque phase et l’état de la tâche donne le résultat global. Si seule la phase SVG échoue, `retry_svg_render` relance l’extraction en conservant le PDF, l’identifiant de tâche et les sources. Réutilisez la même `idempotencyKey` pour retransmettre une demande et une autre pour une nouvelle tentative. Huit tentatives sont admises, première comprise, sans prolongation de la conservation du PDF. Pour les anciennes tâches sans point de contrôle, utilisez `retry_render`. Dans `get_render_diagnostics`, indiquez `stage` comme `pdf` ou `svg` pour lire le journal de chaque phase. Sans ce paramètre, l’échec SVG a priorité.
@@ -87,18 +88,24 @@ Pour réparer les inscriptions non modifiées créées par le programme d’inst
 
 ## Outils de Local MCP {#local-mcpのツール}
 
-| Outil | Opération |
-| --- | --- |
-| `upload_source` | Préparer un dossier ou un ZIP comme jeu de sources |
-| `create_render_job` | Créer une tâche à partir de `sourceId + entrypoint` et demander éventuellement des SVG dans `outputs` |
-| `render_project` | Préparer les sources, convertir et télécharger en un appel, avec SVG facultatif dans `outputs` |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | Consulter les projets, les révisions et l’historique des tâches |
-| `create_project` / `rename_project` / `delete_project` | Gérer les projets enregistrés |
-| `attach_project_revision` / `render_project_revision` | Enregistrer les sources envoyées et créer une tâche à partir d’une révision figée |
-| `get_render_status` | Consulter l’état d’une tâche |
-| `download_render_artifacts` | Télécharger le PDF, les SVG, les journaux et les erreurs structurées |
-| `cancel_render` | Annuler une tâche active |
-| `delete_render` | Supprimer une tâche terminée |
+| Outil                                                                                                      | Opération                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | Préparer un dossier ou un ZIP comme jeu de sources                                                                     |
+| `create_render_job`                                                                                        | Créer une tâche à partir de `sourceId + entrypoint` et demander éventuellement des SVG dans `outputs`                  |
+| `render_project`                                                                                           | Préparer les sources, convertir et télécharger en un appel, avec SVG facultatif dans `outputs`                         |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Consulter les projets, les révisions et l’historique des tâches                                                        |
+| `create_project` / `rename_project` / `delete_project`                                                     | Gérer les projets enregistrés                                                                                          |
+| `attach_project_revision` / `render_project_revision`                                                      | Enregistrer les sources envoyées et créer une tâche à partir d’une révision figée                                      |
+| `get_render_status`                                                                                        | Consulter l’état d’une tâche                                                                                           |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | Consulter l’environnement de rendu et les profils de rédaction (`render:create`)                                       |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | Vérifier ou rechercher des paquets et des polices (`render:create`)                                                    |
+| `check_document_requirements` / `probe_document_requirements`                                              | Vérifier les prérequis du document ou lancer un essai (`render:create`)                                                |
+| `retry_render` / `retry_svg_render`                                                                        | Relancer le rendu complet ou uniquement la conversion SVG (`render:create`)                                            |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Lire les diagnostics, des extraits du journal et le manifeste d’un rendu détenu par la clé (`render:read:own`)         |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Recadrer ou regrouper des aperçus PDF, interroger SyncTeX ou comparer les rapports d’inspection (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | Télécharger le PDF, les SVG, les journaux et les erreurs structurées                                                   |
+| `cancel_render`                                                                                            | Annuler une tâche active                                                                                               |
+| `delete_render`                                                                                            | Supprimer une tâche terminée                                                                                           |
 
 > [!DETAILS] Conventions des outils Local MCP
 >

@@ -39,7 +39,7 @@
 | Jobの個別削除 | ○ | ○ | ○ | `jobs delete`。 |
 | Jobの一括削除 | ○ | ○ | ○ | `jobs bulk-delete` に対象IDを列挙。 |
 | 管理者として使える描画先と入力上限を確認 | ○ | ○ | ○ | `jobs render-targets`。 |
-| 管理画面から入力を登録して描画・描画先を選ぶ | × | × | ○ | 通常の利用者CLIでの描画とは別の管理経路。 |
+| 管理画面から入力を登録して描画・描画先を選ぶ | ○ | ○ | ○ | `sources create <path> --key <apiKeyId> --yes` で所有者を選んで登録し、`--render` で描画。Webではジョブまたは入力ファイルから操作。 |
 | 管理者としてPDF・SVG等の個別ファイルを取得 | ○ | ○ | ○ | `jobs download <id> --artifact result.pdf --output result.pdf`。 |
 | 管理者として成果物の一括ZIPを取得 | ○ | ○ | ○ | `jobs download <id> --output artifacts.zip`。 |
 | 管理者としてエラー詳細・描画ログ・PNGを確認 | ○ | ○ | ○ | CLIは `jobs download` でファイルに保存。 |
@@ -57,8 +57,8 @@
 | 監査ログの表示・検索 | ○ | ○ | ○ | `audit list`。両方で絞り込み・ページ送りが可能。 |
 | 定期バックアップの状態・最終検証の表示 | ○ | ○ | ○ | `backup status`。 |
 | バックアップ作成・検証を要求 | ○ | ○ | ○ | `backup create`、`backup verify`。 |
-| バックアップの日数・世代・容量・頻度の設定 | × | × | × | #381の追加受入条件。 |
-| バックアップの削除候補・容量予算・保持超過の確認 | × | × | × | #381の追加受入条件。 |
+| バックアップの保持日数・世代数・容量上限の確定 | ○ | ○ | ○ | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップ保持」。確定時にローカルのバックアップを整理。 |
+| バックアップの削除候補・容量予算・保持超過の確認 | ○ | ○ | ○ | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップ保持」。設定案のプレビュー、日次スケジュール、前回の整理結果も表示。 |
 | バックアップから本番DBを復元 | × | × | × | 権限を持つ運用者向けの[復旧手順](public/backups.md)を使用。 |
 | TeX環境の状態・イメージ・言語一覧 | ○ | ○ | ○ | `tex status`、`images`、`languages`。 |
 | TeX環境の国設定・解除 | ○ | ○ | ○ | `tex country set`、`tex country clear`。 |

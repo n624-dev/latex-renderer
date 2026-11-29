@@ -474,6 +474,12 @@ it.each([
     state: "unavailable",
   },
   {
+    name: "future heartbeat one millisecond ahead",
+    service: active,
+    heartbeat: { ...fresh, at: after },
+    state: "running",
+  },
+  {
     name: "future heartbeat within the clock-skew allowance",
     service: active,
     heartbeat: { ...fresh, at: "2026-11-27T00:00:01.000Z" },
@@ -529,6 +535,34 @@ it.each([
     };
     expect([node, python]).toEqual([expected, expected]);
     expect(http).toEqual([200, 200, 200, expected.operational ? 200 : 503]);
+  },
+);
+
+it(
+  "agrees on the configured pause while the last heartbeat still says running",
+  () => {
+    const f = fixture();
+    f.database.exec(
+      `INSERT INTO system_settings VALUES ('worker_mode','"paused"')`,
+    );
+    const { node, python } = healthReaders(f, { service: active });
+    expect(python).toEqual({ state: "paused", operational: false });
+    expect(node).toEqual(python);
+  },
+);
+
+it(
+  "agrees on unavailable health when the database is corrupt during a fresh heartbeat",
+  () => {
+    const f = fixture();
+    const databasePath = join(f.root, "corrupt");
+    writeFileSync(databasePath, "not a SQLite database");
+    const { node, python } = healthReaders(f, {
+      service: active,
+      databasePath,
+    });
+    expect(python).toEqual({ state: "unavailable", operational: false });
+    expect(node).toEqual(python);
   },
 );
 

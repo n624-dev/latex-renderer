@@ -137,6 +137,7 @@ describe("administrator Web render jobs", () => {
         verify: () =>
           Promise.resolve({ subject: "subject", payload: { sub: "subject" } }),
       } as unknown as AccessJwtVerifier;
+    let freeStorageBytes = 1;
     const app = createAdminApp({
       database,
       apiKeys: new ApiKeyService(
@@ -149,12 +150,13 @@ describe("administrator Web render jobs", () => {
       publicOrigin: "https://latex.example.com",
       allowedOrigins: new Set(),
       writeEnabled: true,
-      storageRoot: "/tmp",
+      storageRoot: process.cwd(),
       rendererVersion: "test",
       maxOutputBytes: 1,
       maxQueueLength: 5,
       maxUserStorageBytes: 1024,
       minFreeStorageBytes: 1,
+      readFreeStorageBytes: () => freeStorageBytes,
       activeTicketKid: "v1",
       verificationTicketKids: [],
       renderTickets: {
@@ -325,6 +327,14 @@ describe("administrator Web render jobs", () => {
       jobTicket: string;
     };
     expect(sourceJobValue).not.toHaveProperty("uploadTicket");
+    for (const scope of ["status", "download"] as const) {
+      await expect(
+        tickets.verify(sourceJobValue.jobTicket, scope, sourceJobValue.jobId),
+      ).resolves.toMatchObject({
+        api_key_id: "key_web",
+        auth_scope: "render:create",
+      });
+    }
     expect(database.jobs.get(sourceJobValue.jobId)).toMatchObject({
       status: "queued",
       source_id: sourceTicket.sourceId,
@@ -351,7 +361,10 @@ describe("administrator Web render jobs", () => {
     expect(renewedValue.jobId).toBe(sourceJobValue.jobId);
     await expect(
       tickets.verify(renewedValue.jobTicket, "status", sourceJobValue.jobId),
-    ).resolves.toMatchObject({ api_key_id: "key_web" });
+    ).resolves.toMatchObject({
+      api_key_id: "key_web",
+      auth_scope: "render:create",
+    });
     database.raw
       .prepare("UPDATE api_keys SET revoked_at=? WHERE id='key_web'")
       .run(now);
@@ -373,5 +386,118 @@ describe("administrator Web render jobs", () => {
         sourceJobValue.jobId,
       );
     expect((await renew()).status).toBe(410);
+
+    database.raw.exec(`
+      INSERT INTO users(id,email,display_name,role,status,security_version,created_by,created_at,updated_at)
+        VALUES ('user_target','target@example.test','Target','user','active',1,'test',datetime('now'),datetime('now'));
+      INSERT INTO service_accounts(id,owner_user_id,name,client_type,status,security_version,created_at,updated_at)
+        VALUES ('sa_target','user_target','Target','generic','active',1,datetime('now'),datetime('now'));
+      INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
+        VALUES ('key_target','sa_target','Target key','lrk_target','target-hash','v1','["render:create"]',datetime('now'),'test');
+    `);
+    const post = (path: string, key: string, body: unknown) =>
+      app.request(`/admin/api/v1${path}`, {
+        method: "POST",
+        headers: {
+          ...accessHeaders,
+          "X-CSRF-Token": "1",
+          "Content-Type": "application/json",
+          "Idempotency-Key": key,
+        },
+        body: JSON.stringify(body),
+      });
+    const metadata = { size: 12, sha256: "c".repeat(64) };
+    const sourceTicketPath = "/jobs/source-tickets";
+    const registrationKey = "admin-register-only-fixture";
+    expect(
+      (await post(sourceTicketPath, registrationKey, metadata)).status,
+    ).toBe(400);
+    const register = () =>
+      post(sourceTicketPath, registrationKey, {
+        apiKeyId: "key_target",
+        ...metadata,
+      });
+    freeStorageBytes = 0;
+    const storagePressure = await register();
+    expect(storagePressure.status).toBe(503);
+    expect(await storagePressure.json()).toMatchObject({
+      error: { code: "STORAGE_PRESSURE" },
+    });
+    freeStorageBytes = 1;
+    const registration = await register();
+    expect(registration.status).toBe(201);
+    const { sourceId, uploadTicket } = (await registration.json()) as {
+      sourceId: string;
+      uploadTicket: string;
+    };
+    await expect(
+      tickets.verifySourceUpload(uploadTicket, sourceId),
+    ).resolves.toMatchObject({
+      user_id: "user_target",
+      service_account_id: "sa_target",
+      api_key_id: "key_target",
+    });
+    expect(database.sources.get(sourceId)?.owner_user_id).toBe("user_target");
+    database.sources.transition(sourceId, ["reserved"], "ready", now, {
+      paths_json: JSON.stringify(["main.tex"]),
+      uploaded_at: now,
+    });
+    expect(
+      database.sources.getOwnedReady(sourceId, "user_owner", now),
+    ).toBeUndefined();
+    const detail = await app.request(`/admin/api/v1/sources/${sourceId}`, {
+      headers: accessHeaders,
+    });
+    expect(await detail.json()).toMatchObject({
+      owner_user_id: "user_target",
+      jobs: [],
+    });
+    const render = (apiKeyId: string, key: string, entrypoint = "main.tex") =>
+      post(`/sources/${sourceId}/render`, key, {
+        apiKeyId,
+        entrypoint,
+        outputs: ["pdf"],
+      });
+    expect(
+      (await render("key_target", "first-source-invalid-entry", "missing.tex"))
+        .status,
+    ).toBe(422);
+    expect((await render("key_web", "other-user-source-fixture")).status).toBe(
+      409,
+    );
+    const renderRegistered = () =>
+      render("key_target", "first-source-render-fixture");
+    freeStorageBytes = 0;
+    expect((await renderRegistered()).status).toBe(503);
+    freeStorageBytes = 1;
+    const rendered = await renderRegistered();
+    expect(rendered.status).toBe(201);
+    const { jobId, jobTicket } = (await rendered.json()) as {
+      jobId: string;
+      jobTicket: string;
+    };
+    await expect(
+      tickets.verify(jobTicket, "status", jobId),
+    ).resolves.toMatchObject({
+      api_key_id: "key_target",
+      auth_scope: "render:create",
+    });
+    expect(database.jobs.get(jobId)).toMatchObject({
+      user_id: "user_target",
+      service_account_id: "sa_target",
+      api_key_id: "key_target",
+      source_id: sourceId,
+    });
+    expect(database.sources.get(sourceId)?.owner_user_id).toBe("user_target");
+    freeStorageBytes = 0;
+    const duplicate = await renderRegistered();
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toMatchObject({ jobId });
+    const replay = await register();
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({
+      sourceId,
+      uploadRequired: false,
+    });
   });
 });

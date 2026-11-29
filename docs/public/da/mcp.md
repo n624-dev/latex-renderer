@@ -40,19 +40,20 @@ Send dokumentteksten til assistenten for at generere PDF og SVG, diagnosticere f
 
 > [!DETAILS] Værktøjer og oplysninger til udviklere
 >
-> | Kategori | Værktøjer |
-> | --- | --- |
-> | Profil | `get_profile` |
-> | Kilde | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref` |
+> | Kategori        | Værktøjer                                                                                                                                                                                                             |
+> | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | Profil          | `get_profile`                                                                                                                                                                                                         |
+> | Kilde           | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Gemte projekter | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
-> | Rendering | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render` |
-> | Kontrol | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts` |
-> | Miljø | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts` |
+> | Rendering       | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
+> | Kontrol         | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
+> | Miljø           | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identitet og rettigheder.** `get_profile` returnerer kun et stabilt, uigennemsigtigt ID for den godkendte bruger. Det er uændret ved tokenfornyelse og genforbindelse og indeholder ikke mailadresse eller vist navn. Hvert værktøj angiver sine OAuth-adgangsomfang i listen og kontrollerer dem ved udførelse.
 > - **Oprettelse af input og grænser**
 >   - For mindre inputsæt med flere filer skal du kalde `create_source` med tekst eller base64. Grænserne er 4 MiB i alt, 1 MiB per fil og 100 filer. Lavere servergrænser har forrang. Det endelige ZIP-arkiv kontrolleres også.
 >   - Reservér et større ZIP-arkiv med `begin_source_upload`, send base64-dele på højst 512 KiB med `upload_source_chunk` i rækkefølge efter forskydning, og afslut med `finalize_source_upload`. Standardgrænserne er 20 MiB per ZIP, 100 MiB udpakket, 500 filer og 20 MiB per fil. Uafsluttede uploads udløber efter 10 minutter. I `get_renderer_capabilities` finder du de direkte grænser `directBytes`, `directFiles`, `directFileBytes` og ZIP-grænserne `uploadBytes`, `files`, `fileBytes`.
+>   - Hvis en filopdatering i en revision overskrider størrelsesgrænsen, viser fejlen grænsen i byte og henviser til upload i dele. Hvis `finalize_source_upload` afviser et ZIP-arkiv, der overskrider en grænse, fjernes reservationen og de uploadede dele med det samme.
 >   - `update_source_file` og `delete_source_file` bevarer det tidligere input og returnerer en ny uforanderlig revision. Input oprettet i Remote MCP kan renderes direkte med `sourceId`. Brug kun `create_source_ref` til at oprette et `sourceRef`, hvis du skal overføre adgang til en anden grænseflade for samme ejer i 15 minutter.
 > - **Projekter og revisioner.** Opret målprojektet med `create_project`, og gem det klargjorte input som fast revision med `attach_project_revision`. Rediger med `update_project_file` eller `delete_project_file` for at registrere nyt input og ny revision samlet og bevare den tidligere. `render_project_revision` opretter en konvertering tilknyttet historikken. Projekterne tilhørende en bruger deles med webappen, CLI og det offentlige API. Det kan kombineres med midlertidige input og job. Slet kun efter udtrykkelig anmodning fra brugeren.
 > - **Tidlig PDF og nye SVG-forsøg.** Hent PDF-filen, så snart den er endelig. `stages.pdf` og `stages.svg` beskriver hver fase, mens jobstatus viser det samlede resultat. Hvis kun SVG fejler, gentager `retry_svg_render` udtrækket og bevarer PDF, job-ID og input. Brug samme `idempotencyKey`, når du sender den samme forespørgsel igen, og en anden værdi ved et nyt forsøg. Der er højst 8 forsøg inklusive det første, uden forlængelse af PDF-filens opbevaringstid. Brug `retry_render` til ældre job uden kontrolpunkt. I `get_render_diagnostics` skal du angive `stage` som `pdf` eller `svg` for at læse loggen for hver fase. Udelades værdien, prioriteres SVG-fejlen.
@@ -87,18 +88,24 @@ Brug `n624-latex setup repair` til at reparere uændrede registreringer oprettet
 
 ## Værktøjer i Local MCP {#local-mcpのツール}
 
-| Værktøj | Handling |
-| --- | --- |
-| `upload_source` | Klargør en mappe eller et ZIP-arkiv som input |
-| `create_render_job` | Opret et job fra `sourceId + entrypoint` med mulighed for at anmode om SVG i `outputs` |
-| `render_project` | Klargør input, konvertér og hent i ét kald, med valgfri SVG i `outputs` |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | Læs projekter, revisioner og jobhistorik |
-| `create_project` / `rename_project` / `delete_project` | Administrer gemte projekter |
-| `attach_project_revision` / `render_project_revision` | Gem uploadet input, og opret et job fra en fast revision |
-| `get_render_status` | Kontroller jobstatus |
-| `download_render_artifacts` | Hent PDF, SVG, logfiler og strukturerede fejl |
-| `cancel_render` | Annuller et aktivt job |
-| `delete_render` | Slet et afsluttet job |
+| Værktøj                                                                                                    | Handling                                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | Klargør en mappe eller et ZIP-arkiv som input                                                                                 |
+| `create_render_job`                                                                                        | Opret et job fra `sourceId + entrypoint` med mulighed for at anmode om SVG i `outputs`                                        |
+| `render_project`                                                                                           | Klargør input, konvertér og hent i ét kald, med valgfri SVG i `outputs`                                                       |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Læs projekter, revisioner og jobhistorik                                                                                      |
+| `create_project` / `rename_project` / `delete_project`                                                     | Administrer gemte projekter                                                                                                   |
+| `attach_project_revision` / `render_project_revision`                                                      | Gem uploadet input, og opret et job fra en fast revision                                                                      |
+| `get_render_status`                                                                                        | Kontroller jobstatus                                                                                                          |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | Se renderingsmiljøet og forfatterprofiler (`render:create`)                                                                   |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | Kontrollér eller søg efter pakker og skrifttyper (`render:create`)                                                            |
+| `check_document_requirements` / `probe_document_requirements`                                              | Kontrollér dokumentkrav eller sæt en prøve i kø (`render:create`)                                                             |
+| `retry_render` / `retry_svg_render`                                                                        | Prøv hele jobbet eller kun SVG-trinnet igen (`render:create`)                                                                 |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Læs diagnostik, logudsnit og manifest for et eget job (`render:read:own`)                                                     |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Beskær eller saml PDF-forhåndsvisninger, slå positioner op med SyncTeX, eller sammenlign PDF-rapporter (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | Hent PDF, SVG, logfiler og strukturerede fejl                                                                                 |
+| `cancel_render`                                                                                            | Annuller et aktivt job                                                                                                        |
+| `delete_render`                                                                                            | Slet et afsluttet job                                                                                                         |
 
 > [!DETAILS] Regler for Local MCP-værktøjer
 >

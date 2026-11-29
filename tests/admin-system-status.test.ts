@@ -4,6 +4,35 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { createDashboard } from "../apps/admin-web/src/browser/admin/dashboard.js";
 
+it(
+  "reports a future database heartbeat as unavailable without a host status reader",
+  () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      database.migrate();
+      const at = new Date(Date.now() + 60_000).toISOString();
+      database.settings.upsert(
+        "worker_heartbeat",
+        { workerId: "test", at },
+        "test",
+        at,
+      );
+      const service = new AdminSystemService({
+        database,
+        writeEnabled: true,
+      } as never);
+      expect(service.status().rendering).toMatchObject({
+        operational: false,
+        state: "unavailable",
+        fresh: false,
+        lastHeartbeatAt: at,
+      });
+    } finally {
+      database.close();
+    }
+  },
+);
+
 it.each([
   { offset: 1_000, fresh: true, state: "running" },
   { offset: 1_001, fresh: false, state: "unavailable" },

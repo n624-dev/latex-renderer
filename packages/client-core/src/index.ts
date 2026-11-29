@@ -47,6 +47,7 @@ import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
 import { pollUntilTerminal } from "./polling.js";
 import {
+  abortable,
   createJobTicketAccess,
   type JobTicketAccess,
 } from "./job-ticket-access.js";
@@ -56,6 +57,7 @@ import {
   ensureSecureDirectory,
   assertSafeOutputFile,
 } from "./output-safety.js";
+export { ensureSecureDirectory } from "./output-safety.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";
 export { openLocalTarget } from "./open-local-target.js";
@@ -196,10 +198,10 @@ export async function renderProject(
       options.outputDirectory === undefined
         ? undefined
         : resolve(options.outputDirectory);
+  const limits = await sourceLimits(client, options.signal);
   const temporary = await mkdtemp(join(tmpdir(), "latex-render-"));
   try {
     const zipPath = join(temporary, "source.zip");
-    const limits = await client.sourceLimits?.({ signal: options.signal });
     const prepared = await prepareInputArchive(
       input,
       zipPath,
@@ -268,11 +270,11 @@ export async function compileProjectPdf(
       400,
     );
   await assertSafeOutputFile(destination);
+  const limits = await sourceLimits(client, options.signal);
   const work = await mkdtemp(join(tmpdir(), "n624-latex-"));
   let jobId: string | undefined;
   try {
     const zip = join(work, "source.zip");
-    const limits = await client.sourceLimits?.({ signal: options.signal });
     const archive = await createProjectArchive(
       root,
       zip,
@@ -396,14 +398,17 @@ export async function compileProjectPdf(
 }
 
 export async function uploadProjectSource(
-  client: ClientTransport,
+  client: Pick<
+    ClientTransport,
+    "sourceLimits" | "createSource" | "uploadSource"
+  >,
   projectPath: string,
-  options: ClientCoreOptions = {},
+  options: ClientCoreOptions & { idempotencyKey?: string } = {},
 ): Promise<UploadedSource> {
+  const limits = await sourceLimits(client, options.signal);
   const temporary = await mkdtemp(join(tmpdir(), "latex-source-"));
   try {
     const zipPath = join(temporary, "source.zip"),
-      limits = await client.sourceLimits?.({ signal: options.signal }),
       prepared = await prepareInputArchive(
         resolve(projectPath),
         zipPath,
@@ -418,10 +423,18 @@ export async function uploadProjectSource(
       zipPath,
       prepared.source,
       options,
+      options.idempotencyKey,
     );
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
+}
+
+function sourceLimits(
+  client: Pick<ClientTransport, "sourceLimits">,
+  signal?: AbortSignal,
+) {
+  return abortable(signal, async () => client.sourceLimits?.({ signal }));
 }
 
 export async function createSourceRenderJob(
@@ -742,16 +755,17 @@ function assertExtractedSize(bytes: number, limits: Readonly<ResourceLimits>): v
 }
 
 async function reserveAndUploadSource(
-  client: ClientTransport,
+  client: Pick<ClientTransport, "createSource" | "uploadSource">,
   zipPath: string,
   source: { size: number; sha256: string; files: number },
   options: ClientCoreOptions,
+  idempotencyKey: string = randomUUID(),
 ): Promise<UploadedSource> {
   options.signal?.throwIfAborted();
   const ticket = await client.createSource(
     source.size,
     source.sha256,
-    randomUUID(),
+    idempotencyKey,
     { signal: options.signal },
   );
   if (ticket.uploadRequired)

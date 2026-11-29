@@ -1,22 +1,37 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import yazl from "yazl";
+import { SignJWT } from "jose";
 import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import { ApiKeyService } from "@latex-renderer/auth";
-import { RendererDatabase } from "@latex-renderer/database";
+import {
+  artifactStoragePath,
+  RendererDatabase,
+} from "@latex-renderer/database";
+import { RendererClient } from "../packages/api-client/src/index.js";
+import {
+  downloadJobArtifacts,
+  getJob,
+} from "../packages/client-core/src/index.js";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
+import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { TicketService } from "@latex-renderer/ticket";
+import { sha256Hex } from "@latex-renderer/shared";
 import { gatewayRoute, proxyGatewayJson } from "../packages/gateway-core/src/index.js";
 import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
+import { createRendererApp } from "../apps/renderer-api/src/app.js";
 
 const databases: RendererDatabase[] = [];
 const roots: string[] = [];
 afterEach(async () => {
+  vi.unstubAllGlobals();
   for (const database of databases.splice(0)) database.close();
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
@@ -43,6 +58,11 @@ it("reads saved revision files only with the explicit scope and matching owner",
   const write = pipeline(zip.outputStream, createWriteStream(join(sourceDirectory, "source.zip")));
   zip.end();
   await write;
+  const archive = await readFile(join(sourceDirectory, "source.zip"));
+  const sha256 = sha256Hex(archive);
+  f.database.raw
+    .prepare("UPDATE sources SET size=?, sha256=? WHERE id=?")
+    .run(archive.length, sha256, sourceId);
 
   f.database.raw.prepare(
     `INSERT INTO users(id,access_subject,email,display_name,role,status,security_version,created_by,created_at,updated_at)
@@ -75,6 +95,261 @@ it("reads saved revision files only with the explicit scope and matching owner",
     projectId, revisionId, sourceId, path: "main.tex",
     text: "𝑥", offset: 3, unit: "utf16", totalUnits: 5, nextOffset: null,
   });
+  const zipPath = endpoint.replace(/files$/, "source.zip");
+  const requestZip = (token: string) =>
+    f.app.request(zipPath, { headers: { Authorization: `Bearer ${token}` } });
+  expect((await requestZip(base.token)).status).toBe(403);
+  expect((await requestZip(other.token)).status).toBe(404);
+  const downloaded = await requestZip(own.token);
+  expect(downloaded.status).toBe(200);
+  expect(downloaded.headers.get("Content-Type")).toBe("application/zip");
+  expect(downloaded.headers.get("Content-Length")).toBe(String(archive.length));
+  expect(downloaded.headers.get("X-Source-Zip-Size")).toBe(String(archive.length));
+  expect(downloaded.headers.get("ETag")).toBe(`"${sha256}"`);
+  expect(downloaded.headers.get("Content-Disposition")).toContain(
+    `${revisionId}.zip`,
+  );
+  expect(Buffer.from(await downloaded.arrayBuffer())).toEqual(archive);
+  await rm(join(sourceDirectory, "source.zip"));
+  expect((await requestZip(own.token)).status).toBe(410);
+});
+
+it("enforces the state and cleanup scope split and reuses Project state and retention rules", async () => {
+  const f = fixture({ maxStorage: 10000, maxQueue: 20 });
+  const timestamp = new Date().toISOString();
+  const projectId = `project_${"1".repeat(32)}`;
+  const oldRevision = `revision_${"2".repeat(32)}`;
+  const latest = `revision_${"3".repeat(32)}`;
+  const sourceId = readySource(f.database);
+  f.database.projects.insert({
+    id: projectId,
+    ownerUserId: "user",
+    displayName: "Project",
+    timestamp,
+  });
+  for (const id of [oldRevision, latest]) {
+    f.database.projects.insertRevision({
+      id,
+      projectId,
+      sourceId,
+      displayName: "Revision",
+      originalFilename: "main.tex",
+      entrypoint: id === latest ? "main.tex" : "old.tex",
+      timestamp,
+    });
+  }
+  f.database.raw
+    .prepare(
+      `INSERT INTO users(id,access_subject,email,display_name,role,status,security_version,created_by,created_at,updated_at)
+     VALUES ('other','other-subject','other@example.test','Other','user','active',1,'test',?,?)`,
+    )
+    .run(timestamp, timestamp);
+  f.database.serviceAccounts.insert({
+    id: "other-account",
+    ownerUserId: "other",
+    name: "Other",
+    clientType: "generic",
+    timestamp,
+  });
+  const render = insertKey(f, "service", ["render:create"]);
+  const stateRead = insertKey(f, "service", ["render:project:state:read"]);
+  const stateWrite = insertKey(f, "service", ["render:project:state:write"]);
+  const projectRead = insertKey(f, "service", ["render:project:read"]);
+  const cleanup = insertKey(f, "service", ["render:project:delete"]);
+  const outsider = insertKey(f, "other-account", [
+    "render:create",
+    "render:project:state:read",
+    "render:project:state:write",
+    "render:project:read",
+    "render:project:delete",
+  ]);
+  const { jobId } = (
+    await f.service.create(
+      f.apiKeys.authenticate(render.token),
+      { sourceId, project: { projectId, revisionId: latest } },
+      "saved-revision-pdf-review-2026",
+    )
+  ).value;
+  f.database.raw
+    .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+    .run(timestamp, jobId);
+  const pdfSha256 = "a".repeat(64);
+  f.database.artifacts.insert({
+    id: "review-pdf",
+    job_id: jobId,
+    type: "pdf",
+    relative_path: "result.pdf",
+    storage_generation: null,
+    size: 1,
+    sha256: pdfSha256,
+    created_at: timestamp,
+  });
+  const request = (
+    token: string,
+    method: string,
+    suffix: string,
+    body?: object,
+  ) =>
+    f.app.request(`/internal/v1/projects/${projectId}${suffix}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const condition = {
+    kind: "preserve",
+    basis: "user_specified",
+    text: "Keep the layout",
+  };
+  const conditions = { expectedVersion: 0, entries: [condition] };
+  const adoption = { revisionId: latest, expectedRevisionId: null };
+  const review = {
+    jobId,
+    revisionId: latest,
+    pdfSha256,
+    conditionsVersion: 1,
+    guideVersion: null,
+    checks: [{ type: "visual", status: "passed", pages: [1] }],
+  };
+  const selection = { revisionIds: [oldRevision] };
+  const protection = { revisionId: oldRevision, protected: true };
+  const denied: [string, string, string, object?][] = [
+    [stateWrite.token, "GET", "/document-state"],
+    [stateRead.token, "PATCH", "/document-state/conditions", conditions],
+    [render.token, "POST", "/document-state/adoption", adoption],
+    [stateWrite.token, "GET", "/pdf-reviews"],
+    [stateRead.token, "POST", "/pdf-reviews", review],
+    [stateRead.token, "GET", "/storage-usage"],
+    [projectRead.token, "POST", "/revision-protection", protection],
+    [cleanup.token, "POST", "/revision-cleanup/plan", selection],
+    [
+      render.token,
+      "POST",
+      "/revision-cleanup/apply",
+      { ...selection, planHash: "0".repeat(64) },
+    ],
+  ];
+  for (const [token, method, path, body] of denied) {
+    expect((await request(token, method, path, body)).status, path).toBe(403);
+    expect(
+      (await request(outsider.token, method, path, body)).status,
+      path,
+    ).toBe(404);
+  }
+  const call = async (
+    token: string,
+    method: string,
+    path: string,
+    body?: object,
+  ) => {
+    const result = await request(token, method, path, body);
+    expect(result.status, path).toBe(200);
+    return (await result.json()) as unknown;
+  };
+  await expect(
+    call(stateWrite.token, "PATCH", "/document-state/conditions", conditions),
+  ).resolves.toEqual({
+    projectId,
+    version: 1,
+    entries: [condition],
+    changed: true,
+  });
+  const conflict = await request(
+    stateWrite.token,
+    "PATCH",
+    "/document-state/conditions",
+    conditions,
+  );
+  expect(conflict.status).toBe(409);
+  await expect(conflict.json()).resolves.toMatchObject({
+    error: { code: "DOCUMENT_CONDITIONS_CONFLICT", currentVersion: 1 },
+  });
+  await expect(
+    call(stateWrite.token, "POST", "/document-state/adoption", adoption),
+  ).resolves.toEqual({ projectId, adoptedRevisionId: latest });
+  const history = encodeURIComponent(
+    JSON.stringify({ revisionId: latest, offset: 0 }),
+  );
+  await expect(
+    call(
+      stateRead.token,
+      "GET",
+      `/document-state?conditionsVersion=1&history=${history}`,
+    ),
+  ).resolves.toMatchObject({
+    projectId,
+    adoptedRevisionId: latest,
+    conditions: { version: 1, entries: [condition] },
+    revisionChanges: { revisionId: latest, items: [], nextOffset: null },
+  });
+  expect(
+    (await request(stateRead.token, "GET", "/document-state?history=%7B"))
+      .status,
+  ).toBe(400);
+  const wrongPdf = await request(stateWrite.token, "POST", "/pdf-reviews", {
+    ...review,
+    pdfSha256: "b".repeat(64),
+  });
+  expect(wrongPdf.status).toBe(409);
+  await expect(
+    call(stateWrite.token, "POST", "/pdf-reviews", review),
+  ).resolves.toMatchObject({ review: { projectId, ...review } });
+  await expect(
+    call(stateRead.token, "GET", "/pdf-reviews?offset=0"),
+  ).resolves.toMatchObject({ projectId, items: [review], nextOffset: null });
+  await expect(
+    call(projectRead.token, "GET", "/storage-usage"),
+  ).resolves.toMatchObject({
+    projectId,
+    project: { sourceCount: 1, sourceBytes: 1 },
+    user: { quotaBytes: 10000 },
+  });
+
+  const plan = async () =>
+    (await call(
+      projectRead.token,
+      "POST",
+      "/revision-cleanup/plan",
+      selection,
+    )) as {
+      planHash: string;
+      entries: { reasons: string[] }[];
+    };
+  const original = await plan();
+  expect(original.entries[0]?.reasons).toEqual([]);
+  await expect(
+    call(render.token, "POST", "/revision-protection", protection),
+  ).resolves.toEqual({ projectId, ...protection });
+  expect((await plan()).entries[0]?.reasons).toEqual(["protected"]);
+  const stale = await request(
+    cleanup.token,
+    "POST",
+    "/revision-cleanup/apply",
+    { ...selection, planHash: original.planHash },
+  );
+  expect(stale.status).toBe(409);
+  await expect(stale.json()).resolves.toMatchObject({
+    error: { code: "REVISION_CLEANUP_CHANGED" },
+  });
+  await call(render.token, "POST", "/revision-protection", {
+    ...protection,
+    protected: false,
+  });
+  await expect(
+    call(cleanup.token, "POST", "/revision-cleanup/apply", {
+      ...selection,
+      planHash: (await plan()).planHash,
+    }),
+  ).resolves.toEqual({
+    projectId,
+    removed: [oldRevision],
+    estimatedSourceBytes: 0,
+  });
+  expect(
+    f.database.projects.revisionOwned(oldRevision, "user"),
+  ).toBeUndefined();
 });
 
 it("requires an authorized rendering key to disclose the effective ZIP limits", async () => {
@@ -235,6 +510,91 @@ it("inspects only the exact PDF of a job owned by an explicitly authorized key",
 
 describe("render ticket admission", () => {
   it.each(["legacy", "source"] as const)(
+    "binds the %s creation ticket to render:create for a create-only key",
+    async (mode) => {
+      const f = fixture({ maxStorage: 100, maxQueue: 20 });
+      const key = insertKey(f, "service", ["render:create"]);
+      const input =
+        mode === "legacy"
+          ? { size: 1, sha256: "b".repeat(64) }
+          : { sourceId: readySource(f.database) };
+      const {
+        value: { jobId, jobTicket },
+      } = await f.service.create(
+        f.apiKeys.authenticate(key.token),
+        input,
+        "create-only-job-ticket-fixture",
+      );
+      for (const scope of ["status", "download"] as const) {
+        await expect(
+          f.tickets.verify(jobTicket, scope, jobId),
+        ).resolves.toMatchObject({
+          api_key_id: key.id,
+          auth_scope: "render:create",
+        });
+      }
+      f.database.raw
+        .prepare("UPDATE api_keys SET scopes_json=? WHERE id=?")
+        .run('["render:read:own"]', key.id);
+      for (const scope of ["status", "download"] as const) {
+        await expect(
+          f.tickets.verify(jobTicket, scope, jobId),
+        ).rejects.toMatchObject({
+          code: "JOB_NOT_FOUND",
+          status: 404,
+        });
+      }
+    },
+  );
+
+  it("accepts legacy Job tickets within 30 minutes and rejects unknown authorization claims", async () => {
+    const f = fixture({ maxStorage: 100, maxQueue: 20 });
+    const {
+      value: { jobId },
+    } = await f.service.create(
+      f.actor,
+      { sourceId: readySource(f.database) },
+      "legacy-job-ticket-fixture",
+    );
+    f.database.raw
+      .prepare("UPDATE api_keys SET scopes_json='[]' WHERE id=?")
+      .run(f.actor.apiKeyId);
+    const now = Math.floor(Date.now() / 1000);
+    const sign = (issuedAt: number, claims: { auth_scope?: unknown } = {}) =>
+      new SignJWT({
+        job_id: jobId,
+        user_id: f.actor.userId,
+        service_account_id: f.actor.serviceAccountId,
+        api_key_id: f.actor.apiKeyId,
+        user_security_version: f.actor.userSecurityVersion,
+        service_account_security_version: f.actor.serviceAccountSecurityVersion,
+        scopes: ["status", "download"],
+        ...claims,
+      })
+        .setProtectedHeader({ alg: "HS256", typ: "JWT", kid: "v1" })
+        .setIssuer("latex-renderer")
+        .setAudience("latex-render")
+        .setIssuedAt(issuedAt)
+        .setExpirationTime(now + 60)
+        .setJti("legacy-job-ticket-fixture")
+        .sign(Buffer.alloc(32, 8));
+    const legacy = await sign(now - 60);
+    await expect(
+      f.tickets.verify(legacy, "status", jobId),
+    ).resolves.toMatchObject({
+      job_id: jobId,
+    });
+    await expect(
+      f.tickets.verify(await sign(now - 1801), "status", jobId),
+    ).rejects.toMatchObject({ code: "INVALID_TICKET", status: 401 });
+    for (const auth_scope of ["render:project:read", null]) {
+      await expect(
+        f.tickets.verify(await sign(now, { auth_scope }), "status", jobId),
+      ).rejects.toMatchObject({ code: "INVALID_TICKET_CLAIMS", status: 401 });
+    }
+  });
+
+  it.each(["legacy", "source"] as const)(
     "keeps %s Job renewal and replay bound to its original API key over HTTP",
     async (mode) => {
       const f = fixture({ maxStorage: 100, maxQueue: 20 }),
@@ -293,14 +653,17 @@ describe("render ticket admission", () => {
           });
         }
       }
-      const mismatched = await tickets.issueJob({
-        jobId: original.jobId,
-        userId: "user",
-        serviceAccountId: "service",
-        apiKeyId: keyB.id,
-        userSecurityVersion: 1,
-        serviceAccountSecurityVersion: 1,
-      });
+      const mismatched = await tickets.issueJob(
+        {
+          jobId: original.jobId,
+          userId: "user",
+          serviceAccountId: "service",
+          apiKeyId: keyB.id,
+          userSecurityVersion: 1,
+          serviceAccountSecurityVersion: 1,
+        },
+        "render:create",
+      );
       await expect(
         tickets.verify(mismatched, "status", original.jobId),
       ).rejects.toMatchObject({ code: "JOB_NOT_FOUND", status: 404 });
@@ -356,6 +719,14 @@ describe("render ticket admission", () => {
     const projectId = `project_${"1".repeat(32)}`;
     const revisionId = `revision_${"2".repeat(32)}`;
     const timestamp = new Date().toISOString();
+    database.serviceAccounts.insert({
+      id: "other-service",
+      ownerUserId: "user",
+      name: "Other Service",
+      clientType: "generic",
+      timestamp,
+    });
+    const sameOwner = insertKey(f, "other-service");
     database.projects.insert({ id: projectId, ownerUserId: "user", displayName: "Shared", timestamp });
     database.projects.insertRevision({
       id: revisionId, projectId, sourceId, displayName: "Revision",
@@ -381,6 +752,9 @@ describe("render ticket admission", () => {
     await expect(history(independent.token)).resolves.toMatchObject({
       items: [{ id: jobId, detailAccess: "different_connection" }],
     });
+    await expect(history(sameOwner.token)).resolves.toMatchObject({
+      items: [{ id: jobId, detailAccess: "different_connection" }],
+    });
     await expect(history(rotated.apiKey)).resolves.toMatchObject({
       items: [{ id: jobId, detailAccess: "available" }],
     });
@@ -391,8 +765,22 @@ describe("render ticket admission", () => {
     expect(() => apiKeys.authenticate(original.token)).toThrow(/revoked/);
     await expect(tickets.verify(jobTicket, "status", jobId))
       .rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
-    await expect(service.renew(apiKeys.authenticate(independent.token), jobId))
-      .rejects.toMatchObject({ code: "JOB_NOT_FOUND" });
+    await expect(
+      service.renewForApiKey(apiKeys.authenticate(independent.token), jobId),
+    ).rejects.toMatchObject({ code: "JOB_NOT_FOUND" });
+    const sharedSourceJob = await service.create(
+      apiKeys.authenticate(sameOwner.token),
+      input,
+      "rotation-shared-source-fixture",
+    );
+    expect(sharedSourceJob.value.jobId).not.toBe(jobId);
+    expect(database.jobs.getVisible(sharedSourceJob.value.jobId)).toMatchObject(
+      {
+        source_id: sourceId,
+        project_revision_id: revisionId,
+        api_key_id: sameOwner.id,
+      },
+    );
     const successor = apiKeys.authenticate(rotated.apiKey);
     const replayed = await service.create(successor, input, idempotencyKey);
     expect(replayed).toMatchObject({ status: 200, value: { jobId } });
@@ -400,7 +788,10 @@ describe("render ticket admission", () => {
       .resolves.toMatchObject({ api_key_id: rotated.id });
 
     const latest = actions.rotate(owner, rotated.id);
-    const access = await service.renew(apiKeys.authenticate(latest.apiKey), jobId);
+    const access = await service.renewForApiKey(
+      apiKeys.authenticate(latest.apiKey),
+      jobId,
+    );
     await expect(tickets.verify(access.jobTicket, "download", jobId))
       .resolves.toMatchObject({ api_key_id: latest.id });
     await expect(tickets.verify(replayed.value.jobTicket, "status", jobId))
@@ -412,9 +803,260 @@ describe("render ticket admission", () => {
     expect(database.apiKeys.activeJobIdentity(original.id, new Date().toISOString())).toBeUndefined();
   });
 
-  it("rejects another key's SVG retry before mutating stages, audit or idempotency", async () => {
+  it("lets the successor manage existing Jobs through the CLI and Local MCP client paths", async () => {
+    const storageRoot = await mkdtemp(join(tmpdir(), "rotated-job-"));
+    roots.push(storageRoot);
+    const f = fixture({ maxStorage: 100, maxQueue: 20, storageRoot });
+    const { database, service, apiKeys, tickets } = f;
+    const original = insertKey(f, "service");
+    const independent = insertKey(f, "service");
+    const timestamp = new Date().toISOString();
+    database.users.insertInvitation({
+      id: "other-user",
+      email: "other-rotation@example.test",
+      role: "user",
+      displayName: "Other",
+      createdBy: "fixture",
+      timestamp,
+    });
+    for (const [id, ownerUserId] of [
+      ["same-user-account", "user"],
+      ["other-account", "other-user"],
+    ] as const) {
+      database.serviceAccounts.insert({
+        id,
+        ownerUserId,
+        name: id,
+        clientType: "generic",
+        timestamp,
+      });
+    }
+    const sameUser = insertKey(f, "same-user-account");
+    const otherUser = insertKey(f, "other-account");
+    const sourceId = readySource(database);
+    const actor = apiKeys.authenticate(original.token);
+    const completed = (
+      await service.create(actor, { sourceId }, "rotation-completed-fixture")
+    ).value;
+    const queued = (
+      await service.create(actor, { sourceId }, "rotation-queued-fixture")
+    ).value;
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(timestamp, completed.jobId);
+    const pdf = Buffer.from("%PDF-1.7\nfixture\n");
+    const artifact = {
+      id: "rotation-artifact",
+      job_id: completed.jobId,
+      type: "pdf",
+      relative_path: "result.pdf",
+      size: pdf.length,
+      sha256: createHash("sha256").update(pdf).digest("hex"),
+      created_at: timestamp,
+    };
+    database.artifacts.insert(artifact);
+    const path = artifactStoragePath(storageRoot, artifact);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, pdf);
+    const admissionAudit = () =>
+      database.raw
+        .prepare(
+          "SELECT * FROM audit_logs WHERE target_id=? AND action='render.queued'",
+        )
+        .get(completed.jobId);
+    const beforeRotation = admissionAudit();
+    expect(beforeRotation).toMatchObject({
+      actor_id: "service",
+      actor_type: "service_account",
+    });
+    const admin = {
+      type: "user",
+      id: "user",
+      userId: "user",
+      role: "owner",
+    } as const;
+    const keys = new AdminApiKeysService({ database, apiKeys });
+    const successor = keys.rotate(admin, original.id);
+
+    const origin = "https://latex.example.com";
+    const renderer = createRendererApp({
+      database,
+      tickets,
+      storageRoot,
+      maxUploadBytes: 1024,
+      minFreeStorageBytes: 0,
+      artifactRetentionHours: 24,
+    });
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        expect(url.origin).toBe(origin);
+        const route = gatewayRoute(url.pathname, request.method);
+        return typeof route === "object"
+          ? await proxyGatewayJson({
+              ...route,
+              requestId: "rotation-fixture",
+              request,
+              fetchUpstream: async (target, options) =>
+                await f.app.request(target, options),
+            })
+          : await renderer.request(request);
+      },
+    );
+    const oldClient = new RendererClient(origin, original.token);
+    await expect(getJob(oldClient, completed.jobId)).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(
+      oldClient.job(completed.jobId, completed.jobTicket),
+    ).rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
+    await expect(
+      oldClient.action(queued.jobId, queued.jobTicket, "cancel"),
+    ).rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
+    for (const key of [independent, sameUser, otherUser]) {
+      const unrelated = new RendererClient(origin, key.token);
+      await expect(getJob(unrelated, completed.jobId)).rejects.toMatchObject({
+        code: "JOB_NOT_FOUND",
+      });
+    }
+    const client = new RendererClient(origin, successor.apiKey);
+    const operations = createMcpOperations({
+      clientFactory: () => Promise.resolve(client),
+    });
+    await expect(
+      operations.getRenderStatus(queued.jobId),
+    ).resolves.toMatchObject({
+      success: true,
+      result: { job: { id: queued.jobId, status: "queued" } },
+    });
+    await expect(getJob(client, completed.jobId)).resolves.toMatchObject({
+      id: completed.jobId,
+      status: "succeeded",
+    });
+    const output = join(storageRoot, "download");
+    const downloaded = await downloadJobArtifacts(
+      client,
+      completed.jobId,
+      output,
+    );
+    expect(downloaded.job.id).toBe(completed.jobId);
+    expect(await readFile(join(output, "result.pdf"))).toEqual(pdf);
+    const remote = new RemoteRenderService(
+      database,
+      storageRoot,
+      "test",
+      origin,
+    );
+    const oauthOwner = { userId: actor.userId, scopes: ["mcp"] } as const;
+    expect(() => remote.job(oauthOwner, completed.jobId)).toThrow(
+      expect.objectContaining({ code: "JOB_NOT_FOUND" }),
+    );
+    await expect(
+      remote.artifact(oauthOwner, completed.jobId, "result.pdf"),
+    ).rejects.toMatchObject({ code: "JOB_NOT_FOUND" });
+    expect(() => remote.cancel(oauthOwner, queued.jobId)).toThrow(
+      expect.objectContaining({ code: "JOB_NOT_FOUND" }),
+    );
+    expect(() => remote.delete(oauthOwner, completed.jobId)).toThrow(
+      expect.objectContaining({ code: "JOB_NOT_FOUND" }),
+    );
+    expect(database.jobs.getVisible(completed.jobId)).toMatchObject({
+      user_id: "user",
+      service_account_id: "service",
+      api_key_id: original.id,
+    });
+    expect(admissionAudit()).toEqual(beforeRotation);
+    await expect(operations.cancelRender(queued.jobId)).resolves.toMatchObject({
+      success: true,
+      result: { requested: true },
+    });
+    await expect(
+      operations.deleteRender(completed.jobId),
+    ).resolves.toMatchObject({
+      success: true,
+      result: { requested: true },
+    });
+    expect(database.jobs.get(queued.jobId)?.cancel_requested_at).toEqual(
+      expect.any(String),
+    );
+    expect(database.jobs.get(completed.jobId)?.status).toBe("deleting");
+  });
+
+  it("denies renewal without the read scope and denies queued work and tickets after account disable", async () => {
+    const f = fixture({ maxStorage: 100, maxQueue: 20 });
+    const { database, service, apiKeys, tickets } = f;
+    const original = insertKey(f, "service");
+    const {
+      value: { jobId },
+    } = await service.create(
+      apiKeys.authenticate(original.token),
+      { sourceId: readySource(database) },
+      "rotation-scope-fixture",
+    );
+    const keys = new AdminApiKeysService({ database, apiKeys });
+    const admin = {
+      type: "user",
+      id: "user",
+      userId: "user",
+      role: "owner",
+    } as const;
+    const successor = keys.rotate(admin, original.id);
+    const { jobTicket } = await service.renewForApiKey(
+      apiKeys.authenticate(successor.apiKey),
+      jobId,
+    );
+    const updateScopes = database.raw.prepare(
+      "UPDATE api_keys SET scopes_json=? WHERE id=?",
+    );
+    const renew = () =>
+      f.app.request(`/internal/v1/jobs/${jobId}/ticket`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${successor.apiKey}` },
+      });
+    for (const scope of ["status", "download"] as const) {
+      await expect(
+        tickets.verify(jobTicket, scope, jobId),
+      ).resolves.toMatchObject({
+        api_key_id: successor.id,
+        auth_scope: "render:read:own",
+      });
+    }
+    updateScopes.run('["render:create"]', successor.id);
+    expect((await renew()).status).toBe(403);
+    for (const scope of ["status", "download"] as const) {
+      await expect(
+        tickets.verify(jobTicket, scope, jobId),
+      ).rejects.toMatchObject({ code: "JOB_NOT_FOUND", status: 404 });
+    }
+    updateScopes.run('["render:read:own"]', successor.id);
+    expect(database.worker.subjectState(jobId)).toBeUndefined();
+    expect((await renew()).status).toBe(200);
+    updateScopes.run('["render:create","render:read:own"]', successor.id);
+    expect(
+      database.serviceAccounts.setStatus(
+        "service",
+        "disabled",
+        new Date().toISOString(),
+      ),
+    ).toBe(1);
+    const disabled = await renew();
+    expect(disabled.status).toBe(403);
+    await expect(disabled.json()).resolves.toMatchObject({
+      error: { code: "ACCOUNT_DISABLED" },
+    });
+    await expect(
+      tickets.verify(jobTicket, "status", jobId),
+    ).rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
+    expect(database.worker.subjectState(jobId)?.sa_status).toBe("disabled");
+  });
+
+  it("allows the successor's SVG retry while rejecting an unrelated key without side effects", async () => {
     const f = fixture({ maxStorage: 100, maxQueue: 20 }),
-      { database, service, tickets, actor } = f,
+      { database, service, tickets, apiKeys } = f,
+      original = insertKey(f, "service"),
+      actor = apiKeys.authenticate(original.token),
       keyB = insertKey(f, actor.serviceAccountId),
       actorB = f.apiKeys.authenticate(keyB.token),
       created = await service.create(
@@ -470,6 +1112,17 @@ describe("render ticket admission", () => {
         output_size: 1,
       },
     );
+    const admin = {
+      type: "user",
+      id: "user",
+      userId: "user",
+      role: "owner",
+    } as const;
+    const rotated = new AdminApiKeysService({ database, apiKeys }).rotate(
+      admin,
+      original.id,
+    );
+    const successor = apiKeys.authenticate(rotated.apiKey);
     const snapshot = () => ({
         job: database.jobs.getOwned(
           jobId,
@@ -491,21 +1144,28 @@ describe("render ticket admission", () => {
     ).rejects.toMatchObject({ code: "JOB_NOT_FOUND", status: 404 });
     expect(snapshot()).toEqual(before);
     const first = await service.create(
-      actor,
+      successor,
       { retrySvgJobId: jobId },
       retryKey,
     );
     expect(first.status).toBe(202);
+    expect(first.value).toMatchObject({
+      job: { id: jobId, stages: { svg: { status: "queued", attempt: 2 } } },
+    });
     await expect(
       tickets.verify(first.value.jobTicket, "status", jobId),
-    ).resolves.toMatchObject({ api_key_id: actor.apiKeyId });
+    ).resolves.toMatchObject({
+      api_key_id: successor.apiKeyId,
+      auth_scope: "render:create",
+    });
     const queued = snapshot();
     await expect(
       service.create(actorB, { retrySvgJobId: jobId }, retryKey),
     ).rejects.toMatchObject({ code: "JOB_NOT_FOUND", status: 404 });
     expect(snapshot()).toEqual(queued);
     expect(
-      (await service.create(actor, { retrySvgJobId: jobId }, retryKey)).status,
+      (await service.create(successor, { retrySvgJobId: jobId }, retryKey))
+        .status,
     ).toBe(200);
     expect(database.outputStages.publicState(jobId)?.svg).toMatchObject({
       status: "queued",

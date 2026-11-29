@@ -40,19 +40,20 @@ Przekaż asystentowi treść dokumentu, aby generować PDF i SVG, diagnozować b
 
 > [!DETAILS] Narzędzia i szczegóły dla programistów
 >
-> | Kategoria | Narzędzia |
-> | --- | --- |
-> | Profil | `get_profile` |
-> | Źródło | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref` |
+> | Kategoria         | Narzędzia                                                                                                                                                                                                             |
+> | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | Profil            | `get_profile`                                                                                                                                                                                                         |
+> | Źródło            | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Zapisane projekty | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
-> | Renderowanie | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render` |
-> | Diagnostyka | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts` |
-> | Środowisko | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts` |
+> | Renderowanie      | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
+> | Diagnostyka       | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
+> | Środowisko        | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Tożsamość i uprawnienia.** `get_profile` zwraca jedynie nieprzezroczysty, stabilny identyfikator uwierzytelnionego użytkownika. Pozostaje on taki sam po odnowieniu tokenów i ponownym połączeniu. Adres e-mail i nazwa wyświetlana są pomijane. Każde narzędzie deklaruje swoje zakresy OAuth na liście i sprawdza je przy wywołaniu.
 > - **Tworzenie wejść i limity**
 >   - Przy małym zestawie plików wywołaj `create_source` z tekstem lub danymi base64. Limity wynoszą łącznie 4 MiB, 1 MiB na plik i 100 plików. Obowiązują niższe limity serwera, jeśli takie ustawiono. Wynikowy ZIP także jest sprawdzany.
 >   - Większy ZIP zarezerwuj przez `begin_source_upload`, wyślij porcje base64 do 512 KiB przez `upload_source_chunk` w kolejności przesunięć i zakończ przez `finalize_source_upload`. Domyślne limity to 20 MiB na ZIP, 100 MiB po rozpakowaniu, 500 plików i 20 MiB na plik. Niedokończone przesyłanie wygasa po 10 minutach. W `get_renderer_capabilities` sprawdzisz limity wejścia bezpośredniego `directBytes`, `directFiles`, `directFileBytes` oraz ZIP `uploadBytes`, `files`, `fileBytes`.
+>   - Jeśli aktualizacja pliku w rewizji przekroczy limit rozmiaru, komunikat o błędzie poda limit w bajtach i wskaże przesyłanie w częściach. Jeśli `finalize_source_upload` odrzuci ZIP z powodu przekroczenia limitu, rezerwacja i przesłane części zostaną natychmiast usunięte.
 >   - `update_source_file` i `delete_source_file` zachowują poprzednie wejście i zwracają nową, niezmienną rewizję. Wejścia utworzone w Remote MCP możesz renderować bezpośrednio przez `sourceId`. Użyj `create_source_ref` do utworzenia `sourceRef` tylko wtedy, gdy potrzebujesz przekazać dostęp innemu interfejsowi na 15 minut w obrębie tego samego właściciela.
 > - **Projekty i rewizje.** Utwórz projekt docelowy przez `create_project` i zapisz przygotowane wejście jako stałą rewizję przez `attach_project_revision`. Edytuj przez `update_project_file` lub `delete_project_file`, by razem zapisać nowe wejście i rewizję, zachowując poprzednią. `render_project_revision` tworzy konwersję powiązaną z historią. Projekty użytkownika są wspólne dla strony, CLI i publicznego API. Możesz łączyć te operacje z wejściami i zadaniami tymczasowymi. Usuwaj dane wyłącznie na wyraźną prośbę użytkownika.
 > - **Wcześniejszy PDF i ponawianie SVG.** Pobierz PDF, gdy tylko będzie gotowy. `stages.pdf` i `stages.svg` opisują poszczególne etapy, a stan zadania wynik ogólny. Jeśli zawiedzie tylko SVG, `retry_svg_render` ponawia wyodrębnianie z zachowaniem PDF, identyfikatora zadania i wejścia. Do ponownego wysłania tego samego żądania użyj tego samego `idempotencyKey`, a do kolejnej próby innego. Dopuszczalnych jest do 8 prób łącznie z pierwszą, bez przedłużania przechowywania PDF. Dla starszych zadań bez punktu kontrolnego użyj `retry_render`. W `get_render_diagnostics` ustaw `stage` na `pdf` lub `svg`, by odczytać dziennik poszczególnego etapu. Po pominięciu parametru priorytet ma błąd SVG.
@@ -87,18 +88,24 @@ Do naprawy niezmodyfikowanych wpisów utworzonych przez pobrany instalator użyj
 
 ## Narzędzia Local MCP {#local-mcpのツール}
 
-| Narzędzie | Działanie |
-| --- | --- |
-| `upload_source` | Przygotowanie katalogu lub ZIP jako wejścia |
-| `create_render_job` | Utworzenie zadania z `sourceId + entrypoint` z opcjonalnym żądaniem SVG w `outputs` |
-| `render_project` | Przygotowanie wejścia, konwersja i pobranie w jednym wywołaniu, opcjonalnie SVG w `outputs` |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | Odczyt projektów, rewizji i historii zadań |
-| `create_project` / `rename_project` / `delete_project` | Zarządzanie zapisanymi projektami |
-| `attach_project_revision` / `render_project_revision` | Zapisanie przesłanego wejścia i utworzenie zadania ze stałej rewizji |
-| `get_render_status` | Sprawdzenie stanu zadania |
-| `download_render_artifacts` | Pobranie PDF, SVG, dzienników i ustrukturyzowanych błędów |
-| `cancel_render` | Anulowanie aktywnego zadania |
-| `delete_render` | Usunięcie zakończonego zadania |
+| Narzędzie                                                                                                  | Działanie                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | Przygotowanie katalogu lub ZIP jako wejścia                                                                                     |
+| `create_render_job`                                                                                        | Utworzenie zadania z `sourceId + entrypoint` z opcjonalnym żądaniem SVG w `outputs`                                             |
+| `render_project`                                                                                           | Przygotowanie wejścia, konwersja i pobranie w jednym wywołaniu, opcjonalnie SVG w `outputs`                                     |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Odczyt projektów, rewizji i historii zadań                                                                                      |
+| `create_project` / `rename_project` / `delete_project`                                                     | Zarządzanie zapisanymi projektami                                                                                               |
+| `attach_project_revision` / `render_project_revision`                                                      | Zapisanie przesłanego wejścia i utworzenie zadania ze stałej rewizji                                                            |
+| `get_render_status`                                                                                        | Sprawdzenie stanu zadania                                                                                                       |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | Sprawdzać środowisko renderowania i profile tworzenia dokumentów (`render:create`)                                              |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | Sprawdzać lub wyszukiwać pakiety i czcionki (`render:create`)                                                                   |
+| `check_document_requirements` / `probe_document_requirements`                                              | Sprawdzać wymagania dokumentu lub kolejkować próbne renderowanie (`render:create`)                                              |
+| `retry_render` / `retry_svg_render`                                                                        | Ponawiać całe zadanie lub tylko etap SVG (`render:create`)                                                                      |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Odczytywać diagnostykę, fragmenty dziennika i manifest własnego zadania (`render:read:own`)                                     |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Pobierać wycinki lub zestawy podglądów PDF, wyszukiwać pozycje przez SyncTeX albo porównywać raporty PDF (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | Pobranie PDF, SVG, dzienników i ustrukturyzowanych błędów                                                                       |
+| `cancel_render`                                                                                            | Anulowanie aktywnego zadania                                                                                                    |
+| `delete_render`                                                                                            | Usunięcie zakończonego zadania                                                                                                  |
 
 > [!DETAILS] Zasady działania narzędzi Local MCP
 >

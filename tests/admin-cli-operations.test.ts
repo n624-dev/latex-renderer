@@ -1,10 +1,20 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { Worker } from "node:worker_threads";
 import { expect, it } from "vitest";
+import { listValidatedSourceFiles } from "@latex-renderer/zip-validation";
 import { readFixtureBody } from "./helpers/fixture-http.js";
 
 const run = promisify(execFile);
@@ -289,6 +299,20 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
         "--json",
       ],
       [
+        "api-keys",
+        "create",
+        "--service-account",
+        "account_one",
+        "--name",
+        "Fixture",
+        "--scope",
+        "render:create",
+        "render:read:own",
+      ],
+      ["api-keys", "rotate", "key_one", "--yes"],
+      ["api-keys", "revoke", "key_two", "--yes"],
+      ["service-accounts", "disable", "account_one", "--yes"],
+      [
         "users",
         "set-password",
         "user_one",
@@ -366,6 +390,10 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
       ["PATCH", configPath],
       ["POST", configPath + "/reset"],
       ["GET", "/admin/api/v1/audit-logs?actor=user+%2F+owner&result=failed"],
+      ["POST", "/admin/api/v1/service-accounts/account_one/api-keys"],
+      ["POST", "/admin/api/v1/api-keys/key_one/rotate"],
+      ["POST", "/admin/api/v1/api-keys/key_two/revoke"],
+      ["POST", "/admin/api/v1/service-accounts/account_one/disable"],
       ["POST", "/admin/api/v1/users/user_one/password"],
     ]);
     expect(
@@ -385,6 +413,12 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
       outputs: ["pdf", "svg"],
     });
     expect(requests[9]?.body).toEqual({ apiKeyId: "key_one" });
+    expect(
+      requests.find(({ path }) => path.endsWith("/account_one/api-keys"))?.body,
+    ).toEqual({
+      name: "Fixture",
+      scopes: ["render:create", "render:read:own"],
+    });
     expect(requests.at(-1)?.body).toEqual({
       loginName: "test-user",
       password: "Fixture password only",
@@ -414,3 +448,349 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }, 30_000);
+
+it("previews and confirms backup retention through the admin API", async () => {
+  const requests: {
+    method?: string;
+    path: string;
+    authorization?: string | null;
+    key?: string | null;
+    body?: unknown;
+  }[] = [];
+  const retentionPath = "/admin/api/v1/backups/retention";
+  const limits = { maxAgeDays: 7, maxGenerations: 2, maxTotalBytes: 0 };
+  const retentionOptions = [
+    "--max-age-days",
+    "7",
+    "--max-generations",
+    "2",
+    "--max-total-bytes",
+    "0",
+  ];
+  const preview = {
+    delete: ["archive.age"],
+    warnings: ["PROTECTED_OVER_BYTES"],
+  };
+  const retentionStatus = {
+    policy: null,
+    candidates: limits,
+    plan: { delete: [] },
+  };
+  let pruneFails = false;
+  const origin = "https://admin.example.test";
+  // Run the real CLI in an isolated worker with an in-memory HTTP fixture.
+  const fixture = `
+    import { parentPort, workerData } from "node:worker_threads";
+    const { cli, args } = workerData;
+    process.argv = [process.execPath, cli, ...args];
+    globalThis.fetch = (url, options) => {
+      const headers = new Headers(options.headers);
+      const { pathname, search } = url;
+      const { method, body } = options;
+      parentPort.postMessage({
+        method, path: pathname + search,
+        authorization: headers.get("authorization"),
+        key: headers.get("idempotency-key"),
+        body: body === undefined ? undefined : JSON.parse(body),
+      });
+      const retentionPath = ${JSON.stringify(retentionPath)};
+      let value = { fixture: true };
+      if (pathname === retentionPath) {
+        value = method === "POST"
+          ? { policy: ${JSON.stringify(limits)}, prune: { status: workerData.pruneStatus } }
+          : { ...${JSON.stringify(retentionStatus)}, proposedPlan: search ? ${JSON.stringify(preview)} : null };
+      }
+      return Promise.resolve(Response.json(value));
+    };
+    await import(cli);
+  `;
+  const fixtureUrl = new URL(
+    "data:text/javascript," + encodeURIComponent(fixture),
+  );
+  const cliUrl = new URL("../apps/admin-cli/src/index.ts", import.meta.url)
+    .href;
+  const cli = (args: string[], lang = "C.UTF-8") =>
+    new Promise<{ code: number; stdout: string; stderr: string }>(
+      (resolve, reject) => {
+        const worker = new Worker(fixtureUrl, {
+          execArgv: ["--import", "tsx"],
+          workerData: {
+            cli: cliUrl,
+            args,
+            pruneStatus: pruneFails ? "failed" : "succeeded",
+          },
+          env: {
+            ...process.env,
+            LANGUAGE: "",
+            LC_ALL: lang,
+            LATEX_RENDER_BASE_URL: origin,
+            LATEX_RENDER_TRUSTED_ADMIN_ORIGINS: origin,
+            LATEX_RENDER_ADMIN_API_KEY: "fixture-key",
+            CF_ACCESS_CLIENT_ID: "",
+            CF_ACCESS_CLIENT_SECRET: "",
+          },
+          stdout: true,
+          stderr: true,
+        });
+        let stdout = "";
+        let stderr = "";
+        worker.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+          stdout += chunk;
+        });
+        worker.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+          stderr += chunk;
+        });
+        worker.on("message", (request: (typeof requests)[number]) =>
+          requests.push(request),
+        );
+        worker.once("error", reject);
+        worker.once("exit", (code) => resolve({ code, stdout, stderr }));
+      },
+    );
+  const base = ["backup", "retention"];
+  const set = [...base, "set", ...retentionOptions, "--reason", "Disk budget"];
+  const { stdout: current } = await cli(base);
+  expect(JSON.parse(current)).toEqual({
+    ...retentionStatus,
+    proposedPlan: null,
+  });
+  const { stdout: proposed } = await cli([
+    ...base,
+    ...retentionOptions,
+    "--json",
+  ]);
+  expect(JSON.parse(proposed)).toEqual({
+    ...retentionStatus,
+    proposedPlan: preview,
+  });
+  const { stdout: confirmation } = await cli([...set, "--yes"]);
+  expect(JSON.parse(confirmation)).toEqual({
+    policy: limits,
+    prune: { status: "succeeded" },
+  });
+  expect(
+    requests
+      .slice(-3)
+      .map(({ method, path, body }) => ({ method, path, body })),
+  ).toEqual([
+    { method: "GET", path: retentionPath, body: undefined },
+    {
+      method: "GET",
+      path: retentionPath + "?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0",
+      body: undefined,
+    },
+    {
+      method: "POST",
+      path: retentionPath,
+      body: { ...limits, reason: "Disk budget" },
+    },
+  ]);
+
+  const requestCount = requests.length;
+  await expect(cli(set)).resolves.toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining("--yes") as unknown,
+  });
+  await expect(cli([...base, "--max-age-days", "7"])).resolves.toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining("Specify all three limits") as unknown,
+  });
+  expect(requests).toHaveLength(requestCount);
+
+  const { stdout: help } = await cli(["backup", "--help"], "ja_JP.UTF-8");
+  expect(help).toContain("retention");
+  expect(help).toContain("ローカルバックアップの保持設定を表示・プレビュー");
+
+  pruneFails = true;
+  await expect(cli([...set, "--yes"])).resolves.toMatchObject({
+    code: 1,
+    stdout: expect.stringContaining('"status": "failed"') as unknown,
+    stderr: expect.stringContaining(
+      "Retention policy saved. Pruning failed.",
+    ) as unknown,
+  });
+}, 30_000);
+
+it("registers a ZIP or directory and renders through the existing Source route when requested", async () => {
+  const sourceId = `source_${"a".repeat(32)}`;
+  const jobId = `job_${"b".repeat(32)}`;
+  const renderKey = "key_render";
+  const idempotencyKey = "register-and-render-fixture";
+  const registerOnlyKey = "register-only-fixture";
+  const uploadTicket = "fixture-source-upload-ticket";
+  const expiresAt = "2099-01-01T00:00:00Z";
+  const uploads: Buffer[] = [];
+  const reservations: {
+    auth?: string;
+    key?: string | string[];
+    body: unknown;
+  }[] = [];
+  const renders: typeof reservations = [];
+  const uploadHeaders: Record<string, unknown>[] = [];
+  let origin = "";
+  const server = createServer((req, res) => {
+    void (async () => {
+      const send = (value: unknown) =>
+        res
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify(value));
+      const prefix = "/admin/api/v1";
+      const uploadPath = `/api/v1/sources/${sourceId}/content`;
+      const { authorization: auth, "idempotency-key": key } = req.headers;
+      if (req.method === "GET" && req.url === prefix + "/jobs/render-targets") {
+        send({
+          items: [],
+          sourceLimits: {
+            maxUploadBytes: 65536,
+            maxExtractedBytes: 65536,
+            maxFileCount: 10,
+            maxZipEntries: 10,
+          },
+        });
+      } else if (
+        req.method === "POST" &&
+        req.url === prefix + "/jobs/source-tickets"
+      ) {
+        reservations.push({
+          ...(auth ? { auth } : {}),
+          ...(key ? { key } : {}),
+          body: JSON.parse((await readFixtureBody(req)).toString()),
+        });
+        send({
+          sourceId,
+          uploadRequired: reservations.length !== 2,
+          uploadUrl: origin + uploadPath,
+          uploadTicket,
+          expiresAt,
+        });
+      } else if (req.method === "PUT" && req.url === uploadPath) {
+        uploadHeaders.push(req.headers);
+        uploads.push(await readFixtureBody(req));
+        res.writeHead(204).end();
+      } else if (
+        req.method === "POST" &&
+        req.url === prefix + `/sources/${sourceId}/render`
+      ) {
+        renders.push({
+          ...(auth ? { auth } : {}),
+          ...(key ? { key } : {}),
+          body: JSON.parse((await readFixtureBody(req)).toString()),
+        });
+        send({ jobId, jobTicket: "fixture-job-ticket", expiresAt });
+      } else res.writeHead(404).end();
+    })().catch(() => res.writeHead(500).end());
+  });
+  const directory = await mkdtemp(join(tmpdir(), "admin-cli-source-"));
+  try {
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing fixture port");
+    origin = `http://127.0.0.1:${address.port}`;
+    const folder = join(directory, "input");
+    await mkdir(join(folder, "reports"), { recursive: true });
+    await writeFile(join(folder, "reports", "report.tex"), "fixture");
+    await writeFile(join(folder, ".latexrenderignore"), "ignored.tex\n");
+    await writeFile(join(folder, "ignored.tex"), "ignored");
+    const create = (input: string, ...flags: string[]) =>
+      run(
+        process.execPath,
+        [...cli, "sources", "create", input, "--json", ...flags],
+        {
+          env: {
+            ...process.env,
+            LATEX_RENDER_BASE_URL: origin,
+            LATEX_RENDER_TRUSTED_ADMIN_ORIGINS: origin,
+            LATEX_RENDER_ADMIN_API_KEY: "fixture-admin-key",
+            CF_ACCESS_CLIENT_ID: "fixture-access-id",
+            CF_ACCESS_CLIENT_SECRET: "fixture-access-secret",
+          },
+          encoding: "utf8",
+        },
+      );
+    await expect(create(folder, "--yes")).rejects.toThrow(
+      /required option '--key <apiKeyId>'/,
+    );
+    await expect(create(folder, "--key", renderKey)).rejects.toThrow(
+      /required option '--yes'/,
+    );
+    const flags = [
+      "--key",
+      renderKey,
+      "--render",
+      "--entrypoint",
+      "reports/report.tex",
+      "--svg",
+      "--idempotency-key",
+      idempotencyKey,
+      "--yes",
+    ];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const rendered = await create(folder, ...flags);
+      expect(JSON.parse(rendered.stdout)).toEqual({ sourceId, jobId });
+    }
+    const uploaded = uploads[0];
+    if (!uploaded) throw new Error("Missing Source upload");
+    const zipPath = join(directory, "input.zip");
+    await writeFile(zipPath, uploaded);
+    const files = await listValidatedSourceFiles(zipPath, {
+      maxExtractedBytes: 65536,
+      maxFileBytes: 65536,
+      maxEntries: 10,
+      maxFiles: 10,
+      maxDepth: 10,
+      maxNameLength: 200,
+    });
+    expect(files.map(({ path }) => path)).toEqual(["reports/report.tex"]);
+
+    const registered = await create(
+      zipPath,
+      "--key",
+      renderKey,
+      "--yes",
+      "--idempotency-key",
+      registerOnlyKey,
+    );
+    expect(JSON.parse(registered.stdout)).toEqual({ sourceId });
+    const identity = { auth: "Bearer fixture-admin-key", key: idempotencyKey };
+    const metadata = {
+      size: uploaded.length,
+      sha256: createHash("sha256").update(uploaded).digest("hex"),
+    };
+    expect(reservations).toEqual([
+      ...Array.from({ length: 2 }, () => ({
+        ...identity,
+        body: { apiKeyId: renderKey, ...metadata },
+      })),
+      {
+        ...identity,
+        key: registerOnlyKey,
+        body: { apiKeyId: renderKey, ...metadata },
+      },
+    ]);
+    expect(renders).toEqual(
+      Array.from({ length: 2 }, () => ({
+        ...identity,
+        body: {
+          apiKeyId: renderKey,
+          entrypoint: "reports/report.tex",
+          outputs: ["pdf", "svg"],
+        },
+      })),
+    );
+    expect(uploads).toEqual([uploaded, uploaded]);
+    for (const headers of uploadHeaders) {
+      expect(headers).toMatchObject({
+        authorization: `Bearer ${uploadTicket}`,
+        "content-type": "application/zip",
+      });
+      expect(headers).not.toHaveProperty("cf-access-client-id");
+      expect(headers).not.toHaveProperty("cf-access-client-secret");
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
