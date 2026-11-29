@@ -12,7 +12,7 @@ import {
   DEFAULT_RESOURCE_LIMITS,
   nowIso,
   sha256Hex,
-} from "../packages/shared/src/index.js";
+} from "@latex-renderer/shared";
 
 const identity = { userId: "attachment-user", scopes: ["mcp:render"] as const };
 const origin = "https://attachments.example.test";
