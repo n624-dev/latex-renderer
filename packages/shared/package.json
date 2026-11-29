@@ -46,6 +46,10 @@
     "./source-zip": {
       "types": "./dist/source-zip.d.ts",
       "import": "./dist/source-zip.js"
+    },
+    "./source-zip-node": {
+      "types": "./dist/source-zip-node.d.ts",
+      "import": "./dist/source-zip-node.js"
     }
   },
   "scripts": {
