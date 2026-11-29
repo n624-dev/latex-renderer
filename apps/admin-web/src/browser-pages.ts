@@ -1,0 +1,25 @@
+export const adminPageRoutes = {
+  "/admin/": "dashboard",
+  "/admin/users/": "users",
+  "/admin/service-accounts/": "accounts",
+  "/admin/api-keys/": "keys",
+  "/admin/jobs/": "jobs",
+  "/admin/sources/": "sources",
+  "/admin/tex-environment/": "tex",
+  "/admin/updates/": "updates",
+  "/admin/system/": "system",
+  "/admin/audit-logs/": "audit",
+} as const;
+
+export type AdminBrowserPage =
+  (typeof adminPageRoutes)[keyof typeof adminPageRoutes];
+export const adminBrowserPages = Object.values(adminPageRoutes);
+
+export const appBrowserPages = [
+  "render",
+  "history",
+  "projects",
+  "environment",
+  "editor",
+] as const;
+export type AppBrowserPage = (typeof appBrowserPages)[number];

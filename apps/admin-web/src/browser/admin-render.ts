@@ -2,11 +2,11 @@ import {
   installRenderWorkflow,
   responseError,
 } from "../assets/render-script.js";
-import type { AdminMessage } from "../admin-messages.js";
+import type { AdminRenderMessage } from "../assets/admin-render-messages.js";
 
-async function startRenderPage(
-  catalog: Readonly<Record<AdminMessage, string>>,
-): Promise<void> {
+type RenderCatalog = Readonly<Record<AdminRenderMessage, string>>;
+
+async function startRenderPage(catalog: RenderCatalog): Promise<void> {
   const response = await fetch("/auth/session", {
     credentials: "same-origin",
     cache: "no-store",
@@ -29,9 +29,7 @@ async function startRenderPage(
   installRenderWorkflow(session.csrfToken, (key) => catalog[key]);
 }
 
-export function installAdminRender(
-  catalog: Readonly<Record<AdminMessage, string>>,
-): void {
+export function installAdminRender(catalog: RenderCatalog): void {
   void startRenderPage(catalog).catch((error: unknown) => {
     const output = document.querySelector("#render-error");
     if (output)

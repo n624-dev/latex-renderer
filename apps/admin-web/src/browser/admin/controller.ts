@@ -2,9 +2,10 @@ import { readApiKeyReceipt } from "@latex-renderer/shared/api-key-receipt";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import { synchronizeDisplayLocale } from "../../browser-locale.js";
+import type { AdminBrowserPage } from "../../browser-pages.js";
 import { createControls } from "./controls.js";
 import { createDashboard } from "./dashboard.js";
-import { createJobs } from "./jobs.js";
+import { adminJobLabel, createJobs } from "./jobs.js";
 import { createKeys } from "./keys.js";
 import { createSystem } from "./system.js";
 import { createTex } from "./tex.js";
@@ -12,13 +13,8 @@ import { createUpdates } from "./updates.js";
 import { createUsers } from "./users.js";
 import type { AdminIdentity, AdminInput, AdminView } from "./view.js";
 
-type AdminCatalog = Readonly<Record<AdminMessage, string>>;
-
-// Give the legacy JavaScript factory the same typed boundary as the other views.
-const createSystemView: (view: AdminView) => {
-  system: () => Promise<void>;
-  audit: () => Promise<void>;
-} = createSystem;
+// esbuild substitutes the requested view so it can drop the other factories.
+declare const __ADMIN_BROWSER_PAGE__: AdminBrowserPage | undefined;
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -37,16 +33,21 @@ function messageFrom(value: unknown, fallback: string): string {
   );
 }
 
-export function installAdmin(catalog: AdminCatalog): void {
+export function installAdmin(
+  catalog: Readonly<Partial<Record<AdminMessage, string>>>,
+): void {
   const adminMessage = (
     key: AdminMessage,
     values: Readonly<Record<string, string | number>> = {},
-  ) =>
-    catalog[key].replaceAll(
+  ) => {
+    const template = catalog[key];
+    if (template === undefined) throw new Error(`Missing Admin message ${key}`);
+    return template.replaceAll(
       /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
       (match, name: string) =>
         Object.hasOwn(values, name) ? String(values[name]) : match,
     );
+  };
   const out = document.querySelector<HTMLElement>("#content");
   const err = document.querySelector<HTMLElement>("#error");
   const ok = document.querySelector<HTMLElement>("#success");
@@ -106,27 +107,56 @@ export function installAdmin(catalog: AdminCatalog): void {
   const input: AdminInput = { adminMessage, out, err, ok, me, request };
   const controls = createControls({ ...input, refreshPage: () => load() });
   const context: AdminView = { ...input, ...controls };
-  const jobs = createJobs(context);
-  const { keys, invalidateKeys } = createKeys(context);
-  const pages: Readonly<Record<string, () => Promise<void>>> = {
-    dashboard: createDashboard({
+  const keys =
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "keys"
+      ? createKeys(context)
+      : undefined;
+  const pages: Partial<Record<AdminBrowserPage, () => Promise<void>>> = {};
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "dashboard"
+  ) {
+    pages.dashboard = createDashboard({
       ...context,
       locale: document.documentElement.lang || "en",
-      jobLabel: jobs.jobLabel,
-    }).dashboard,
-    ...createUsers(context),
-    keys,
-    jobs: jobs.jobs,
-    sources: jobs.sources,
-    tex: createTex(context).texEnvironment,
-    ...createUpdates(context),
-    ...createSystemView(context),
-  };
+      jobLabel: (status) => adminJobLabel(adminMessage, status),
+    }).dashboard;
+  }
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "users" ||
+    __ADMIN_BROWSER_PAGE__ === "accounts"
+  )
+    Object.assign(pages, createUsers(context));
+  if (keys) pages.keys = keys.keys;
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "jobs" ||
+    __ADMIN_BROWSER_PAGE__ === "sources"
+  )
+    Object.assign(pages, createJobs(context));
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "tex"
+  )
+    pages.tex = createTex(context).texEnvironment;
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "updates"
+  )
+    Object.assign(pages, createUpdates(context));
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "system" ||
+    __ADMIN_BROWSER_PAGE__ === "audit"
+  )
+    Object.assign(pages, createSystem(context));
 
   const load = async () => {
     const generation = ++loadGeneration;
     controls.stopManagerWatch();
-    invalidateKeys();
+    keys?.invalidateKeys();
     err.textContent = "";
     try {
       const response = await fetch("/auth/session", {
@@ -182,8 +212,13 @@ export function installAdmin(catalog: AdminCatalog): void {
       identity.textContent = me.displayName
         ? `${me.displayName} / ${role}`
         : role;
-      const page = document.body.dataset.page ?? "dashboard";
-      const render = Object.hasOwn(pages, page) ? pages[page] : pages.dashboard;
+      const page =
+        typeof __ADMIN_BROWSER_PAGE__ === "undefined"
+          ? (document.body.dataset.page ?? "dashboard")
+          : __ADMIN_BROWSER_PAGE__;
+      const render = Object.hasOwn(pages, page)
+        ? pages[page as AdminBrowserPage]
+        : pages.dashboard;
       await render?.();
       if (generation !== loadGeneration) return;
       updated.textContent =
@@ -197,7 +232,7 @@ export function installAdmin(catalog: AdminCatalog): void {
 
   const stop = () => {
     loadGeneration++;
-    invalidateKeys();
+    keys?.invalidateKeys();
     controls.stopManagerWatch();
     controls.closeAdminDialog();
   };
