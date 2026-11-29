@@ -417,6 +417,7 @@
   "retentionProtectedOverGenerations": "受保护的备份代数超过上限。",
   "retentionProtection": "最新的备份和最近一次通过恢复验证的备份均受保护。",
   "retentionReasonRequired": "请输入更改保留上限的原因。",
+  "retentionReview": "请查看备份保留预览并确认删除列表。",
   "retentionSaveAndPrune": "保存上限并立即清理",
   "retentionSavedPruneFailed": "已保存保留上限。立即清理失败。",
   "retentionSavedPruneSucceeded": "已保存保留上限并完成清理。",

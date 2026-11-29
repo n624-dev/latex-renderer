@@ -319,6 +319,10 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           font: "Harano Aji Mincho",
           mathFont: "Latin Modern Math",
           packages: ["amsmath"],
+          fontFaces: [
+            { postScriptName: "LMRoman10-Bold", characters: "A字\uFE0F" },
+            { postScriptName: "RendererProbeMissing-Italic" },
+          ],
         });
         const probe = f.renders.documentProbe(identity, input);
         expect(probe.state).toBe("queued");
@@ -333,6 +337,19 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           probeId: probe.probeId,
           state: "ready",
           code: "DOCUMENT_PROBE_COMPILED",
+          evidence: {
+            fontFaces: [
+              {
+                load: "loaded",
+                glyphs: [
+                  { codePoint: "U+0041", outcome: "rendered" },
+                  { codePoint: "U+5B57", outcome: "missing_glyph" },
+                  { codePoint: "U+FE0F", outcome: "not_checked" },
+                ],
+              },
+              { load: "load_failed", glyphs: [] },
+            ],
+          },
         });
       } finally {
         await f.close();
@@ -1472,7 +1489,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       maxZipEntries: 1200,
     },
   ])(
-    "reports the source-ticket ZIP limits in Remote MCP capabilities (%o)",
+    "reports the source-ticket ZIP limits in Remote and Local MCP capabilities (%o)",
     async (limits) => {
       const f = await sourcePipelineFixture(limits, { inProcess: true });
       try {
@@ -1491,6 +1508,54 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           maxZipEntries,
           maxExtractedBytes,
         });
+        const local = await f.client.runAuthoringOperation("get_renderer_capabilities", {});
+        expect(local).toMatchObject({
+          capabilities: {
+            attachmentImport: false,
+            sourceLimits: {
+              maxZipEntries,
+              maxExtractedBytes,
+              uploadBytes: limits.maxUploadBytes,
+            },
+          },
+          operationAvailability: {
+            upload_source: { status: "available" },
+            get_project_document_state: {
+              status: "missing_scope",
+              missingScopes: ["render:project:state:read"],
+              alternative: { surface: "api_key" },
+            },
+            get_render_preview_pages: {
+              status: "missing_scope",
+              missingScopes: ["render:pdf:inspect"],
+              alternative: { surface: "local_mcp", tools: ["download_render_artifacts"] },
+            },
+            import_source_attachment: {
+              status: "local_unsupported",
+              alternative: { surface: "local_mcp", tools: ["upload_source"] },
+            },
+          },
+        });
+        f.database.raw.prepare(
+          "UPDATE api_keys SET scopes_json=? WHERE service_account_id='pipeline_account_0'",
+        ).run(JSON.stringify(["render:read:own", "render:draft:write", "render:pdf:inspect"]));
+        const restricted = await f.client.runAuthoringOperation("get_renderer_capabilities", {});
+        expect(restricted).not.toHaveProperty("capabilities");
+        expect(restricted).toMatchObject({
+          operationAvailability: {
+            get_render_diagnostics: {
+              status: "server_storage_unavailable",
+              alternative: { surface: "local_mcp", tools: ["download_render_artifacts"] },
+            },
+            render_project_draft: { status: "missing_scope", missingScopes: ["render:create"] },
+            get_render_preview_pages: { status: "available" },
+            import_source_attachment: {
+              status: "local_unsupported",
+              alternative: { surface: "remote_mcp" },
+            },
+          },
+        });
+        await expect(f.client.sourceLimits()).rejects.toMatchObject({ code: "INSUFFICIENT_SCOPE" });
       } finally {
         await f.close();
       }

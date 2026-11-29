@@ -1,3 +1,4 @@
+import { maxPreviewPagesPerRequest } from "@latex-renderer/contracts";
 import type { JobRow, RendererDatabase } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import { requireMatchingJobPdf } from "./pdf-inspection.js";
@@ -13,7 +14,7 @@ export function requestRenderPreviewPages(
 ) {
   if (
     requested.length < 1 ||
-    requested.length > 8 ||
+    requested.length > maxPreviewPagesPerRequest ||
     new Set(requested).size !== requested.length ||
     requested.some(
       (page) => !Number.isSafeInteger(page) || page < 1 || page > 100,

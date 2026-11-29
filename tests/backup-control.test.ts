@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleBackupRequest } from "../deploy/scripts/backup-control.mjs";
-import type { BackupRetentionRun } from "../deploy/scripts/backup-retention.mjs";
+import {
+  backupRetentionPreviewToken,
+  type BackupRetentionRun,
+} from "../deploy/scripts/backup-retention.mjs";
 
 const newest = "latex-renderer-2026-11-28T00-00-00.000Z.tar.age";
 const recent = "latex-renderer-2026-11-27T00-00-00.000Z.tar.age";
@@ -162,9 +165,33 @@ describe.skipIf(process.platform !== "linux")(
       await expect(request(message)).rejects.toThrow();
     });
 
-    it("prunes with the live policy and publishes the actual result as lastRun", async () => {
+    it("prunes the reviewed plan, then allows later archives to be pruned", async () => {
       await writeArchives();
       setPolicy({ ...confirmed, ...proposed });
+      const options = { proposedPolicy: proposed };
+      const preview = (await request(
+        `retention ${JSON.stringify(options)}\n`,
+      )) as { previewToken: string };
+      expect(preview).toMatchObject({
+        confirmationRequired: true,
+        proposedPlan: { delete: [recent] },
+      });
+      await expect(request("prune\n")).resolves.toMatchObject({
+        status: "failed",
+        deleted: [],
+        warnings: expect.arrayContaining(["RETENTION_CONFIRMATION_REQUIRED"]),
+      });
+      setPolicy({
+        ...confirmed,
+        ...proposed,
+        previewToken: preview.previewToken,
+      });
+      await fs.rm(receiptPath);
+      await expect(request("prune\n")).resolves.toMatchObject({
+        status: "failed",
+        deleted: [],
+      });
+      await fs.writeFile(receiptPath, JSON.stringify(receipt), { mode: 0o640 });
       const run = {
         status: "succeeded",
         at: now.toISOString(),
@@ -183,8 +210,13 @@ describe.skipIf(process.platform !== "linux")(
       ]);
       await expect(request("retention\n")).resolves.toMatchObject({
         lastRun: run,
+        confirmationRequired: false,
       });
-      await expect(request("prune\n")).resolves.toMatchObject({ deleted: [] });
+      const next = "latex-renderer-2026-11-29T00-00-00.000Z.tar.age";
+      await fs.writeFile(join(directory, next), Buffer.alloc(20));
+      await expect(request("prune\n")).resolves.toMatchObject({
+        deleted: [newest],
+      });
     });
 
     it("keeps all archives when limits have no confirmation", async () => {
@@ -200,7 +232,13 @@ describe.skipIf(process.platform !== "linux")(
     it("records completed deletions even when a later unlink fails", async () => {
       await writeArchives();
       await fs.rm(receiptPath);
-      setPolicy({ ...confirmed, ...proposed });
+      setPolicy({
+        ...confirmed,
+        ...proposed,
+        previewToken: backupRetentionPreviewToken(proposed, {
+          delete: [recent, verified],
+        }),
+      });
       const unlink = vi
         .fn(fs.unlink)
         .mockImplementationOnce(fs.unlink)

@@ -417,6 +417,7 @@
   "retentionProtectedOverGenerations": "I backup protetti superano il limite di generazioni.",
   "retentionProtection": "Il backup più recente e l’ultimo backup con ripristino verificato sono protetti.",
   "retentionReasonRequired": "Inserisci il motivo della modifica dei limiti di conservazione.",
+  "retentionReview": "Esamina l’anteprima della conservazione dei backup e conferma l’elenco dei backup da eliminare.",
   "retentionSaveAndPrune": "Salva i limiti e avvia la pulizia",
   "retentionSavedPruneFailed": "Limiti di conservazione salvati. La pulizia immediata non è riuscita.",
   "retentionSavedPruneSucceeded": "Limiti di conservazione salvati e pulizia completata.",

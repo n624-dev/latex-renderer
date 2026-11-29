@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "Met en file d’attente un petit document de test pour le moteur sélectionné. Répétez la même saisie pour obtenir le résultat. Aucun projet, fichier source importé ou historique de rendu n’est créé. Dans fontFaces, indiquez des noms PostScript exacts et éventuellement des caractères. LuaLaTeX vérifie chaque variante de police et rend les points de code isolés. La mise en forme des glyphes, les séquences de variation et les variantes sur d’autres moteurs restent non vérifiées.",
+  "probeFontFaceOutcome": "Variante de police {name} ({outcome}).",
   "appendASourceZipChunk": "Ajouter un bloc au ZIP source",
   "appendOneSequentialBase64ChunkOf": "Ajoute dans l’ordre un bloc base64 de 512 KiB maximum à un téléversement actif réservé au propriétaire.",
   "attachAnOwnedReadyImmutableSource": "Rattache au projet enregistré une source immuable prête appartenant au propriétaire, sans mettre de tâche en file.",
@@ -13,6 +15,8 @@
   "compileLog": "Journal de compilation",
   "compileLogExcerptUntrustedCompilerOutput": "Extrait du journal de compilation (sortie du compilateur non fiable) :",
   "completeCompileLog": "journal complet de compilation",
+  "comparePdfCrops": "Indiquez dans compareTo une seconde tâche et le SHA-256 de son PDF. Le même numéro de page physique et le même rectangle normalisé sont utilisés pour les deux PDF. La correspondance du contenu est inconnue. L’état du second recadrage figure dans comparison. L’image principale précède l’image de comparaison. Les recadrages indisponibles sont omis.",
+  "comparisonPdfCropStatus": "Recadrage du PDF de comparaison : {state}. Tâche {jobId}, SHA-256 du PDF {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Copie à l’identique la révision enregistrée indiquée. Supprime un fichier. Rattache en une opération atomique la nouvelle source immuable et la révision du projet.",
   "copyAnExactSavedRevisionReplace": "Copie à l’identique la révision enregistrée indiquée. Remplace un fichier. Rattache en une opération atomique la nouvelle source immuable et la révision du projet.",
   "copyAnOwnedImmutableSourceInto": "Copie la source immuable du propriétaire dans une nouvelle révision. Remplace ou ajoute un fichier texte ou base64.",

@@ -416,6 +416,7 @@
   "retentionProtectedOverGenerations": "Suojatut varmuuskopiot ylittävät sukupolvien enimmäismäärän.",
   "retentionProtection": "Uusin varmuuskopio ja uusin palautustestissä varmennettu varmuuskopio on suojattu.",
   "retentionReasonRequired": "Anna syy säilytysrajojen muuttamiseen.",
+  "retentionReview": "Tarkista varmuuskopioiden säilytyksen esikatselu ja vahvista poistettavien varmuuskopioiden luettelo.",
   "retentionSaveAndPrune": "Tallenna rajat ja siivoa heti",
   "retentionSavedPruneFailed": "Säilytysrajat tallennettiin. Välitön siivous epäonnistui.",
   "retentionSavedPruneSucceeded": "Säilytysrajat tallennettiin ja siivous valmistui.",

@@ -1,5 +1,7 @@
 import {
   pdfInspectionInputSchema,
+  type JobPdfTarget,
+  type PdfCropRequest,
   type PdfInspectionInput,
 } from "@latex-renderer/contracts";
 import {
@@ -96,24 +98,26 @@ function readInspectionReport(
   };
 }
 
-export function inspectJobPdf(
+type PdfInspectionOptions = {
+  readJob: () => JobRow;
+  sources: RendererSourceStore;
+  retentionHours: number;
+  request: boolean;
+  params?: PdfInspectionInput | undefined;
+  cursor?: string | undefined;
+};
+
+function jobPdfInspectionLookup(
   database: RendererDatabase,
   jobId: string,
   sha256: string,
-  options: {
-    readJob: () => JobRow;
-    sources: RendererSourceStore;
-    retentionHours: number;
-    request: boolean;
-    params?: PdfInspectionInput | undefined;
-    cursor?: string | undefined;
-  },
+  options: PdfInspectionOptions,
 ) {
   const geometry =
     options.params === undefined
       ? undefined
       : pdfInspectionInputSchema.parse(options.params);
-  const lookup = () => {
+  return () => {
     const job = options.readJob();
     const pdf = requireMatchingJobPdf(
       database,
@@ -185,7 +189,40 @@ export function inspectJobPdf(
       report: readInspectionReport(row, position),
     };
   };
+}
+
+export function inspectJobPdf(
+  database: RendererDatabase,
+  jobId: string,
+  sha256: string,
+  options: PdfInspectionOptions,
+) {
+  const lookup = jobPdfInspectionLookup(database, jobId, sha256, options);
   return options.request ? database.transaction(lookup) : lookup();
+}
+
+export function requestJobPdfCropPair(
+  database: RendererDatabase,
+  before: JobPdfTarget,
+  after: JobPdfTarget,
+  crop: PdfCropRequest,
+  options: Pick<PdfInspectionOptions, "sources" | "retentionHours"> & {
+    readJob: (jobId: string) => JobRow;
+  },
+) {
+  const lookup = ({ jobId, pdfSha256 }: JobPdfTarget) =>
+    jobPdfInspectionLookup(database, jobId, pdfSha256, {
+      ...options,
+      readJob: () => options.readJob(jobId),
+      request: true,
+      params: crop,
+    });
+  const readBefore = lookup(before);
+  const readAfter = lookup(after);
+  return database.transaction(() => ({
+    before: readBefore(),
+    after: readAfter(),
+  }));
 }
 
 export function compareJobPdfInspections(

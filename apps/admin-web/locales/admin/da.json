@@ -417,6 +417,7 @@
   "retentionProtectedOverGenerations": "Beskyttede sikkerhedskopier overskrider det maksimale antal generationer.",
   "retentionProtection": "Den nyeste sikkerhedskopi og den nyeste sikkerhedskopi med verificeret gendannelse er beskyttet.",
   "retentionReasonRequired": "Angiv grunden til at ændre opbevaringsgrænserne.",
+  "retentionReview": "Gennemgå forhåndsvisningen af opbevaring af sikkerhedskopier, og bekræft listen over sikkerhedskopier, der skal slettes.",
   "retentionSaveAndPrune": "Gem grænserne, og ryd op nu",
   "retentionSavedPruneFailed": "Opbevaringsgrænserne blev gemt. Den øjeblikkelige oprydning mislykkedes.",
   "retentionSavedPruneSucceeded": "Opbevaringsgrænserne blev gemt, og oprydningen er fuldført.",

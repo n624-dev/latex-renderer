@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "Kolejkuje mały dokument testowy dla wybranego silnika. Powtórz te same dane wejściowe, aby uzyskać wynik. Nie tworzy projektu, nie przesyła źródeł i nie dodaje wpisów do historii renderowania. W fontFaces podaj dokładne nazwy PostScript i opcjonalnie znaki. LuaLaTeX sprawdza każdy krój i renderuje osobne punkty kodowe. Kształtowanie glifów, sekwencje wariantów i kroje w innych silnikach pozostają niesprawdzone.",
+  "probeFontFaceOutcome": "Krój pisma {name} ({outcome}).",
   "appendASourceZipChunk": "Dodaj fragment źródłowego ZIP",
   "appendOneSequentialBase64ChunkOf": "Dodaje kolejno jeden fragment base64 do 512 KiB do aktywnego przesyłania właściciela.",
   "attachAnOwnedReadyImmutableSource": "Dołącza gotowe, niezmienne źródło właściciela do zapisanego projektu bez kolejkowania zadania.",
@@ -13,6 +15,8 @@
   "compileLog": "Dziennik kompilacji",
   "compileLogExcerptUntrustedCompilerOutput": "Fragment dziennika kompilacji (niezaufane wyjście kompilatora):",
   "completeCompileLog": "pełny dziennik kompilacji",
+  "comparePdfCrops": "W compareTo podaj drugie zadanie i skrót SHA-256 jego pliku PDF. W obu plikach zostanie wycięty ten sam znormalizowany prostokąt na stronie o tym samym numerze fizycznym. Zgodność treści nie jest znana. Stan drugiego wycinka jest w polu comparison. Najpierw pojawia się obraz podstawowy, potem porównawczy. Brakujące wycinki są pomijane.",
+  "comparisonPdfCropStatus": "Wycinek porównawczego PDF: {state}. Zadanie {jobId}, SHA-256 pliku PDF {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopiuje dokładnie wskazaną zapisaną rewizję. Usuwa jeden plik. Atomowo dołącza nowe niezmienne źródło i rewizję projektu.",
   "copyAnExactSavedRevisionReplace": "Kopiuje dokładnie wskazaną zapisaną rewizję. Zastępuje jeden plik. Atomowo dołącza nowe niezmienne źródło i rewizję projektu.",
   "copyAnOwnedImmutableSourceInto": "Kopiuje własne niezmienne źródło do nowej rewizji. Zastępuje lub dodaje jeden plik tekstowy albo base64.",

@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "Jonota pieni testiasiakirja valitulla moottorilla ja hae tulos toistamalla sama syöte. Tämä ei luo projektia, lähdetiedoston latausta tai merkintää renderöintihistoriaan. Anna fontFaces-kentässä tarkat PostScript-nimet ja halutessasi merkkejä. LuaLaTeX tarkistaa fonttileikkaukset ja renderöi yksittäiset koodipisteet. Merkkien muotoilu, variaatiosekvenssit ja muiden moottorien fonttileikkaukset jäävät tarkistamatta.",
+  "probeFontFaceOutcome": "Fonttileikkaus {name} ({outcome}).",
   "appendASourceZipChunk": "Lisää lähde-ZIPin lohko",
   "appendOneSequentialBase64ChunkOf": "Lisää järjestyksessä yhden enintään 512 KiB:n base64-lohkon omistajalle rajattuun aktiiviseen lähetykseen.",
   "attachAnOwnedReadyImmutableSource": "Liittää omistajan valmiin muuttumattoman lähteen tallennettuun projektiin lisäämättä työtä jonoon.",
@@ -13,6 +15,8 @@
   "compileLog": "Käännösloki",
   "compileLogExcerptUntrustedCompilerOutput": "Ote käännöslokista (epäluotettava kääntäjän tuloste):",
   "completeCompileLog": "koko käännösloki",
+  "comparePdfCrops": "Anna compareTo-kentässä toinen työ ja sen PDF-tiedoston SHA-256-tiiviste. Molemmista PDF-tiedostoista rajataan sama fyysinen sivunumero ja sama normalisoitu suorakulmio. Sisällön vastaavuutta ei tiedetä. Toisen rajauksen tila on comparison-kentässä. Ensisijainen kuva näytetään ensin ja vertailukuva sen jälkeen. Puuttuvat rajaukset ohitetaan.",
+  "comparisonPdfCropStatus": "Vertailun PDF-rajaus: {state}. Työ {jobId}, PDF-tiedoston SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopioi määrätyn tallennetun version täsmällisesti. Poistaa yhden tiedoston. Liittää uuden muuttumattoman lähteen ja projektiversion atomisesti.",
   "copyAnExactSavedRevisionReplace": "Kopioi määrätyn tallennetun version täsmällisesti. Korvaa yhden tiedoston. Liittää uuden muuttumattoman lähteen ja projektiversion atomisesti.",
   "copyAnOwnedImmutableSourceInto": "Kopioi oman muuttumattoman lähteesi uudeksi versioksi. Korvaa tai lisää yhden teksti- tai base64-tiedoston.",

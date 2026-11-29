@@ -1,6 +1,9 @@
 import { readPdfSheet, sheetProgram } from "./pdf-sheet.js";
 import { readSyncResult, syncArguments, syncProgram } from "./pdf-sync.js";
 import {
+  documentProbeCharacters,
+  documentProbeFontMarker,
+  documentProbeFontReportPrefix,
   documentProbeSchema,
   pdfInspectionInputSchema,
   pdfObservationNames,
@@ -639,9 +642,83 @@ export function documentProbeSource(input: DocumentProbe): string {
     options.japanese
       ? "日本語の組版。 $x^2+1$"
       : "Document requirement sample. $x^2+1$",
+    ...(options.engine === "lualatex" ? documentProbeFontsSource(options) : []),
     "\\end{document}",
     "",
   ].join("\n");
+}
+
+function documentProbeFontsSource(input: DocumentProbe) {
+  return (input.fontFaces ?? []).map(
+    ({ postScriptName, characters }, index) => {
+      // Names match the restricted PostScript alphabet. Characters enter TeX and
+      // Lua only as decimal code points, with -1 for non-isolated characters.
+      const points = documentProbeCharacters(characters).map(
+        ({ point, isolated }) => (isolated ? point : -1),
+      );
+      return String.raw`\par\begingroup
+\suppressfontnotfounderror=1
+\font\DocumentProbeFont={name:${postScriptName}} at 10pt\relax
+\noindent\hbox{\directlua{
+  local id = font.id("DocumentProbeFont")
+  local data = font.getfont(id)
+  local report = "U"
+  if id == font.id("nullfont") then
+    report = "F"
+  elseif data and data.psname == "${postScriptName}" then
+    report = "L"
+    for _, point in ipairs({${points.join(",")}}) do
+      local entry = data.characters[point]
+      if point < 0 then
+        report = report .. "U"
+      elseif not entry or entry.index == 0 then
+        report = report .. "M"
+      elseif entry.commands or not entry.index then
+        report = report .. "U"
+      else
+        local glyph = node.new("glyph")
+        glyph.font = id
+        glyph.char = point
+        local box = node.hpack(glyph)
+        node.write(box)
+        report = report .. "G"
+      end
+    end
+  elseif data and data.psname then
+    report = "F"
+  end
+  texio.write_nl("log", "${documentProbeFontMarker} ${index} " .. report)
+}}\par\endgroup`;
+    },
+  );
+}
+
+async function compiledProbeCode(
+  input: DocumentProbe,
+  output: string,
+  maxBytes: number,
+) {
+  if (input.engine !== "lualatex" || !input.fontFaces)
+    return "DOCUMENT_PROBE_COMPILED";
+  // Read the final TeX pass. The aggregate compile log can include earlier passes.
+  const log = await readBoundedText(
+    join(output, "main.log"),
+    maxBytes,
+    "",
+  ).catch(() => "");
+  const marker = new RegExp(
+    `^${documentProbeFontMarker} ([0-3]) ([FU]|L[GMU]{0,32})\\r?$`,
+    "gm",
+  );
+  const reports = new Map<number, string>();
+  for (const [, index, report] of log.matchAll(marker)) {
+    const face = Number(index);
+    if (report) reports.set(face, reports.has(face) ? "U" : report);
+  }
+  return (
+    documentProbeFontReportPrefix +
+    input.fontFaces.map((_, index) => reports.get(index) ?? "U").join(",")
+  );
 }
 
 async function probeLoadFailed(output: string, maxOutputBytes: number) {
@@ -733,7 +810,7 @@ export async function processDocumentProbe(
     } else {
       const pdf = join(work.output, "result.pdf");
       await readArtifactSinglePass(pdf, "pdf", await lstat(pdf));
-      code = "DOCUMENT_PROBE_COMPILED";
+      code = await compiledProbeCode(input, work.output, maxOutputBytes);
       status = "ready";
     }
   } catch (error) {

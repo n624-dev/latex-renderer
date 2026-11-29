@@ -21,13 +21,20 @@ import {
   pdfObservationNames,
   pdfInternalDestinationItemSchema,
   pdfOutlineItemSchema,
+  documentProbeFontResultSchema,
   documentProbeSchema,
   renderOutputsSchema,
   jobStagesSchema,
   previewRecoverySchema,
+  renderApiScopes,
+  sourceLimitsSchema,
 } from "./index.js";
 import {
   authoringTopics,
+  maxInspectionImageBytes,
+  maxLocalPreviewDownloadPages,
+  maxPreviewPagesPerRequest,
+  maxPreviewSheetPages,
   rendererMcpToolPolicies,
   type RendererMcpTool,
 } from "./renderer-mcp.js";
@@ -36,6 +43,53 @@ import {
   rendererMcpEnglishText,
   type RendererMcpTranslate,
 } from "./renderer-mcp-messages.js";
+
+export const mcpConnectionCapabilitiesSchema = z.strictObject({
+  operations: z.array(z.string()),
+  deliveryModes: z.array(
+    z.enum([
+      "inline_image",
+      "mcp_resource",
+      "protected_web_download",
+      "gateway_download",
+      "local_file",
+    ]),
+  ),
+  previewLimits: z.strictObject({
+    selectedPagesPerRequest: z.int().positive().optional(),
+    sheetPagesPerRequest: z.int().positive().optional(),
+    downloadPagesPerRequest: z.int().positive().optional(),
+    inspectionImageBytes: z.int().positive().optional(),
+  }),
+});
+
+export function mcpConnectionCapabilities(
+  operations: string[],
+  deliveryModes: z.infer<typeof mcpConnectionCapabilitiesSchema>["deliveryModes"],
+): z.infer<typeof mcpConnectionCapabilitiesSchema> {
+  return {
+    operations: operations.toSorted(),
+    deliveryModes,
+    previewLimits: {
+      ...(operations.includes("get_render_preview_pages")
+        ? { selectedPagesPerRequest: maxPreviewPagesPerRequest }
+        : {}),
+      ...(operations.includes("get_render_preview_sheet")
+        ? { sheetPagesPerRequest: maxPreviewSheetPages }
+        : {}),
+      ...(operations.includes("download_render_artifacts")
+        ? { downloadPagesPerRequest: maxLocalPreviewDownloadPages }
+        : {}),
+      ...([
+        "get_render_preview_crop",
+        "get_render_preview_sheet",
+        "get_attached_pdf_inspection",
+      ].some((name) => operations.includes(name))
+        ? { inspectionImageBytes: maxInspectionImageBytes }
+        : {}),
+    },
+  };
+}
 
 const jobId = z.string().regex(/^job_[a-f0-9]{32}$/);
 const sourceId = z.string().regex(/^source_[a-f0-9]{32}$/);
@@ -216,6 +270,31 @@ function operationOutput<T extends z.ZodType, const Name extends string>(
     })
     .strict();
 }
+
+const zipExpansionLimitsSchema = sourceLimitsSchema.pick({
+  maxZipEntries: true,
+  maxExtractedBytes: true,
+});
+
+const operationAlternativeSchema = z.union([
+  z.strictObject({ surface: z.literal("local_mcp"), tools: z.array(z.string()) }),
+  z.strictObject({ surface: z.enum(["web", "remote_mcp", "api_key"]) }),
+]);
+export const localOperationAvailabilitySchema = z.record(
+  z.string(),
+  z.discriminatedUnion("status", [
+    z.strictObject({ status: z.literal("available") }),
+    z.strictObject({
+      status: z.literal("missing_scope"),
+      missingScopes: z.array(z.enum(renderApiScopes)),
+      alternative: operationAlternativeSchema,
+    }),
+    z.strictObject({
+      status: z.enum(["server_storage_unavailable", "local_unsupported"]),
+      alternative: operationAlternativeSchema,
+    }),
+  ]),
+);
 
 export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
@@ -1154,7 +1233,10 @@ function rendererMcpRenderToolDefinitions(
       description:
         "Request or retrieve up to eight selected physical PDF pages, numbered from 1. Returns the state of each page without waiting. Use get_render_preview for the actual image if the client cannot fetch resources.",
       inputSchema: targetPdf.extend({
-        pages: z.array(z.number().int().min(1).max(100)).min(1).max(8),
+        pages: z
+          .array(z.number().int().min(1).max(100))
+          .min(1)
+          .max(maxPreviewPagesPerRequest),
       }),
       outputSchema: operationOutput(
         "get_render_preview_pages",
@@ -1246,6 +1328,7 @@ function rendererMcpRenderToolDefinitions(
                 contractVersion: z.literal(2),
                 guideVersion: z.string(),
                 attachmentImport: z.boolean(),
+                connection: mcpConnectionCapabilitiesSchema.optional(),
                 runtimeDigest: z.string().nullable(),
                 engineVerification: z.enum(["verified", "unknown"]),
                 maxInlineArtifactBytes: z.number().int().positive(),
@@ -1278,8 +1361,7 @@ function rendererMcpRenderToolDefinitions(
                     files: z.number().int().positive(),
                     fileBytes: z.number().int().positive(),
                     chunkBytes: z.number().int().positive(),
-                    maxZipEntries: z.int().positive(),
-                    maxExtractedBytes: z.int().positive(),
+                    ...zipExpansionLimitsSchema.shape,
                   })
                   .strict(),
               })
@@ -1401,8 +1483,7 @@ function rendererMcpRenderToolDefinitions(
     probe_document_requirements: {
       _meta: oauthToolMeta("probe_document_requirements"),
       title: "Test loading a class, packages and fonts in the active Runtime",
-      description:
-        "Request a small synthetic document in the selected engine. No Project, source upload, or render history is created. Repeat the same input for results. A successful probe covers this combination and sample only.",
+      description: translate("probeDocumentRequirements"),
       inputSchema: documentProbeSchema,
       outputSchema: operationOutput(
         "probe_document_requirements",
@@ -1420,11 +1501,19 @@ function rendererMcpRenderToolDefinitions(
                 z.strictObject({
                   version: z.literal(1),
                   outcome: z.enum(["compiled", "load_failed", "timeout"]),
+                  fontFaces: z
+                    .array(documentProbeFontResultSchema)
+                    .max(4)
+                    .optional(),
                 }),
                 z.strictObject({
                   version: z.literal(1),
                   outcome: z.literal("not_checked"),
                   reason: z.string(),
+                  fontFaces: z
+                    .array(documentProbeFontResultSchema)
+                    .max(4)
+                    .optional(),
                 }),
               ])
               .describe(
@@ -2575,12 +2664,35 @@ export const rendererApiAuthoringRoutes = {
 export type RendererApiAuthoringTool = keyof typeof rendererApiAuthoringRoutes;
 
 export function rendererApiAuthoringTools() {
-  const definitions = rendererMcpToolDefinitions(1);
-  return Object.fromEntries(
+  const definitions = rendererMcpBaseToolDefinitions(1, rendererMcpEnglishText);
+  const tools = Object.fromEntries(
     (Object.keys(rendererApiAuthoringRoutes) as RendererApiAuthoringTool[]).map(
       (name) => [name, definitions[name]],
     ),
   ) as Pick<typeof definitions, RendererApiAuthoringTool>;
+  const tool = tools.get_renderer_capabilities;
+  const result = tool.outputSchema.shape.result.unwrap();
+  const capabilities = result.shape.capabilities;
+  return {
+    ...tools,
+    get_renderer_capabilities: {
+      ...tool,
+      outputSchema: operationOutput(
+        "get_renderer_capabilities",
+        z.union([
+          result.extend({
+            capabilities: capabilities.extend({
+              sourceLimits: capabilities.shape.sourceLimits.extend(
+                zipExpansionLimitsSchema.partial().shape,
+              ),
+            }),
+            operationAvailability: localOperationAvailabilitySchema.optional(),
+          }),
+          z.strictObject({ operationAvailability: localOperationAvailabilitySchema }),
+        ]),
+      ),
+    },
+  };
 }
 
 // PDF inspection stores the image with the report. MCP delivers the JPEG as a
@@ -2602,13 +2714,39 @@ export function pdfInspectionToolResult(
   return { result: { ...status, [kind]: image ? metadata : null }, image };
 }
 
-export function rendererMcpToolDefinitions(
+function rendererMcpBaseToolDefinitions(
   maxSourceUploadBytes: number,
-  translate: RendererMcpTranslate = rendererMcpEnglishText,
+  translate: RendererMcpTranslate,
 ) {
   return {
     ...rendererMcpRenderToolDefinitions(translate, maxSourceUploadBytes),
     ...rendererMcpEnvironmentToolDefinitions(translate),
     ...rendererMcpProjectToolDefinitions(translate),
   } satisfies Record<RendererMcpTool, unknown>;
+}
+
+export function rendererMcpToolDefinitions(
+  maxSourceUploadBytes: number,
+  translate: RendererMcpTranslate = rendererMcpEnglishText,
+) {
+  const definitions = rendererMcpBaseToolDefinitions(
+    maxSourceUploadBytes,
+    translate,
+  );
+  const crop = definitions.get_render_preview_crop;
+  const cropResult = crop.outputSchema.shape.result.unwrap();
+  return {
+    ...definitions,
+    get_render_preview_crop: {
+      ...crop,
+      description: `${crop.description} ${translate("comparePdfCrops")}`,
+      inputSchema: crop.inputSchema.extend({
+        compareTo: crop.inputSchema.omit({ crop: true }).optional(),
+      }),
+      outputSchema: operationOutput(
+        "get_render_preview_crop",
+        cropResult.extend({ comparison: cropResult.optional() }),
+      ),
+    },
+  };
 }

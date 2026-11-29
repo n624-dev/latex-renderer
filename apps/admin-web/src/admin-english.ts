@@ -480,6 +480,8 @@ export const english = {
   retentionProtection:
     "The newest backup and the latest restore-verified backup are protected.",
   retentionReasonRequired: "Enter a reason for changing retention limits.",
+  retentionReview:
+    "Review the backup retention preview and confirm the deletion list.",
   retentionSaveAndPrune: "Save limits and prune now",
   retentionSavedPruneFailed:
     "Retention limits saved. Immediate pruning failed.",

@@ -343,6 +343,25 @@ function registerAuthoringTools(
             operation: name,
             result,
           });
+          const capabilityResult =
+            structuredContent.operation === "get_renderer_capabilities"
+              ? structuredContent.result
+              : undefined;
+          const connection =
+            capabilityResult && "capabilities" in capabilityResult
+              ? capabilityResult.capabilities.connection
+              : undefined;
+          if (connection) {
+            connection.operations = [
+              ...connection.operations.filter((operation) =>
+                operation === "list_project_revision_files"
+                  ? operations.listProjectRevisionFiles !== undefined
+                  : operation !== "get_project_revision_file" ||
+                    operations.getProjectRevisionFile !== undefined,
+              ),
+              "get_authoring_guide",
+            ].sort();
+          }
           const pageStates =
             structuredContent.operation === "get_render_preview_pages"
               ? structuredContent.result?.pages
@@ -357,8 +376,23 @@ function registerAuthoringTools(
             content: [
               {
                 type: "text" as const,
-                text: pageStates ?? `${definition.title} completed.`,
+                text: name === "get_renderer_capabilities"
+                  ? mcpText(
+                      locale,
+                      capabilityResult?.operationAvailability
+                        ? "rendererOperationsReported"
+                        : "rendererOperationsUnknown",
+                    )
+                  : pageStates ?? `${definition.title} completed.`,
               },
+              ...(connection === undefined
+                ? []
+                : [
+                    {
+                      type: "text" as const,
+                      text: JSON.stringify({ connection }),
+                    },
+                  ]),
               ...(image === undefined ? [] : [image]),
             ],
             structuredContent,

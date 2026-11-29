@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { documentProbeFontFaceSchema } from "./document-probe-fonts.js";
+import { maxPreviewSheetPages } from "./renderer-mcp.js";
 
+export * from "./document-probe-fonts.js";
 export * from "./renderer-mcp.js";
 export * from "./renderer-relay.js";
 
@@ -198,6 +201,7 @@ export const pdfCropRequestSchema = z
     message: "The crop must fit in the displayed page",
   });
 export type PdfCropRequest = z.infer<typeof pdfCropRequestSchema>;
+export type JobPdfTarget = { jobId: string; pdfSha256: string };
 export const pdfSyncQuerySchema = z.discriminatedUnion("direction", [
   z
     .object({
@@ -221,7 +225,7 @@ export const pdfSheetQuerySchema = z
     pages: z
       .array(z.number().int().min(1).max(100))
       .min(1)
-      .max(4)
+      .max(maxPreviewSheetPages)
       .refine(
         (pages) => new Set(pages).size === pages.length,
         "Select distinct page numbers",
@@ -292,6 +296,7 @@ export const documentProbeSchema = z
     font: probeFontName.optional(),
     mathFont: probeFontName.optional(),
     japanese: z.boolean().default(false),
+    fontFaces: z.array(documentProbeFontFaceSchema).min(1).max(4).optional(),
   })
   .strict()
   .refine(
@@ -583,6 +588,12 @@ export const renderApiScopes = [
   "render:pdf:inspect",
 ] as const;
 export type RenderApiScope = (typeof renderApiScopes)[number];
+export const sourceLimitsSchema = z.object({
+  maxUploadBytes: z.int().positive(),
+  maxExtractedBytes: z.int().positive(),
+  maxFileCount: z.int().positive(),
+  maxZipEntries: z.int().positive(),
+});
 export const adminApiScopes = [
   "admin:users:read",
   "admin:users:write",

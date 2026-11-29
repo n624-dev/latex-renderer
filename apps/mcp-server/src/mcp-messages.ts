@@ -1,6 +1,8 @@
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
 const english = {
+  rendererOperationsReported: "See operationAvailability for tool availability and alternatives.",
+  rendererOperationsUnknown: "The connected server did not report operation availability.",
   artifactsDownloadedForValue1Value2:
     "Artifacts downloaded for {value1}.{value2}",
   attachAnAlreadyUploadedImmutableSource:
@@ -57,6 +59,8 @@ type Message = keyof typeof english;
 type Catalog = Readonly<Record<Message, string>>;
 const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
+    rendererOperationsReported: "ツールの利用可否と代替手順は operationAvailability を確認してください。",
+    rendererOperationsUnknown: "接続先のサーバーから操作の利用可否を取得できませんでした。",
     getSavedProject: "保存済みプロジェクトを参照",
     createSavedProject: "保存済みプロジェクトを作成",
     renameSavedProject: "保存済みプロジェクトの名前を変更",
@@ -112,6 +116,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "{value1} の成果物をダウンロードしました。{value2}",
   }),
   "zh-CN": () => ({
+    rendererOperationsReported: "请查看 operationAvailability 了解工具可用性和替代方案。",
+    rendererOperationsUnknown: "连接的服务器未报告操作可用性。",
     getSavedProject: "查看已保存的项目",
     createSavedProject: "创建已保存的项目",
     renameSavedProject: "重命名已保存的项目",
@@ -160,6 +166,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     artifactsDownloadedForValue1Value2: "已下载 {value1} 的产物。{value2}",
   }),
   ko: () => ({
+    rendererOperationsReported: "도구 사용 가능 여부와 대안은 operationAvailability를 확인하세요.",
+    rendererOperationsUnknown: "연결된 서버에서 작업의 사용 가능 여부를 보고하지 않았습니다.",
     getSavedProject: "저장한 프로젝트 보기",
     createSavedProject: "저장한 프로젝트 만들기",
     renameSavedProject: "저장한 프로젝트 이름 바꾸기",
@@ -214,6 +222,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "{value1} 결과물을 다운로드했습니다.{value2}",
   }),
   es: () => ({
+    rendererOperationsReported: "Consulta operationAvailability para ver la disponibilidad de las herramientas y sus alternativas.",
+    rendererOperationsUnknown: "El servidor conectado no informó de la disponibilidad de las operaciones.",
     getSavedProject: "Ver un proyecto guardado",
     createSavedProject: "Crear un proyecto guardado",
     renameSavedProject: "Renombrar un proyecto guardado",
@@ -271,6 +281,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefactos descargados para {value1}.{value2}",
   }),
   pt: () => ({
+    rendererOperationsReported: "Consulte operationAvailability para ver a disponibilidade das ferramentas e as alternativas.",
+    rendererOperationsUnknown: "O servidor conectado não informou a disponibilidade das operações.",
     getSavedProject: "Ver um projeto guardado",
     createSavedProject: "Criar um projeto guardado",
     renameSavedProject: "Mudar o nome de um projeto guardado",
@@ -328,6 +340,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefatos baixados para {value1}.{value2}",
   }),
   fr: () => ({
+    rendererOperationsReported: "Consultez operationAvailability pour connaître la disponibilité des outils et les solutions de remplacement.",
+    rendererOperationsUnknown: "Le serveur connecté n’a pas indiqué les opérations disponibles.",
     getSavedProject: "Consulter un projet enregistré",
     createSavedProject: "Créer un projet enregistré",
     renameSavedProject: "Renommer un projet enregistré",
@@ -384,6 +398,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefacts téléchargés pour {value1}.{value2}",
   }),
   de: () => ({
+    rendererOperationsReported: "Unter operationAvailability finden Sie die Verfügbarkeit der Werkzeuge und mögliche Alternativen.",
+    rendererOperationsUnknown: "Der verbundene Server hat keine Angaben zur Verfügbarkeit der Vorgänge geliefert.",
     getSavedProject: "Gespeichertes Projekt anzeigen",
     createSavedProject: "Gespeichertes Projekt erstellen",
     renameSavedProject: "Gespeichertes Projekt umbenennen",
@@ -440,6 +456,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakte für {value1} heruntergeladen.{value2}",
   }),
   it: () => ({
+    rendererOperationsReported: "Consulta operationAvailability per conoscere la disponibilità degli strumenti e le alternative.",
+    rendererOperationsUnknown: "Il server connesso non ha indicato la disponibilità delle operazioni.",
     getSavedProject: "Visualizza un progetto salvato",
     createSavedProject: "Crea un progetto salvato",
     renameSavedProject: "Rinomina un progetto salvato",
@@ -496,6 +514,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefatti scaricati per {value1}.{value2}",
   }),
   ru: () => ({
+    rendererOperationsReported: "Доступность инструментов и варианты замены указаны в operationAvailability.",
+    rendererOperationsUnknown: "Подключённый сервер не сообщил, какие операции доступны.",
     getSavedProject: "Просмотреть сохранённый проект",
     createSavedProject: "Создать сохранённый проект",
     renameSavedProject: "Переименовать сохранённый проект",
@@ -551,6 +571,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     artifactsDownloadedForValue1Value2: "Результаты {value1} скачаны.{value2}",
   }),
   tr: () => ({
+    rendererOperationsReported: "Araçların kullanılabilirliği ve alternatifleri için operationAvailability alanına bakın.",
+    rendererOperationsUnknown: "Bağlı sunucu işlemlerin kullanılabilirliğini bildirmedi.",
     getSavedProject: "Kayıtlı projeyi görüntüle",
     createSavedProject: "Kayıtlı projeyi oluştur",
     renameSavedProject: "Kayıtlı projeyi yeniden adlandır",
@@ -606,6 +628,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "{value1} için çıktılar indirildi.{value2}",
   }),
   pl: () => ({
+    rendererOperationsReported: "Informacje o dostępności narzędzi i alternatywach znajdziesz w operationAvailability.",
+    rendererOperationsUnknown: "Połączony serwer nie podał informacji o dostępności operacji.",
     getSavedProject: "Wyświetl zapisany projekt",
     createSavedProject: "Utwórz zapisany projekt",
     renameSavedProject: "Zmień nazwę zapisanego projektu",
@@ -662,6 +686,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Pobrano artefakty dla {value1}.{value2}",
   }),
   cs: () => ({
+    rendererOperationsReported: "Dostupnost nástrojů a alternativy najdete v poli operationAvailability.",
+    rendererOperationsUnknown: "Připojený server neoznámil dostupnost operací.",
     getSavedProject: "Zobrazit uložený projekt",
     createSavedProject: "Vytvořit uložený projekt",
     renameSavedProject: "Přejmenovat uložený projekt",
@@ -717,6 +743,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakty pro {value1} byly staženy.{value2}",
   }),
   nl: () => ({
+    rendererOperationsReported: "Bekijk operationAvailability voor de beschikbaarheid van tools en alternatieven.",
+    rendererOperationsUnknown: "De verbonden server heeft de beschikbaarheid van bewerkingen niet gemeld.",
     getSavedProject: "Opgeslagen project bekijken",
     createSavedProject: "Opgeslagen project aanmaken",
     renameSavedProject: "Opgeslagen project hernoemen",
@@ -772,6 +800,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefacten voor {value1} gedownload.{value2}",
   }),
   sv: () => ({
+    rendererOperationsReported: "Se operationAvailability för verktygens tillgänglighet och alternativ.",
+    rendererOperationsUnknown: "Den anslutna servern rapporterade inte vilka åtgärder som är tillgängliga.",
     getSavedProject: "Visa ett sparat projekt",
     createSavedProject: "Skapa ett sparat projekt",
     renameSavedProject: "Byt namn på ett sparat projekt",
@@ -827,6 +857,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakter för {value1} har hämtats.{value2}",
   }),
   no: () => ({
+    rendererOperationsReported: "Se operationAvailability for verktøyenes tilgjengelighet og alternativer.",
+    rendererOperationsUnknown: "Den tilkoblede serveren rapporterte ikke hvilke handlinger som er tilgjengelige.",
     getSavedProject: "Vis et lagret prosjekt",
     createSavedProject: "Opprett et lagret prosjekt",
     renameSavedProject: "Gi et lagret prosjekt nytt navn",
@@ -882,6 +914,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakter for {value1} ble lastet ned.{value2}",
   }),
   da: () => ({
+    rendererOperationsReported: "Se operationAvailability for værktøjernes tilgængelighed og alternativer.",
+    rendererOperationsUnknown: "Den tilsluttede server rapporterede ikke, hvilke handlinger der er tilgængelige.",
     getSavedProject: "Se et gemt projekt",
     createSavedProject: "Opret et gemt projekt",
     renameSavedProject: "Omdøb et gemt projekt",
@@ -937,6 +971,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Artefakter for {value1} er hentet.{value2}",
   }),
   fi: () => ({
+    rendererOperationsReported: "Katso työkalujen saatavuus ja vaihtoehdot kentästä operationAvailability.",
+    rendererOperationsUnknown: "Yhdistetty palvelin ei ilmoittanut käytettävissä olevia toimintoja.",
     getSavedProject: "Näytä tallennettu projekti",
     createSavedProject: "Luo tallennettu projekti",
     renameSavedProject: "Nimeä tallennettu projekti uudelleen",

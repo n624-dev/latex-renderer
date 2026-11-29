@@ -417,6 +417,7 @@
   "retentionProtectedOverGenerations": "Skyddade säkerhetskopior överskrider det maximala antalet generationer.",
   "retentionProtection": "Den nyaste säkerhetskopian och den nyaste säkerhetskopian med verifierad återställning är skyddade.",
   "retentionReasonRequired": "Ange varför lagringsgränserna ändras.",
+  "retentionReview": "Granska förhandsvisningen av hur säkerhetskopior sparas och bekräfta listan över säkerhetskopior som ska raderas.",
   "retentionSaveAndPrune": "Spara gränser och rensa nu",
   "retentionSavedPruneFailed": "Lagringsgränserna sparades. Den omedelbara rensningen misslyckades.",
   "retentionSavedPruneSucceeded": "Lagringsgränserna sparades och rensningen slutfördes.",

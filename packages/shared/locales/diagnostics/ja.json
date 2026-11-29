@@ -211,6 +211,7 @@
   "Requested OAuth scope is invalid": "不正な値：要求されたOAuthスコープ",
   "Requested OAuth scope is not supported": "要求されたOAuthスコープ はサポートされていません。",
   "Retry Job was not created": "再実行ジョブ が作成されませんでした。",
+  "Review the backup retention preview and confirm the deletion list.": "バックアップ保持のプレビューを確認し、削除対象の一覧を確定してください。",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "失効期間にはチケットの有効期間30分と時計のずれ5分の両方を含めてください",
   "Route not found": "見つかりません：ルート",
   "Saved Projects cannot be changed during maintenance": "メンテナンス中は保存済みプロジェクトを変更できません。",

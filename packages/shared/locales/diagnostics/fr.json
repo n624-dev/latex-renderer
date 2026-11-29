@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "Valeur incorrecte : portée OAuth demandée",
   "Requested OAuth scope is not supported": "Non pris en charge : Portée OAuth demandée.",
   "Retry Job was not created": "Création non effectuée : Tâche de relance.",
+  "Review the backup retention preview and confirm the deletion list.": "Vérifiez l’aperçu de la rétention des sauvegardes et confirmez la liste des sauvegardes à supprimer.",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "La révocation doit couvrir les 30 minutes de validité du ticket et les 5 minutes de décalage d’horloge",
   "Route not found": "Introuvable : route",
   "Saved Projects cannot be changed during maintenance": "Modifications impossibles pendant la maintenance : projets enregistrés.",

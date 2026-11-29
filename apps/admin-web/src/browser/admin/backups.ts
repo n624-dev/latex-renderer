@@ -37,6 +37,8 @@ interface RetentionStatus {
   candidates: RetentionLimits | null;
   plan: RetentionPlan;
   proposedPlan: RetentionPlan | null;
+  previewToken?: string | null;
+  confirmationRequired?: boolean;
   lastRun: PruneResult | null;
 }
 
@@ -52,6 +54,7 @@ const limitFields = [
   ["maxTotalBytes", "retentionMaxBytes", 0],
 ] as const;
 const warningMessages: Readonly<Partial<Record<string, AdminMessage>>> = {
+  RETENTION_CONFIRMATION_REQUIRED: "retentionReview",
   PROTECTED_OVER_AGE: "retentionProtectedOverAge",
   PROTECTED_OVER_GENERATIONS: "retentionProtectedOverGenerations",
   PROTECTED_OVER_BYTES: "retentionProtectedOverBytes",
@@ -90,9 +93,13 @@ export function createBackups({
       : "";
   }
 
-  function planSummary(plan: RetentionPlan) {
+  function deletionList(plan: RetentionPlan) {
     return `<p><strong>${label("retentionDeletionList")}</strong></p>
-      ${plan.delete.length ? archiveList(plan.delete) : `<p>${label("retentionNoDeletions")}</p>`}
+      ${plan.delete.length ? archiveList(plan.delete) : `<p>${label("retentionNoDeletions")}</p>`}`;
+  }
+
+  function planSummary(plan: RetentionPlan) {
+    return `${deletionList(plan)}
       <p>${label("retentionProtection")}</p>
       ${plan.protected.length ? archiveList(plan.protected) : ""}
       ${warnings(plan.warnings)}`;
@@ -137,19 +144,21 @@ export function createBackups({
       status.schedule === "daily"
         ? label("retentionDaily")
         : esc(status.schedule);
-    return `<dl class="details">
+    return `${status.confirmationRequired ? `<p class="notice warning">${label("retentionReview")}</p>` : ""}
+      <dl class="details">
       <dt>${label("retentionSchedule")}</dt><dd>${schedule}</dd>
       <dt>${label("retentionCurrentPolicy")}</dt><dd data-retention-policy>${status.policy ? limitsSummary(status.policy) : label("retentionUnconfirmed")}</dd>
       <dt>${label("retentionSuggestedLimits")}</dt><dd>${status.candidates ? limitsSummary(status.candidates) : label("retentionFirstBackupRequired")}</dd>
       </dl>
-      <details><summary>${label("retentionCurrentPlan")}</summary>${planSummary(status.plan)}</details>
+      <details${status.confirmationRequired ? " open" : ""}><summary>${label("retentionCurrentPlan")}</summary>${planSummary(status.plan)}</details>
       <h4>${label("retentionLastRun")}</h4>
       ${status.lastRun ? `<p>${label(status.lastRun.status === "succeeded" ? "succeeded" : "failed")}</p>${runDetails(status.lastRun)}` : `<p>${label("noRecord")}</p>`}`;
   }
 
   function retentionEditor(root: HTMLElement, status: RetentionStatus) {
-    const { candidates } = status;
-    if (!candidates) return;
+    if (!status.candidates) return;
+    const defaults =
+      (status.confirmationRequired && status.policy) || status.candidates;
     root.insertAdjacentHTML(
       "beforeend",
       `
@@ -157,7 +166,7 @@ export function createBackups({
         ${limitFields
           .map(
             ([name, key, min]) => `<label>${label(key)}
-          <input name="${name}" type="number" min="${min}" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${esc(candidates[name])}" required>
+          <input name="${name}" type="number" min="${min}" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${esc(defaults[name])}" required>
         </label>`,
           )
           .join("")}
@@ -180,7 +189,13 @@ export function createBackups({
     const result = requireElement<HTMLElement>(root, "#retention-result");
     const summary = requireElement<HTMLElement>(root, "#retention-summary");
     let revision = 0;
-    let previewed: RetentionLimits | undefined;
+    let previewed:
+      | {
+          limits: RetentionLimits;
+          plan: RetentionPlan;
+          previewToken: string | undefined;
+        }
+      | undefined;
 
     function clearPreview() {
       revision++;
@@ -205,14 +220,18 @@ export function createBackups({
       previewButton.disabled = true;
       preview.textContent = adminMessage("loadingPreview");
       try {
-        const { proposedPlan } = (await request(
+        const { proposedPlan, previewToken } = (await request(
           `${retentionPath}?${query.toString()}`,
         )) as RetentionStatus;
         if (currentRevision !== revision || !form.isConnected) return;
         if (!proposedPlan)
           throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
         preview.innerHTML = planSummary(proposedPlan);
-        previewed = limits;
+        previewed = {
+          limits,
+          plan: proposedPlan,
+          previewToken: previewToken ?? undefined,
+        };
         confirmButton.disabled = false;
       } catch (error) {
         if (currentRevision !== revision || !form.isConnected) return;
@@ -224,11 +243,11 @@ export function createBackups({
     });
 
     bindAction("#retention-confirm", () => {
-      const limits = previewed;
-      if (!limits) return;
+      if (!previewed) return;
+      const { limits, plan, previewToken } = previewed;
       confirmDialog({
         title: adminMessage("retentionConfirm"),
-        summary: `<p>${limitsSummary(limits)}</p><p class="notice warning">${label("retentionImmediateDeletion")}</p>`,
+        summary: `<p>${limitsSummary(limits)}</p><p class="notice warning">${label("retentionImmediateDeletion")}</p>${deletionList(plan)}`,
         reason: true,
         submitLabel: adminMessage("retentionSaveAndPrune"),
         danger: true,
@@ -238,7 +257,7 @@ export function createBackups({
           if (!reason) throw new Error(adminMessage("retentionReasonRequired"));
           return request(retentionPath, {
             method: "POST",
-            ...jsonBody({ ...limits, reason }),
+            ...jsonBody({ ...limits, reason, previewToken }),
           }) as Promise<RetentionConfirmation>;
         },
         afterSuccess: ({ policy, prune }) => {

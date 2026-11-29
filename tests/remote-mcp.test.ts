@@ -124,6 +124,30 @@ describe("Remote MCP HTTP server", () => {
     );
   });
 
+  it.each([false, true])("reports connection capabilities with attachments configured: %s", async (enabled) => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", enabled ? "https://files.example.test" : "");
+    vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "another-user");
+    const { app, oauth } = await createFixture();
+    const fields = "result.structuredContent.result.capabilities.connection";
+    const legacy = issueAccessToken(oauth);
+    const listed = await mcpRequest(app, legacy, {
+      jsonrpc: "2.0", id: 1, method: "tools/list",
+    });
+    const all = await callTool(app, legacy, 2, "get_renderer_capabilities", {});
+    expect(all).toHaveProperty(`${fields}.operations`, listed.result.tools?.map(({ name }) => name).sort());
+    const readOnly = await callTool(app, issueAccessToken(oauth, "user_test", "mcp:read"), 3, "get_renderer_capabilities", {});
+    expect(readOnly).toHaveProperty(fields, {
+      operations: Object.entries(rendererMcpToolPolicies)
+        .filter(([name, policy]) => (policy.scope === null || policy.scope === "mcp:read") &&
+          (enabled || name !== "get_attached_pdf_inspection") &&
+          name !== "verify_attachment_delivery_origin")
+        .map(([name]) => name).sort(),
+      deliveryModes: ["inline_image", "mcp_resource", "protected_web_download"],
+      previewLimits: { selectedPagesPerRequest: 8, sheetPagesPerRequest: 4, inspectionImageBytes: 40_000 },
+    });
+    expect(contentText(readOnly)).toContain('"selectedPagesPerRequest":8');
+  });
+
   it("publishes the shared resource URIs for direct connections", async () => {
     const { app, oauth } = await createFixture();
     const token = issueAccessToken(oauth);
@@ -5040,6 +5064,130 @@ describe("Remote MCP HTTP server", () => {
         maxPageSidePixels: 512,
         pagePairing: "physical_page_number",
       },
+    });
+  });
+
+  it("pairs crops of exact PDF hashes and reuses the single-crop cache", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const target = async (pdf: Buffer) => ({
+      jobId: await seedCompletedRemoteJob(f, "succeeded", Buffer.from(pdf)),
+      pdfSha256: digest(pdf),
+    });
+    const before = await target(TEST_PDF);
+    const after = await target(Buffer.from("%PDF-1.7\nrevised\n%%EOF\n"));
+    const crop = { page: 1, x: 0.25, y: 0.5, width: 0.5, height: 0.25 };
+    const single = { ...before, crop };
+    const pair = { ...single, compareTo: after };
+    const call = (args: Record<string, unknown> = pair) =>
+      callTool(f.app, token, 1, "get_render_preview_crop", args);
+    const claim = () =>
+      f.database.pdfInspections.claim("worker", new Date().toISOString());
+
+    for (const args of [
+      { ...pair, pdfSha256: after.pdfSha256 },
+      { ...pair, compareTo: { ...after, pdfSha256: before.pdfSha256 } },
+    ]) {
+      expect((await call(args)).result.structuredContent).toMatchObject({
+        success: false,
+        error: { code: "PDF_CHECKSUM_MISMATCH" },
+      });
+    }
+    expect(claim()).toBeUndefined();
+
+    const singleRequest = await call(single);
+    expect(structuredResult(singleRequest)).toMatchObject({
+      ...before,
+      state: "queued",
+      crop: null,
+    });
+    expect(structuredResult(singleRequest)).not.toHaveProperty("comparison");
+    const beforeWork = claim();
+    const requested = await call();
+    expect(structuredResult(requested)).toMatchObject({
+      ...before,
+      state: "running",
+      crop: null,
+      comparison: { ...after, state: "queued", crop: null },
+    });
+    expect(beforeWork).toMatchObject({
+      job_id: before.jobId,
+      pdf_sha256: before.pdfSha256,
+      params_json: JSON.stringify(crop),
+    });
+    if (!beforeWork) throw new Error("Expected a primary crop request");
+
+    const fixtureCrop = (label: string, dpi: number) => {
+      const bytes = Buffer.from(label);
+      const metadata = {
+        page: crop.page,
+        normalizedCrop: crop,
+        cropPixels: { x: 100, y: 200, width: 200, height: 100 },
+        displayPagePoints: { width: 28_800 / dpi, height: 28_800 / dpi },
+        rotation: 0,
+        dpi,
+        pixelWidth: 200,
+        pixelHeight: 100,
+        mimeType: "image/jpeg",
+        sha256: digest(bytes),
+      };
+      const data = bytes.toString("base64");
+      return {
+        metadata,
+        image: { type: "image", mimeType: "image/jpeg", data },
+        json: JSON.stringify({ ...metadata, base64: data }),
+      };
+    };
+    const left = fixtureCrop("before crop", 72);
+    const right = fixtureCrop("after crop", 144);
+    expect(
+      f.database.pdfInspections.finish(beforeWork.id, "worker", left),
+    ).toBe(true);
+    const partial = await call();
+    expect(structuredResult(partial)).toMatchObject({
+      state: "ready",
+      crop: left.metadata,
+      comparison: { ...after, state: "queued", crop: null },
+    });
+    expect(partial.result.content).toEqual([
+      expect.objectContaining({ type: "text" }),
+      left.image,
+    ]);
+
+    const afterWork = claim();
+    expect(afterWork).toMatchObject({
+      job_id: after.jobId,
+      pdf_sha256: after.pdfSha256,
+      params_json: JSON.stringify(crop),
+    });
+    if (!afterWork) throw new Error("Expected a comparison crop request");
+    expect(
+      f.database.pdfInspections.finish(afterWork.id, "worker", right),
+    ).toBe(true);
+    const ready = await call();
+    expect(structuredResult(ready)).toMatchObject({
+      ...before,
+      state: "ready",
+      crop: left.metadata,
+      comparison: { ...after, state: "ready", crop: right.metadata },
+    });
+    expect(ready.result.content).toEqual([
+      expect.objectContaining({ type: "text" }),
+      left.image,
+      right.image,
+    ]);
+    expect(JSON.stringify(ready.result.structuredContent)).not.toContain(
+      "base64",
+    );
+    expect(structuredResult(await call())).toEqual(structuredResult(ready));
+    expect(claim()).toBeUndefined();
+
+    f.database.raw
+      .prepare("UPDATE jobs SET completed_at=?,updated_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z", after.jobId);
+    expect((await call()).result.structuredContent).toMatchObject({
+      success: false,
+      error: { code: "PDF_UNAVAILABLE" },
     });
   });
 

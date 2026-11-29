@@ -19,6 +19,8 @@ import {
 
 const probeOperation = "probe_document_requirements";
 const { outputSchema } = rendererMcpToolDefinitions(1)[probeOperation];
+const bold = { postScriptName: "LMRoman10-Bold", characters: "A字\uFE0F🙂A" };
+const missing = { postScriptName: "Missing-Italic", characters: "Z" };
 
 describe("isolated document requirements probe", () => {
   it("generates a bounded synthetic Japanese and mathematics fixture", () => {
@@ -52,6 +54,28 @@ describe("isolated document requirements probe", () => {
     ).toBe(false);
   });
 
+  it("bounds face and character requests and puts only numbers into the glyph fixture", () => {
+    for (const fontFaces of [
+      Array.from({ length: 5 }, () => bold),
+      [{ ...bold, characters: "A".repeat(33) }],
+      [{ ...bold, postScriptName: 'Bad";os.execute' }],
+    ])
+      expect(
+        documentProbeSchema.safeParse({ engine: "lualatex", fontFaces })
+          .success,
+      ).toBe(false);
+    const source = documentProbeSource(
+      documentProbeSchema.parse({
+        engine: "lualatex",
+        fontFaces: [{ ...bold, characters: String.raw`%{}\#` + "\u0301🙂" }],
+      }),
+    );
+    expect(source).toContain(
+      String.raw`\font\DocumentProbeFont={name:LMRoman10-Bold}`,
+    );
+    expect(source).toContain("ipairs({37,123,125,92,35,-1,128578})");
+  });
+
   it.each([
     {
       name: "validated synthetic PDF",
@@ -61,9 +85,56 @@ describe("isolated document requirements probe", () => {
       code: "DOCUMENT_PROBE_COMPILED",
     },
     {
+      name: "exact face with rendered, missing and unchecked glyphs plus a failed face",
+      fontFaces: [bold, missing],
+      exitCode: 0,
+      pdf: "%PDF-1.7\n",
+      fontLog: "LR-FONT-PROBE-1 0 LGMUM\nLR-FONT-PROBE-1 1 F\n",
+      outcome: "compiled",
+      code: "DOCUMENT_PROBE_COMPILED",
+      fontResults: [
+        {
+          postScriptName: bold.postScriptName,
+          load: "loaded",
+          glyphs: [
+            { codePoint: "U+0041", outcome: "rendered" },
+            { codePoint: "U+5B57", outcome: "missing_glyph" },
+            { codePoint: "U+FE0F", outcome: "not_checked" },
+            { codePoint: "U+1F642", outcome: "missing_glyph" },
+          ],
+        },
+        {
+          postScriptName: missing.postScriptName,
+          load: "load_failed",
+          glyphs: [{ codePoint: "U+005A", outcome: "not_checked" }],
+        },
+      ],
+    },
+    {
+      name: "incomplete final face evidence",
+      fontFaces: [missing],
+      exitCode: 0,
+      pdf: "%PDF-1.7\n",
+      fontLog: "LR-FONT-PROBE-1 0 L\n",
+      outcome: "compiled",
+      code: "DOCUMENT_PROBE_COMPILED",
+    },
+    {
+      name: "engine without exact face verification",
+      engine: "xelatex" as const,
+      fontFaces: [missing],
+      exitCode: 0,
+      pdf: "%PDF-1.7\n",
+      fontLog: "LR-FONT-PROBE-1 0 LG\n",
+      outcome: "compiled",
+      code: "DOCUMENT_PROBE_COMPILED",
+    },
+    {
       name: "missing class",
+      fontFaces: [missing],
       exitCode: 12,
       log: "/work/input/main.tex:1: LaTeX Error: File `missing.cls' not found.\n",
+      fontLog: "LR-FONT-PROBE-1 0 LG\n",
       outcome: "load_failed",
       code: "DOCUMENT_PROBE_DID_NOT_COMPILE",
     },
@@ -110,6 +181,7 @@ describe("isolated document requirements probe", () => {
     },
     {
       name: "Runtime compile timeout",
+      fontFaces: [missing],
       exitCode: 81,
       outcome: "timeout",
       code: "DOCUMENT_PROBE_TIMEOUT",
@@ -145,7 +217,10 @@ describe("isolated document requirements probe", () => {
       }))
         vi.stubEnv(key, value);
       const config = { ...loadWorkerConfig(), minFreeStorageBytes: 0 };
-      const input = documentProbeSchema.parse({ engine: "lualatex" });
+      const input = documentProbeSchema.parse({
+        engine: scenario.engine ?? "lualatex",
+        fontFaces: scenario.fontFaces,
+      });
       const environment = new RendererDocumentEnvironment(
         db,
         root,
@@ -165,6 +240,10 @@ describe("isolated document requirements probe", () => {
       };
       const queued = poll();
       if (!queued) throw new Error("Probe result was not returned");
+      const pendingFaces = input.fontFaces?.map(({ postScriptName }) => ({
+        postScriptName,
+        load: "not_checked",
+      }));
       expect(queued).toMatchObject({
         state: "queued",
         code: null,
@@ -172,16 +251,19 @@ describe("isolated document requirements probe", () => {
       });
       const claim = db.documentProbes.claim(config.workerId, timestamp);
       if (!claim) throw new Error("Probe was not claimed");
-      expect(poll()?.evidence).toEqual({
+      expect(poll()?.evidence).toMatchObject({
         version: 1,
         outcome: "not_checked",
         reason: "running",
+        ...(pendingFaces ? { fontFaces: pendingFaces } : {}),
       });
       const run = vi
         .spyOn(rendererStage, "runRendererStage")
         .mockImplementationOnce(async (_db, _config, _job, _input, output) => {
           if (scenario.log !== undefined)
             await writeFile(join(output, "compile.log"), scenario.log);
+          if (scenario.fontLog !== undefined)
+            await writeFile(join(output, "main.log"), scenario.fontLog);
           if (scenario.pdf !== undefined)
             await writeFile(join(output, "result.pdf"), scenario.pdf);
           return {
@@ -202,13 +284,26 @@ describe("isolated document requirements probe", () => {
         state: scenario.outcome === "compiled" ? "ready" : "failed",
         code: scenario.code,
       });
-      expect(completed?.evidence).toEqual({
+      expect(completed?.evidence).toMatchObject({
         version: 1,
         outcome: scenario.outcome,
         ...(scenario.outcome === "not_checked"
           ? { reason: scenario.code }
           : {}),
+        ...(pendingFaces
+          ? {
+              fontFaces:
+                scenario.fontResults ??
+                pendingFaces.map((face) => ({
+                  ...face,
+                  load: scenario.outcome === "timeout" ? "timeout" : face.load,
+                  glyphs: [{ codePoint: "U+005A", outcome: "not_checked" }],
+                })),
+            }
+          : {}),
       });
+      if (!input.fontFaces)
+        expect(completed?.evidence?.fontFaces).toBeUndefined();
       expect(db.jobs.countActive()).toBe(0);
       await expect(
         stat(join(root, "pdf-inspections", queued.probeId)),
@@ -257,6 +352,19 @@ describe("isolated document requirements probe", () => {
       );
       expect(otherEngine.id).not.toBe(first.id);
       expect(otherEngine.fingerprint).not.toBe(first.fingerprint);
+      const fingerprints = [bold, { ...bold, characters: "B" }, missing].map(
+        (face) =>
+          db.documentProbes.request(
+            "user_fixture",
+            "runtime-one",
+            documentProbeSchema.parse({
+              engine: "lualatex",
+              fontFaces: [face],
+            }),
+            time,
+          ).fingerprint,
+      );
+      expect(new Set([first.fingerprint, ...fingerprints]).size).toBe(4);
       const claimed = db.documentProbes.claim("worker-one", time);
       if (!claimed) throw new Error("Probe was not claimed");
       expect(db.documentProbes.claim("worker-two", time)).toBeUndefined();

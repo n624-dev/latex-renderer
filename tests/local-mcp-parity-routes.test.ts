@@ -2,7 +2,11 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ApiKeyService } from "@latex-renderer/auth";
-import type { RenderApiScope } from "@latex-renderer/contracts";
+import {
+  localMcpCapabilitiesPreference,
+  localMcpOperationAvailabilityPreference,
+  type RenderApiScope,
+} from "../packages/contracts/src/index.js";
 import {
   RendererDatabase,
   artifactStoragePath,
@@ -28,7 +32,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function fixture() {
+async function fixture(withStorage = true) {
   const root = await mkdtemp(join(tmpdir(), "local-mcp-parity-"));
   const database = new RendererDatabase(":memory:");
   cleanups.push(async () => {
@@ -80,6 +84,7 @@ async function fixture() {
   const successor = key(scopes);
   const independent = key(scopes);
   const createOnly = key(["render:create"]);
+  const author = key([...scopes, "render:project:read", "render:draft:write"]);
   const readOnly = key(["render:read:own"]);
   const pdfOnly = key(["render:pdf:inspect"]);
   database.sources.insertReserved({
@@ -136,7 +141,7 @@ async function fixture() {
     rendererPublicUrl: "https://renderer.example.test",
     rendererVersion,
     environmentRoot,
-    storageRoot: root,
+    ...(withStorage ? { storageRoot: root } : {}),
     maxUploadBytes: uploadBytes,
     maxOutputBytes: uploadBytes,
     maxQueueLength: 20,
@@ -147,10 +152,14 @@ async function fixture() {
     method: string,
     path: string,
     payload?: object,
+    prefer?: string,
   ) {
     return app.request(`/internal/v1${path}`, {
       method,
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(prefer ? { Prefer: prefer } : {}),
+      },
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     });
   }
@@ -182,12 +191,87 @@ async function fixture() {
     successor,
     independent,
     createOnly,
+    author,
     readOnly,
     pdfOnly,
   };
 }
 
 describe("Local MCP parity Internal API routes", () => {
+  it("reports Local MCP operations and preview limits for the authenticated key", async () => {
+    const f = await fixture();
+    const get = async (token: string, prefer?: string): Promise<unknown> =>
+      (await proxyGatewayJson({
+        request: new Request("https://renderer.example.test/api/v1/environment", {
+          headers: { Authorization: `Bearer ${token}`, ...(prefer ? { Prefer: prefer } : {}) },
+        }),
+        upstreamPath: "/internal/v1/environment",
+        requestId: "capability-test",
+        bodyRequired: false,
+        fetchUpstream: async (_url, init) =>
+          f.request(token, "GET", "/environment", undefined, new Headers(init.headers).get("Prefer") ?? undefined),
+      })).json();
+    const connection = "capabilities.connection";
+    expect(await get(f.successor.token)).not.toHaveProperty(connection);
+    const limited = await get(f.createOnly.token, localMcpCapabilitiesPreference);
+    expect(limited).toHaveProperty(connection + ".previewLimits", {});
+    for (const operation of ["get_project_revision_file", "apply_project_changes", "download_render_artifacts", "get_render_preview_sheet"])
+      expect(limited).not.toHaveProperty(connection + ".operations", expect.arrayContaining([operation]));
+    const full = await get(f.author.token, localMcpCapabilitiesPreference);
+    expect(full).toHaveProperty(connection, {
+      operations: expect.arrayContaining([
+        "get_project_revision_file", "apply_project_changes", "render_project_draft",
+        "download_render_artifacts", "get_render_preview_pages", "get_render_preview_sheet",
+      ]),
+      deliveryModes: ["local_file", "inline_image"],
+      previewLimits: { selectedPagesPerRequest: 8, sheetPagesPerRequest: 4, downloadPagesPerRequest: 100, inspectionImageBytes: 40_000 },
+    });
+    expect(full).not.toHaveProperty(connection + ".operations", expect.arrayContaining(["get_render_preview"]));
+
+    const combined = await get(
+      f.author.token,
+      localMcpOperationAvailabilityPreference,
+    );
+    expect(combined).toMatchObject({
+      capabilities: {
+        connection: {
+          operations: expect.arrayContaining(["get_render_preview_crop"]),
+          deliveryModes: ["local_file", "inline_image"],
+        },
+        sourceLimits: { maxZipEntries: expect.any(Number) },
+      },
+      operationAvailability: {
+        get_render_preview_crop: { status: "available" },
+        get_render_preview: { status: "local_unsupported" },
+      },
+    });
+    const scoped = await get(
+      f.readOnly.token,
+      localMcpOperationAvailabilityPreference,
+    );
+    expect(scoped).toHaveProperty("operationAvailability.upload_source", {
+      status: "missing_scope",
+      missingScopes: ["render:create"],
+      alternative: { surface: "api_key" },
+    });
+    expect(scoped).not.toHaveProperty("capabilities");
+  });
+
+  it("omits storage-dependent operations when Internal API storage is unavailable", async () => {
+    const f = await fixture(false);
+    const result: unknown = await (
+      await f.request(f.author.token, "GET", "/environment", undefined, localMcpCapabilitiesPreference)
+    ).json();
+    expect(result).toHaveProperty("capabilities.connection.deliveryModes", ["local_file"]);
+    expect(result).toHaveProperty("capabilities.connection.previewLimits", {
+      selectedPagesPerRequest: 8,
+      downloadPagesPerRequest: 100,
+    });
+    expect(result).not.toHaveProperty(
+      "capabilities.connection.operations", expect.arrayContaining(["get_project_revision_file"]),
+    );
+  });
+
   it("gates all environment operations on render:create and queues a deduplicated synthetic probe", async () => {
     const f = await fixture();
     const cases = [

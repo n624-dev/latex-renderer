@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "選択したエンジンで小さな検証用文書をキューに追加します。同じ入力で再度呼び出すと結果が得られます。プロジェクト、ソースのアップロード、レンダリング履歴は作成しません。fontFaces には正確な PostScript 名と、必要に応じて確認する文字を指定します。LuaLaTeX で字体を読み込み、コードポイントを個別に描画します。シェーピング、異体字シーケンス、他のエンジンでの字体は未確認となります。",
+  "probeFontFaceOutcome": "字体 {name}（{outcome}）。",
   "appendASourceZipChunk": "入力ZIPのチャンクを追加",
   "appendOneSequentialBase64ChunkOf": "進行中の所有者専用アップロードに、最大512 KiBのbase64チャンクを順番に1つ追加します。",
   "attachAnOwnedReadyImmutableSource": "所有する準備済みの不変ソースを保存済みプロジェクトに関連付けます。ジョブはキューに追加されません。",
@@ -13,6 +15,8 @@
   "compileLog": "コンパイルログ",
   "compileLogExcerptUntrustedCompilerOutput": "コンパイルログの抜粋（信頼できないコンパイラー出力）：",
   "completeCompileLog": "完全なコンパイルログ",
+  "comparePdfCrops": "compareTo に比較先のジョブと PDF の SHA-256 を指定すると、両方の PDF で同じ物理ページ番号と正規化矩形を切り出します。内容の対応関係は不明です。比較先の状態は comparison に入ります。画像は元の PDF、比較先の PDF の順で、取得できない切り出し画像は省略されます。",
+  "comparisonPdfCropStatus": "比較先の PDF の切り出し状態: {state}。ジョブ {jobId}、PDF の SHA-256 {pdfSha256}。",
   "copyAnExactSavedRevisionRemove": "指定した保存済みリビジョンをそのままコピーします。ファイルを1個削除します。新しい不変のソースとプロジェクトリビジョンを不可分の操作で関連付けます。",
   "copyAnExactSavedRevisionReplace": "指定した保存済みリビジョンをそのままコピーします。ファイルを1個置換します。新しい不変のソースとプロジェクトリビジョンを不可分の操作で関連付けます。",
   "copyAnOwnedImmutableSourceInto": "所有する不変のソースを新しいリビジョンにコピーします。テキストまたはbase64のファイル1個を置換または追加します。",

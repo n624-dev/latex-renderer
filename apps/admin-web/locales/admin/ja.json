@@ -417,6 +417,7 @@
   "retentionProtectedOverGenerations": "保護されたバックアップの世代数が上限を超えています。",
   "retentionProtection": "最新のバックアップと、復元検証に成功した最新のバックアップは保護されます。",
   "retentionReasonRequired": "保持上限を変更する理由を入力してください。",
+  "retentionReview": "バックアップ保持のプレビューを確認し、削除対象の一覧を確定してください。",
   "retentionSaveAndPrune": "上限を保存してすぐに整理",
   "retentionSavedPruneFailed": "保持上限は保存されましたが、すぐに実行した整理は失敗しました。",
   "retentionSavedPruneSucceeded": "保持上限を保存し、バックアップの整理が完了しました。",

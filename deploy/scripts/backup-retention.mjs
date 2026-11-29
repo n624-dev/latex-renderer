@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import * as filesystem from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -15,6 +15,34 @@ export const retentionStatePath = (receiptPath) =>
 
 const dayMs = 86_400_000;
 const retentionLimits = ["maxAgeDays", "maxGenerations", "maxTotalBytes"];
+const confirmationRequired = "RETENTION_CONFIRMATION_REQUIRED";
+
+function digest(values) {
+  return createHash("sha256").update(JSON.stringify(values)).digest("hex");
+}
+
+export function backupRetentionPreviewToken(policy, plan) {
+  return digest([
+    ...retentionLimits.map((limit) => policy[limit]),
+    plan.delete,
+  ]);
+}
+
+function policyId(policy) {
+  return policy?.previewToken
+    ? digest([
+        policy.confirmedAt,
+        policy.confirmedBy,
+        policy.previewToken,
+        ...retentionLimits.map((limit) => policy[limit]),
+      ])
+    : undefined;
+}
+
+export function backupRetentionNeedsConfirmation(policy, lastRun) {
+  const id = policyId(policy);
+  return policy !== null && (id === undefined || id !== lastRun?.activePolicy);
+}
 
 function validLimit(limit, value) {
   return (
@@ -105,6 +133,7 @@ export function readBackupRetentionPolicy(db) {
     maxTotalBytes,
     confirmedAt,
     confirmedBy,
+    previewToken,
   } = value;
   if (
     typeof confirmedAt !== "string" ||
@@ -120,6 +149,10 @@ export function readBackupRetentionPolicy(db) {
       maxTotalBytes,
       confirmedAt,
       confirmedBy,
+      ...(typeof previewToken === "string" &&
+      /^[a-f0-9]{64}$/.test(previewToken)
+        ? { previewToken }
+        : {}),
     },
     warning: null,
   };
@@ -340,6 +373,7 @@ export async function applyBackupRetention({
   fs = filesystem,
   deleted = [],
   warnings = [],
+  authorize = () => true,
 }) {
   const plan = planBackupRetention({
     archives: await listBackupArchives(directory, fs),
@@ -349,6 +383,7 @@ export async function applyBackupRetention({
   });
   warnings.push(...plan.warnings);
   const alreadyAbsent = [];
+  if (!authorize(plan)) return { ...plan, deleted, alreadyAbsent, warnings };
   try {
     for (const name of plan.delete) {
       const path = join(directory, name);
@@ -384,6 +419,7 @@ export async function runPostBackupRetention({
   fs = filesystem,
   writeState = writeBackupState,
   lockTimeoutSeconds,
+  confirming = false,
 }) {
   if (statePath === null) return await run();
   return await withBackupStateLock(receiptPath, run, lockTimeoutSeconds);
@@ -393,9 +429,18 @@ export async function runPostBackupRetention({
     const warnings = [];
     const at = now.toISOString();
     let result;
+    let activePolicy;
     try {
+      if (statePath !== null)
+        activePolicy = (await readLastRetentionRun(statePath, { fs }))
+          ?.activePolicy;
       const { policy, warning } = readLiveBackupRetentionPolicy(databasePath);
       if (warning) warnings.push(warning);
+      const id = policyId(policy);
+      if (id !== undefined && statePath === null)
+        activePolicy = (
+          await readLastRetentionRun(retentionStatePath(receiptPath), { fs })
+        )?.activePolicy;
       let receipt;
       try {
         receipt = await readVerificationReceipt(receiptPath, { fs });
@@ -430,7 +475,23 @@ export async function runPostBackupRetention({
           fs,
           deleted,
           warnings,
+          authorize(plan) {
+            // Confirm the actual deletion plan under the lock, immediately
+            // before unlinking. An already active policy can prune routinely.
+            if (
+              policy === null ||
+              (id !== undefined &&
+                (activePolicy === id ||
+                  (statePath !== null &&
+                    policy.previewToken ===
+                      backupRetentionPreviewToken(policy, plan))))
+            )
+              return true;
+            warnings.push(confirmationRequired);
+            return false;
+          },
         });
+        if (!warnings.includes(confirmationRequired)) activePolicy = id;
       } finally {
         await handle?.close();
       }
@@ -450,10 +511,14 @@ export async function runPostBackupRetention({
       at,
       deleted,
       warnings,
-      status: result ? "succeeded" : "failed",
+      status:
+        result && !(confirming && warnings.includes(confirmationRequired))
+          ? "succeeded"
+          : "failed",
     };
     try {
-      if (statePath !== null) await writeState(statePath, summary, fs);
+      if (statePath !== null)
+        await writeState(statePath, { ...summary, activePolicy }, fs);
     } catch (error) {
       warnings.push("STATE_WRITE_FAILED");
       log(

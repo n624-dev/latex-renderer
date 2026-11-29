@@ -924,7 +924,7 @@ paths:
         "503": { description: Backup control is unavailable }
     post:
       summary: Confirm local backup retention limits and run pruning
-      description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`. Use GET to review the proposed deletion list and warnings before confirmation. The saved policy remains active if immediate pruning fails.
+      description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`. Use GET to review the proposed deletion list and warnings, then send its preview token. The token may be omitted when the deletion list is empty. The policy stays saved if immediate pruning fails.
       parameters:
         - $ref: "#/components/parameters/BrowserCsrf"
       requestBody:
@@ -956,7 +956,7 @@ paths:
         "400": { description: Invalid limits or audit reason }
         "403": { description: Owner permission required }
         "409":
-          { description: Create the first backup before confirming retention }
+          { description: A backup is required or the deletion list needs a fresh confirmation }
         "503":
           { description: Backup control is unavailable for the archive check }
   /audit-logs:
@@ -1079,6 +1079,7 @@ components:
           required: [reason]
           properties:
             reason: { type: string, minLength: 1, maxLength: 500 }
+            previewToken: { type: string, pattern: "^[a-f0-9]{64}$" }
       unevaluatedProperties: false
     ConfirmedBackupRetention:
       allOf:
@@ -1135,6 +1136,12 @@ components:
             archive: { type: string }
             verifiedAt: { type: string, format: date-time }
         schedule: { type: string, const: daily }
+        confirmationRequired:
+          type: boolean
+          description: Whether the saved policy still awaits its first confirmed prune.
+        previewToken:
+          type: [string, "null"]
+          description: Token for the proposed limits and deletion list, when a preview is requested.
         policy:
           oneOf:
             - $ref: "#/components/schemas/ConfirmedBackupRetention"

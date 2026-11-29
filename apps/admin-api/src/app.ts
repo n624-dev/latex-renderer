@@ -8,6 +8,7 @@ import {
   safeError,
 } from "@latex-renderer/shared";
 import { installBodyLimit } from "./middleware/body-limit.js";
+import { installLegacyAdminDeprecation, LEGACY_ADMIN_PREFIX } from "./middleware/legacy-admin-prefix.js";
 import { installRequestPolicy } from "./middleware/request-policy.js";
 import { createAdminV1Router } from "./routes/index.js";
 import { createAppV1Router } from "./routes/app.js";
@@ -16,8 +17,6 @@ import { AdminSystemService } from "./services/system.js";
 import type { AdminDependencies } from "./types.js";
 
 export type { AdminActor, AdminDependencies } from "./types.js";
-
-const legacyAdminPrefix = "/admin/v1";
 
 export function createAdminApp(deps: AdminDependencies): Hono {
   const app = new Hono();
@@ -28,16 +27,12 @@ export function createAdminApp(deps: AdminDependencies): Hono {
       xFrameOptions: "DENY",
     }),
   );
-  app.use(`${legacyAdminPrefix}/*`, async (c, next) => {
-    await next();
-    // RFC 9745 structured date for 2026-11-29 00:00 UTC.
-    c.header("Deprecation", "@1795910400");
-  });
+  installLegacyAdminDeprecation(app);
   installRequestPolicy(app, deps);
   installBodyLimit(app, 64 * 1024);
   app.route("/auth", createAuthenticationRouter(deps));
   app.route(ADMIN_API_PREFIX, createAdminV1Router(deps));
-  app.route(legacyAdminPrefix, createAdminV1Router(deps));
+  app.route(LEGACY_ADMIN_PREFIX, createAdminV1Router(deps));
   app.route("/app/api/v1", createAppV1Router(deps));
   app.get("/health", (c) => c.json({ status: "ok" }));
   app.get("/health/rendering", (c) => {
