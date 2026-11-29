@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "Geçersiz değer: istenen OAuth kapsamı",
   "Requested OAuth scope is not supported": "Desteklenmiyor: İstenen OAuth kapsamı.",
   "Retry Job was not created": "Oluşturulmadı: Yeniden deneme işi.",
+  "Review the backup retention preview and confirm the deletion list.": "Yedek saklama önizlemesini inceleyin ve silinecek yedeklerin listesini onaylayın.",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "İptal süresi biletin 30 dakikalık ömrünü ve 5 dakikalık saat sapmasını kapsamalıdır",
   "Route not found": "Bulunamadı: yol",
   "Saved Projects cannot be changed during maintenance": "Bakım sırasında değişiklik yapılamaz: kayıtlı projeler.",

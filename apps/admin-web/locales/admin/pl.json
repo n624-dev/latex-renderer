@@ -419,6 +419,7 @@
   "retentionProtectedOverGenerations": "Chronione kopie przekraczają maksymalną liczbę generacji.",
   "retentionProtection": "Chronione są najnowsza kopia i najnowsza kopia, której odtworzenie zweryfikowano.",
   "retentionReasonRequired": "Podaj powód zmiany limitów przechowywania.",
+  "retentionReview": "Sprawdź podgląd zasad przechowywania kopii zapasowych i potwierdź listę kopii do usunięcia.",
   "retentionSaveAndPrune": "Zapisz limity i wyczyść teraz",
   "retentionSavedPruneFailed": "Zapisano limity przechowywania. Natychmiastowe czyszczenie nie powiodło się.",
   "retentionSavedPruneSucceeded": "Zapisano limity przechowywania i zakończono czyszczenie.",

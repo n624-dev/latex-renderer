@@ -335,6 +335,13 @@ export const rendererMcpToolPolicies = {
 
 export type RendererMcpTool = keyof typeof rendererMcpToolPolicies;
 
+export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";
+export const localMcpOperationAvailabilityPreference = "operation-availability";
+export const maxPreviewPagesPerRequest = 8;
+export const maxPreviewSheetPages = 4;
+export const maxLocalPreviewDownloadPages = 100;
+export const maxInspectionImageBytes = 40_000;
+
 export const rendererMcpResourceUris = {
   "remote-mcp-guide": "latex-renderer://remote-mcp/guide",
   "rendered-pdf": "latex-renderer://jobs/{jobId}/output.pdf",

@@ -537,11 +537,37 @@ async function assertLocalHeader(
       422,
     );
   }
-  if (
-    (flags & 0x8) === 0 &&
-    (fixed.readUInt32LE(18) !== entry.compressedSize ||
-      fixed.readUInt32LE(22) !== entry.uncompressedSize)
-  ) {
+  if ((flags & 0x8) !== 0) return;
+  const compressed = fixed.readUInt32LE(18);
+  const uncompressed = fixed.readUInt32LE(22);
+  let matchingSizes =
+    compressed === entry.compressedSize &&
+    uncompressed === entry.uncompressedSize;
+  if (compressed === 0xffffffff || uncompressed === 0xffffffff) {
+    const extra = Buffer.alloc(extraLength);
+    const result = await handle.read(
+      extra,
+      0,
+      extraLength,
+      entry.relativeOffsetOfLocalHeader + 30 + nameLength,
+    );
+    let sizes: Buffer | undefined;
+    try {
+      if (result.bytesRead === extraLength)
+        sizes = yauzl.parseExtraFields(extra).find(({ id }) => id === 1)?.data;
+    } catch {
+      // A malformed ZIP64 extra field cannot attest the local sizes.
+    }
+    matchingSizes =
+      sizes !== undefined &&
+      sizes.length >= 16 &&
+      sizes.readBigUInt64LE(0) === BigInt(entry.uncompressedSize) &&
+      sizes.readBigUInt64LE(8) === BigInt(entry.compressedSize) &&
+      (uncompressed === 0xffffffff ||
+        uncompressed === entry.uncompressedSize) &&
+      (compressed === 0xffffffff || compressed === entry.compressedSize);
+  }
+  if (!matchingSizes) {
     throw new AppError(
       "ZIP_HEADER_MISMATCH",
       "ZIP central and local sizes do not match",

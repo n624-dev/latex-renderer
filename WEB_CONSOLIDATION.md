@@ -16,7 +16,7 @@ API clients use `redirect: "error"`, so API migration is implemented with dual r
 
 - Gateway keeps `/v1/render-tickets` and `/v1/jobs/:jobId/ticket` temporarily.
 - Renderer API keeps `/v1/jobs/*` temporarily.
-- Admin API keeps `/admin/v1/*` temporarily.
+- Standalone keeps `/admin/v1/*` as a deprecated alias and returns the `Deprecation` response header. Use `/admin/api/v1/*` on both deployments.
 - GET-only `/client/*` paths redirect to `/downloads/windows/*`.
 
 The canonical ticket-renewal route is `/api/v1/job-tickets/:jobId`. This prefix is necessary because Cloudflare Worker Routes cannot selectively match an infix wildcard such as `/api/v1/jobs/*/ticket` without also routing uploads and downloads through the Worker.

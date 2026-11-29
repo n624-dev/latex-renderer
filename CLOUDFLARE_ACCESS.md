@@ -103,9 +103,9 @@ The remotely managed Tunnel is the production source of truth. Start from `deplo
 
 Tunnel and Standalone Nginx share the rules for OAuth discovery, MCP, and loopback relay paths. Public Cloudflare Gateway Worker routes intercept the documented reservation routes before the Tunnel. Standalone handles those routes in Nginx and forwards them to its local Gateway.
 
-Use `/admin/api/v1` for Admin API clients on either ingress. Standalone also
-serves `/admin/v1` as a compatibility alias. On Cloudflare, neither Worker
-matches `/admin/v1`, so the Tunnel sends those requests to Web under the
-`/admin/*` rule. The alias is unavailable as an Admin API route on Cloudflare.
+Use `/admin/api/v1` for Admin API clients on either ingress. Standalone serves
+`/admin/v1` as a deprecated compatibility alias and returns the
+`Deprecation` response header. The Cloudflare Tunnel sends `/admin/v1`
+requests to Web under its `/admin/*` rule.
 
 Run `deploy/scripts/validate-unified-routing.sh` against a local copy before applying equivalent remote rules. Actual dashboard/API configuration is a deployment operation and is not changed merely by merging this repository.

@@ -1,5 +1,7 @@
 import {
   pdfInspectionInputSchema,
+  type JobPdfTarget,
+  type PdfCropRequest,
   type PdfInspectionInput,
 } from "@latex-renderer/contracts";
 import {
@@ -14,6 +16,7 @@ import {
   decodePageCursor,
   encodePageCursor,
   nowIso,
+  type PageCursor,
 } from "@latex-renderer/shared";
 import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import type { RendererSourceStore } from "./source-store.js";
@@ -45,12 +48,12 @@ export function requireMatchingJobPdf(
 type StoredReport = {
   continuations?: Record<string, unknown[]>;
 };
+const inspectionCursorKeys = ["inspection", "check", "index"] as const;
 
 function readInspectionReport(
   row: PdfInspectionRow | undefined,
-  cursor?: string,
+  position: PageCursor<(typeof inspectionCursorKeys)[number]> | undefined,
 ): unknown {
-  const position = decodePageCursor(cursor, ["inspection", "check", "index"]);
   const stored = row?.result_json
     ? (JSON.parse(row.result_json) as StoredReport | null)
     : null;
@@ -95,24 +98,26 @@ function readInspectionReport(
   };
 }
 
-export function inspectJobPdf(
+type PdfInspectionOptions = {
+  readJob: () => JobRow;
+  sources: RendererSourceStore;
+  retentionHours: number;
+  request: boolean;
+  params?: PdfInspectionInput | undefined;
+  cursor?: string | undefined;
+};
+
+function jobPdfInspectionLookup(
   database: RendererDatabase,
   jobId: string,
   sha256: string,
-  options: {
-    readJob: () => JobRow;
-    sources: RendererSourceStore;
-    retentionHours: number;
-    request: boolean;
-    params?: PdfInspectionInput | undefined;
-    cursor?: string | undefined;
-  },
+  options: PdfInspectionOptions,
 ) {
   const geometry =
     options.params === undefined
       ? undefined
       : pdfInspectionInputSchema.parse(options.params);
-  const lookup = () => {
+  return () => {
     const job = options.readJob();
     const pdf = requireMatchingJobPdf(
       database,
@@ -163,9 +168,15 @@ export function inspectJobPdf(
         "A contact sheet page is outside the PDF",
         404,
       );
+    const position = decodePageCursor(options.cursor, inspectionCursorKeys);
     const row = options.request
       ? database.pdfInspections.request(pdf, expiresAt, nowIso(), geometry)
-      : database.pdfInspections.forArtifact(pdf, geometry, true);
+      : database.pdfInspections.forArtifact(
+          pdf,
+          geometry,
+          true,
+          position?.inspection,
+        );
     return {
       jobId,
       revisionId: job.project_revision_id,
@@ -175,10 +186,43 @@ export function inspectJobPdf(
       expiresAt,
       state: row?.status ?? ("not_requested" as const),
       errorCode: row?.error_code ?? null,
-      report: readInspectionReport(row, options.cursor),
+      report: readInspectionReport(row, position),
     };
   };
+}
+
+export function inspectJobPdf(
+  database: RendererDatabase,
+  jobId: string,
+  sha256: string,
+  options: PdfInspectionOptions,
+) {
+  const lookup = jobPdfInspectionLookup(database, jobId, sha256, options);
   return options.request ? database.transaction(lookup) : lookup();
+}
+
+export function requestJobPdfCropPair(
+  database: RendererDatabase,
+  before: JobPdfTarget,
+  after: JobPdfTarget,
+  crop: PdfCropRequest,
+  options: Pick<PdfInspectionOptions, "sources" | "retentionHours"> & {
+    readJob: (jobId: string) => JobRow;
+  },
+) {
+  const lookup = ({ jobId, pdfSha256 }: JobPdfTarget) =>
+    jobPdfInspectionLookup(database, jobId, pdfSha256, {
+      ...options,
+      readJob: () => options.readJob(jobId),
+      request: true,
+      params: crop,
+    });
+  const readBefore = lookup(before);
+  const readAfter = lookup(after);
+  return database.transaction(() => ({
+    before: readBefore(),
+    after: readAfter(),
+  }));
 }
 
 export function compareJobPdfInspections(

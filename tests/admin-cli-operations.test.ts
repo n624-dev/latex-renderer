@@ -502,6 +502,7 @@ it("previews and confirms backup retention through the admin API", async () => {
     delete: ["archive.age"],
     warnings: ["PROTECTED_OVER_BYTES"],
   };
+  const previewToken = "a".repeat(64);
   const retentionStatus = {
     policy: null,
     candidates: limits,
@@ -529,7 +530,11 @@ it("previews and confirms backup retention through the admin API", async () => {
       if (pathname === retentionPath) {
         value = method === "POST"
           ? { policy: ${JSON.stringify(limits)}, prune: { status: workerData.pruneStatus } }
-          : { ...${JSON.stringify(retentionStatus)}, proposedPlan: search ? ${JSON.stringify(preview)} : null };
+          : {
+              ...${JSON.stringify(retentionStatus)},
+              proposedPlan: search ? ${JSON.stringify(preview)} : null,
+              previewToken: search ? ${JSON.stringify(previewToken)} : null,
+            };
       }
       return Promise.resolve(Response.json(value));
     };
@@ -584,6 +589,7 @@ it("previews and confirms backup retention through the admin API", async () => {
   expect(JSON.parse(current)).toEqual({
     ...retentionStatus,
     proposedPlan: null,
+    previewToken: null,
   });
   const { stdout: proposed } = await cli([
     ...base,
@@ -593,8 +599,14 @@ it("previews and confirms backup retention through the admin API", async () => {
   expect(JSON.parse(proposed)).toEqual({
     ...retentionStatus,
     proposedPlan: preview,
+    previewToken,
   });
-  const { stdout: confirmation } = await cli([...set, "--yes"]);
+  const { stdout: confirmation } = await cli([
+    ...set,
+    "--preview-token",
+    previewToken,
+    "--yes",
+  ]);
   expect(JSON.parse(confirmation)).toEqual({
     policy: limits,
     prune: { status: "succeeded" },
@@ -613,7 +625,7 @@ it("previews and confirms backup retention through the admin API", async () => {
     {
       method: "POST",
       path: retentionPath,
-      body: { ...limits, reason: "Disk budget" },
+      body: { ...limits, reason: "Disk budget", previewToken },
     },
   ]);
 

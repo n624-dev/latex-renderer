@@ -1,7 +1,8 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type {
+  JobPdfTarget,
   PdfCropRequest,
-  PdfInspectionInput,
+  PdfSheetQuery,
 } from "@latex-renderer/contracts";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import type {
@@ -222,20 +223,33 @@ export async function executeRenderedPdfImage(
   renders: RemoteRenderService,
   id: string,
   pdfSha256: string,
-  mode: "crop" | "sheet",
-  params: PdfInspectionInput,
+  ...[mode, params, compareTo]:
+    | [mode: "crop", params: PdfCropRequest, compareTo?: JobPdfTarget | undefined]
+    | [mode: "sheet", params: PdfSheetQuery]
 ): Promise<CallToolResult> {
   const operation = `get_render_preview_${mode}` as const;
-  let image: ReturnType<typeof pdfInspectionToolResult>["image"];
+  const images: NonNullable<
+    ReturnType<typeof pdfInspectionToolResult>["image"]
+  >[] = [];
+  const prepare = (inspection: unknown) => {
+    const { result, image } = pdfInspectionToolResult(inspection, mode);
+    if (image !== undefined) images.push(image);
+    return result;
+  };
   const output = await execute(operation, identity, renders, 20, () => {
-    const prepared = pdfInspectionToolResult(
-      renders.pdfInspection(identity, id, pdfSha256, true, params),
-      mode,
+    if (mode === "sheet" || compareTo === undefined)
+      return Promise.resolve(
+        prepare(renders.pdfInspection(identity, id, pdfSha256, true, params)),
+      );
+    const { before, after } = renders.requestPdfCropPair(
+      identity,
+      { jobId: id, pdfSha256 },
+      compareTo,
+      params,
     );
-    image = prepared.image;
-    return Promise.resolve(prepared.result);
+    return Promise.resolve({ ...prepare(before), comparison: prepare(after) });
   });
-  if (image !== undefined && !("isError" in output)) output.content.push(image);
+  if (!("isError" in output)) output.content.push(...images);
   return output;
 }
 

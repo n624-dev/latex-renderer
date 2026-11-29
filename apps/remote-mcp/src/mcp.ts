@@ -1,3 +1,7 @@
+import {
+  rendererMcpToolPolicies,
+  type RendererMcpTool,
+} from "@latex-renderer/contracts";
 import { getAuthoringGuide } from "./authoring-guide.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
@@ -14,6 +18,7 @@ import type {
   RemoteMcpScope,
 } from "@latex-renderer/remote-mcp-core";
 import {
+  mcpConnectionCapabilities,
   rendererMcpResourceDefinitions,
   pdfInspectionToolResult,
   rendererMcpToolDefinitions,
@@ -49,6 +54,10 @@ export function createRemoteMcpHandler(
       const identity: LocalizedMcpIdentity = { ...authenticated, locale };
       const translate: RendererMcpTranslate = (key, values) =>
         mcpText(locale, key, values);
+      const relayed = context.authInfo?.extra?.relay === true;
+      const attachmentImport = renders.hasAttachmentImport();
+      const verifyAttachmentOrigin =
+        !relayed && renders.canVerifyAttachmentOrigin(identity);
       const definitions = rendererMcpToolDefinitions(
         renders.maxSourceUploadBytes,
         translate,
@@ -96,7 +105,7 @@ export function createRemoteMcpHandler(
           content: [{ type: "text" as const, text: JSON.stringify(profile) }],
         };
       });
-      if (renders.canVerifyAttachmentOrigin(identity)) {
+      if (verifyAttachmentOrigin) {
         server.registerTool(
           "verify_attachment_delivery_origin",
           definitions.verify_attachment_delivery_origin,
@@ -114,7 +123,7 @@ export function createRemoteMcpHandler(
         );
       }
 
-      if (renders.hasAttachmentImport()) {
+      if (attachmentImport) {
         server.registerTool(
           "import_source_attachment",
           definitions.import_source_attachment,
@@ -264,7 +273,7 @@ export function createRemoteMcpHandler(
       server.registerTool(
         "get_render_preview_crop",
         definitions.get_render_preview_crop,
-        ({ jobId: id, pdfSha256, crop }) =>
+        ({ jobId: id, pdfSha256, crop, compareTo }) =>
           executeRenderedPdfImage(
             identity,
             renders,
@@ -272,9 +281,10 @@ export function createRemoteMcpHandler(
             pdfSha256,
             "crop",
             crop,
+            compareTo,
           ),
       );
-      if (renders.hasAttachmentImport()) {
+      if (attachmentImport) {
         server.registerTool(
           "request_attached_pdf_inspection",
           definitions.request_attached_pdf_inspection,
@@ -411,9 +421,37 @@ export function createRemoteMcpHandler(
         "get_renderer_capabilities",
         definitions.get_renderer_capabilities,
         () =>
-          execute("get_renderer_capabilities", identity, renders, 60, () =>
-            renders.rendererCapabilities(identity, version),
-          ),
+          execute("get_renderer_capabilities", identity, renders, 60, async () => {
+            const { capabilities } = await renders.rendererCapabilities(
+              identity,
+              version,
+            );
+            const configured: Partial<Record<RendererMcpTool, boolean>> = {
+              verify_attachment_delivery_origin: verifyAttachmentOrigin,
+              import_source_attachment: attachmentImport,
+              request_attached_pdf_inspection: attachmentImport,
+              get_attached_pdf_inspection: attachmentImport,
+            };
+            const operations = Object.entries(rendererMcpToolPolicies)
+              .filter(
+                ([name, { scope }]) =>
+                  configured[name as RendererMcpTool] !== false &&
+                  (scope === null ||
+                    identity.scopes.includes("mcp") ||
+                    identity.scopes.includes(scope)),
+              )
+              .map(([name]) => name);
+            return {
+              capabilities: {
+                ...capabilities,
+                connection: mcpConnectionCapabilities(operations, [
+                  "inline_image",
+                  "mcp_resource",
+                  ...(relayed ? [] : ["protected_web_download" as const]),
+                ]),
+              },
+            };
+          }),
       );
       server.registerTool(
         "check_document_requirements",

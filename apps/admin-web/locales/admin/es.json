@@ -419,6 +419,7 @@
   "retentionProtectedOverGenerations": "Las copias protegidas superan el límite de generaciones.",
   "retentionProtection": "Se protegen la copia más reciente y la copia más reciente cuya restauración se verificó.",
   "retentionReasonRequired": "Indica el motivo del cambio de los límites de retención.",
+  "retentionReview": "Revisa la vista previa de retención de copias de seguridad y confirma la lista de eliminación.",
   "retentionSaveAndPrune": "Guardar los límites y limpiar ahora",
   "retentionSavedPruneFailed": "Se guardaron los límites de retención. La limpieza inmediata falló.",
   "retentionSavedPruneSucceeded": "Se guardaron los límites de retención y se completó la limpieza.",

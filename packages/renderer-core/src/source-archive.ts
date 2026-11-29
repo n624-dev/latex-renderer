@@ -2,22 +2,26 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { Readable, Transform, Writable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { AppError } from "@latex-renderer/shared";
+import {
+  SourceZipWriter,
+  sortZipFiles,
+} from "@latex-renderer/shared/source-zip";
 import {
   validateSourceFilePath,
   type ZipLimits,
 } from "@latex-renderer/zip-validation";
-import yazl from "yazl";
 
 export type SourceZipLimits = ZipLimits & { maxArchiveBytes: number };
 
-const sourceZipEntryOptions = {
-  mtime: new Date(0),
-  mode: 0o600,
-  forceDosTimestamp: false,
-  compressionLevel: 6,
+type SourceFile = {
+  path: string;
+  bytes?: Buffer | undefined;
+  absolutePath?: string | undefined;
+  size?: number | undefined;
+  stream?: AsyncIterable<Uint8Array> | Iterable<Uint8Array> | undefined;
 };
 
 export async function sha256File(path: string): Promise<string> {
@@ -28,68 +32,42 @@ export async function sha256File(path: string): Promise<string> {
 }
 
 export async function zipFiles(
-  files: readonly {
-    path: string;
-    bytes?: Buffer | undefined;
-    absolutePath?: string | undefined;
-    size?: number | undefined;
-  }[],
+  files: readonly SourceFile[],
   limits: SourceZipLimits,
 ): Promise<Buffer> {
-  const zip = new yazl.ZipFile();
-  addZipFiles(zip, files, limits);
-  const chunks: Buffer[] = [];
-  const output = zip.outputStream as Readable;
-  zip.on("error", (error: Error) => output.destroy(error));
-  const completed = pipeline(
-    output,
-    boundedArchiveStream(limits.maxArchiveBytes),
-    new Writable({
-      write(chunk: Buffer, _encoding, done) {
-        chunks.push(chunk);
-        done();
-      },
-    }),
-  );
-  zip.end();
-  await completed;
-  await assertZipInputsUnchanged(files);
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of sourceZipChunks(files, limits)) chunks.push(chunk);
   return Buffer.concat(chunks);
 }
 
 /** Build a revision ZIP on disk, bounded by configured archive limits. */
 export async function writeZipFiles(
-  files: readonly {
-    path: string;
-    bytes?: Buffer | undefined;
-    absolutePath?: string | undefined;
-    size?: number | undefined;
-  }[],
+  files: readonly SourceFile[],
   destination: string,
   limits: SourceZipLimits,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const zip = new yazl.ZipFile();
-  const outputStream = zip.outputStream as Readable;
-  addZipFiles(zip, files, limits);
   const handle = await open(destination, "wx", 0o660);
-  zip.on("error", (error: Error) => outputStream.destroy(error));
-  const completed = pipeline(
-    outputStream,
-    boundedArchiveStream(limits.maxArchiveBytes),
-    handle.createWriteStream(),
-  );
   try {
-    zip.end();
-    await completed;
-    await assertZipInputsUnchanged(files);
+    await pipeline(
+      Readable.from(sourceZipChunks(files, limits)),
+      handle.createWriteStream(),
+      { signal },
+    );
   } catch (error) {
-    outputStream.destroy();
-    await completed.catch(() => {});
     await rm(destination, { force: true });
     throw error;
   } finally {
     await handle.close();
   }
+}
+
+function archiveTooLarge(maximum: number): AppError {
+  return new AppError(
+    "SOURCE_ARCHIVE_SIZE",
+    `Source archive exceeds the configured ${maximum}-byte upload limit`,
+    422,
+  );
 }
 
 export function boundedArchiveStream(maximum: number) {
@@ -98,13 +76,7 @@ export function boundedArchiveStream(maximum: number) {
     transform(chunk: Buffer, _encoding, callback) {
       totalBytes += chunk.byteLength;
       if (totalBytes > maximum) {
-        callback(
-          new AppError(
-            "SOURCE_ARCHIVE_SIZE",
-            `Source archive exceeds the configured ${maximum}-byte upload limit`,
-            422,
-          ),
-        );
+        callback(archiveTooLarge(maximum));
         return;
       }
       callback(null, chunk);
@@ -112,16 +84,10 @@ export function boundedArchiveStream(maximum: number) {
   });
 }
 
-function addZipFiles(
-  zip: yazl.ZipFile,
-  files: readonly {
-    path: string;
-    bytes?: Buffer | undefined;
-    absolutePath?: string | undefined;
-    size?: number | undefined;
-  }[],
+async function* sourceZipChunks(
+  files: readonly SourceFile[],
   limits: SourceZipLimits,
-): void {
+): AsyncGenerator<Uint8Array> {
   if (files.length > Math.min(limits.maxFiles, limits.maxEntries))
     throw new AppError(
       "ZIP_TOO_MANY_FILES",
@@ -147,45 +113,57 @@ function addZipFiles(
     if (totalBytes > limits.maxExtractedBytes)
       throw new AppError("ZIP_BOMB", "Source content exceeds limit", 422);
   }
-  const sortedFiles = files
-    .map((file) => ({ file, pathBytes: Buffer.from(file.path, "utf8") }))
-    .sort((left, right) => Buffer.compare(left.pathBytes, right.pathBytes));
-  for (const { file } of sortedFiles) {
-    if (file.bytes !== undefined)
-      zip.addBuffer(file.bytes, file.path, sourceZipEntryOptions);
-    else if (file.absolutePath !== undefined) {
-      const size = file.size;
-      if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0)
-        throw new AppError(
-          "SOURCE_FILE_SIZE",
-          "Source file size is invalid",
-          422,
-        );
-      zip.addReadStreamLazy(
-        file.path,
-        {
-          ...sourceZipEntryOptions,
-          // Bound the stream to the size checked by readDirectoryFiles.  A
-          // file that grows while the archive is being built cannot make the
-          // archive exceed the extracted-byte limit.
-          size,
-        },
-        (callback) => {
-          if (size === 0) {
-            callback(null, Readable.from([]));
-            return;
-          }
-          callback(
-            null,
-            createReadStream(file.absolutePath as string, {
-              start: 0,
-              end: size - 1,
-            }),
-          );
-        },
+  const writer = new SourceZipWriter(limits.maxArchiveBytes, () =>
+    archiveTooLarge(limits.maxArchiveBytes),
+  );
+  for (const { file, name } of sortZipFiles(files, (file) => file.path)) {
+    const path = file.path.replaceAll("\\", "/");
+    if (
+      name.length === 0 ||
+      name.length > 0xffff ||
+      /^[a-z]:|^\/|\/$/i.test(path) ||
+      path.split("/").includes("..")
+    )
+      throw new AppError(
+        "INVALID_SOURCE_PATH",
+        "Source path must name a file",
+        422,
       );
-    } else throw new Error(`Source file has no readable content: ${file.path}`);
+    const member = writer.member();
+    if (file.bytes !== undefined) member.push(file.bytes);
+    else {
+      const size = file.size ?? 0;
+      const input =
+        file.stream ??
+        (file.absolutePath === undefined
+          ? undefined
+          : size === 0
+            ? []
+            : (createReadStream(file.absolutePath, {
+                end: size - 1,
+              }) as AsyncIterable<Buffer>));
+      if (input === undefined)
+        throw new Error(`Source file has no readable content: ${file.path}`);
+      let received = 0;
+      for await (const chunk of input) {
+        received += chunk.byteLength;
+        if (received > size) throw sourceChanged();
+        member.push(chunk);
+      }
+      if (received !== size) throw sourceChanged();
+    }
+    yield* writer.add(name, member);
   }
+  await assertZipInputsUnchanged(files);
+  yield* writer.finish();
+}
+
+function sourceChanged(): AppError {
+  return new AppError(
+    "SOURCE_FILE_CHANGED",
+    "Source changed while its revision was being archived",
+    409,
+  );
 }
 
 async function assertZipInputsUnchanged(
@@ -198,11 +176,7 @@ async function assertZipInputsUnchanged(
     if (file.absolutePath === undefined) continue;
     const metadata = await stat(file.absolutePath);
     if (!metadata.isFile() || metadata.size !== file.size)
-      throw new AppError(
-        "SOURCE_FILE_CHANGED",
-        "Source changed while its revision was being archived",
-        409,
-      );
+      throw sourceChanged();
   }
 }
 

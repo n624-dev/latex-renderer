@@ -126,13 +126,16 @@ describe("documentation implementation contracts", () => {
     }
 
     const openapi = read("openapi/admin.openapi.yaml");
-    expect(openapi).toContain(`servers:\n  - url: ${ADMIN_API_PREFIX}\n`);
     expect(openapi).toContain(
-      `Standalone also serves \`${alias}\` as a compatibility alias.`,
+      `servers:\n  - url: ${ADMIN_API_PREFIX}\n    x-deprecated-aliases:\n      - ${alias}\nsecurity:`,
     );
     expect(openapi).toContain(
       `Cloudflare routes \`${alias}\` requests to the Web service`,
     );
+    for (const doc of [openapi, deployment, read("CLOUDFLARE_ACCESS.md")]) {
+      expect(doc).toContain(`\`${alias}\` as a deprecated compatibility alias`);
+      expect(doc).toContain("`Deprecation` response header");
+    }
   });
 
   it("documents the protected App surface and mirrors unified Tunnel order", () => {

@@ -4,6 +4,11 @@ import {
   DEFAULT_RESOURCE_LIMITS,
   type ResourceLimits,
 } from "@latex-renderer/shared/resource-limits";
+import {
+  SourceZipWriter,
+  sortZipFiles,
+  zipPath,
+} from "@latex-renderer/shared/source-zip";
 
 export function readSourceLimits(value: unknown): Readonly<ResourceLimits> {
   if (typeof value !== "object" || value === null)
@@ -276,91 +281,65 @@ export function inspectZipCandidates(
   return { entries, files, texFiles, hasMainTex: mainTex };
 }
 
-export function zipSingleTex(bytes: Uint8Array): Uint8Array {
-  return zipStoredFiles([{ name: "main.tex", bytes }]);
+type BrowserZipFile = { name: string; bytes: Uint8Array };
+type ArchiveLimit = { maxBytes: number; error: () => Error };
+
+export function zipSingleTex(
+  bytes: Uint8Array,
+  limit?: ArchiveLimit,
+): Uint8Array {
+  return zipSourceFiles([{ name: "main.tex", bytes }], 1, limit);
 }
 
-export function storedZipSize(
-  files: Iterable<{ name: string; size: number }>,
-): number {
-  const encoder = new TextEncoder();
-  // End-of-directory record plus a local and central record for each member.
-  let bytes = 22;
-  for (const file of files)
-    bytes += 30 + 46 + 2 * encoder.encode(file.name).length + file.size;
-  return bytes;
+export function zipSourceFiles(
+  files: readonly BrowserZipFile[],
+  maxFiles = 100,
+  limit?: ArchiveLimit,
+): Uint8Array {
+  return zipBrowserFiles(files, maxFiles, true, limit);
 }
 
 export function zipStoredFiles(
-  files: { name: string; bytes: Uint8Array }[],
+  files: readonly BrowserZipFile[],
   maxFiles = 100,
+): Uint8Array {
+  return zipBrowserFiles(files, maxFiles, false);
+}
+
+function zipBrowserFiles(
+  files: readonly BrowserZipFile[],
+  maxFiles: number,
+  compress: boolean,
+  limit?: ArchiveLimit,
 ): Uint8Array {
   const entryLimit = Math.min(maxFiles, 65_534);
   if (files.length === 0 || files.length > entryLimit)
     throw new Error(`ZIPへ格納できるファイルは1〜${entryLimit}件です。`);
-  const encoder = new TextEncoder(),
-    chunks: Uint8Array[] = [],
-    central: Uint8Array[] = [];
-  let offset = 0;
-  for (const file of files) {
-    const name = encoder.encode(file.name.replaceAll("\\", "/"));
-    if (
-      name.length === 0 ||
-      name.length > 65_535 ||
-      file.bytes.length > 0xffffffff
-    )
+  const writer = new SourceZipWriter(
+    Math.min(limit?.maxBytes ?? 0xfffffffe, 0xfffffffe),
+    limit?.error ?? (() => new Error("ZIPへ格納できないファイルがあります。")),
+  );
+  const entries = compress
+    ? sortZipFiles(files, (file) => file.name)
+    : files.map((file) => ({ file, name: zipPath(file.name) }));
+  const chunks: Uint8Array[] = [];
+  for (const { file, name } of entries) {
+    if (name.length === 0 || name.length > 0xffff)
       throw new Error("ZIPへ格納できないファイルがあります。");
-    const checksum = crc32(file.bytes),
-      local = new Uint8Array(30 + name.length),
-      localView = new DataView(local.buffer);
-    localView.setUint32(0, 0x04034b50, true);
-    localView.setUint16(4, 20, true);
-    localView.setUint16(6, 0x0800, true);
-    localView.setUint32(14, checksum, true);
-    localView.setUint32(18, file.bytes.length, true);
-    localView.setUint32(22, file.bytes.length, true);
-    localView.setUint16(26, name.length, true);
-    local.set(name, 30);
-    chunks.push(local, file.bytes);
-    const directory = new Uint8Array(46 + name.length),
-      directoryView = new DataView(directory.buffer);
-    directoryView.setUint32(0, 0x02014b50, true);
-    directoryView.setUint16(4, 20, true);
-    directoryView.setUint16(6, 20, true);
-    directoryView.setUint16(8, 0x0800, true);
-    directoryView.setUint32(16, checksum, true);
-    directoryView.setUint32(20, file.bytes.length, true);
-    directoryView.setUint32(24, file.bytes.length, true);
-    directoryView.setUint16(28, name.length, true);
-    directoryView.setUint32(42, offset, true);
-    directory.set(name, 46);
-    central.push(directory);
-    offset += local.length + file.bytes.length;
+    const member = writer.member(compress);
+    member.push(file.bytes);
+    for (const chunk of writer.add(name, member)) chunks.push(chunk);
   }
-  const centralSize = central.reduce((sum, chunk) => sum + chunk.length, 0),
-    end = new Uint8Array(22),
-    endView = new DataView(end.buffer);
-  endView.setUint32(0, 0x06054b50, true);
-  endView.setUint16(8, files.length, true);
-  endView.setUint16(10, files.length, true);
-  endView.setUint32(12, centralSize, true);
-  endView.setUint32(16, offset, true);
-  const result = new Uint8Array(offset + centralSize + end.length);
+  for (const chunk of writer.finish()) chunks.push(chunk);
+  const result = new Uint8Array(
+    chunks.reduce((size, chunk) => size + chunk.length, 0),
+  );
   let cursor = 0;
-  for (const chunk of [...chunks, ...central, end]) {
+  for (const chunk of chunks) {
     result.set(chunk, cursor);
     cursor += chunk.length;
   }
   return result;
-}
-export function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1)
-      crc = (crc >>> 1) ^ ((crc & 1) !== 0 ? 0xedb88320 : 0);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
 }
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -1386,15 +1365,17 @@ export function installRenderWorkflow(
           throw new Error("一度に変換できる文書は200件までです。");
         for (const file of tex) {
           if (file.size <= 0) throw new Error(`${file.name} は空です。`);
-          if (
-            storedZipSize([{ name: "main.tex", size: file.size }]) >
-            sourceLimits.maxUploadBytes
-          )
-            throw new Error(
+          const archiveTooLarge = () =>
+            new Error(
               `${file.name} のZIP化後の送信上限は${sourceLimits.maxUploadBytes} Bです。`,
             );
+          if (file.size > sourceLimits.maxUploadBytes) throw archiveTooLarge();
           const archive = zipSingleTex(
             new Uint8Array(await file.arrayBuffer()),
+            {
+              maxBytes: sourceLimits.maxUploadBytes,
+              error: archiveTooLarge,
+            },
           );
           const blob = new Blob([archive.slice().buffer], {
             type: "application/zip",
@@ -1440,9 +1421,16 @@ export function installRenderWorkflow(
             throw new Error(`${file.name} のパスは利用できません。`);
           return { name, size: file.size, file };
         });
-        if (storedZipSize(entries) > sourceLimits.maxUploadBytes)
+        if (entries.some(({ size }) => size > sourceLimits.maxUploadBytes))
           throw new Error(
-            `プロジェクトのZIP化後の送信上限は${sourceLimits.maxUploadBytes} Bです。`,
+            `ZIP内の各ファイルは${sourceLimits.maxUploadBytes} B以下にしてください。`,
+          );
+        if (
+          entries.reduce((total, { size }) => total + size, 0) >
+          sourceLimits.maxExtractedBytes
+        )
+          throw new Error(
+            `ZIPの展開後サイズは${sourceLimits.maxExtractedBytes} B以下にしてください。`,
           );
         const archived: { name: string; bytes: Uint8Array }[] = [];
         for (const { name, file } of entries) {
@@ -1451,7 +1439,13 @@ export function installRenderWorkflow(
             bytes: new Uint8Array(await file.arrayBuffer()),
           });
         }
-        const archive = zipStoredFiles(archived, maxFiles);
+        const archive = zipSourceFiles(archived, maxFiles, {
+          maxBytes: sourceLimits.maxUploadBytes,
+          error: () =>
+            new Error(
+              `プロジェクトのZIP化後の送信上限は${sourceLimits.maxUploadBytes} Bです。`,
+            ),
+        });
         const entrypoints = archived
           .map((file) => file.name)
           .filter((name) => name.toLowerCase().endsWith(".tex"));

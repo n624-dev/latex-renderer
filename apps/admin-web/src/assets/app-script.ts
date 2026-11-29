@@ -16,7 +16,6 @@ import {
   runBoundedBatch,
   sha256Hex,
   uploadSourceZip,
-  storedZipSize,
   zipSingleTex,
 } from "./render-script.js";
 
@@ -860,13 +859,14 @@ function installRender(
     try {
       const files = [...(input.files ?? [])];
       if (files.length === 0) return;
+      const uploadSizeError = () =>
+        new Error(
+          appMessage("zipArchiveSizeLimit", {
+            limit: formatBytes(limits.maxUploadBytes),
+          }),
+        );
       const assertUploadSize = (bytes: number) => {
-        if (bytes > limits.maxUploadBytes)
-          throw new Error(
-            appMessage("zipArchiveSizeLimit", {
-              limit: formatBytes(limits.maxUploadBytes),
-            }),
-          );
+        if (bytes > limits.maxUploadBytes) throw uploadSizeError();
       };
       let inspectedTasks: Task[];
       if (files.length === 1 && files[0]?.name.toLowerCase().endsWith(".zip")) {
@@ -890,10 +890,11 @@ function installRender(
         inspectedTasks = new Array<Task>(files.length);
         await runBoundedBatch(files, 3, async (file, index) => {
           if (current !== generation) return;
-          assertUploadSize(
-            storedZipSize([{ name: "main.tex", size: file.size }]),
-          );
-          const bytes = zipSingleTex(new Uint8Array(await file.arrayBuffer()));
+          assertUploadSize(file.size);
+          const bytes = zipSingleTex(new Uint8Array(await file.arrayBuffer()), {
+            maxBytes: limits.maxUploadBytes,
+            error: uploadSizeError,
+          });
           inspectedTasks[index] = {
             label: file.name,
             original: file.name,

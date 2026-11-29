@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "Ugyldig værdi: ønsket OAuth-adgangsområde",
   "Requested OAuth scope is not supported": "Understøttes ikke: Ønsket OAuth-adgangsområde.",
   "Retry Job was not created": "Ikke oprettet: Genkørselsjob.",
+  "Review the backup retention preview and confirm the deletion list.": "Gennemgå forhåndsvisningen af opbevaring af sikkerhedskopier, og bekræft listen over sikkerhedskopier, der skal slettes.",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "Tilbagekaldelsen skal dække billettens levetid på 30 minutter og 5 minutters urafvigelse",
   "Route not found": "Ikke fundet: rute",
   "Saved Projects cannot be changed during maintenance": "Ændringer er blokeret under vedligeholdelse: gemte projekter.",

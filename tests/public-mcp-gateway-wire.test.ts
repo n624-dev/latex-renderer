@@ -331,6 +331,7 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
   const file = { path, text: "Hello" };
   const sha256 = "f".repeat(64);
   const quality = { ...job, pdfSha256: sha256 };
+  const crop = { page: 1, x: 0, y: 0, width: 0.5, height: 0.5 };
   const selection = { projectId, revisionIds: [revisionId] };
   const displayName = "Test project";
   const idempotencyKey = "catalog-input-key-01";
@@ -379,7 +380,15 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     request_render_quality_report: [quality],
     get_render_quality_report: [quality],
     get_render_preview_crop: [
-      { ...quality, crop: { page: 1, x: 0, y: 0, width: 0.5, height: 0.5 } },
+      { ...quality, crop },
+      {
+        ...quality,
+        crop,
+        compareTo: {
+          jobId: seal(`job_${"b".repeat(32)}`),
+          pdfSha256: "e".repeat(64),
+        },
+      },
     ],
     request_attached_pdf_inspection: [attachment],
     get_attached_pdf_inspection: [
@@ -407,7 +416,13 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
         revision: { ...revision, inspectEntrypoint: true },
       },
     ],
-    probe_document_requirements: [{ engine: "lualatex" }],
+    probe_document_requirements: [
+      { engine: "lualatex" },
+      {
+        engine: "lualatex",
+        fontFaces: [{ postScriptName: "LMRoman10-Bold", characters: "字" }],
+      },
+    ],
     cancel_render: [job],
     delete_render: [job],
     check_packages: [{ names: ["amsmath"] }],
@@ -516,6 +531,11 @@ describe("public gateway wire", () => {
         maxChunkedUploadBytes: publicMaxBytes,
       },
     );
+    expect(publicCapabilities).toHaveProperty(
+      `${capabilitiesPath}.connection.deliveryModes`,
+      ["inline_image", "mcp_resource"],
+    );
+    expect(publicCapabilities.result.content[1]?.text).toContain('"mcp_resource"');
     const accepted = { result: { structuredContent: { success: true } } };
     const files = sourceLimitFiles(101);
     expect(
@@ -829,6 +849,77 @@ describe("public gateway wire", () => {
         })
       ).result.structuredContent,
     ).toMatchObject({ result: { upload: { receivedBytes: 8 } } });
+  });
+
+  it("returns the same crop error for foreign and missing Jobs on both MCP routes", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, direct, database, renders, userId } = fixture;
+    const timestamp = new Date().toISOString();
+    const otherUserId = "user_crop_other";
+    database.users.insertInvitation({
+      id: otherUserId,
+      email: "other-crop@example.test",
+      displayName: "Other crop owner",
+      role: "user",
+      createdBy: "test",
+      timestamp,
+    });
+    const seedPdf = async (ownerId: string) => {
+      const { id } = await renders.createRender(
+        { userId: ownerId, scopes: ["mcp:render"] },
+        { inlineSource: "Crop fixture" },
+      );
+      database.raw
+        .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+        .run(timestamp, id);
+      database.artifacts.insert({
+        id: `artifact_${id.slice(4)}`,
+        job_id: id,
+        type: "pdf",
+        relative_path: "result.pdf",
+        size: pdf.length,
+        sha256: target.sha256,
+        created_at: timestamp,
+      });
+      return id;
+    };
+    const ownedId = await seedPdf(userId);
+    const foreignId = await seedPdf(otherUserId);
+    const missingId = `job_${"0".repeat(32)}`;
+    const crop = { page: 1, x: 0, y: 0, width: 0.5, height: 0.5 };
+    const name = "get_render_preview_crop";
+    for (const [call, reference] of [
+      [direct, (id: string) => id],
+      [gateway.call, gateway.seal],
+    ] as const) {
+      // Seal both comparison IDs for the caller to exercise renderer authorization.
+      const pdfTarget = (id: string) => ({
+        jobId: reference(id),
+        pdfSha256: target.sha256,
+      });
+      const primary = { ...pdfTarget(ownedId), crop };
+      const missing = pdfTarget(missingId);
+      const singleMissing = await call(name, { ...missing, crop });
+      expect(singleMissing).toMatchObject({
+        result: {
+          isError: true,
+          structuredContent: { error: { code: "JOB_NOT_FOUND" } },
+        },
+      });
+      expect(await call(name, { ...pdfTarget(foreignId), crop })).toEqual(
+        singleMissing,
+      );
+      for (const compareTo of [pdfTarget(foreignId), missing])
+        expect(await call(name, { ...primary, compareTo })).toEqual(
+          singleMissing,
+        );
+      expect(
+        (await call(name, { ...primary, compareTo: pdfTarget(ownedId) })).result
+          .structuredContent,
+      ).toMatchObject({
+        result: { state: "queued", comparison: { state: "queued" } },
+      });
+    }
   });
 
   it("keeps preview retryability and rate-limit backoff in both MCP reply forms", async () => {

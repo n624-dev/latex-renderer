@@ -419,6 +419,7 @@
   "retentionProtectedOverGenerations": "보호된 백업의 세대 수가 한도를 초과합니다.",
   "retentionProtection": "최신 백업과 복원 검증을 통과한 최신 백업은 보호됩니다.",
   "retentionReasonRequired": "보존 한도를 변경하는 이유를 입력하세요.",
+  "retentionReview": "백업 보존 미리보기를 검토하고 삭제 목록을 확인하세요.",
   "retentionSaveAndPrune": "한도 저장 및 즉시 정리",
   "retentionSavedPruneFailed": "보존 한도를 저장했습니다. 즉시 정리에 실패했습니다.",
   "retentionSavedPruneSucceeded": "보존 한도를 저장하고 정리를 완료했습니다.",

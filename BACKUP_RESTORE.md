@@ -21,9 +21,11 @@ preview. To recover an interrupted change, use
 
 ## Local retention
 
-Local retention starts when an owner confirms the limits. It runs
-immediately after confirmation and after every successful backup. It enforces
-the age, generation count, and total byte limits on `BACKUP_DIRECTORY`. The
+Before the first prune, including after upgrading an installation with
+an existing retention policy, an owner must review and confirm the deletion
+list. Backups continue while confirmation is pending. Pruning runs immediately
+on confirmation and after every successful backup once retention is active. It
+enforces the age, generation count, and total byte limits on `BACKUP_DIRECTORY`. The
 newest local archive and the latest restore-verified archive are always kept.
 The plan warns if the protected archives alone exceed a limit. Uploaded copies
 follow their own retention policy.
@@ -36,7 +38,8 @@ create` and wait for it to finish. The suggested byte limit is
 with a minimum of zero. Divide that budget by the size of the latest backup and
 round down to get the suggested days and generations, each between 1 and 30.
 
-Preview the exact limits you plan to confirm. Review `proposedPlan.delete` and
+In Admin Web, open the backup retention section, preview the limits, and
+confirm the listed deletions. On the CLI, review `proposedPlan.delete` and
 `proposedPlan.warnings` before setting them. For example, to keep up to seven
 days, seven generations and 10 GiB, run these commands in order.
 
@@ -45,17 +48,17 @@ n624-latex admin backup retention \
   --max-age-days 7 --max-generations 7 --max-total-bytes 10737418240
 n624-latex admin backup retention set \
   --max-age-days 7 --max-generations 7 --max-total-bytes 10737418240 \
-  --reason 'Local backup disk budget' --yes
+  --preview-token '<previewToken from the preview>' --reason 'Local backup disk budget' --yes
 ```
 
 For API clients, use `GET /admin/api/v1/backups/retention` with the three limit
-query parameters to preview, then `POST` to the same endpoint with those limits
-and a reason. Confirmation is recorded as `backup.retention.confirmed`. If
-immediate pruning fails, the response shows `prune.status: failed` and the policy
-stays saved for subsequent runs. The CLI prints the result and exits with status
-
-1. The server stores the last run beside the verification receipt at
-   `/var/lib/latex-renderer-backup-verification/retention.json`.
+query parameters to preview, then `POST` with those limits, the `previewToken`,
+and a reason. A token may be omitted when the proposed deletion list is empty.
+If the list changes before the first prune finishes, preview and confirm again.
+Confirmation is recorded as `backup.retention.confirmed`. If immediate pruning
+fails, the policy stays saved and the CLI prints the result and exits with
+status 1. The server stores the last run beside the verification receipt at
+`/var/lib/latex-renderer-backup-verification/retention.json`.
 
 ## Off-host copies and recovery
 
