@@ -741,6 +741,12 @@ paths:
   /system/status:
     get:
       summary: Read system status
+      description: >-
+        rendering.queues reports depth and oldestWaitMs for render, pdfInspection,
+        preview, and documentProbe. The counts describe queued work, excluding
+        expired requests, exhausted previews, and PDF inspection retries in backoff.
+        A ready inspection retry is aged from its retry time. oldestWaitMs is null
+        when the queue has no enqueue timestamp to measure.
       responses:
         "200": { description: Status }
   /system/config:
