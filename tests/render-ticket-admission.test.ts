@@ -284,6 +284,58 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
     conditions: { version: 1, entries: [condition] },
     revisionChanges: { revisionId: latest, items: [], nextOffset: null },
   });
+  const insertChange = f.database.raw.prepare(`
+    INSERT INTO project_revision_changes
+      (id,project_id,revision_id,parent_revision_id,draft_version,conditions_version,description,created_at)
+    VALUES (?,?,?,?,?,1,'Edit',?)
+  `);
+  for (let draftVersion = 1; draftVersion <= 21; draftVersion++) {
+    const createdAt = new Date(
+      Date.parse(timestamp) + draftVersion,
+    ).toISOString();
+    insertChange.run(
+      `draft-${draftVersion}`,
+      projectId,
+      latest,
+      oldRevision,
+      draftVersion,
+      createdAt,
+    );
+  }
+  insertChange.run(
+    "direct",
+    projectId,
+    latest,
+    oldRevision,
+    null,
+    new Date(Date.parse(timestamp) + 22).toISOString(),
+  );
+  const readHistory = (options: {
+    offset?: number;
+    includeDirectEdits?: boolean;
+  }) => {
+    const query = new URLSearchParams({
+      history: JSON.stringify({ revisionId: latest, ...options }),
+    });
+    return call(stateRead.token, "GET", `/document-state?${query.toString()}`);
+  };
+  const draftItems = Array.from({ length: 21 }, (_, index) => ({
+    draftVersion: 21 - index,
+  }));
+  await expect(readHistory({})).resolves.toMatchObject({
+    revisionChanges: { items: draftItems.slice(0, 20), nextOffset: 20 },
+  });
+  await expect(readHistory({ offset: 20 })).resolves.toMatchObject({
+    revisionChanges: { items: draftItems.slice(20), nextOffset: null },
+  });
+  await expect(
+    readHistory({ includeDirectEdits: true }),
+  ).resolves.toMatchObject({
+    revisionChanges: {
+      items: [{ draftVersion: null }, ...draftItems.slice(0, 19)],
+      nextOffset: 20,
+    },
+  });
   expect(
     (await request(stateRead.token, "GET", "/document-state?history=%7B"))
       .status,

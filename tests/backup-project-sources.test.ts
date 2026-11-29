@@ -363,6 +363,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         const recordPath = (
           parentRevisionId: string,
           draftVersion: number,
+          conditionsVersion: number,
           description: string,
         ) =>
           database.transaction(() =>
@@ -371,17 +372,18 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
               revisionId: reviewed.id,
               parentRevisionId,
               draftVersion,
+              conditionsVersion,
               description,
             }),
           );
         renders.updateProjectDocumentConditions(identity, projectId, 0, [
           baseCondition,
         ]);
-        recordPath(fixture.revisionId, 2, "From first parent");
+        recordPath(fixture.revisionId, 2, 1, "From first parent");
         renders.updateProjectDocumentConditions(identity, projectId, 1, [
           revisedCondition,
         ]);
-        recordPath(secondParentId, 4, "From second parent");
+        recordPath(secondParentId, 4, 2, "From second parent");
         renders.adoptProjectRevision(identity, projectId, reviewed.id, null);
         const job = await renders.renderProjectRevision(
           identity,
