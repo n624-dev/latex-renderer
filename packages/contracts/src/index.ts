@@ -634,6 +634,9 @@ export const adminApiScopeLabels: Readonly<
   "admin:*": "All administration operations (owner-only key issuance)",
 };
 export const adminMutationReasonSchema = z.string().trim().min(1).max(500);
+export const adminMutationReasonRequestSchema = z.strictObject({
+  reason: adminMutationReasonSchema,
+});
 export type AdminMutationReason = z.infer<typeof adminMutationReasonSchema>;
 export const apiKeyScopeSchema = z.enum([
   ...renderApiScopes,

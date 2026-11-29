@@ -2,7 +2,11 @@ openapi: 3.1.0
 info:
   title: LaTeX Renderer Job Creation API
   version: 0.4.0
-  description: Create temporary render jobs, manage saved Projects and renew job-operation tickets.
+  description: >-
+    Create temporary render jobs, manage saved Projects and renew job-operation tickets.
+    JSON requests require Content-Type application/json and Content-Length.
+    The ticket request schemas show the default ZIP upload limit. Read the effective
+    deployment limit from GET /api/v1/source-tickets.
 servers:
   - url: /
 paths:
@@ -28,7 +32,7 @@ paths:
         - {
             in: query,
             name: pageSize,
-            schema: { type: integer, minimum: 1, maximum: 100 },
+            schema: { type: integer, minimum: 1, maximum: 100, default: 50 },
           }
       responses:
         "200":
@@ -47,7 +51,7 @@ paths:
               additionalProperties: false
               required: [displayName]
               properties:
-                displayName: { type: string, minLength: 1, maxLength: 200 }
+                displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
       responses:
         "201": { description: Project ID created }
   /api/v1/projects/{projectId}:
@@ -61,7 +65,7 @@ paths:
         - {
             in: query,
             name: pageSize,
-            schema: { type: integer, minimum: 1, maximum: 100 },
+            schema: { type: integer, minimum: 1, maximum: 100, default: 50 },
           }
       responses:
         "200":
@@ -82,7 +86,7 @@ paths:
               additionalProperties: false
               required: [displayName]
               properties:
-                displayName: { type: string, minLength: 1, maxLength: 200 }
+                displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
       responses:
         "200": { description: Updated Project ID and display name }
         "404": { $ref: "#/components/responses/Error" }
@@ -175,7 +179,7 @@ paths:
                           enum:
                             [user_specified, existing_document, unconfirmed],
                         }
-                      text: { type: string, minLength: 1, maxLength: 1000 }
+                      text: { type: string, pattern: '^\s*\S[\s\S]{0,999}\s*$' }
       responses:
         "200": { description: Current conditions version and change status }
         "400": { $ref: "#/components/responses/Error" }
@@ -457,7 +461,7 @@ paths:
             in: query,
             name: path,
             required: true,
-            schema: { type: string, maxLength: 2048 },
+            schema: { type: string, minLength: 1, maxLength: 2048 },
           }
         - { in: query, name: offset, schema: { type: integer, minimum: 0 } }
       responses:
@@ -478,6 +482,8 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
+              dependentRequired: { replaceVersion: [revisionId] }
               properties:
                 revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
                 replaceVersion: { type: integer, minimum: 1 }
@@ -498,35 +504,47 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [version, idempotencyKey, files]
               properties:
                 version: { type: integer, minimum: 1 }
                 idempotencyKey: { type: string, minLength: 16, maxLength: 200 }
-                entrypoint: { type: string }
-                engine: { type: string }
-                outputs:
-                  { type: array, items: { type: string, enum: [pdf, svg] } }
+                entrypoint: { $ref: "#/components/schemas/DraftPath" }
+                engine: { $ref: "#/components/schemas/RenderEngine" }
+                outputs: { $ref: "#/components/schemas/OutputSelection" }
                 files:
                   type: array
                   maxItems: 200
                   items:
-                    type: object
-                    required: [path]
-                    properties:
-                      path: { type: string }
-                      remove: { type: boolean, enum: [true] }
-                      text: { type: string }
-                      base64: { type: string }
-                      patch:
-                        type: object
-                        required: [expectedSha256, original, replacement]
+                    oneOf:
+                      - type: object
+                        additionalProperties: false
+                        required: [path, remove]
                         properties:
-                          expectedSha256:
-                            { type: string, pattern: "^[a-f0-9]{64}$" }
-                          original: { type: string }
-                          replacement: { type: string }
-                          expectedMatches:
-                            { type: integer, minimum: 1, maximum: 100 }
+                          path: { $ref: "#/components/schemas/DraftPath" }
+                          remove: { const: true }
+                      - type: object
+                        additionalProperties: false
+                        required: [path]
+                        oneOf: [{ required: [text] }, { required: [base64] }]
+                        properties:
+                          path: { $ref: "#/components/schemas/DraftPath" }
+                          text: { type: string, maxLength: 1048576 }
+                          base64: { type: string, maxLength: 1400000 }
+                      - type: object
+                        additionalProperties: false
+                        required: [path, patch]
+                        properties:
+                          path: { $ref: "#/components/schemas/DraftPath" }
+                          patch:
+                            type: object
+                            additionalProperties: false
+                            required: [expectedSha256, original, replacement]
+                            properties:
+                              expectedSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+                              original: { type: string, minLength: 1, maxLength: 1048576 }
+                              replacement: { type: string, maxLength: 1048576 }
+                              expectedMatches: { type: integer, minimum: 1, maximum: 100, default: 1 }
       responses:
         "200": { description: Resulting draft version and changed paths }
         "403": { $ref: "#/components/responses/Error" }
@@ -579,11 +597,12 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [version, displayName]
               properties:
                 version: { type: integer, minimum: 1 }
-                displayName: { type: string, minLength: 1, maxLength: 200 }
-                description: { type: string, maxLength: 1000 }
+                displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
+                description: { type: string, pattern: '^\s*(?:\S(?:[\s\S]{0,998}\S)?)?\s*$' }
                 conditionsVersion:
                   type: [integer, "null"]
                   minimum: 1
@@ -627,7 +646,7 @@ paths:
         - {
             in: query,
             name: pageSize,
-            schema: { type: integer, minimum: 1, maximum: 100 },
+            schema: { type: integer, minimum: 1, maximum: 100, default: 50 },
           }
       responses:
         "200": { description: Paginated Job summaries }
@@ -674,7 +693,7 @@ paths:
         - in: header
           name: Idempotency-Key
           required: true
-          schema: { type: string, minLength: 16, maxLength: 200 }
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$' }
       requestBody:
         required: true
         content:
@@ -683,7 +702,9 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                outputs: { $ref: "#/components/schemas/RenderOutputs" }
+                outputs:
+                  $ref: "#/components/schemas/OutputSelection"
+                  description: Omit to use the revision's saved output selection.
       responses:
         "200": { description: Idempotently reused Job and renewed ticket }
         "201":
@@ -726,7 +747,7 @@ paths:
         - in: header
           name: Idempotency-Key
           required: true
-          schema: { type: string, minLength: 16, maxLength: 200 }
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$' }
       requestBody:
         required: true
         content:
@@ -754,7 +775,7 @@ paths:
           name: Idempotency-Key
           required: true
           description: A unique value for this request. Reusing it with different content is rejected.
-          schema: { type: string, minLength: 16, maxLength: 200 }
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$' }
       requestBody:
         required: true
         content:
@@ -790,12 +811,12 @@ paths:
   /api/v1/environment:
     get:
       summary: Read Renderer capabilities
-      description: Runtime details and limits require render:create. With the operation-availability preference, any active render key can read its Local MCP operation report.
+      description: Runtime details and limits require render:create. The renderer-mcp-capabilities preference includes Local MCP connection capabilities. With operation-availability, any active render key can read its Local MCP operation report.
       security: [{ renderApiKey: [] }]
       parameters:
         - in: header
           name: Prefer
-          schema: { type: string, enum: [operation-availability] }
+          schema: { type: string, enum: [operation-availability, renderer-mcp-capabilities] }
       responses:
         "200": { description: Successful operation }
         "403": { $ref: "#/components/responses/Error" }
@@ -826,7 +847,7 @@ paths:
                     type: array,
                     minItems: 1,
                     maxItems: 50,
-                    items: { type: string },
+                    items: { type: string, minLength: 1, maxLength: 200 },
                   }
       responses:
         "200": { description: Successful operation }
@@ -837,8 +858,8 @@ paths:
       description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
       parameters:
-        - { in: query, name: query, required: true, schema: { type: string } }
-        - { in: query, name: cursor, schema: { type: string } }
+        - { in: query, name: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { in: query, name: cursor, schema: { type: string, pattern: '^\d+$' } }
       responses:
         "200": { description: Successful operation }
         "403": { $ref: "#/components/responses/Error" }
@@ -861,7 +882,7 @@ paths:
                     type: array,
                     minItems: 1,
                     maxItems: 50,
-                    items: { type: string },
+                    items: { type: string, minLength: 1, maxLength: 200 },
                   }
       responses:
         "200": { description: Successful operation }
@@ -872,8 +893,8 @@ paths:
       description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
       parameters:
-        - { in: query, name: query, required: true, schema: { type: string } }
-        - { in: query, name: cursor, schema: { type: string } }
+        - { in: query, name: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { in: query, name: cursor, schema: { type: string, pattern: '^\d+$' } }
       responses:
         "200": { description: Successful operation }
         "403": { $ref: "#/components/responses/Error" }
@@ -890,16 +911,30 @@ paths:
               type: object
               additionalProperties: false
               required: [engine]
+              anyOf:
+                - required: [requirements]
+                  properties:
+                    requirements: { minItems: 1 }
+                - required: [revision]
+                  properties:
+                    revision:
+                      required: [inspectEntrypoint]
+                      properties:
+                        inspectEntrypoint: { const: true }
               properties:
                 engine: { $ref: "#/components/schemas/RenderEngine" }
                 requirements:
-                  { type: array, maxItems: 32, items: { type: object } }
+                  type: array
+                  default: []
+                  maxItems: 32
+                  items: { $ref: "#/components/schemas/DocumentRequirement" }
                 revision:
                   type: object
+                  additionalProperties: false
                   required: [projectId, revisionId]
                   properties:
-                    projectId: { type: string }
-                    revisionId: { type: string }
+                    projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
+                    revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
                     inspectEntrypoint: { type: boolean }
       responses:
         "200": { description: Successful operation }
@@ -919,11 +954,43 @@ paths:
               required: [engine]
               properties:
                 engine: { $ref: "#/components/schemas/RenderEngine" }
-                documentClass: { type: string, default: article }
-                packages: { type: array, maxItems: 12, items: { type: string } }
-                font: { type: string }
-                mathFont: { type: string }
+                documentClass:
+                  $ref: "#/components/schemas/ProbeTeXName"
+                  default: article
+                packages:
+                  type: array
+                  maxItems: 12
+                  default: []
+                  items: { $ref: "#/components/schemas/ProbeTeXName" }
+                font: { $ref: "#/components/schemas/ProbeFontName" }
+                mathFont: { $ref: "#/components/schemas/ProbeFontName" }
                 japanese: { type: boolean, default: false }
+                fontFaces:
+                  type: array
+                  minItems: 1
+                  maxItems: 4
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [postScriptName]
+                    properties:
+                      postScriptName: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.+-]{0,62}$' }
+                      characters: { type: string, maxLength: 32 }
+              allOf:
+                - if:
+                    anyOf:
+                      - required: [font]
+                      - required: [mathFont]
+                  then:
+                    properties:
+                      engine: { enum: [lualatex, xelatex] }
+                - if:
+                    required: [japanese]
+                    properties:
+                      japanese: { const: true }
+                  then:
+                    properties:
+                      engine: { const: lualatex }
       responses:
         "200": { description: Successful operation }
         "403": { $ref: "#/components/responses/Error" }
@@ -978,7 +1045,7 @@ paths:
   /api/v1/job-tickets/{jobId}/log:
     get:
       summary: Read a compile-log window
-      description: Requires the render:read:own scope and Job ownership.
+      description: Requires the render:read:own scope and Job ownership. Supply at most one of startByte or startLine. Without either, read from the tail of the log.
       security: [{ renderApiKey: [] }]
       parameters:
         - {
@@ -987,7 +1054,7 @@ paths:
             required: true,
             schema: { type: string, pattern: "^job_[a-f0-9]{32}$" },
           }
-        - { in: query, name: stage, schema: { type: string, enum: [pdf, svg] } }
+        - { in: query, name: stage, schema: { type: string, enum: [pdf, svg], default: pdf } }
         - { in: query, name: startByte, schema: { type: integer, minimum: 0 } }
         - { in: query, name: startLine, schema: { type: integer, minimum: 1 } }
         - {
@@ -1074,11 +1141,12 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [pdfSha256]
               properties:
                 pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
                 params:
-                  type: object
+                  $ref: "#/components/schemas/PdfInspectionParameters"
                   description: Supply normalized crop geometry, an ordered array of contact sheet pages, or a SyncTeX query with direction. Omit both params and pages for a quality report.
                 pages:
                   type: array
@@ -1153,6 +1221,83 @@ components:
       required: true
       schema: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
   schemas:
+    ProjectDisplayName:
+      type: string
+      pattern: '^\s*\S[\s\S]{0,199}\s*$'
+      description: Project display name, 1 to 200 characters after trimming.
+    DraftPath:
+      type: string
+      minLength: 1
+      maxLength: 2048
+    DocumentRequirement:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, name]
+          properties:
+            kind: { enum: [package, class, distribution] }
+            name: { $ref: "#/components/schemas/RequirementName" }
+        - type: object
+          additionalProperties: false
+          required: [kind, name]
+          properties:
+            kind: { const: font }
+            name: { $ref: "#/components/schemas/RequirementName" }
+            style: { $ref: "#/components/schemas/RequirementName" }
+            characters: { type: string, maxLength: 100 }
+            math: { type: boolean }
+        - type: object
+          additionalProperties: false
+          required: [kind, name]
+          properties:
+            kind: { const: feature }
+            name: { enum: [network, shell_escape] }
+    RequirementName:
+      type: string
+      pattern: '^\s*\S[\s\S]{0,159}\s*$'
+    ProbeTeXName:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$'
+    ProbeFontName:
+      type: string
+      pattern: '^(?! )[\p{L}\p{N} ._+-]{1,100}(?<! )$'
+    PdfInspectionParameters:
+      oneOf:
+        - type: object
+          description: Normalized crop. The sum of each coordinate and its corresponding dimension must be at most 1.
+          additionalProperties: false
+          required: [page, x, y, width, height]
+          properties:
+            page: { type: integer, minimum: 1, maximum: 100 }
+            x: { type: number, minimum: 0, maximum: 1 }
+            y: { type: number, minimum: 0, maximum: 1 }
+            width: { type: number, minimum: 0.001, maximum: 1 }
+            height: { type: number, minimum: 0.001, maximum: 1 }
+        - type: object
+          additionalProperties: false
+          required: [direction, page, x, y]
+          properties:
+            direction: { const: pdf_to_source }
+            page: { type: integer, minimum: 1, maximum: 100 }
+            x: { type: number, minimum: 0, maximum: 12000 }
+            y: { type: number, minimum: 0, maximum: 12000 }
+        - type: object
+          additionalProperties: false
+          required: [direction, path, line]
+          properties:
+            direction: { const: source_to_pdf }
+            path: { type: string, minLength: 1, maxLength: 200 }
+            line: { type: integer, minimum: 1, maximum: 1000000 }
+        - type: object
+          additionalProperties: false
+          required: [pages]
+          properties:
+            pages:
+              type: array
+              minItems: 1
+              maxItems: 4
+              uniqueItems: true
+              items: { type: integer, minimum: 1, maximum: 100 }
     AttachRevisionRequest:
       type: object
       additionalProperties: false
@@ -1160,10 +1305,13 @@ components:
       properties:
         sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
         entrypoint: { type: string, minLength: 1, maxLength: 240 }
-        displayName: { type: string, minLength: 1, maxLength: 200 }
-        originalFilename: { type: string, minLength: 1, maxLength: 240 }
+        displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
+        originalFilename:
+          type: string
+          pattern: '^\s*(?!\.{1,2}\s*$)[^\s/\\][^/\\]{0,239}\s*$'
+          description: Basename without path separators, 1 to 240 characters after trimming.
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
-        engine: { $ref: "#/components/schemas/RenderEngine" }
+        engine: { $ref: "#/components/schemas/DefaultRenderEngine" }
     RenderTicketRequest:
       oneOf:
         - type: object
@@ -1173,15 +1321,15 @@ components:
             size: { type: integer, minimum: 1, maximum: 20971520 }
             sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
             outputs: { $ref: "#/components/schemas/RenderOutputs" }
-            engine: { $ref: "#/components/schemas/RenderEngine" }
+            engine: { $ref: "#/components/schemas/DefaultRenderEngine" }
         - type: object
           additionalProperties: false
           required: [sourceId]
           properties:
             sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
-            entrypoint: { type: string, maxLength: 2048, default: main.tex }
+            entrypoint: { type: string, minLength: 1, maxLength: 2048, default: main.tex }
             outputs: { $ref: "#/components/schemas/RenderOutputs" }
-            engine: { $ref: "#/components/schemas/RenderEngine" }
+            engine: { $ref: "#/components/schemas/DefaultRenderEngine" }
         - type: object
           additionalProperties: false
           required: [retrySvgJobId]
@@ -1207,14 +1355,19 @@ components:
     RenderEngine:
       type: string
       enum: [lualatex, pdflatex, xelatex, uplatex, platex]
-      default: lualatex
       description: pLaTeX and upLaTeX require a Runtime with the Japanese TeX Live collection.
+    DefaultRenderEngine:
+      $ref: "#/components/schemas/RenderEngine"
+      default: lualatex
     RenderOutputs:
-      type: array
+      $ref: "#/components/schemas/OutputSelection"
       default: [pdf]
+    OutputSelection:
+      type: array
       minItems: 1
       maxItems: 2
       uniqueItems: true
+      contains: { const: pdf }
       description: PDF is mandatory; include svg to extract outermost math and top-level TikZ objects.
       items: { type: string, enum: [pdf, svg] }
     TicketResponse:

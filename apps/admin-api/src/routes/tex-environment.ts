@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { adminMutationReasonSchema } from "@latex-renderer/contracts";
+import { adminMutationReasonRequestSchema, adminMutationReasonSchema } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import { requireActor, requireOwnerActor } from "../auth/actor.js";
 import type { AdminActor, AdminDependencies } from "../types.js";
@@ -21,7 +21,10 @@ const selectorSchema = z.discriminatedUnion("mode", [
     value: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   }),
 ]);
-const applySchema = z
+export const texCountryRequestSchema = z.strictObject({
+  country: countrySchema.nullable(),
+});
+export const texApplyRequestSchema = z
   .object({
     selector: selectorSchema,
     languages: z.array(languageSchema).max(100),
@@ -47,9 +50,6 @@ type ManagerState = {
 type LanguageItem = { id: string; name: string; description?: string };
 type LanguageResponse = { items: LanguageItem[] };
 type OperationResponse = { id?: string; type?: string; status?: string };
-const reasonRequestSchema = z
-  .object({ reason: adminMutationReasonSchema })
-  .strict();
 
 const EN = "collection-langenglish";
 const EUROPEAN = "collection-langeuropean";
@@ -311,7 +311,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
   r.post("/country", async (c) => {
     const actor = await requireActor(deps, c, "admin:tex-environment:write");
     const input = parse(
-      z.object({ country: countrySchema.nullable() }).strict(),
+      texCountryRequestSchema,
       await readJson(c),
     );
     const imageManager = manager();
@@ -351,7 +351,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
       c,
       "admin:tex-environment:write",
     );
-    const input = parse(applySchema, await readJson(c));
+    const input = parse(texApplyRequestSchema, await readJson(c));
     // The exact selected TeX Live snapshot is authoritative for collection existence.
     const { reason, ...managerInput } = input;
     const result = (await serializeMutation(() =>
@@ -385,7 +385,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
         c,
         "admin:tex-environment:write",
       );
-      const input = parse(reasonRequestSchema, await readJson(c));
+      const input = parse(adminMutationReasonRequestSchema, await readJson(c));
       const result = (await serializeMutation(() =>
         manager()[action](),
       )) as OperationResponse;

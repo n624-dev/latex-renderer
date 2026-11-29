@@ -4,12 +4,14 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { AppError } from "@latex-renderer/shared";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
-import { createAdminV1Router } from "../apps/admin-api/src/routes/index.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { RendererDatabase } from "@latex-renderer/database";
 import {
   normalizedRoute,
   openApiOperations,
+  readOpenApi,
+  registeredOperations,
+  routeMapOperations,
 } from "./helpers/http-route-contract.js";
 
 describe("admin route contract", () => {
@@ -62,24 +64,53 @@ describe("admin route contract", () => {
         "/system/maintenance/disable",
       ],
     };
-    const actual = new Set(
-      createAdminV1Router({} as never).routes.flatMap(({ method, path }) =>
-        (actionRoutes[path] ?? [path]).map(
-          (route) => `${method} ${normalizedRoute(route)}`,
-        ),
+    const spec = "openapi/admin.openapi.yaml";
+    const { servers } = readOpenApi(spec) as { servers: object[] };
+    expect(servers).toEqual([
+      { url: "/admin/api/v1", "x-deprecated-aliases": ["/admin/v1"] },
+    ]);
+    const actual = registeredOperations(
+      createAdminApp({
+        storageRoot: tmpdir(),
+        maxOutputBytes: 1,
+      } as never),
+    );
+    const canonical = actual.filter((route) =>
+      route.includes(" /admin/api/v1/"),
+    );
+    const aliases = actual.filter((route) => route.includes(" /admin/v1/"));
+    const browserApp = actual.filter((route) =>
+      route.includes(" /app/api/v1/"),
+    );
+    expect(
+      canonical
+        .flatMap((route) => {
+          const [method, path] = route
+            .replace(" /admin/api/v1", " ")
+            .split(" ");
+          if (!method || !path)
+            throw new Error(`Invalid registered operation ${route}`);
+          return (actionRoutes[path] ?? [path]).map(
+            (path) => `${method} ${normalizedRoute(path)}`,
+          );
+        })
+        .sort(),
+    ).toEqual(
+      openApiOperations(spec)
+        .map(({ method, path }) => `${method} ${normalizedRoute(path)}`)
+        .sort(),
+    );
+    expect(aliases).toEqual(
+      canonical.map((route) => route.replace(" /admin/api/v1/", " /admin/v1/")),
+    );
+    expect(
+      actual.filter(
+        (route) =>
+          !canonical.includes(route) &&
+          !aliases.includes(route) &&
+          !browserApp.includes(route),
       ),
-    );
-    const expected = new Set(
-      openApiOperations("openapi/admin.openapi.yaml").map(
-        ({ method, path }) => `${method} ${normalizedRoute(path)}`,
-      ),
-    );
-    expect([...actual].filter((operation) => !expected.has(operation))).toEqual(
-      [],
-    );
-    expect([...expected].filter((operation) => !actual.has(operation))).toEqual(
-      [],
-    );
+    ).toEqual(routeMapOperations("Admin service"));
   });
 
   it("serves the deprecated Standalone alias with the same responses as the canonical API", async () => {

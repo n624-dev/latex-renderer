@@ -14,7 +14,7 @@ const limits = z.strictObject({
   maxTotalBytes: z.int().nonnegative(),
 });
 const token = z.string().regex(/^[a-f0-9]{64}$/);
-const confirmation = limits.extend({
+export const backupRetentionRequestSchema = limits.extend({
   reason: adminMutationReasonSchema,
   previewToken: token.optional(),
 });
@@ -118,7 +118,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
   router.post("/retention", async (c) => {
     const actor = await requireOwnerActor(deps, c, "admin:system:write");
     const { reason, previewToken, ...confirmedLimits } = parse(
-      confirmation,
+      backupRetentionRequestSchema,
       await readJson(c),
     );
     const preview = retentionPreview.safeParse(

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  adminMutationReasonSchema,
   maintenanceModeSchema,
   type MaintenanceMode,
 } from "@latex-renderer/contracts";
@@ -10,6 +11,22 @@ import { requireActor } from "../auth/actor.js";
 import { AdminSystemService } from "../services/system.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
+
+export const resetSystemConfigRequestSchema = z.strictObject({
+  key: z.enum(runtimeSettingKeys),
+  reason: z.string().min(1).max(500),
+});
+export const updateSystemConfigRequestSchema = resetSystemConfigRequestSchema.extend({
+  value: z.number().int().positive(),
+});
+export const enableMaintenanceRequestSchema = z.strictObject({
+  mode: maintenanceModeSchema.exclude(["normal"]),
+  reason: adminMutationReasonSchema,
+});
+export const revokeTicketKeyRequestSchema = z.object({
+  reason: z.string().min(1).max(500),
+  expiresAt: z.iso.datetime(),
+});
 
 export function createSystemRouter(deps: AdminDependencies): Hono {
   const r = new Hono(),
@@ -29,13 +46,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
   r.patch("/config", async (c) => {
     const actor = await requireActor(deps, c, "admin:system:write"),
       input = parse(
-        z
-          .object({
-            key: z.enum(runtimeSettingKeys),
-            value: z.number().int().positive(),
-            reason: z.string().min(1).max(500),
-          })
-          .strict(),
+        updateSystemConfigRequestSchema,
         await readJson(c),
       );
     service.updateConfig(actor, input);
@@ -44,12 +55,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
   r.post("/config/reset", async (c) => {
     const actor = await requireActor(deps, c, "admin:system:write");
     const input = parse(
-      z
-        .object({
-          key: z.enum(runtimeSettingKeys),
-          reason: z.string().min(1).max(500),
-        })
-        .strict(),
+      resetSystemConfigRequestSchema,
       await readJson(c),
     );
     return c.json(service.resetConfig(actor, input));
@@ -62,12 +68,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
       reason: string | undefined;
     if (action === "enable") {
       const input = parse(
-        z
-          .object({
-            mode: maintenanceModeSchema.exclude(["normal"]),
-            reason: z.string().trim().min(1).max(500),
-          })
-          .strict(),
+        enableMaintenanceRequestSchema,
         body,
       );
       mode = input.mode;
@@ -78,10 +79,7 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
   r.post("/ticket-keys/:kid/revoke", async (c) => {
     const actor = await requireActor(deps, c, "admin:system:write"),
       input = parse(
-        z.object({
-          reason: z.string().min(1).max(500),
-          expiresAt: z.iso.datetime(),
-        }),
+        revokeTicketKeyRequestSchema,
         await readJson(c),
       );
     service.revokeTicketKey(actor, c.req.param("kid"), input);
