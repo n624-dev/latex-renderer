@@ -10,6 +10,8 @@ import {
   projectReviewChecksSchema,
   renderEngineSchema,
   renderManifestInputFilesSchema,
+  runtimePhaseSecondsSchema,
+  workCacheFallbackReasonSchema,
   renderReproducibilitySchema,
   diagnosticCoverageSchema,
   pdfCropRequestSchema,
@@ -985,6 +987,11 @@ function rendererMcpRenderToolDefinitions(
                   publicationMs: z.number().int().nonnegative().nullable(),
                   sourcePrepareMs: z.number().int().nonnegative().nullable(),
                   workCacheUsed: z.boolean().nullable(),
+                  runtimePhaseSeconds: runtimePhaseSecondsSchema.optional(),
+                  workCacheFallbackReason: workCacheFallbackReasonSchema
+                    .nullable()
+                    .optional(),
+                  containerSampleMissing: z.boolean().optional(),
                   containerSample: z
                     .object({
                       sampledAt: z.string(),

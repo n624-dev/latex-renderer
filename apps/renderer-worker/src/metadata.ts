@@ -1,7 +1,42 @@
 import { constants } from "node:fs";
 import { open, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import type { Readable } from "node:stream";
+import {
+  rendererPhaseSchema,
+  workCacheFallbackReasonSchema,
+  type RendererStageTelemetry,
+} from "@latex-renderer/contracts";
 import { parseCompileLog, parseRecorder } from "@latex-renderer/log-parser";
+
+export function observeRendererTelemetry(stdout: Readable) {
+  const limit = 4096;
+  let output = "";
+  stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    output += chunk.slice(0, limit - output.length);
+  });
+  return (): RendererStageTelemetry => {
+    const telemetry: RendererStageTelemetry = { runtimePhaseSeconds: {} };
+    // Ignore an unterminated line when a render exits or reaches the limit.
+    for (const line of output.split("\n").slice(0, -1)) {
+      const timing =
+        /^RENDERER_METRIC stage=([a-z_]+) elapsed_seconds=(\d+)$/.exec(line);
+      if (timing) {
+        const phase = rendererPhaseSchema.safeParse(timing[1]);
+        const seconds = Number(timing[2]);
+        if (phase.success && Number.isSafeInteger(seconds))
+          telemetry.runtimePhaseSeconds[phase.data] = seconds;
+        continue;
+      }
+      const fallback = /^RENDERER_CACHE_FALLBACK reason=([a-z_]+)$/.exec(line);
+      if (fallback) {
+        const reason = workCacheFallbackReasonSchema.safeParse(fallback[1]);
+        if (reason.success) telemetry.workCacheFallbackReason = reason.data;
+      }
+    }
+    return telemetry;
+  };
+}
 
 export async function generateMetadata(
   directory: string,

@@ -9,6 +9,7 @@ import {
   type RenderEngine,
   type RenderManifestInputFiles,
   type RenderOutput,
+  type RendererStageTelemetry,
 } from "@latex-renderer/contracts";
 import {
   decodePageCursor,
@@ -626,7 +627,20 @@ export class JobsRepository {
     sourcePrepareMs?: number;
     workCacheUsed?: boolean;
     containerSample?: object | undefined;
+    telemetry?: RendererStageTelemetry | undefined;
   }) {
+    // Older rows contain a bare cgroup sample. New rows can carry the
+    // additional Runtime observations in the same generation-fenced record.
+    const sample =
+      input.telemetry &&
+      (Object.keys(input.telemetry.runtimePhaseSeconds).length > 0 ||
+        input.telemetry.workCacheFallbackReason !== undefined)
+        ? {
+            version: 1,
+            containerSample: input.containerSample ?? null,
+            telemetry: input.telemetry,
+          }
+        : input.containerSample;
     this.db
       .prepare(
         `INSERT INTO job_stage_observations VALUES (?,?,?,?,?,?,?,?,?)
@@ -644,7 +658,7 @@ export class JobsRepository {
         input.publicationMs ?? null,
         input.sourcePrepareMs ?? null,
         input.workCacheUsed === undefined ? null : Number(input.workCacheUsed),
-      input.containerSample === undefined ? null : JSON.stringify(input.containerSample),
+        sample === undefined ? null : JSON.stringify(sample),
       );
   }
 
@@ -665,11 +679,27 @@ export class JobsRepository {
           publicationMs: number | null;
           sourcePrepareMs: number | null;
           cache: number | null;
-        sample: string | null;
+          sample: string | null;
         };
-        return { ...row, workCacheUsed: cache === null ? null : cache === 1,
-        containerSample: sample === null ? null : JSON.parse(sample) as unknown,
-      };
+        const payload: unknown = sample === null ? null : JSON.parse(sample);
+        const extended =
+          typeof payload === "object" &&
+          payload !== null &&
+          "version" in payload &&
+          payload.version === 1 &&
+          "containerSample" in payload &&
+          "telemetry" in payload
+            ? (payload as {
+                containerSample: unknown;
+                telemetry: RendererStageTelemetry;
+              })
+            : undefined;
+        return {
+          ...row,
+          workCacheUsed: cache === null ? null : cache === 1,
+          containerSample: extended ? extended.containerSample : payload,
+          telemetry: extended?.telemetry,
+        };
       });
   }
 

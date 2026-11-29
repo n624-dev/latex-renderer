@@ -148,7 +148,7 @@ export async function loadDraftWorkCache(
   identity: DraftWorkCacheIdentity,
   entrypoint: string,
   destination: string,
-): Promise<boolean> {
+): Promise<"loaded" | "seed_unavailable" | "seed_invalid" | "seed_load_failed"> {
   const id = newId("lease");
   let release = () => {};
   const lease = { lost: false };
@@ -177,7 +177,7 @@ export async function loadDraftWorkCache(
       });
       return row;
     });
-    if (!candidate) return false;
+    if (!candidate) return "seed_unavailable";
     release = protectArtifactDownloadLeases(database.artifacts, [id], () => {
       lease.lost = true;
     });
@@ -191,17 +191,17 @@ export async function loadDraftWorkCache(
       directory,
     );
     const seed = await filesAt(path, allowedNames(entrypoint), true);
-    if (!seed || seed.bytes !== candidate.bytes) return false;
+    if (!seed || seed.bytes !== candidate.bytes) return "seed_invalid";
     await copyFiles(seed.files, destination);
     if (lease.lost) throw new Error("Draft working-state cache lease was lost");
     config.diagnostic?.({
       event: "renderer_worker.draft_work_cache_loaded",
       bytes: seed.bytes,
     });
-    return true;
+    return "loaded";
   } catch {
     await rm(destination, { recursive: true, force: true }).catch(() => {});
-    return false;
+    return "seed_load_failed";
   } finally {
     release();
   }

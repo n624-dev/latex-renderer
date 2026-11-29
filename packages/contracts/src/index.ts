@@ -81,6 +81,31 @@ export const renderManifestInputFilesSchema = z.strictObject({
 export type RenderManifestInputFiles = z.infer<
   typeof renderManifestInputFilesSchema
 >;
+export const rendererPhaseSchema = z.enum([
+  "setup",
+  "compile",
+  "pdfinfo",
+  "preview",
+  "svg_capture",
+  "svg_export",
+]);
+export const workCacheFallbackReasonSchema = z.enum([
+  "seed_unavailable",
+  "seed_invalid",
+  "seed_load_failed",
+  "seed_copy_failed",
+  "warm_compile_failed",
+  "warm_compile_timeout",
+  "warm_pdf_missing",
+]);
+export const runtimePhaseSecondsSchema = z.partialRecord(
+  rendererPhaseSchema,
+  z.number().int().nonnegative().nullable(),
+);
+export type RendererStageTelemetry = {
+  runtimePhaseSeconds: z.infer<typeof runtimePhaseSecondsSchema>;
+  workCacheFallbackReason?: z.infer<typeof workCacheFallbackReasonSchema>;
+};
 export const sourceRenderTicketRequestSchema = z
   .object({
     sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),

@@ -187,7 +187,7 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       const seed = join(f.root, "seed-copy");
       const load = (key = reader) =>
         loadDraftWorkCache(f.database, f.config, key, "main.tex", seed);
-      expect(await load()).toBe(false);
+      expect(await load()).toBe("seed_unavailable");
       f.database.artifacts.insert({
         id: "draft-pdf",
         job_id: first.job.id,
@@ -203,10 +203,12 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
           "UPDATE jobs SET status='succeeded',lease_owner=NULL,completed_at=? WHERE id=?",
         )
         .run(first.time, first.job.id);
-      expect(await load({ ...reader, userId: "pipeline_other" })).toBe(false);
+      expect(await load({ ...reader, userId: "pipeline_other" })).toBe(
+        "seed_unavailable",
+      );
       expect(
         await load({ ...reader, projectId: "not-the-owner-project" }),
-      ).toBe(false);
+      ).toBe("seed_unavailable");
       draft = await f.renders.draftFiles.saveDraftText(
         actor,
         project.id,
@@ -216,11 +218,13 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       );
       const second = await claim();
       expect(second.key.key).toBe(first.key.key);
-      expect(await load(second.key)).toBe(true);
+      expect(await load(second.key)).toBe("loaded");
       expect(await readFile(join(seed, "main.aux"), "utf8")).toBe("auxiliary");
       await expect(lstat(join(seed, "main.pdf"))).rejects.toMatchObject({
         code: "ENOENT",
       });
+      await writeFile(join(output, ".draft-work/main.aux"), "different-size");
+      expect(await load(second.key)).toBe("seed_invalid");
       const newRuntime = await identifyDraftWorkCache(
         f.database,
         { ...f.config, image: "sha256:" + "2".repeat(64) },
@@ -265,9 +269,11 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
         )?.key,
       ).not.toBe(withoutAttachment?.key);
       f.database.raw
-        .prepare("UPDATE jobs SET deletion_status='pending' WHERE id=?")
+        .prepare(
+          "UPDATE jobs SET status='deleting',deletion_status='pending' WHERE id=?",
+        )
         .run(first.job.id);
-      expect(await load(second.key)).toBe(false);
+      expect(await load(second.key)).toBe("seed_unavailable");
       expect(
         f.database.artifacts.hasActiveTransfers(first.job.id, second.time),
       ).toBe(false);
