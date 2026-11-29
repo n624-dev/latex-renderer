@@ -601,6 +601,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "自動適用を選ぶと、バックアップと検証の後にサービスを再起動します。候補版（RC）は自動適用されません。",
   "worker": "ワーカー",
   "workerAction": "ワーカー：{action}",
+  "workerActivationWait": "起動待ち",
+  "workerServiceFailed": "サービス障害",
   "workerStateChanged": "ワーカー状態を変更しました。",
   "writes": "書き込み",
   "youAreDisablingYourOwnAccount": "自分自身を無効化します。",

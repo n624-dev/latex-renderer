@@ -600,6 +600,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Automaattinen käyttöönotto käynnistää palvelut uudelleen varmuuskopioinnin ja tarkistuksen jälkeen. Julkaisuehdokkaita (RC) ei oteta käyttöön automaattisesti.",
   "worker": "Työprosessi",
   "workerAction": "Työprosessi: {action}",
+  "workerActivationWait": "Odottaa käynnistystä",
+  "workerServiceFailed": "Palveluvirhe",
   "workerStateChanged": "Työprosessin tila muutettu.",
   "writes": "Kirjoitus",
   "youAreDisablingYourOwnAccount": "Olet poistamassa omaa tiliäsi käytöstä.",

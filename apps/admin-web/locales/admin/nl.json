@@ -601,6 +601,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Bij automatisch toepassen starten de services na de back-up en verificatie opnieuw. Release candidates (RC) worden niet automatisch toegepast.",
   "worker": "Worker",
   "workerAction": "Worker: {action}",
+  "workerActivationWait": "Wacht op opstart",
+  "workerServiceFailed": "Service is uitgevallen",
   "workerStateChanged": "Workerstatus gewijzigd.",
   "writes": "Schrijven",
   "youAreDisablingYourOwnAccount": "U schakelt uw eigen account uit.",

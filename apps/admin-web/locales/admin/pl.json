@@ -601,6 +601,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Przy automatycznym stosowaniu aktualizacji usługi są uruchamiane ponownie po wykonaniu kopii zapasowej i weryfikacji. Wydania kandydujące (RC) nie są stosowane automatycznie.",
   "worker": "Proces roboczy",
   "workerAction": "Proces roboczy: {action}",
+  "workerActivationWait": "Oczekiwanie na uruchomienie",
+  "workerServiceFailed": "Awaria usługi",
   "workerStateChanged": "Zmieniono stan procesu roboczego.",
   "writes": "Zapis",
   "youAreDisablingYourOwnAccount": "Wyłączasz własne konto.",

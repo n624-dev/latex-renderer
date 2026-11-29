@@ -601,6 +601,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Con la aplicación automática, los servicios se reinician tras la copia de seguridad y la verificación. Las versiones candidatas (RC) no se aplican automáticamente.",
   "worker": "Trabajador",
   "workerAction": "Trabajador: {action}",
+  "workerActivationWait": "En espera de inicio",
+  "workerServiceFailed": "Fallo del servicio",
   "workerStateChanged": "Estado del trabajador cambiado.",
   "writes": "Escritura",
   "youAreDisablingYourOwnAccount": "Vas a desactivar tu propia cuenta.",

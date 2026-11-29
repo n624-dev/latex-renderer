@@ -601,6 +601,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Ved automatisk oppdatering starter tjenestene på nytt etter sikkerhetskopiering og verifisering. Utgivelseskandidater (RC) tas ikke i bruk automatisk.",
   "worker": "Arbeidsprosess",
   "workerAction": "Arbeidsprosess: {action}",
+  "workerActivationWait": "Venter på oppstart",
+  "workerServiceFailed": "Tjenestefeil",
   "workerStateChanged": "Arbeidsprosessens status er endret.",
   "writes": "Skriving",
   "youAreDisablingYourOwnAccount": "Du deaktiverer din egen konto.",

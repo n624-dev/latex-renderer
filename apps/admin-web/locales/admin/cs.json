@@ -601,6 +601,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Při automatickém použití se služby po záloze a ověření restartují. Kandidáti na vydání (RC) se automaticky nepoužívají.",
   "worker": "Pracovní proces",
   "workerAction": "Pracovní proces: {action}",
+  "workerActivationWait": "Čeká na spuštění",
+  "workerServiceFailed": "Selhání služby",
   "workerStateChanged": "Stav pracovního procesu změněn.",
   "writes": "Zápis",
   "youAreDisablingYourOwnAccount": "Deaktivujete vlastní účet.",

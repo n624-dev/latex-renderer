@@ -601,6 +601,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Otomatik uygulamada hizmetler yedekleme ve doğrulamadan sonra yeniden başlatılır. Sürüm adayları (RC) otomatik uygulanmaz.",
   "worker": "İşleyici",
   "workerAction": "İşleyici: {action}",
+  "workerActivationWait": "Başlatılmayı bekliyor",
+  "workerServiceFailed": "Hizmet arızası",
   "workerStateChanged": "İşleyici durumu değiştirildi.",
   "writes": "Yazma",
   "youAreDisablingYourOwnAccount": "Kendi hesabınızı devre dışı bırakıyorsunuz.",
