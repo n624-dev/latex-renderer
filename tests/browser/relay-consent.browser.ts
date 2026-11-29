@@ -147,7 +147,10 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       secret: "local-agent-fixture",
     });
     const app = createRemoteMcpApp({ ...deps, localRelay: relay.handle });
+    let lastPostHeaders: IncomingMessage["headers"] = {};
     renderer.on("request", (incoming, outgoing) => {
+      if (incoming.method === "POST" && incoming.url === localApprovalPath)
+        lastPostHeaders = incoming.headers;
       void forward(app.fetch, origin, incoming, outgoing).catch(
         (error: unknown) => {
           outgoing.destroy(
@@ -170,6 +173,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         },
       ]);
       const submit = async (name: string, expectedOrigin: string) => {
+        lastPostHeaders = {};
         const [response] = await Promise.all([
           page.waitForResponse(
             (value) =>
@@ -177,12 +181,9 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
           ),
           page.getByRole("button", { name, exact: true }).click(),
         ]);
-        expect(await response.request().headerValue("origin")).toBe(
-          expectedOrigin,
-        );
-        expect(await response.request().headerValue("cookie")).toContain(
-          `${SESSION_COOKIE}=`,
-        );
+        // WebKit's request metadata can omit cookies on a redirect response.
+        expect(lastPostHeaders.origin).toBe(expectedOrigin);
+        expect(lastPostHeaders.cookie).toContain(`${SESSION_COOKIE}=`);
         return response;
       };
 
@@ -197,9 +198,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       );
       const foreignPost = await submit("Continue", foreignOrigin);
       expect(foreignPost.status()).toBe(403);
-      expect(await foreignPost.request().headerValue("cookie")).toContain(
-        "relay_csrf=",
-      );
+      expect(lastPostHeaders.cookie).toContain("relay_csrf=");
       expect(await foreignPost.json()).toMatchObject({
         error: { code: "ORIGIN_REJECTED" },
       });
