@@ -1,5 +1,9 @@
 import type { runServerSetupChild } from "./server-setup-child.mjs";
-import type { ServerSetupReview } from "../../packages/server-setup-core/src/index.mjs";
+import type {
+  ServerSetupReview,
+  ServerSetupSessionHost,
+  SetupOwnerRequest,
+} from "../../packages/server-setup-core/src/index.mjs";
 export function applySetupOperation(
   scope: "initial" | "ingress" | "existing",
   candidate: ServerSetupReview,
@@ -24,4 +28,54 @@ export function provisionSetupOwner(
     databasePath?: string;
     pepperPath?: string;
   },
-): Promise<void>;
+): Promise<"committed">;
+
+type ExistingSetupReview = {
+  current: ServerSetupReview;
+  overrides: Record<string, number | null>;
+  binding: {
+    envelope: unknown;
+    oidcSecret: string | null;
+    oidcSecretBinding?: string | null;
+    ownerReady: boolean;
+  };
+  unchanged: boolean;
+  units: string[];
+  ownerReady: boolean;
+};
+type OwnerPreparationReview = {
+  binding: {
+    envelope: unknown;
+    secretBefore: string | null;
+    secretBindingBefore?: string | null;
+  };
+  overrides: Record<string, number | null>;
+  units: string[];
+  secretChanged: boolean;
+  unchanged: boolean;
+};
+export function createExistingSetupWizardHost(
+  release: string,
+  current: ServerSetupSessionHost["current"],
+  operations?: {
+    inspect?: (
+      scope: "existing",
+      candidate: ServerSetupReview,
+    ) => Promise<ExistingSetupReview>;
+    prepare?: (
+      candidate: ServerSetupReview,
+      credentials: SetupOwnerRequest,
+      confirm?: (review: OwnerPreparationReview) => void,
+      release?: string,
+    ) => Promise<OwnerPreparationReview | { unchanged: boolean }>;
+    apply?: (
+      scope: "existing",
+      candidate: ServerSetupReview,
+      credentials: undefined,
+      confirm: (review: ExistingSetupReview) => void,
+      release: string,
+    ) => Promise<{ unchanged: boolean }>;
+    requireIdle?: () => void | Promise<void>;
+    settings?: ServerSetupSessionHost["settings"];
+  },
+): ServerSetupSessionHost;

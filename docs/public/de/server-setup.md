@@ -56,7 +56,7 @@ Aktivieren Sie bei einer Neuinstallation Passwörter und OIDC, registrieren Sie 
 sudo n624-latex server setup --cui
 ```
 
-Bei einem bestehenden Server geben Sie die Werte einzeln ein oder übernehmen den aktuellen Wert mit der Eingabetaste bei leerem Feld. Für automatisches HTTPS im LAN bei der Ersteinrichtung wählen Sie `LAN` und folgen den Anweisungen.
+Öffnen Sie eine Kategorie und wählen Sie die Einstellungen aus, die Sie ändern möchten. Mit der Eingabetaste behalten Sie einen Wert bei. Kehren Sie zur Überprüfung der Änderungen zum Menü zurück. Automatisches LAN-HTTPS finden Sie in der Kategorie für Netzwerk und HTTPS.
 
 ### Nicht interaktive Einrichtung {#non-interactive-server-settings}
 

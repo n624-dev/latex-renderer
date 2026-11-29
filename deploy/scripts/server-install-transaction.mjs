@@ -315,7 +315,13 @@ export async function recoverInstallation(
   // rather than deleting that DB or mistaking it for an unrelated fresh host.
   return { recovered: true, rolledBack: true, awaitingCredentials: true };
 }
-export async function applyInstallation(store, host, envelope, credentials) {
+export async function applyInstallation(
+  store,
+  host,
+  envelope,
+  credentials,
+  verifyQuiesced,
+) {
   if (
     !envelope ||
     Object.keys(envelope).sort().join() !== "baseSha256,candidate" ||
@@ -342,8 +348,10 @@ export async function applyInstallation(store, host, envelope, credentials) {
     !pending &&
     host.kind === "ingress" &&
     (await host.unchanged?.(before, after))
-  )
+  ) {
+    await verifyQuiesced?.(before);
     return { installed: false, unchanged: true };
+  }
   const recovery = await host.preflight(envelope.candidate, before, after);
   if (
     installationSnapshotDigest(
@@ -378,9 +386,32 @@ export async function applyInstallation(store, host, envelope, credentials) {
       after,
       units: host.units(envelope.candidate, before, after),
     });
-  await store.saveJournal(journal); // durable BEFORE keys, DB or file changes
+  const previouslyActive = [];
+  if (verifyQuiesced)
+    for (const unit of journal.units)
+      if (await host.active(unit)) previouslyActive.push(unit);
+  // A crash before the override check must never recover forward to an
+  // unapproved candidate, even when repairing the same ingress endpoint.
+  const { recoverForward, ...rollbackJournal } = journal;
+  await store.saveJournal(verifyQuiesced ? rollbackJournal : journal);
+  let restoredReviewFailure = false;
   try {
     await stop(host, journal.units);
+    if (verifyQuiesced) {
+      try {
+        await verifyQuiesced(before);
+      } catch (error) {
+        // No configuration has been published. Restore service activation
+        // without replacing files, including on a broken ingress baseline.
+        for (const unit of previouslyActive) await host.start(unit);
+        for (const unit of previouslyActive)
+          if (!(await host.active(unit)))
+            throw new Error("Consumer did not restart", { cause: error });
+        await store.clear();
+        restoredReviewFailure = true;
+        throw error;
+      }
+    }
     if (journal.kind === "initial") {
       await host.ensureSecrets(envelope.candidate, credentials);
       await host.createOwner(journal.id, envelope.candidate, credentials);
@@ -389,17 +420,22 @@ export async function applyInstallation(store, host, envelope, credentials) {
       throw new Error("Initial owner was not committed");
     await store.saveJournal({ ...journal, phase: "owner-ready" });
     await finish(store, host, journal);
-  } catch {
-    if (journal.kind === "ingress" && !journal.recoverForward) {
+  } catch (error) {
+    if (restoredReviewFailure) throw error;
+    if (journal.kind === "ingress" && (!recoverForward || verifyQuiesced)) {
       try {
+        if (recoverForward && (await store.journal())?.recoverForward)
+          throw new Error("Forward recovery required", { cause: error });
         await recoverInstallation(store, host);
-      } catch {
-        throw new Error("INSTALLATION_FAILED_RECOVERY_REQUIRED");
+      } catch (cause) {
+        throw new Error("INSTALLATION_FAILED_RECOVERY_REQUIRED", { cause });
       }
-      throw new Error("INGRESS_APPLY_FAILED_PREVIOUS_CONFIGURATION_RESTORED");
+      throw new Error("INGRESS_APPLY_FAILED_PREVIOUS_CONFIGURATION_RESTORED", {
+        cause: error,
+      });
     }
     // Resume initial provisioning or a forward-only repair via recovery.
-    throw new Error("INSTALLATION_FAILED_RECOVERY_REQUIRED");
+    throw new Error("INSTALLATION_FAILED_RECOVERY_REQUIRED", { cause: error });
   }
   return { installed: true };
 }

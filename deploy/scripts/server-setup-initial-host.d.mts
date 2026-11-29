@@ -36,6 +36,27 @@ export function prepareServerSetupDirectory(
   mode: number,
   uid?: number,
 ): Promise<void>;
+type IngressInspection = {
+  envelope: { candidate: ServerSetupReview; baseSha256: string };
+  pendingId: string | null;
+  current: ServerSetupReview;
+  overrides: Record<string, number | null>;
+  unchanged: boolean;
+  units: string[];
+  credentialChanges: string[];
+  generatedConfigChanges: string[];
+};
+export function createIngressSetupWizard(
+  inspect: (
+    candidate: ServerSetupReview,
+    credentials: unknown,
+  ) => Promise<IngressInspection>,
+  applyConfirmed: (
+    candidate: ServerSetupReview,
+    credentials: unknown,
+    confirm: (inspection: IngressInspection) => void,
+  ) => unknown | Promise<unknown>,
+): Pick<ServerSetupSessionHost, "preview" | "apply">;
 export function createInitialServerSetupHost(
   kind?: "initial" | "ingress" | "auto",
   options?: { readOnly?: boolean },
