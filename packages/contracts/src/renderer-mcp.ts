@@ -164,6 +164,10 @@ export const rendererMcpToolPolicies = {
     scope: "mcp:read",
     replay: "read",
   },
+  get_project_revision_diff: {
+    scope: "mcp:read",
+    replay: "read",
+  },
   get_project_revision_downloads: {
     scope: "mcp:read",
     replay: "read",

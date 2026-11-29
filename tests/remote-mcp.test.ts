@@ -1326,6 +1326,7 @@ describe("Remote MCP HTTP server", () => {
         "get_project_revision_downloads",
         "list_project_revision_files",
         "get_project_revision_file",
+        "get_project_revision_diff",
         "get_project_revision_jobs",
         "create_project",
         "rename_project",
@@ -2733,6 +2734,109 @@ describe("Remote MCP HTTP server", () => {
     expect(
       f.database.drafts.getOwned(project.id, identity.userId),
     ).toBeUndefined();
+  });
+
+  it("pages a saved revision file diff and marks binary and missing sides", async () => {
+    const f = await createFixture();
+    const { call, identity, projectId, revisionId } = await draftProject(
+      f,
+      "prefix\nold\ncontext\nold tail!",
+      [
+        { path: "removed.tex", text: "remove me\n" },
+        { path: "image.png", text: "old image" },
+        { path: "binary.dat", text: "contains\0NUL" },
+      ],
+    );
+    const tail = "𠮷".repeat(2050);
+    const source = await f.renders.createSource(identity, [
+      { path: "main.tex", text: `prefix\nnew\ncontext\n${tail}\n` },
+      { path: "added.tex", text: "add me\n" },
+      { path: "image.png", text: "new image" },
+      { path: "encoding.dat", base64: "/w==" },
+    ]);
+    const after = f.renders.attachProjectRevision(identity, {
+      projectId,
+      sourceId: source.id,
+      entrypoint: "main.tex",
+      displayName: "Edited",
+      originalFilename: "source.zip",
+      outputs: ["pdf"],
+    });
+    const selector = {
+      before: { revisionId },
+      after: { revisionId: after.id },
+    };
+    const read = (path: string, offset?: number, revisions = selector) =>
+      call("get_project_revision_diff", { ...revisions, path, offset });
+    const first = structuredResult(await read("main.tex"));
+    expect(first).toMatchObject({
+      projectId,
+      kind: "text",
+      unit: "utf16",
+      offset: 0,
+      nextOffset: 3999,
+      before: { ...selector.before, exists: true },
+      after: { ...selector.after, exists: true },
+    });
+    const second = structuredResult(await read("main.tex", 3999));
+    const expected = `@@ -2,3 +2,3 @@\n-old\n+new\n context\n-old tail!\n\\ No newline at end of file\n+${tail}\n`;
+    expect(first.text).toBe(expected.slice(0, 3999));
+    expect(second).toMatchObject({
+      text: expected.slice(3999),
+      nextOffset: null,
+      totalUnits: expected.length,
+    });
+    expect(await read("main.tex", 4000)).toHaveProperty(
+      "result.structuredContent.error.code", "SOURCE_FILE_RANGE",
+    );
+    expect(structuredResult(await read("added.tex"))).toMatchObject({
+      before: { exists: false },
+      after: { exists: true },
+      text: "@@ -0,0 +1,1 @@\n+add me\n",
+    });
+    expect(structuredResult(await read("removed.tex"))).toMatchObject({
+      before: { exists: true },
+      after: { exists: false },
+      text: "@@ -1,1 +0,0 @@\n-remove me\n",
+    });
+    for (const path of ["image.png", "binary.dat", "encoding.dat"])
+      expect(structuredResult(await read(path))).toMatchObject({
+        kind: "binary",
+        text: "",
+        nextOffset: null,
+      });
+    expect(
+      structuredResult(
+        await read("main.tex", 0, { ...selector, after: selector.before }),
+      ),
+    ).toMatchObject({
+      kind: "text",
+      text: "",
+      nextOffset: null,
+    });
+    expect(await read("missing.tex")).toHaveProperty(
+      "result.structuredContent.error.code", "SOURCE_FILE_NOT_FOUND",
+    );
+    const other = await draftProject(f, "unrelated");
+    const crossProject = { ...selector, after: { revisionId: other.revisionId } };
+    expect(await read("main.tex", 0, crossProject)).toHaveProperty(
+      "result.structuredContent.error.code", "PROJECT_REVISION_NOT_FOUND",
+    );
+    const input = { projectId, ...selector, path: "main.tex" };
+    expect(() =>
+      f.renders.getProjectRevisionDiff(
+        { ...identity, scopes: ["mcp:render"] },
+        input,
+      ),
+    ).toThrow(expect.objectContaining({ code: "INSUFFICIENT_SCOPE" }));
+    await expect(
+      f.renders.getProjectRevisionDiff(
+        { userId: "user_other", scopes: ["mcp:read"] },
+        input,
+      ),
+    ).rejects.toMatchObject({
+      code: "PROJECT_REVISION_NOT_FOUND",
+    });
   });
 
   it("uses the same real Renderer procedures for HTTPS and agent relay tools and downloads", async () => {

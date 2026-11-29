@@ -18,6 +18,7 @@ import type {
   RenderEngine,
   RenderReproducibility,
 } from "@latex-renderer/contracts";
+import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   RendererEnvironment,
   RendererDocumentEnvironment,
@@ -512,6 +513,13 @@ export class RemoteRenderService {
       path,
       offset,
     );
+  }
+
+  getProjectRevisionDiff(
+    identity: RemoteMcpIdentity,
+    input: SavedRevisionDiffInput,
+  ) {
+    return this.projects.getProjectRevisionDiff(identity, input);
   }
 
   projectRevisionJobs(

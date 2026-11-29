@@ -11,6 +11,7 @@ import type {
   ProjectReviewCheck,
   RenderEngine,
 } from "@latex-renderer/contracts";
+import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type {
   DraftChangeBatch,
   RendererDrafts,
@@ -313,6 +314,17 @@ export class RemoteProjects {
       revisionId,
       path,
       offset,
+    );
+  }
+
+  getProjectRevisionDiff(
+    identity: RemoteMcpIdentity,
+    input: SavedRevisionDiffInput,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return this.savedSources.getProjectRevisionDiff(
+      projectActor(identity),
+      input,
     );
   }
 

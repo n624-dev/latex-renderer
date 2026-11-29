@@ -1621,17 +1621,21 @@ export const savedRevisionFilesPageSchema = z
   })
   .strict();
 
+const sourceTextPageFields = {
+  text: z.string(),
+  unit: z.literal("utf16"),
+  offset: z.number().int().nonnegative(),
+  nextOffset: z.number().int().nonnegative().nullable(),
+  totalUnits: z.number().int().nonnegative(),
+};
+
 export const savedRevisionFileTextSchema = z
   .object({
     ...savedRevisionFileIdentity,
     path: z.string(),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     size: z.number().int().nonnegative(),
-    text: z.string(),
-    unit: z.literal("utf16"),
-    offset: z.number().int().nonnegative(),
-    nextOffset: z.number().int().nonnegative().nullable(),
-    totalUnits: z.number().int().nonnegative(),
+    ...sourceTextPageFields,
   })
   .strict();
 
@@ -1685,6 +1689,19 @@ export const savedRevisionFileTools = {
     },
   },
 };
+
+const revisionSelector = z.strictObject({
+  revisionId: projectRevisionIdSchema,
+});
+const savedRevisionDiffInput = z.strictObject({
+  projectId: projectIdSchema,
+  before: revisionSelector,
+  after: revisionSelector,
+  path: z.string().min(1).max(2048),
+  offset: sourceTextPageFields.offset.optional(),
+});
+export type SavedRevisionDiffInput = z.infer<typeof savedRevisionDiffInput>;
+const diffSide = revisionSelector.extend({ exists: z.boolean() });
 
 function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
   const projectId = projectIdSchema,
@@ -2265,6 +2282,24 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       annotations: readOnly,
     },
     ...savedRevisionFileTools,
+    get_project_revision_diff: {
+      _meta: oauthToolMeta("get_project_revision_diff"),
+      title: translate("compareSavedRevisionFile"),
+      description: translate("compareSavedRevisionFileDescription"),
+      inputSchema: savedRevisionDiffInput,
+      outputSchema: operationOutput(
+        "get_project_revision_diff",
+        z.strictObject({
+          projectId,
+          before: diffSide,
+          after: diffSide,
+          path,
+          kind: z.enum(["text", "binary"]),
+          ...sourceTextPageFields,
+        }),
+      ),
+      annotations: readOnly,
+    },
     get_project_revision_jobs: {
       _meta: oauthToolMeta("get_project_revision_jobs"),
       title: translate("listProjectRevisionJobs"),
