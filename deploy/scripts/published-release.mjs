@@ -33,11 +33,7 @@ const github = async (path) =>
     ).toString(),
   );
 
-export async function downloadPublishedRelease(
-  requested,
-  stage,
-  { quiet = false } = {},
-) {
+export async function downloadPublishedRelease(requested, stage) {
   const version = validReleaseVersion(requested.replace(/^v/, "")),
     tag = `v${version}`;
   const release = await github(`releases/tags/${tag}`);
@@ -123,7 +119,7 @@ export async function downloadPublishedRelease(
     gh,
     releaseAttestationArgs({ artifact, tag, commit: object.sha, bundle }),
     {
-      stdio: quiet ? "ignore" : "inherit",
+      stdio: "inherit",
       timeout: 120_000,
       env: {
         PATH: "/usr/local/bin:/usr/bin:/bin",

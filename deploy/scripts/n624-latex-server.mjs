@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { constants } from "node:fs";
 import {
   cp,
@@ -17,6 +18,7 @@ import {
 } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { basename, dirname, join } from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { parseArgs } from "node:util";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
@@ -267,6 +269,40 @@ async function ensureLocalRuntime() {
   await controlled("/usr/local/bin/corepack");
 }
 
+async function downloadSetupRelease(version, stage, quiet) {
+  if (!quiet) {
+    const { downloadPublishedRelease } =
+      await import("./published-release.mjs");
+    return downloadPublishedRelease(version, stage);
+  }
+
+  // The frozen downloader inherits stdio for its verifier. Keep that output
+  // out of the config command's JSON by returning the result on a separate fd.
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import { writeFileSync } from "node:fs";
+       const [moduleUrl, version, stage] = process.argv.slice(1);
+       const { downloadPublishedRelease } = await import(moduleUrl);
+       const release = await downloadPublishedRelease(version, stage);
+       writeFileSync(3, JSON.stringify(release));`,
+      "--",
+      new URL("./published-release.mjs", import.meta.url).href,
+      version,
+      stage,
+    ],
+    { env: environment, stdio: ["ignore", "ignore", "ignore", "pipe"] },
+  );
+  const [[code], result] = await Promise.all([
+    once(child, "close"),
+    text(child.stdio[3]),
+  ]);
+  if (code !== 0) throw new Error("Published release download failed");
+  return JSON.parse(result);
+}
+
 async function initialise(identity, version, quiet = false, verifyFiles) {
   const prepareRun = (executable, args, options = {}) =>
     run(executable, args, {
@@ -317,14 +353,12 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
     }
     await writeState(journal, { version, user: identity.deployUser });
     work = await mkdtemp(join(staging, "n624-initial-"));
-    const { downloadPublishedRelease } =
-      await import("./published-release.mjs");
     prepareRun("/bin/sh", [
       await controlled(
         join(bootstrapRoot, "deploy/scripts/install-github-cli.sh"),
       ),
     ]);
-    const release = await downloadPublishedRelease(version, work, { quiet });
+    const release = await downloadSetupRelease(version, work, quiet);
     const script = (name) => join(release.source, "deploy/scripts", name);
     if (
       !(await optional(
