@@ -70,6 +70,9 @@ export class AdminSystemService {
       worker: rendering.mode,
       rendering,
       jobs: this.deps.database.jobs.statusCounts(),
+      cleanupBacklog: this.deps.database.cleanupBacklog(
+        this.deps.artifactRetentionHours,
+      ),
       httpServices: this.deps.httpServices?.() ?? {
         managed: false,
         services: [],

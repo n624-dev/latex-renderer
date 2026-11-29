@@ -4,6 +4,13 @@ import { dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
+import { artifactAvailabilityCutoff } from "../../packages/database/dist/artifact-availability.js";
+import {
+  cleanupTerminalJobStatuses as terminalStatuses,
+  jobCleanupEligibleSql,
+  readCleanupBacklog,
+  sourceCleanupEligibleSql,
+} from "../../packages/database/dist/cleanup-backlog.js";
 import { sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources } from "./backup-source-protection.mjs";
@@ -157,10 +164,8 @@ const remoteCodesDeleted = Number(
       .run(new Date(Date.now() - 2 * 3_600_000).toISOString()).changes,
   );
 
-const cutoff = new Date(Date.now() - artifactHours * 3_600_000).toISOString();
-const terminalStatuses =
-    "'succeeded','failed','timeout','canceled','rejected','expired'",
-  maxCleanupAttempts = 10;
+const cutoff = artifactAvailabilityCutoff({ retentionHours: artifactHours });
+const maxCleanupAttempts = 10;
 let draftPreviewsScheduled = 0;
 try {
   const draftCutoff = new Date(
@@ -224,21 +229,13 @@ try {
   recordFailure("draft-preview-gc", "draft-jobs", error);
 }
 const selectJobBatch = db.prepare(
-  `SELECT j.id FROM jobs j WHERE (
-    (j.deletion_status='retained' AND j.status IN (${terminalStatuses})
-     AND COALESCE((SELECT p.pdf_completed_at FROM job_output_stages p WHERE p.job_id=j.id AND p.pdf_status='succeeded'),j.completed_at,j.updated_at)<=?)
-    OR (j.status='deleting' AND j.deletion_status IN ('retained','pending','deleting'))
-    OR (j.deletion_status IN ('pending','deleting','retry')
-        AND (j.deletion_next_attempt_at IS NULL OR j.deletion_next_attempt_at<=?))
-  ) AND j.lease_owner IS NULL AND NOT EXISTS
-  (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=j.id AND l.expires_at>?)
-  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')
+  `SELECT j.id FROM jobs j WHERE ${jobCleanupEligibleSql}
   ORDER BY COALESCE(j.deletion_next_attempt_at,j.completed_at,j.updated_at),j.id LIMIT ?`,
 );
 let jobsProcessed = 0;
 let artifactsDeleted = 0;
 for await (const record of cleanupCandidates(() =>
-  selectJobBatch.all(cutoff, now, now, cleanupBatchSize),
+  selectJobBatch.all({ cutoff, now }, cleanupBatchSize),
 )) {
   jobsProcessed += 1;
   const id = String(record.id);
@@ -246,21 +243,13 @@ for await (const record of cleanupCandidates(() =>
     db.exec("BEGIN IMMEDIATE");
     const changed = db
       .prepare(
-        `UPDATE jobs SET
+        `UPDATE jobs AS j SET
           render_status=COALESCE(render_status,CASE WHEN status IN (${terminalStatuses}) THEN status END),
           status='deleting',deletion_status='deleting',deletion_attempts=deletion_attempts+1,
-          deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
-        WHERE id=? AND (
-          (deletion_status='retained' AND status IN (${terminalStatuses})
-           AND COALESCE((SELECT p.pdf_completed_at FROM job_output_stages p WHERE p.job_id=jobs.id AND p.pdf_status='succeeded'),completed_at,updated_at)<=?)
-          OR (status='deleting' AND deletion_status IN ('retained','pending','deleting'))
-          OR (deletion_status IN ('pending','deleting','retry')
-              AND (deletion_next_attempt_at IS NULL OR deletion_next_attempt_at<=?))
-        ) AND lease_owner IS NULL AND NOT EXISTS
-          (SELECT 1 FROM artifact_download_leases WHERE job_id=? AND expires_at>?)
-          AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=jobs.id AND p.status='running')`,
+          deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=:now
+        WHERE id=? AND ${jobCleanupEligibleSql}`,
       )
-      .run(now, id, cutoff, now, id, now);
+      .run({ cutoff, now }, id);
     db.exec("COMMIT");
     if (changed.changes !== 1) continue;
   } catch (error) {
@@ -490,6 +479,12 @@ try {
   auditSequenceEntriesDeleted = 0;
   recordFailure("audit-prune", "audit_logs", error);
 }
+let cleanupBacklog = null;
+try {
+  cleanupBacklog = readCleanupBacklog(db, artifactHours);
+} catch (error) {
+  recordFailure("cleanup-backlog", "jobs-and-sources", error);
+}
 console.log(
   JSON.stringify({
     event: "cleanup.completed",
@@ -497,6 +492,7 @@ console.log(
     jobsProcessed,
     sourcesProcessed,
     budgetStopped,
+    cleanupBacklog,
     artifactsDeleted,
     draftPreviewsScheduled,
     sourcesDeleted,
@@ -545,19 +541,14 @@ async function claimSourceBatch() {
           .prepare(
             `UPDATE sources SET status='deleting',deletion_status='deleting',
            deletion_attempts=deletion_attempts+1,deletion_error=NULL,
-           deletion_next_attempt_at=NULL,updated_at=?
+           deletion_next_attempt_at=NULL,updated_at=:now
          WHERE id IN (
-           SELECT s.id FROM sources s WHERE (
-             (deletion_status='retained' AND status IN ('ready','expired') AND expires_at<=?)
-             OR (status='deleting' AND deletion_status IN ('retained','pending','deleting'))
-             OR (deletion_status IN ('pending','deleting','retry')
-                 AND (deletion_next_attempt_at IS NULL OR deletion_next_attempt_at<=?))
-           ) AND ${sourceReferenceCountSql("s")}=0
+           SELECT s.id FROM sources s WHERE ${sourceCleanupEligibleSql}
              AND s.id NOT IN (SELECT value FROM json_each(?))
            ORDER BY COALESCE(deletion_next_attempt_at,expires_at,updated_at),id LIMIT ?
          ) RETURNING id,storage_key`,
           )
-          .all(now, now, now, JSON.stringify(protectedIds), cleanupBatchSize),
+          .all({ now }, JSON.stringify(protectedIds), cleanupBatchSize),
     );
   } catch (error) {
     recordFailure("source-claim", "bounded-batch", error);

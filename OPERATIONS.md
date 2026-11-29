@@ -95,6 +95,14 @@ database package before directly running `deploy/scripts/cleanup.mjs` from a
 source checkout (`pnpm --filter @latex-renderer/database build`); normal CI and
 production deployment already build it before starting cleanup services.
 
+`cleanup.completed` and Admin `/system/status` report `cleanupBacklog.count`
+and `cleanupBacklog.oldestPendingSeconds` for the budgeted Job and Source
+batches. Wait is measured from retention expiry, the scheduled retry time, or
+the last update for explicit or interrupted deletion. The count includes
+Sources that are eligible in the database but delayed by backup coordination.
+When the count is zero, the oldest wait is `null`. If the cleanup run cannot
+read the backlog, it logs a partial result with `cleanupBacklog: null`.
+
 Completed-Source request deduplication is remembered for a fixed 24 hours in
 Web/Internal API; an unfinished upload reservation still lasts ten minutes.
 Replay does not renew either deadline or pin Source bytes. Expired request keys
