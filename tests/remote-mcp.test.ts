@@ -72,6 +72,8 @@ import {
 
 const ORIGIN = "https://latex.example.com";
 const RESOURCE = `${ORIGIN}/mcp`;
+const TRAVERSAL_PAGE_SIZE = 21;
+const TRAVERSAL_ITEM_COUNT = 2 * TRAVERSAL_PAGE_SIZE + 1;
 const databases: RendererDatabase[] = [];
 const temporary: string[] = [];
 const servers: Server[] = [];
@@ -1492,6 +1494,82 @@ describe("Remote MCP HTTP server", () => {
       });
     },
   );
+
+  it("traverses the Project list using only text content", async () => {
+    const f = await createFixture();
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const projectIds = Array.from(
+      { length: TRAVERSAL_ITEM_COUNT },
+      (_, index) => f.renders.createProject(identity, `Project ${index}`).id,
+    );
+
+    await expectTextListTraversal(
+      f.app,
+      issueAccessToken(f.oauth),
+      "list_projects",
+      {},
+      /^(project_[a-f0-9]{32}): /gm,
+      projectIds,
+    );
+  });
+
+  it("traverses the Project revision list using only text content", async () => {
+    const f = await createFixture();
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const { id: projectId } = f.renders.createProject(identity, "Revisions");
+    const revisionIds: string[] = [];
+    for (let index = 0; index < TRAVERSAL_ITEM_COUNT; index++) {
+      const source = await f.renders.createSource(identity, [
+        { path: "main.tex", text: `Revision ${index}` },
+      ]);
+      const revision = f.renders.attachProjectRevision(identity, {
+        projectId,
+        sourceId: source.id,
+        entrypoint: "main.tex",
+        displayName: `Revision ${index}`,
+        originalFilename: "main.tex",
+        outputs: ["pdf"],
+      });
+      revisionIds.push(revision.id);
+    }
+
+    await expectTextListTraversal(
+      f.app,
+      issueAccessToken(f.oauth),
+      "get_project",
+      { projectId },
+      /^Revision \d+: (revision_[a-f0-9]{32}) /gm,
+      revisionIds,
+    );
+  });
+
+  it("traverses the Project revision Job list using only text content", async () => {
+    const f = await createFixture();
+    const { identity, projectId, revisionId, token } = await draftProject(
+      f,
+      "Job history",
+    );
+    const jobIds: string[] = [];
+    for (let index = 0; index < TRAVERSAL_ITEM_COUNT; index++) {
+      const job = await f.renders.renderProjectRevision(
+        identity,
+        projectId,
+        revisionId,
+      );
+      jobIds.push(job.id);
+      // Keep the history while freeing the queue slot for the next Job.
+      f.renders.cancel({ ...identity, scopes: ["mcp:cancel"] }, job.id);
+    }
+
+    await expectTextListTraversal(
+      f.app,
+      token,
+      "get_project_revision_jobs",
+      { projectId, revisionId },
+      /^(job_[a-f0-9]{32}): /gm,
+      jobIds,
+    );
+  });
 
   it("labels Project revision Jobs according to Remote MCP detail access", async () => {
     const f = await createFixture();
@@ -5935,6 +6013,54 @@ function contentText(response: JsonRpcResponse): string {
     )
     .map((item) => item.text)
     .join("\n");
+}
+
+async function expectTextListTraversal(
+  app: Parameters<typeof callTool>[0],
+  token: string,
+  operation: string,
+  args: Record<string, unknown>,
+  itemPattern: RegExp,
+  expectedIds: readonly string[],
+): Promise<void> {
+  const ids: string[] = [];
+  const maxPages = Math.ceil(expectedIds.length / TRAVERSAL_PAGE_SIZE);
+  let cursor: string | undefined;
+  for (let page = 1; page <= maxPages; page++) {
+    const text = contentText(
+      await callTool(app, token, page, operation, {
+        ...args,
+        pageSize: TRAVERSAL_PAGE_SIZE,
+        cursor,
+      }),
+    );
+    const pageIds = Array.from(
+      text.matchAll(itemPattern),
+      ([, id]) => id ?? "",
+    );
+    expect(pageIds).toHaveLength(
+      Math.min(TRAVERSAL_PAGE_SIZE, expectedIds.length - ids.length),
+    );
+    ids.push(...pageIds);
+
+    const continuation = text.match(
+      /^(\d+) entries\. (?:No next page\.|Continue with (\w+) and cursor (".+")\.)$/m,
+    );
+    expect(continuation?.[1]).toBe(String(pageIds.length));
+    const nextCursor = continuation?.[3];
+    if (nextCursor === undefined) {
+      expect(ids.toSorted()).toEqual(expectedIds.toSorted());
+      return;
+    }
+    expect(continuation?.[2]).toBe(operation);
+    const value: unknown = JSON.parse(nextCursor);
+    if (typeof value !== "string" || value.length === 0)
+      throw new Error(
+        `${operation} returned an unusable cursor on page ${page}`,
+      );
+    cursor = value;
+  }
+  throw new Error(`${operation} did not announce the end of the list`);
 }
 
 function contentIdentifier(
