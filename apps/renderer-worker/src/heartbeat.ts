@@ -22,6 +22,7 @@ export function startWorkerHeartbeat(
           at,
           stopping,
           mode: database.settings.value<string>("worker_mode", "running"),
+          queues: database.worker.queueStatus(at),
         });
         healthWriteFailed = false;
       } catch {

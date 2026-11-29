@@ -29,9 +29,9 @@ export function isWorkerHeartbeatFresh(at, now = Date.now()) {
   return age >= -1_000 && age <= 30_000;
 }
 
-// Volatile, non-secret liveness only. The dedicated RuntimeDirectory is owned
-// by the worker and readable, never writable, by the Web service's group.
-export function writeWorkerHealth(path, { at, mode, stopping }) {
+// Volatile liveness and aggregate queue data. The dedicated RuntimeDirectory
+// is owned by the worker and readable, never writable, by the Web service's group.
+export function writeWorkerHealth(path, { at, mode, stopping, queues }) {
   if (!workerModes.has(mode)) throw new Error("Invalid worker health mode");
   const directory = dirname(path),
     info = lstatSync(directory);
@@ -46,7 +46,7 @@ export function writeWorkerHealth(path, { at, mode, stopping }) {
   try {
     writeFileSync(
       temporary,
-      JSON.stringify({ pid: process.pid, at, mode, stopping }),
+      JSON.stringify({ pid: process.pid, at, mode, stopping, queues }),
       { mode: 0o640, flag: "wx" },
     );
     chmodSync(temporary, 0o640);
