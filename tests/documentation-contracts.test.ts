@@ -1,5 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { ADMIN_API_PREFIX } from "@latex-renderer/shared";
+import { desiredLatexRoutes } from "../deploy/scripts/sync-cloudflare-tunnel-config.mjs";
+import { desiredPublicWorkerPatterns } from "../deploy/scripts/sync-public-worker-routes.mjs";
+import { renderServerIngressNginx } from "../packages/server-setup-core/src/index.mjs";
 
 function read(path: string): string {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -7,6 +11,15 @@ function read(path: string): string {
 
 function registeredTools(path: string): string[] {
   return [...read(path).matchAll(/server\.registerTool\(\s*"([^"]+)"/g)].map(
+    (match) => match[1] as string,
+  );
+}
+
+function gatewayWorkerPatterns(): string[] {
+  return Array.from(
+    read("apps/gateway-worker/wrangler.example.jsonc").matchAll(
+      /"pattern":\s*"([^"]+)"/g,
+    ),
     (match) => match[1] as string,
   );
 }
@@ -27,15 +40,99 @@ describe("documentation implementation contracts", () => {
   });
 
   it("documents every canonical Gateway Worker route", () => {
-    const routes = [
-      ...read("apps/gateway-worker/wrangler.example.jsonc").matchAll(
-        /"pattern":\s*"(latex\.example\.com\/api\/v1\/[^"]+)"/g,
-      ),
-    ].map((match) => match[1] as string);
+    const routes = gatewayWorkerPatterns().filter((pattern) =>
+      pattern.startsWith("latex.example.com/api/v1/"),
+    );
     expect(routes.length).toBeGreaterThan(0);
 
     const accessDocs = read("CLOUDFLARE_ACCESS.md");
     for (const route of routes) expect(accessDocs).toContain(route);
+  });
+
+  it("documents the Admin API paths exposed by Standalone and Cloudflare", () => {
+    const hostname = "latex.example.com";
+    const admin = "http://127.0.0.1:3102";
+    const web = "http://127.0.0.1:3101";
+    const alias = "/admin/v1";
+    const nginx = renderServerIngressNginx({
+      format: 1,
+      mode: "standalone",
+      publicOrigin: `https://${hostname}`,
+      accessScope: "local",
+      tlsProvider: "custom",
+      listenAddress: "127.0.0.1",
+    });
+    const locations = [
+      ...nginx.matchAll(/^\s*location\s+(=|\^~|~\*?)\s+(\S+)\s+\{([^}]*)\}/gm),
+    ];
+    const tunnel = desiredLatexRoutes(hostname);
+    const workers = [
+      ...gatewayWorkerPatterns(),
+      ...desiredPublicWorkerPatterns(hostname),
+    ].map((pattern) => {
+      const glob = pattern
+        .split("*")
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join(".*");
+      return new RegExp(
+        `^${pattern.includes("://") ? "" : "https://"}${glob}$`,
+      );
+    });
+
+    const deployment = read("DEPLOYMENT.md");
+    for (const [prefix, cloudflareUpstream, service] of [
+      [ADMIN_API_PREFIX, admin, "Admin API"],
+      [alias, web, "Web"],
+    ] as const) {
+      const row = deployment
+        .split("\n")
+        .find((line) => line.startsWith(`| \`${prefix}\` `));
+      expect(
+        row
+          ?.split("|")
+          .slice(1, -1)
+          .map((cell) => cell.trim()),
+      ).toEqual([`\`${prefix}\``, "Admin API", service]);
+
+      for (const path of [prefix, `${prefix}/`, `${prefix}/me`]) {
+        // An exact location or a ^~ prefix can prevent Nginx from checking regexes.
+        expect(
+          locations.some(
+            ([, mode, pattern = ""]) =>
+              (mode === "=" && path === pattern) ||
+              (mode === "^~" && path.startsWith(pattern)),
+          ),
+          path,
+        ).toBe(false);
+        const location = locations.find(
+          ([, mode, pattern]) =>
+            mode?.startsWith("~") &&
+            new RegExp(pattern ?? "", mode === "~*" ? "i" : "").test(path),
+        );
+        expect(location?.[3], path).toContain(`proxy_pass ${admin};`);
+
+        const url = `https://${hostname}${path}`;
+        expect(
+          workers.some((route) => route.test(url)),
+          url,
+        ).toBe(false);
+        const route = tunnel.find(
+          ({ hostname: host, path: pattern }) =>
+            (host === undefined || host === hostname) &&
+            (pattern === undefined || new RegExp(pattern).test(path)),
+        );
+        expect(route?.service, url).toBe(cloudflareUpstream);
+      }
+    }
+
+    const openapi = read("openapi/admin.openapi.yaml");
+    expect(openapi).toContain(`servers:\n  - url: ${ADMIN_API_PREFIX}\n`);
+    expect(openapi).toContain(
+      `Standalone also serves \`${alias}\` as a compatibility alias.`,
+    );
+    expect(openapi).toContain(
+      `Cloudflare routes \`${alias}\` requests to the Web service`,
+    );
   });
 
   it("documents the protected App surface and mirrors unified Tunnel order", () => {
