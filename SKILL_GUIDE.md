@@ -1,6 +1,6 @@
 # Skill guide
 
-The canonical Skill is [`integrations/latex-renderer`](integrations/latex-renderer/SKILL.md). User-facing installation and integration guidance lives in [`docs/public/integrations.md`](docs/public/integrations.md).
+The canonical Skill is [`integrations/latex-renderer/skills/latex-renderer`](integrations/latex-renderer/skills/latex-renderer/SKILL.md). User-facing installation and integration guidance lives in [`docs/public/integrations.md`](docs/public/integrations.md).
 
 The Windows client installer copies the Skill to Codex, Claude, or both and refuses to overwrite an existing destination. The standalone source installer remains available as `scripts/install-skill.ps1 codex` or `claude`.
 
@@ -13,4 +13,4 @@ The document entrypoint is **not** fixed to `main.tex`:
 - if `main.tex` is absent and multiple `.tex` candidates exist, present likely entrypoints and ask the user to choose rather than rendering every file automatically;
 - when multiple entrypoints are selected, upload one Source and reuse it for one Job per entrypoint.
 
-Keep detailed agent workflow and safety rules in the canonical [`SKILL.md`](integrations/latex-renderer/SKILL.md) rather than duplicating them here.
+Keep detailed agent workflow and safety rules in the canonical [`SKILL.md`](integrations/latex-renderer/skills/latex-renderer/SKILL.md) rather than duplicating them here.

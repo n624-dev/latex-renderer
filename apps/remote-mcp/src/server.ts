@@ -11,6 +11,7 @@ import {
   RemoteRenderService,
 } from "@latex-renderer/remote-mcp-core";
 import {
+  boundedIntegerEnvironment,
   exactHttpsOrigin,
   loadResourceLimits,
   PLATFORM_VERSION,
@@ -18,7 +19,12 @@ import {
   positiveIntegerEnvironment,
   validPortEnvironment,
 } from "@latex-renderer/shared";
-import { createRemoteMcpApp, AnonymousRegistrationLimiter } from "./app.js";
+import {
+  createRemoteMcpApp,
+  AnonymousRegistrationLimiter,
+  defaultRelayClockSkewMs,
+  maxRelayClockSkewMs,
+} from "./app.js";
 import { createRemoteMcpHandler } from "./mcp.js";
 import { oauthDiagnostics } from "./diagnostics.js";
 import { rendererIdentityFromEnvironment } from "./relay-identity.js";
@@ -83,7 +89,16 @@ const oauth = new RemoteOAuthService(
     ...appDependencies,
     registrationLimiter,
     oauth,
-    ...(relayIdentity === undefined ? {} : { relayIdentity }),
+    ...(relayIdentity === undefined ? {} : {
+      relayIdentity,
+      relayClockSkewMs: boundedIntegerEnvironment(
+        process.env,
+        "RENDERER_RELAY_CLOCK_SKEW_MS",
+        defaultRelayClockSkewMs,
+        0,
+        maxRelayClockSkewMs,
+      ),
+    }),
     ...(relayAgent === undefined ? {} : { localRelay: relayAgent.handle }),
   }),
   port = validPortEnvironment(process.env, "PORT", 3104);

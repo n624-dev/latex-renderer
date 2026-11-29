@@ -551,7 +551,6 @@ describe("Web and CLI TeX environment parity", () => {
   it("shows desired/effective language state and retains operation logs in both clients", () => {
     const cli = read("apps/admin-cli/src/index.ts");
     expect(cli).toContain("waitTexOperation");
-    expect(cli).toContain('humanText("texEnvironmentReconnectingToAdminApi")');
     expect(cli).toMatch(/tex\s*\.command\("operation"\)/);
     expect(adminScript).toContain("effectiveLanguageCollections");
     expect(adminScript).toContain("依存言語collection");

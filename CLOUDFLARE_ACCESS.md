@@ -69,6 +69,7 @@ scope checks remain enforced at the application layer.
 
 Only these canonical routes belong to Gateway Worker:
 
+<!-- BEGIN GENERATED GATEWAY ROUTES -->
 ```text
 latex.example.com/api/v1/health
 latex.example.com/api/v1/render-tickets
@@ -80,6 +81,7 @@ latex.example.com/api/v1/pdf-inspections/compare
 latex.example.com/api/v1/projects
 latex.example.com/api/v1/projects/*
 ```
+<!-- END GENERATED GATEWAY ROUTES -->
 
 The Gateway has no direct custom domain. Client and smoke-test traffic uses the
 single public origin `https://latex.example.com`.
@@ -88,8 +90,9 @@ Do not route `/api/v1/sources/*` or `/api/v1/jobs/*` through the Worker. Those p
 
 ## Tunnel order
 
-The remotely managed Tunnel is the production source of truth. Start from `deploy/cloudflared/config.example.yml`, then keep the configured copy outside Git with this order:
+Production uses a remotely managed Tunnel. Use `deploy/cloudflared/config.example.yml` as the reference and keep host-specific configuration outside Git. The ordinary Tunnel rules use this order:
 
+<!-- BEGIN GENERATED TUNNEL ORDER -->
 1. Loopback-only MCP relay paths → HTTP 404
 2. OAuth discovery metadata → Remote MCP, port 3104
 3. `/oauth/*` and `/mcp` → Remote MCP, port 3104
@@ -100,8 +103,9 @@ The remotely managed Tunnel is the production source of truth. Start from `deplo
 8. `/app/*` → Web, port 3101
 9. `/api/*` → Renderer API, port 3100
 10. hostname catch-all → Web, port 3101
+<!-- END GENERATED TUNNEL ORDER -->
 
-Tunnel and Standalone Nginx share the rules for OAuth discovery, MCP, and loopback relay paths. Public Cloudflare Gateway Worker routes intercept the documented reservation routes before the Tunnel. Standalone handles those routes in Nginx and forwards them to its local Gateway.
+For routing ownership, platform differences and CI checks, see the [public routing contract](docs/public-routing.md).
 
 Use `/admin/api/v1` for Admin API clients on either ingress. Standalone serves
 `/admin/v1` as a deprecated compatibility alias and returns the

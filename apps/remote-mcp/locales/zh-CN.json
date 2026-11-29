@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "比较项目两个已保存版本中的文件",
   "compareSavedRevisionFileDescription": "比较同一项目的两个已保存版本中的一个路径。使用 list_project_revision_files 查找路径。每个版本的文本输入上限为 1 MiB。二进制文件会被标记。按 UTF-16 代码单元的 nextOffset 继续读取，直到其值为 null。",
   "completeCompileLog": "完整编译日志",
-  "comparePdfCrops": "在 compareTo 中指定第二个任务及其 PDF 的 SHA-256。两个 PDF 都会在相同的物理页码上裁剪同一个归一化矩形。两处内容是否对应未知。第二个裁剪的状态见 comparison。图像按主 PDF、对比 PDF 的顺序返回，跳过不可用的裁剪图像。",
+  "comparePdfCrops": "使用 compareTo 在另一个任务的 PDF 中裁剪同一页的相同区域。",
   "comparisonPdfCropStatus": "对比 PDF 的裁剪状态：{state}。任务 {jobId}，PDF SHA-256 {pdfSha256}。",
   "copyAnExactSavedRevisionRemove": "原样复制指定的已保存修订。删除一个文件。以原子操作关联新的不可变源和项目修订。",
   "copyAnExactSavedRevisionReplace": "原样复制指定的已保存修订。替换一个文件。以原子操作关联新的不可变源和项目修订。",

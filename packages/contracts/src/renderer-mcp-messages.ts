@@ -40,7 +40,7 @@ export const rendererMcpEnglishMessages = {
     "Compare one path in two saved revisions of the same Project. Use list_project_revision_files to find paths. Text diff inputs are limited to 1 MiB per revision. Binary files are marked. Continue with nextOffset in UTF-16 code units until null.",
   completeCompileLog: "Complete compile log",
   comparePdfCrops:
-    "Pass compareTo with a second Job and PDF SHA-256 to crop the same physical page number and normalized rectangle on both PDFs. Content alignment is unknown. The second crop status is in comparison. Images appear in primary then comparison order, skipping sides without a crop.",
+    "Use compareTo to crop the same page and rectangle in a second Job PDF.",
   comparisonPdfCropStatus:
     "Comparison PDF crop: {state}. Job {jobId}, PDF SHA-256 {pdfSha256}.",
   copyAnExactSavedRevisionRemove:

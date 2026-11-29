@@ -377,5 +377,6 @@ export const authoringTopics = [
   "tikz-figure",
   "accessibility",
   "japanese-tagged",
+  "japanese-tagged-semantics",
 ] as const;
 export type AuthoringTopic = (typeof authoringTopics)[number];

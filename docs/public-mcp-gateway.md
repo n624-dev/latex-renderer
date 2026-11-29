@@ -1,6 +1,6 @@
 # Public MCP gateway
 
-The gateway connects ChatGPT to a LaTeX Renderer installation over public HTTPS or an outbound agent. The selected installation retains ownership of projects, jobs, and files. The gateway database holds connection and authorization records in an independent SQLite database. Existing direct MCP, CLI, and Web connections continue to use the installation's own URL and credentials.
+The gateway connects ChatGPT and hosted Claude to a LaTeX Renderer installation over public HTTPS or an outbound agent. The selected installation retains ownership of projects, jobs, and files. The gateway database holds connection and authorization records in an independent SQLite database. Existing direct MCP, CLI, and Web connections continue to use the installation's own URL and credentials.
 
 ## Connection and authorization
 
@@ -16,7 +16,15 @@ The gateway connects ChatGPT to a LaTeX Renderer installation over public HTTPS 
 
 Use a private backup directory and an age recipient dedicated to the gateway. Keep the credential encryption and token derivation keys with the gateway's separately managed secrets. Encrypted backups expire after seven days. When restoring a backup with incomplete revocation history, keep the saved profile IDs and require new user approvals before accepting commands. Disable restored agent transports and register fresh agent keys with the installations' existing identity keys. Never replace the Renderer DB with a gateway backup.
 
-The gateway handles file bytes in transit so that it can transfer them to the authorized destination. The deployed reverse proxy, monitoring, and crash handling must preserve the same data boundary as the application. Keep request bodies, downloads, secrets and protected URLs out of persistent logs and caches.
+## Privacy and data handling
+
+The gateway handles tool requests, results and file bytes in transit. It does not persist document, attachment, or artifact contents. The selected Renderer retains those files. Your AI service handles the content it sends and receives under its own terms.
+
+The gateway stores connection and authorization identifiers, the mapping to your Renderer profile, and encrypted credentials for HTTPS connections. Disconnect or forget a connection at `/oauth/connection`. This leaves your documents on Renderer. For privacy questions or requests to remove connection data, email <contact@n624.jp>.
+
+The deployed reverse proxy, monitoring, and crash handling must preserve the same data boundary as the application. Keep request bodies, downloads, secrets and protected URLs out of persistent logs and caches.
+
+The gateway migrates its connection database to schema version 4 for HTTPS contact times. A gateway release that supports schema version 3 requires a pre-upgrade backup to roll back. Use the recovery procedure below to handle authorizations when restoring it.
 
 ## Install the gateway on a prepared host
 
@@ -31,6 +39,16 @@ For the project-operated gateway, set `GATEWAY_PUBLIC_ORIGIN=https://latex-mcp.n
 For ChatGPT with the gateway's exact issuer identification enabled, confirm the redirect in the MCP settings. The stable DCR callback is `https://chatgpt.com/connector_platform_oauth_redirect`. The stable CIMD client and key URLs are `https://chatgpt.com/oauth/client.json` and `https://chatgpt.com/oauth/jwks.json`. Only add approved exact URLs. Keep the origin listening on loopback and configure the reverse proxy to overwrite the client-address header used for registration rate limits.
 
 For hosted Claude, add `https://claude.ai/api/mcp/auth_callback` as an exact entry in the `dcr` list in `GATEWAY_CLIENTS_FILE`. Select dynamic client registration for the directory listing or **Register automatically** when testing a custom connector. The gateway challenges for `mcp:read mcp:render` on the first request. Claude Code continues to use the installation's direct MCP connection.
+
+## Hosted Claude release
+
+- Update the version in [the Claude manifest](../integrations/latex-renderer/.claude-plugin/plugin.json) with the root package version before tagging. `pnpm build:authoring-plugin` builds the Claude ZIP from the checked-in [plugin folder](../integrations/latex-renderer/README.md), uses its manifest and connector URL for the public ChatGPT ZIP, and builds the existing direct-connection authoring ZIP. The release workflow checksums and attests each archive.
+- Use the versioned GitHub folder `integrations/latex-renderer` at the corresponding release tag for the Claude Plugin bundle. Submit the connector separately under the same publisher, using the fixed URL `https://latex-mcp.n624.jp/mcp` from `.mcp.json` in both submissions. Installing the plugin and authorizing the connector are separate actions.
+- The bundle's 512 px PNG uses the [site favicon](../apps/admin-web/public/favicon.svg). Re-export it if that artwork changes.
+- The gateway offers native delivery for available PDFs, PNG previews and saved TeX ZIPs on MCP revision `2026-07-28` when the call declares the files download capability. It uses the existing authorized HTTPS download path for both Renderer transports. Download URLs expire after ten minutes by default. Repeat the original read operation to reissue expired links. Verify delayed and resumed retrieval in hosted Claude before deciding whether the operator should adjust the lifetime.
+- A custom connector can test OAuth and tool calls. Native delivery needs a directory-linked connector, Anthropic approval for `latex-mcp.n624.jp` as a file host, and an eligible account with downloads enabled. The repository contains the bundle and download protocol implementation. The release workflow, hosted end-to-end acceptance with both Renderer transports, host and account approval, directory review and publication still need verification. Native uploads are pending.
+
+See the [Claude publishing guide](https://claude.com/docs/directory/publish) and [file transfer requirements](https://claude.com/docs/connectors/building/files).
 
 ## Monitor credential cleanup
 
@@ -55,6 +73,8 @@ Registration and cleanup retry SQLite lock acquisition for up to five seconds. I
 For a public HTTPS installation, generate an Ed25519 installation key and a unique `instance_` identifier followed by 32 lower-case hexadecimal characters. Configure `RENDERER_RELAY_INSTANCE_ID` and `RENDERER_RELAY_INSTANCE_KEY_FILE` on the Remote MCP service, keeping the key private to that service. Preserve them for recovery or switching transport. At the gateway authorization page, enter the installation's public HTTPS `/mcp` URL, finish the Renderer approval, and confirm the connection back at the gateway. The same browser can later disconnect each grant at `/oauth/connection`.
 
 If the gateway reports that HTTPS sign-in is required, open `/oauth/connection` in the browser that approved the connection and choose **Sign in again**. Approve the original account and permissions in Renderer and confirm the sign-in at the gateway. The connection retains its existing profile, permissions, and original expiry. To connect a different account or replace an expired grant, start a new OAuth connection in the MCP client.
+
+The HTTPS connection page shows the last successful contact in UTC. Verified sign-in, successful tool or resource responses, and successful download metadata responses update this time. The display reflects observed traffic and the gateway does not poll the Renderer.
 
 For a private installation, the optional agent setup starts after Renderer setup succeeds:
 
@@ -85,7 +105,9 @@ When `GATEWAY_MAX_SOURCE_BYTES` is lower than the Renderer's `sourceLimits.uploa
 
 The gateway never queues a disconnected user's document for later execution. A Job accepted by Renderer continues on that installation when the gateway or agent disconnects.
 
-`GATEWAY_TIMEOUT_MS` defaults to 60000. It sets the HTTPS acceptance deadline starting before credential refresh. Keep the gateway and Renderer clocks synchronized so Renderer can reject a late request before dispatch. An older compatible Renderer may ignore the deadline header. `GATEWAY_PAIRING_LIFETIME_MS` defaults to 300000, and `GATEWAY_PAIR_ATTEMPTS_*` limits attempts per transport, installation, and gateway during five-minute windows. `GATEWAY_DOWNLOAD_LINK_LIFETIME_MS` defaults to 600000.
+`GATEWAY_TIMEOUT_MS` defaults to 60000. The HTTPS acceptance window starts before credential refresh. The gateway sends an absolute deadline and the time remaining when it forwards the request. Renderer checks the deadline with a clock tolerance and measures elapsed time spent on receipt and validation against the remaining budget. Set `RENDERER_RELAY_CLOCK_SKEW_MS` in the Remote MCP environment to adjust the tolerance from 0 to 10000 ms (default 2000). Keep both clocks synchronized. With clock skew within the configured tolerance, the absolute check can allow up to twice that tolerance past the gateway deadline when transit consumes the budget. An older compatible Renderer may enforce only the original absolute deadline or ignore the deadline headers.
+
+`GATEWAY_PAIRING_LIFETIME_MS` defaults to 300000, and `GATEWAY_PAIR_ATTEMPTS_*` limits attempts per transport, installation, and gateway during five-minute windows. `GATEWAY_DOWNLOAD_LINK_LIFETIME_MS` defaults to 600000.
 
 ## Recover a gateway
 

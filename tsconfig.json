@@ -27,6 +27,9 @@
       "@latex-renderer/shared/source-zip": [
         "./packages/shared/src/source-zip.ts"
       ],
+      "@latex-renderer/shared/source-zip-node": [
+        "./packages/shared/src/source-zip-node.ts"
+      ],
       "@latex-renderer/shared/diagnostic-locale": [
         "./packages/shared/src/diagnostic-locale.ts"
       ],

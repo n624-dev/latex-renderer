@@ -67,7 +67,10 @@ pdfinfo -v >> versions 2>&1
 if timeout -k 2 8 qpdf --check "$pdf" > /tmp/qpdf-check 2>&1; then
   printf 'passed\n' > structure
 else
-  printf 'requires_review\n' > structure
+  case $? in
+    2) printf 'failed\n' > structure ;;
+    3) printf 'requires_review\n' > structure ;;
+  esac
 fi
 captureBytes=${observationCaptureBytes}
 observe() {
@@ -247,6 +250,9 @@ async function readQualityReport(
         return [name, await outputText(directory, name, pageable)] as const;
       }),
   );
+  let tagStructure: ReturnType<
+    NonNullable<ReturnType<typeof readPdfNavigation>>["tagStructure"]
+  >;
   if (structuredNavigation) {
     const raw = await readBoundedText(
       join(directory, "navigation-data"),
@@ -255,6 +261,7 @@ async function readQualityReport(
     );
     const truncated = Buffer.byteLength(raw) > navigationCaptureBytes;
     const navigation = truncated ? undefined : readPdfNavigation(raw);
+    if (version >= 5) tagStructure = navigation?.tagStructure();
     const parts = (items: Iterable<object> | undefined) =>
       items
         ? pageItems(items, navigation?.incompleteOutlines ?? false)
@@ -274,6 +281,7 @@ async function readQualityReport(
   const report = {
     version,
     runtimeImage,
+    tagStructure,
     checks,
     coverage: {
       totalPages,

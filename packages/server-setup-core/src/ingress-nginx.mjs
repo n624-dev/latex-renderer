@@ -1,7 +1,7 @@
 import { validateServerIngressReview } from "./ingress-review.mjs";
 import { URL } from "node:url";
 import { validateLanHttpsProvider } from "./lan-https.mjs";
-import { mcpIngress } from "./mcp-ingress.mjs";
+import { renderPublicLocations } from "./public-routing-nginx.mjs";
 
 export const LAN_HTTPS_BACKEND_PORT = 3180;
 
@@ -104,29 +104,7 @@ ${tls}
   proxy_connect_timeout 5s;
   proxy_send_timeout 120s;
   proxy_read_timeout 360s;
-${GATEWAY_ROUTES.map((route) => `  location ${route} { limit_req zone=latex_renderer_api burst=20 nodelay; proxy_pass http://127.0.0.1:3105; }`).join("\n")}
-${mcpIngress.map(({ pattern, route }) => `  location ~ ${pattern} { ${route === "deny" ? "return 404;" : "proxy_pass http://127.0.0.1:3104;"} }`).join("\n")}
-  location = /auth/password/login { limit_req zone=latex_renderer_login burst=5 nodelay; proxy_pass http://127.0.0.1:3102; }
-  location ~ ^/(auth|admin/api|admin/v1|app/api)(/|$) { proxy_pass http://127.0.0.1:3102; }
-  location ^~ /api/ { proxy_pass http://127.0.0.1:3100; }
-${publicHealthNginx}
-${publicStaticNginx}
-  location / { proxy_pass http://127.0.0.1:3101; }
+${renderPublicLocations()}
 }
 `;
 }
-
-const GATEWAY_ROUTES = [
-  "= /api/v1/render-tickets",
-  "= /api/v1/source-tickets",
-  "^~ /api/v1/job-tickets/",
-  "= /api/v1/environment",
-  "^~ /api/v1/environment/",
-  "= /api/v1/pdf-inspections/compare",
-  "= /api/v1/projects",
-  "^~ /api/v1/projects/",
-];
-import {
-  publicStaticNginx,
-  publicHealthNginx,
-} from "./public-static-nginx.mjs";

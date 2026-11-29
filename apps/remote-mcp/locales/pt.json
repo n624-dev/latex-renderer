@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Comparar um arquivo entre revisões salvas do projeto",
   "compareSavedRevisionFileDescription": "Compara um caminho em duas revisões salvas do mesmo projeto. Use list_project_revision_files para localizar caminhos. O texto de entrada é limitado a 1 MiB por revisão. Arquivos binários são sinalizados. Continue com nextOffset em unidades de código UTF-16 até o valor ser null.",
   "completeCompileLog": "log completo de compilação",
-  "comparePdfCrops": "Indique em compareTo uma segunda tarefa e o SHA-256 do respetivo PDF. O recorte usa o mesmo número de página física e o mesmo retângulo normalizado em ambos os PDF. A correspondência do conteúdo é desconhecida. O estado do segundo recorte está em comparison. A imagem principal aparece primeiro, seguida da imagem de comparação. Os recortes indisponíveis são omitidos.",
+  "comparePdfCrops": "Use compareTo para recortar a mesma área da mesma página no PDF de outra tarefa.",
   "comparisonPdfCropStatus": "Recorte do PDF de comparação: {state}. Tarefa {jobId}, SHA-256 do PDF {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Copia exatamente a revisão salva indicada. Remove um arquivo. Vincula atomicamente a nova fonte imutável e a revisão do projeto.",
   "copyAnExactSavedRevisionReplace": "Copia exatamente a revisão salva indicada. Substitui um arquivo. Vincula atomicamente a nova fonte imutável e a revisão do projeto.",

@@ -1,4 +1,9 @@
-import { webAppProjectsBootstrapSql } from "./migrations.js";
+import {
+  apiKeyKindBootstrapColumnSql,
+  oauthAuthorizationSecurityVersionColumnSql,
+  sourceUploadBootstrapColumnsSql,
+  webAppProjectsBootstrapSql,
+} from "./migrations.js";
 
 export const schemaSql = `
 PRAGMA foreign_keys=ON;
@@ -43,7 +48,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   service_account_id TEXT NOT NULL REFERENCES service_accounts(id),
   name TEXT NOT NULL,
   prefix TEXT NOT NULL UNIQUE,
-  kind TEXT NOT NULL DEFAULT 'render' CHECK(kind IN ('render','admin')),
+  ${apiKeyKindBootstrapColumnSql},
   secret_hash TEXT NOT NULL,
   pepper_id TEXT NOT NULL,
   scopes_json TEXT NOT NULL,
@@ -68,9 +73,7 @@ CREATE TABLE IF NOT EXISTS sources (
   paths_json TEXT,
   dedupe_eligible INTEGER NOT NULL DEFAULT 1 CHECK(dedupe_eligible IN (0,1)),
   deleted_at TEXT,
-  upload_received_bytes INTEGER NOT NULL DEFAULT 0 CHECK(upload_received_bytes >= 0),
-  upload_lease_owner TEXT,
-  upload_lease_expires_at TEXT
+  ${sourceUploadBootstrapColumnsSql}
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -194,7 +197,7 @@ CREATE TABLE IF NOT EXISTS remote_mcp_authorization_codes (
   code_hash TEXT PRIMARY KEY,
   client_id TEXT NOT NULL REFERENCES remote_mcp_clients(client_id),
   user_id TEXT NOT NULL REFERENCES users(id),
-  user_security_version INTEGER NOT NULL DEFAULT 1 CHECK(user_security_version > 0),
+  ${oauthAuthorizationSecurityVersionColumnSql},
   redirect_uri TEXT NOT NULL,
   scopes_json TEXT NOT NULL,
   resource TEXT NOT NULL,

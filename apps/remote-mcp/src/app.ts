@@ -1,7 +1,12 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { Hono } from "hono";
-import { rendererRelayAcceptBeforeHeader, rendererRelayAgentDownloadPath, rendererRelayAgentOperationPath, rendererRelayAgentRevokePath, rendererRelayDownloadPath, rendererRelayDownloadRequestSchema, rendererRelayOperationPath, rendererRelayPublicIdentityPath, rendererRelayRequestSchema, rendererRelayRevokePath } from "@latex-renderer/contracts";
+import {
+  rendererRelayAcceptBeforeHeader, rendererRelayAcceptBudgetHeader,
+  rendererRelayAgentDownloadPath, rendererRelayAgentOperationPath, rendererRelayAgentRevokePath,
+  rendererRelayDownloadPath, rendererRelayDownloadRequestSchema, rendererRelayOperationPath,
+  rendererRelayPublicIdentityPath, rendererRelayRequestSchema, rendererRelayRevokePath,
+} from "@latex-renderer/contracts";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import {
@@ -53,6 +58,7 @@ export interface RemoteMcpAppDependencies {
   mcp: McpHttpHandler;
   publicOrigin: string;
   relayIdentity?: NonNullable<ReturnType<typeof rendererIdentityFromEnvironment>>;
+  relayClockSkewMs?: number;
   localRelay?: (request: Request) => Promise<Response>;
   relayDownload?: RemoteRenderService["relayDownload"];
 }
@@ -79,6 +85,8 @@ const registerSchema = z
 
 const OAUTH_CSRF_COOKIE = "oauth_csrf";
 const OAUTH_CSRF_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
+export const defaultRelayClockSkewMs = 2_000;
+export const maxRelayClockSkewMs = 10_000;
 
 type RemoteMcpAppEnvironment = {
   Variables: {
@@ -480,7 +488,10 @@ export function createRemoteMcpApp(
 
   if (deps.relayIdentity) {
     const identity = deps.relayIdentity;
+    const skewMs = deps.relayClockSkewMs ?? defaultRelayClockSkewMs;
     app.post(rendererRelayOperationPath, async (c) => {
+      const receivedAt = Date.now();
+      const startedAt = performance.now();
       const access = deps.oauth.verifyAccessToken(parseBearer(c.req.header("Authorization")));
       const parsed = rendererRelayRequestSchema.safeParse(await readJson(c.req.raw, 8 * 1024 * 1024));
       if (!parsed.success) throw new AppError("INVALID_RELAY_REQUEST", "Invalid Renderer relay request", 400);
@@ -488,11 +499,25 @@ export function createRemoteMcpApp(
       if (input.instanceId !== identity.instance.id || input.grant !== access.grantId || access.scopes.includes("mcp"))
         throw new AppError("INVALID_RELAY_GRANT", "Renderer relay grant is not authorized", 403);
       const acceptBefore = c.req.header(rendererRelayAcceptBeforeHeader);
+      const acceptBudget = c.req.header(rendererRelayAcceptBudgetHeader);
+      let budget: number | undefined;
+      if (acceptBudget !== undefined) {
+        budget = Number(acceptBudget);
+        if (acceptBefore === undefined || !/^\d+$/.test(acceptBudget) || !Number.isSafeInteger(budget) || budget <= 0)
+          throw new AppError("INVALID_RELAY_REQUEST", "Invalid Renderer relay acceptance budget", 400);
+      }
       if (acceptBefore !== undefined) {
         const deadline = Number(acceptBefore);
         if (!/^\d+$/.test(acceptBefore) || !Number.isSafeInteger(deadline))
           throw new AppError("INVALID_RELAY_REQUEST", "Invalid Renderer relay deadline", 400);
-        if (Date.now() >= deadline)
+        const absoluteRemaining = deadline - receivedAt;
+        const elapsed = performance.now() - startedAt;
+        // The absolute deadline covers transit. The relative budget bounds time
+        // spent receiving and validating the request even when our clock lags.
+        if (
+          elapsed >= absoluteRemaining + skewMs ||
+          (budget !== undefined && (elapsed >= budget || absoluteRemaining > budget + skewMs))
+        )
           return c.json({ error: "RELAY_ACCEPTANCE_EXPIRED" }, 412, {
             [rendererRelayAcceptBeforeHeader]: acceptBefore,
           });

@@ -11,5 +11,6 @@
   "japanese-report": "assets/japanese-report.tex",
   "tikz-figure": "assets/tikz-figure.tex",
   "accessibility": "references/accessibility.md",
-  "japanese-tagged": "assets/japanese-tagged.tex"
+  "japanese-tagged": "assets/japanese-tagged.tex",
+  "japanese-tagged-semantics": "assets/japanese-tagged-semantics.tex"
 }

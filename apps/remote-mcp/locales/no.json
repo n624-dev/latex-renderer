@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Sammenlign en fil i lagrede prosjektrevisjoner",
   "compareSavedRevisionFileDescription": "Sammenlign én sti i to lagrede revisjoner av samme prosjekt. Finn stier med list_project_revision_files. Tekstgrunnlaget er begrenset til 1 MiB per revisjon. Binærfiler merkes. Fortsett med nextOffset i UTF-16-kodeenheter til verdien er null.",
   "completeCompileLog": "fullstendig kompileringslogg",
-  "comparePdfCrops": "Oppgi en andre jobb og PDF-ens SHA-256 i compareTo. Begge PDF-ene beskjæres på samme fysiske sidenummer med samme normaliserte rektangel. Det er ukjent om innholdet samsvarer. Status for det andre utsnittet ligger i comparison. Bildet fra den primære PDF-en vises først, deretter bildet fra sammenlignings-PDF-en. Manglende utsnitt hoppes over.",
+  "comparePdfCrops": "Bruk compareTo til å beskjære samme område på samme side i PDF-en for en annen jobb.",
   "comparisonPdfCropStatus": "PDF-utsnitt til sammenligning: {state}. Jobb {jobId}, PDF-ens SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopierer nøyaktig den oppgitte lagrede revisjonen. Fjerner én fil. Knytter den nye uforanderlige kilden og prosjektrevisjonen sammen atomisk.",
   "copyAnExactSavedRevisionReplace": "Kopierer nøyaktig den oppgitte lagrede revisjonen. Erstatter én fil. Knytter den nye uforanderlige kilden og prosjektrevisjonen sammen atomisk.",

@@ -17,6 +17,7 @@ import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-con
 import {
   agentRevocationSchema,
   connectionApplicationId,
+  connectionRetentionSchema,
   connectionSchema,
   connectionSchemaVersion,
 } from "../apps/public-mcp-gateway/src/sqlite-schema.js";
@@ -226,8 +227,8 @@ describe("public MCP connection storage", () => {
     expect(revokeHttps).not.toHaveBeenCalled();
   });
 
-  it("migrates a populated version 2 database and preserves DCR authorization references", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "public-mcp-v2-database-"));
+  it.each([2, 3])("migrates a populated version %i database and preserves DCR authorization references", async (version) => {
+    const dir = await mkdtemp(join(tmpdir(), "public-mcp-legacy-database-"));
     directories.push(dir);
     const path = join(dir, "legacy.sqlite");
     const now = Date.now();
@@ -240,10 +241,11 @@ describe("public MCP connection storage", () => {
         ${connectionSchema}
         ${agentRevocationSchema}
         PRAGMA application_id=${connectionApplicationId};
-        PRAGMA user_version=2;
+        PRAGMA user_version=${version};
         INSERT INTO instances VALUES ('instance-a', 'instance-key');
         INSERT INTO profiles VALUES ('stable-profile', 'instance-a', 'user', 'Legacy name');
         INSERT INTO transports VALUES ('agent', 'instance-a', 'agent', NULL, 'agent-key', NULL);
+        INSERT INTO transports VALUES ('https', 'instance-a', 'https', 'https://renderer.example.com/mcp', NULL, NULL);
         INSERT INTO oauth_dcr_clients VALUES ('legacy-client', 'Legacy client', '["https://client.example.com/callback"]');
       `);
       legacy
@@ -262,10 +264,18 @@ describe("public MCP connection storage", () => {
           `INSERT INTO oauth_tokens VALUES ('refresh-hash', 'access-hash', 'legacy-approval', 0, '["mcp:read"]', ?, NULL)`,
         )
         .run(liveUntil);
+      if (version === 3) legacy.exec(connectionRetentionSchema);
     } finally {
       legacy.close();
     }
     const store = open(path);
+    expect(store.transport("https")?.lastContactAt).toBeNull();
+    store.recordHttpsContact("https", now);
+    store.recordHttpsContact("https", now - 1);
+    store.recordHttpsContact("agent", now);
+    const reopened = open(path);
+    expect(reopened.transport("https")?.lastContactAt).toBe(now);
+    expect(reopened.transport("agent")?.lastContactAt).toBeNull();
     const aged = now + dcrClientRetentionMs + 60_000;
     store.pruneExpiredCredentials(aged);
     expect(store.dcrClient(clientId)?.clientName).toBe("Legacy client");

@@ -123,6 +123,7 @@ export class RemoteArtifacts {
       request,
       params,
       cursor,
+      includeAccessibilityReview: true,
     });
   }
 

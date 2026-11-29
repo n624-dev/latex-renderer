@@ -161,7 +161,8 @@ it("preserves terminal application failure and its nonzero exit", async () => {
   expect(JSON.parse(result.stdout) as unknown).toMatchObject({
     status: "failed",
   });
-  expect(result.stderr).toContain("Fixture deployment failed");
+  expect(result.stderr).toContain("UPDATE_OPERATION_FAILED");
+  expect(result.stderr).not.toContain("Fixture deployment failed");
   expect(result.requests).toHaveLength(2);
 });
 
@@ -175,7 +176,8 @@ it("exits nonzero with the original operation ID when persistence is unconfirmed
   const result = await run("apply", [operation]);
   expect(result.code).toBe(1);
   expect(JSON.parse(result.stdout)).toEqual(operation);
-  expect(result.stderr).toContain(operation.error);
+  expect(result.stderr).toContain("UPDATE_OPERATION_UNCONFIRMED");
+  expect(result.stderr).toContain(`update operation ${id}`);
   expect(result.requests.map(({ method }) => method)).toEqual(["POST", "GET"]);
 });
 
@@ -225,7 +227,8 @@ it.each([
     const rejected = await run("policy", [], failure);
     expect(rejected.code).toBe(1);
     expect(rejected.stdout).toBe("");
-    expect(rejected.stderr).toContain(failure.message);
+    expect(rejected.stderr).toContain(failure.code);
+    expect(rejected.stderr).not.toContain(failure.message);
     expect(rejected.requests).toHaveLength(1);
     expect(JSON.parse(rejected.requests[0]?.body ?? "")).toEqual({
       channel: "stable",

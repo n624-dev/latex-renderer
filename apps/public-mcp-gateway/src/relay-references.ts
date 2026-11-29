@@ -94,6 +94,7 @@ export class RelayReferences {
     output: Record<string, unknown>,
     download: (
       target: RendererRelayDownloadTarget,
+      file: Record<string, unknown>,
     ) => string | undefined = () => undefined,
   ): Record<string, unknown> {
     const transformed = mapRecord(output, (key, value) => {
@@ -114,7 +115,7 @@ export class RelayReferences {
     const attach = (record: unknown, target: unknown) => {
       if (!isRecord(record)) return;
       const parsed = rendererRelayDownloadTargetSchema.safeParse(target);
-      const url = parsed.success ? download(parsed.data) : undefined;
+      const url = parsed.success ? download(parsed.data, record) : undefined;
       if (url) record.downloadUrl = url;
     };
     if (isRecord(source.sourceZip))
