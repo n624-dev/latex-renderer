@@ -43,6 +43,7 @@
   "apiKeys": "API-nycklar",
   "appUpdateScope": "{scope}: visa programmets uppdateringsstatus eller begär åtgärder. Endast ägare kan ändra policy, uppdatera information, tillämpa eller återställa. Skälet registreras alltid.",
   "applicationUpdate": "Programuppdatering",
+  "applicationUpdateInterrupted": "Programuppdateringen avbröts",
   "applicationUpdateOperationFailed": "Programuppdatering: åtgärden misslyckades.",
   "applicationUpdateOperationStarted": "Programuppdatering: åtgärden har startat.",
   "applicationUpdatePolicySaved": "Programmets uppdateringspolicy har sparats.",

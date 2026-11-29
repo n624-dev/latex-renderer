@@ -43,6 +43,7 @@
   "apiKeys": "APIキー",
   "appUpdateScope": "{scope}：アプリ更新の状態参照・操作要求。更新ポリシーの変更、更新情報の再取得、適用、ロールバックは所有者に限り、理由を必ず記録します。",
   "applicationUpdate": "アプリケーション更新",
+  "applicationUpdateInterrupted": "アプリケーション更新が中断されました",
   "applicationUpdateOperationFailed": "アプリケーション更新に失敗しました。",
   "applicationUpdateOperationStarted": "更新処理を開始しました。",
   "applicationUpdatePolicySaved": "アプリケーション更新ポリシーを保存しました。",

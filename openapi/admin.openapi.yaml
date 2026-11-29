@@ -654,6 +654,8 @@ paths:
         The additive updater field reports status (ready, activating, unavailable),
         verified running identity (version, commit, slotId), selectedSlotId,
         candidateSlotId and pending. Application and Updater versions are independent.
+        lastOperationOutcome reports the application outcome of the last retained
+        operation, including interrupted, or null when the record is unavailable.
         The optional toolchain field reports the Updater's Node.js version and the installed Corepack version when the package metadata is available.
       responses:
         "200": { description: Application update state }
@@ -732,8 +734,9 @@ paths:
         status remains the application result. expectedUpdater identifies the
         requested controller slot when recorded by a new controller. outcome
         contains application, updater and complete; only complete=true confirms
-        both parts of a new update. Legacy and historical records are explicitly
-        unconfirmed. Activation waits at most ten minutes before needs-attention.
+        both parts of a new update. Interrupted operations retain status=failed
+        and report outcome.application=interrupted. Legacy and historical records
+        are explicitly unconfirmed. Activation waits at most ten minutes before needs-attention.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: Application update operation and log }

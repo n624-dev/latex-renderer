@@ -43,6 +43,7 @@
   "apiKeys": "API-nøgler",
   "appUpdateScope": "{scope}: se status for programopdateringer eller anmod om handlinger. Kun ejere kan ændre politik, genindlæse oplysninger, anvende eller rulle tilbage. Årsagen registreres altid.",
   "applicationUpdate": "Programopdatering",
+  "applicationUpdateInterrupted": "Programopdateringen blev afbrudt",
   "applicationUpdateOperationFailed": "Programopdatering: handlingen mislykkedes.",
   "applicationUpdateOperationStarted": "Programopdatering: handlingen er startet.",
   "applicationUpdatePolicySaved": "Programmets opdateringspolitik er gemt.",

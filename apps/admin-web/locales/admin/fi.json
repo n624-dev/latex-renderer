@@ -43,6 +43,7 @@
   "apiKeys": "API-avaimet",
   "appUpdateScope": "{scope}: Tarkastele sovelluksen päivityksiä tai pyydä päivitystoimia. Vain omistaja voi muuttaa käytäntöä, päivittää tiedot, asentaa päivityksen tai palauttaa version. Syy kirjataan aina.",
   "applicationUpdate": "Sovelluksen päivitys",
+  "applicationUpdateInterrupted": "Sovelluksen päivitys keskeytyi",
   "applicationUpdateOperationFailed": "Sovelluksen päivitys: toiminto epäonnistui.",
   "applicationUpdateOperationStarted": "Sovelluksen päivitys: toiminto käynnistyi.",
   "applicationUpdatePolicySaved": "Sovelluksen päivityskäytäntö tallennettiin.",

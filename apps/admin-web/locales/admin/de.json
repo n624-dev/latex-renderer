@@ -43,6 +43,7 @@
   "apiKeys": "API-Schlüssel",
   "appUpdateScope": "{scope}: Anwendungsupdates einsehen oder Vorgänge anfordern. Nur Eigentümer dürfen die Richtlinie ändern, Informationen aktualisieren, Updates anwenden oder zurückrollen. Der Grund wird immer protokolliert.",
   "applicationUpdate": "Anwendungsupdate",
+  "applicationUpdateInterrupted": "Anwendungsupdate wurde unterbrochen",
   "applicationUpdateOperationFailed": "Anwendungsupdate: Vorgang fehlgeschlagen.",
   "applicationUpdateOperationStarted": "Anwendungsupdate: Vorgang gestartet.",
   "applicationUpdatePolicySaved": "Die Updaterichtlinie der Anwendung wurde gespeichert.",

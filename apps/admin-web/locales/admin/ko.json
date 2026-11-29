@@ -43,6 +43,7 @@
   "apiKeys": "API 키",
   "appUpdateScope": "{scope}: 앱 업데이트 상태 조회 및 작업 요청. 정책 변경, 새로 고침, 적용, 롤백은 소유자만 가능하며 사유를 반드시 기록합니다.",
   "applicationUpdate": "애플리케이션 업데이트",
+  "applicationUpdateInterrupted": "애플리케이션 업데이트가 중단되었습니다",
   "applicationUpdateOperationFailed": "애플리케이션 업데이트: 작업이 실패했습니다.",
   "applicationUpdateOperationStarted": "애플리케이션 업데이트: 처리를 시작했습니다.",
   "applicationUpdatePolicySaved": "애플리케이션 업데이트 정책을 저장했습니다.",

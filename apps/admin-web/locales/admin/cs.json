@@ -43,6 +43,7 @@
   "apiKeys": "Klíče API",
   "appUpdateScope": "{scope}: zobrazení stavu aktualizace aplikace a žádost o operace. Zásady mohou měnit, data obnovovat a aktualizace používat nebo vracet jen vlastníci. Důvod se vždy zaznamená.",
   "applicationUpdate": "Aktualizace aplikace",
+  "applicationUpdateInterrupted": "Aktualizace aplikace byla přerušena",
   "applicationUpdateOperationFailed": "Aktualizace aplikace: operace se nezdařila.",
   "applicationUpdateOperationStarted": "Aktualizace aplikace: operace byla zahájena.",
   "applicationUpdatePolicySaved": "Zásady aktualizací aplikace byly uloženy.",
