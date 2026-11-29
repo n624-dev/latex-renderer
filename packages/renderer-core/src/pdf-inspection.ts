@@ -12,6 +12,30 @@ import { AppError, nowIso } from "@latex-renderer/shared";
 import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import type { RendererSourceStore } from "./source-store.js";
 
+export function requireMatchingJobPdf(
+  database: RendererDatabase,
+  jobId: string,
+  sha256: string,
+  retentionHours: number,
+) {
+  const pdf = database.artifacts.getDownloadable(jobId, "result.pdf", {
+    retentionHours,
+  });
+  if (!pdf)
+    throw new AppError(
+      "PDF_UNAVAILABLE",
+      "The canonical PDF is not available",
+      410,
+    );
+  if (pdf.sha256 !== sha256)
+    throw new AppError(
+      "PDF_CHECKSUM_MISMATCH",
+      "The canonical PDF does not match the requested digest",
+      409,
+    );
+  return pdf;
+}
+
 export function inspectJobPdf(
   database: RendererDatabase,
   jobId: string,
@@ -30,21 +54,12 @@ export function inspectJobPdf(
       : pdfInspectionInputSchema.parse(options.params);
   const lookup = () => {
     const job = options.readJob();
-    const pdf = database.artifacts.getDownloadable(jobId, "result.pdf", {
-      retentionHours: options.retentionHours,
-    });
-    if (!pdf)
-      throw new AppError(
-        "PDF_UNAVAILABLE",
-        "The canonical PDF is not available",
-        410,
-      );
-    if (pdf.sha256 !== sha256)
-      throw new AppError(
-        "PDF_CHECKSUM_MISMATCH",
-        "The canonical PDF does not match the requested digest",
-        409,
-      );
+    const pdf = requireMatchingJobPdf(
+      database,
+      jobId,
+      sha256,
+      options.retentionHours,
+    );
     const expiresAt = artifactRetentionExpiresAt(
       database.outputStages.retentionStart(
         job.id,
