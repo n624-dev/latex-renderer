@@ -18,6 +18,7 @@ export { decodeSourceBase64 } from "./source-content.js";
 export {
   compareJobPdfInspections,
   inspectJobPdf,
+  requestJobPdfCropPair,
   requireMatchingJobPdf,
 } from "./pdf-inspection.js";
 export {

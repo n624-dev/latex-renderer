@@ -1,6 +1,7 @@
 // Deterministic renderer boundary for ordinary tests. This is NOT TeX/PDF E2E.
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import console from "node:console";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
@@ -36,6 +37,7 @@ if (mode === "preview") {
   process.exit(0);
 }
 const source = await readFile(join(input, entrypoint), "utf8");
+console.log("RENDERER_METRIC stage=setup elapsed_seconds=0");
 if (mode !== "svg" && Number(svgExit) !== 0) {
   await writeFile(join(output, "compile.log"), "Deterministic PDF failure\n");
   process.exit(Number(svgExit));
@@ -63,6 +65,7 @@ if (mode === "svg") {
     ),
   );
   await writeFile(join(output, "compile.log"), "SVG deterministic fixture\n");
+  console.log("RENDERER_METRIC stage=svg_capture elapsed_seconds=3");
   if (Number(svgExit) !== 0) process.exit(Number(svgExit));
   await mkdir(join(output, "svg/objects"), { recursive: true });
   await writeFile(
@@ -93,8 +96,11 @@ if (mode === "svg") {
     join(output, "svg/objects/math-000001.svg"),
     '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
   );
+  console.log("RENDERER_METRIC stage=svg_export elapsed_seconds=4");
   process.exit(0);
 }
+console.log("RENDERER_METRIC stage=compile elapsed_seconds=2");
+console.log("RENDERER_METRIC stage=pdfinfo elapsed_seconds=1");
 await mkdir(join(output, "previews"), { recursive: true });
 await writeFile(join(output, "result.pdf"), "%PDF-1.7\n" + source);
 if (mode === "pdf")
@@ -102,7 +108,10 @@ if (mode === "pdf")
     join(output, "result.synctex.gz"),
     "deterministic-synctex-fixture",
   );
-await writeFile(join(output, "compile.log"), "Output written on result.pdf\n");
+await writeFile(
+  join(output, "compile.log"),
+  "Output written on result.pdf\nRENDERER_METRIC stage=preview elapsed_seconds=999\n",
+);
 if (lazyPreviews === "1")
   await writeFile(
     join(output, ".preview-info.json"),

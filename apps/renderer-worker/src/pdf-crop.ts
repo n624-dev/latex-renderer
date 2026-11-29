@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { PdfCropRequest } from "@latex-renderer/contracts";
+import { maxInspectionImageBytes, type PdfCropRequest } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 
 export function pdfCropProgram(crop: PdfCropRequest): string {
@@ -41,7 +41,7 @@ read -r dpi x y w h rotation points_w points_h < geometry
 timeout -k 2 15 pdftoppm -f "$page" -l "$page" -cropbox -r "$dpi" \
   -x "$x" -y "$y" -W "$w" -H "$h" -singlefile -jpeg \
   -jpegopt quality=82 "$pdf" crop
-if [ "$(wc -c < crop.jpg)" -gt 40000 ]; then
+if [ "$(wc -c < crop.jpg)" -gt ${maxInspectionImageBytes} ]; then
   timeout -k 2 8 convert crop.jpg -resize 600x600\> -quality 69 resized.jpg
   mv resized.jpg crop.jpg
 fi
@@ -62,7 +62,7 @@ export async function readPdfCrop(directory: string, crop: PdfCropRequest) {
   const [pixelWidth, pixelHeight] = await metadata("pixels");
   const path = join(directory, "crop.jpg");
   const stat = await lstat(path);
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 40_000)
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > maxInspectionImageBytes)
     throw new AppError(
       "PDF_CROP_OUTPUT_LIMIT",
       "Crop exceeds the inline image limit",

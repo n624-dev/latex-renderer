@@ -26,6 +26,7 @@ const jobId = `job_${"c".repeat(32)}`;
 const retryId = `job_${"f".repeat(32)}`;
 const sourceId = `source_${"d".repeat(32)}`;
 const retentionPath = "/admin/api/v1/backups/retention";
+const previewToken = "a".repeat(64);
 const latestBackup = "latex-renderer-2026-11-28T02-15-00.000Z.tar.age";
 const verifiedBackup = "latex-renderer-2026-11-27T02-15-00.000Z.tar.age";
 const olderBackup = "latex-renderer-2026-11-26T02-15-00.000Z.tar.age";
@@ -166,7 +167,7 @@ async function fixture(
     plan: typeof initialPlan | typeof proposedPlan;
     lastRun: BackupRetentionRun;
   } = {
-    policy: null,
+    policy: { maxAgeDays: 30, maxGenerations: 30, maxTotalBytes: 60000 },
     plan: initialPlan,
     lastRun: {
       at: "2026-11-27T02:22:00.000Z",
@@ -321,6 +322,8 @@ async function fixture(
             maxTotalBytes: 60000,
           },
           proposedPlan: url.search ? proposedPlan : null,
+          previewToken: url.search ? previewToken : null,
+          confirmationRequired: retentionStatus.lastRun.at !== "2026-11-28T09:00:00.000Z",
         },
       });
       return;
@@ -553,6 +556,7 @@ it.each([false, true])(
     expect(await summary.textContent()).toContain("毎日");
     expect(await summary.textContent()).toContain("前回の整理");
     expect(await summary.textContent()).toContain(previouslyDeletedBackup);
+    expect(await summary.textContent()).toContain("削除対象の一覧を確定");
     const form = page.locator("#retention-form");
     const age = form.locator('[name="maxAgeDays"]');
     const generations = form.locator('[name="maxGenerations"]');
@@ -592,6 +596,7 @@ it.each([false, true])(
 
     await confirmButton.click();
     const dialog = page.locator("dialog");
+    expect(await dialog.locator("li").allTextContents()).toEqual([olderBackup]);
     expect(await dialog.locator(".warning").textContent()).toContain(
       "すぐに削除されます",
     );
@@ -622,6 +627,7 @@ it.each([false, true])(
           maxGenerations: 1,
           maxTotalBytes: 0,
           reason: "容量制限のため",
+          previewToken,
         }),
       },
     ]);

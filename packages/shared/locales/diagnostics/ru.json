@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "Недопустимое значение: запрошенная область доступа OAuth",
   "Requested OAuth scope is not supported": "Не поддерживается: Запрошенная область доступа OAuth.",
   "Retry Job was not created": "Не создано: Повторное задание.",
+  "Review the backup retention preview and confirm the deletion list.": "Проверьте предварительный план хранения резервных копий и подтвердите список на удаление.",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "Отзыв должен покрывать 30 минут действия билета и 5 минут расхождения часов",
   "Route not found": "Не найдено: маршрут",
   "Saved Projects cannot be changed during maintenance": "Изменения запрещены во время обслуживания: сохранённые проекты.",

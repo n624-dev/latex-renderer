@@ -13,7 +13,16 @@ const limits = z.strictObject({
   maxGenerations: z.int().positive(),
   maxTotalBytes: z.int().nonnegative(),
 });
-const confirmation = limits.extend({ reason: adminMutationReasonSchema });
+const token = z.string().regex(/^[a-f0-9]{64}$/);
+const confirmation = limits.extend({
+  reason: adminMutationReasonSchema,
+  previewToken: token.optional(),
+});
+const retentionPreview = z.object({
+  archives: z.array(z.unknown()),
+  previewToken: token,
+  proposedPlan: z.object({ delete: z.array(z.string()) }),
+});
 const queryInteger = z.string().regex(/^\d+$/).transform(Number);
 const proposal = z.strictObject({
   maxAgeDays: queryInteger.pipe(limits.shape.maxAgeDays),
@@ -108,21 +117,33 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
   });
   router.post("/retention", async (c) => {
     const actor = await requireOwnerActor(deps, c, "admin:system:write");
-    const { reason, ...confirmedLimits } = parse(
+    const { reason, previewToken, ...confirmedLimits } = parse(
       confirmation,
       await readJson(c),
     );
-    const status = await requestRetention(deps.minFreeStorageBytes);
-    if (!("archives" in status) || !Array.isArray(status.archives))
+    const preview = retentionPreview.safeParse(
+      await requestRetention(deps.minFreeStorageBytes, confirmedLimits),
+    );
+    if (!preview.success)
       throw new AppError(
         "BACKUP_CONTROL_UNAVAILABLE",
         "Backup operation is unavailable",
         503,
       );
-    if (status.archives.length === 0)
+    const { archives, proposedPlan, previewToken: currentToken } = preview.data;
+    if (archives.length === 0)
       throw new AppError(
         "BACKUP_REQUIRED",
         "Create the first backup before confirming retention",
+        409,
+      );
+    if (
+      previewToken !== currentToken &&
+      (previewToken !== undefined || proposedPlan.delete.length > 0)
+    )
+      throw new AppError(
+        "RETENTION_CONFIRMATION_REQUIRED",
+        "Review the backup retention preview and confirm the deletion list.",
         409,
       );
     const policy = {
@@ -133,7 +154,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
     deps.database.transaction(() => {
       deps.database.settings.upsert(
         policyKey,
-        policy,
+        { ...policy, previewToken: currentToken },
         actor.id,
         policy.confirmedAt,
       );
@@ -144,7 +165,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
         targetType: "system_setting",
         targetId: policyKey,
         result: "success",
-        metadata: { ...policy, reason },
+        metadata: { ...policy, reason, previewToken: currentToken },
       });
     });
 

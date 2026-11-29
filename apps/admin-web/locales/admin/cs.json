@@ -419,6 +419,7 @@
   "retentionProtectedOverGenerations": "Chráněné zálohy překračují maximální počet generací.",
   "retentionProtection": "Nejnovější záloha a nejnovější záloha s ověřenou obnovou jsou chráněny.",
   "retentionReasonRequired": "Zadejte důvod změny limitů uchovávání.",
+  "retentionReview": "Zkontrolujte náhled uchovávání záloh a potvrďte seznam záloh ke smazání.",
   "retentionSaveAndPrune": "Uložit limity a ihned vyčistit",
   "retentionSavedPruneFailed": "Limity uchovávání byly uloženy. Okamžité čištění se nezdařilo.",
   "retentionSavedPruneSucceeded": "Limity uchovávání byly uloženy a čištění bylo dokončeno.",

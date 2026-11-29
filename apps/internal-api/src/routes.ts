@@ -308,11 +308,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       parseBearer(c.req.header("Authorization")),
       "render:create",
     );
-    return c.json({
-      ...DEFAULT_RESOURCE_LIMITS,
-      ...deps.sourceLimits,
-      maxUploadBytes,
-    });
+    return c.json(resourceLimits);
   });
   r.post("/source-tickets", async (c) => {
     const actor = deps.apiKeys.authenticate(

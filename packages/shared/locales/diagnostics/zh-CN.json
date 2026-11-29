@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "无效值：请求的 OAuth 权限范围",
   "Requested OAuth scope is not supported": "不支持：请求的 OAuth 权限范围。",
   "Retry Job was not created": "未创建：重试任务。",
+  "Review the backup retention preview and confirm the deletion list.": "请查看备份保留预览并确认删除列表。",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "撤销必须覆盖票据的 30 分钟有效期及 5 分钟时钟偏差",
   "Route not found": "未找到：路由",
   "Saved Projects cannot be changed during maintenance": "维护期间无法更改已保存的项目。",

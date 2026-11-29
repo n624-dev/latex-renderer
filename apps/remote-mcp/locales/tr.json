@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "Seçilen motorla küçük bir deneme belgesini kuyruğa alır. Sonucu almak için aynı girdiyi tekrarlayın. Proje, kaynak yüklemesi veya işleme geçmişi oluşturulmaz. fontFaces alanında tam PostScript adlarını ve isteğe bağlı olarak karakterleri belirtin. LuaLaTeX her yazı tipi stilini denetler ve tekil kod noktalarını işler. Glif biçimlendirmesi, varyasyon dizileri ve diğer motorlardaki yazı tipi stilleri denetlenmez.",
+  "probeFontFaceOutcome": "Yazı tipi stili {name} ({outcome}).",
   "appendASourceZipChunk": "Kaynak ZIP parçası ekle",
   "appendOneSequentialBase64ChunkOf": "Sahiple sınırlı etkin yüklemeye sırayla en fazla 512 KiB’lık tek bir base64 parçası ekler.",
   "attachAnOwnedReadyImmutableSource": "Sahibe ait hazır, değişmez kaynağı iş kuyruğa almadan kayıtlı projeye iliştirir.",
@@ -13,6 +15,8 @@
   "compileLog": "Derleme günlüğü",
   "compileLogExcerptUntrustedCompilerOutput": "Derleme günlüğünden alıntı (güvenilmeyen derleyici çıktısı):",
   "completeCompileLog": "tam derleme günlüğü",
+  "comparePdfCrops": "compareTo alanında ikinci işi ve PDF dosyasının SHA-256 özetini belirtin. Her iki PDF’de aynı fiziksel sayfa numarası ve aynı normalleştirilmiş dikdörtgen kullanılır. İçeriğin eşleşip eşleşmediği bilinmez. İkinci kırpmanın durumu comparison alanındadır. Önce birincil görüntü, ardından karşılaştırma görüntüsü gelir. Kullanılamayan kırpmalar atlanır.",
+  "comparisonPdfCropStatus": "Karşılaştırma PDF’sinin kırpma durumu: {state}. İş {jobId}, PDF SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kaydedilmiş belirtilen revizyonu birebir kopyalar. Bir dosyayı kaldırır. Yeni değişmez kaynağı ve proje revizyonunu atomik olarak iliştirir.",
   "copyAnExactSavedRevisionReplace": "Kaydedilmiş belirtilen revizyonu birebir kopyalar. Bir dosyayı değiştirir. Yeni değişmez kaynağı ve proje revizyonunu atomik olarak iliştirir.",
   "copyAnOwnedImmutableSourceInto": "Sahip olduğunuz değişmez kaynağı yeni bir revizyona kopyalar. Bir metin veya base64 dosyasını değiştirir ya da ekler.",

@@ -24,6 +24,7 @@ export interface BackupVerificationReceipt {
 export interface ConfirmedBackupRetentionPolicy extends BackupRetentionPolicy {
   confirmedAt: string;
   confirmedBy: string;
+  previewToken?: string;
 }
 
 export interface BackupRetentionRun {
@@ -49,6 +50,11 @@ export function planBackupRetention(options: BackupRetentionOptions): {
   deletedBytes: number;
   warnings: string[];
 };
+
+export function backupRetentionPreviewToken(
+  policy: BackupRetentionPolicy,
+  plan: { delete: string[] },
+): string;
 
 export function backupRetentionCandidates(options: {
   archives: BackupArchive[];

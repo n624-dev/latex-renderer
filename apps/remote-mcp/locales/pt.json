@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "Coloca um pequeno documento de teste na fila do motor selecionado. Repita a mesma entrada para obter o resultado. Não cria um projeto, um carregamento de código-fonte nem um histórico de renderização. Em fontFaces, indique nomes PostScript exatos e, opcionalmente, caracteres. O LuaLaTeX verifica cada variante tipográfica e renderiza pontos de código isolados. A composição de glifos, as sequências de variação e as variantes em outros motores ficam por verificar.",
+  "probeFontFaceOutcome": "Variante tipográfica {name} ({outcome}).",
   "appendASourceZipChunk": "Acrescentar um bloco ao ZIP de entrada",
   "appendOneSequentialBase64ChunkOf": "Acrescenta em sequência um bloco base64 de até 512 KiB a um envio ativo restrito ao proprietário.",
   "attachAnOwnedReadyImmutableSource": "Vincula uma fonte imutável, pronta e do proprietário a um projeto salvo sem enfileirar job.",
@@ -13,6 +15,8 @@
   "compileLog": "Registo de compilação",
   "compileLogExcerptUntrustedCompilerOutput": "Trecho do log de compilação (saída não confiável do compilador):",
   "completeCompileLog": "log completo de compilação",
+  "comparePdfCrops": "Indique em compareTo uma segunda tarefa e o SHA-256 do respetivo PDF. O recorte usa o mesmo número de página física e o mesmo retângulo normalizado em ambos os PDF. A correspondência do conteúdo é desconhecida. O estado do segundo recorte está em comparison. A imagem principal aparece primeiro, seguida da imagem de comparação. Os recortes indisponíveis são omitidos.",
+  "comparisonPdfCropStatus": "Recorte do PDF de comparação: {state}. Tarefa {jobId}, SHA-256 do PDF {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Copia exatamente a revisão salva indicada. Remove um arquivo. Vincula atomicamente a nova fonte imutável e a revisão do projeto.",
   "copyAnExactSavedRevisionReplace": "Copia exatamente a revisão salva indicada. Substitui um arquivo. Vincula atomicamente a nova fonte imutável e a revisão do projeto.",
   "copyAnOwnedImmutableSourceInto": "Copia a fonte imutável do proprietário para uma nova revisão. Substitui ou adiciona um arquivo de texto ou base64.",

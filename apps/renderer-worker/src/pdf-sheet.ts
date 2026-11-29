@@ -1,4 +1,4 @@
-import type { PdfSheetQuery } from "@latex-renderer/contracts";
+import { maxInspectionImageBytes, type PdfSheetQuery } from "@latex-renderer/contracts";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
@@ -16,7 +16,7 @@ for page in "$@"; do
   [ -s "/tmp/tile-$i.png" ]
 done
 timeout -k 2 8 montage /tmp/tile-*.png -tile 2x -geometry 252x252+4+4 -background white -quality 76 sheet.jpg
-if [ "$(wc -c < sheet.jpg)" -gt 40000 ]; then
+if [ "$(wc -c < sheet.jpg)" -gt ${maxInspectionImageBytes} ]; then
   timeout -k 2 6 convert sheet.jpg -resize 420x420\> -quality 67 reduced.jpg
   mv reduced.jpg sheet.jpg
 fi
@@ -25,7 +25,7 @@ fi
 export async function readPdfSheet(directory: string, query: PdfSheetQuery) {
   const path = join(directory, "sheet.jpg");
   const info = await lstat(path);
-  if (!info.isFile() || info.nlink !== 1 || info.size > 40_000)
+  if (!info.isFile() || info.nlink !== 1 || info.size > maxInspectionImageBytes)
     throw new AppError(
       "PDF_SHEET_OUTPUT_LIMIT",
       "Contact sheet exceeds the inline image limit",

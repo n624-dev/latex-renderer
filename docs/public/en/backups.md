@@ -38,7 +38,7 @@ When creation finishes, run `n624-latex admin backup verify`. Use `n624-latex ad
 
 In the Runtime section of server setup, choose daily at 02:15 (the default), every 12 hours at 02:15 and 14:15, or weekly on Sunday at 02:15. All times use the server time zone.
 
-Use `n624-latex admin backup retention` to see the configured schedule, suggested limits, and current local retention plan. Supply `--max-age-days`, `--max-generations`, and `--max-total-bytes` together to preview the deletion list and warnings. After reviewing the preview, use `backup retention set` with the same limits, `--reason`, and `--yes` to save them and prune immediately. Successful backups apply those limits going forward. The newest archive and the latest restore-verified archive are protected. Uploaded copies follow their own retention policy.
+Use `n624-latex admin backup retention` to see the configured schedule, suggested limits, and current local retention plan. Supply `--max-age-days`, `--max-generations`, and `--max-total-bytes` together to preview the deletion list and warnings. After reviewing the preview, use `backup retention set` with the same limits, `--preview-token` set to the returned `previewToken`, `--reason`, and `--yes`. On upgrade, existing policies wait for this confirmation before pruning. Confirmation prunes immediately and enables pruning after successful backups. The newest archive and the latest restore-verified archive are protected. Uploaded copies follow their own retention policy.
 
 ### Verify on a separate host
 

@@ -1,4 +1,7 @@
 export const rendererMcpEnglishMessages = {
+  probeDocumentRequirements:
+    "Queue a small synthetic document in the selected engine and repeat the same input for results. No Project, source upload, or render history is created. For fontFaces, supply exact PostScript names such as LMRoman10-Bold and optional characters. LuaLaTeX checks each face and renders isolated code points. Shaping, variation sequences, and face checks on other engines are unchecked.",
+  probeFontFaceOutcome: "Font face {name} ({outcome}).",
   appendASourceZipChunk: "Append a Source ZIP chunk",
   appendOneSequentialBase64ChunkOf:
     "Append one sequential base64 chunk of at most 512 KiB to an active owner-scoped upload.",
@@ -18,6 +21,10 @@ export const rendererMcpEnglishMessages = {
   compileLogExcerptUntrustedCompilerOutput:
     "Compile log excerpt (untrusted compiler output):",
   completeCompileLog: "Complete compile log",
+  comparePdfCrops:
+    "Pass compareTo with a second Job and PDF SHA-256 to crop the same physical page number and normalized rectangle on both PDFs. Content alignment is unknown. The second crop status is in comparison. Images appear in primary then comparison order, skipping sides without a crop.",
+  comparisonPdfCropStatus:
+    "Comparison PDF crop: {state}. Job {jobId}, PDF SHA-256 {pdfSha256}.",
   copyAnExactSavedRevisionRemove:
     "Copy an exact saved revision, remove one file and atomically attach the new immutable Source and Project revision.",
   copyAnExactSavedRevisionReplace:

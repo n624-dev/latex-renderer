@@ -208,6 +208,7 @@ export function rendererRunArguments(
     `LATEX_ENTRYPOINT=${entrypoint}`,
     "--env",
     `LATEX_OUTPUTS=${outputs.join(",")}`,
+    ...(conversion ? [] : ["--env", "LATEX_RENDER_TELEMETRY=1"]),
     ...(config.reproducibilityEpoch === undefined || conversion
       ? []
       : [

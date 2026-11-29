@@ -13,6 +13,7 @@ vi.mock("node:net", async (importOriginal) => ({
 const route = "/admin/api/v1/backups/retention";
 const policyKey = "backup_retention_policy";
 const limits = { maxAgeDays: 7, maxGenerations: 2, maxTotalBytes: 0 };
+const previewToken = "a".repeat(64);
 const archive = {
   name: "latex-renderer-2026-11-28T00-00-00.000Z.tar.age",
   bytes: 10,
@@ -27,6 +28,7 @@ const status = {
   latestVerification: null,
   plan: { configured: false, delete: [], warnings: [] },
   proposedPlan: { delete: [], warnings: ["PROTECTED_OVER_BYTES"] },
+  previewToken,
 };
 const prune = {
   status: "succeeded",
@@ -57,6 +59,7 @@ describe("admin backup retention routes", () => {
   let scopes: Set<string>;
   let respond: ReturnType<typeof vi.fn<(line: string) => object | Error>>;
   const statusRequest = 'retention {"minFreeStorageBytes":10}\n';
+  const previewRequest = `retention ${JSON.stringify({ minFreeStorageBytes: 10, proposedPolicy: limits })}\n`;
   const authenticate = vi.fn((_token: string, scope: string) => {
     if (!scopes.has(scope))
       throw new AppError("INSUFFICIENT_SCOPE", "Missing scope", 403);
@@ -156,9 +159,7 @@ describe("admin backup retention routes", () => {
     const preview = await get("?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0");
     expect(preview.status).toBe(200);
     await expect(preview.json()).resolves.toEqual(status);
-    expect(respond).toHaveBeenLastCalledWith(
-      `retention ${JSON.stringify({ minFreeStorageBytes: 10, proposedPolicy: limits })}\n`,
-    );
+    expect(respond).toHaveBeenLastCalledWith(previewRequest);
     expect(authenticate).toHaveBeenCalledWith("fixture", "admin:system:read");
     expect(database.settings.get(policyKey)).toBeUndefined();
   });
@@ -195,20 +196,50 @@ describe("admin backup retention routes", () => {
     respond.mockReturnValueOnce({ ...status, archives: [], candidates: null });
     expect((await post({ ...limits, reason: "test" })).status).toBe(409);
     expect(database.settings.get(policyKey)).toBeUndefined();
-    expect(respond.mock.calls).toEqual([[statusRequest]]);
+    expect(respond.mock.calls).toEqual([[previewRequest]]);
   });
 
+  it.each([undefined, "b".repeat(64)])(
+    "rejects a destructive confirmation with a missing or stale token (%s)",
+    async (token) => {
+      respond.mockReturnValueOnce({
+        ...status,
+        proposedPlan: { delete: [archive.name] },
+      });
+      const response = await post({
+        ...limits,
+        reason: "test",
+        previewToken: token,
+      });
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        error: { code: "RETENTION_CONFIRMATION_REQUIRED" },
+      });
+      expect(respond.mock.calls).toEqual([[previewRequest]]);
+      expect(database.settings.get(policyKey)).toBeUndefined();
+    },
+  );
+
   it("saves and audits the confirmation before invoking prune", async () => {
-    respond.mockReturnValueOnce(status).mockImplementationOnce(() => {
-      expect(database.settings.get(policyKey)?.updated_by).toBe("key_owner");
-      expect(
-        database.raw
-          .prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = ?")
-          .get("backup.retention.confirmed"),
-      ).toMatchObject({ n: 1 });
-      return prune;
+    respond
+      .mockReturnValueOnce({
+        ...status,
+        proposedPlan: { delete: [archive.name] },
+      })
+      .mockImplementationOnce(() => {
+        expect(database.settings.get(policyKey)?.updated_by).toBe("key_owner");
+        expect(
+          database.raw
+            .prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = ?")
+            .get("backup.retention.confirmed"),
+        ).toMatchObject({ n: 1 });
+        return prune;
+      });
+    const response = await post({
+      ...limits,
+      reason: "  Storage budget  ",
+      previewToken,
     });
-    const response = await post({ ...limits, reason: "  Storage budget  " });
     expect(response.status).toBe(200);
     const confirmed = {
       ...limits,
@@ -219,9 +250,10 @@ describe("admin backup retention routes", () => {
       policy: confirmed,
       prune,
     });
-    expect(database.settings.value<unknown>(policyKey, null)).toEqual(
-      confirmed,
-    );
+    expect(database.settings.value<unknown>(policyKey, null)).toEqual({
+      ...confirmed,
+      previewToken,
+    });
     const audit = database.raw
       .prepare("SELECT * FROM audit_logs WHERE action = ?")
       .get("backup.retention.confirmed") as {
@@ -232,8 +264,9 @@ describe("admin backup retention routes", () => {
     expect(JSON.parse(audit.metadata_json)).toEqual({
       ...confirmed,
       reason: "Storage budget",
+      previewToken,
     });
-    expect(respond.mock.calls).toEqual([[statusRequest], ["prune\n"]]);
+    expect(respond.mock.calls).toEqual([[previewRequest], ["prune\n"]]);
     expect(authenticate).toHaveBeenCalledWith("fixture", "admin:system:write");
   });
 

@@ -259,7 +259,7 @@ describe("administrative safety", () => {
       activeTicketKid: "v2",
       verificationTicketKids: ["v1"],
     });
-    const response = await app.request("/admin/v1/users/user_seed/disable", {
+    const response = await app.request("/admin/api/v1/users/user_seed/disable", {
       method: "POST",
       headers: { "Cf-Access-Jwt-Assertion": "test", "X-CSRF-Token": "1" },
     });
@@ -301,7 +301,7 @@ describe("administrative safety", () => {
       "X-CSRF-Token": "1",
       "Content-Type": "application/json",
     };
-    const me = await app.request("/admin/v1/me", { headers });
+    const me = await app.request("/admin/api/v1/me", { headers });
     expect(me.status).toBe(200);
     expect(me.headers.get("cache-control")).toContain("no-store");
     expect(me.headers.get("cloudflare-cdn-cache-control")).toBe("no-store");
@@ -310,7 +310,7 @@ describe("administrative safety", () => {
       displayName: "Owner",
       role: "owner",
     });
-    const account = await app.request("/admin/v1/service-accounts", {
+    const account = await app.request("/admin/api/v1/service-accounts", {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -322,7 +322,7 @@ describe("administrative safety", () => {
     expect(account.status).toBe(201);
     const accountBody = (await account.json()) as { id: string };
     const key = await app.request(
-      `/admin/v1/service-accounts/${accountBody.id}/api-keys`,
+      `/admin/api/v1/service-accounts/${accountBody.id}/api-keys`,
       {
         method: "POST",
         headers,

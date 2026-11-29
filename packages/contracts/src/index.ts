@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { documentProbeFontFaceSchema } from "./document-probe-fonts.js";
+import { maxPreviewSheetPages } from "./renderer-mcp.js";
 
+export * from "./document-probe-fonts.js";
 export * from "./renderer-mcp.js";
 export * from "./renderer-relay.js";
 
@@ -81,6 +84,31 @@ export const renderManifestInputFilesSchema = z.strictObject({
 export type RenderManifestInputFiles = z.infer<
   typeof renderManifestInputFilesSchema
 >;
+export const rendererPhaseSchema = z.enum([
+  "setup",
+  "compile",
+  "pdfinfo",
+  "preview",
+  "svg_capture",
+  "svg_export",
+]);
+export const workCacheFallbackReasonSchema = z.enum([
+  "seed_unavailable",
+  "seed_invalid",
+  "seed_load_failed",
+  "seed_copy_failed",
+  "warm_compile_failed",
+  "warm_compile_timeout",
+  "warm_pdf_missing",
+]);
+export const runtimePhaseSecondsSchema = z.partialRecord(
+  rendererPhaseSchema,
+  z.number().int().nonnegative().nullable(),
+);
+export type RendererStageTelemetry = {
+  runtimePhaseSeconds: z.infer<typeof runtimePhaseSecondsSchema>;
+  workCacheFallbackReason?: z.infer<typeof workCacheFallbackReasonSchema>;
+};
 export const sourceRenderTicketRequestSchema = z
   .object({
     sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
@@ -173,6 +201,7 @@ export const pdfCropRequestSchema = z
     message: "The crop must fit in the displayed page",
   });
 export type PdfCropRequest = z.infer<typeof pdfCropRequestSchema>;
+export type JobPdfTarget = { jobId: string; pdfSha256: string };
 export const pdfSyncQuerySchema = z.discriminatedUnion("direction", [
   z
     .object({
@@ -196,7 +225,7 @@ export const pdfSheetQuerySchema = z
     pages: z
       .array(z.number().int().min(1).max(100))
       .min(1)
-      .max(4)
+      .max(maxPreviewSheetPages)
       .refine(
         (pages) => new Set(pages).size === pages.length,
         "Select distinct page numbers",
@@ -214,7 +243,46 @@ export const pdfObservationNames = [
   "page-info",
   "extracted-text",
   "font-info",
+  "outlines",
+  "internal-destinations",
 ] as const;
+const physicalPage = z.number().int().positive();
+export const pdfInternalDestinationSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("resolved"), page: physicalPage }),
+  z.strictObject({
+    status: z.literal("broken"),
+    reason: z.enum([
+      "missing_named_destination",
+      "missing_page",
+      "invalid_destination",
+    ]),
+  }),
+]);
+export const pdfOutlineItemSchema = z.strictObject({
+  outline: physicalPage,
+  depth: z.number().int().nonnegative(),
+  title: z.string(),
+  destination: pdfInternalDestinationSchema.nullable(),
+});
+const destination = { destination: pdfInternalDestinationSchema };
+export const pdfInternalDestinationItemSchema = z.discriminatedUnion("source", [
+  z.strictObject({
+    ...destination,
+    source: z.literal("outline"),
+    outline: physicalPage,
+  }),
+  z.strictObject({
+    ...destination,
+    source: z.literal("link"),
+    page: physicalPage,
+    annotation: physicalPage,
+  }),
+  z.strictObject({
+    ...destination,
+    source: z.literal("named_destination"),
+    name: z.string(),
+  }),
+]);
 const probeTeXName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/);
 const probeFontName = z
   .string()
@@ -228,6 +296,7 @@ export const documentProbeSchema = z
     font: probeFontName.optional(),
     mathFont: probeFontName.optional(),
     japanese: z.boolean().default(false),
+    fontFaces: z.array(documentProbeFontFaceSchema).min(1).max(4).optional(),
   })
   .strict()
   .refine(
@@ -519,6 +588,12 @@ export const renderApiScopes = [
   "render:pdf:inspect",
 ] as const;
 export type RenderApiScope = (typeof renderApiScopes)[number];
+export const sourceLimitsSchema = z.object({
+  maxUploadBytes: z.int().positive(),
+  maxExtractedBytes: z.int().positive(),
+  maxFileCount: z.int().positive(),
+  maxZipEntries: z.int().positive(),
+});
 export const adminApiScopes = [
   "admin:users:read",
   "admin:users:write",

@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "Sæt et lille testdokument i kø med den valgte motor. Gentag samme input for at hente resultatet. Der oprettes intet projekt, ingen kildeupload og ingen gengivelseshistorik. Angiv nøjagtige PostScript-navne og eventuelle tegn i fontFaces. LuaLaTeX kontrollerer skrifttypesnit og gengiver enkeltstående kodepunkter. Formgivning, variationssekvenser og skrifttypesnit i andre motorer kontrolleres ikke.",
+  "probeFontFaceOutcome": "Skrifttypesnit {name} ({outcome}).",
   "appendASourceZipChunk": "Tilføj en blok til kilde-ZIP",
   "appendOneSequentialBase64ChunkOf": "Tilføjer i rækkefølge én base64-blok på højst 512 KiB til en aktiv upload begrænset til ejeren.",
   "attachAnOwnedReadyImmutableSource": "Tilknytter ejerens klargjorte uforanderlige kilde til et gemt projekt uden at sætte et job i kø.",
@@ -13,6 +15,8 @@
   "compileLog": "Kompileringslog",
   "compileLogExcerptUntrustedCompilerOutput": "Uddrag af kompileringsloggen (ikke-betroet compileroutput):",
   "completeCompileLog": "fuldstændig kompileringslog",
+  "comparePdfCrops": "Angiv et andet job og dets PDF-SHA-256 i compareTo. Begge PDF’er beskæres på samme fysiske sidenummer med samme normaliserede rektangel. Det er uvist, om indholdet svarer til hinanden. Status for det andet udsnit findes i comparison. Billederne vises med det primære først og sammenligningen derefter. Manglende udsnit springes over.",
+  "comparisonPdfCropStatus": "PDF-udsnit til sammenligning: {state}. Job {jobId}, PDF-SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopierer præcis den angivne gemte revision. Fjerner én fil. Tilknytter den nye uforanderlige kilde og projektrevision atomisk.",
   "copyAnExactSavedRevisionReplace": "Kopierer præcis den angivne gemte revision. Erstatter én fil. Tilknytter den nye uforanderlige kilde og projektrevision atomisk.",
   "copyAnOwnedImmutableSourceInto": "Kopierer din uforanderlige kilde til en ny revision. Erstatter eller tilføjer én tekst- eller base64-fil.",

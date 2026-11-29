@@ -9,10 +9,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import { expect, it } from "vitest";
-import { zipStoredFiles } from "../apps/admin-web/src/assets/render-script.js";
+import { zipSourceFiles } from "../apps/admin-web/src/assets/render-script.js";
 import { createProjectArchive } from "../packages/client-core/src/index.js";
 import {
   readDirectoryFiles,
@@ -46,7 +46,7 @@ it("preserves the same document files through Web, CLI and MCP ZIP producers", a
       mcp = join(root, "mcp.zip");
     await writeFile(
       web,
-      zipStoredFiles(files.map(({ path: name, bytes }) => ({ name, bytes }))),
+      zipSourceFiles(files.map(({ path: name, bytes }) => ({ name, bytes }))),
     );
     await createProjectArchive(project, cli, sourceArchiveEntrypoint);
     await writeZipFiles(files, mcp, limits);
@@ -76,7 +76,7 @@ it("preserves the same document files through Web, CLI and MCP ZIP producers", a
     });
     await expect(readFile(web)).resolves.toEqual(
       Buffer.from(
-        zipStoredFiles(files.map(({ path: name, bytes }) => ({ name, bytes }))),
+        zipSourceFiles(files.map(({ path: name, bytes }) => ({ name, bytes }))),
       ),
     );
   } finally {
@@ -84,11 +84,18 @@ it("preserves the same document files through Web, CLI and MCP ZIP producers", a
   }
 });
 
-it("writes deterministic Draft ZIP headers and contents for buffered and streamed files", async () => {
+it("writes identical Web, buffered Draft, and streamed Draft Source ZIPs", async () => {
   const files = sourceArchiveFiles;
   const buffered = await zipFiles(files, limits);
   expect(await zipFiles(files.toReversed(), limits)).toEqual(buffered);
-  await expectDraftZipEntries(buffered, false);
+  expect(
+    Buffer.from(
+      zipSourceFiles(
+        files.toReversed().map(({ path: name, bytes }) => ({ name, bytes })),
+      ),
+    ),
+  ).toEqual(buffered);
+  await expectSourceZipEntries(buffered);
 
   const root = await mkdtemp(join(tmpdir(), "draft-zip-"));
   try {
@@ -110,11 +117,34 @@ it("writes deterministic Draft ZIP headers and contents for buffered and streame
     }
     await writeZipFiles(diskFiles.toReversed(), second, limits);
     const streamed = await readFile(first);
-    expect(await readFile(second)).toEqual(streamed);
-    await expectDraftZipEntries(streamed, true);
+    expect(streamed).toEqual(buffered);
+    expect(await readFile(second)).toEqual(buffered);
+    const rejected = join(root, "rejected.zip");
+    await expect(
+      writeZipFiles(diskFiles, rejected, {
+        ...limits,
+        maxArchiveBytes: streamed.length - 1,
+      }),
+    ).rejects.toMatchObject({ code: "SOURCE_ARCHIVE_SIZE" });
+    await expect(readFile(rejected)).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("gives an uploaded Draft file the same bytes with different input chunk boundaries", async () => {
+  const content = sourceArchiveFiles.find(
+    ({ path }) => path === sourceArchiveEntrypoint,
+  );
+  if (content === undefined) throw new Error("Missing fixture entrypoint");
+  const { path, bytes } = content;
+  function* fragments() {
+    for (let offset = 0; offset < bytes.length; offset += 7001)
+      yield bytes.subarray(offset, offset + 7001);
+  }
+  expect(
+    await zipFiles([{ path, size: bytes.length, stream: fragments() }], limits),
+  ).toEqual(await zipFiles([content], limits));
 });
 
 async function writeSourceFiles(project: string) {
@@ -125,7 +155,7 @@ async function writeSourceFiles(project: string) {
   }
 }
 
-async function expectDraftZipEntries(bytes: Buffer, dataDescriptor: boolean) {
+async function expectSourceZipEntries(bytes: Buffer) {
   const entries = await readSourceZipEntries(bytes);
   expect(entries.map(({ path }) => path)).toEqual([
     "report/Zebra.tex",
@@ -140,21 +170,24 @@ async function expectDraftZipEntries(bytes: Buffer, dataDescriptor: boolean) {
     sourceArchiveFiles.map(({ path, bytes }) => [path, bytes]),
   );
   for (const entry of entries) {
+    const contents = files.get(entry.path);
+    if (contents === undefined)
+      throw new Error(`Unexpected path: ${entry.path}`);
     const header = {
       name: Buffer.from(entry.path),
       utf8: true,
-      dataDescriptor,
+      dataDescriptor: false,
       compression: 8,
       dosDate: 0x0021, // 1980-01-01
       dosTime: 0,
+      crc32: crc32(contents),
+      compressedSize: entry.compressed.length,
+      uncompressedSize: contents.length,
     };
     expect(entry.central).toEqual(header);
     expect(entry.local).toEqual(header);
     expect(entry.mtime).toBe(0);
     expect(entry.unixMode).toBe(0o600);
-    const contents = files.get(entry.path);
-    if (contents === undefined)
-      throw new Error(`Unexpected path: ${entry.path}`);
-    expect(entry.compressed).toEqual(deflateRawSync(contents, { level: 6 }));
+    expect(inflateRawSync(entry.compressed)).toEqual(contents);
   }
 }

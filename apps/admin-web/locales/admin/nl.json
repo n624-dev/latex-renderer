@@ -419,6 +419,7 @@
   "retentionProtectedOverGenerations": "Beschermde back-ups overschrijden het maximale aantal generaties.",
   "retentionProtection": "De nieuwste back-up en de nieuwste back-up waarvan het herstel is geverifieerd, zijn beschermd.",
   "retentionReasonRequired": "Geef een reden voor het wijzigen van de bewaarlimieten.",
+  "retentionReview": "Bekijk het voorbeeld van het bewaarbeleid voor back-ups en bevestig de lijst met te verwijderen back-ups.",
   "retentionSaveAndPrune": "Limieten opslaan en nu opschonen",
   "retentionSavedPruneFailed": "De bewaarlimieten zijn opgeslagen. Direct opschonen is mislukt.",
   "retentionSavedPruneSucceeded": "De bewaarlimieten zijn opgeslagen en de opschoning is voltooid.",

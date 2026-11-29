@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "Zařadí do fronty malý testovací dokument ve zvoleném enginu. Pro výsledek zopakujte stejný vstup. Nevytváří projekt, nahraný zdroj ani záznam v historii vykreslování. Pro fontFaces zadejte přesné názvy PostScript a volitelné znaky. LuaLaTeX ověří řez a vykreslí jednotlivé kódové body. Tvarování, variační sekvence a řezy v jiných enginech zůstávají neověřené.",
+  "probeFontFaceOutcome": "Řez písma {name} ({outcome}).",
   "appendASourceZipChunk": "Přidat blok zdrojového ZIPu",
   "appendOneSequentialBase64ChunkOf": "Připojí v pořadí jeden blok base64 do 512 KiB k aktivnímu nahrávání vlastníka.",
   "attachAnOwnedReadyImmutableSource": "Připojí připravený neměnný zdroj vlastníka k uloženému projektu bez zařazení úlohy do fronty.",
@@ -13,6 +15,8 @@
   "compileLog": "Protokol kompilace",
   "compileLogExcerptUntrustedCompilerOutput": "Výňatek z protokolu kompilace (nedůvěryhodný výstup překladače):",
   "completeCompileLog": "úplný protokol kompilace",
+  "comparePdfCrops": "V parametru compareTo zadejte druhou úlohu a SHA-256 jejího PDF. U obou PDF se použije stejné číslo fyzické stránky a stejný normalizovaný obdélník. Shoda obsahu není známá. Stav druhého výřezu je v poli comparison. Obrázky jsou v pořadí primární PDF, srovnávací PDF. Chybějící výřezy se vynechají.",
+  "comparisonPdfCropStatus": "Srovnávací výřez PDF: {state}. Úloha {jobId}, SHA-256 PDF {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Zkopíruje přesně určenou uloženou revizi. Odstraní jeden soubor. Atomicky připojí nový neměnný zdroj a revizi projektu.",
   "copyAnExactSavedRevisionReplace": "Zkopíruje přesně určenou uloženou revizi. Nahradí jeden soubor. Atomicky připojí nový neměnný zdroj a revizi projektu.",
   "copyAnOwnedImmutableSourceInto": "Zkopíruje vlastní neměnný zdroj do nové revize. Nahradí nebo přidá jeden textový nebo base64 soubor.",

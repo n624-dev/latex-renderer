@@ -1,4 +1,6 @@
 {
+  "probeDocumentRequirements": "Köar ett litet testdokument för den valda motorn. Upprepa samma indata för att hämta resultatet. Inget projekt, ingen källuppladdning och ingen renderingshistorik skapas. Ange exakta PostScript-namn och eventuella tecken i fontFaces. LuaLaTeX kontrollerar varje typsnittssnitt och renderar enskilda kodpunkter. Glyfformning, variationssekvenser och typsnittssnitt i andra motorer förblir okontrollerade.",
+  "probeFontFaceOutcome": "Typsnittsstil {name} ({outcome}).",
   "appendASourceZipChunk": "Lägg till ett block i käll-ZIP",
   "appendOneSequentialBase64ChunkOf": "Lägger i ordning till ett base64-block på högst 512 KiB i en aktiv uppladdning som är begränsad till ägaren.",
   "attachAnOwnedReadyImmutableSource": "Kopplar ägarens klara oföränderliga källa till ett sparat projekt utan att köa ett jobb.",
@@ -13,6 +15,8 @@
   "compileLog": "Kompileringslogg",
   "compileLogExcerptUntrustedCompilerOutput": "Utdrag ur kompileringsloggen (ej betrodda kompilatorutdata):",
   "completeCompileLog": "fullständig kompileringslogg",
+  "comparePdfCrops": "Ange ett andra jobb och PDF-filens SHA-256 i compareTo. Samma fysiska sidnummer och normaliserade rektangel används för båda PDF-filerna. Det är okänt om innehållet motsvarar varandra. Status för det andra utsnittet finns i comparison. Den primära bilden visas först och jämförelsebilden därefter. Utsnitt som saknas utelämnas.",
+  "comparisonPdfCropStatus": "PDF-utsnitt för jämförelse: {state}. Jobb {jobId}, PDF-filens SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopierar exakt den angivna sparade revisionen. Tar bort en fil. Kopplar den nya oföränderliga källan och projektrevisionen atomärt.",
   "copyAnExactSavedRevisionReplace": "Kopierar exakt den angivna sparade revisionen. Ersätter en fil. Kopplar den nya oföränderliga källan och projektrevisionen atomärt.",
   "copyAnOwnedImmutableSourceInto": "Kopierar den egna oföränderliga källan till en ny revision. Ersätter eller lägger till en text- eller base64-fil.",
