@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
 import { sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
+import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources } from "./backup-source-protection.mjs";
 import {
@@ -69,6 +70,10 @@ db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
 // application migration must not erase outputs while SQL still cannot retire them.
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
+);
+const selectDeletedProjectBatch = db.prepare(
+  `SELECT id FROM projects WHERE deleted_at IS NOT NULL AND document_content_scrubbed=0
+   ORDER BY deleted_at,id LIMIT ?`,
 );
 
 const itemFailures = [];
@@ -156,6 +161,24 @@ const remoteCodesDeleted = Number(
       .prepare("DELETE FROM remote_mcp_rate_limits WHERE window_start<?")
       .run(new Date(Date.now() - 2 * 3_600_000).toISOString()).changes,
   );
+
+let deletedProjectsScrubbed = 0;
+for (const row of selectDeletedProjectBatch.all(cleanupBatchSize)) {
+  if (performance.now() >= cleanupDeadline) {
+    budgetStopped = true;
+    break;
+  }
+  const id = String(row.id);
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const scrubbed = scrubDeletedProjectContent(db, id);
+    db.exec("COMMIT");
+    if (scrubbed) deletedProjectsScrubbed += 1;
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    recordFailure("deleted-project-scrub", id, error);
+  }
+}
 
 const cutoff = new Date(Date.now() - artifactHours * 3_600_000).toISOString();
 const terminalStatuses =
@@ -498,6 +521,7 @@ console.log(
     sourcesProcessed,
     budgetStopped,
     artifactsDeleted,
+    deletedProjectsScrubbed,
     draftPreviewsScheduled,
     sourcesDeleted,
     historyDeleted,
