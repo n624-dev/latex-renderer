@@ -106,6 +106,7 @@ export class RemoteArtifacts {
     sha256: string,
     request = false,
     params?: PdfInspectionInput,
+    cursor?: string,
   ) {
     requireScope(identity.scopes, "mcp:read");
     return inspectJobPdf(this.database, jobId, sha256, {
@@ -117,6 +118,7 @@ export class RemoteArtifacts {
       retentionHours: this.artifactRetentionHours,
       request,
       params,
+      cursor,
     });
   }
 

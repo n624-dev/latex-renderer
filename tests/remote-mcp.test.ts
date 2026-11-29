@@ -47,6 +47,7 @@ import {
   pdfInspectionUploadResult,
 } from "@latex-renderer/database";
 import { AppError, type ResourceLimits } from "@latex-renderer/shared";
+import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import {
   RemoteOAuthService,
@@ -5103,6 +5104,9 @@ describe("Remote MCP HTTP server", () => {
       return target;
     };
     const before = await seedReport("Before", "renderer v1", false);
+    f.database.raw
+      .prepare("UPDATE pdf_inspections SET inspector_version=2 WHERE job_id=?")
+      .run(before.jobId);
     const after = await seedReport("After", "renderer v2", true);
     const comparison = structuredResult(
       await callTool(f.app, token, 2, "compare_render_quality", {
@@ -5169,6 +5173,93 @@ describe("Remote MCP HTTP server", () => {
       ).result.structuredContent,
     ).toMatchObject({ error: { code: "PDF_CHECKSUM_MISMATCH" } });
     expect(f.database.jobs.countActive()).toBe(count);
+  });
+
+  it("continues each saved PDF observation beyond the inline limits", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const jobId = await seedCompletedRemoteJob(f, "succeeded");
+    const target = { jobId, pdfSha256: digest(TEST_PDF) };
+    const read = (cursor?: string, id = jobId) =>
+      callTool(f.app, token, 1, "get_render_quality_report", {
+        ...target,
+        jobId: id,
+        cursor,
+      });
+    await callTool(f.app, token, 1, "request_render_quality_report", target);
+    const claim = f.database.pdfInspections.claim(
+      "worker",
+      new Date().toISOString(),
+    );
+    if (!claim) throw new Error("Inspection not queued");
+    for (const [key, value] of Object.entries({
+      DATABASE_PATH: ":memory:",
+      STORAGE_ROOT: f.storage,
+      RENDERER_IMAGE: "sha256:" + "a".repeat(64),
+      RENDERER_SECCOMP_PROFILE: "fixture-only",
+      WORKER_ID: "worker",
+    }))
+      vi.stubEnv(key, value);
+    const prefixes = {
+      "page-info": "Pages: 100\n".padEnd(12_000, " "),
+      "font-info": " ".repeat(8_000),
+      "extracted-text": "x".repeat(7_999),
+    };
+    const tails = {
+      "page-info": "Page 100 MediaBox: 0 0 420 595\n",
+      "font-info": "LateFont",
+      "extracted-text": "日本語",
+    };
+    const checks = ["page-info", "font-info", "extracted-text"] as const;
+    const run = vi
+      .spyOn(rendererStage, "runRendererStage")
+      .mockImplementationOnce(
+        async (_db, _config, _job, _input, output, options) => {
+          expect(options.inspectionArguments).toEqual(["paged"]);
+          await Promise.all(
+            checks.map((name) =>
+              writeFile(join(output, name), prefixes[name] + tails[name]),
+            ),
+          );
+          return { exitCode: 0, timedOut: false, stderr: "" };
+        },
+      );
+    await processPdfInspection(
+      f.database,
+      { ...loadWorkerConfig(), minFreeStorageBytes: 0 },
+      claim,
+    );
+    const result = async (cursor?: string) => {
+      const response = await read(cursor);
+      return rendererMcpToolDefinitions(
+        1,
+      ).get_render_quality_report.outputSchema.parse(
+        response.result.structuredContent,
+      ).result?.report;
+    };
+    const report = await result();
+    expect(report?.coverage).toMatchObject({
+      totalPages: 100,
+      pageDetailsThrough: 100,
+    });
+    for (const name of checks) {
+      expect(report?.checks[name]).toMatchObject({
+        text: prefixes[name],
+        truncated: true,
+      });
+      const cursor = report?.nextCursors?.[name];
+      expect(cursor).toEqual(expect.any(String));
+      expect(await result(cursor)).toMatchObject({
+        checks: { [name]: { text: tails[name], truncated: false } },
+        nextCursors: {},
+      });
+    }
+    const otherJob = await seedCompletedRemoteJob(f, "succeeded");
+    expect(
+      (await read(report?.nextCursors?.["page-info"], otherJob)).result
+        .structuredContent,
+    ).toMatchObject({ error: { code: "INVALID_CURSOR" } });
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("reads a fatal log line beyond the inline cap without dropping diagnostics", async () => {

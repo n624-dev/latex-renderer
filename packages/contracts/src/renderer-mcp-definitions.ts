@@ -14,6 +14,7 @@ import {
   pdfCropRequestSchema,
   pdfSyncQuerySchema,
   pdfSheetQuerySchema,
+  pdfObservationNames,
   documentProbeSchema,
   renderOutputsSchema,
   jobStagesSchema,
@@ -310,6 +311,7 @@ function rendererMcpRenderToolDefinitions(
       truncated: z.boolean(),
     })
     .strict();
+  const observationName = z.enum(pdfObservationNames);
   const reportSchema = z
     .object({
       jobId,
@@ -325,6 +327,7 @@ function rendererMcpRenderToolDefinitions(
           version: z.number().int(),
           runtimeImage: z.string(),
           checks: z.record(z.string(), reportPart),
+          nextCursors: z.partialRecord(observationName, z.string()).optional(),
           coverage: z
             .object({
               totalPages: z.number().int().positive().nullable(),
@@ -790,8 +793,10 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_quality_report"),
       title: "Read the PDF quality inspection",
       description:
-        "Read the requested PDF inspection and scope. Machine observations do not mark visual or content checks complete.",
-      inputSchema: targetPdf,
+        "Read the requested PDF inspection. Pass a cursor from report.nextCursors with the same Job and PDF digest to read the next chunk of that check. Machine observations do not mark visual or content checks complete.",
+      inputSchema: targetPdf.extend({
+        cursor: z.string().min(1).max(1024).optional(),
+      }),
       outputSchema: operationOutput("get_render_quality_report", reportSchema),
       annotations: {
         readOnlyHint: true,
