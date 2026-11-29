@@ -104,10 +104,11 @@ function bindPagedChoices<Item extends { id: string; status: string }>(dialog: H
       const page=await request(endpoint+'?'+parameters.toString(),{signal:controller.signal}) as Page<Item>;
       if(!isOpen())return;
       const accounts=page.items.filter(item=>item.status==='active');
+      const selectedItem=page.items.find(item=>item.id===value);
       const options=accounts.map(item=>new Option(label(item),item.id));
-      if(value&&!accounts.some(item=>item.id===value)&&selected)options.push(selected.cloneNode(true) as HTMLOptionElement);
+      if(value&&!selectedItem&&selected)options.push(selected.cloneNode(true) as HTMLOptionElement);
       select.replaceChildren(new Option(adminMessage("selectAnOption"),''),...options);
-      select.value=value;
+      select.value=selectedItem&&selectedItem.status!=='active'?'':value;
       cursor=page.nextCursor||null;
       currentQuery=requestedQuery;
       if(!accounts.length)status.textContent=emptyLabel;
@@ -158,7 +159,52 @@ async function watchManagerOperation<Operation extends { id: string }>(operation
 function jsonBody(value: unknown){return{headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}}
 function closeAdminDialog(dialog=activeDialog){if(!dialog)return;clearIssuedCredential(dialog);if(activeDialog===dialog)activeDialog=null;if(dialog.open)dialog.close();else dialog.remove()}
 function openAdminDialog(title: string,body: string,{description='',wide=false}={}){closeAdminDialog();const trigger=document.activeElement instanceof HTMLElement?document.activeElement:null,d=document.createElement('dialog'),heading='dialog-title-'+crypto.randomUUID(),markup='<div class="dialog-heading"><h2 id="'+heading+'">'+esc(title)+("</h2><button type=\"button\" class=\"ghost dialog-close\" aria-label=\""+esc(adminMessage("close"))+"\">×</button></div>")+(description?'<p class="dialog-description">'+esc(description)+'</p>':'')+body,parsed=new DOMParser().parseFromString(markup,'text/html');d.className='admin-dialog'+(wide?' wide':'');d.setAttribute('aria-labelledby',heading);d.replaceChildren(...parsed.body.childNodes);requireElement<HTMLButtonElement>(d,'.dialog-close').onclick=()=>closeAdminDialog(d);d.addEventListener('cancel',e=>{if(d.dataset.busy==='true')e.preventDefault()});d.addEventListener('close',()=>{if(activeDialog===d)activeDialog=null;d.remove();if(trigger?.isConnected)trigger.focus()},{once:true});document.body.append(d);activeDialog=d;d.showModal();queueMicrotask(()=>{const target=d.querySelector('[autofocus],input:not([type="hidden"]),select,textarea,button');if(target instanceof HTMLElement)target.focus()});return d}
-function formDialog<Result>({title,description='',fields,submitLabel=adminMessage("save"),danger=false,successMessage='',onSubmit,afterSuccess,wide=false,reload=true}: DialogOptions<Result>){const d=openAdminDialog(title,'<form class="dialog-form"><div class="form-grid dialog-fields">'+fields+("</div><p class=\"dialog-error\" role=\"alert\"></p><div class=\"dialog-actions\"><button type=\"button\" class=\"secondary\" data-dialog-cancel>"+esc(adminMessage("cancel"))+"</button><button type=\"submit\"")+(danger?' class="danger"':'')+'>'+esc(submitLabel)+'</button></div></form>',{description,wide}),form=requireElement<HTMLFormElement>(d,'form'),localError=requireElement<HTMLElement>(d,'.dialog-error');requireElement<HTMLButtonElement>(d,'[data-dialog-cancel]').onclick=()=>closeAdminDialog(d);form.onsubmit=async e=>{e.preventDefault();if(d.dataset.busy==='true')return;localError.textContent='';d.dataset.busy='true';for(const button of form.querySelectorAll('button'))button.disabled=true;try{const value=await onSubmit(new FormData(form),d);if(!d.open||activeDialog!==d)return;closeAdminDialog(d);if(reload)await refreshPage();if(successMessage)ok.textContent=successMessage;if(afterSuccess)afterSuccess(value)}catch(error){d.dataset.busy='false';localError.textContent=error instanceof Error?error.message:String(error);for(const button of form.querySelectorAll('button'))button.disabled=false}};return d}
+function formDialog<Result>({
+  title,
+  description = "",
+  fields,
+  submitLabel = adminMessage("save"),
+  danger = false,
+  successMessage = "",
+  onSubmit,
+  afterSuccess,
+  wide = false,
+  reload = true,
+}: DialogOptions<Result>) {
+  const dialog = openAdminDialog(title, `<form class="dialog-form">
+    <div class="form-grid dialog-fields">${fields}</div>
+    <p class="dialog-error" role="alert"></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" data-dialog-cancel>${esc(adminMessage("cancel"))}</button>
+      <button type="submit"${danger ? ' class="danger"' : ""}>${esc(submitLabel)}</button>
+    </div>
+  </form>`, { description, wide });
+  const form = requireElement<HTMLFormElement>(dialog, "form");
+  const localError = requireElement<HTMLElement>(dialog, ".dialog-error");
+  requireElement<HTMLButtonElement>(dialog, "[data-dialog-cancel]").onclick =
+    () => closeAdminDialog(dialog);
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (dialog.dataset.busy === "true") return;
+    localError.textContent = "";
+    dialog.dataset.busy = "true";
+    const buttons = dialog.querySelectorAll<HTMLButtonElement>("button:enabled");
+    for (const button of buttons) button.disabled = true;
+    try {
+      const value = await onSubmit(new FormData(form), dialog);
+      if (!dialog.open || activeDialog !== dialog) return;
+      closeAdminDialog(dialog);
+      if (reload) await refreshPage();
+      if (successMessage) ok.textContent = successMessage;
+      afterSuccess?.(value);
+    } catch (error) {
+      dialog.dataset.busy = "false";
+      localError.textContent = error instanceof Error ? error.message : String(error);
+      for (const button of buttons) button.disabled = false;
+    }
+  };
+  return dialog;
+}
 function confirmDialog<Result>({title,description='',summary='',submitLabel=adminMessage("run"),danger=false,successMessage='',reason=false,onSubmit,afterSuccess,reload=true}: ConfirmOptions<Result>){return formDialog({title,description,fields:'<div class="wide dialog-summary">'+summary+'</div>'+(reason?("<label class=\"wide\">"+esc(adminMessage("reasonForThisActionSavedIn"))+"<textarea name=\"reason\" required minlength=\"1\" maxlength=\"500\" autofocus></textarea><small>"+esc(adminMessage("doNotEnterSecretsOrApi"))+"</small></label>"):''),submitLabel,danger,successMessage,onSubmit,afterSuccess,reload})}
 const displayLabels: Readonly<Record<string, string>> = {user:adminMessage("user"),admin:adminMessage("administrator"),owner:adminMessage("owner"),active:adminMessage("enabled"),disabled:adminMessage("disabled"),password:adminMessage("password"),oidc:'OpenID Connect',cloudflare_access:'Cloudflare Access',success:adminMessage("succeeded"),failure:adminMessage("failed"),failed:adminMessage("failed"),requested:adminMessage("requested"),rejected:adminMessage("rejected"),normal:adminMessage("normalOperation"),'read-only':adminMessage("readOnly"),lockdown:adminMessage("emergencyLockdown"),running:adminMessage("running"),paused:adminMessage("paused"),draining:adminMessage("waitingForRunningJobsToFinish"),'cloudflare-access':'Cloudflare Access',generic:adminMessage("generalPurposeCli"),ci:'CI',mcp:'MCP',codex:'Codex','claude-code':'Claude Code'};function displayLabel<T extends string | number | boolean>(v: T): string | T {const key=String(v);return Object.hasOwn(displayLabels,key)?displayLabels[key]??v:v}
 function linkageLabel(user: Pick<UserRow, 'credential' | 'identities'>){return [...new Set([...(user.credential?['password']:[]),...(user.identities??[]).map(x=>x.provider)])].map(displayLabel).join(', ')||adminMessage("notSet")}
