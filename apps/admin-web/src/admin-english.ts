@@ -86,6 +86,8 @@ export const english = {
     "Automatically update to the latest version",
   backUpAndRedeploy: "Back up the current state, then redeploy {releaseId}.",
   backups: "Backups",
+  backupIdle: "Idle",
+  backupStatusUnavailable: "Could not load backup and verification status.",
   backupsAndVerificationStatus:
     "Backup: {backupStatus} / Verification: {verificationStatus}",
   browserAuthenticationDetails:
@@ -458,6 +460,11 @@ export const english = {
   retentionCurrentPlan: "Current retention plan",
   retentionCurrentPolicy: "Current limits",
   retentionDaily: "Daily",
+  retentionEvery12Hours: "Every 12 hours",
+  retentionWeekly: "Weekly",
+  retentionCustomSchedule: "Custom",
+  retentionFreeBytes: "Free space on backup filesystem",
+  retentionLatestLocalBackup: "Latest local backup",
   retentionDeadline: "Retention deadline:",
   retentionDeadline2: "Retention deadline",
   retentionDeletedArchives: "Deleted backups",

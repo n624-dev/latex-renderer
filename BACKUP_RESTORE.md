@@ -30,9 +30,14 @@ newest local archive and the latest restore-verified archive are always kept.
 The plan warns if the protected archives alone exceed a limit. Uploaded copies
 follow their own retention policy.
 
-Run `n624-latex admin backup retention` to see the current policy, the configured
-schedule, archive sizes and available space, suggested limits, and the last
-pruning result. If there are no completed archives, run `n624-latex admin backup
+Use Admin Web or run `n624-latex admin backup status` to see the latest service
+results and the last successful restore verification. The backup retention
+section and `n624-latex admin backup retention` show the configured schedule,
+free space on the backup filesystem, the policy and suggested limits, and the
+last pruning result. The latest local backup time comes from the encrypted
+archive's last write time. Check the backup service result separately for
+failures, including a failed off-host upload. The CLI also lists archive sizes.
+If there are no completed archives, run `n624-latex admin backup
 create` and wait for it to finish. The suggested byte limit is
 `floor((free bytes on the backup filesystem + existing archive bytes - MIN_FREE_STORAGE_BYTES) / 4)`,
 with a minimum of zero. Divide that budget by the size of the latest backup and

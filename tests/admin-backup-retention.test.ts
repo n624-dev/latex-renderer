@@ -21,8 +21,12 @@ const archive = {
 const status = {
   archives: [archive],
   policy: null,
-  schedule: "daily",
+  schedule: "every-12-hours",
   freeBytes: 44,
+  latestBackup: {
+    archive: archive.name,
+    modifiedAt: "2026-11-28T00:02:00.000Z",
+  },
   candidates: { maxAgeDays: 1, maxGenerations: 1, maxTotalBytes: 11 },
   lastRun: null,
   latestVerification: null,

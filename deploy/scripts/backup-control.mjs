@@ -145,8 +145,12 @@ export async function handleBackupRequest(
     const publicRun = lastRun && { ...lastRun };
     if (publicPolicy) delete publicPolicy.previewToken;
     if (publicRun) delete publicRun.activePolicy;
+    const latest = archives[0];
     return {
-      archives,
+      archives: archives.map(({ name, bytes }) => ({ name, bytes })),
+      latestBackup: latest
+        ? { archive: latest.name, modifiedAt: latest.modifiedAt.toISOString() }
+        : null,
       freeBytes: Number(freeBytes),
       latestVerification,
       schedule,

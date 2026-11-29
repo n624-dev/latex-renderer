@@ -157,7 +157,8 @@ These examples use the standard Linux installation paths.
 ## Backups
 
 Owners can use `backup status`, `backup create`, and `backup verify` in
-`latex-render-admin`. Use `backup retention` to view local retention or preview
-proposed limits. `backup retention set` confirms the limits and prunes local
+`latex-render-admin`. Use `backup retention` to see the schedule, destination
+free space, latest local archive, and retention status, or to preview proposed
+limits. `backup retention set` confirms the limits and prunes local
 archives immediately. See the preview and confirmation commands in the
 [backup and restore guide](BACKUP_RESTORE.md#local-retention).

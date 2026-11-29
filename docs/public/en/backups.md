@@ -22,7 +22,7 @@ since: "v1.3.6"
 ## Create a backup manually {#手動で作成する}
 
 1. Sign in as an owner and open **Administration → System → Backups**.
-2. Choose **Create backup** and wait for completion.
+2. Choose **Create backup** and refresh the page to check the service result. Under **Latest local backup**, check the archive name and time. **Free space on backup filesystem** shows the space available at the backup destination.
 3. Choose **Verify latest backup**. Under **Last verification**, check the file name and verification time. Verification requires the decryption key on the server.
 
 ### Create and verify a backup from the command line {#コマンドで作成-検証する}

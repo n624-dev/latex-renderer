@@ -1299,13 +1299,26 @@ components:
               name: { type: string }
               bytes: { type: integer, minimum: 0 }
         freeBytes: { type: integer, minimum: 0 }
+        latestBackup:
+          type: [object, "null"]
+          description: Most recent completed local archive by archive name, when available.
+          required: [archive, modifiedAt]
+          properties:
+            archive: { type: string }
+            modifiedAt:
+              type: string
+              format: date-time
+              description: Last write time of the local encrypted archive.
         latestVerification:
           type: [object, "null"]
           required: [archive, verifiedAt]
           properties:
             archive: { type: string }
             verifiedAt: { type: string, format: date-time }
-        schedule: { type: string, const: daily }
+        schedule:
+          type: string
+          enum: [daily, every-12-hours, weekly, custom]
+          description: Preset reported by server Setup, or custom for an unrecognized managed timer drop-in.
         confirmationRequired:
           type: boolean
           description: Whether the saved policy still awaits its first confirmed prune.

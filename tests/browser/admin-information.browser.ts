@@ -355,11 +355,15 @@ async function fixture(
             bytes: 2000,
           })),
           freeBytes: 1000000,
+          latestBackup: {
+            archive: latestBackup,
+            modifiedAt: "2026-11-28T02:17:00.000Z",
+          },
           latestVerification: {
             archive: verifiedBackup,
             verifiedAt: "2026-11-27T03:00:00.000Z",
           },
-          schedule: "daily",
+          schedule: "every-12-hours",
           candidates: {
             maxAgeDays: 30,
             maxGenerations: 30,
@@ -555,8 +559,11 @@ async function fixture(
       "/system/ticket-keys": { activeKid: "fixture", verificationKids: [] },
       "/backups/status": {
         backup: { active: "inactive", result: "success" },
-        verification: { active: "inactive", result: "success" },
-        latestVerification: null,
+        verification: { active: "failed", result: "timeout" },
+        latestVerification: {
+          archive: verifiedBackup,
+          verifiedAt: "2026-11-27T03:00:00.000Z",
+        },
       },
       "/audit-logs": {
         items: [],
@@ -614,7 +621,18 @@ it.each([false, true])(
     const { page, errors, mutations, retention } = await fixture("system");
     retention.failPrune = failPrune;
     const summary = page.locator("#retention-summary");
-    expect(await summary.textContent()).toContain("毎日");
+    expect(await summary.textContent()).toContain("12時間ごと");
+    expect(await summary.textContent()).toContain("1,000,000");
+    expect(await summary.locator("dd").nth(2).textContent()).toContain(
+      latestBackup,
+    );
+    const backups = page.locator("#backups-content");
+    expect(
+      await backups.getByText("作成：待機中 ／ 検証：失敗 (timeout)").count(),
+    ).toBe(1);
+    expect(await backups.getByText("最終検証").textContent()).toContain(
+      verifiedBackup,
+    );
     expect(await summary.textContent()).toContain("前回の整理");
     expect(await summary.textContent()).toContain(previouslyDeletedBackup);
     expect(await summary.textContent()).toContain("削除対象の一覧を確定");
@@ -708,6 +726,12 @@ it.each([false, true])(
       "2 日 / 1 世代 / 0 バイト",
     );
     expect(await confirmButton.isDisabled()).toBe(true);
+    if (!failPrune) {
+      await page.reload();
+      expect(await age.inputValue()).toBe("2");
+      expect(await generations.inputValue()).toBe("1");
+      expect(await bytes.inputValue()).toBe("0");
+    }
     expect(errors).toEqual([]);
   },
 );

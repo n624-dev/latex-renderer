@@ -8,7 +8,9 @@ import { createBackups } from "../apps/admin-web/src/browser/admin/backups.js";
 import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
 
 const retentionStatus = {
-  schedule: "daily",
+  schedule: "custom",
+  freeBytes: 0,
+  latestBackup: null,
   policy: null,
   candidates: null,
   plan: { delete: [], protected: [], warnings: [] },
@@ -60,12 +62,17 @@ it.each([false, true])(
     );
     expect(root.innerHTML).toContain("Create backup");
     expect(root.innerHTML).toContain("Verify latest backup");
+    expect(root.innerHTML).toContain("Backup: Idle / Verification: Idle");
     expect(root.innerHTML).not.toContain("retention-form");
     expect(root.innerHTML).toContain(
       unavailable
         ? "Could not load backup retention status."
         : "Create the first backup to get suggested limits.",
     );
+    if (!unavailable) {
+      expect(root.innerHTML).toContain("Custom");
+      expect(root.innerHTML).toContain("0 byte");
+    }
   },
 );
 
