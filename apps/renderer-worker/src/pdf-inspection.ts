@@ -650,12 +650,29 @@ export function documentProbeSource(input: DocumentProbe): string {
 
 function documentProbeFontsSource(input: DocumentProbe) {
   return (input.fontFaces ?? []).map(
-    ({ postScriptName, characters }, index) => {
+    ({ postScriptName, characters, math }, index) => {
       // Names match the restricted PostScript alphabet. Characters enter TeX and
       // Lua only as decimal code points, with -1 for non-isolated characters.
       const points = documentProbeCharacters(characters).map(
         ({ point, isolated }) => (isolated ? point : -1),
       );
+      // Use luaotfload's raw OpenType metadata for this face. The scaled
+      // font can have math parameters supplied by luaotfload features.
+      const mathProbe =
+        math === true
+          ? `
+    local raw = data.shared and data.shared.rawdata
+    local metadata = raw and raw.metadata
+    local mathReport = "U"
+    if metadata and (data.format == "opentype" or data.format == "truetype") then
+      if type(metadata.math) == "table" and next(metadata.math) then
+        mathReport = "P"
+      elseif metadata.math == nil then
+        mathReport = "M"
+      end
+    end
+    report = report .. ":" .. mathReport`
+          : "";
       // A failed definition has no usable font record. The empty log argument
       // ends the marker line before TeX can append shipout output.
       return String.raw`\par\begingroup
@@ -685,7 +702,7 @@ function documentProbeFontsSource(input: DocumentProbe) {
         node.write(box)
         report = report .. "G"
       end
-    end
+    end${mathProbe}
   end
   texio.write_nl("log", "${documentProbeFontMarker} ${index} " .. report, "")
 }}\par\endgroup`;
@@ -707,7 +724,7 @@ async function compiledProbeCode(
     "",
   ).catch(() => "");
   const marker = new RegExp(
-    `^${documentProbeFontMarker} ([0-3]) ([FU]|L[GMU]{0,32})\\r?$`,
+    `^${documentProbeFontMarker} ([0-3]) ([FU]|L[GMU]{0,32}(?::[PMU])?)\\r?$`,
     "gm",
   );
   const reports = new Map<number, string>();

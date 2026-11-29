@@ -243,22 +243,30 @@ export function documentProbeEvidence(
   );
   if (!input.fontFaces) return evidence;
   const fontFaces = input.fontFaces.map(
-    ({ postScriptName, characters }, index): DocumentProbeFontResult => {
+    ({ postScriptName, characters, math }, index): DocumentProbeFontResult => {
       const points = documentProbeCharacters(characters);
       const report =
         input.engine === "lualatex" ? (encoded?.[index] ?? "") : "";
+      const [, glyphReport, mathReport] =
+        /^L([GMU]*)(?::([PMU]))?$/.exec(report) ?? [];
       let load: DocumentProbeFontResult["load"] = "not_checked";
       if (input.engine === "lualatex" && evidence.outcome === "timeout")
         load = "timeout";
       else if (report === "F") load = "load_failed";
-      else if (/^L[GMU]*$/.test(report) && report.length === points.length + 1)
-        load = "loaded";
+      else if (glyphReport?.length === points.length) load = "loaded";
+      let mathSupport: DocumentProbeFontResult["mathSupport"];
+      if (math === true) {
+        mathSupport = "not_checked";
+        if (load === "loaded" && mathReport === "P") mathSupport = "present";
+        if (load === "loaded" && mathReport === "M") mathSupport = "missing";
+      }
       return {
         postScriptName,
         load,
+        ...(mathSupport && { mathSupport }),
         glyphs: points.map(({ point, isolated }, glyph) => {
           const marker =
-            load === "loaded" && isolated ? report[glyph + 1] : "U";
+            load === "loaded" && isolated ? glyphReport?.[glyph] : "U";
           return {
             codePoint: formatCodePoint(point),
             outcome:

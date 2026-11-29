@@ -415,6 +415,11 @@ export function modelReadableContent(
               name: quoted(stringField(face, "postScriptName")),
               outcome: stringField(face, "load"),
             }) +
+            (typeof face.mathSupport === "string"
+              ? mcpText(locale, "probeFontMathOutcome", {
+                  outcome: face.mathSupport,
+                })
+              : "") +
             recordArray(face.glyphs)
               .map(
                 (glyph) =>
