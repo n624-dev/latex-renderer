@@ -1,6 +1,8 @@
 name: server-release
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version:
@@ -26,11 +28,12 @@ permissions:
   attestations: write
 
 concurrency:
-  group: server-release-${{ inputs.version }}
+  group: server-release-${{ inputs.version || github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -579,3 +582,43 @@ jobs:
           else
             echo "The immutable candidate and source-equivalence gate passed. Review every asset and notes, then publish the stable draft."
           fi
+
+  published-winget:
+    if: github.event_name == 'release' && !github.event.release.prerelease && github.repository == 'n624-dev/latex-renderer'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.13.0"
+      - name: Generate and validate the published WinGet manifests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $manifest = Join-Path $env:RUNNER_TEMP published-winget
+          node deploy/winget/published-manifest.mjs $env:RELEASE_TAG $manifest
+          ./deploy/winget/check-native.ps1 -Architecture x64 -ManifestDirectory $manifest
+      # Immutable releases cannot accept additional assets after publication.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget-manifests-${{ github.event.release.tag_name }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/published-winget/*.yaml
+          if-no-files-found: error
+
+  published-homebrew:
+    if: github.event_name == 'release' && !github.event.release.prerelease && github.repository == 'n624-dev/latex-renderer'
+    uses: ./.github/workflows/homebrew.yml
+    permissions:
+      contents: read
+      attestations: read
+    with:
+      published_stable: ${{ github.event.release.tag_name }}
