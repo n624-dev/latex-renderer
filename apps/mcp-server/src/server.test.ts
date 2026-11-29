@@ -228,7 +228,7 @@ describe("local MCP v2", () => {
       annotations: { destructiveHint: true },
     });
     const adopted = { projectId, adoptedRevisionId: revisionId };
-    const history = { revisionId, offset: 1 };
+    const history = { revisionId, offset: 1, includeDirectEdits: true };
     const changes = { expectedVersion: 1, entries: [] };
     const reviewInput = {
       revisionId,
@@ -281,7 +281,20 @@ describe("local MCP v2", () => {
         result: {
           ...adopted,
           conditions: { version: 1, entries: [], createdAt: job.createdAt },
-          revisionChanges: { revisionId, items: [], nextOffset: null },
+          revisionChanges: {
+            revisionId,
+            items: [
+              {
+                id: "change_fixture",
+                parentRevisionId: null,
+                draftVersion: null,
+                conditionsVersion: 1,
+                description: "Direct file edit",
+                createdAt: job.createdAt,
+              },
+            ],
+            nextOffset: null,
+          },
         },
       },
       {

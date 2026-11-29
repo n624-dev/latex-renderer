@@ -3,6 +3,7 @@ import {
   ProjectOperations,
   ProjectStorage,
   type RendererDatabase,
+  type RevisionHistoryRequest,
 } from "@latex-renderer/database";
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
 import type {
@@ -83,7 +84,7 @@ export class RemoteProjects {
     identity: RemoteMcpIdentity,
     projectId: string,
     conditionsVersion?: number,
-    history?: { revisionId: string; offset?: number | undefined },
+    history?: RevisionHistoryRequest,
   ) {
     requireScope(identity.scopes, "mcp:read");
     return new ProjectDocumentState(this.database).getWithHistory(
@@ -209,6 +210,7 @@ export class RemoteProjects {
     version: number,
     displayName: string,
     description?: string,
+    conditionsVersion?: number | null,
   ) {
     requireScope(identity.scopes, "mcp:render");
     const revision = await this.draftFiles.saveDraftRevision(
@@ -218,6 +220,7 @@ export class RemoteProjects {
       displayName,
       undefined,
       description,
+      conditionsVersion,
     );
     return {
       id: revision.id,
