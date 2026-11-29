@@ -8,7 +8,8 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { RendererClient } from "@latex-renderer/api-client";
 import {
-  acceptedJobRecovery,
+  renderFailureRecovery,
+  renderRecoveryMessage,
   compileProjectPdf,
   downloadJobArtifacts,
   openLocalTarget,
@@ -91,24 +92,24 @@ if (publicCommand) {
     .argument("<file>")
     .option("-o, --output <file>", humanText("writeThePdfToThisPath"))
     .action(async (input: string, options: { output?: string }) => {
-      let client: RendererClient;
-      try {
-        client = await configuredClient();
-      } catch (error) {
-        if (
-          (error as NodeJS.ErrnoException).code === "ENOENT" ||
-          (error as NodeJS.ErrnoException).code === "CREDENTIAL_NOT_FOUND"
-        )
-          throw new AppError(
-            "CREDENTIAL_REQUIRED",
-            "Run n624-latex setup to configure the renderer client",
-            401,
-          );
-        throw error;
-      }
-      const result = await runLocalRenderOperation((signal) =>
-        compileProjectPdf(client, input, { ...options, engine, signal }),
-      );
+      const result = await runLocalRenderOperation(async (signal) => {
+        let client: RendererClient;
+        try {
+          client = await configuredClient();
+        } catch (error) {
+          if (
+            (error as NodeJS.ErrnoException).code === "ENOENT" ||
+            (error as NodeJS.ErrnoException).code === "CREDENTIAL_NOT_FOUND"
+          )
+            throw new AppError(
+              "CREDENTIAL_REQUIRED",
+              "Run n624-latex setup to configure the renderer client",
+              401,
+            );
+          throw error;
+        }
+        return compileProjectPdf(client, input, { ...options, engine, signal });
+      });
       if (result.pdf !== undefined) {
         emitSuccess("compile", { jobId: result.job.id, pdf: result.pdf }, () =>
           process.stdout.write(`${result.pdf}\n`),
@@ -488,8 +489,7 @@ program
           "Specify either a project path or --source, not both",
           400,
         );
-      const client = await configuredClient(),
-        renderOptions = {
+      const renderOptions = {
           entrypoint: options.entrypoint,
           idempotencyKey: options.idempotencyKey,
           outputs:
@@ -501,11 +501,15 @@ program
             : { outputDirectory: options.output }),
           ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
         },
-        result = await runLocalRenderOperation((signal) =>
-          options.source === undefined
+        result = await runLocalRenderOperation(async (signal) => {
+          const client = await configuredClient();
+          return options.source === undefined
             ? renderProject(client, path ?? ".", { ...renderOptions, signal })
-            : renderSource(client, options.source, { ...renderOptions, signal }),
-        );
+            : renderSource(client, options.source, {
+                ...renderOptions,
+                signal,
+              });
+        });
       const pdf = result.artifacts.pdf;
       if (
         options.open === true &&
@@ -817,9 +821,11 @@ if (publicCommand && userArgs[0] === "admin") {
           error: normalized,
         });
       } else if (!(error instanceof CommanderError)) {
+        const recovery = renderRecoveryMessage(renderFailureRecovery(error));
         process.stderr.write(
           `${commandName}: ${error instanceof Error ? humanDiagnostic(error.message) : humanDiagnostic("Unknown error")}\n`,
         );
+        if (recovery) process.stderr.write(`${recovery}\n`);
       }
       process.exitCode =
         error instanceof CommanderError
@@ -914,13 +920,16 @@ function normalizeError(error: unknown): {
   status?: number;
   jobId?: string;
   lastStatus?: string | null;
+  admissionUncertain?: true;
+  idempotencyKey?: string;
+  sourceId?: string;
 } {
   if (error instanceof AppError)
     return {
       code: error.code,
       message: error.message,
       status: error.status,
-      ...acceptedJobRecovery(error),
+      ...renderFailureRecovery(error),
     };
   if (error instanceof CommanderError)
     return {

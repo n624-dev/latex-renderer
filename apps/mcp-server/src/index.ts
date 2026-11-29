@@ -15,7 +15,7 @@ const renderTimeoutMs = validateRenderTimeout(
   positiveDurationEnvironment(
     process.env,
     "LATEX_RENDER_MCP_TIMEOUT_MS",
-    10 * 60 * 1000,
+    30 * 60 * 1000,
     30 * 60 * 1000,
   ),
 );

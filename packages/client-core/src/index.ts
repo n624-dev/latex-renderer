@@ -190,6 +190,9 @@ interface RenderSubmissionOptions extends ClientCoreOptions {
   idempotencyKey?: string | undefined;
 }
 
+export const renderIdempotencyKeyPattern =
+  /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
+
 export interface RenderOptions extends RenderSubmissionOptions {
   entrypoint?: string;
   outputDirectory?: string;
@@ -391,13 +394,15 @@ export async function compileProjectPdf(
     }
   } catch (error) {
     if (jobId === undefined) throw error;
-    const reason: unknown = options.signal?.reason;
-    const cause = reason instanceof AppError ? reason : error;
+    const cause =
+      renderAbortReason(options.signal) ??
+      (error instanceof AppError ? error : undefined);
     throw new AppError(
-      cause instanceof AppError ? cause.code : "PDF_PUBLICATION_FAILED",
-      `${cause instanceof Error ? cause.message : "PDF could not be saved"} (job ${jobId})`,
-      cause instanceof AppError ? cause.status : 500,
-      { jobId },
+      cause?.code ?? "PDF_PUBLICATION_FAILED",
+      cause?.message ??
+        `${error instanceof Error ? error.message : "PDF could not be saved"} (job ${jobId})`,
+      cause?.status ?? 500,
+      { ...cause?.details, jobId },
     );
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
@@ -465,15 +470,42 @@ export async function readAcceptedJob(
   signal?: AbortSignal,
 ): Promise<JobResponse> {
   try {
-    signal?.throwIfAborted();
-    return await client.job(ticket.jobId, ticket.jobTicket, { signal });
-  } catch (cause) {
-    throw new AppError(
-      cause instanceof AppError ? cause.code : "RENDER_STATUS_UNAVAILABLE",
-      `Job ${ticket.jobId} was accepted. Check its status before submitting again.`,
-      cause instanceof AppError ? cause.status : 503,
-      { jobId: ticket.jobId, lastStatus: null },
+    return await abortable(signal, () =>
+      client.job(ticket.jobId, ticket.jobTicket, { signal }),
     );
+  } catch (error) {
+    const reason = renderAbortReason(signal);
+    const cause = reason ?? (error instanceof AppError ? error : undefined);
+    throw new AppError(
+      cause?.code ?? "RENDER_STATUS_UNAVAILABLE",
+      reason?.message ??
+        `Job ${ticket.jobId} was accepted. Check its status before submitting again.`,
+      cause?.status ?? 503,
+      { ...cause?.details, jobId: ticket.jobId, lastStatus: null },
+    );
+  }
+}
+
+function renderAbortReason(signal: AbortSignal | undefined) {
+  const reason: unknown = signal?.reason;
+  if (reason instanceof AppError) return reason;
+  // Callers can supply errors from a different copy of the shared package.
+  if (
+    reason instanceof Error &&
+    "code" in reason &&
+    typeof reason.code === "string"
+  ) {
+    const status =
+      "status" in reason && typeof reason.status === "number"
+        ? reason.status
+        : 499;
+    const details =
+      "details" in reason &&
+      typeof reason.details === "object" &&
+      reason.details !== null
+        ? { ...reason.details }
+        : undefined;
+    return new AppError(reason.code, reason.message, status, details);
   }
 }
 
@@ -484,6 +516,42 @@ export function acceptedJobRecovery(error: unknown) {
     return undefined;
   const status = JobStatusSchema.safeParse(details?.lastStatus);
   return { jobId, lastStatus: status.success ? status.data : null };
+}
+
+export function renderFailureRecovery(error: unknown) {
+  const accepted = acceptedJobRecovery(error);
+  const { admissionUncertain, idempotencyKey, sourceId } =
+    (error instanceof AppError ? error.details : undefined) ?? {};
+  if (
+    admissionUncertain !== true ||
+    typeof idempotencyKey !== "string" ||
+    !renderIdempotencyKeyPattern.test(idempotencyKey)
+  )
+    return accepted;
+  return {
+    ...accepted,
+    admissionUncertain: true as const,
+    idempotencyKey,
+    ...(typeof sourceId === "string" && /^source_[a-f0-9]{32}$/.test(sourceId)
+      ? { sourceId }
+      : {}),
+  };
+}
+
+export function renderRecoveryMessage(recovery?: {
+  admissionUncertain?: true | undefined;
+  idempotencyKey?: string | undefined;
+  sourceId?: string | undefined;
+  jobId?: string | undefined;
+}) {
+  const { admissionUncertain, idempotencyKey, sourceId, jobId } =
+    recovery ?? {};
+  if (admissionUncertain && idempotencyKey) {
+    const check = jobId ? `Check Job ${jobId}` : "Check by Job ID if known";
+    const source = sourceId ? ` for Source ${sourceId}` : "";
+    return `Job admission is uncertain. ${check}, or replay the same render request${source} with idempotency key ${idempotencyKey} within 24 hours of submission.`;
+  }
+  if (jobId) return `Check the status of Job ${jobId} before submitting again.`;
 }
 
 export async function renderSource(
@@ -537,15 +605,15 @@ async function completeAcceptedRender(
     );
     return { job, outputDirectory, artifacts };
   } catch (error) {
-    const reason: unknown = options.signal?.reason;
-    const cause = reason instanceof AppError ? reason : error;
+    const cause =
+      renderAbortReason(options.signal) ??
+      (error instanceof AppError ? error : undefined);
     throw new AppError(
-      cause instanceof AppError ? cause.code : "RENDER_INTERRUPTED",
-      cause instanceof AppError
-        ? cause.message
-        : "Local rendering workflow was interrupted after the server accepted the Job",
-      cause instanceof AppError ? cause.status : 500,
-      { jobId: ticket.jobId, lastStatus },
+      cause?.code ?? "RENDER_INTERRUPTED",
+      cause?.message ??
+        "Local rendering workflow was interrupted after the server accepted the Job",
+      cause?.status ?? 500,
+      { ...cause?.details, jobId: ticket.jobId, lastStatus },
     );
   }
 }
@@ -807,7 +875,7 @@ async function reserveAndUploadSource(
   };
 }
 
-function startSourceJob(
+async function startSourceJob(
   client: ClientTransport,
   sourceId: string,
   entrypoint: string,
@@ -819,14 +887,49 @@ function startSourceJob(
   }: RenderSubmissionOptions,
 ): Promise<SourceRenderResponse> {
   signal?.throwIfAborted();
-  return client.createSourceJob(
-    sourceId,
-    entrypoint,
-    idempotencyKey,
-    outputs,
-    engine,
-    { signal },
-  );
+  if (!renderIdempotencyKeyPattern.test(idempotencyKey))
+    throw new AppError(
+      "INVALID_IDEMPOTENCY_KEY",
+      "Invalid render idempotency key",
+      400,
+    );
+  try {
+    return await abortable(signal, () =>
+      client.createSourceJob(
+        sourceId,
+        entrypoint,
+        idempotencyKey,
+        outputs,
+        engine,
+        { signal },
+      ),
+    );
+  } catch (error) {
+    const cause =
+      renderAbortReason(signal) ??
+      (error instanceof AppError ? error : undefined);
+    if (
+      !signal?.aborted &&
+      cause &&
+      cause.status < 500 &&
+      cause.status !== 408 &&
+      !["IDEMPOTENCY_INCOMPLETE", "IDEMPOTENCY_IN_PROGRESS"].includes(cause.code)
+    )
+      throw error;
+    const accepted = acceptedJobRecovery(error) ?? acceptedJobRecovery(cause);
+    throw new AppError(
+      cause?.code ?? "RENDER_ADMISSION_UNCERTAIN",
+      cause?.message ?? "The server did not return a Job admission reply.",
+      cause?.status ?? 503,
+      {
+        ...cause?.details,
+        ...accepted,
+        admissionUncertain: true,
+        idempotencyKey,
+        sourceId,
+      },
+    );
+  }
 }
 
 export async function createProjectArchive(

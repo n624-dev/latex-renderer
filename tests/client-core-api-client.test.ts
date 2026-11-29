@@ -10,20 +10,23 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { JobResponse } from "@latex-renderer/contracts";
-import { AppError } from "@latex-renderer/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RendererClient } from "../packages/api-client/src/index.js";
 import {
   acceptedJobRecovery,
+  createSourceRenderJob,
+  renderFailureRecovery,
   renderProject,
   renderSource,
   withClientOperationDeadline,
   type ClientCoreEvent,
 } from "../packages/client-core/src/index.js";
+import type { JobResponse } from "../packages/contracts/src/index.js";
+import { AppError } from "@latex-renderer/shared";
 
 const wireSourceId = `source_${"c".repeat(32)}`;
 const wireJobId = `job_${"b".repeat(32)}`;
+const wireAdmission = "POST /api/v1/render-tickets";
 const wireTicket = "initial-job-ticket-fixture";
 const wireJob = `GET /api/v1/jobs/${wireJobId}`;
 const wireRenew = `POST /api/v1/job-tickets/${wireJobId}`;
@@ -169,8 +172,8 @@ describe("client core", () => {
         ["GET /api/v1/source-tickets", undefined],
         ["POST /api/v1/source-tickets", undefined],
         ["PUT /upload", undefined],
-        ["POST /api/v1/render-tickets", undefined],
-        [`GET /api/v1/jobs/${wireJobId}`, null],
+        [wireAdmission, undefined],
+        [wireJob, null],
         [`GET /api/v1/jobs/${wireJobId}/artifacts/result.pdf`, "succeeded"],
       ] as const)("interrupts a stalled %s", async (phase, lastStatus) => {
         const root = await temporaryRoot();
@@ -183,7 +186,22 @@ describe("client core", () => {
         const reached = deferred<AbortSignal | undefined>();
         const controller = new AbortController();
         const cancel = new AppError("CLIENT_CANCELED", "Canceled locally", 499);
+        const admissionKeys: (string | null)[] = [];
+        const uploadDelay =
+          interruption === "timeout" &&
+          (phase === wireAdmission || phase === wireJob)
+            ? 75
+            : 0;
         const client = renderWire((route, init) => {
+          if (route === wireAdmission)
+            admissionKeys.push(
+              new Headers(init?.headers).get("Idempotency-Key"),
+            );
+          if (route === "PUT /upload" && uploadDelay > 0)
+            return new Response(init?.body).arrayBuffer().then(async () => {
+              await vi.advanceTimersByTimeAsync(uploadDelay);
+              return new Response(null, { status: 204 });
+            });
           if (route !== phase) return;
           const signal = init?.signal ?? undefined;
           if (lastStatus === "succeeded")
@@ -220,7 +238,7 @@ describe("client core", () => {
         const signal = await Promise.race([reached.promise, result]);
         expect(signal).toBeInstanceOf(AbortSignal);
         if (interruption === "cancel") controller.abort(cancel);
-        else await vi.advanceTimersByTimeAsync(100);
+        else await vi.advanceTimersByTimeAsync(100 - uploadDelay);
 
         const error = await result;
         expect(error).toMatchObject({
@@ -228,12 +246,25 @@ describe("client core", () => {
             interruption === "cancel"
               ? "CLIENT_CANCELED"
               : "CLIENT_OPERATION_TIMEOUT",
+          message:
+            interruption === "cancel"
+              ? cancel.message
+              : "The local operation timed out. Check the status of any accepted Job before submitting again.",
+          status: interruption === "cancel" ? cancel.status : 504,
         });
         expect(acceptedJobRecovery(error)).toEqual(
           lastStatus === undefined
             ? undefined
             : { jobId: wireJobId, lastStatus },
         );
+        if (phase === wireAdmission) {
+          expect(admissionKeys).toHaveLength(1);
+          expect(renderFailureRecovery(error)).toEqual({
+            admissionUncertain: true,
+            idempotencyKey: admissionKeys[0],
+            sourceId: wireSourceId,
+          });
+        }
         expect(events.filter(({ type }) => type === "job.queued")).toEqual(
           lastStatus === undefined
             ? []
@@ -253,6 +284,62 @@ describe("client core", () => {
       });
     },
   );
+
+  it.each([wireAdmission, wireJob])(
+    "bounds the %s call even when the underlying request ignores abort",
+    async (phase) => {
+      const reached = deferred<AbortSignal | undefined>();
+      const client = renderWire((route, init) => {
+        if (route !== phase) return;
+        reached.resolve(init?.signal ?? undefined);
+        return new Promise<Response>(() => {});
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const response = withClientOperationDeadline((signal) =>
+        createSourceRenderJob(client, wireSourceId, "main.tex", { signal }),
+      ).catch((error: unknown) => error);
+      const signal = await Promise.race([reached.promise, response]);
+      expect(signal).toBeInstanceOf(AbortSignal);
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(signal).toHaveProperty("aborted", true);
+      expect(await response).toMatchObject({
+        code: "CLIENT_OPERATION_TIMEOUT",
+        message:
+          "The local operation timed out. Check the status of any accepted Job before submitting again.",
+        details:
+          phase === wireAdmission
+            ? { admissionUncertain: true }
+            : { jobId: wireJobId, lastStatus: null },
+      });
+    },
+  );
+
+  it("keeps the Job ID from a partial admission reply", async () => {
+    const client = renderWire((route) => {
+      if (route === wireAdmission) return Response.json({ jobId: wireJobId });
+    });
+    await expect(renderSource(client, wireSourceId)).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+      details: { admissionUncertain: true, jobId: wireJobId, lastStatus: null },
+    });
+  });
+
+  it("preserves an explicit server rejection", async () => {
+    const client = renderWire((route) => {
+      if (route === wireAdmission)
+        return Response.json(
+          {
+            error: { code: "SOURCE_NOT_READY", message: "Source is not ready" },
+          },
+          { status: 409 },
+        );
+    });
+    await expect(renderSource(client, wireSourceId)).rejects.toMatchObject({
+      code: "SOURCE_NOT_READY",
+      status: 409,
+      details: undefined,
+    });
+  });
 });
 
 function deferred<T>() {

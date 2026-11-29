@@ -242,7 +242,18 @@ export class RendererClient {
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
       },
     );
-    return sourceRenderResponseSchema.parse(await responseJson(response));
+    const value = await responseJson(response);
+    const result = sourceRenderResponseSchema.safeParse(value);
+    if (result.success) return result.data;
+    const identity = sourceRenderResponseSchema
+      .pick({ jobId: true })
+      .safeParse(value);
+    throw new AppError(
+      "INVALID_RESPONSE",
+      "Server returned an incomplete Job admission response",
+      502,
+      identity.success ? { jobId: identity.data.jobId } : undefined,
+    );
   }
   async listProjects(
     options: {

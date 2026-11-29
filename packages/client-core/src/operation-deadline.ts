@@ -2,7 +2,10 @@ import { AppError } from "@latex-renderer/shared";
 
 export async function withClientOperationDeadline<T>(
   operation: (signal: AbortSignal) => Promise<T>,
-  options: { signal?: AbortSignal | undefined; timeoutMs?: number } = {},
+  options: {
+    signal?: AbortSignal | undefined;
+    timeoutMs?: number | undefined;
+  } = {},
 ): Promise<T> {
   const controller = new AbortController();
   const signal = options.signal
