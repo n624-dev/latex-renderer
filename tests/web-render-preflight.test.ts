@@ -550,7 +550,7 @@ describe("Web render ZIP preflight", () => {
           );
         else
           expect(assign).toHaveBeenCalledExactlyOnceWith(
-            action === "retry" ? `/app/jobs/${retryId}/` : "/app/jobs/",
+            action === "retry" ? `/app/jobs/${retryId}/` : "/app/history/",
           );
       });
       expect(mutations).toHaveLength(1);
