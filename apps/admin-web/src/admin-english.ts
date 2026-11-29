@@ -43,9 +43,13 @@ export const english = {
   alsoExportMathAndTikzAs: "Also export math and TikZ as SVG",
   apiDocumentation: "API documentation",
   apiKeyCopiedStoreItSecurely: "API key copied. Store it securely.",
+  apiKeyCreateReceiptUncertain:
+    "The server may have issued the API key, but receipt could not be confirmed. Before retrying, check the API keys list or recent api_key.created audit entries. Match the name {name}, service account ID {account}, and creation time. Once you identify the new key, revoke it and issue a fresh key.",
   apiKeyDetails: "API key details",
   apiKeyIssued: "API key issued",
   apiKeyRevoked: "API key revoked.",
+  apiKeyRotateReceiptUncertain:
+    "The server may have rotated the API key, but receipt could not be confirmed. Before retrying, check recent api_key.rotated audit entries. Find the entry whose metadata field replaces matches {id}. Use its target ID to find the new key in the API keys list, revoke it, and issue a fresh key.",
   apiKeyRotated: "API key rotated.",
   apiKeyScopePolicy: "API key scope policy",
   apiKeys: "API keys",

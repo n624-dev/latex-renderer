@@ -1,3 +1,4 @@
+import { ApiKeyReceiptUncertainError } from "@latex-renderer/shared/api-key-receipt";
 import type { ApiKeyRow, Page, ServiceAccountRow } from "./list-responses.js";
 import type { AdminView } from "./view.js";
 import { formText, requireElement } from "./view.js";
@@ -9,7 +10,7 @@ interface IssuedCredential {
 type Scope = readonly [value: string, label: string, selected?: boolean];
 
 export function createKeys({
-  adminMessage, bindAction, bindPagedChoices, confirmDialog, credentialDialog, details, err, esc, fmt, formDialog, jsonBody, me, nextPage, out, request, section, table
+  adminMessage, bindAction, bindPagedChoices, closeAdminDialog, confirmDialog, credentialDialog, details, err, esc, fmt, formDialog, jsonBody, me, nextPage, ok, out, request, section, table
 }: AdminView) {
 let keysGeneration = 0;
 
@@ -20,6 +21,29 @@ function invalidateKeys() {
 function showIssuedCredential(result: IssuedCredential) {
   credentialDialog(result.apiKey);
   void keys(() => { err.textContent = adminMessage("apiKeyIssued"); });
+}
+
+async function issueCredential(
+  dialog: HTMLDialogElement,
+  path: string,
+  body: unknown,
+  guidance: string,
+): Promise<IssuedCredential> {
+  const generation = keysGeneration;
+  try {
+    return (await request(path, { method: "POST", ...jsonBody(body) }, guidance)) as IssuedCredential;
+  } catch (error) {
+    if (
+      error instanceof ApiKeyReceiptUncertainError &&
+      generation === keysGeneration
+    ) {
+      if (dialog.open) closeAdminDialog(dialog);
+      ok.textContent = "";
+      err.textContent = error.message;
+      void keys(() => {});
+    }
+    throw error;
+  }
 }
 
 function keys(onError?: () => void): Promise<void> {
@@ -82,13 +106,17 @@ async function renderKeys(generation: number) {
       wide:true,
       reload:false,
       afterSuccess:showIssuedCredential,
-      onSubmit:async f=>{
+      onSubmit:async (f, d)=>{
         if(isLoading())throw new Error(adminMessage("processing"));
         const scopes=f.getAll('scope').map(String),expires=formText(f,'expiresAt','');
         if(!scopes.length)throw new Error(adminMessage("selectAtLeastOneScope"));
-        return request('/service-accounts/'+encodeURIComponent(formText(f,'account'))+ '/api-keys',{
-          method:'POST',...jsonBody({name:f.get('name'),scopes,expiresAt:expires?new Date(expires).toISOString():null})
-        }) as Promise<IssuedCredential>;
+        const account = formText(f, "account"), name = formText(f, "name");
+        return issueCredential(
+          d,
+          `/service-accounts/${encodeURIComponent(account)}/api-keys`,
+          { name, scopes, expiresAt: expires ? new Date(expires).toISOString() : null },
+          adminMessage("apiKeyCreateReceiptUncertain", { name, account }),
+        );
       }
     });
     const isLoading=bindPagedChoices<ServiceAccountRow>(dialog,{
@@ -107,7 +135,25 @@ async function renderKeys(generation: number) {
     kind.onchange=syncKind;
     syncKind();
   };
-  bindAction('[data-k-rotate]',b=>confirmDialog({title:adminMessage("rotateApiKey"),description:b.dataset.kRotate,summary:("<div class=\"notice warning\">"+esc(adminMessage("theOldKeyWillBeRevoked"))+"</div>"),submitLabel:adminMessage("rotate"),danger:true,successMessage:adminMessage("apiKeyRotated"),reload:false,afterSuccess:showIssuedCredential,onSubmit:async()=>{const v=await request('/api-keys/'+String(b.dataset.kRotate)+'/rotate',{method:'POST',...jsonBody({})}) as IssuedCredential;return v}}));
+  bindAction("[data-k-rotate]", (button) => {
+    const id = String(button.dataset.kRotate);
+    return confirmDialog({
+      title: adminMessage("rotateApiKey"),
+      description: id,
+      summary: `<div class="notice warning">${esc(adminMessage("theOldKeyWillBeRevoked"))}</div>`,
+      submitLabel: adminMessage("rotate"),
+      danger: true,
+      successMessage: adminMessage("apiKeyRotated"),
+      reload: false,
+      afterSuccess: showIssuedCredential,
+      onSubmit: (_form, dialog) => issueCredential(
+        dialog,
+        `/api-keys/${encodeURIComponent(id)}/rotate`,
+        {},
+        adminMessage("apiKeyRotateReceiptUncertain", { id }),
+      ),
+    });
+  });
   bindAction('[data-k-revoke]',b=>confirmDialog({title:adminMessage("revokeApiKey"),description:b.dataset.kRevoke,summary:("<div class=\"notice warning\">"+esc(adminMessage("thisApiKeyWillBeRevoked"))+"</div>"),submitLabel:adminMessage("revoke"),danger:true,successMessage:adminMessage("apiKeyRevoked"),onSubmit:()=>request('/api-keys/'+String(b.dataset.kRevoke)+'/revoke',{method:'POST',...jsonBody({})})}));
   bindAction('[data-k-detail]',b=>details(k.items.find(item=>item.id===b.dataset.kDetail),adminMessage("apiKeyDetails")));
 }
