@@ -16,6 +16,8 @@ import {
   ensureSecureDirectory,
   getJob,
   readAcceptedJob,
+  renderFailureRecovery,
+  renderIdempotencyKeyPattern,
   renderProject,
   requestJobAction,
   uploadProjectSource,
@@ -47,6 +49,8 @@ import {
 } from "@latex-renderer/shared";
 import { z } from "zod";
 
+export { renderRecoveryMessage } from "@latex-renderer/client-core";
+
 export const MCP_TOOL_NAMES = [
   "upload_source",
   "create_render_job",
@@ -70,7 +74,7 @@ export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 export const mcpJobIdSchema = z.string().regex(/^job_[a-f0-9]{32}$/);
 export const renderIdempotencyKeySchema = z
   .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/)
+  .regex(renderIdempotencyKeyPattern)
   .optional()
   .describe(
     "After a lost reply, reuse the key with the same inputs within 24 hours of submission. Use a new key for a new Job.",
@@ -139,6 +143,9 @@ const errorSchema = z
       .regex(/^job_[a-f0-9]{32}$/)
       .optional(),
     lastStatus: z.string().nullable().optional(),
+    admissionUncertain: z.literal(true).optional(),
+    idempotencyKey: renderIdempotencyKeySchema,
+    sourceId: createRenderJobInputSchema.shape.sourceId.optional(),
   })
   .strict();
 const artifactSchema = z
@@ -472,6 +479,7 @@ export function createMcpOperations(
   options: McpOperationsOptions = {},
 ): McpOperations {
   const allowedRoots = lazyAllowedRoots(options.allowedRoots);
+  const { renderTimeoutMs } = options;
   const client =
     options.clientFactory ??
     (async () => {
@@ -517,7 +525,7 @@ export function createMcpOperations(
             ),
           },
         }),
-        { signal: requestSignal },
+        { signal: requestSignal, timeoutMs: renderTimeoutMs },
       ),
     renderProject: (
       directory,
@@ -546,9 +554,6 @@ export function createMcpOperations(
           if (event.type === "job.status")
             recovery = { jobId: event.jobId, lastStatus: event.status };
         },
-        ...(options.renderTimeoutMs === undefined
-          ? {}
-          : { pollTimeoutMs: options.renderTimeoutMs }),
       }).catch((error: unknown) => {
         if (acceptedJobRecovery(error) !== undefined) throw error;
         if (recovery === undefined) throw error;
@@ -578,7 +583,7 @@ export function createMcpOperations(
           status: 422,
         },
       };
-    }, { signal: requestSignal }),
+    }, { signal: requestSignal, timeoutMs: renderTimeoutMs }),
     getRenderStatus: (jobId, requestSignal) => withClientOperationDeadline(async (signal) => ({
       success: true,
       operation: "get_render_status",
@@ -598,9 +603,6 @@ export function createMcpOperations(
         {
           ...(previewPages === undefined ? {} : { previewPages }),
           signal,
-          ...(options.renderTimeoutMs === undefined
-            ? {}
-            : { pollTimeoutMs: options.renderTimeoutMs }),
         },
       );
       return {
@@ -612,7 +614,7 @@ export function createMcpOperations(
           artifacts: summarizeLocalArtifacts(downloaded.artifacts),
         },
       };
-    }, { signal: requestSignal }),
+    }, { signal: requestSignal, timeoutMs: renderTimeoutMs }),
     cancelRender: async (jobId) => ({
       success: true,
       operation: "cancel_render",
@@ -756,7 +758,7 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
     error: {
       ...normalized,
       message: redactSecrets(normalized.message),
-      ...acceptedJobRecovery(error),
+      ...renderFailureRecovery(error),
     },
   };
 }

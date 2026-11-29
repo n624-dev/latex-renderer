@@ -43,6 +43,22 @@ export function findOperationRequest(
   timestamp: string,
   matchesLegacyRequest?: (resourceId: string) => boolean,
 ): string | undefined {
+  return findOperationRequestRecord(
+    database,
+    actor,
+    request,
+    timestamp,
+    matchesLegacyRequest,
+  )?.resourceId;
+}
+
+export function findOperationRequestRecord(
+  database: RendererDatabase,
+  actor: RequestActor,
+  request: OperationRequest | undefined,
+  timestamp: string,
+  matchesLegacyRequest?: (resourceId: string) => boolean,
+) {
   if (!request) return undefined;
   const record = database.security.idempotency(
     actor.type,
@@ -67,7 +83,7 @@ export function findOperationRequest(
       "The accepted request is unavailable",
       409,
     );
-  return record.resource_id;
+  return { resourceId: record.resource_id, responseJson: record.response_json };
 }
 
 export function recordOperationRequest(

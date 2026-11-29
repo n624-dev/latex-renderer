@@ -2,21 +2,24 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { RendererClient } from "../packages/api-client/src/index.js";
 import { ApiKeyService } from "@latex-renderer/auth";
 import {
   artifactStoragePath,
   RendererDatabase,
 } from "@latex-renderer/database";
-import { gatewayRoute, proxyGatewayJson } from "../packages/gateway-core/src/index.js";
-import { createMcpOperations } from "../packages/mcp-core/src/index.js";
-import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { sha256Hex } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import { RendererClient } from "../packages/api-client/src/index.js";
+import {
+  gatewayRoute,
+  proxyGatewayJson,
+} from "../packages/gateway-core/src/index.js";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
+import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 
 const origin = "https://latex.example.com";

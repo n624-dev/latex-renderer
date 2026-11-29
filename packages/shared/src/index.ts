@@ -135,6 +135,32 @@ export class AppError extends Error {
   }
 }
 
+/** Bound the wait even when the underlying operation ignores the signal. */
+export async function abortable<T>(
+  signal: AbortSignal | undefined,
+  operation: () => Promise<T>,
+): Promise<T> {
+  if (!signal) return operation();
+  signal.throwIfAborted();
+  let onAbort = () => {};
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      const reason: unknown = signal.reason;
+      reject(
+        reason instanceof Error
+          ? reason
+          : new Error("Client operation aborted", { cause: reason }),
+      );
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([operation(), aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 /** Allowlisted public recovery metadata for preview errors. */
 export function publicPreviewErrorDetails(
   error: unknown,
