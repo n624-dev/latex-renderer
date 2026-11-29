@@ -384,9 +384,10 @@ setup
   .command("status")
   .description(humanText("inspectTheManagedClientWithoutChanging"))
   .action(async (options: SetupCommandOptions) => {
-    const result = await inspectSetup(
-      setupCoreOptions(setupSubcommandOptions(options)),
-    );
+    const result = await inspectSetup({
+      ...setupCoreOptions(setupSubcommandOptions(options)),
+      profile: activeProfile(),
+    });
     emitSuccess("setup.status", result, () => printSetupStatus(result));
     if (result.status !== "healthy") process.exitCode = 2;
   });
@@ -454,7 +455,10 @@ program
   .option("--install-directory <path>", humanText("managedInstallationDirectory"))
   .option("--bin-directory <path>", humanText("commandLauncherDirectory"))
   .action(async (options: SetupCommandOptions) => {
-    const result = await doctorSetup(setupCoreOptions(options));
+    const result = await doctorSetup({
+      ...setupCoreOptions(options),
+      profile: activeProfile(),
+    });
     emitSuccess("doctor", result, () => printSetupStatus(result));
     if (result.status !== "healthy") process.exitCode = 2;
   });
