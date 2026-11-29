@@ -14,18 +14,20 @@ export class SecurityRepository {
         resource_id: string | null;
         request_hash: string;
         response_code: number | null;
+        response_json: string | null;
         expires_at: string;
       }
     | undefined {
     return this.db
       .prepare(
-        `SELECT resource_id,request_hash,response_code,expires_at FROM idempotency_records WHERE actor_type=? AND actor_id=? AND operation=? AND key_hash=? AND expires_at>?`,
+        `SELECT resource_id,request_hash,response_code,response_json,expires_at FROM idempotency_records WHERE actor_type=? AND actor_id=? AND operation=? AND key_hash=? AND expires_at>?`,
       )
       .get(actorType, actorId, operation, keyHash, now) as
       | {
           resource_id: string | null;
           request_hash: string;
           response_code: number | null;
+          response_json: string | null;
           expires_at: string;
         }
       | undefined;
