@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import {
   projectDocumentConditionsSchema,
   projectReviewChecksSchema,
@@ -15,29 +16,47 @@ export type RevisionHistoryRequest = {
   includeDirectEdits?: boolean | undefined;
 };
 
-export class ProjectDocumentState {
-  constructor(private readonly db: RendererDatabase) {}
-
-  clearDeletedProjectContent(projectId: string): void {
-    this.db.raw.prepare(
-      "UPDATE project_revision_changes SET description='' WHERE project_id=?",
-    ).run(projectId);
-    this.db.raw.prepare(
-      `UPDATE project_pdf_reviews
+export function scrubDeletedProjectContent(
+  db: DatabaseSync,
+  projectId: string,
+): boolean {
+  if (!db.isTransaction)
+    throw new Error("Deleted Project scrubbing requires a write transaction");
+  // Claim the Project and record completion with the same commit as the scrub.
+  const marked = db
+    .prepare(
+      `UPDATE projects SET document_content_scrubbed=1
+       WHERE id=? AND deleted_at IS NOT NULL AND document_content_scrubbed=0`,
+    )
+    .run(projectId);
+  if (marked.changes !== 1) return false;
+  db.prepare(
+    "UPDATE project_revision_changes SET description='' WHERE project_id=?",
+  ).run(projectId);
+  db.prepare(
+    `UPDATE project_pdf_reviews
          SET review_json=json_set(review_json, '$.checks', (
            SELECT json_group_array(json_remove(value, '$.note'))
            FROM json_each(project_pdf_reviews.review_json, '$.checks')
          ))
        WHERE project_id=?`,
-    ).run(projectId);
-    this.db.raw.prepare(
-      `DELETE FROM project_document_conditions AS conditions
+  ).run(projectId);
+  db.prepare(
+    `DELETE FROM project_document_conditions AS conditions
        WHERE conditions.project_id=?
          AND NOT EXISTS (SELECT 1 FROM project_revision_changes AS changes
            WHERE changes.project_id=conditions.project_id AND changes.conditions_version=conditions.version)
          AND NOT EXISTS (SELECT 1 FROM project_pdf_reviews AS reviews
            WHERE reviews.project_id=conditions.project_id AND reviews.conditions_version=conditions.version)`,
-    ).run(projectId);
+  ).run(projectId);
+  return true;
+}
+
+export class ProjectDocumentState {
+  constructor(private readonly db: RendererDatabase) {}
+
+  clearDeletedProjectContent(projectId: string): void {
+    scrubDeletedProjectContent(this.db.raw, projectId);
   }
 
   get(actor: ProjectActor, projectId: string, version?: number) {
