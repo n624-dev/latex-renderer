@@ -6,6 +6,7 @@ const en = {
   previewSettings: "PDF display settings",
   insertSymbols: "Insert a symbol",
   close: "Close",
+  retrySave: "Retry save",
 };
 
 export type EditorChromeMessage = keyof typeof en;
@@ -18,6 +19,7 @@ export const editorChrome = {
     previewSettings: "PDFの表示設定",
     insertSymbols: "記号を入力",
     close: "閉じる",
+    retrySave: "保存を再試行",
   },
   "zh-CN": {
     manageFiles: "管理文件",
@@ -25,6 +27,7 @@ export const editorChrome = {
     previewSettings: "PDF 显示设置",
     insertSymbols: "插入符号",
     close: "关闭",
+    retrySave: "重试保存",
   },
   ko: {
     manageFiles: "파일 관리",
@@ -32,6 +35,7 @@ export const editorChrome = {
     previewSettings: "PDF 표시 설정",
     insertSymbols: "기호 삽입",
     close: "닫기",
+    retrySave: "저장 다시 시도",
   },
   es: {
     manageFiles: "Gestionar archivos",
@@ -39,6 +43,7 @@ export const editorChrome = {
     previewSettings: "Ajustes de visualización del PDF",
     insertSymbols: "Insertar un símbolo",
     close: "Cerrar",
+    retrySave: "Reintentar guardado",
   },
   pt: {
     manageFiles: "Gerir ficheiros",
@@ -46,6 +51,7 @@ export const editorChrome = {
     previewSettings: "Definições de visualização do PDF",
     insertSymbols: "Inserir um símbolo",
     close: "Fechar",
+    retrySave: "Tentar guardar novamente",
   },
   fr: {
     manageFiles: "Gérer les fichiers",
@@ -53,6 +59,7 @@ export const editorChrome = {
     previewSettings: "Paramètres d’affichage du PDF",
     insertSymbols: "Insérer un symbole",
     close: "Fermer",
+    retrySave: "Réessayer d’enregistrer",
   },
   de: {
     manageFiles: "Dateien verwalten",
@@ -60,6 +67,7 @@ export const editorChrome = {
     previewSettings: "PDF-Anzeigeeinstellungen",
     insertSymbols: "Symbol einfügen",
     close: "Schließen",
+    retrySave: "Erneut speichern",
   },
   it: {
     manageFiles: "Gestisci file",
@@ -67,6 +75,7 @@ export const editorChrome = {
     previewSettings: "Impostazioni di visualizzazione del PDF",
     insertSymbols: "Inserisci un simbolo",
     close: "Chiudi",
+    retrySave: "Riprova a salvare",
   },
   ru: {
     manageFiles: "Управление файлами",
@@ -74,6 +83,7 @@ export const editorChrome = {
     previewSettings: "Настройки отображения PDF",
     insertSymbols: "Вставить символ",
     close: "Закрыть",
+    retrySave: "Повторить сохранение",
   },
   tr: {
     manageFiles: "Dosyaları yönet",
@@ -81,6 +91,7 @@ export const editorChrome = {
     previewSettings: "PDF görüntüleme ayarları",
     insertSymbols: "Simge ekle",
     close: "Kapat",
+    retrySave: "Kaydetmeyi yeniden dene",
   },
   pl: {
     manageFiles: "Zarządzaj plikami",
@@ -88,6 +99,7 @@ export const editorChrome = {
     previewSettings: "Ustawienia wyświetlania PDF",
     insertSymbols: "Wstaw symbol",
     close: "Zamknij",
+    retrySave: "Ponów zapisywanie",
   },
   cs: {
     manageFiles: "Spravovat soubory",
@@ -95,6 +107,7 @@ export const editorChrome = {
     previewSettings: "Nastavení zobrazení PDF",
     insertSymbols: "Vložit symbol",
     close: "Zavřít",
+    retrySave: "Zkusit uložit znovu",
   },
   nl: {
     manageFiles: "Bestanden beheren",
@@ -102,6 +115,7 @@ export const editorChrome = {
     previewSettings: "PDF-weergave-instellingen",
     insertSymbols: "Symbool invoegen",
     close: "Sluiten",
+    retrySave: "Opnieuw opslaan",
   },
   sv: {
     manageFiles: "Hantera filer",
@@ -109,6 +123,7 @@ export const editorChrome = {
     previewSettings: "Visningsinställningar för PDF",
     insertSymbols: "Infoga en symbol",
     close: "Stäng",
+    retrySave: "Försök spara igen",
   },
   no: {
     manageFiles: "Behandle filer",
@@ -116,6 +131,7 @@ export const editorChrome = {
     previewSettings: "Visningsinnstillinger for PDF",
     insertSymbols: "Sett inn et symbol",
     close: "Lukk",
+    retrySave: "Prøv å lagre på nytt",
   },
   da: {
     manageFiles: "Administrer filer",
@@ -123,6 +139,7 @@ export const editorChrome = {
     previewSettings: "Visningsindstillinger for PDF",
     insertSymbols: "Indsæt et symbol",
     close: "Luk",
+    retrySave: "Prøv at gemme igen",
   },
   fi: {
     manageFiles: "Hallitse tiedostoja",
@@ -130,6 +147,7 @@ export const editorChrome = {
     previewSettings: "PDF-näkymän asetukset",
     insertSymbols: "Lisää merkki",
     close: "Sulje",
+    retrySave: "Yritä tallentaa uudelleen",
   },
 } satisfies Record<DisplayLocale, typeof en>;
 
