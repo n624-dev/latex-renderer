@@ -16,10 +16,9 @@ import {
   readSourceLimits,
   runBoundedBatch,
   sha256Hex,
-  storedZipSize,
   uploadRenderZip,
   zipSingleTex,
-  zipStoredFiles,
+  zipSourceFiles,
   withAdminJobTicket,
   type RenderFetch,
 } from "../apps/admin-web/src/assets/render-script.js";
@@ -302,11 +301,14 @@ describe("Web render ZIP preflight", () => {
         bytes: new Uint8Array(0),
       })),
     ];
-    const size = storedZipSize(
-      files.map(({ name, bytes }) => ({ name, size: bytes.length })),
-    );
-    const archive = zipStoredFiles(files, files.length);
-    expect(archive.length).toBe(size);
+    const archive = zipSourceFiles(files, files.length);
+    const size = archive.length;
+    expect(() =>
+      zipSourceFiles(files, files.length, {
+        maxBytes: size - 1,
+        error: () => new Error("archive limit"),
+      }),
+    ).toThrow("archive limit");
     const limits = readSourceLimits({
       maxUploadBytes: size,
       maxExtractedBytes: size,
@@ -363,7 +365,7 @@ describe("Web render ZIP preflight", () => {
   });
 
   it("creates a safe multi-file project ZIP while preserving paths", () => {
-    const archive = zipStoredFiles([
+    const archive = zipSourceFiles([
       { name: "main.tex", bytes: new TextEncoder().encode("main") },
       { name: "images/graph.png", bytes: new TextEncoder().encode("png") },
       { name: "references.bib", bytes: new TextEncoder().encode("bib") },
