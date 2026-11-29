@@ -223,6 +223,10 @@
       "description": "Read an owned compile log by byte offset or line."
     },
     {
+      "name": "get_render_preview_pages",
+      "description": "Request or check PNG preview status for selected pages of an exact PDF."
+    },
+    {
       "name": "get_render_preview_crop",
       "description": "Request or read an enlarged region of an exact PDF."
     },
