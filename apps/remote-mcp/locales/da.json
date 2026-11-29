@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "Brug det aktuelle planHash, når ejeren har bekræftet det præcise udvalg. En ændret eller beskyttet revision blokerer hele udvalget. Send samme udvalg og planHash igen inden for 24 timer for at få det oprindelige resultat. Den eksisterende kildeoprydning frigør plads senere.",
+  "getRevisionCleanupStatus": "Hent status for oprydning af gemte revisioner",
+  "readRevisionCleanupResult": "Se, hvilke revisioner der blev fjernet for dette projekt og planHash. Resultatet er tilgængeligt i 24 timer efter oprydningen. null betyder, at der ikke er et bekræftelsesresultat.",
+  "revisionCleanupRemoved": "Fjernede revisionsreferencer: {revisions}. Anslåede kildebytes, der kan frigøres senere: {bytes}.",
+  "revisionCleanupResultUnavailable": "Der er ikke noget bekræftelsesresultat for oprydningen.",
   "appendASourceZipChunk": "Tilføj en blok til kilde-ZIP",
   "appendOneSequentialBase64ChunkOf": "Tilføjer i rækkefølge én base64-blok på højst 512 KiB til en aktiv upload begrænset til ejeren.",
   "attachAnOwnedReadyImmutableSource": "Tilknytter ejerens klargjorte uforanderlige kilde til et gemt projekt uden at sætte et job i kø.",

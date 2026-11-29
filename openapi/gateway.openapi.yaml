@@ -367,7 +367,7 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     post:
       summary: Apply cleanup for the confirmed selection and current plan hash
-      description: Requires the render:project:delete scope and ownership of the Project.
+      description: Requires the render:project:delete scope and ownership of the Project. Replaying the same selection and planHash within 24 hours returns the original result.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -395,6 +395,25 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/projects/{projectId}/revision-cleanup/status:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+    get:
+      summary: Read the result of a confirmed saved revision cleanup
+      description: Requires the render:project:read scope and ownership of the Project.
+      security: [{ renderApiKey: [] }]
+      parameters:
+        - name: planHash
+          in: query
+          required: true
+          schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+      responses:
+        "200":
+          description: The original apply result in the cleanup field, or null in that field if the result is absent or expired after 24 hours.
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revisions/{revisionId}/source.zip:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }

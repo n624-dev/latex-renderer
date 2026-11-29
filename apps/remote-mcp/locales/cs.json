@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "Po potvrzení přesného výběru vlastníkem použijte jeho aktuální planHash. Změněná nebo chráněná revize zablokuje celý výběr. Původní výsledek získáte opakováním stejného výběru a planHash do 24 hodin. Uvolnění místa později zajistí stávající čištění zdrojů.",
+  "getRevisionCleanupStatus": "Zjistit stav čištění uložených revizí",
+  "readRevisionCleanupResult": "Podle projektu a planHash zjistíte, které revize byly odstraněny. Výsledek je dostupný 24 hodin po čištění. Hodnota null znamená, že výsledek potvrzení není k dispozici.",
+  "revisionCleanupRemoved": "Odstraněné odkazy na revize: {revisions}. Odhad bajtů zdrojů, které lze později uvolnit: {bytes}.",
+  "revisionCleanupResultUnavailable": "Výsledek potvrzení čištění není k dispozici.",
   "appendASourceZipChunk": "Přidat blok zdrojového ZIPu",
   "appendOneSequentialBase64ChunkOf": "Připojí v pořadí jeden blok base64 do 512 KiB k aktivnímu nahrávání vlastníka.",
   "attachAnOwnedReadyImmutableSource": "Připojí připravený neměnný zdroj vlastníka k uloženému projektu bez zařazení úlohy do fronty.",

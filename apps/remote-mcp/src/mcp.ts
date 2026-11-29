@@ -660,6 +660,16 @@ function registerProjectTools(
       ),
   );
   server.registerTool(
+    "get_project_revision_cleanup_status",
+    definitions.get_project_revision_cleanup_status,
+    ({ projectId, planHash }) =>
+      execute("get_project_revision_cleanup_status", identity, renders, 20, () =>
+        Promise.resolve(
+          renders.revisionCleanupStatus(identity, projectId, planHash),
+        ),
+      ),
+  );
+  server.registerTool(
     "get_project_draft",
     definitions.get_project_draft,
     ({ projectId }) =>

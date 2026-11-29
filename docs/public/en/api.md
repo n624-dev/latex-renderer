@@ -79,7 +79,8 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Read project storage and account quota |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Set or clear explicit saved-revision protection |
 | `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Plan cleanup of selected saved revisions |
-| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Apply cleanup using the current plan hash |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Apply cleanup using the current plan hash. Replay the same selection and hash within 24 hours to recover the original result. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Pass `planHash` as a query parameter to read which revisions were removed within 24 hours of cleanup. A missing or expired result returns `{"cleanup":null}`. |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Download the exact saved Source ZIP |
 
 > [!DETAILS] Saved project API and maintenance modes

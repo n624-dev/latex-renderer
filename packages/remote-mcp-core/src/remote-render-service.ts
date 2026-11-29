@@ -337,6 +337,14 @@ export class RemoteRenderService {
     );
   }
 
+  revisionCleanupStatus(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    planHash: string,
+  ) {
+    return this.projects.revisionCleanupStatus(identity, projectId, planHash);
+  }
+
   projectDocumentState(
     identity: RemoteMcpIdentity,
     projectId: string,

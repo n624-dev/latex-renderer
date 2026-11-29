@@ -80,6 +80,19 @@ export class RemoteProjects {
     );
   }
 
+  revisionCleanupStatus(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    planHash: string,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return new ProjectStorage(this.database).cleanupStatus(
+      projectActor(identity),
+      projectId,
+      planHash,
+    );
+  }
+
   projectDocumentState(
     identity: RemoteMcpIdentity,
     projectId: string,

@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "所有者确认准确的选择后，使用当前的 planHash 执行清理。如果任何修订版已更改或受到保护，则拒绝清理整个选择。请在 24 小时内重新发送相同的选择和 planHash，以获取原始结果。现有的源文件清理流程会在之后回收空间。",
+  "getRevisionCleanupStatus": "获取已保存修订版的清理状态",
+  "readRevisionCleanupResult": "查看此项目和 planHash 对应的清理移除了哪些修订版。清理结果可在清理完成后的 24 小时内查询。null 表示没有可用的确认结果。",
+  "revisionCleanupRemoved": "已移除的修订版引用：{revisions}。预计可在之后回收的源文件字节数：{bytes}。",
+  "revisionCleanupResultUnavailable": "没有可用的清理确认结果。",
   "appendASourceZipChunk": "追加输入 ZIP 分块",
   "appendOneSequentialBase64ChunkOf": "向当前所有者的活动上传依次追加一个最大 512 KiB 的 base64 分块。",
   "attachAnOwnedReadyImmutableSource": "将自有的已就绪不可变源关联到已保存的项目，不排队创建作业。",

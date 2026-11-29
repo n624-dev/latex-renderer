@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "所有者が対象の保存版を確認したら、現在の planHash を使って整理します。変更された版や保護された版が一つでもある場合は、選択全体の整理を中止します。24時間以内に同じ選択と planHash を再送すると元の結果を取得できます。入力データの容量は既存のクリーンアップによって後で解放されます。",
+  "getRevisionCleanupStatus": "保存版の整理状況を取得",
+  "readRevisionCleanupResult": "このプロジェクトと planHash で整理された保存版を確認します。結果は整理後24時間取得できます。null は確認結果を取得できないことを示します。",
+  "revisionCleanupRemoved": "削除した保存版の参照: {revisions}。後で解放できる入力データの見込み容量: {bytes} バイト。",
+  "revisionCleanupResultUnavailable": "保存版整理の確認結果を取得できません。",
   "appendASourceZipChunk": "入力ZIPのチャンクを追加",
   "appendOneSequentialBase64ChunkOf": "進行中の所有者専用アップロードに、最大512 KiBのbase64チャンクを順番に1つ追加します。",
   "attachAnOwnedReadyImmutableSource": "所有する準備済みの不変ソースを保存済みプロジェクトに関連付けます。ジョブはキューに追加されません。",

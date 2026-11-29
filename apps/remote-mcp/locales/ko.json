@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "소유자가 정확한 선택 항목을 확인하면 현재 planHash를 사용합니다. 변경되거나 보호된 버전이 하나라도 있으면 선택 전체의 정리가 중단됩니다. 24시간 이내에 같은 선택 항목과 planHash를 다시 보내면 원래 결과를 가져올 수 있습니다. 저장 공간은 기존 소스 정리 절차에서 나중에 확보됩니다.",
+  "getRevisionCleanupStatus": "저장된 버전의 정리 상태 확인",
+  "readRevisionCleanupResult": "이 프로젝트와 planHash에 해당하는 정리에서 제거된 버전을 확인합니다. 결과는 정리 후 24시간 동안 조회할 수 있습니다. null은 확인 결과를 가져올 수 없음을 나타냅니다.",
+  "revisionCleanupRemoved": "제거된 버전 참조: {revisions}. 나중에 확보할 수 있는 예상 소스 용량: {bytes}바이트.",
+  "revisionCleanupResultUnavailable": "정리 확인 결과를 가져올 수 없습니다.",
   "appendASourceZipChunk": "입력 ZIP 청크 추가",
   "appendOneSequentialBase64ChunkOf": "활성 상태인 소유자 범위의 업로드에 최대 512 KiB의 base64 청크 하나를 순서대로 추가합니다.",
   "attachAnOwnedReadyImmutableSource": "소유한 준비 완료 불변 소스를 저장된 프로젝트에 연결하며 작업은 대기열에 추가하지 않습니다.",
