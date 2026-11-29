@@ -206,6 +206,64 @@ function operationOutput<T extends z.ZodType, const Name extends string>(
     .strict();
 }
 
+const draftVersion = z.number().int().positive();
+const draftPath = z.string().min(1).max(2048);
+const draftFileSha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const draftFileResult = z
+  .object({ path: draftPath, sha256: draftFileSha256 })
+  .strict();
+export const draftChangeResultSchema = z
+  .object({
+    projectId: projectIdSchema,
+    baseVersion: draftVersion,
+    version: draftVersion,
+    changedPaths: z.array(draftPath),
+    summary: z
+      .object({
+        files: z.array(
+          z.discriminatedUnion("kind", [
+            draftFileResult.extend({ kind: z.enum(["added", "modified"]) }),
+            z.object({ kind: z.literal("deleted"), path: draftPath }).strict(),
+            draftFileResult.extend({
+              kind: z.literal("renamed"),
+              fromPath: draftPath,
+            }),
+          ]),
+        ),
+        buildSettings: z
+          .object({
+            entrypoint: z
+              .object({ before: draftPath, after: draftPath })
+              .strict()
+              .optional(),
+            engine: z
+              .object({ before: renderEngineSchema, after: renderEngineSchema })
+              .strict()
+              .optional(),
+            outputs: z
+              .object({
+                before: renderOutputsSchema.unwrap(),
+                after: renderOutputsSchema.unwrap(),
+              })
+              .strict()
+              .optional(),
+          })
+          .strict(),
+        noOp: z
+          .boolean()
+          .describe(
+            "True when file contents, paths, and build settings are unchanged. The accepted draft version still advances.",
+          ),
+      })
+      .strict()
+      .optional()
+      .describe(
+        "Compact change summary with SHA-256 digests of resulting file bytes. Absent on replay of edits accepted before summaries were available.",
+      ),
+  })
+  .strict();
+export type DraftChangeResult = z.infer<typeof draftChangeResultSchema>;
+
 export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
   title: "Get the LaTeX authoring guide",
@@ -1639,8 +1697,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     .object({ projectId, revisionIds: z.array(revisionId).min(1).max(50) })
     .strict();
   const cleanupHash = z.string().regex(/^[a-f0-9]{64}$/);
-  const draftVersion = z.number().int().positive();
-  const path = z.string().min(1).max(2048);
+  const path = draftPath;
   const draftSchema = z
     .object({
       projectId,
@@ -1985,7 +2042,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("apply_project_changes"),
       title: "Apply changes to the shared Project draft",
       description:
-        "Apply the full batch to the exact draft version, including any entrypoint, engine, and output changes. Use text or base64 to add or replace a file, remove:true to delete one, or patch text using the file digest and exact old text. Include the same idempotencyKey and inputs after a lost reply.",
+        "Apply the full batch to the exact draft version, including any entrypoint, engine, and output changes. Use text or base64 to add or replace a file, remove:true to delete one, or patch text using the file digest and exact old text. The summary reports a rename for a unique same-content delete/add pair. Include the same idempotencyKey and inputs after a lost reply.",
       inputSchema: z
         .object({
           projectId,
@@ -2004,7 +2061,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                     path,
                     patch: z
                       .object({
-                        expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+                        expectedSha256: draftFileSha256,
                         original: z.string().min(1).max(1_048_576),
                         replacement: z.string().max(1_048_576),
                         expectedMatches: z
@@ -2024,14 +2081,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
         .strict(),
       outputSchema: operationOutput(
         "apply_project_changes",
-        z
-          .object({
-            projectId,
-            baseVersion: draftVersion,
-            version: draftVersion,
-            changedPaths: z.array(path),
-          })
-          .strict(),
+        draftChangeResultSchema,
       ),
       annotations: { ...mutate, destructiveHint: true, idempotentHint: true },
     },
