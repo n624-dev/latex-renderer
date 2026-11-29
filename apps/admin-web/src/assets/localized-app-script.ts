@@ -16,6 +16,7 @@ export function appBrowserConfig(locale: DisplayLocale): AppBrowserConfig {
       deleteConfirmation: labels.theInputPdfLogsAndPreviews,
       details: labels.jobDetails,
       retry: labels.runAgain,
+      retriedFrom: labels.retriedFrom,
     },
   };
 }
