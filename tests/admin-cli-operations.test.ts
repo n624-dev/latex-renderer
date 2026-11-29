@@ -19,6 +19,7 @@ import { readFixtureBody } from "./helpers/fixture-http.js";
 
 const run = promisify(execFile);
 const cli = ["--import", "tsx", "apps/admin-cli/src/index.ts"];
+const fixtureIssuedKey = { id: "key_two", apiKey: "dummy-issued-value" };
 const configPath = "/admin/api/v1/system/config";
 const effective = [
   {
@@ -159,6 +160,8 @@ it("downloads only from the authenticated Job endpoint and preserves existing lo
 });
 
 it("uses the existing authenticated routes for jobs, backups, audit filtering and runtime settings", async () => {
+  const recoveredKey = { id: "key_committed" };
+  let committedKey: typeof recoveredKey | undefined;
   const requests: Array<{
     method: string | undefined;
     path: string;
@@ -182,6 +185,16 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
           response.end(JSON.stringify(config));
         } else if (request.url === configPath + "/reset") {
           response.end(JSON.stringify(afterReset));
+        } else if (request.url === "/admin/api/v1/api-keys/key_lost/rotate") {
+          committedKey = recoveredKey;
+          response.destroy();
+        } else if (request.url === "/admin/api/v1/api-keys/key_committed") {
+          response.end(JSON.stringify(committedKey));
+        } else if (
+          request.url?.endsWith("/account_one/api-keys") ||
+          request.url?.endsWith("/key_one/rotate")
+        ) {
+          response.writeHead(201).end(JSON.stringify(fixtureIssuedKey));
         } else {
           response.statusCode = request.method === "POST" ? 202 : 200;
           response.end('{"fixture":true}');
@@ -310,6 +323,8 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
         "render:read:own",
       ],
       ["api-keys", "rotate", "key_one", "--yes"],
+      ["api-keys", "rotate", "key_lost", "--yes"],
+      ["api-keys", "get", "key_committed"],
       ["api-keys", "revoke", "key_two", "--yes"],
       ["service-accounts", "disable", "account_one", "--yes"],
       [
@@ -339,6 +354,16 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
       });
       if (args.includes("--password-stdin"))
         execution.child.stdin?.end("Fixture password only\r\n");
+      if (args[2] === "key_lost") {
+        await expect(execution).rejects.toMatchObject({
+          code: 1,
+          stdout: "",
+          stderr: expect.stringMatching(
+            /audit list --action api_key\.rotated.*key_lost.*api-keys revoke <id> --yes.*api-keys create/,
+          ) as unknown,
+        });
+        continue;
+      }
       const { stdout } = await execution;
       expect(stdout).not.toContain("Fixture password only");
       const deleted = args[1] === "delete";
@@ -359,6 +384,10 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
         });
       } else if (args[0] === "system" && args[2] === "reset") {
         expect(JSON.parse(stdout)).toEqual(afterReset);
+      } else if (args[0] === "api-keys" && args[1] === "get") {
+        expect(JSON.parse(stdout)).toEqual(recoveredKey);
+      } else if (args[0] === "api-keys" && args[1] !== "revoke") {
+        expect(JSON.parse(stdout)).toEqual(fixtureIssuedKey);
       } else {
         expect(JSON.parse(stdout)).toEqual(
           deleted
@@ -392,6 +421,8 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
       ["GET", "/admin/api/v1/audit-logs?actor=user+%2F+owner&result=failed"],
       ["POST", "/admin/api/v1/service-accounts/account_one/api-keys"],
       ["POST", "/admin/api/v1/api-keys/key_one/rotate"],
+      ["POST", "/admin/api/v1/api-keys/key_lost/rotate"],
+      ["GET", "/admin/api/v1/api-keys/key_committed"],
       ["POST", "/admin/api/v1/api-keys/key_two/revoke"],
       ["POST", "/admin/api/v1/service-accounts/account_one/disable"],
       ["POST", "/admin/api/v1/users/user_one/password"],

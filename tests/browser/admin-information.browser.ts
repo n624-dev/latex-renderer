@@ -114,7 +114,15 @@ async function fixture(
     }> = [];
   const ownerState = { disabled: false };
   const identity = { userId, displayName: user.display_name, role: "owner" };
-  const keyResponse: { wait?: Promise<void> } = {};
+  const keyResponse: { wait?: Promise<void>; lose?: boolean } = {};
+  const fixtureKey = {
+    id: "key-fixture",
+    name: "検証キー",
+    prefix: "lrk_example",
+    service_account_id: accountId,
+    revoked_at: null as string | null,
+  };
+  const keyRows = [fixtureKey];
   const jobState: { current: JobFixture } = { current: job };
   const retention = {
     failPrune: false,
@@ -223,6 +231,20 @@ async function fixture(
         url.pathname === fixtureIssuancePath
       ) {
         await keyResponse.wait;
+        if (keyResponse.lose) {
+          const rotated = url.pathname.endsWith("/rotate");
+          if (rotated) fixtureKey.revoked_at = "2026-11-29T00:00:00Z";
+          keyRows.unshift({
+            ...fixtureKey,
+            id: "key-committed",
+            name: rotated ? fixtureKey.name : "Lost receipt fixture",
+            prefix: "lrk_committed_fixture",
+            service_account_id: rotated ? accountId : requestedId,
+            revoked_at: null,
+          });
+          await route.abort();
+          return;
+        }
         await route.fulfill({
           json: {
             apiKey: url.pathname.endsWith("/rotate")
@@ -353,17 +375,7 @@ async function fixture(
         id: requestedId,
         name: "別ページの連携",
       },
-      "/api-keys": {
-        items: [
-          {
-            id: "key-fixture",
-            name: "検証キー",
-            prefix: "lrk_example",
-            service_account_id: accountId,
-          },
-        ],
-        nextCursor: null,
-      },
+      "/api-keys": { items: keyRows, nextCursor: null },
       "/jobs": { items: [job], nextCursor: null },
       [`/jobs/${jobId}`]: jobState.current,
       [`/jobs/${retryId}`]: { ...job, id: retryId, retry_of_job_id: jobId },
@@ -807,6 +819,45 @@ it("selects an explicit account outside the first page and keeps scope labels al
   await value.waitFor({ state: "detached" });
   expect(errors).toEqual([]);
 });
+
+it.each(["create", "rotate"])(
+  "guides recovery when %s commits and the credential response is lost",
+  async (operation) => {
+    const { page, errors, keyResponse, mutations } = await fixture(
+      "keys",
+      `?account=${requestedId}`,
+    );
+    keyResponse.lose = true;
+    if (operation === "create") {
+      await page.locator("#key-create").click();
+      await page.locator('dialog [name="name"]').fill("Lost receipt fixture");
+    } else {
+      await page.locator("[data-k-rotate]").click();
+    }
+    await page.locator('dialog button[type="submit"]').click();
+    const alert = page.locator("#error");
+    await expect
+      .poll(() => alert.textContent())
+      .toContain("受け取りを確認できませんでした");
+    expect(await alert.textContent()).toContain("失効させてから再発行");
+    expect(await alert.textContent()).toContain(
+      operation === "create"
+        ? `サービスアカウントID ${requestedId}`
+        : "replaces が key-fixture",
+    );
+    expect(
+      await page.locator("dialog[open], [data-issued-credential]").count(),
+    ).toBe(0);
+    expect(await page.locator("#success").textContent()).toBe("");
+    await page.locator('[data-k-revoke="key-committed"]').waitFor();
+    if (operation === "rotate")
+      expect(await page.locator('[data-k-rotate="key-fixture"]').count()).toBe(
+        0,
+      );
+    expect(mutations).toHaveLength(1);
+    expect(errors).toEqual([]);
+  },
+);
 
 it.each([
   ["dismiss", "#dismiss-issued"],
