@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "Bezpośrednie połączenie Remote MCP udostępnia także ZIP z plikiem PDF, zapisanym źródłowym ZIP-em, manifestem produkcyjnym i ukończonym raportem jakości, jeśli jest dostępny.",
+  "revisionBundleLink": "Eksportuj wersję jako ZIP (właściciel musi się zalogować): {value}",
+  "revisionBundleReportUnavailable": "Dla tego pliku PDF nie ma obecnie ukończonego raportu jakości.",
   "appendASourceZipChunk": "Dodaj fragment źródłowego ZIP",
   "appendOneSequentialBase64ChunkOf": "Dodaje kolejno jeden fragment base64 do 512 KiB do aktywnego przesyłania właściciela.",
   "attachAnOwnedReadyImmutableSource": "Dołącza gotowe, niezmienne źródło właściciela do zapisanego projektu bez kolejkowania zadania.",

@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "Suora Remote MCP -yhteys tarjoaa myös ZIP-tiedoston, jossa on PDF, tallennettu lähde-ZIP, tuotantomanifesti ja mahdollinen valmis laaturaportti.",
+  "revisionBundleLink": "Vie versio ZIP-tiedostona (omistajan on kirjauduttava sisään): {value}",
+  "revisionBundleReportUnavailable": "Tälle PDF-tiedostolle ei ole tällä hetkellä saatavilla valmista laaturaporttia.",
   "appendASourceZipChunk": "Lisää lähde-ZIPin lohko",
   "appendOneSequentialBase64ChunkOf": "Lisää järjestyksessä yhden enintään 512 KiB:n base64-lohkon omistajalle rajattuun aktiiviseen lähetykseen.",
   "attachAnOwnedReadyImmutableSource": "Liittää omistajan valmiin muuttumattoman lähteen tallennettuun projektiin lisäämättä työtä jonoon.",

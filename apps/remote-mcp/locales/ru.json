@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "При прямом подключении Remote MCP также доступен ZIP с PDF, сохранённым ZIP исходников, производственным манифестом и готовым отчётом о качестве, если он есть.",
+  "revisionBundleLink": "Экспортировать редакцию в ZIP (требуется вход владельца): {value}",
+  "revisionBundleReportUnavailable": "Для этого PDF пока нет готового отчёта о качестве.",
   "appendASourceZipChunk": "Добавить блок ZIP источника",
   "appendOneSequentialBase64ChunkOf": "Последовательно добавляет один блок base64 размером до 512 KiB к активной загрузке владельца.",
   "attachAnOwnedReadyImmutableSource": "Привязывает готовые неизменяемые исходники владельца к сохранённому проекту без постановки задания в очередь.",

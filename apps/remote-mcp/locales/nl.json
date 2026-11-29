@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "Een directe Remote MCP-verbinding biedt ook een ZIP met de PDF, de opgeslagen bron-ZIP, het productiemanifest en een eventueel voltooid kwaliteitsrapport.",
+  "revisionBundleLink": "Revisie exporteren als ZIP (eigenaar moet inloggen): {value}",
+  "revisionBundleReportUnavailable": "Voor deze PDF is momenteel geen voltooid kwaliteitsrapport beschikbaar.",
   "appendASourceZipChunk": "Blok aan bron-ZIP toevoegen",
   "appendOneSequentialBase64ChunkOf": "Voegt op volgorde één base64-blok van hoogstens 512 KiB toe aan een actieve upload van de eigenaar.",
   "attachAnOwnedReadyImmutableSource": "Koppelt een eigen, gereedstaande onveranderlijke bron aan een opgeslagen project zonder een taak in te plannen.",

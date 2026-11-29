@@ -5017,6 +5017,14 @@ describe("Remote MCP HTTP server", () => {
     await mkdir(join(f.storage, "jobs", jobId, "output"), { recursive: true });
     await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
     const pdfSha256 = digest(TEST_PDF);
+    const downloads = await callTool(f.app, token, 2, "get_project_revision_downloads", {
+      projectId, revisionId, jobId,
+    });
+    const bundleUrl = `${ORIGIN}/app/api/v1/projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdfSha256}`;
+    expect(structuredObject(downloads, "pdf")).toMatchObject({
+      bundle: { downloadUrl: bundleUrl, qualityReportAvailable: false },
+    });
+    expect(contentText(downloads)).toContain(bundleUrl);
     const inspect = (name: string) =>
       callTool(f.app, token, 1, name, { jobId, pdfSha256 });
     expect(

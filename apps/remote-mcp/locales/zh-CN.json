@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "直接连接 Remote MCP 还可下载一个 ZIP，其中包含 PDF、已保存的源文件 ZIP、制作清单，以及已完成的质量报告（如有）。",
+  "revisionBundleLink": "将修订版导出为 ZIP（需要所有者登录）：{value}",
+  "revisionBundleReportUnavailable": "此 PDF 目前没有已完成的质量报告。",
   "appendASourceZipChunk": "追加输入 ZIP 分块",
   "appendOneSequentialBase64ChunkOf": "向当前所有者的活动上传依次追加一个最大 512 KiB 的 base64 分块。",
   "attachAnOwnedReadyImmutableSource": "将自有的已就绪不可变源关联到已保存的项目，不排队创建作业。",

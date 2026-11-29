@@ -1,4 +1,10 @@
 export const rendererMcpEnglishMessages = {
+  revisionBundleDescription:
+    "Direct Remote MCP also provides a ZIP with the PDF, the saved Source ZIP, the production manifest and any completed quality report.",
+  revisionBundleLink:
+    "Export the revision as a ZIP (owner sign-in required): {value}",
+  revisionBundleReportUnavailable:
+    "A completed quality report is currently unavailable for this PDF.",
   appendASourceZipChunk: "Append a Source ZIP chunk",
   appendOneSequentialBase64ChunkOf:
     "Append one sequential base64 chunk of at most 512 KiB to an active owner-scoped upload.",

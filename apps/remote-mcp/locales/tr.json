@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "Doğrudan Remote MCP bağlantısı ayrıca PDF’yi, kayıtlı kaynak ZIP’ini, üretim bildirimini ve varsa tamamlanmış kalite raporunu içeren bir ZIP sunar.",
+  "revisionBundleLink": "Sürümü ZIP olarak dışa aktar (sahibin oturum açması gerekir): {value}",
+  "revisionBundleReportUnavailable": "Bu PDF için şu anda tamamlanmış bir kalite raporu yok.",
   "appendASourceZipChunk": "Kaynak ZIP parçası ekle",
   "appendOneSequentialBase64ChunkOf": "Sahiple sınırlı etkin yüklemeye sırayla en fazla 512 KiB’lık tek bir base64 parçası ekler.",
   "attachAnOwnedReadyImmutableSource": "Sahibe ait hazır, değişmez kaynağı iş kuyruğa almadan kayıtlı projeye iliştirir.",

@@ -124,13 +124,15 @@ export class RelayReferences {
         revisionId: source.revisionId,
         sha256: source.sourceZip.sha256,
       });
-    if (isRecord(source.pdf) && source.pdf.availability === "available")
+    if (isRecord(source.pdf) && source.pdf.availability === "available") {
+      if (isRecord(result.pdf)) delete result.pdf.bundle;
       attach(result.pdf, {
         kind: "artifact",
         jobId: source.pdf.jobId,
         path: "result.pdf",
         sha256: source.pdf.sha256,
       });
+    }
     if (
       isRecord(source.preview) &&
       typeof source.preview.resourceUri === "string"

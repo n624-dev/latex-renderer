@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "Direktes Remote MCP bietet auch eine ZIP-Datei mit PDF, gespeichertem Quell-ZIP, Produktionsmanifest und einem gegebenenfalls fertigen Qualitätsbericht.",
+  "revisionBundleLink": "Revision als ZIP exportieren (Anmeldung des Eigentümers erforderlich): {value}",
+  "revisionBundleReportUnavailable": "Für dieses PDF ist derzeit kein fertiger Qualitätsbericht verfügbar.",
   "appendASourceZipChunk": "Quell-ZIP um einen Block ergänzen",
   "appendOneSequentialBase64ChunkOf": "Fügt einem aktiven Upload des Eigentümers der Reihe nach einen Base64-Block von höchstens 512 KiB hinzu.",
   "attachAnOwnedReadyImmutableSource": "Verknüpft eine eigene, bereite, unveränderliche Quelle mit einem gespeicherten Projekt, ohne einen Job einzureihen.",

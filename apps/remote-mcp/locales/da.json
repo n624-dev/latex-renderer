@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "Direkte Remote MCP tilbyder også en ZIP med PDF'en, den gemte kilde-ZIP, produktionsmanifestet og en eventuel færdig kvalitetsrapport.",
+  "revisionBundleLink": "Eksportér revisionen som ZIP (kræver, at ejeren logger ind): {value}",
+  "revisionBundleReportUnavailable": "Der er i øjeblikket ingen færdig kvalitetsrapport for denne PDF.",
   "appendASourceZipChunk": "Tilføj en blok til kilde-ZIP",
   "appendOneSequentialBase64ChunkOf": "Tilføjer i rækkefølge én base64-blok på højst 512 KiB til en aktiv upload begrænset til ejeren.",
   "attachAnOwnedReadyImmutableSource": "Tilknytter ejerens klargjorte uforanderlige kilde til et gemt projekt uden at sætte et job i kø.",

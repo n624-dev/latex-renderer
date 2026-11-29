@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "A ligação direta por Remote MCP também disponibiliza um ZIP com o PDF, o ZIP de origem guardado, o manifesto de produção e o relatório de qualidade, se estiver concluído.",
+  "revisionBundleLink": "Exportar a revisão como ZIP (o proprietário tem de iniciar sessão): {value}",
+  "revisionBundleReportUnavailable": "Ainda não está disponível um relatório de qualidade concluído para este PDF.",
   "appendASourceZipChunk": "Acrescentar um bloco ao ZIP de entrada",
   "appendOneSequentialBase64ChunkOf": "Acrescenta em sequência um bloco base64 de até 512 KiB a um envio ativo restrito ao proprietário.",
   "attachAnOwnedReadyImmutableSource": "Vincula uma fonte imutável, pronta e do proprietário a um projeto salvo sem enfileirar job.",

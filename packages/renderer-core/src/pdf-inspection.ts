@@ -5,6 +5,7 @@ import {
 import {
   artifactRetentionExpiresAt,
   PDF_INSPECTOR_VERSION,
+  type ArtifactRow,
   type JobRow,
   type PdfInspectionRow,
   type RendererDatabase,
@@ -17,6 +18,13 @@ import {
 } from "@latex-renderer/shared";
 import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import type { RendererSourceStore } from "./source-store.js";
+
+export function jobQualityReport(database: RendererDatabase, pdf: ArtifactRow) {
+  return (
+    database.pdfInspections.forArtifact(pdf, undefined, true, nowIso())
+      ?.result_json ?? null
+  );
+}
 
 export function requireMatchingJobPdf(
   database: RendererDatabase,

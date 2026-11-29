@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "Přímé připojení Remote MCP nabízí také ZIP s PDF, uloženým archivem zdrojů, produkčním manifestem a případnou dokončenou zprávou o kvalitě.",
+  "revisionBundleLink": "Exportovat revizi jako ZIP (vyžaduje přihlášení vlastníka): {value}",
+  "revisionBundleReportUnavailable": "Pro toto PDF momentálně není k dispozici dokončená zpráva o kvalitě.",
   "appendASourceZipChunk": "Přidat blok zdrojového ZIPu",
   "appendOneSequentialBase64ChunkOf": "Připojí v pořadí jeden blok base64 do 512 KiB k aktivnímu nahrávání vlastníka.",
   "attachAnOwnedReadyImmutableSource": "Připojí připravený neměnný zdroj vlastníka k uloženému projektu bez zařazení úlohy do fronty.",

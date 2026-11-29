@@ -1,4 +1,7 @@
 {
+  "revisionBundleDescription": "直接接続の Remote MCP では、PDF、保存版の Source ZIP、制作マニフェスト、完了済みの品質レポートをまとめた ZIP も取得できます。",
+  "revisionBundleLink": "保存版を ZIP でエクスポート（所有者のログインが必要）: {value}",
+  "revisionBundleReportUnavailable": "この PDF の完了済みの品質レポートは現在利用できません。",
   "appendASourceZipChunk": "入力ZIPのチャンクを追加",
   "appendOneSequentialBase64ChunkOf": "進行中の所有者専用アップロードに、最大512 KiBのbase64チャンクを順番に1つ追加します。",
   "attachAnOwnedReadyImmutableSource": "所有する準備済みの不変ソースを保存済みプロジェクトに関連付けます。ジョブはキューに追加されません。",
