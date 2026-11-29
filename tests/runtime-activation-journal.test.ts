@@ -1,0 +1,330 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { runInNewContext } from "node:vm";
+import { expect, it } from "vitest";
+
+const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
+const functions = [
+  "emptyState", "loadState", "persistState", "writeAtomic", "syncParent",
+  "clearActivationJournal", "serializeMutation", "operationView",
+  "operationMetaPath", "saveOperation", "loadOperation", "rendererImageFromEnv",
+  "rendererEnvWithImage", "readActivationJournal", "recoverPendingActivation",
+  "recoverInterruptedOperation", "finishOperationFailed", "readInventorySnapshot",
+  "writeInventory", "restoreInventory", "verifyRendererConsumers",
+  "restoreInterruptedActivation", "restoreActivation", "activateAndPersistState",
+  "httpError", "setCountryOverride",
+].map((name) => {
+  const declaration = name === "emptyState"
+    ? /const emptyState = [\s\S]*?\n\}\);/.exec(source)?.[0]
+    : new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(source)?.[0];
+  if (!declaration) throw new Error(`Missing Manager declaration ${name}`);
+  return declaration;
+}).join("\n");
+
+const rendererEnv = "etc/renderer.env";
+const statePath = "manager/state.json";
+const activationJournalPath = "manager/activation-journal.json";
+const operationsRoot = "manager/operations";
+const environmentRoot = "inventory";
+const previous = `sha256:${"1".repeat(64)}`;
+const candidate = `sha256:${"2".repeat(64)}`;
+const operationId = "imgop_recovery_test";
+const operationPath = join(operationsRoot, `${operationId}.json`);
+const op = { id: operationId, type: "apply", status: "running" };
+const previousState = {
+  current: { runtimeImageId: previous },
+  desired: { languages: ["collection-langenglish"] },
+  lastOperationId: operationId,
+  lastApplyError: null,
+};
+const nextState = {
+  ...previousState,
+  current: { runtimeImageId: candidate },
+  desired: { languages: ["collection-langjapanese"] },
+};
+const inventoryPath = join(environmentRoot, "packages.txt");
+const env = (image: string, setting = "original") => `RENDERER_IMAGE=${image}\nKEEP_SETTING=${setting}\n`;
+const inventory = (image: string) => ({ packages: image, fonts: image });
+const restored = "Image activation was interrupted; the previous Runtime was restored";
+const restarted = "Image manager restarted while this operation was running";
+
+type State = Omit<typeof previousState, "lastApplyError"> & { lastApplyError: string | null };
+type Manager = {
+  activate(): Promise<void>;
+  recover(): Promise<void>;
+  fail(error: unknown): Promise<void>;
+  setCountryOverride(country: string): Promise<void>;
+  readonly quiescing: boolean;
+  readonly state: State;
+};
+type Fault = { at: string; mode: "cut" | "error" };
+
+function fixture() {
+  // File sync makes bytes durable. Directory sync commits the names in that
+  // directory. A process restart sees pending changes, while power loss can
+  // discard them. Keep renderer.env and the journal in different directories.
+  type File = { contents: string; synced?: string };
+  const visible = new Map<string, File>();
+  const durable = new Map<string, string>();
+  const dirty = new Map<string, string>();
+  const trace: string[] = [];
+  function seed(path: string, contents: string) {
+    visible.set(path, { contents, synced: contents });
+    durable.set(path, contents);
+  }
+  seed(statePath, JSON.stringify(previousState));
+  seed(operationPath, JSON.stringify(op));
+  seed(rendererEnv, env(previous));
+  seed(inventoryPath, previous);
+  let live = previous;
+  let restartBlocked = false;
+  const contents = (path: string) => visible.get(path)?.contents;
+  function read(path: string) {
+    const value = contents(path);
+    if (value === undefined) throw Object.assign(new Error(path), { code: "ENOENT" });
+    return value;
+  }
+
+  function manager(...faults: Fault[]) {
+    let interruption: Error | undefined;
+    const alive = () => {
+      if (interruption) throw interruption;
+    };
+    const boundary = (at: string, change: () => void) => {
+      alive();
+      const fault = faults[0];
+      if (fault?.at === at && fault.mode === "error") {
+        faults.shift();
+        throw Object.assign(new Error(`Injected ${at} EIO`), { code: "EIO" });
+      }
+      change();
+      trace.push(at);
+      if (fault?.at === at) {
+        interruption = new Error(`Power cut after ${at}`);
+        throw interruption;
+      }
+    };
+    return runInNewContext(`(async () => {
+      ${functions}
+      const operations = new Map();
+      let state = await loadState();
+      let activeOperationId = null;
+      let lastOperationCompleted;
+      let mutationGate = Promise.resolve();
+      const journal = await readActivationJournal();
+      let quiescing = journal !== null;
+      return {
+        activate: () => activateAndPersistState({ ...op },
+          JSON.parse(JSON.stringify(previousState)), JSON.parse(JSON.stringify(nextState)),
+          candidate, inventory(candidate), "Runtime apply"),
+        recover: () => journal ? restoreInterruptedActivation(journal) : recoverInterruptedOperation(),
+        fail: (error) => finishOperationFailed({ ...op }, error),
+        setCountryOverride,
+        get state() { return state; },
+        get quiescing() { return quiescing; },
+      };
+    })()`, {
+      activationJournalPath, rendererEnv, statePath, operationsRoot, environmentRoot,
+      previousState, nextState, op, candidate, inventory, dirname, join, Error,
+      process: { pid: 123, env: {} },
+      console: { log() {} },
+      open(path: string, flags: string) {
+        alive();
+        if (flags === "r") {
+          return {
+            close() {},
+            sync() {
+              boundary(`${dirty.get(path) ?? path}:directory-sync`, () => {
+                for (const name of durable.keys())
+                  if (dirname(name) === path) durable.delete(name);
+                for (const [name, file] of visible)
+                  if (dirname(name) === path && file.synced !== undefined)
+                    durable.set(name, file.synced);
+              });
+            },
+          };
+        }
+        const target = path.split(".part-")[0];
+        const file: File = { contents: "" };
+        visible.set(path, file);
+        return {
+          chmod() {},
+          close() {},
+          writeFile(value: string) {
+            boundary(`${target}:write`, () => { file.contents = value; });
+          },
+          sync() {
+            boundary(`${target}:file-sync`, () => { file.synced = file.contents; });
+          },
+        };
+      },
+      rename(from: string, to: string) {
+        boundary(`${to}:rename`, () => {
+          const file = visible.get(from);
+          if (!file) throw new Error(`Missing source for rename: ${from}`);
+          visible.set(to, file);
+          visible.delete(from);
+          dirty.set(dirname(to), to);
+        });
+      },
+      rm(path: string) {
+        return Promise.resolve().then(() => boundary(`${path}:unlink`, () => {
+          if (visible.delete(path)) dirty.set(dirname(path), `${path}:unlink`);
+        }));
+      },
+      readFile(path: string) {
+        return Promise.resolve().then(() => {
+          alive();
+          if (path !== "/proc/1/environ") return read(path);
+          trace.push(`verify ${live}`);
+          return `RENDERER_IMAGE=${live}\0`;
+        });
+      },
+      appendLog: () => Promise.resolve().then(alive),
+      dockerCapture(args: string[]) { trace.push(`inspect ${args[2]}`); },
+      collectInventory: inventory,
+      restartRendererConsumers() {
+        alive();
+        trace.push("restart consumers");
+        if (!restartBlocked)
+          live = read(rendererEnv).split("\n")[0].slice("RENDERER_IMAGE=".length);
+      },
+      httpServiceStatus: () => ({ managed: true, state: "running" }),
+      runCapture: () => "1",
+      readWorkerHealth: () => ({ state: "available" }),
+      acquireMutationLock: () => ({ release() {} }),
+    }) as Promise<Manager>;
+  }
+
+  return {
+    manager, seed, contents, trace,
+    operation: () => JSON.parse(read(operationPath)) as unknown,
+    blockRestart(value: boolean) { restartBlocked = value; },
+    powerLoss() {
+      visible.clear();
+      dirty.clear();
+      for (const [path, value] of durable) seed(path, value);
+    },
+    expectConsistent(image: string, setting?: string) {
+      expect(contents(rendererEnv)).toBe(env(image, setting));
+      expect(contents(inventoryPath)).toBe(image);
+      const { current, desired, lastOperationId } = image === previous ? previousState : nextState;
+      expect(JSON.parse(read(statePath))).toMatchObject({ current, desired, lastOperationId });
+      expect(live).toBe(image);
+      expect(contents(activationJournalPath)).toBeUndefined();
+    },
+  };
+}
+
+const journalRemoval = `${activationJournalPath}:unlink`;
+const removalSynced = `${journalRemoval}:directory-sync`;
+const journalSynced = `${activationJournalPath}:directory-sync`;
+const boundaries = [
+  ...[activationJournalPath, rendererEnv, statePath].flatMap((path) =>
+    ["write", "file-sync", "rename", "directory-sync"].map((step) => `${path}:${step}`)),
+  journalRemoval, removalSynced,
+];
+
+it.each(boundaries)("recovers after a power cut at %s", async (at) => {
+  const disk = fixture();
+  await expect((await disk.manager({ at, mode: "cut" })).activate()).rejects.toThrow();
+  expect(disk.trace.at(-1)).toBe(at);
+  disk.powerLoss();
+  const pending = boundaries.slice(boundaries.indexOf(journalSynced), -1).includes(at);
+  const manager = await disk.manager();
+  expect(manager.quiescing).toBe(pending);
+  await manager.recover();
+  expect(manager.quiescing).toBe(false);
+  const image = at === removalSynced ? candidate : previous;
+  disk.expectConsistent(image);
+  const error = pending ? restored : restarted;
+  expect(manager.state.lastApplyError).toBe(error);
+  expect(disk.operation()).toMatchObject({ status: "failed", error });
+  if (pending) {
+    const remove = disk.trace.lastIndexOf(journalRemoval);
+    const verify = disk.trace.lastIndexOf(`verify ${previous}`);
+    const persist = disk.trace.lastIndexOf(`${statePath}:directory-sync`);
+    expect(verify).toBeGreaterThan(disk.trace.lastIndexOf("restart consumers"));
+    expect(persist).toBeGreaterThan(verify);
+    expect(remove).toBeGreaterThan(persist);
+  }
+});
+
+it.each(boundaries)("reports EIO at %s and leaves a recoverable Runtime", async (at) => {
+  const disk = fixture();
+  const manager = await disk.manager({ at, mode: "error" });
+  const error = await manager.activate().catch((cause: unknown) => cause);
+  expect(error).toBeInstanceOf(Error);
+  expect(String((error as Error).cause ?? error)).toContain(`Injected ${at} EIO`);
+  await manager.fail(error);
+  expect(disk.operation()).toMatchObject({ status: "failed" });
+  if (at.startsWith(journalRemoval)) {
+    expect(manager.quiescing).toBe(true);
+    await expect(manager.setCountryOverride("JP")).rejects.toMatchObject({ code: "IMAGE_MANAGER_QUIESCING" });
+    disk.powerLoss();
+    await (await disk.manager()).recover();
+    disk.expectConsistent(at === journalRemoval ? previous : candidate);
+  } else {
+    expect(manager.quiescing).toBe(false);
+    disk.powerLoss();
+    disk.expectConsistent(previous);
+  }
+});
+
+it("keeps mutations blocked if a failed journal write cannot be cleaned up", async () => {
+  const disk = fixture();
+  const manager = await disk.manager(
+    { at: journalSynced, mode: "error" },
+    { at: journalRemoval, mode: "error" },
+  );
+  await expect(manager.activate()).rejects.toThrow("EIO");
+  expect(disk.contents(activationJournalPath)).toBeDefined();
+  expect(disk.contents(rendererEnv)).toBe(env(previous));
+  await expect(manager.setCountryOverride("JP")).rejects.toMatchObject({ code: "IMAGE_MANAGER_QUIESCING" });
+});
+
+it("makes an already-visible env rollback durable before clearing the journal", async () => {
+  const disk = fixture();
+  await expect((await disk.manager({ at: `${statePath}:directory-sync`, mode: "cut" })).activate())
+    .rejects.toThrow("Power cut");
+  await expect((await disk.manager({ at: `${rendererEnv}:rename`, mode: "cut" })).recover())
+    .rejects.toThrow("Power cut");
+  expect(disk.contents(rendererEnv)).toBe(env(previous));
+  await (await disk.manager()).recover();
+  disk.powerLoss();
+  disk.expectConsistent(previous);
+});
+
+it.each([previous, candidate])("verifies live consumers before closing a replayed rollback (%s)", async (configured) => {
+  const disk = fixture();
+  await expect((await disk.manager({ at: `${statePath}:directory-sync`, mode: "cut" })).activate())
+    .rejects.toThrow("Power cut");
+  disk.seed(rendererEnv, env(configured, "updated"));
+  disk.blockRestart(true);
+  const manager = await disk.manager();
+  await expect(manager.recover()).rejects.toThrow("Runtime validation found different configuration");
+  expect(disk.trace).toContain(`inspect ${previous}`);
+  expect(disk.contents(rendererEnv)).toBe(env(previous, "updated"));
+  expect(disk.contents(activationJournalPath)).toBeDefined();
+  expect(manager.state.current.runtimeImageId).toBe(candidate);
+  expect(manager.quiescing).toBe(true);
+
+  disk.blockRestart(false);
+  await manager.recover();
+  disk.expectConsistent(previous, "updated");
+  expect(manager.state.lastApplyError).toBe(restored);
+});
+
+it("keeps the journal and blocks changes when recovery cannot identify the configured image", async () => {
+  const disk = fixture();
+  await expect((await disk.manager({ at: `${rendererEnv}:directory-sync`, mode: "cut" })).activate())
+    .rejects.toThrow("Power cut");
+  const unexpected = `sha256:${"3".repeat(64)}`;
+  disk.seed(rendererEnv, env(unexpected));
+  const manager = await disk.manager();
+  await expect(manager.recover()).rejects.toThrow("unexpected Runtime configuration");
+  expect(disk.contents(rendererEnv)).toBe(env(unexpected));
+  expect(disk.contents(activationJournalPath)).toBeDefined();
+  expect(disk.trace).not.toContain("restart consumers");
+  await expect(manager.setCountryOverride("JP")).rejects.toMatchObject({ code: "IMAGE_MANAGER_QUIESCING" });
+});
