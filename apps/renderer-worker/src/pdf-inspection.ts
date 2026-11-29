@@ -37,6 +37,8 @@ import {
   RendererCleanupDeferred,
 } from "./docker.js";
 import { runRendererStage } from "./renderer-stage.js";
+import { readBoundedText } from "./metadata.js";
+import { classifyRenderResult } from "./render-result.js";
 
 // The shell program is static. Neither document metadata nor MCP input is
 // substituted into it. Existing Runtime images contain the required tools.
@@ -338,7 +340,7 @@ export async function processPdfInspection(
       const map = db.artifacts.sourceMap(artifact);
       for (const sourcePath of source
         ? db.sources.paths(source)
-        : map?.paths ?? [])
+        : (map?.paths ?? []))
         allowedPaths.add(sourcePath);
       if (sync.direction === "source_to_pdf" && !allowedPaths.has(sync.path))
         throw new AppError(
@@ -407,9 +409,13 @@ export async function processPdfInspection(
               ),
             ),
           );
-    const pageCount = checks?.["page-info"]?.text?.match(/^Pages:\s+([1-9]\d*)$/m)?.[1];
-    const sampledPages = checks?.["page-rasters"]?.text?.split("\n")
-      .filter((line) => /^[a-f0-9]{64}$/.test(line)).length ?? 0;
+    const pageCount = checks?.["page-info"]?.text?.match(
+      /^Pages:\s+([1-9]\d*)$/m,
+    )?.[1];
+    const sampledPages =
+      checks?.["page-rasters"]?.text
+        ?.split("\n")
+        .filter((line) => /^[a-f0-9]{64}$/.test(line)).length ?? 0;
     const json = JSON.stringify(
       sync !== null
         ? await readSyncResult(work.output, sync, allowedPaths)
@@ -421,8 +427,12 @@ export async function processPdfInspection(
                 runtimeImage: config.image,
                 checks,
                 coverage: {
-                  totalPages: pageCount === undefined ? null : Number(pageCount),
-                  pageDetailsThrough: pageCount === undefined ? null : Math.min(Number(pageCount), 100),
+                  totalPages:
+                    pageCount === undefined ? null : Number(pageCount),
+                  pageDetailsThrough:
+                    pageCount === undefined
+                      ? null
+                      : Math.min(Number(pageCount), 100),
                   sampledPages,
                   maxSampleSidePixels: 512,
                 },
@@ -498,6 +508,25 @@ export function documentProbeSource(input: DocumentProbe): string {
   ].join("\n");
 }
 
+async function probeLoadFailed(output: string, maxOutputBytes: number) {
+  const log = await readBoundedText(
+    join(output, "compile.log"),
+    maxOutputBytes,
+    "",
+  ).catch(() => "");
+  // Match fatal load diagnostics from the synthetic run as a whole.
+  // Dependencies can emit these errors, so they do not identify which request failed.
+  const diagnostics = log.replace(/\r?\n\(fontspec\)[ \t]*/g, " ");
+  return (
+    /^(?:[^\r\n]+:\d+: |! )?LaTeX Error: File .+?\.(?:cls|sty)' not found\./m.test(
+      diagnostics,
+    ) ||
+    /^(?:[^\r\n]+:\d+: |! )?(?:Fatal )?Package fontspec Error: +The (?:font "[^"\r\n]+" +cannot be found|fontspec package requires either XeTeX or)/m.test(
+      diagnostics,
+    )
+  );
+}
+
 export async function processDocumentProbe(
   db: RendererDatabase,
   config: WorkerConfig,
@@ -550,22 +579,27 @@ export async function processDocumentProbe(
       { owns },
     );
     if (!owns()) throw new Error("Document probe lease lost");
-    if (execution.timedOut)
-      throw new AppError(
-        "DOCUMENT_PROBE_TIMEOUT",
-        "Document probe timed out",
-        409,
-      );
-    if (execution.exitCode !== 0)
-      throw new AppError(
-        "DOCUMENT_PROBE_DID_NOT_COMPILE",
-        "The requested combination did not compile",
-        409,
-      );
-    const pdf = join(work.output, "result.pdf");
-    await readArtifactSinglePass(pdf, "pdf", await lstat(pdf));
-    code = "DOCUMENT_PROBE_COMPILED";
-    status = "ready";
+    const result = classifyRenderResult(
+      execution.exitCode,
+      execution.timedOut,
+      execution.stderr,
+    );
+    if (result.status === "timeout") {
+      code = "DOCUMENT_PROBE_TIMEOUT";
+    } else if (result.status === "failed") {
+      // Docker launcher failures and signal exits cannot establish a load failure.
+      code =
+        result.errorCode === "LATEX_COMPILE_FAILED" &&
+        execution.exitCode < 125 &&
+        (await probeLoadFailed(work.output, maxOutputBytes))
+          ? "DOCUMENT_PROBE_LOAD_FAILED"
+          : "DOCUMENT_PROBE_DID_NOT_COMPILE";
+    } else {
+      const pdf = join(work.output, "result.pdf");
+      await readArtifactSinglePass(pdf, "pdf", await lstat(pdf));
+      code = "DOCUMENT_PROBE_COMPILED";
+      status = "ready";
+    }
   } catch (error) {
     if (error instanceof RendererCleanupDeferred) throw error;
     if (error instanceof AppError) code = error.code;
