@@ -260,7 +260,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           "renderer:test",
           origin,
           20,
-          1024 * 1024,
+          256 * 1024 * 1024, // Render admission reserves the 200 MiB output limit.
         );
       let reviewed: { id: string; sourceId: string };
       let secondParentId: string;

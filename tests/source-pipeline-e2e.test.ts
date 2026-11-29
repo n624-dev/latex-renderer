@@ -236,13 +236,18 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         );
         const fontInfo = observation(report, "font-info");
         expect(fontInfo).toMatch(/HaranoAjiMincho/u);
-        expect(fontInfo).toMatch(/LatinModernRoman.*Bold/u);
+        expect(fontInfo).toMatch(
+          /\b(?:LMRoman|LatinModernRoman)\d*-Bold(?=[ \t])/u,
+        );
         expect(fontInfo).toMatch(/LatinModernMath/u);
-        const pages = observation(report, "extracted-text").split("\f");
+        const pages = extractPdfPages(f, target.jobId);
+        expect(observation(report, "extracted-text")).toBe(pages.join(""));
         expect(pages[0]).toContain("日本語本文");
         expect(pages[0]).toContain("Bold sample");
         expect(pages[0]).toContain("Heading");
-        expect(pages[0]).toMatch(/x.? \+ 1/u);
+        expect(defined(pages[0]).normalize("NFKC")).toMatch(
+          /\bx\s*2\s*\+\s*1\b/u,
+        );
         expect(pages[1]).toContain("Second page");
         expect(pages[2]?.trim()).toBe("");
         const navigation: unknown = JSON.parse(
@@ -323,7 +328,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           "Keep this equation.",
         );
         expect(observation(before.report, "font-info")).toMatch(
-          /LatinModernRoman/u,
+          latinModernRomanFont,
         );
         const changedFont = await render({ font: "TeX Gyre Pagella" });
         const compare = (after: typeof before) =>
@@ -350,10 +355,10 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         });
         const finalFonts = observation(changedFont.report, "font-info");
         expect(finalFonts).toMatch(/TeXGyrePagella/u);
-        expect(finalFonts).not.toMatch(/LatinModernRoman/u);
+        expect(finalFonts).not.toMatch(latinModernRomanFont);
         expect(finalFonts).toMatch(/LatinModernMath/u);
-        expect(observation(changedFont.report, "extracted-text")).not.toContain(
-          "Worked examples",
+        expect(observation(changedFont.report, "extracted-text")).toContain(
+          "Keep this equation.",
         );
         const metadata = await render({ title: "Changed title" });
         expect(compare(metadata)).toMatchObject({
@@ -527,6 +532,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
                 "\\noindent\\mbox{領域 $D$" + spacing + "の関数 $f(x,y)$}",
                 "\\[\\int_0^1 (1-x)\\,\\mathrm{d}x = \\frac{1}{2}\\]",
                 "\\newpage",
+                fixed ? "" : "\\null\\newpage",
                 fixed ? "\\section{結果}" : "\\textbf{結果}\\par",
                 table,
                 fixed ? "" : "\\par Remove this obsolete note.",
@@ -536,6 +542,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           ]);
           const target = await renderQualityFixture(f, source.id);
           return {
+            target,
             report: await inspectQualityFixture(f, target),
             diagnostics: await f.renders.diagnostics(
               pdfTestIdentity,
@@ -549,7 +556,9 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(JSON.stringify(after.diagnostics)).not.toContain("Overfull");
         const originalText = observation(before.report, "extracted-text");
         expect(originalText).toContain("Remove this obsolete note.");
-        expect(originalText.split("\f")[1]?.trim()).toBe("");
+        const pages = extractPdfPages(f, before.target.jobId);
+        expect(pages[1]?.trim()).toBe("");
+        expect(pages[2]).toContain("Remove this obsolete note.");
         expect(before.report).toMatchObject({
           coverage: { totalPages: 3, sampledPages: 3 },
         });
@@ -630,29 +639,6 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         const observations: Readonly<Record<string, unknown>>[] = [];
         const diagnostic = diagnosticWriter(f.storage, "renderer-worker");
         f.config.diagnostic = diagnostic;
-        const readPdf = (path: string, tool: string, args: string[]) =>
-          execFileSync(
-            "docker",
-            [
-              "run",
-              "--rm",
-              "--pull=never",
-              "--network",
-              "none",
-              "--read-only",
-              "--cap-drop",
-              "ALL",
-              "--user",
-              `${f.config.containerUid}:${f.config.containerGid}`,
-              "--mount",
-              `type=bind,src=${path},dst=/input.pdf,readonly`,
-              "--entrypoint",
-              tool,
-              f.config.image,
-              ...args,
-            ],
-            { timeout: 20_000, maxBuffer: 2 * 1024 ** 2 },
-          );
         const preview = async (usesSeed: boolean, expectedText: string) => {
           const ticket = drafts.queuePreview(actor, project.id, draft.version, {
             serviceAccountId: row.service_account_id,
@@ -684,7 +670,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           ).includes("renderer: work cache used");
           expect(used).toBe(usesSeed);
           expect(
-            readPdf(artifactStoragePath(f.storage, pdf), "pdftotext", [
+            runPdfTool(f, artifactStoragePath(f.storage, pdf), "pdftotext", [
               "/input.pdf",
               "-",
             ]).toString("utf8"),
@@ -729,7 +715,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         );
         const withWhite = await preview(false, "Updated Reference");
         const raster = (path: string) =>
-          readPdf(path, "pdftoppm", ["-r", "45", "-singlefile", "/input.pdf"]);
+          runPdfTool(f, path, "pdftoppm", ["-r", "45", "-singlefile", "/input.pdf"]);
         expect(raster(withWhite).equals(raster(withBlack))).toBe(false);
         draft = await f.renders.draftFiles.saveDraftText(
           actor,
@@ -1388,7 +1374,54 @@ const pdfTestIdentity = {
   userId: "pipeline_user",
   scopes: ["mcp:read", "mcp:render"],
 } as const;
+const latinModernRomanFont = /\b(?:LMRoman|LatinModernRoman)/u;
 type PipelineFixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
+
+function runPdfTool(
+  fixture: PipelineFixture,
+  path: string,
+  tool: "pdftotext" | "pdftoppm",
+  args: string[],
+) {
+  const { config } = fixture;
+  return execFileSync(
+    "docker",
+    [
+      "run",
+      "--rm",
+      "--pull=never",
+      "--network",
+      "none",
+      "--read-only",
+      "--cap-drop",
+      "ALL",
+      "--user",
+      `${config.containerUid}:${config.containerGid}`,
+      "--mount",
+      `type=bind,src=${path},dst=/input.pdf,readonly`,
+      "--entrypoint",
+      tool,
+      config.image,
+      ...args,
+    ],
+    { timeout: 20_000, maxBuffer: 2 * 1024 ** 2 },
+  );
+}
+
+function extractPdfPages(fixture: PipelineFixture, jobId: string) {
+  // The inspection report strips Poppler's form-feed page separators.
+  const pdf = defined(
+    fixture.database.artifacts.getDownloadable(jobId, "result.pdf"),
+  );
+  return runPdfTool(
+    fixture,
+    artifactStoragePath(fixture.storage, pdf),
+    "pdftotext",
+    ["-enc", "UTF-8", "/input.pdf", "-"],
+  )
+    .toString("utf8")
+    .split("\f");
+}
 
 async function renderQualityFixture(
   fixture: PipelineFixture,
@@ -1400,7 +1433,9 @@ async function renderQualityFixture(
     engine,
     entrypoint: "main.tex",
     outputs: ["pdf"],
-    reproducibility: { mode: "fixed", date: "2024-05-06T12:34:00Z" },
+    ...(engine === "lualatex"
+      ? { reproducibility: { mode: "fixed", date: "2024-05-06T12:34:00Z" } }
+      : {}),
   });
   await fixture.runNext();
   expect(fixture.renders.job(pdfTestIdentity, job.id).status).toBe("succeeded");
