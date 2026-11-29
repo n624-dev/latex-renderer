@@ -11,6 +11,7 @@ import {
   activateIdleEngine,
   finishIdleActivation,
 } from "./http-services.mjs";
+import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
 import { readSetupDatabase, setupDatabasePath } from "./server-setup-state.mjs";
@@ -248,6 +249,8 @@ export function createAuthenticationChangeHost(setupOperation = true) {
     throw new Error("Renderer group is unavailable");
   const store = authenticationStore(gid);
   const host = {
+    prepareBackupSchedule: (contents) =>
+      prepareBackupSchedule(contents, systemctl),
     prepareServices: (units, contents, beforeStart) => {
       if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
         prepareIdleActivation("/opt/latex-renderer/current", {

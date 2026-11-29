@@ -69,6 +69,11 @@ it.each([
           status: "degraded",
           checks: [
             {
+              id: "credential",
+              status: "pass",
+              message: "Renderer connection: work · https://work.example",
+            },
+            {
               id: "credential.store",
               status: "warn",
               message: "Fixture credential warning",
@@ -114,6 +119,9 @@ it.each([
       expect(await page.locator("#status").isVisible()).toBe(false);
       expect(await page.locator("#status-summary").textContent()).toContain(
         "認証情報: 注意",
+      );
+      expect(await page.locator("#status-summary").textContent()).toContain(
+        "Renderer connection: work · https://work.example",
       );
       expect(await page.locator(".eyebrow").count()).toBe(0);
       await page.locator("#sample").click();

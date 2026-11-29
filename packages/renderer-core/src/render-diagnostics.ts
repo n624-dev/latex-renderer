@@ -3,8 +3,10 @@ import { open } from "node:fs/promises";
 import type { JobRow } from "@latex-renderer/database";
 import {
   diagnosticCoverageSchema,
+  texPassSchema,
   type JobStages,
   type RenderEngine,
+  type TexPass,
 } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 
@@ -18,6 +20,7 @@ export interface RemoteRenderDiagnostic {
   logLine?: number;
   messageTruncated?: boolean;
   tool?: string;
+  texPass?: TexPass;
 }
 
 export interface RemoteRenderDiagnostics {
@@ -247,6 +250,10 @@ function diagnosticItems(
     const candidate = item as Record<string, unknown>;
     if (typeof candidate.message !== "string") return [];
     const logLine = candidate.logLine;
+    const texPass =
+      candidate.texPass === undefined
+        ? undefined
+        : texPassSchema.safeParse(candidate.texPass);
     return [
       {
         type:
@@ -275,6 +282,7 @@ function diagnosticItems(
         ...(typeof candidate.tool === "string"
           ? { tool: candidate.tool.slice(0, 50) }
           : {}),
+        ...(texPass?.success ? { texPass: texPass.data } : {}),
       },
     ];
   });

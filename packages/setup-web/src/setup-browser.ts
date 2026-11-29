@@ -122,7 +122,7 @@ function installSetup(): void {
           ": " +
           ((typeof check.status === "string" && labels[check.status]) ||
             setupMessage("unverified")) +
-          (check.status === "pass"
+          (check.status === "pass" && check.id !== "credential"
             ? ""
             : " — " + setupDiagnostic(String(check.message)));
         list.append(item);

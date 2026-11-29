@@ -24,12 +24,13 @@ import {
   ProjectDocumentState,
   RendererDatabase,
 } from "@latex-renderer/database";
-import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
+import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import {
   claimUnprotectedSources,
   protectBackupSources,
 } from "../deploy/scripts/backup-source-protection.mjs";
+import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 
 const roots: string[] = [];
 const ageAvailable = ["age", "age-keygen"].every(
@@ -905,6 +906,194 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       expect(runRestore(fixture, backupArchive(fixture)).status).toBe(0);
     });
 
+    it("restores scrubbed legacy Project history and only the active Source ZIP", () => {
+      const fixture = backupFixture({ schemaVersion: 33 });
+      const owner = "user_backup_owner";
+      const deletedProject = `project_${"4".repeat(32)}`;
+      const sharedRevision = `revision_${"5".repeat(32)}`;
+      const historicalRevision = `revision_${"6".repeat(32)}`;
+      const historicalSource = `source_${"7".repeat(32)}`;
+      const orphanSource = `source_${"8".repeat(32)}`;
+      const replaySource = `source_${"9".repeat(32)}`;
+      const old = "2000-01-01T00:00:00.000Z";
+      const future = "2999-01-01T00:00:00.000Z";
+      const coordination = join(fixture.root, "coordination");
+      const sourceBytes = readFileSync(fixture.sourcePath);
+      mkdirSync(coordination);
+
+      const historicalDirectory = join(
+        fixture.storageRoot,
+        "sources",
+        historicalSource,
+      );
+      mkdirSync(historicalDirectory, { recursive: true });
+      const historicalPath = join(historicalDirectory, "source.zip");
+      writeFileSync(historicalPath, sourceBytes);
+      updateDatabase(
+        fixture,
+        `
+        UPDATE sources SET expires_at='${old}' WHERE id='${fixture.sourceId}';
+        INSERT INTO sources
+          (id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,deletion_status,deleted_at)
+        SELECT '${historicalSource}',owner_user_id,size,sha256,'sources/${historicalSource}/source.zip',
+          'ready','${old}','${old}','${old}','retained',NULL
+        FROM sources WHERE id='${fixture.sourceId}';
+        WITH deleted(id) AS (VALUES ('${orphanSource}'), ('${replaySource}'))
+        INSERT INTO sources
+          (id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,deletion_status,deleted_at)
+        SELECT deleted.id,owner_user_id,size,sha256,'sources/' || deleted.id || '/source.zip',
+          'deleted','${old}','${old}','${old}','deleted','${old}'
+        FROM deleted CROSS JOIN sources WHERE sources.id='${fixture.sourceId}';
+        INSERT INTO idempotency_records
+          (actor_type,actor_id,operation,key_hash,request_hash,resource_id,response_code,expires_at,created_at)
+        VALUES ('user','${owner}','source.create','key','request','${replaySource}',201,'${future}','${old}');
+        INSERT INTO projects(id,owner_user_id,display_name,created_at,updated_at,deleted_at)
+        VALUES ('${deletedProject}','${owner}','Legacy','${old}','${old}','${old}');
+        INSERT INTO project_revisions(id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,created_at)
+        VALUES ('${sharedRevision}','${deletedProject}','${fixture.sourceId}',1,'Original','main.tex','main.tex','${old}'),
+               ('${historicalRevision}','${deletedProject}','${historicalSource}',2,'Final','main.tex','main.tex','${old}');
+        INSERT INTO project_protected_revisions VALUES ('${deletedProject}','${historicalRevision}');
+        INSERT INTO project_document_conditions VALUES
+          ('${deletedProject}',1,'[{"kind":"preserve","basis":"user_specified","text":"Referenced condition"}]','${old}'),
+          ('${deletedProject}',2,'[{"kind":"preserve","basis":"user_specified","text":"Unused condition"}]','${old}');
+        INSERT INTO project_revision_changes VALUES
+          ('legacy-change','${deletedProject}','${historicalRevision}','${sharedRevision}',NULL,1,'Private change description','${old}');
+        INSERT INTO project_pdf_reviews VALUES
+          ('legacy-review','${deletedProject}','${historicalRevision}','historical-job','${"a".repeat(64)}',NULL,1,
+           '{"checks":[{"type":"visual","status":"passed","pages":[1],"note":"Private review note"}]}','${old}');
+      `,
+      );
+
+      const live = new RendererDatabase(fixture.databasePath);
+      try {
+        live.migrate();
+        expect(
+          live.raw
+            .prepare(
+              "SELECT document_content_scrubbed FROM projects WHERE id=?",
+            )
+            .get(deletedProject),
+        ).toEqual({ document_content_scrubbed: 0 });
+        expect(live.projects.getOwned(deletedProject, owner)).toBeUndefined();
+        expect(live.jobs.storageBreakdownForUser(owner, true).sourceBytes).toBe(
+          2 * sourceBytes.length,
+        );
+        expect(runCleanup(fixture, coordination)).toMatchObject({
+          result: "success",
+          deletedProjectsScrubbed: 1,
+          sourcesDeleted: 1,
+          sourceHistoryDeleted: 1,
+        });
+        expect(live.jobs.storageBreakdownForUser(owner, true).sourceBytes).toBe(
+          sourceBytes.length,
+        );
+        expect(live.jobs.storageUsageForUser(owner)).toBe(sourceBytes.length);
+        // Age the file-deletion record past the row-retention cutoff.
+        live.raw
+          .prepare("UPDATE sources SET deleted_at=? WHERE id=?")
+          .run(old, historicalSource);
+        expect(runCleanup(fixture, coordination)).toMatchObject({
+          result: "success",
+          deletedProjectsScrubbed: 0,
+          sourceHistoryDeleted: 0,
+        });
+      } finally {
+        live.close();
+      }
+      expect(existsSync(historicalPath)).toBe(false);
+      expect(readFileSync(fixture.sourcePath)).toEqual(sourceBytes);
+
+      const backup = runBackup(fixture, {
+        BACKUP_SOURCE_COORDINATION_DIR: coordination,
+      });
+      expect(backup.status, backup.stderr).toBe(0);
+      rmSync(fixture.storageRoot, { recursive: true, force: true });
+      const verification = runRestore(fixture, backupArchive(fixture));
+      expect(verification.status, verification.stderr).toBe(0);
+      expect(JSON.parse(verification.stdout)).toMatchObject({
+        event: "restore_test.completed",
+        projectSourceCount: 1,
+        projectRevisionCount: 1,
+      });
+      const restored = decryptBackup(fixture);
+      expect(readdirSync(join(restored, "project-sources"))).toEqual([
+        fixture.sourceId,
+      ]);
+      expect(
+        readFileSync(
+          join(restored, "project-sources", fixture.sourceId, "source.zip"),
+        ),
+      ).toEqual(sourceBytes);
+      const snapshot = new RendererDatabase(join(restored, "renderer.sqlite3"));
+      try {
+        expect(snapshot.raw.prepare("PRAGMA foreign_key_check").all()).toEqual(
+          [],
+        );
+        expect(
+          snapshot.raw
+            .prepare(
+              "SELECT document_content_scrubbed FROM projects WHERE id=?",
+            )
+            .get(deletedProject),
+        ).toEqual({
+          document_content_scrubbed: 1,
+        });
+        expect(
+          snapshot.projects.getOwned(deletedProject, owner),
+        ).toBeUndefined();
+        expect(
+          snapshot.projects.revisionOwned(fixture.revisionId, owner)?.source_id,
+        ).toBe(fixture.sourceId);
+        expect(snapshot.projects.revisions(deletedProject)).toMatchObject([
+          { id: historicalRevision, source_id: historicalSource },
+          { id: sharedRevision, source_id: fixture.sourceId },
+        ]);
+        expect(
+          snapshot.raw
+            .prepare("SELECT * FROM project_protected_revisions")
+            .all(),
+        ).toEqual([
+          { project_id: deletedProject, revision_id: historicalRevision },
+        ]);
+        expect(
+          snapshot.raw
+            .prepare(
+              "SELECT version, json_extract(conditions_json,'$[0].text') AS text FROM project_document_conditions",
+            )
+            .all(),
+        ).toEqual([{ version: 1, text: "Referenced condition" }]);
+        expect(
+          snapshot.raw
+            .prepare(
+              "SELECT description,conditions_version FROM project_revision_changes",
+            )
+            .get(),
+        ).toEqual({
+          description: "",
+          conditions_version: 1,
+        });
+        expect(
+          snapshot.raw
+            .prepare(
+              "SELECT conditions_version,review_json FROM project_pdf_reviews",
+            )
+            .get(),
+        ).toEqual({
+          conditions_version: 1,
+          review_json:
+            '{"checks":[{"type":"visual","status":"passed","pages":[1]}]}',
+        });
+        expect(snapshot.sources.get(historicalSource)?.status).toBe("deleted");
+        expect(snapshot.sources.get(orphanSource)).toBeUndefined();
+        expect(snapshot.sources.get(replaySource)?.status).toBe("deleted");
+        expect(
+          snapshot.jobs.storageBreakdownForUser(owner, true).sourceBytes,
+        ).toBe(sourceBytes.length);
+      } finally {
+        snapshot.close();
+      }
+    });
+
     it.each(["file", "parent", "legacy-parent", "storage-root"])(
       "rejects a %s symlink instead of reading outside the storage root",
       (kind) => {
@@ -1189,7 +1378,13 @@ if (process.argv.includes("-tf") || process.argv.includes("-tvf")) {
   },
 );
 
-function backupFixture({ generateAgeKeys = true } = {}) {
+function backupFixture({
+  generateAgeKeys = true,
+  schemaVersion,
+}: {
+  generateAgeKeys?: boolean;
+  schemaVersion?: number;
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), "latex-backup-test-"));
   roots.push(root);
   const databasePath = join(root, "renderer.sqlite3");
@@ -1209,7 +1404,8 @@ function backupFixture({ generateAgeKeys = true } = {}) {
   writeFileSync(sourcePath, sourceBytes, { mode: 0o600 });
 
   const database = new RendererDatabase(databasePath);
-  database.migrate();
+  if (schemaVersion === undefined) database.migrate();
+  else applyMigrationsThrough(database, schemaVersion);
   const timestamp = new Date().toISOString();
   database.users.insertInvitation({
     id: "user_backup_owner",
@@ -1433,6 +1629,7 @@ function runCleanup(
     timeout: 10_000,
   });
   expect(result.status, result.stderr).toBe(0);
+  return JSON.parse(result.stdout) as unknown;
 }
 
 function backupEvents(stdout: string): unknown[] {

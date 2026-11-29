@@ -38,7 +38,10 @@ export function registerReservedSource(
         idempotency: {
           actorType: string;
           actorId: string;
-          operation: "source.create" | "admin.source.create";
+          operation:
+            | "source.create"
+            | "source.create_for_render"
+            | "admin.source.create";
           keyHash: string;
           requestHash: string;
         };

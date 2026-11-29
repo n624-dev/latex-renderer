@@ -133,6 +133,22 @@ export function createPublicMcp(options: {
             result.structuredContent,
             (target) => options.download?.(authorization, target),
           );
+          if (
+            name === "get_renderer_capabilities" &&
+            isRecord(structuredContent.result)
+          ) {
+            const { capabilities } = structuredContent.result;
+            if (isRecord(capabilities) && isRecord(capabilities.sourceLimits)) {
+              const { uploadBytes } = capabilities.sourceLimits;
+              if (
+                typeof uploadBytes === "number" &&
+                options.maxSourceBytes < uploadBytes
+              )
+                capabilities.transportLimits = {
+                  maxChunkedUploadBytes: options.maxSourceBytes,
+                };
+            }
+          }
           const content: CallToolResult["content"] = [
             {
               type: "text",

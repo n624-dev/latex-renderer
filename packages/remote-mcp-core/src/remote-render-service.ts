@@ -726,19 +726,13 @@ export class RemoteRenderService {
     return this.environment.verifiedCapabilities();
   }
 
-  async rendererCapabilities(
-    identity: RemoteMcpIdentity,
-    version: string,
-    includeZipLimits = true,
-  ) {
+  async rendererCapabilities(identity: RemoteMcpIdentity, version: string) {
     requireScope(identity.scopes, "mcp:read");
     const result = await rendererCapabilities(
       this.environment,
       version,
       this.hasAttachmentImport(),
     );
-    if (!includeZipLimits) return result;
-
     const { maxZipEntries, maxExtractedBytes } = this.resourceLimits;
     return {
       capabilities: {

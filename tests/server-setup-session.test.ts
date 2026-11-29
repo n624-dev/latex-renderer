@@ -443,19 +443,22 @@ describe("CUI adapter", () => {
       "2048",
       "19",
       "0",
+      "21",
+      "3",
       "",
       "4",
       "APPLY",
     ];
     const ask = vi.fn(() => Promise.resolve(answers.shift() ?? ""));
     await runServerSetupCui(f.host, { ask, print: () => {} });
+    expect(f.preview.mock.calls[0]?.[0].backupSchedule).toBe("weekly");
     expect(f.preview.mock.calls[0]?.[0].runtime.limits).toMatchObject({
       minimumAvailableMemoryBytes: 500 * 1024 ** 2,
       maximumMemoryBytes: 2 * 1024 ** 3,
       maximumSwapBytes: 0,
     });
     expect(f.apply).toHaveBeenCalledOnce();
-    expect(ask).toHaveBeenCalledTimes(10);
+    expect(ask).toHaveBeenCalledTimes(12);
   });
   it.each(["APPLY", "cancel"])(
     "reviews only the selected limit and its impact before %s",

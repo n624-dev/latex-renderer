@@ -38,6 +38,7 @@ import {
 import { httpIdleConfiguration } from "../deploy/scripts/http-idle-server.mjs";
 import { managerIdleConfiguration } from "../deploy/scripts/runtime-mode.mjs";
 import { workerIdleConfiguration } from "../deploy/scripts/worker-demand.mjs";
+import { wizardSettings } from "../deploy/scripts/server-setup-wizard.mjs";
 import {
   initialServerSetupDefaults,
   patchServerSetupReview,
@@ -444,6 +445,59 @@ describe("shared typed setup settings", () => {
 });
 
 describe("non-interactive approval and secret channels", () => {
+  it("previews the same bounded backup schedule exposed to both wizards", async () => {
+    const current = initialServerSetupDefaults();
+    const inspect = vi.fn(() => ({
+      current,
+      binding: {},
+      unchanged: false,
+      units: ["latex-renderer-backup.timer"],
+    }));
+    const context = {
+      authorized: true,
+      invokingUid: 0,
+      machineIdentity: () => "1".repeat(32),
+      state: () => ({
+        configured: true,
+        release: "fixture",
+        preparation: null,
+      }),
+      installed: () => ({
+        requireSetupIdle: vi.fn(),
+        readSetupHost: () => ({ current }),
+        setupApprovalKey: () => Buffer.alloc(32, 11),
+        inspectSetupOperation: inspect,
+      }),
+    };
+    for (const scope of ["initial", "existing"]) {
+      expect(
+        wizardSettings({
+          scope: scope + "-prepared-host",
+          review: current,
+        }).find(({ name }) => name === "backupSchedule"),
+      ).toMatchObject({
+        host: "daily",
+        values: ["daily", "every-12-hours", "weekly"],
+        editable: true,
+      });
+    }
+    const output = vi.fn<(result: Record<string, unknown>) => void>();
+    const preview = (preset: string) =>
+      runServerConfigCommand(
+        ["config", "preview", "--set", `backupSchedule=${preset}`],
+        context,
+        { input: Readable.from([]), output },
+      );
+    expect(await preview("weekly")).toBe(0);
+    expect(output.mock.lastCall?.[0]).toMatchObject({
+      diff: [{ name: "backupSchedule", before: "daily", after: "weekly" }],
+      impact: { services: ["latex-renderer-backup.timer"] },
+    });
+    expect(await preview("*-*-* 04:00:00")).toBe(2);
+    expect(await preview("disabled")).toBe(2);
+    expect(inspect).toHaveBeenCalledOnce();
+  });
+
   it.each(["apply", "recover"])(
     "recreates the mutation lock directory before initial %s after reboot",
     async (action) => {
@@ -515,7 +569,7 @@ describe("non-interactive approval and secret channels", () => {
   );
 
   it.each([false, true])(
-    "binds Runtime selections and preserves idle settings when resuming (wizard=%s)",
+    "preserves backup schedule and idle settings when resuming (wizard=%s)",
     async (wizard) => {
       const { idle, ...review } = patchServerSetupReview(
         initialServerSetupDefaults(),
@@ -523,6 +577,7 @@ describe("non-interactive approval and secret channels", () => {
           deploymentMode: "cloudflare",
           publicOrigin: "https://renderer.example.test",
           rendererImage: `sha256:${"a".repeat(64)}`,
+          backupSchedule: "every-12-hours",
         },
         "initial",
       );
@@ -540,6 +595,7 @@ describe("non-interactive approval and secret channels", () => {
           pending.runtime.rendererImage,
         );
         expect(candidate.idle).toEqual(pending.idle);
+        expect(candidate.backupSchedule).toBe("every-12-hours");
         expect(
           initialHost.serverSetupEnvironmentFile(
             "initial",

@@ -156,6 +156,12 @@ const english = {
   admissionWaitHelp:
     "Delay before a job waiting on resources reports a long wait.",
   runtimeMode: "Runtime mode",
+  backupSchedule: "Backup schedule",
+  backupScheduleHelp:
+    "Daily at 02:15, every 12 hours at 02:15 and 14:15, or weekly on Sunday at 02:15. Times use the server time zone. Each run can be delayed by up to 20 minutes.",
+  daily: "Daily",
+  "every-12-hours": "Every 12 hours",
+  weekly: "Weekly",
   runtimeModeHelp:
     "Compact mode can stop idle managers and the container engine. It requires HTTP and Worker idle activation.",
   httpIdle: "Stop idle HTTP backends",

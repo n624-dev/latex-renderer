@@ -12,6 +12,7 @@ import {
   renderManifestInputFilesSchema,
   renderReproducibilitySchema,
   diagnosticCoverageSchema,
+  texPassSchema,
   pdfCropRequestSchema,
   pdfSyncQuerySchema,
   pdfSheetQuerySchema,
@@ -242,7 +243,6 @@ export const authoringGuideToolDefinition = {
 function rendererMcpRenderToolDefinitions(
   translate: RendererMcpTranslate,
   maxSourceUploadBytes: number,
-  includeZipLimits: boolean,
 ) {
   const targetPdf = z
     .object({ jobId, pdfSha256: z.string().regex(/^[a-f0-9]{64}$/) })
@@ -1054,6 +1054,7 @@ function rendererMcpRenderToolDefinitions(
                       logLine: z.number().int().positive().optional(),
                       messageTruncated: z.boolean().optional(),
                       tool: z.string().optional(),
+                      texPass: texPassSchema.optional(),
                     })
                     .strict(),
                 ),
@@ -1263,12 +1264,8 @@ function rendererMcpRenderToolDefinitions(
                     files: z.number().int().positive(),
                     fileBytes: z.number().int().positive(),
                     chunkBytes: z.number().int().positive(),
-                    ...(includeZipLimits
-                      ? {
-                          maxZipEntries: z.int().positive(),
-                          maxExtractedBytes: z.int().positive(),
-                        }
-                      : {}),
+                    maxZipEntries: z.int().positive(),
+                    maxExtractedBytes: z.int().positive(),
                   })
                   .strict(),
               })
@@ -1883,7 +1880,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("get_project_storage_usage"),
       title: "Get Project storage use",
       description:
-        "Read the logical ZIP, Job and reservation bytes attributed to this Project and the account's visible usage. Shared archives may be attributed to multiple Projects. Physical disk usage is unmeasured.",
+        "Read logical Source archive, artifact and reservation bytes for this Project and the account's visible usage. Each shared archive counts once within the Project and once in account Source bytes. Other Projects may attribute the same archive. Physical disk usage is unmeasured.",
       inputSchema: z.object({ projectId }).strict(),
       outputSchema: operationOutput(
         "get_project_storage_usage",
@@ -1897,12 +1894,39 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 sourceBytes: bytes,
                 outputBytes: bytes,
                 reservedOutputBytes: bytes,
+                previewReservationBytes: bytes.optional(),
+                sourceAttribution: z
+                  .array(
+                    z
+                      .object({
+                        sourceId,
+                        archiveBytes: bytes,
+                        revisions: z.array(
+                          z.object({ projectId, revisionId }).strict(),
+                        ),
+                        draftProjectIds: z.array(projectId),
+                      })
+                      .strict(),
+                  )
+                  .optional()
+                  .describe(
+                    "Saved revisions and current Drafts in the owner's active Projects that use these archives. Each Draft is identified by its Project ID.",
+                  ),
+                sourceAttributionTruncated: z
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "Some Source references were omitted when true. Source counts and bytes cover the whole Project.",
+                  ),
               })
               .strict(),
             user: z
               .object({
                 sourceBytes: bytes,
                 jobAndReservationBytes: bytes,
+                outputBytes: bytes.optional(),
+                reservedOutputBytes: bytes.optional(),
+                legacyJobSourceBytes: bytes.optional(),
                 previewReservationBytes: bytes,
                 sourceTreeBytes: z.null(),
                 draftCacheBytes: bytes,
@@ -2567,14 +2591,9 @@ export function pdfInspectionToolResult(
 export function rendererMcpToolDefinitions(
   maxSourceUploadBytes: number,
   translate: RendererMcpTranslate = rendererMcpEnglishText,
-  includeZipLimits = false,
 ) {
   return {
-    ...rendererMcpRenderToolDefinitions(
-      translate,
-      maxSourceUploadBytes,
-      includeZipLimits,
-    ),
+    ...rendererMcpRenderToolDefinitions(translate, maxSourceUploadBytes),
     ...rendererMcpEnvironmentToolDefinitions(translate),
     ...rendererMcpProjectToolDefinitions(translate),
   } satisfies Record<RendererMcpTool, unknown>;

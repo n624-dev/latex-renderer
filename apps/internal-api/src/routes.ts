@@ -335,6 +335,10 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         "Source ticket request is invalid",
         400,
       );
+    if (parsed.data.forRender) {
+      const replay = service.replaySource(actor, parsed.data, key);
+      if (replay !== undefined) return c.json(replay, 200);
+    }
     const result = await sources.create(actor, parsed.data, key);
     return c.json(result.value, result.status);
   });

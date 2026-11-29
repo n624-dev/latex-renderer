@@ -95,6 +95,65 @@ scopes. Click **Revoke** on that row and confirm with **Revoke**. Then choose
 **Issue API key**, select the service account, key type, and intended scopes,
 enter a name, and click **Issue**. Use **Copy and close** to capture the secret.
 
+## Control access to Web and Remote MCP
+
+The server manages the internal identities used for Web and Remote MCP
+rendering. Use these controls to stop access.
+
+- To stop the user's access across Web and Remote MCP, disable the user in
+  **Users** in `/admin/` or run `latex-render-admin users disable USER_ID --yes`.
+  This also blocks external API keys owned by that user.
+- To stop a single Remote MCP integration, revoke its OAuth connection using
+  the connection's disconnect control. For a public gateway connection, follow
+  any prompt to revoke access at the Renderer as well. The user can authorize
+  a new connection while their account is active.
+
+## Recover an internal rendering identity
+
+Run this procedure on the Renderer host as root or a configured recovery
+group member. Use the deployment's database path and Admin Local executable.
+These examples use the standard Linux installation paths.
+
+1. Diagnose the affected identity.
+
+   ```bash
+   db=/var/lib/latex-renderer/renderer.sqlite3
+   admin_local=/opt/latex-renderer/current/apps/admin-local/dist/index.js
+   sudo env DATABASE_PATH="$db" /usr/local/bin/node "$admin_local" internal-principals diagnose
+   ```
+
+   In `issues`, locate the affected `channel` (`web` or `mcp`), `userId`,
+   `accountId`, and internal `keyId`. Proceed with repair only if
+   `validMapping` is `true` and `userStatus` is `active`. For an inconsistent
+   mapping, investigate the database state before attempting recovery.
+
+2. Find unrevoked, unexpired entries in `legacyKeys` for that `accountId`.
+   For each entry, issue a key of the same kind with the intended scopes
+   on a separate, active external service account owned by the same user.
+   Use **Service accounts** and **API keys** in `/admin/`, or
+   `service-accounts create` and `api-keys create` in the Admin CLI. Copy the
+   secret when issued, update the client, and verify that it can perform the
+   intended operations with the replacement.
+3. Retire each replaced legacy key. Use the legacy `keyId` from `legacyKeys`
+   and the ID returned by issuance. Confirm the cutover with `--yes`.
+
+   ```bash
+   sudo env DATABASE_PATH="$db" /usr/local/bin/node "$admin_local" internal-principals retire-legacy-key \
+     LEGACY_KEY_ID --replacement-key REPLACEMENT_KEY_ID --yes
+   ```
+
+4. Repair the internal `keyId` from `issues`. Repair blocks re-enabling an
+   internal account while another unrevoked, unexpired key is present.
+
+   ```bash
+   sudo env DATABASE_PATH="$db" /usr/local/bin/node "$admin_local" internal-principals repair INTERNAL_KEY_ID --yes
+   ```
+
+   Repair restores the existing internal account and key IDs, preserving
+   Job ownership and historical audit attribution. Run `diagnose` again to
+   verify the identity is gone from `issues` and any retired keys show
+   `revokedAt`. Verify rendering through the affected channel.
+
 ## Backups
 
 Owners can use `backup status`, `backup create`, and `backup verify` in

@@ -5,8 +5,11 @@ import {
   serverIngressFromEnvironment,
 } from "./ingress-review.mjs";
 
+export const BACKUP_SCHEDULE_KEY = "BACKUP_SCHEDULE";
+
 const PROFILE_KEYS = new Set([
   ...INGRESS_PROFILE_KEYS,
+  BACKUP_SCHEDULE_KEY,
   "ADMIN_API_URL",
   "AUTH_MODE",
   "AUTH_BACKEND",

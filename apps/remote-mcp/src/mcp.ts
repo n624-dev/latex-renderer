@@ -49,11 +49,9 @@ export function createRemoteMcpHandler(
       const identity: LocalizedMcpIdentity = { ...authenticated, locale };
       const translate: RendererMcpTranslate = (key, values) =>
         mcpText(locale, key, values);
-      const includeZipLimits = context.authInfo?.extra?.relay !== true;
       const definitions = rendererMcpToolDefinitions(
         renders.maxSourceUploadBytes,
         translate,
-        includeZipLimits,
       );
       const resourceDefinitions = rendererMcpResourceDefinitions(translate);
       const server = new McpServer(
@@ -424,7 +422,7 @@ export function createRemoteMcpHandler(
         definitions.get_renderer_capabilities,
         () =>
           execute("get_renderer_capabilities", identity, renders, 60, () =>
-            renders.rendererCapabilities(identity, version, includeZipLimits),
+            renders.rendererCapabilities(identity, version),
           ),
       );
       server.registerTool(

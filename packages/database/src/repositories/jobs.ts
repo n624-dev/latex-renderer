@@ -365,6 +365,19 @@ export class JobsRepository {
     return this.storageBreakdownForUser(id).totalBytes;
   }
 
+  storageBreakdownForProject(userId: string, projectId: string) {
+    const { outputBytes, reservedOutputBytes, previewReservationBytes } =
+      this.storageBreakdownForJobs(
+        userId,
+        `AND j.status NOT IN ('deleted','expired')
+         AND (j.project_revision_id IN (SELECT id FROM project_revisions WHERE project_id=?)
+           OR j.id IN (SELECT job_id FROM job_draft_inputs WHERE project_id=?))`,
+        projectId,
+        projectId,
+      );
+    return { outputBytes, reservedOutputBytes, previewReservationBytes };
+  }
+
   storageBreakdownForUser(id: string, visibleOnly = false) {
     const sourceBytes = (
       this.db
@@ -373,24 +386,12 @@ export class JobsRepository {
         )
         .get(id) as { bytes: number }
     ).bytes;
-    const jobBytes = (
-      this.db
-        .prepare(
-          `SELECT COALESCE(SUM(
-        CASE WHEN status IN (${ACTIVE})
-          THEN MAX(COALESCE(output_size,0),reserved_output_bytes)
-          ELSE COALESCE(output_size,0) END
-        + CASE WHEN source_id IS NULL THEN source_size ELSE 0 END),0) AS bytes
-      FROM jobs WHERE user_id=? AND status!='deleted' ${visibleOnly ? `AND ${userJobSql()}` : ""}`,
-        )
-        .get(id) as { bytes: number }
-    ).bytes;
-    const previews = this.db
-      .prepare(
-        `SELECT COALESCE(SUM(p.reserved_bytes),0) AS bytes
-      FROM job_preview_requests p JOIN jobs j ON j.id=p.job_id WHERE j.user_id=? AND p.status='running' ${visibleOnly ? `AND ${userJobSql("j")}` : ""}`,
-      )
-      .get(id) as { bytes: number };
+    const jobs = this.storageBreakdownForJobs(
+      id,
+      visibleOnly ? `AND ${userJobSql("j")}` : "",
+    );
+    const jobBytes =
+      jobs.outputBytes + jobs.reservedOutputBytes + jobs.legacyJobSourceBytes;
     const trees = visibleOnly
       ? { bytes: 0 }
       : (this.db
@@ -406,11 +407,42 @@ export class JobsRepository {
     return {
       sourceBytes,
       jobAndReservationBytes: jobBytes,
-      previewReservationBytes: previews.bytes,
+      ...jobs,
       sourceTreeBytes: trees.bytes,
       draftCacheBytes: draftWork.bytes,
       totalBytes:
-        sourceBytes + jobBytes + previews.bytes + trees.bytes + draftWork.bytes,
+        sourceBytes +
+        jobBytes +
+        jobs.previewReservationBytes +
+        trees.bytes +
+        draftWork.bytes,
+    };
+  }
+
+  private storageBreakdownForJobs(
+    userId: string,
+    scopeSql: string,
+    ...scopeParams: string[]
+  ) {
+    return this.db
+      .prepare(
+        `WITH job_usage AS (
+        SELECT COALESCE(SUM(j.output_size),0) AS outputBytes,
+        COALESCE(SUM(CASE WHEN j.status IN (${ACTIVE})
+          THEN MAX(j.reserved_output_bytes-COALESCE(j.output_size,0),0) ELSE 0 END),0) AS reservedOutputBytes,
+        COALESCE(SUM(CASE WHEN j.source_id IS NULL THEN j.source_size ELSE 0 END),0) AS legacyJobSourceBytes
+        FROM jobs j WHERE j.user_id=? AND j.status!='deleted' ${scopeSql}
+      ), preview_usage AS (
+        SELECT COALESCE(SUM(p.reserved_bytes),0) AS previewReservationBytes
+        FROM job_preview_requests p JOIN jobs j ON j.id=p.job_id
+        WHERE j.user_id=? AND p.status='running' ${scopeSql}
+      ) SELECT job_usage.*,preview_usage.* FROM job_usage CROSS JOIN preview_usage`,
+      )
+      .get(userId, ...scopeParams, userId, ...scopeParams) as {
+      outputBytes: number;
+      reservedOutputBytes: number;
+      legacyJobSourceBytes: number;
+      previewReservationBytes: number;
     };
   }
 

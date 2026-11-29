@@ -57,6 +57,8 @@ const quietWriter = new Writable({
 
 const publicCommand = process.env.N624_LATEX_COMMAND === "1";
 const commandName = publicCommand ? "n624-latex" : "latex-render";
+const idempotencyKeyHelp =
+  "after a lost reply, reuse the key and inputs within 24 hours of submission";
 const packageManager = (["apt", "winget", "homebrew"] as const).find(
   (manager) => manager === process.env.N624_LATEX_PACKAGE,
 );
@@ -303,16 +305,14 @@ const setup = program
           "setup --gui cannot be combined with --api-key-stdin",
           400,
         );
+      const core = setupCoreOptions(options);
       const webOptions = {
-        ...setupCoreOptions(options),
+        ...core,
         distributionBaseUri: options.baseUri ?? DEFAULT_DISTRIBUTION_URI,
-        ...(activeProfile() ? { profile: activeProfile() } : {}),
+        profile: activeProfile(),
       };
       if (packageManager) {
-        const core = setupCoreOptions(options);
         const actions = createSetupWebActions(webOptions);
-        actions.status = () => inspectSetup(core);
-        actions.doctor = () => doctorSetup(core);
         actions.update = () => Promise.reject(packageManagedError());
         actions.repair = (targets) =>
           packageManager === "apt" || !core.systemPackage
@@ -465,6 +465,7 @@ program
   .command("render")
   .argument("[path]", humanText("projectDirectoryOrZip"))
   .option("--source <id>", humanText("reuseAnUploadedSource"))
+  .option("--idempotency-key <key>", idempotencyKeyHelp)
   .option("--entrypoint <path>", humanText("texEntrypoint"), "main.tex")
   .option("--output <directory>", humanText("outputDirectory"))
   .option("--svg", humanText("alsoExportEachOutermostMathAnd"))
@@ -476,6 +477,7 @@ program
         open?: boolean;
         svg?: boolean;
         source?: string;
+        idempotencyKey?: string;
         entrypoint: string;
         output?: string;
       },
@@ -489,6 +491,7 @@ program
       const client = await configuredClient(),
         renderOptions = {
           entrypoint: options.entrypoint,
+          idempotencyKey: options.idempotencyKey,
           outputs:
             options.svg === true
               ? (["pdf", "svg"] as const)
@@ -650,18 +653,19 @@ projects
   .argument("<project-id>")
   .argument("<revision-id>")
   .option("--svg", humanText("usePdfAndSvgInsteadOf"))
+  .option("--idempotency-key <key>", idempotencyKeyHelp)
   .action(
     async (
       projectId: string,
       revisionId: string,
-      options: { svg?: boolean },
+      options: { svg?: boolean; idempotencyKey?: string },
     ) => {
       const result = await (
         await configuredClient()
       ).renderProjectRevision(
         projectId,
         revisionId,
-        randomUUID(),
+        options.idempotencyKey ?? randomUUID(),
         options.svg ? ["pdf", "svg"] : undefined,
       );
       emitSuccess(

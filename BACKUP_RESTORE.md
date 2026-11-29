@@ -2,17 +2,33 @@
 
 Target RPO is 24 hours and target RTO is 4 hours for the MVP. `latex-renderer-backup.timer` creates a WAL-consistent SQLite snapshot, manifest, and encrypted archive. Render source/artifact trees are excluded by default because normal retention must remain enforceable. Audit export is independently encrypted and uploaded to append-only/off-host storage.
 
+## Schedule
+
+The schedule uses the server time zone and adds up to 20 minutes of randomized delay.
+
+| Preset            | Scheduled time               |
+| ----------------- | ---------------------------- |
+| `daily` (default) | Every day at 02:15           |
+| `every-12-hours`  | Every day at 02:15 and 14:15 |
+| `weekly`          | Sunday at 02:15              |
+
+The weekly preset schedules backups a week apart, beyond the 24-hour recovery point target.
+Choose the schedule in the Runtime section of Setup Web or CUI, or preview it with
+`sudo n624-latex server config preview --set backupSchedule=weekly`.
+Apply it with the same setting and `--approval` using the approval ID from
+preview. To recover an interrupted change, use
+`sudo n624-latex server config recover`.
+
 ## Local retention
 
-The timer runs daily at 02:15 server time with up to 20 minutes of randomized
-delay. Local retention starts when an owner confirms the limits. It runs
+Local retention starts when an owner confirms the limits. It runs
 immediately after confirmation and after every successful backup. It enforces
 the age, generation count, and total byte limits on `BACKUP_DIRECTORY`. The
 newest local archive and the latest restore-verified archive are always kept.
 The plan warns if the protected archives alone exceed a limit. Uploaded copies
 follow their own retention policy.
 
-Run `n624-latex admin backup retention` to see the current policy, the daily
+Run `n624-latex admin backup retention` to see the current policy, the configured
 schedule, archive sizes and available space, suggested limits, and the last
 pruning result. If there are no completed archives, run `n624-latex admin backup
 create` and wait for it to finish. The suggested byte limit is

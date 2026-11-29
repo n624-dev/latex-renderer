@@ -13,6 +13,12 @@ import { dirname, join, resolve } from "node:path";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { oidcSecretSlot } from "./server-install-files.mjs";
 import { setupManagerUnits } from "./server-setup-units.mjs";
+import { backupTimer } from "./backup-schedule.mjs";
+import {
+  BACKUP_SCHEDULE_KEY,
+  DEFAULT_BACKUP_SCHEDULE,
+  backupScheduleChanged,
+} from "../../packages/server-setup-core/src/backup-schedule.mjs";
 import {
   parseEnvironmentFile,
   productionAuthenticationPlan,
@@ -56,6 +62,17 @@ export function serverSetupConsumerUnits(contents) {
 }
 export const serverSetupManagerUnits = setupManagerUnits;
 export function serverSetupChangeUnits(before, after) {
+  if (backupScheduleChanged(before, after)) {
+    const previous = importServerSetupReview(before);
+    const target = importServerSetupReview(after);
+    if (
+      sameServerSetupReview(previous, {
+        ...target,
+        backupSchedule: previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
+      })
+    )
+      return [];
+  }
   const units = serverSetupConsumerUnits(before);
   return serverIdleChanged(before, after)
     ? [...serverSetupManagerUnits, ...units]
@@ -209,6 +226,12 @@ export function serverSetupChangeReview(
     review.deployment.authentication,
   );
   const values = serverRuntimeReviewEnvironment(review.runtime);
+  if (
+    review.backupSchedule !== undefined &&
+    review.backupSchedule !==
+      (previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE)
+  )
+    values.set(BACKUP_SCHEDULE_KEY, review.backupSchedule);
   if (review.idle) {
     const idleValues = serverIdleReviewEnvironment(review.idle, contents);
     if (
@@ -800,7 +823,14 @@ export async function recoverAuthenticationChange(
           );
     } else await stopConsumers(host, units);
   }
-  if (!restoring) await store.replaceEnvironment(journal.before);
+  if (!restoring) {
+    await store.replaceEnvironment(journal.before);
+    if (
+      journal.format === 2 &&
+      backupScheduleChanged(journal.before, journal.after)
+    )
+      await host.prepareBackupSchedule(journal.before);
+  }
   // Do NOT restore a DB backup: retired cookies must remain permanently revoked.
   if (beforeStart) {
     await queueRestoredActivation(store, host, journal, units);
@@ -1008,7 +1038,8 @@ async function applyReviewedEnvironment(
     return productionAuthenticationPlan(parseEnvironmentFile(before));
   await store.initialize();
   units = typeof units === "function" ? units(before, after) : units;
-  await host.preflight(after, units); // secrets + existing active owner; no mutation
+  const reschedule = format === 2 && backupScheduleChanged(before, after);
+  await host.preflight(after, reschedule ? [...units, backupTimer] : units);
   for (const unit of units)
     if (!(await host.active(unit)))
       throw new Error(
@@ -1025,6 +1056,7 @@ async function applyReviewedEnvironment(
       throw new Error("Authentication configuration changed during cutover");
     await host.requireOwner(after);
     await store.replaceEnvironment(after);
+    if (reschedule) await host.prepareBackupSchedule(after);
     await startConsumers(host, after, units);
     if ((await store.environment()) !== after)
       throw new Error(

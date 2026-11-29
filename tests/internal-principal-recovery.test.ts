@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { ApiKeyService } from "@latex-renderer/auth";
@@ -11,12 +15,13 @@ import {
 } from "../apps/admin-local/src/internal-principals.js";
 
 const databases: RendererDatabase[] = [];
+const roots: string[] = [];
 const timestamp = "2026-11-01T00:00:00.000Z";
 const owner = "user_owner";
 const admin = "local-admin";
 
-function fixture(channel: "web" | "mcp" = "web") {
-  const database = new RendererDatabase(":memory:");
+function fixture(channel: "web" | "mcp" = "web", databasePath = ":memory:") {
+  const database = new RendererDatabase(databasePath);
   databases.push(database);
   database.migrate();
   for (const userId of [owner, "user_other"]) {
@@ -74,7 +79,7 @@ function fixture(channel: "web" | "mcp" = "web") {
       createdBy: admin,
     });
   }
-  function externalCredential(userId: string) {
+  function externalAccount(userId: string) {
     const id = `sa_external_${userId}`;
     database.serviceAccounts.insert({
       id,
@@ -83,8 +88,11 @@ function fixture(channel: "web" | "mcp" = "web") {
       clientType: "generic",
       timestamp,
     });
+    return id;
+  }
+  function externalCredential(userId: string) {
     const keyId = `key_external_${userId}`;
-    credential(keyId, id);
+    credential(keyId, externalAccount(userId));
     return keyId;
   }
   const disable = () => {
@@ -95,11 +103,19 @@ function fixture(channel: "web" | "mcp" = "web") {
       .prepare("UPDATE api_keys SET revoked_at=? WHERE id=?")
       .run(timestamp, principal.api_key_id);
   };
-  return { database, principal, disable, credential, externalCredential };
+  return {
+    database,
+    principal,
+    disable,
+    credential,
+    externalAccount,
+    externalCredential,
+  };
 }
 
 afterEach(() => {
   for (const database of databases.splice(0)) database.close();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
 });
 
 describe("internal rendering identity recovery", () => {
@@ -425,6 +441,147 @@ describe("internal rendering identity recovery", () => {
     );
     expect(database.apiKeys.get(replacement)?.revoked_at).toBeNull();
   });
+
+  it.each(["web", "mcp"] as const)(
+    "recovers the %s principal through the documented Admin Local commands",
+    (channel) => {
+      const root = mkdtempSync(join(tmpdir(), "latex-renderer-principal-"));
+      roots.push(root);
+      const databasePath = join(root, "renderer.sqlite3");
+      const { database, principal, disable, externalAccount } = fixture(
+        channel,
+        databasePath,
+      );
+      const run = (...args: string[]) =>
+        spawnSync(
+          process.execPath,
+          [
+            "--import",
+            "tsx",
+            "apps/admin-local/src/index.ts",
+            "internal-principals",
+            ...args,
+          ],
+          {
+            env: {
+              ...process.env,
+              DATABASE_PATH: databasePath,
+              LATEX_RENDERER_ADMIN_GID: String(process.getgid?.() ?? 0),
+              TSX_TSCONFIG_PATH: "tsconfig.json",
+            },
+            encoding: "utf8",
+            timeout: 10_000,
+          },
+        );
+      const result = (...args: string[]): unknown => {
+        const command = run(...args);
+        expect(command.status, command.stderr).toBe(0);
+        return JSON.parse(command.stdout);
+      };
+      const reject = (message: string, ...args: string[]) => {
+        const command = run(...args);
+        expect(command.status).toBe(1);
+        expect(command.stderr).toContain(message);
+      };
+      const apiKeys = new ApiKeyService(
+        database,
+        new Map([["fixture", Buffer.alloc(32, 8)]]),
+        "fixture",
+      );
+      const { token: legacyToken, ...legacy } = apiKeys.create("render");
+      const scopes = ["render:create"];
+      database.apiKeys.insert({
+        ...legacy,
+        serviceAccountId: principal.service_account_id,
+        name: "Legacy client",
+        scopes,
+        createdAt: timestamp,
+        createdBy: admin,
+      });
+      expect(apiKeys.authenticate(legacyToken, "render:create").userId).toBe(
+        owner,
+      );
+      disable();
+
+      const internalKeyId = principal.api_key_id;
+      expect(result("diagnose")).toMatchObject({
+        issues: [
+          {
+            channel,
+            userId: owner,
+            accountId: principal.service_account_id,
+            keyId: internalKeyId,
+            validMapping: true,
+            userStatus: "active",
+            accountStatus: "disabled",
+            activeOtherKeys: 1,
+          },
+        ],
+        legacyKeys: [{ keyId: legacy.id, kind: "render", revokedAt: null }],
+      });
+      reject(
+        "INTERNAL_PRINCIPAL_LEGACY_KEYS",
+        "repair",
+        internalKeyId,
+        "--yes",
+      );
+
+      const accountId = externalAccount(owner);
+      const replacement = new AdminApiKeysService({ database, apiKeys }).create(
+        { type: "user", id: owner, userId: owner, role: "owner" },
+        accountId,
+        { name: "Replacement client", scopes },
+      );
+      const verifyReplacement = () =>
+        expect(
+          apiKeys.authenticate(replacement.apiKey, "render:create"),
+        ).toMatchObject({
+          userId: owner,
+          serviceAccountId: accountId,
+          apiKeyId: replacement.id,
+        });
+      verifyReplacement();
+
+      const retire = [
+        "retire-legacy-key",
+        legacy.id,
+        "--replacement-key",
+        replacement.id,
+      ];
+      reject("required option '--yes'", ...retire);
+      expect(database.apiKeys.get(legacy.id)?.revoked_at).toBeNull();
+      expect(result(...retire, "--yes")).toEqual({
+        keyId: legacy.id,
+        revoked: true,
+      });
+      reject("required option '--yes'", "repair", internalKeyId);
+      expect(
+        database.apiKeys.activeIdentity(internalKeyId, timestamp),
+      ).toBeUndefined();
+      expect(result("repair", internalKeyId, "--yes")).toEqual({
+        keyId: internalKeyId,
+        repaired: true,
+      });
+
+      const revokedAt = database.apiKeys.get(legacy.id)?.revoked_at;
+      expect(revokedAt).toEqual(expect.any(String));
+      expect(result("diagnose")).toMatchObject({
+        issues: [],
+        legacyKeys: [{ keyId: legacy.id, revokedAt }],
+      });
+      expect(
+        database.apiKeys.activeIdentity(internalKeyId, timestamp),
+      ).toMatchObject({
+        api_key_id: internalKeyId,
+        service_account_id: principal.service_account_id,
+        user_id: owner,
+      });
+      expect(() => apiKeys.authenticate(legacyToken, "render:create")).toThrow(
+        "API key is expired or revoked",
+      );
+      verifyReplacement();
+    },
+  );
 
   it("rejects disabled users and protects mappings to ordinary credentials", () => {
     const { database, principal, disable, credential } = fixture();

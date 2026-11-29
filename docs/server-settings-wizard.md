@@ -205,6 +205,11 @@ the host fallback, `hostConfigured` shows whether the host sets it explicitly,
 `override` is the Admin DB value or null, and `effective` gives the DB override
 priority. Preview reports `HOST_VALUE_SHADOWED` when a host change is overridden.
 
+For initial or existing setup, choose a backup schedule in the Runtime section of
+Setup Web or CUI, or pass `--set backupSchedule=weekly` to `config preview` and the
+approved `config apply`. The presets use server time. `daily` runs at 02:15 by
+default, `every-12-hours` runs at 02:15 and 14:15, and `weekly` runs on Sunday at 02:15.
+
 ### Initial installation and Ingress
 
 For initial custom HTTPS, provide the origin, deployment account, first Owner

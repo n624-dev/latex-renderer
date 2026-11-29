@@ -66,6 +66,8 @@ import {
 } from "./server-install-transaction.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
 import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
+import { prepareBackupSchedule } from "./backup-schedule.mjs";
+import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
 import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import {
@@ -292,6 +294,10 @@ export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
   for (const [key, value] of env) lines.push(`${key}=${value}`);
   const result = `${lines.join("\n")}\n`;
   importServerSetupReview(result);
+  if (kind === "ingress" && backupScheduleChanged(contents, result))
+    throw new Error(
+      "Backup schedule changes require initial or existing setup",
+    );
   return result;
 }
 function command(path, args, timeout = 60_000) {
@@ -1420,6 +1426,8 @@ export async function createInitialServerSetupHost(
     async validatePublished(files, beforeStart = false) {
       const review = importServerSetupReview(files.environment);
       if (kind === "initial") {
+        if (review.backupSchedule !== undefined)
+          await prepareBackupSchedule(files.environment, systemctl);
         // SQLite's default 0644 cannot grant the worker group write access via
         // umask. Preserve the committed owner and sidecars while preparing the
         // shared mode before any consumer starts, including forward recovery.

@@ -1,5 +1,7 @@
 [Unit]
-Description=Daily encrypted LaTeX renderer backup
+Description=Scheduled encrypted LaTeX renderer backup
+After=latex-renderer-authentication-recovery.service
+Requires=latex-renderer-authentication-recovery.service
 
 [Timer]
 OnCalendar=*-*-* 02:15:00

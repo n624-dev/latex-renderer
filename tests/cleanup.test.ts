@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -12,13 +11,15 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectOperations, RendererDatabase } from "@latex-renderer/database";
+import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import {
   readAuditDatabaseState,
   writeAuditCheckpoint,
 } from "../deploy/scripts/audit-checkpoint.mjs";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
+import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 
 const execFileAsync = promisify(execFile),
   roots: string[] = [];
@@ -128,8 +129,10 @@ describe("scheduled cleanup", () => {
         BEGIN SELECT RAISE(ABORT,'scrub interrupted'); END;
       `);
       expect(await run()).toMatchObject({
+        event: "cleanup.completed",
         result: "partial",
         deletedProjectsScrubbed: 99,
+        cleanupBacklog: { count: 0, oldestPendingSeconds: null },
         itemFailures: [{ stage: "deleted-project-scrub", id: "legacy" }],
       });
       expect(backlog()).toEqual({ count: 2 });
@@ -195,6 +198,10 @@ describe("scheduled cleanup", () => {
             sourcesProcessed: 105,
             sourcesDeleted: 105,
             budgetStopped: false,
+            cleanupBacklog: {
+              count: 1,
+              oldestPendingSeconds: expect.any(Number) as unknown,
+            },
           });
           expect(f.db.jobs.get(f.lastJob.id)?.status).toBe("deleted");
           expect(f.db.sources.get(f.lastSource.id)?.status).toBe("deleted");
@@ -213,6 +220,7 @@ describe("scheduled cleanup", () => {
           sourcesProcessed: 1,
           sourcesDeleted: 1,
           budgetStopped: false,
+          cleanupBacklog: { count: 0, oldestPendingSeconds: null },
         });
         await expect(stat(backupSource.path)).rejects.toMatchObject({
           code: "ENOENT",
@@ -232,6 +240,7 @@ describe("scheduled cleanup", () => {
         artifactsDeleted: 100,
         sourcesProcessed: 0,
         budgetStopped: true,
+        cleanupBacklog: { count: 110, oldestPendingSeconds: 172_800 },
       });
       expect(f.deletionCounts("jobs")).toEqual([
         { deletion_status: "deleted", deletion_attempts: 1, count: 100 },
@@ -249,6 +258,7 @@ describe("scheduled cleanup", () => {
         sourcesProcessed: 100,
         sourcesDeleted: 100,
         budgetStopped: true,
+        cleanupBacklog: { count: 5, oldestPendingSeconds: 172_800 },
       });
       expect(f.deletionCounts("sources")).toEqual([
         { deletion_status: "deleted", deletion_attempts: 1, count: 100 },
@@ -262,6 +272,7 @@ describe("scheduled cleanup", () => {
         sourcesProcessed: 5,
         sourcesDeleted: 5,
         budgetStopped: false,
+        cleanupBacklog: { count: 0, oldestPendingSeconds: null },
       });
       for (const table of ["jobs", "sources"] as const)
         expect(f.deletionCounts(table)).toEqual([
@@ -271,6 +282,63 @@ describe("scheduled cleanup", () => {
         await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       f.db.close();
+    }
+  });
+
+  it("reports eligible Jobs and Sources and their oldest wait in Admin status", async () => {
+    const now = Date.parse("2026-01-01T12:00:00.250Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const atHours = (offset: number) =>
+      new Date(now + offset * 3_600_000).toISOString();
+    try {
+      const f = await cleanupBacklogFixture(1);
+      try {
+        const { id: referenced } = await f.addSource(1);
+        const { id: retry } = await f.addSource(2);
+        const { id: pending } = await f.addSource(3, atHours(1));
+        const { id: leased } = await f.addJob(1);
+        const { id: failed } = await f.addJob(2);
+        f.db.raw
+          .prepare(
+            "UPDATE jobs SET lease_owner='worker',source_id=? WHERE id=?",
+          )
+          .run(referenced, leased);
+        f.db.raw
+          .prepare("UPDATE jobs SET deletion_status='failed' WHERE id=?")
+          .run(failed);
+        f.db.raw
+          .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+          .run(atHours(-1), f.lastSource.id);
+        f.db.raw
+          .prepare(
+            "UPDATE sources SET status='deleting',deletion_status='pending',updated_at=? WHERE id=?",
+          )
+          .run(atHours(0), pending);
+        const setRetry = f.db.raw.prepare(
+          "UPDATE sources SET deletion_status='retry',deletion_next_attempt_at=? WHERE id=?",
+        );
+        setRetry.run(atHours(1), retry);
+
+        const service = new AdminSystemService({
+          database: f.db,
+          writeEnabled: true,
+          artifactRetentionHours: 46,
+        } as never);
+        expect(service.status().cleanupBacklog).toEqual({
+          count: 3,
+          oldestPendingSeconds: 7200,
+        });
+
+        setRetry.run(atHours(-3), retry);
+        expect(service.status().cleanupBacklog).toEqual({
+          count: 4,
+          oldestPendingSeconds: 10800,
+        });
+      } finally {
+        f.db.close();
+      }
+    } finally {
+      clock.mockRestore();
     }
   });
 
@@ -1183,6 +1251,9 @@ describe("scheduled cleanup", () => {
 
     const second = JSON.parse((await run()).stdout) as Record<string, unknown>;
     expect(second).toMatchObject({
+      event: "cleanup.completed",
+      cleanupBacklog: { count: 0, oldestPendingSeconds: null },
+      deletedProjectsScrubbed: 0,
       staleJobUploadsRecovered: 0,
       staleSourceUploadsRecovered: 1,
       sourcesDeleted: 1,
@@ -1194,13 +1265,8 @@ describe("scheduled cleanup", () => {
 });
 
 function seedLegacyDeletedProjects(db: RendererDatabase) {
-  const migrations = new URL("../deploy/migrations/", import.meta.url);
   // Schema 33 supports direct revision changes and predates the scrub.
-  for (const name of readdirSync(migrations)
-    .filter((name) => /^0(?:0[1-9]|[12][0-9]|3[0-3])_.*\.sql$/.test(name))
-    .sort()) {
-    db.raw.exec(readFileSync(new URL(name, migrations), "utf8"));
-  }
+  applyMigrationsThrough(db, 33);
 
   const old = "2026-01-01T00:00:00.000Z";
   const now = new Date().toISOString();
@@ -1252,13 +1318,14 @@ function seedLegacyDeletedProjects(db: RendererDatabase) {
   });
 }
 
-async function cleanupBacklogFixture() {
+async function cleanupBacklogFixture(size = 105) {
   const root = await mkdtemp(join(tmpdir(), "latex-cleanup-backlog-"));
   roots.push(root);
   const databasePath = join(root, "renderer.sqlite3"),
     storageRoot = join(root, "storage"),
     coordination = join(root, "backup-coordination"),
-    old = new Date(Date.now() - 48 * 3_600_000).toISOString(),
+    now = Date.now(),
+    old = new Date(now - 48 * 3_600_000).toISOString(),
     sha256 = "a".repeat(64);
   await mkdir(coordination);
   const db = new RendererDatabase(databasePath);
@@ -1308,12 +1375,12 @@ async function cleanupBacklogFixture() {
     insertSource.run(id, sha256, key, old, old, expiresAt);
     return write(id, join(storageRoot, key));
   };
-  for (let index = 0; index < 104; index++) {
+  for (let index = 0; index < size - 1; index++) {
     await addJob(index);
     await addSource(index);
   }
-  const lastJob = await addJob(104),
-    lastSource = await addSource(104);
+  const lastJob = await addJob(size - 1),
+    lastSource = await addSource(size - 1);
 
   return {
     db,
@@ -1338,6 +1405,7 @@ async function cleanupBacklogFixture() {
         import { syncBuiltinESMExports } from "node:module";
         import { join, sep } from "node:path";
         import { performance } from "node:perf_hooks";
+        Date.now = () => ${now};
         let elapsed = 0;
         Object.defineProperty(performance, "now", { value: () => elapsed });
         const parent = join(process.env.STORAGE_ROOT, ${JSON.stringify(expireDuring)});

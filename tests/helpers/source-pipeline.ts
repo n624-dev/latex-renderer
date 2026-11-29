@@ -52,6 +52,7 @@ export async function sourcePipelineFixture(
     maxUserStorageBytes?: number;
     inProcess?: boolean;
     listenForHttp?: boolean;
+    dropGatewayReply?: (request: Request, status: number) => boolean;
   } = {},
 ) {
   // All consumers must see the same instance limits, not only the MCP producer.
@@ -271,7 +272,7 @@ export async function sourcePipelineFixture(
       maxUserStorageBytes,
     });
     const internalOrigin = await http((request) => internal.fetch(request));
-    const origin = await http((request) => {
+    const origin = await http(async (request) => {
       const url = new URL(request.url),
         path = url.pathname;
       requests.push({ method: request.method, path });
@@ -287,7 +288,7 @@ export async function sourcePipelineFixture(
         );
       if (typeof route === "string")
         return Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 });
-      return proxyGatewayJson({
+      const response = await proxyGatewayJson({
         request,
         requestId: "pipeline-test",
         upstreamPath: route.upstreamPath,
@@ -296,6 +297,9 @@ export async function sourcePipelineFixture(
         fetchUpstream: (url, init) =>
           fetch(new URL(url.pathname + url.search, internalOrigin), init),
       });
+      if (options.dropGatewayReply?.(request, response.status))
+        throw new Error("Fixture dropped the gateway reply");
+      return response;
     });
     const clients = tokens.map(
       (token) =>
@@ -470,6 +474,8 @@ export async function sourcePipelineFixture(
       config,
       database,
       storage,
+      origin,
+      token: tokens[0],
       client,
       sibling,
       outsider,
