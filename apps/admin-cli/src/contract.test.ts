@@ -1,0 +1,679 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Command } from "commander";
+import { expect, it, vi } from "vitest";
+
+const job = `job_${"a".repeat(32)}`;
+const source = `source_${"b".repeat(32)}`;
+const tex = "imgop_123_example";
+const update = "updop_123_example";
+const loginKey = `lra_${"a".repeat(32)}_${"b".repeat(43)}`;
+const reason = "--reason Maintenance --yes";
+const limits = "--max-age-days 7 --max-generations 3 --max-total-bytes 0";
+const input = "__PROJECT__";
+const output = "__OUTPUT__";
+const password = "Fixture password only";
+const response = {
+  items: [{ fixture: true }],
+  nextCursor: "opaque cursor",
+  maintenance: { mode: "normal" },
+  worker: { status: "idle" },
+  rendering: { queued: 0 },
+};
+const updateResult = {
+  id: update,
+  status: "succeeded",
+  outcome: {
+    application: "succeeded",
+    updater: "not-required",
+    complete: true,
+  },
+};
+const texResult = { id: tex, status: "succeeded" };
+const oneTime = { id: "key_fixture", apiKey: "one-time-fixture" };
+const config = {
+  items: [],
+  effective: [
+    { key: "max_queue_length", value: 40, fallback: 60, source: "database" },
+  ],
+};
+
+interface Case {
+  args?: string;
+  requests: string[];
+  result?: unknown;
+  stdin?: string;
+}
+
+function api(
+  request: string,
+  args = "",
+  result: unknown = response,
+  stdin?: string,
+): Case {
+  return {
+    args,
+    requests: [request],
+    result,
+    ...(stdin === undefined ? {} : { stdin }),
+  };
+}
+
+function operation(
+  post: string,
+  statePath: string,
+  state: { id: string },
+  args = reason,
+): Case {
+  return {
+    args,
+    requests: [`POST ${post}`, `GET ${statePath}/${state.id}`],
+    result: state,
+  };
+}
+
+// The independently maintained fixtures intentionally cover every registered
+// command, including grouping commands, commands with children that also
+// execute an action, and commands generated in loops.
+const cases: Record<string, Case | null> = {
+  "": null,
+  auth: null,
+  "auth login": {
+    args: "--api-key-stdin",
+    requests: [],
+    result: { stored: true },
+    stdin: loginKey,
+  },
+  users: null,
+  "users list": api(
+    "GET /users?pageSize=20&cursor=opaque",
+    "--page-size 20 --cursor opaque",
+  ),
+  "users get": api("GET /users/user_fixture", "user_fixture"),
+  "users create": api(
+    "POST /users",
+    "--display-name Example --role user --authentication external --subject example",
+  ),
+  "users disable": api(
+    "POST /users/user_fixture/disable",
+    "user_fixture --yes",
+  ),
+  "users enable": api("POST /users/user_fixture/enable", "user_fixture --yes"),
+  "users update": api(
+    "PATCH /users/user_fixture",
+    "user_fixture --display-name Example --yes",
+  ),
+  "users set-password": api(
+    "POST /users/user_fixture/password",
+    `user_fixture --login-name example --password-stdin ${reason}`,
+    response,
+    password,
+  ),
+  "users unlink-identity": api(
+    "POST /users/user_fixture/identities/identity_fixture/unlink",
+    `user_fixture identity_fixture ${reason}`,
+  ),
+  "service-accounts": null,
+  "service-accounts list": api("GET /service-accounts"),
+  "service-accounts get": api(
+    "GET /service-accounts/account_fixture",
+    "account_fixture",
+  ),
+  "service-accounts create": api(
+    "POST /service-accounts",
+    "--user user_fixture --name Example --client-type generic",
+  ),
+  "service-accounts disable": api(
+    "POST /service-accounts/account_fixture/disable",
+    "account_fixture --yes",
+  ),
+  "service-accounts enable": api(
+    "POST /service-accounts/account_fixture/enable",
+    "account_fixture --yes",
+  ),
+  "service-accounts update": api(
+    "PATCH /service-accounts/account_fixture",
+    "account_fixture --name Example --yes",
+  ),
+  "service-accounts delete": api(
+    "DELETE /service-accounts/account_fixture",
+    "account_fixture --yes",
+    { id: "account_fixture", disabled: true },
+  ),
+  "api-keys": null,
+  "api-keys list": api("GET /api-keys"),
+  "api-keys get": api("GET /api-keys/key_fixture", "key_fixture"),
+  "api-keys create": api(
+    "POST /service-accounts/account_fixture/api-keys",
+    "--service-account account_fixture --name Example --scope render:create",
+    oneTime,
+  ),
+  "api-keys revoke": api(
+    "POST /api-keys/key_fixture/revoke",
+    "key_fixture --yes",
+  ),
+  "api-keys rotate": api(
+    "POST /api-keys/key_fixture/rotate",
+    "key_fixture --yes",
+    oneTime,
+  ),
+  jobs: null,
+  "jobs list": api(
+    "GET /jobs?status=failed&pageSize=20",
+    "--status failed --page-size 20",
+  ),
+  "jobs get": api(`GET /jobs/${job}`, job),
+  "jobs download": api(
+    `GET /jobs/${job}/artifacts/result.pdf`,
+    `${job} --artifact result.pdf --output ${output}`,
+    { id: job, output, artifact: "result.pdf" },
+  ),
+  "jobs render-targets": api("GET /jobs/render-targets"),
+  "jobs bulk-delete": api("POST /jobs/bulk-delete", `${job} job_other --yes`),
+  "jobs cancel": api(`POST /jobs/${job}/cancel`, `${job} --yes`),
+  "jobs delete": api(`DELETE /jobs/${job}`, `${job} --yes`, {
+    id: job,
+    accepted: true,
+  }),
+  "jobs retry-svg": api(`POST /jobs/${job}/retry-svg`, `${job} --yes`),
+  "jobs retry": api(`POST /jobs/${job}/retry`, `${job} --yes`),
+  sources: null,
+  "sources list": api("GET /sources?status=ready", "--status ready"),
+  "sources get": api(`GET /sources/${source}`, source),
+  "sources create": {
+    args: `${input} --key key_fixture --yes`,
+    requests: ["GET /jobs/render-targets", "POST /jobs/source-tickets"],
+    result: { sourceId: source },
+  },
+  "sources render": api(
+    `POST /sources/${source}/render`,
+    `${source} --api-key-id key_fixture --yes`,
+  ),
+  "sources reference": api(
+    `POST /sources/${source}/source-ref`,
+    `${source} --api-key-id key_fixture --yes`,
+  ),
+  "sources delete": api(`DELETE /sources/${source}`, `${source} --yes`, {
+    id: source,
+    accepted: true,
+  }),
+  maintenance: null,
+  "maintenance status": api("GET /system/status", "", {
+    maintenance: response.maintenance,
+  }),
+  "maintenance enable": api(
+    "POST /system/maintenance/enable",
+    `--mode reject-new-jobs ${reason}`,
+  ),
+  "maintenance disable": api("POST /system/maintenance/disable", "--yes"),
+  "ticket-keys": null,
+  "ticket-keys list": api("GET /system/ticket-keys"),
+  "ticket-keys revoke": api(
+    "POST /system/ticket-keys/key_fixture/revoke",
+    `key_fixture --expires-at 2030-01-01T00:00:00Z ${reason}`,
+  ),
+  worker: null,
+  "worker status": api("GET /system/status", "", {
+    worker: response.worker,
+    rendering: response.rendering,
+  }),
+  "worker pause": api("POST /worker/pause", "--yes"),
+  "worker resume": api("POST /worker/resume", "--yes"),
+  "worker drain": api("POST /worker/drain", "--yes"),
+  system: null,
+  "system status": api("GET /system/status"),
+  "system config": api("GET /system/config", "", {
+    ...config,
+    effective: [{ ...config.effective[0], hostDefault: 60, adminOverride: 40 }],
+  }),
+  "system config set": api(
+    "PATCH /system/config",
+    `max_queue_length 40 ${reason}`,
+  ),
+  "system config reset": api(
+    "POST /system/config/reset",
+    `max_queue_length ${reason}`,
+  ),
+  backup: null,
+  "backup status": api("GET /backups/status"),
+  "backup create": api("POST /backups/create"),
+  "backup verify": api("POST /backups/verify"),
+  "backup retention": api(
+    "GET /backups/retention?maxAgeDays=7&maxGenerations=3&maxTotalBytes=0",
+    limits,
+  ),
+  "backup retention set": {
+    args: reason,
+    requests: ["POST /backups/retention"],
+    result: response,
+  },
+  audit: null,
+  "audit list": api(
+    "GET /audit-logs?result=success&page=1&pageSize=20",
+    "--result success --page 1 --page-size 20",
+  ),
+  tex: null,
+  "tex status": api("GET /tex-environment/state"),
+  "tex images": api("GET /tex-environment/images"),
+  "tex languages": api("GET /tex-environment/languages", "", response),
+  "tex country": null,
+  "tex country set": api("POST /tex-environment/country", "JP"),
+  "tex country clear": api("POST /tex-environment/country"),
+  "tex operation": api(
+    `GET /tex-environment/operations/${tex}`,
+    tex,
+    texResult,
+  ),
+  "tex apply": operation(
+    "/tex-environment/apply",
+    "/tex-environment/operations",
+    texResult,
+    `--image latest --clear-languages --auto-update off ${reason}`,
+  ),
+  "tex rollback": operation(
+    "/tex-environment/rollback",
+    "/tex-environment/operations",
+    texResult,
+  ),
+  "tex revalidate": operation(
+    "/tex-environment/revalidate",
+    "/tex-environment/operations",
+    texResult,
+  ),
+  "tex cleanup": operation(
+    "/tex-environment/cleanup",
+    "/tex-environment/operations",
+    texResult,
+  ),
+  "tex refresh": operation(
+    "/tex-environment/refresh",
+    "/tex-environment/operations",
+    texResult,
+  ),
+  "tex packages": api(
+    "GET /tex-environment/inventory/packages?q=latex",
+    "latex",
+  ),
+  "tex fonts": api("GET /tex-environment/inventory/fonts?q=serif", "serif"),
+  update: null,
+  "update status": api("GET /updates/state"),
+  "update check": api("POST /updates/check", "1.7.2"),
+  "update policy": api("POST /updates/policy", `--mode notify ${reason}`),
+  "update refresh": api("POST /updates/refresh", reason),
+  "update apply": operation(
+    "/updates/apply",
+    "/updates/operations",
+    updateResult,
+  ),
+  "update rollback": operation(
+    "/updates/rollback",
+    "/updates/operations",
+    updateResult,
+  ),
+  "update operation": api(
+    `GET /updates/operations/${update}`,
+    update,
+    updateResult,
+  ),
+};
+
+function words(text = "") {
+  return text.split(" ").filter(Boolean);
+}
+
+const entry = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+function run(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  stdin?: string,
+  nodeArgs: string[] = [],
+) {
+  const child = spawn(process.execPath, [...nodeArgs, entry, ...args], {
+    env,
+    stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    timeout: 10_000,
+  });
+  let stdout = "",
+    stderr = "";
+  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  if (stdin !== "") child.stdin?.end(stdin);
+  return once(child, "close").then(([code]: unknown[]) => ({
+    code,
+    stdout,
+    stderr,
+  }));
+}
+
+function send(res: ServerResponse, value: unknown, status = 200) {
+  res
+    .writeHead(status, { "Content-Type": "application/json" })
+    .end(JSON.stringify(value));
+}
+
+async function fixture(
+  body: (
+    env: NodeJS.ProcessEnv,
+    path: string,
+    requests: string[],
+  ) => Promise<void>,
+  reply?: (call: string, res: ServerResponse) => void,
+) {
+  const directory = await mkdtemp(join(tmpdir(), "admin-contract-"));
+  const requests: string[] = [];
+  const server = createServer((req, res) => {
+    req.resume();
+    const path = req.url?.replace(/^\/admin\/api\/v1/, "") ?? "";
+    const call = `${req.method ?? ""} ${path}`;
+    requests.push(call);
+    if (reply) return reply(call, res);
+    if (req.headers.authorization !== "Bearer fixture-admin")
+      return send(res, { error: { code: "UNAUTHENTICATED" } }, 401);
+    if (call === "GET /system/config") return send(res, config);
+    if (
+      (path.endsWith("/api-keys") && req.method === "POST") ||
+      path.endsWith("/rotate")
+    )
+      return send(res, oneTime);
+    if (path.endsWith("/artifacts/result.pdf")) return res.end("fixture PDF");
+    if (call === "POST /jobs/source-tickets")
+      return send(res, {
+        sourceId: source,
+        uploadRequired: false,
+        expiresAt: "2030-01-01T00:00:00Z",
+      });
+    if (path === `/tex-environment/operations/${tex}`)
+      return send(res, texResult);
+    if (path === `/updates/operations/${update}`)
+      return send(res, updateResult);
+    if (
+      /^POST \/tex-environment\/(apply|rollback|revalidate|cleanup|refresh)$/.test(
+        call,
+      )
+    )
+      return send(res, { id: tex, status: "running" }, 202);
+    if (/^POST \/updates\/(apply|rollback)$/.test(call))
+      return send(res, { id: update, status: "running" }, 202);
+    return send(res, response);
+  });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing fixture port");
+    const origin = `http://127.0.0.1:${address.port}`;
+    await body(
+      {
+        ...process.env,
+        LC_ALL: "C.UTF-8",
+        LANGUAGE: "",
+        LATEX_RENDER_BASE_URL: origin,
+        LATEX_RENDER_TRUSTED_ADMIN_ORIGINS: origin,
+        LATEX_RENDER_ADMIN_API_KEY: "fixture-admin",
+        CF_ACCESS_CLIENT_ID: "",
+        CF_ACCESS_CLIENT_SECRET: "",
+        XDG_CONFIG_HOME: directory,
+        APPDATA: directory,
+      },
+      directory,
+      requests,
+    );
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+it("audits every registered command for help and a non-TTY JSON invocation", async () => {
+  // Inspect the actual tree before parsing, including any hidden subcommands.
+  const parser = vi
+    .spyOn(Command.prototype, "parseAsync")
+    .mockImplementation(function (this: Command) {
+      return Promise.resolve(this);
+    });
+  let root: Command;
+  try {
+    await import("./index.js");
+    const program = parser.mock.contexts[0];
+    if (!(program instanceof Command))
+      throw new Error("Admin command tree missing");
+    root = program;
+  } finally {
+    parser.mockRestore();
+  }
+  const registered = new Map<string, Command>();
+  function visit(command: Command, path: string) {
+    registered.set(path, command);
+    for (const child of command.commands)
+      visit(child, [...words(path), child.name()].join(" "));
+  }
+  visit(root, "");
+  expect([...registered.keys()].sort()).toEqual(Object.keys(cases).sort());
+
+  await fixture(async (env, directory, requests) => {
+    const project = join(directory, "project");
+    const destination = join(directory, "result.pdf");
+    await mkdir(project);
+    await writeFile(join(project, "main.tex"), "fixture");
+    for (const [path, command] of registered) {
+      const {
+        stdout: help,
+        stderr,
+        code,
+      } = await run([...words(path), "--help"], env);
+      expect(code, path).toBe(0);
+      expect(stderr, path).toBe("");
+      expect(command.description(), path).not.toBe("");
+      expect(help, path).toContain(command.description());
+      expect(help, path).toContain("Example: n624-latex admin");
+      for (const option of command.options.filter((item) => item.mandatory))
+        expect(help, path).toContain(option.flags);
+      if (command.options.some((item) => item.mandatory))
+        expect(help, path).toContain("(required)");
+      const test = cases[path];
+      expect(requests.splice(0), path).toEqual([]);
+      if (test === null || test === undefined) {
+        const invoked = await run([...words(path), "--json"], env);
+        expect(invoked.code, path).toBe(1);
+        expect(invoked.stdout, path).toBe("");
+        expect(JSON.parse(invoked.stderr), path).toMatchObject({
+          error: { code: "INVALID_ARGUMENTS" },
+        });
+        continue;
+      }
+      const args = words(test.args).map((arg) =>
+        arg === input ? project : arg === output ? destination : arg,
+      );
+      const names = words(path);
+      if (path === "backup retention set") names.splice(2, 0, ...words(limits));
+      const invoked = await run([...names, ...args, "--json"], env, test.stdin);
+      expect(invoked.code, `${path}: ${invoked.stderr}`).toBe(0);
+      expect(JSON.parse(invoked.stdout), path).toEqual(
+        path === "jobs download"
+          ? { ...(test.result as object), output: destination }
+          : test.result,
+      );
+      expect(requests.splice(0), path).toEqual(test.requests);
+      expect(invoked.stdout + invoked.stderr, path).not.toContain(password);
+      expect(invoked.stdout + invoked.stderr, path).not.toContain(loginKey);
+      if (
+        test.requests.length === 2 &&
+        (path.startsWith("tex ") || path.startsWith("update "))
+      ) {
+        const { id } = test.result as { id: string };
+        expect(
+          invoked.stderr
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as unknown),
+          path,
+        ).toEqual([
+          { progress: { operation: names[0], operationId: id } },
+          {
+            progress: {
+              operation: names[0],
+              operationId: id,
+              status: "succeeded",
+            },
+          },
+        ]);
+      } else expect(invoked.stderr, path).toBe("");
+    }
+    expect(await readFile(destination, "utf8")).toBe("fixture PDF");
+  });
+}, 60_000);
+
+it("reports safe codes for parser, local, authentication and transport failures", async () => {
+  const privateMarker = "private-fixture-marker";
+  await fixture(
+    async (env, _directory, requests) => {
+      const cases = [
+        {
+          args: ["--json", "users", "disable", "user_fixture"],
+          code: "INVALID_ARGUMENTS",
+        },
+        {
+          args: ["users", "list", `--${privateMarker}`, "--json"],
+          code: "INVALID_ARGUMENTS",
+        },
+        {
+          args: ["auth", "login", "--api-key-stdin", "--json"],
+          code: "INPUT_REQUIRED",
+        },
+        {
+          args: ["auth", "login", "--api-key-stdin", "--json"],
+          code: "INVALID_KEY",
+          stdin: privateMarker,
+        },
+        {
+          args: ["system", "status", "--json"],
+          code: "CREDENTIAL_MISSING",
+          env: { ...env, LATEX_RENDER_ADMIN_API_KEY: "" },
+        },
+        { args: ["system", "status", "--json"], code: "FORBIDDEN" },
+        { args: ["users", "list", "--json"], code: "INVALID_ADMIN_RESPONSE" },
+        { args: ["jobs", "list", "--json"], code: "ADMIN_CONNECTION_FAILED" },
+      ];
+      for (const test of cases) {
+        const result = await run(test.args, test.env ?? env, test.stdin);
+        expect(result.code, test.code).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).not.toContain(privateMarker);
+        expect(JSON.parse(result.stderr)).toMatchObject({
+          error: { code: test.code },
+        });
+      }
+      expect(requests).toEqual([
+        "GET /system/status",
+        "GET /users",
+        "GET /jobs",
+      ]);
+      const timeout = await run(
+        ["auth", "login", "--api-key-stdin", "--json"],
+        env,
+        "",
+        [
+          "--import",
+          "data:text/javascript,AbortSignal.timeout=AbortSignal.timeout.bind(AbortSignal%2C20)",
+        ],
+      );
+      expect(timeout.code).toBe(1);
+      expect(JSON.parse(timeout.stderr)).toMatchObject({
+        error: { code: "INPUT_TIMEOUT" },
+      });
+    },
+    (call, res) => {
+      if (call === "GET /system/status")
+        send(
+          res,
+          {
+            error: { code: "FORBIDDEN", message: privateMarker },
+            token: loginKey,
+          },
+          403,
+        );
+      else if (call === "GET /users") res.end(privateMarker);
+      else res.destroy();
+    },
+  );
+});
+
+it("keeps the TeX operation ID on reconnect and treats an unrelated snapshot as unconfirmed", async () => {
+  let reconnect = 0;
+  await fixture(
+    async (env, _directory, requests) => {
+      const result = await run(
+        ["tex", "revalidate", ...words(reason), "--json"],
+        env,
+      );
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(
+        result.stderr
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as unknown),
+      ).toEqual([
+        { progress: { operation: "tex", operationId: tex } },
+        {
+          progress: {
+            operation: "tex",
+            operationId: tex,
+            status: "reconnecting",
+          },
+        },
+        {
+          error: {
+            code: "TEX_OPERATION_UNCONFIRMED",
+            operationId: tex,
+            message: expect.stringContaining(`tex operation ${tex}`) as unknown,
+            status: 503,
+          },
+        },
+      ]);
+      expect(requests).toEqual([
+        "POST /tex-environment/revalidate",
+        `GET /tex-environment/operations/${tex}`,
+        `GET /tex-environment/operations/${tex}`,
+      ]);
+    },
+    (call, res) => {
+      if (call.startsWith("POST ")) send(res, { id: tex }, 202);
+      else if (reconnect++ === 0) res.destroy();
+      else send(res, { id: "imgop_other", status: "succeeded" });
+    },
+  );
+});
+
+it("does not resubmit an update when the acceptance reply is lost", async () => {
+  await fixture(
+    async (env, _directory, requests) => {
+      const result = await run(
+        ["update", "apply", ...words(reason), "--json"],
+        env,
+      );
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(JSON.parse(result.stderr)).toEqual({
+        error: {
+          code: "UPDATE_OPERATION_UNCONFIRMED",
+          message: expect.stringContaining("Check update status") as unknown,
+          status: 503,
+        },
+      });
+      expect(requests).toEqual(["POST /updates/apply"]);
+    },
+    (_call, res) => res.destroy(),
+  );
+});
