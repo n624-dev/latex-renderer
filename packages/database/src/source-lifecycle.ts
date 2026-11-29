@@ -1,5 +1,10 @@
 import { AppError, newId } from "@latex-renderer/shared";
 import type { RendererDatabase } from "./index.js";
+import {
+  assertMinimumFreeStorage,
+  assertUserStorageQuota,
+  type RenderStorageLimits,
+} from "./render-admission.js";
 
 /** Source preparation remains available in reject-new-jobs, but not in
  * read-only/lockdown or unknown modes. Recheck before durable publication. */
@@ -13,6 +18,66 @@ export function assertSourceWritable(
       "Source writes are temporarily unavailable",
       503,
     );
+}
+
+export function registerReservedSource(
+  db: RendererDatabase,
+  limits: { maxUserStorageBytes: number; freeStorage?: RenderStorageLimits },
+  input: {
+    sourceId: string;
+    ownerUserId: string;
+    serviceAccountId?: string;
+    size: number;
+    sha256: string;
+    nonce: string;
+    timestamp: string;
+    expiresAt: string;
+    idempotency: {
+      actorType: string;
+      actorId: string;
+      operation: "source.create" | "admin.source.create";
+      keyHash: string;
+      requestHash: string;
+    };
+  },
+): void {
+  const { freeStorage, maxUserStorageBytes } = limits;
+  const { sourceId, nonce, idempotency, ...source } = input;
+  const { ownerUserId, size, sha256, timestamp, expiresAt } = source;
+  db.transaction(() => {
+    // Web checks disk and quota before maintenance. HTTP checks disk at upload.
+    if (freeStorage === undefined) assertSourceWritable(db);
+    else
+      assertMinimumFreeStorage(
+        freeStorage.storageRoot,
+        freeStorage.minFreeStorageBytes,
+        freeStorage.readFreeStorageBytes,
+      );
+    assertUserStorageQuota(db, ownerUserId, maxUserStorageBytes, size);
+    if (freeStorage !== undefined) assertSourceWritable(db);
+    db.sources.insertReserved({
+      ...source,
+      id: sourceId,
+      storageKey: `sources/${sourceId}/source.zip`,
+    });
+    db.security.insertSourceNonce(nonce, sourceId, expiresAt);
+    db.security.insertIdempotency({
+      ...idempotency,
+      resourceId: sourceId,
+      responseCode: 201,
+      expiresAt,
+      createdAt: timestamp,
+    });
+    db.audit({
+      actorType: idempotency.actorType,
+      actorId: idempotency.actorId,
+      action: "source.reserved",
+      targetType: "source",
+      targetId: sourceId,
+      result: "success",
+      metadata: { size, sha256 },
+    });
+  });
 }
 
 export function createSourceReference(
