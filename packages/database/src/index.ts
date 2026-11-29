@@ -1,5 +1,6 @@
 export {
   PDF_INSPECTOR_VERSION,
+  PDF_QUALITY_INSPECTOR_VERSION,
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
   type PdfInspectionRow,
