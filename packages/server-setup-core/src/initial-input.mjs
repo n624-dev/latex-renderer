@@ -22,6 +22,51 @@ export function validateServerOidcClientSecret(value) {
   if (checked.trim() !== checked) throw new Error("Invalid OIDC client secret");
   return checked;
 }
+export function validateSetupOwnerRequest(input) {
+  const request = profileRecord(input, "Owner preparation", [
+    "method",
+    "ownerId",
+    "loginName",
+    "secretOnly",
+    "password",
+    "subject",
+    "oidcClientSecret",
+  ]);
+  const {
+    method,
+    ownerId,
+    loginName,
+    secretOnly = false,
+    password,
+    subject,
+    oidcClientSecret,
+  } = request;
+  if (
+    !/^user_[a-f0-9]{32}$/.test(ownerId ?? "") ||
+    !["password", "oidc", "cloudflare-access"].includes(method) ||
+    typeof secretOnly !== "boolean" ||
+    (oidcClientSecret !== undefined && method !== "oidc") ||
+    (secretOnly
+      ? method !== "oidc" ||
+        !oidcClientSecret ||
+        password !== undefined ||
+        subject !== undefined ||
+        loginName !== undefined
+      : method === "password"
+        ? !/^[a-z0-9][a-z0-9._-]{2,63}$/i.test(loginName ?? "") ||
+          subject !== undefined
+        : password !== undefined || loginName !== undefined)
+  )
+    throw new Error("Invalid Owner preparation");
+  if (!secretOnly) {
+    if (method === "password") text(password, 1024, 12);
+    else text(subject, 500);
+  }
+  if (oidcClientSecret !== undefined)
+    validateServerOidcClientSecret(oidcClientSecret);
+  return { ...request, secretOnly };
+}
+
 /** Credentials are transient input, never part of format 4 or its summary.
  * Plain records are inspected before any property value is used.
  */
@@ -121,7 +166,11 @@ export function validateServerInitialInput(reviewInput, input) {
     throw new Error("Cloudflare TLS is externally managed");
   return result;
 }
-export function validateServerIngressInput(reviewInput, input) {
+export function validateServerIngressInput(
+  reviewInput,
+  input,
+  { allowInstalledTls = false } = {},
+) {
   const review = validateServerSetupReview(reviewInput);
   const credentials = profileRecord(input, "ingress credentials", [
     "tls",
@@ -143,15 +192,16 @@ export function validateServerIngressInput(reviewInput, input) {
   }
   if (Object.hasOwn(credentials, "lanInvitation"))
     throw new Error("LAN invitation requires automatic LAN HTTPS");
-  const tls = profileRecord(credentials.tls, "TLS", [
-    "certificate",
-    "privateKey",
-  ]);
   if (
     review.deployment.ingress?.mode !== "standalone" ||
     review.deployment.ingress.tlsProvider !== "custom"
   )
     throw new Error("Custom standalone HTTPS required");
+  if (allowInstalledTls && !Object.hasOwn(credentials, "tls")) return {};
+  const tls = profileRecord(credentials.tls, "TLS", [
+    "certificate",
+    "privateKey",
+  ]);
   for (const [name, maximum] of [
     ["certificate", 512 * 1024],
     ["privateKey", 16 * 1024],
