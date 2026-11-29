@@ -31,11 +31,13 @@ function client(current: () => JobResponse, downloadedTickets: string[] = []): C
   };
 }
 async function fixture(run: (root: string) => Promise<void>) {
-  const root = await mkdtemp(join(tmpdir(), "client-audit-integration-"));
-  try { await run(root); }
-  finally {
-    await rm(root, { recursive: true, force: true });
-    await rm(`${root}.latex-renderer-state`, { recursive: true, force: true });
+  const temporary = await mkdtemp(join(tmpdir(), "client-audit-integration-"));
+  try {
+    const root = join(temporary, "fixture");
+    await mkdir(root, { mode: 0o700 });
+    await run(root);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
   }
 }
 
