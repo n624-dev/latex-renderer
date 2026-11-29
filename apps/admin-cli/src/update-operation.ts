@@ -80,7 +80,9 @@ export async function pollUpdateOperation(
         ? "application succeeded; Updater activating"
         : next === "succeeded" && !complete
           ? "application succeeded; Updater unconfirmed"
-          : next,
+          : next === "failed" && outcome.application === "interrupted"
+            ? "interrupted"
+            : next,
     );
     if (next === "failed") return current;
     if (next === "succeeded" && !activating) {
