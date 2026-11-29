@@ -3,7 +3,11 @@ import { lstat, readdir, readlink, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
-import { acquireInheritedMutationLock } from "./inherited-mutation-lock.mjs";
+import {
+  acquireInheritedMutationLock,
+  acquireInheritedMutationLockForPath,
+} from "./inherited-mutation-lock.mjs";
+import { isMainModule } from "./is-main-module.mjs";
 import { HTTP_SERVICE_PORTS } from "./http-services.mjs";
 import {
   isHostRuntimeGeneration,
@@ -14,6 +18,7 @@ import {
 import { serverToolchainStatus } from "./server-toolchain-status.mjs";
 
 const root = "/opt/latex-renderer/host-runtime";
+const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const launchers = [
   ["/usr/local/bin/node", "bin/node"],
   ["/usr/local/bin/corepack", "corepack/dist/corepack.js"],
@@ -54,11 +59,16 @@ async function pointer(name) {
   const path = join(root, name);
   const info = await entry(path);
   if (!info) return null;
-  const target = info.uid === 0 && info.isSymbolicLink() && (await readlink(path));
+  const target =
+    info.uid === 0 && info.isSymbolicLink() && (await readlink(path));
   if (target !== "." && !isHostRuntimeGeneration(target))
     throw new Error(`Invalid host runtime pointer: ${name}`);
   const directory = await entry(join(root, target));
-  if (!directory?.isDirectory() || directory.uid !== 0 || directory.mode & 0o022)
+  if (
+    !directory?.isDirectory() ||
+    directory.uid !== 0 ||
+    directory.mode & 0o022
+  )
     throw new Error(`Invalid host runtime generation: ${name}`);
   return target;
 }
@@ -68,34 +78,65 @@ async function managedLaunchers() {
     const stat = await entry(launcher);
     if (!stat?.isSymbolicLink() || stat.uid !== 0) return false;
     const target = await readlink(launcher);
-    if (target !== join(root, relative) && target !== join(root, "active", relative))
+    if (
+      target !== join(root, relative) &&
+      target !== join(root, "active", relative)
+    )
       return false;
   }
   return true;
 }
 
-function renderBusy() {
-  const db = new DatabaseSync("/var/lib/latex-renderer/renderer.sqlite3", {
+function renderBusy(path) {
+  const db = new DatabaseSync(path, {
     readOnly: true,
     timeout: 2000,
   });
   try {
-    return Boolean(db.prepare(`
+    return Boolean(
+      db
+        .prepare(
+          `
       SELECT 1 FROM jobs
       WHERE status IN ('validating', 'running') OR lease_owner IS NOT NULL
       UNION ALL SELECT 1 FROM job_preview_requests WHERE status = 'running'
       UNION ALL SELECT 1 FROM pdf_inspections WHERE status = 'running'
       UNION ALL SELECT 1 FROM document_probes WHERE status = 'running'
       LIMIT 1
-    `).get());
+    `,
+        )
+        .get(),
+    );
   } finally {
     db.close();
   }
 }
 
+export async function tryAcquireHostRuntimeActivation(root, path) {
+  // The Worker takes a shared lock on this directory through claim commit.
+  // Take the exclusive lock before the final busy check and hold it through
+  // service validation or rollback. Queued work can still be registered.
+  const lock = await acquireInheritedMutationLockForPath(root, {
+    directory: true,
+  });
+  try {
+    if (path === null || !renderBusy(path)) return lock;
+  } catch (error) {
+    await lock.release();
+    throw error;
+  }
+  await lock.release();
+}
+
 function installedAptClient() {
   try {
-    return run("/usr/bin/dpkg-query", ["-W", "-f=${db:Status-Status}", "n624-latex"]) === "installed";
+    return (
+      run("/usr/bin/dpkg-query", [
+        "-W",
+        "-f=${db:Status-Status}",
+        "n624-latex",
+      ]) === "installed"
+    );
   } catch (error) {
     if (error.status === 1) return false;
     throw error;
@@ -134,10 +175,12 @@ async function checkService(unit) {
   if (port && unit !== "latex-renderer-standalone-gateway.service") {
     const deadline = Date.now() + 30_000;
     while (true) {
-      const response = await globalThis.fetch(`http://127.0.0.1:${port}/health`, {
-        redirect: "error",
-        signal: globalThis.AbortSignal.timeout(2000),
-      }).catch(() => null);
+      const response = await globalThis
+        .fetch(`http://127.0.0.1:${port}/health`, {
+          redirect: "error",
+          signal: globalThis.AbortSignal.timeout(2000),
+        })
+        .catch(() => null);
       await response?.body?.cancel();
       if (response?.ok) break;
       if (Date.now() >= deadline)
@@ -146,12 +189,23 @@ async function checkService(unit) {
     }
   }
   if (unit === "latex-renderer-update-manager.service")
-    run("/bin/sh", ["/opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh"]);
+    run("/bin/sh", [
+      "/opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh",
+    ]);
   run("/usr/bin/systemctl", ["is-active", unit]);
-  const pid = run("/usr/bin/systemctl", ["show", "--value", "--property=MainPID", unit]);
-  if (!/^[1-9][0-9]*$/.test(pid) ||
-      (await readlink(`/proc/${pid}/exe`)) !== (await realpath(launchers[0][0])))
-    throw new Error(`The service did not start with the selected Node.js: ${unit}`);
+  const pid = run("/usr/bin/systemctl", [
+    "show",
+    "--value",
+    "--property=MainPID",
+    unit,
+  ]);
+  if (
+    !/^[1-9][0-9]*$/.test(pid) ||
+    (await readlink(`/proc/${pid}/exe`)) !== (await realpath(launchers[0][0]))
+  )
+    throw new Error(
+      `The service did not start with the selected Node.js: ${unit}`,
+    );
 }
 
 async function cleanGenerations(keep) {
@@ -161,10 +215,16 @@ async function cleanGenerations(keep) {
     if (
       !isHostRuntimeGeneration(name) &&
       !/^\.runtime-(?:stage|link)-[A-Za-z0-9]{6}$/.test(name)
-    ) continue;
+    )
+      continue;
     const path = join(root, name);
     const info = await lstat(path);
-    if (!info.isDirectory() || info.uid !== 0 || info.dev !== device || info.mode & 0o022)
+    if (
+      !info.isDirectory() ||
+      info.uid !== 0 ||
+      info.dev !== device ||
+      info.mode & 0o022
+    )
       throw new Error("Unexpected entry in the managed runtime directory");
     await rm(path, { recursive: true });
   }
@@ -177,17 +237,31 @@ async function refresh(bootRecovery) {
     throw new Error("Untrusted managed runtime directory");
   if (!(await managedLaunchers())) return;
   const lock = await acquireInheritedMutationLock();
+  let activation;
   try {
     const confirmed = await pointer("confirmed");
     const active = await pointer("active");
     if (active !== null && confirmed === null)
       throw new Error("Managed Node.js has no confirmed runtime");
     if (confirmed !== null && active !== confirmed) {
-      const trialUnits = bootRecovery || active === null ? [] : await activeNodeUnits();
+      activation = await tryAcquireHostRuntimeActivation(
+        root,
+        bootRecovery ? null : databasePath,
+      );
+      if (!activation) return;
+      const trialUnits =
+        bootRecovery || active === null ? [] : await activeNodeUnits();
       await replaceHostRuntimeLink(join(root, "active"), confirmed);
       await restartAndCheck(trialUnits);
-      await recordHostRuntimeResult(root, { status: "rolled-back", checkedAt: new Date().toISOString() });
-      console.log("Restored the previous confirmed Node.js / Corepack generation.");
+      await recordHostRuntimeResult(root, {
+        status: "rolled-back",
+        checkedAt: new Date().toISOString(),
+      });
+      await activation.release();
+      activation = undefined;
+      console.log(
+        "Restored the previous confirmed Node.js / Corepack generation.",
+      );
     }
     if (bootRecovery || !installedAptClient()) return;
     const { apt } = await serverToolchainStatus({
@@ -195,7 +269,7 @@ async function refresh(bootRecovery) {
       corepackPath: launchers[1][0],
       nodeVersion: run(launchers[0][0], ["--version"]).slice(1),
     });
-    if (apt?.status !== "available" || renderBusy()) return;
+    if (apt?.status !== "available" || renderBusy(databasePath)) return;
     await cleanGenerations([confirmed]);
     const generation = await stageHostRuntime({
       root,
@@ -203,7 +277,8 @@ async function refresh(bootRecovery) {
       nodeVersion: apt.nodeVersion,
       corepackVersion: apt.corepackVersion,
     });
-    if (renderBusy() || !installedAptClient()) return;
+    activation = await tryAcquireHostRuntimeActivation(root, databasePath);
+    if (!activation || !installedAptClient()) return;
     const units = await activeNodeUnits();
     const prior = confirmed ?? ".";
     if (confirmed === null) {
@@ -223,24 +298,45 @@ async function refresh(bootRecovery) {
       await replaceHostRuntimeLink(join(root, "confirmed"), prior);
       await replaceHostRuntimeLink(join(root, "active"), prior);
       await restartAndCheck(units);
-      await recordHostRuntimeResult(root, { status: "rolled-back", checkedAt: new Date().toISOString() });
+      await recordHostRuntimeResult(root, {
+        status: "rolled-back",
+        checkedAt: new Date().toISOString(),
+      });
       throw error;
     }
-    await recordHostRuntimeResult(root, { status: "applied", checkedAt: new Date().toISOString() });
+    await recordHostRuntimeResult(root, {
+      status: "applied",
+      checkedAt: new Date().toISOString(),
+    });
     await cleanGenerations([generation, prior]);
-    console.log(`Active toolchain updated to Node.js ${apt.nodeVersion}, Corepack ${apt.corepackVersion}.`);
+    console.log(
+      `Active toolchain updated to Node.js ${apt.nodeVersion}, Corepack ${apt.corepackVersion}.`,
+    );
   } finally {
-    await lock.release();
+    try {
+      await activation?.release();
+    } finally {
+      await lock.release();
+    }
   }
 }
 
-if (process.getuid() !== 0 || process.argv.length > 3 ||
-    (process.argv[2] !== undefined && process.argv[2] !== "--recover"))
-  throw new Error("Host runtime refresh requires root and accepts only --recover");
-try {
-  await refresh(process.argv[2] === "--recover");
-} catch (error) {
-  if (error?.code === "MUTATION_LOCK_BUSY" && process.argv[2] === undefined)
-    console.log("The toolchain update will retry after the active mutation finishes.");
-  else throw error;
+if (isMainModule(import.meta.url)) {
+  if (
+    process.getuid() !== 0 ||
+    process.argv.length > 3 ||
+    (process.argv[2] !== undefined && process.argv[2] !== "--recover")
+  )
+    throw new Error(
+      "Host runtime refresh requires root and accepts only --recover",
+    );
+  try {
+    await refresh(process.argv[2] === "--recover");
+  } catch (error) {
+    if (error?.code === "MUTATION_LOCK_BUSY" && process.argv[2] === undefined)
+      console.log(
+        "The toolchain update will retry after the active mutation finishes.",
+      );
+    else throw error;
+  }
 }
