@@ -833,6 +833,41 @@ function alignNumberedColumns(
 }
 
 describe("numbered SQL application lifecycle", () => {
+  it("preserves saved Draft history when enabling direct revision history", () => {
+    const { path, db } = legacyDatabase();
+    const directory = new URL("../deploy/migrations/", import.meta.url);
+    const migrations = readdirSync(directory)
+      .filter((name) => /^\d{3}_.+\.sql$/.test(name))
+      .sort();
+    for (const name of migrations.slice(1, 32))
+      db.exec(readFileSync(new URL(name, directory), "utf8"));
+    seedLegacyUsers(db);
+    db.exec(`
+      INSERT INTO projects(id,owner_user_id,display_name,created_at,updated_at)
+        VALUES ('project','user_owner','Example','date','date');
+      INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+        VALUES ('source','user_owner',0,printf('%064d',0),'key','ready','date','date','date');
+      INSERT INTO project_revisions(id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,created_at)
+        VALUES ('revision','project','source',1,'Example','main.tex','main.tex','date');
+      INSERT INTO project_document_conditions VALUES ('project',1,'[]','date');
+      INSERT INTO project_revision_changes VALUES ('change','project','revision',NULL,2,1,'Existing edit','date');
+    `);
+    const history = "SELECT * FROM project_revision_changes";
+    const before = db.prepare(history).all();
+    db.close();
+
+    const migrated = new RendererDatabase(path);
+    try {
+      migrated.migrate();
+      expect(migrated.raw.prepare(history).all()).toEqual(before);
+      expect(migrated.raw.prepare("PRAGMA foreign_key_check").all()).toEqual(
+        [],
+      );
+    } finally {
+      migrated.close();
+    }
+  });
+
   it("leaves both the migration marker and schema unchanged if a numbered migration fails", () => {
     const database = new RendererDatabase(":memory:");
     try {

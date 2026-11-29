@@ -595,6 +595,7 @@ export class RendererDrafts {
     displayName: string,
     outputs?: readonly RenderOutput[],
     changeDescription?: string,
+    conditionsVersion?: number | null,
   ) {
     assertSourceWritable(this.database);
     const drafts = new ProjectDraftOperations(
@@ -611,6 +612,12 @@ export class RendererDrafts {
         "The draft has changed since it was loaded",
         409,
       );
+    const documentState = new ProjectDocumentState(this.database);
+    const usedConditionsVersion = documentState.resolveConditionsVersion(
+      actor,
+      projectId,
+      conditionsVersion,
+    );
     const groups = new Map<string, typeof draft.files>();
     for (const file of draft.files) {
       const files = groups.get(file.sourceId) ?? [];
@@ -636,11 +643,12 @@ export class RendererDrafts {
         originalFilename: draft.entrypoint.split("/").at(-1) ?? "source.zip",
         outputs: outputs ?? draft.outputs,
       });
-      new ProjectDocumentState(this.database).recordRevisionChange(actor, {
+      documentState.recordRevisionChange(actor, {
         projectId,
         revisionId: revision.id,
         parentRevisionId: current.base_revision_id ?? null,
         draftVersion: version,
+        conditionsVersion: usedConditionsVersion,
         description: changeDescription ?? "",
       });
       this.database.drafts.setBaseRevision(projectId, version, revision.id);
