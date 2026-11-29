@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import * as fs from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as docker from "../apps/renderer-worker/src/docker.js";
 import * as rendererStage from "../apps/renderer-worker/src/renderer-stage.js";
@@ -10,7 +10,7 @@ import yazl from "yazl";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ProjectDraftOperations,
@@ -24,6 +24,8 @@ import { recordFailure } from "../apps/renderer-worker/src/failure.js";
 import { processJob } from "../apps/renderer-worker/src/job-processor.js";
 import type { WorkerConfig } from "../apps/renderer-worker/src/config.js";
 import { directorySize } from "../apps/renderer-worker/src/artifact-validator.js";
+import type { PdfSyncQuery } from "../packages/contracts/src/index.js";
+import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 
 const databases: RendererDatabase[] = [];
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -62,48 +64,47 @@ afterEach(async () => {
 });
 
 describe("renderer transient workspace cleanup", () => {
-  it("maps a completed Draft PDF using its frozen paths after render inputs are released", async () => {
-    const { database, config, root } = await fixture("canceled");
+  it("keeps both SyncTeX lookups tied to a completed Draft PDF after edits and Source cleanup", async () => {
+    const { database, config, root } = await fixture("canceled", {
+      persistent: true,
+    });
     config.minFreeStorageBytes = 1;
     const actor = { userId: "user", type: "user", id: "user" };
-    const sourceId = `source_${"a".repeat(32)}`;
-    const storageKey = `sources/${sourceId}/source.zip`;
-    const chapter = "chapter/body.tex";
-    const input = join(root, storageKey);
-    await mkdir(join(root, "sources", sourceId), { recursive: true });
-    const zip = new yazl.ZipFile();
-    const writing = pipeline(zip.outputStream, createWriteStream(input));
-    zip.addBuffer(Buffer.from("test input"), "main.tex");
-    zip.addBuffer(Buffer.from("chapter input"), chapter);
-    zip.end();
-    await writing;
-    const bytes = await fs.readFile(input);
-    const timestamp = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + 60_000).toISOString();
-    database.sources.insertReserved({
-      id: sourceId,
-      ownerUserId: actor.userId,
-      size: bytes.length,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-      storageKey,
-      timestamp,
-      expiresAt,
+    const owner = {
+      userId: actor.userId,
+      scopes: ["mcp:render", "mcp:read"],
+    } as const;
+    const outsider = { userId: "other", scopes: owner.scopes };
+    const renders = new RemoteRenderService(
+      database,
+      root,
+      "test",
+      "https://renderer.example.test",
+    );
+    database.users.insertInvitation({
+      id: outsider.userId,
+      displayName: "Other",
+      role: "user",
+      createdBy: "test",
+      timestamp: new Date().toISOString(),
     });
-    database.raw
-      .prepare("UPDATE sources SET status='ready',paths_json=? WHERE id=?")
-      .run(JSON.stringify(["main.tex", chapter]), sourceId);
+    const chapter = "chapter/body.tex";
+    const editedChapter = "chapter/edited.tex";
+    const source = await renders.createSource(owner, [
+      { path: "body.tex", text: "Original chapter" },
+    ]);
+    const sourcePath = join(
+      root,
+      defined(database.sources.get(source.id)).storage_key,
+    );
     const projects = new ProjectOperations(database);
     const project = projects.create(actor, "Draft source map");
-    projects.attachRevision(actor, {
-      projectId: project.id,
-      sourceId,
-      entrypoint: "main.tex",
-      displayName: "Original",
-      originalFilename: "source.zip",
-      outputs: ["pdf"],
-    });
     const drafts = new ProjectDraftOperations(database);
-    const draft = drafts.open(actor, project.id);
+    const initial = await renders.startSharedDraft(owner, project.id);
+    const draft = drafts.update(actor, project.id, {
+      version: initial.version,
+      files: [{ path: chapter, sourceId: source.id, sourcePath: "body.tex" }],
+    });
     const { jobId } = drafts.queuePreview(actor, project.id, draft.version, {
       serviceAccountId: "service",
       apiKeyId: "key",
@@ -117,12 +118,13 @@ describe("renderer transient workspace cleanup", () => {
       database.worker.claimNext(
         config.workerId,
         new Date().toISOString(),
-        expiresAt,
+        new Date(Date.now() + 60_000).toISOString(),
       ),
     );
     expect(job.id).toBe(jobId);
-    vi.spyOn(docker, "spawnRenderer").mockImplementation(
-      (_config, _id, _generation, _input, staging) => {
+    const compile = vi
+      .spyOn(docker, "spawnRenderer")
+      .mockImplementation((_config, _id, _generation, _input, staging) => {
         writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
         writeFileSync(join(staging, "main.synctex.gz"), "fixture source map");
         writeFileSync(
@@ -135,59 +137,182 @@ describe("renderer transient workspace cleanup", () => {
             stdio: ["ignore", "pipe", "pipe"],
           }),
         };
-      },
-    );
+      });
     await processJob(database, config, job);
-    expect(database.jobs.get(jobId)?.status).toBe("succeeded");
+    expect(database.jobs.get(jobId)).toMatchObject({
+      status: "succeeded",
+      source_id: null,
+    });
     expect(database.drafts.renderInput(jobId)?.files).toEqual([]);
     const pdf = defined(
       database.artifacts.getDownloadable(jobId, "result.pdf"),
     );
-    const params = {
-      direction: "source_to_pdf",
-      path: chapter,
-      line: 4,
-    } as const;
-    vi.spyOn(rendererStage, "runRendererStage").mockImplementation(
-      async (_db, _config, _job, _input, output, options) => {
-        expect(options.inspectionArguments).toEqual([
-          "source_to_pdf",
-          "4",
-          chapter,
-        ]);
-        await writeFile(
-          join(output, "source-map-result"),
-          [
-            "SyncTeX result begin",
-            "Output:/work/pdf/result.pdf",
-            "Page:1",
-            "x:12.5",
-            "y:30",
-            "SyncTeX result end",
-            "",
-          ].join("\n"),
-        );
-        return { exitCode: 0, timedOut: false, stderr: "" };
-      },
-    );
-    const inspection = database.pdfInspections.request(
-      pdf,
-      expiresAt,
-      timestamp,
-      params,
-    );
-    const claimed = defined(
-      database.pdfInspections.claim(config.workerId, timestamp),
-    );
-    expect(claimed.id).toBe(inspection.id);
-    await processPdfInspection(database, config, claimed);
-    const completed = defined(database.pdfInspections.get(inspection.id));
-    expect(completed).toMatchObject({ status: "ready", error_code: null });
-    expect(JSON.parse(defined(completed.result_json))).toMatchObject({
-      state: "candidate",
-      evidence: "canonical_synctex",
-      locations: [{ page: 1, x: 12.5, y: 30 }],
+    const pdfDirectory = dirname(artifactStoragePath(root, pdf));
+    const editedSource = await renders.createSource(owner, [
+      { path: editedChapter, text: "Edited chapter" },
+    ]);
+    drafts.update(actor, project.id, {
+      version: draft.version,
+      files: [
+        { path: chapter, remove: true },
+        {
+          path: editedChapter,
+          sourceId: editedSource.id,
+          sourcePath: editedChapter,
+        },
+      ],
     });
+
+    const runStage = vi.spyOn(rendererStage, "runRendererStage");
+    const lookup = (query: PdfSyncQuery, request: boolean) =>
+      renders.pdfInspection(owner, jobId, pdf.sha256, request, query);
+    const inspect = async (query: PdfSyncQuery) => {
+      expect(lookup(query, false).state).toBe("not_requested");
+      expect(lookup(query, true).state).toBe("queued");
+      const request = defined(
+        database.pdfInspections.claim(
+          config.workerId,
+          new Date().toISOString(),
+        ),
+      );
+      expect(request).toMatchObject({ job_id: jobId, artifact_id: pdf.id });
+      await processPdfInspection(database, config, request);
+      return lookup(query, false);
+    };
+    const fakeSyncResult = (args: string[], rows: string[]) => {
+      runStage.mockImplementationOnce(
+        async (_db, _config, _job, _input, output, options) => {
+          expect(options).toMatchObject({
+            mode: "inspection",
+            pdfDirectory,
+            inspectionArguments: args,
+          });
+          await writeFile(
+            join(output, "source-map-result"),
+            ["SyncTeX result begin", ...rows, "SyncTeX result end", ""].join(
+              "\n",
+            ),
+          );
+          return { exitCode: 0, timedOut: false, stderr: "" };
+        },
+      );
+    };
+    const expectMapping = async (line: number, y: number) => {
+      const forward = {
+        direction: "source_to_pdf",
+        path: chapter,
+        line,
+      } as const;
+      const reverse = {
+        direction: "pdf_to_source",
+        page: 1,
+        x: 12.5,
+        y,
+      } as const;
+      const result = {
+        state: "ready",
+        errorCode: null,
+        pdfSha256: pdf.sha256,
+        generation: pdf.storage_generation,
+        report: { state: "candidate", evidence: "canonical_synctex" },
+      };
+      const output = "Output:/work/pdf/result.pdf";
+      fakeSyncResult(
+        ["source_to_pdf", String(line), chapter],
+        [output, "Page:1", "x:12.5", `y:${y}`],
+      );
+      expect(await inspect(forward)).toMatchObject({
+        ...result,
+        report: { ...result.report, locations: [{ page: 1, x: 12.5, y }] },
+      });
+      fakeSyncResult(
+        ["pdf_to_source", `1:12.50000:${y.toFixed(5)}`],
+        [
+          output,
+          `Input:/work/input/${editedChapter}`,
+          "Line:1",
+          output,
+          "Input:/usr/share/texmf/format.tex",
+          "Line:1",
+          output,
+          `Input:/work/input/${chapter}`,
+          `Line:${line}`,
+          "Column:-1",
+        ],
+      );
+      expect(await inspect(reverse)).toMatchObject({
+        ...result,
+        report: {
+          ...result.report,
+          sources: [{ path: chapter, line, column: null }],
+        },
+      });
+      return [forward, reverse];
+    };
+    await expectMapping(4, 30);
+    expect((await stat(sourcePath)).size).toBeGreaterThan(0);
+
+    const cleanup = () =>
+      execFileSync(process.execPath, ["deploy/scripts/cleanup.mjs"], {
+        env: {
+          ...process.env,
+          DATABASE_PATH: config.databasePath,
+          STORAGE_ROOT: root,
+          ARTIFACT_RETENTION_HOURS: "24",
+          DRAFT_PREVIEW_RETENTION_HOURS: "24",
+        },
+      });
+    const past = new Date(Date.now() - 25 * 3_600_000).toISOString();
+    database.raw
+      .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+      .run(past, source.id);
+    cleanup();
+    expect(database.sources.get(source.id)?.status).toBe("deleted");
+    await expect(stat(sourcePath)).rejects.toMatchObject({ code: "ENOENT" });
+
+    // Distinct query keys force the Worker to use the retained map again.
+    const queries = await expectMapping(7, 45);
+    expect(
+      await inspect({
+        direction: "source_to_pdf",
+        path: editedChapter,
+        line: 1,
+      }),
+    ).toMatchObject({ state: "failed", errorCode: "SOURCE_FILE_NOT_FOUND" });
+    for (const query of queries) {
+      for (const request of [false, true]) {
+        expect(() =>
+          renders.pdfInspection(outsider, jobId, pdf.sha256, request, query),
+        ).toThrow(
+          expect.objectContaining({ code: "JOB_NOT_FOUND", status: 404 }),
+        );
+      }
+      expect(() =>
+        renders.pdfInspection(owner, jobId, "f".repeat(64), true, query),
+      ).toThrow(
+        expect.objectContaining({ code: "PDF_CHECKSUM_MISMATCH", status: 409 }),
+      );
+    }
+
+    database.raw
+      .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+      .run(past, jobId);
+    for (const query of queries) {
+      for (const request of [false, true]) {
+        expect(() => lookup(query, request)).toThrow(
+          expect.objectContaining({ code: "PDF_UNAVAILABLE", status: 410 }),
+        );
+      }
+    }
+    cleanup();
+    expect(database.artifacts.sourceMap(pdf)).toBeUndefined();
+    await expect(
+      stat(join(pdfDirectory, "result.synctex.gz")),
+    ).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(runStage).toHaveBeenCalledTimes(4);
+    expect(compile).toHaveBeenCalledOnce();
   });
 
   it.each(["rotate", "revoke"] as const)(
@@ -200,7 +325,12 @@ describe("renderer transient workspace cleanup", () => {
         "v1",
       );
       const keys = new AdminApiKeysService({ database, apiKeys });
-      const actor = { type: "user", id: "user", userId: "user", role: "owner" } as const;
+      const actor = {
+        type: "user",
+        id: "user",
+        userId: "user",
+        role: "owner",
+      } as const;
       const input = join(root, "jobs", jobId, "input");
       await mkdir(input, { recursive: true });
       const archive = new yazl.ZipFile();
@@ -222,12 +352,16 @@ describe("renderer transient workspace cleanup", () => {
       );
       if (!claimed) throw new Error("Queued fixture could not be claimed");
       const compileBoundary = new Error("Reached renderer launch");
-      const launch = vi.spyOn(docker, "spawnRenderer").mockImplementation(() => {
-        throw compileBoundary;
-      });
+      const launch = vi
+        .spyOn(docker, "spawnRenderer")
+        .mockImplementation(() => {
+          throw compileBoundary;
+        });
 
       if (action === "rotate") {
-        await expect(processJob(database, config, claimed)).rejects.toBe(compileBoundary);
+        await expect(processJob(database, config, claimed)).rejects.toBe(
+          compileBoundary,
+        );
         expect(launch).toHaveBeenCalledOnce();
         expect(database.jobs.get(jobId)?.status).toBe("running");
       } else {
@@ -622,7 +756,10 @@ describe("renderer transient workspace cleanup", () => {
   );
 });
 
-async function fixture(status: "validating" | "canceled" | "queued"): Promise<{
+async function fixture(
+  status: "validating" | "canceled" | "queued",
+  { persistent = false } = {},
+): Promise<{
   database: RendererDatabase;
   config: WorkerConfig;
   root: string;
@@ -631,7 +768,8 @@ async function fixture(status: "validating" | "canceled" | "queued"): Promise<{
   vi.spyOn(docker, "dockerStopVerified").mockResolvedValue();
   const root = await mkdtemp(join(tmpdir(), "latex-worker-cleanup-"));
   temporaryRoots.push(root);
-  const database = new RendererDatabase(":memory:");
+  const databasePath = persistent ? join(root, "test.sqlite3") : ":memory:";
+  const database = new RendererDatabase(databasePath);
   databases.push(database);
   database.migrate();
   const timestamp = "2026-08-11T00:00:00.000Z";
@@ -669,7 +807,7 @@ async function fixture(status: "validating" | "canceled" | "queued"): Promise<{
     root,
     jobId,
     config: {
-      databasePath: ":memory:",
+      databasePath,
       storageRoot: root,
       image: `sha256:${"0".repeat(64)}`,
       workerId: "worker_test",
