@@ -2,7 +2,14 @@ openapi: 3.1.0
 info:
   title: LaTeX Renderer Administrator API
   version: 1.3.3-rc.1
-  description: Administrative API used by the authenticated Web UI and administration CLI. Browser login endpoints are rooted at /auth rather than this server prefix.
+  description: >-
+    Administrative API used by the authenticated Web UI and administration CLI.
+    Browser login endpoints are rooted at `/auth` on the same origin.
+
+    Use `/admin/api/v1` on both Standalone and Cloudflare.
+    Standalone also serves `/admin/v1` as a compatibility alias.
+    Cloudflare routes `/admin/v1` requests to the Web service, so the alias
+    is unavailable on that deployment.
 servers:
   - url: /admin/api/v1
 security:
