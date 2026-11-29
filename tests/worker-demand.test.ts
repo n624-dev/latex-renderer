@@ -13,10 +13,12 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { RendererDatabase } from "../packages/database/src/index.js";
+import {
+  RendererDatabase,
+  WorkerRepository,
+} from "../packages/database/src/index.js";
 import * as demand from "../deploy/scripts/worker-demand.mjs";
 import { readWorkerHealth } from "../deploy/scripts/worker-health.mjs";
-import { claimAuxiliaryWork } from "../apps/renderer-worker/src/auxiliary-work.js";
 import {
   reconcileWorker,
   workerMaintenanceDue,
@@ -428,7 +430,9 @@ it.each(demandCases)(
 
 it("requires a standalone interactive-demand fixture for each queue dispatched by the Worker", () => {
   const queues = [
-    ...claimAuxiliaryWork.toString().matchAll(/\bFROM\s+(\w+)/gi),
+    ...WorkerRepository.prototype.oldestAuxiliary
+      .toString()
+      .matchAll(/\bFROM\s+(\w+)/gi),
   ].map(([, table]) => table);
   expect(queues).toContain("job_preview_requests");
   for (const queue of queues)
