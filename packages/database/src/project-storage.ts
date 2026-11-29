@@ -6,45 +6,84 @@ import {
   sourceReferenceCountSql,
 } from "./source-lifecycle.js";
 
+// Keep the reference list within the gateway's JSON response budget.
+const MAX_SOURCE_REFERENCES = 1_000;
+
 export class ProjectStorage {
   constructor(private readonly db: RendererDatabase) {}
 
   usage(actor: ProjectActor, projectId: string, defaultMaxBytes: number) {
     this.assertOwned(actor, projectId);
-    const sources = this.db.raw
+    const references = this.db.raw
       .prepare(
         `WITH refs(id) AS (
       SELECT source_id FROM project_revisions WHERE project_id=?
       UNION SELECT source_id FROM project_draft_files WHERE project_id=?
-    ) SELECT COUNT(*) AS count, COALESCE(SUM(s.size),0) AS bytes
+    ), project_sources AS (
+      SELECT s.id,s.size,s.owner_user_id
       FROM refs JOIN sources s ON s.id=refs.id
-      WHERE s.owner_user_id=? AND s.status!='deleted'`,
+      WHERE s.owner_user_id=? AND s.status!='deleted'
+    ), visible_references(sourceId,archiveBytes,projectId,revisionId) AS (
+      SELECT s.id,s.size,p.id,r.id
+      FROM project_sources s JOIN project_revisions r ON r.source_id=s.id
+        JOIN projects p ON p.id=r.project_id
+      WHERE p.owner_user_id=s.owner_user_id AND p.deleted_at IS NULL
+      UNION ALL
+      SELECT DISTINCT s.id,s.size,p.id,NULL
+      FROM project_sources s JOIN project_draft_files f ON f.source_id=s.id
+        JOIN projects p ON p.id=f.project_id
+      WHERE p.owner_user_id=s.owner_user_id AND p.deleted_at IS NULL
+    ), totals AS (
+      SELECT COUNT(*) AS sourceCount,COALESCE(SUM(size),0) AS sourceBytes
+      FROM project_sources
+    )
+    SELECT visible_references.*,totals.* FROM visible_references CROSS JOIN totals
+    ORDER BY sourceId,projectId,revisionId LIMIT ?`,
       )
-      .get(projectId, projectId, actor.userId) as {
-      count: number;
-      bytes: number;
-    };
-    const jobs = this.db.raw
-      .prepare(
-        `SELECT COALESCE(SUM(COALESCE(j.output_size,0)),0) AS outputBytes,
-      COALESCE(SUM(CASE WHEN j.status IN ('reserved','uploading','queued','validating','running')
-         THEN MAX(j.reserved_output_bytes-COALESCE(j.output_size,0),0) ELSE 0 END),0) AS reservedOutputBytes
-      FROM jobs j
-      WHERE j.user_id=? AND j.status NOT IN ('deleted','expired')
-        AND (j.project_revision_id IN (SELECT id FROM project_revisions WHERE project_id=?)
-          OR j.id IN (SELECT job_id FROM job_draft_inputs WHERE project_id=?))`,
-      )
-      .get(actor.userId, projectId, projectId) as {
-      outputBytes: number;
-      reservedOutputBytes: number;
-    };
+      .all(projectId, projectId, actor.userId, MAX_SOURCE_REFERENCES + 1) as {
+      sourceId: string;
+      archiveBytes: number;
+      projectId: string;
+      revisionId: string | null;
+      sourceCount: number;
+      sourceBytes: number;
+    }[];
+    const sources = new Map<
+      string,
+      {
+        sourceId: string;
+        archiveBytes: number;
+        revisions: { projectId: string; revisionId: string }[];
+        draftProjectIds: string[];
+      }
+    >();
+    for (const ref of references.slice(0, MAX_SOURCE_REFERENCES)) {
+      let source = sources.get(ref.sourceId);
+      if (source === undefined) {
+        source = {
+          sourceId: ref.sourceId,
+          archiveBytes: ref.archiveBytes,
+          revisions: [],
+          draftProjectIds: [],
+        };
+        sources.set(ref.sourceId, source);
+      }
+      if (ref.revisionId === null) source.draftProjectIds.push(ref.projectId);
+      else
+        source.revisions.push({
+          projectId: ref.projectId,
+          revisionId: ref.revisionId,
+        });
+    }
     return {
       projectId,
       measuredAt: nowIso(),
       project: {
-        sourceCount: sources.count,
-        sourceBytes: sources.bytes,
-        ...jobs,
+        sourceCount: references[0]?.sourceCount ?? 0,
+        sourceBytes: references[0]?.sourceBytes ?? 0,
+        sourceAttribution: [...sources.values()],
+        sourceAttributionTruncated: references.length > MAX_SOURCE_REFERENCES,
+        ...this.db.jobs.storageBreakdownForProject(actor.userId, projectId),
       },
       user: {
         ...this.db.jobs.storageBreakdownForUser(actor.userId, true),
