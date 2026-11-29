@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Hakee nimiä enintään 50 sivua kohti: asennetut fonttiperheet",
   "searchInstalledFonts": "Hae asennettuja fontteja",
   "searchPackageAndImportNamesIn": "Hakee nimiä enintään 50 sivua kohti: paketit ja tuonnit",
+  "selectedAuthoringProfileValue": "Valittu asiakirjan luontiprofiili: {value}",
   "shellEscapeValue": "Komentotulkin käyttö: {value}",
   "sourceIdValue": "Lähteen tunniste: {value}",
   "sourceRefValue": "Lähdeviite: {value}",

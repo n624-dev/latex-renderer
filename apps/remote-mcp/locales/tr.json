@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Adları sayfa başına en çok 50 sonuçla arar: kurulu yazı tipi aileleri",
   "searchInstalledFonts": "Yüklü yazı tiplerini ara",
   "searchPackageAndImportNamesIn": "Adları sayfa başına en çok 50 sonuçla arar: paketler ve içe aktarmalar",
+  "selectedAuthoringProfileValue": "Seçilen belge oluşturma profili: {value}",
   "shellEscapeValue": "Kabuk komutlarına erişim: {value}",
   "sourceIdValue": "Kaynak kimliği: {value}",
   "sourceRefValue": "Kaynak başvurusu: {value}",

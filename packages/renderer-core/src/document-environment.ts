@@ -2,6 +2,7 @@ import { open } from "node:fs/promises";
 import { join } from "node:path";
 import {
   documentProbeSchema,
+  taggedJapaneseProfileId,
   type DocumentProbe,
   type RenderEngine,
 } from "@latex-renderer/contracts";
@@ -81,7 +82,7 @@ export class RendererDocumentEnvironment {
               verified =
                 value?.schemaVersion === 1 &&
                 value.runtimeImage === this.rendererVersion &&
-                value.profile === "tagged-ja-v1" &&
+                value.profile === taggedJapaneseProfileId &&
                 value.fixtureSha256 === fixtureSha256 &&
                 Array.isArray(value.machineChecks) &&
                 ["pdf-structure", "tagged", "japanese-text"].every((check) =>
@@ -97,7 +98,7 @@ export class RendererDocumentEnvironment {
       }
     }
     return {
-      id: "tagged-ja-v1",
+      id: taggedJapaneseProfileId,
       runtimeDigest,
       fixtureSha256,
       engine: "lualatex" as const,

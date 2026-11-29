@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "名称を検索します（1ページ最大50件）：インストール済みフォントファミリー",
   "searchInstalledFonts": "インストール済みフォントを検索",
   "searchPackageAndImportNamesIn": "名称を検索します（1ページ最大50件）：パッケージとインポート",
+  "selectedAuthoringProfileValue": "選択した制作プロファイル：{value}",
   "shellEscapeValue": "シェルエスケープ：{value}",
   "sourceIdValue": "入力ID：{value}",
   "sourceRefValue": "入力参照：{value}",

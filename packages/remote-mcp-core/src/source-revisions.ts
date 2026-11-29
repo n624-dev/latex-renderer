@@ -210,6 +210,9 @@ export class RemoteSourceRevisions {
         entrypoint: revision.entrypoint,
         outputs: this.database.projects.renderOutputs(revision),
         engine: revision.engine,
+        ...(revision.authoring_profile && {
+          authoringProfile: revision.authoring_profile,
+        }),
       },
     });
     const replayResult = (savedRevisionId: string) => {
@@ -232,7 +235,7 @@ export class RemoteSourceRevisions {
     if (replay !== undefined) return replayResult(replay);
 
     const documentState = new ProjectDocumentState(this.database);
-    const usedConditionsVersion = documentState.resolveConditionsVersion(
+    const revisionConditions = documentState.resolveRevisionConditions(
       actor,
       projectId,
       conditionsVersion,
@@ -262,13 +265,14 @@ export class RemoteSourceRevisions {
             originalFilename: selected.revision.original_filename,
             outputs: this.database.projects.renderOutputs(selected.revision),
             engine: selected.revision.engine,
+            authoringProfile: revisionConditions.authoringProfile,
           });
           documentState.recordRevisionChange(actor, {
             projectId,
             revisionId: projectRevision.id,
             parentRevisionId: revisionId,
             draftVersion: null,
-            conditionsVersion: usedConditionsVersion,
+            conditionsVersion: revisionConditions.conditionsVersion,
             description,
           });
           recordOperationRequest(
@@ -277,7 +281,7 @@ export class RemoteSourceRevisions {
             request,
             projectRevision.id,
             timestamp,
-            { conditionsVersion: usedConditionsVersion },
+            { conditionsVersion: revisionConditions.conditionsVersion },
           );
         },
       );

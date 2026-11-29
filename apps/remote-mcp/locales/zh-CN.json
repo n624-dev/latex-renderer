@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "按名称搜索，每页最多 50 个：已安装的字体系列",
   "searchInstalledFonts": "搜索已安装的字体",
   "searchPackageAndImportNamesIn": "按名称搜索，每页最多 50 个：包和导入项",
+  "selectedAuthoringProfileValue": "所选文档制作配置：{value}",
   "shellEscapeValue": "Shell 转义：{value}",
   "sourceIdValue": "输入 ID：{value}",
   "sourceRefValue": "输入引用：{value}",

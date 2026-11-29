@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "이름 검색(페이지당 최대 50개): 설치된 글꼴 모음",
   "searchInstalledFonts": "설치된 글꼴 검색",
   "searchPackageAndImportNamesIn": "이름 검색(페이지당 최대 50개): 패키지 및 임포트",
+  "selectedAuthoringProfileValue": "선택한 문서 작성 프로필: {value}",
   "shellEscapeValue": "셸 이스케이프: {value}",
   "sourceIdValue": "입력 ID: {value}",
   "sourceRefValue": "입력 참조: {value}",

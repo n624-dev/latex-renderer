@@ -2395,6 +2395,102 @@ describe("Remote MCP HTTP server", () => {
     },
   );
 
+  it("pins an explicitly selected authoring profile to the saved revision", async () => {
+    const f = await createFixture();
+    const { call, token, revisionId } = await draftProject(f, "Original");
+    const profile = {
+      kind: "authoring_profile",
+      basis: "user_specified",
+      text: "tagged-ja-v1",
+    };
+    for (const invalid of [
+      { ...profile, basis: "unconfirmed" },
+      { ...profile, text: "unknown-profile" },
+    ]) {
+      expect(
+        (
+          await call("update_project_document_conditions", {
+            expectedVersion: 0,
+            entries: [invalid],
+          })
+        ).result,
+      ).toMatchObject({ isError: true });
+    }
+    const update = (expectedVersion: number, entries: (typeof profile)[]) =>
+      call("update_project_document_conditions", { expectedVersion, entries });
+    expect(structuredResult(await update(0, [profile]))).toMatchObject({
+      version: 1,
+      entries: [profile],
+    });
+    await call("open_project_draft", { revisionId });
+    const save = { version: 1, displayName: "Saved" };
+    const selected = structuredObject(
+      await call("save_project_draft", save),
+      "revision",
+    );
+    expect(selected).toMatchObject({ authoringProfile: profile.text });
+    expect(selected.id).not.toBe(revisionId);
+    expect(
+      f.database.projects.revisionOwned(revisionId, "user_test")?.source_id,
+    ).toBe(selected.sourceId);
+
+    expect(
+      structuredResult(await update(1, [{ ...profile, kind: "required" }])),
+    ).toMatchObject({ version: 2 });
+    expect(
+      structuredObject(
+        await call("save_project_draft", { ...save, conditionsVersion: 1 }),
+        "revision",
+      ).id,
+    ).toBe(selected.id);
+    expect(
+      structuredObject(await call("save_project_draft", save), "revision"),
+    ).toMatchObject({ id: revisionId });
+    expect(
+      structuredResult(
+        await call("get_project_document_state", {
+          conditionsVersion: 1,
+          history: { revisionId: selected.id },
+        }),
+      ),
+    ).toMatchObject({
+      conditions: { version: 1, entries: [profile] },
+      revisionChanges: { items: [{ conditionsVersion: 1 }] },
+    });
+
+    const request = {
+      revisionId: selected.id,
+      idempotencyKey: "render-tagged-revision-001",
+    };
+    const rendered = await call("render_project_revision", request);
+    const job = structuredObject(rendered, "job");
+    expect(job).toMatchObject({
+      authoringProfile: profile.text,
+      projectRevisionId: selected.id,
+      status: "queued",
+    });
+    expect(contentText(rendered)).toContain(profile.text);
+    expect(
+      structuredObject(await call("render_project_revision", request), "job"),
+    ).toEqual(job);
+    const regular = structuredObject(
+      await call("render_project_revision", { revisionId }),
+      "job",
+    );
+    expect(regular).not.toHaveProperty("authoringProfile");
+    const manifest = async (id: number, jobId: unknown) =>
+      structuredResult(
+        await callTool(f.app, token, id, "get_render_manifest", { jobId }),
+      );
+    const selectedManifest = await manifest(99, job.id);
+    const regularManifest = await manifest(100, regular.id);
+    expect(selectedManifest).toMatchObject({ authoringProfile: profile.text });
+    expect(regularManifest).not.toHaveProperty("authoringProfile");
+    expect(selectedManifest.settingsFingerprint).not.toBe(
+      regularManifest.settingsFingerprint,
+    );
+  });
+
   it("preserves both parents, descriptions and condition versions when a saved snapshot is reused", async () => {
     const f = await createFixture();
     const {
@@ -5722,6 +5818,11 @@ describe("Remote MCP HTTP server", () => {
       });
     fixture.renders.updateProjectDocumentConditions(identity, project.id, 0, [
       { kind: "preserve", basis: "user_specified", text: "Keep notes" },
+      {
+        kind: "authoring_profile",
+        basis: "user_specified",
+        text: "tagged-ja-v1",
+      },
     ]);
     fixture.renders.updateProjectDocumentConditions(
       identity,
@@ -5741,6 +5842,7 @@ describe("Remote MCP HTTP server", () => {
         },
       },
       edited = await fixture.renders.updateProjectFile(identity, update);
+    expect(edited.revision).toMatchObject({ authoringProfile: "tagged-ja-v1" });
     expect(
       structuredObject(
         await callTool(fixture.app, token, 1, "update_project_file", update),

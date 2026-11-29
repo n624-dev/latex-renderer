@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Wyszukuje nazwy, do 50 na stronę: zainstalowane rodziny czcionek",
   "searchInstalledFonts": "Wyszukaj zainstalowane czcionki",
   "searchPackageAndImportNamesIn": "Wyszukuje nazwy, do 50 na stronę: pakiety i importy",
+  "selectedAuthoringProfileValue": "Wybrany profil tworzenia dokumentu: {value}",
   "shellEscapeValue": "Wywołania powłoki: {value}",
   "sourceIdValue": "ID źródła: {value}",
   "sourceRefValue": "Odwołanie do źródła: {value}",

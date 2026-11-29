@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { buffer } from "node:stream/consumers";
+import { afterEach, expect, it, vi } from "vitest";
+import { ZipFile } from "yazl";
 import { ApiKeyService } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import { TicketService } from "@latex-renderer/ticket";
@@ -15,6 +18,7 @@ const temporary: string[] = [];
 const input = { size: 12, sha256: "a".repeat(64) };
 const idempotencyKey = "source-reservation-parity";
 const origin = "https://renderer.example.test";
+const remoteIdentity = { userId: "user", scopes: ["mcp:render"] } as const;
 
 afterEach(async () => {
   for (const database of databases.splice(0)) database.close();
@@ -25,8 +29,8 @@ afterEach(async () => {
   );
 });
 
-it("reserves matching Sources through HTTP API, Web, and Remote MCP", async () => {
-  const { database, tickets, key, send, beginRemote } = await setup();
+it("reserves matching Sources and replays overlapping ticket requests", async () => {
+  const { database, tickets, key, send, beginRemote, peer } = await setup();
   database.settings.upsert(
     "maintenance_mode",
     "reject-new-jobs",
@@ -34,7 +38,18 @@ it("reserves matching Sources through HTTP API, Web, and Remote MCP", async () =
     new Date().toISOString(),
   );
   for (const surface of ["http", "web"] as const) {
-    const response = await send(surface);
+    // Hold the first request after its idempotency lookup and let the other
+    // connection commit before the first attempts its reservation.
+    const held = holdTicketIssue(tickets);
+    const pending = send(surface);
+    let response: Response, replay: Response;
+    try {
+      await held.waitForIssue(pending);
+      response = await peer.send(surface);
+    } finally {
+      held.release();
+      replay = await pending;
+    }
     expect(response.status).toBe(201);
     const body = (await response.json()) as {
       sourceId: string;
@@ -65,7 +80,6 @@ it("reserves matching Sources through HTTP API, Web, and Remote MCP", async () =
       actor_type: surface === "http" ? "service_account" : "user",
       actor_id: surface === "http" ? "service" : "user",
     });
-    const replay = await send(surface);
     expect(replay.status).toBe(200);
     const replayBody = (await replay.json()) as { uploadTicket: string };
     expect(replayBody).toMatchObject(responseFields);
@@ -92,21 +106,95 @@ it("reserves matching Sources through HTTP API, Web, and Remote MCP", async () =
   });
   expect(ticketRecords(database)).toEqual({ nonces: 2, requests: 2 });
   expect(database.jobs.storageUsageForUser("user")).toBe(3 * input.size);
-  const http = await send("http", "source-quota-parity");
-  const web = await send("web", "source-quota-parity");
-  expect([http.status, web.status]).toEqual([429, 429]);
-  const httpError: unknown = await http.json();
-  expect(httpError).toMatchObject({ error: { code: "USER_STORAGE_QUOTA" } });
-  await expect(web.json()).resolves.toEqual(httpError);
-  await expect(beginRemote()).rejects.toMatchObject({
-    code: "USER_STORAGE_QUOTA",
-    status: 429,
-  });
   expect(database.sources.list()).toHaveLength(3);
 });
 
+it("shares the last reservation bytes with in-flight HTTP API and Web requests", async () => {
+  const { database, tickets, send, beginRemote, peer } = await setup({
+    maxUserStorageBytes: input.size,
+  });
+  const http = holdTicketIssue(tickets);
+  const web = holdTicketIssue(peer.tickets);
+  const httpRequest = send("http");
+  const webRequest = peer.send("web");
+  let responses: Response[];
+  try {
+    await Promise.all([
+      http.waitForIssue(httpRequest),
+      web.waitForIssue(webRequest),
+    ]);
+    const opening = beginRemote();
+    const reserved = peer.database.sources.list();
+    await expect(opening).resolves.toMatchObject({ receivedBytes: 0 });
+    expect(reserved).toMatchObject([{ status: "reserved", size: input.size }]);
+  } finally {
+    http.release();
+    web.release();
+    responses = await Promise.all([httpRequest, webRequest]);
+  }
+  for (const response of responses) {
+    expect(response.status).toBe(429);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "USER_STORAGE_QUOTA" },
+    });
+  }
+  expect(database.sources.list()).toHaveLength(1);
+  expect(database.jobs.storageUsageForUser("user")).toBe(input.size);
+  expect(ticketRecords(database)).toEqual({ nonces: 0, requests: 0 });
+  await expect(peer.beginRemote()).rejects.toMatchObject({
+    code: "USER_STORAGE_QUOTA",
+    status: 429,
+  });
+});
+
+it("replays Remote MCP chunk and finalize requests by upload ID across connections", async () => {
+  const zip = new ZipFile();
+  zip.addBuffer(Buffer.from("% Source reservation fixture\n"), "main.tex");
+  zip.end();
+  const archive = await buffer(zip.outputStream);
+  const request = {
+    size: archive.length,
+    sha256: createHash("sha256").update(archive).digest("hex"),
+  };
+  const { database, remote, beginRemote, peer } = await setup({
+    maxUserStorageBytes: request.size,
+  });
+  const upload = await beginRemote(request);
+  const chunk = [
+    remoteIdentity,
+    upload.uploadId,
+    0,
+    archive.toString("base64"),
+  ] as const;
+  const [written, overlapping] = await Promise.allSettled([
+    remote.uploadSourceChunk(...chunk),
+    peer.remote.uploadSourceChunk(...chunk),
+  ]);
+  const progress = { ...upload, receivedBytes: request.size };
+  expect(written).toEqual({ status: "fulfilled", value: progress });
+  expect(overlapping).toMatchObject({
+    status: "rejected",
+    reason: { code: "SOURCE_UPLOAD_CONCURRENT", status: 409 },
+  });
+  await expect(peer.remote.uploadSourceChunk(...chunk)).resolves.toEqual(
+    progress,
+  );
+  const finalize = (service: RemoteRenderService) =>
+    service.finalizeSourceUpload(remoteIdentity, upload.uploadId);
+  const source = await finalize(peer.remote);
+  expect(source).toMatchObject({
+    ...request,
+    id: upload.sourceId,
+    status: "ready",
+  });
+  await expect(finalize(remote)).resolves.toEqual(source);
+  expect(database.sources.list()).toHaveLength(1);
+  expect(database.jobs.storageUsageForUser("user")).toBe(request.size);
+  expect(ticketRecords(database)).toEqual({ nonces: 0, requests: 0 });
+});
+
 it("checks disk at reservation time only for Web", async () => {
-  const { database, send, beginRemote } = await setup(0);
+  const { database, send, beginRemote } = await setup({ freeBytes: 0 });
   const web = await send("web");
   expect(web.status).toBe(503);
   await expect(web.json()).resolves.toMatchObject({
@@ -142,19 +230,26 @@ it("rejects Source reservations on all three surfaces in read-only maintenance",
 it.each(["http", "web", "remote"] as const)(
   "rolls back the entire %s reservation on audit failure and permits retry",
   async (surface) => {
-    const { database, send, beginRemote } = await setup();
+    const { database, send, beginRemote, peer } = await setup({
+      maxUserStorageBytes: input.size,
+    });
     database.raw
       .exec(`CREATE TRIGGER fail_source_audit BEFORE INSERT ON audit_logs
     WHEN NEW.action='source.reserved' BEGIN SELECT RAISE(ABORT, 'test audit failure'); END`);
     if (surface === "remote")
       await expect(beginRemote()).rejects.toThrow("test audit failure");
     else expect((await send(surface)).status).toBe(500);
-    expect(database.sources.list()).toHaveLength(0);
-    expect(ticketRecords(database)).toEqual({ nonces: 0, requests: 0 });
+    expect(peer.database.sources.list()).toHaveLength(0);
+    expect(peer.database.jobs.storageUsageForUser("user")).toBe(0);
+    expect(ticketRecords(peer.database)).toEqual({ nonces: 0, requests: 0 });
     database.raw.exec("DROP TRIGGER fail_source_audit");
     if (surface === "remote")
-      await expect(beginRemote()).resolves.toMatchObject({ receivedBytes: 0 });
-    else expect((await send(surface)).status).toBe(201);
+      await expect(peer.beginRemote()).resolves.toMatchObject({
+        receivedBytes: 0,
+      });
+    else expect((await peer.send(surface)).status).toBe(201);
+    expect(database.sources.list()).toHaveLength(1);
+    expect(database.jobs.storageUsageForUser("user")).toBe(input.size);
   },
 );
 
@@ -218,8 +313,40 @@ function ticketRecords(database: RendererDatabase) {
     .get();
 }
 
-async function setup(freeBytes = 1) {
-  const database = new RendererDatabase(":memory:");
+function holdTicketIssue(tickets: TicketService) {
+  let signalIssue!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    signalIssue = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const issue = tickets.issueSourceUpload.bind(tickets);
+  vi.spyOn(tickets, "issueSourceUpload").mockImplementationOnce(
+    async (...args) => {
+      signalIssue();
+      await released;
+      return issue(...args);
+    },
+  );
+  return {
+    waitForIssue: (response: Response | Promise<Response>) =>
+      expect(Promise.race([reached, response])).resolves.toBeUndefined(),
+    release,
+  };
+}
+
+async function setup({
+  freeBytes = 1,
+  maxUserStorageBytes = 3 * input.size,
+} = {}) {
+  const storageRoot = await mkdtemp(
+    join(tmpdir(), "source-reservation-parity-"),
+  );
+  temporary.push(storageRoot);
+  const path = join(storageRoot, "reservations.sqlite");
+  const database = new RendererDatabase(path);
   databases.push(database);
   database.migrate();
   const timestamp = new Date().toISOString();
@@ -236,12 +363,7 @@ async function setup(freeBytes = 1) {
     clientType: "generic",
     timestamp,
   });
-  const apiKeys = new ApiKeyService(
-    database,
-    new Map([["v1", Buffer.alloc(32, 1)]]),
-    "v1",
-  );
-  const key = apiKeys.create("render");
+  const key = apiKeyService(database).create("render");
   database.apiKeys.insert({
     ...key,
     serviceAccountId: "service",
@@ -250,6 +372,37 @@ async function setup(freeBytes = 1) {
     createdAt: timestamp,
     createdBy: "test",
   });
+  const peerDatabase = new RendererDatabase(path);
+  databases.push(peerDatabase);
+  return {
+    ...connect(database, key, storageRoot, freeBytes, maxUserStorageBytes),
+    key,
+    storageRoot,
+    peer: connect(
+      peerDatabase,
+      key,
+      storageRoot,
+      freeBytes,
+      maxUserStorageBytes,
+    ),
+  };
+}
+
+function apiKeyService(database: RendererDatabase) {
+  return new ApiKeyService(
+    database,
+    new Map([["v1", Buffer.alloc(32, 1)]]),
+    "v1",
+  );
+}
+
+function connect(
+  database: RendererDatabase,
+  key: { id: string; token: string },
+  storageRoot: string,
+  freeBytes: number,
+  maxUserStorageBytes: number,
+) {
   const tickets = new TicketService(
     database,
     "latex-renderer",
@@ -257,19 +410,15 @@ async function setup(freeBytes = 1) {
     { kid: "v1", secret: Buffer.alloc(32, 2) },
     [],
   );
-  const storageRoot = await mkdtemp(
-    join(tmpdir(), "source-reservation-parity-"),
-  );
-  temporary.push(storageRoot);
   const deps = {
     database,
-    apiKeys,
+    apiKeys: apiKeyService(database),
     tickets,
     rendererPublicUrl: origin,
     rendererVersion: "test",
     maxOutputBytes: 1,
     maxQueueLength: 20,
-    maxUserStorageBytes: 3 * input.size,
+    maxUserStorageBytes,
     storageRoot,
     minFreeStorageBytes: 1,
     readFreeStorageBytes: () => freeBytes,
@@ -307,18 +456,14 @@ async function setup(freeBytes = 1) {
     undefined,
     deps,
   );
-  const beginRemote = () =>
-    remote.beginSourceUpload(
-      { userId: "user", scopes: ["mcp:render"] },
-      input.size,
-      input.sha256,
-    );
-  const send = (surface: "http" | "web", requestKey = idempotencyKey) => {
+  const beginRemote = ({ size, sha256 } = input) =>
+    remote.beginSourceUpload(remoteIdentity, size, sha256);
+  const send = (surface: "http" | "web") => {
     const options = {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Idempotency-Key": requestKey,
+        "Idempotency-Key": idempotencyKey,
       },
     };
     return surface === "http"
@@ -337,5 +482,5 @@ async function setup(freeBytes = 1) {
           body: JSON.stringify({ apiKeyId: key.id, ...input }),
         });
   };
-  return { database, tickets, key, storageRoot, send, beginRemote };
+  return { database, tickets, send, beginRemote, remote };
 }

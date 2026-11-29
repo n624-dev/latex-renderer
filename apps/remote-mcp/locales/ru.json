@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Ищет имена, до 50 на страницу: установленные семейства шрифтов",
   "searchInstalledFonts": "Найти установленные шрифты",
   "searchPackageAndImportNamesIn": "Ищет имена, до 50 на страницу: пакеты и импорты",
+  "selectedAuthoringProfileValue": "Выбранный профиль подготовки документа: {value}",
   "shellEscapeValue": "Вызов команд оболочки: {value}",
   "sourceIdValue": "ID источника: {value}",
   "sourceRefValue": "Ссылка на источник: {value}",

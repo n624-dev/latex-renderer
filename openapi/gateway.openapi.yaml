@@ -167,6 +167,7 @@ paths:
                               change,
                               preserve,
                               unresolved,
+                              authoring_profile,
                             ],
                         }
                       basis:
@@ -176,6 +177,13 @@ paths:
                             [user_specified, existing_document, unconfirmed],
                         }
                       text: { type: string, minLength: 1, maxLength: 1000 }
+                    if:
+                      properties:
+                        kind: { const: authoring_profile }
+                    then:
+                      properties:
+                        basis: { const: user_specified }
+                        text: { const: tagged-ja-v1 }
       responses:
         "200": { description: Current conditions version and change status }
         "400": { $ref: "#/components/responses/Error" }

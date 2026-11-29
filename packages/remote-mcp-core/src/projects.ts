@@ -244,6 +244,9 @@ export class RemoteProjects {
       entrypoint: revision.entrypoint,
       outputs: this.database.projects.renderOutputs(revision),
       engine: revision.engine,
+      ...(revision.authoring_profile && {
+        authoringProfile: revision.authoring_profile,
+      }),
     };
   }
 

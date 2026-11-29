@@ -726,7 +726,7 @@ export class RendererDrafts {
         409,
       );
     const documentState = new ProjectDocumentState(this.database);
-    const usedConditionsVersion = documentState.resolveConditionsVersion(
+    const revisionConditions = documentState.resolveRevisionConditions(
       actor,
       projectId,
       conditionsVersion,
@@ -755,13 +755,14 @@ export class RendererDrafts {
         engine: draft.engine,
         originalFilename: draft.entrypoint.split("/").at(-1) ?? "source.zip",
         outputs: outputs ?? draft.outputs,
+        authoringProfile: revisionConditions.authoringProfile,
       });
       documentState.recordRevisionChange(actor, {
         projectId,
         revisionId: revision.id,
         parentRevisionId: current.base_revision_id ?? null,
         draftVersion: version,
-        conditionsVersion: usedConditionsVersion,
+        conditionsVersion: revisionConditions.conditionsVersion,
         description: changeDescription ?? "",
       });
       this.database.drafts.setBaseRevision(projectId, version, revision.id);

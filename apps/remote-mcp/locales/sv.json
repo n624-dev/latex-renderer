@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Söker namn med högst 50 per sida: installerade teckensnittsfamiljer",
   "searchInstalledFonts": "Sök efter installerade typsnitt",
   "searchPackageAndImportNamesIn": "Söker namn med högst 50 per sida: paket och importer",
+  "selectedAuthoringProfileValue": "Vald dokumentprofil: {value}",
   "shellEscapeValue": "Skalkommandon: {value}",
   "sourceIdValue": "Käll-ID: {value}",
   "sourceRefValue": "Källreferens: {value}",

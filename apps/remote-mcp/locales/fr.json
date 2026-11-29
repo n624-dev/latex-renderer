@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Recherche les noms, par pages de 50 au plus : familles de polices installées",
   "searchInstalledFonts": "Rechercher les polices installées",
   "searchPackageAndImportNamesIn": "Recherche les noms, par pages de 50 au plus : paquets et imports",
+  "selectedAuthoringProfileValue": "Profil de création sélectionné : {value}",
   "shellEscapeValue": "Échappement vers le shell : {value}",
   "sourceIdValue": "ID de la source : {value}",
   "sourceRefValue": "Référence de la source : {value}",

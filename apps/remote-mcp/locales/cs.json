@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Vyhledá názvy po nejvýše 50 na stránku: nainstalované rodiny písem",
   "searchInstalledFonts": "Vyhledat nainstalovaná písma",
   "searchPackageAndImportNamesIn": "Vyhledá názvy po nejvýše 50 na stránku: balíčky a importy",
+  "selectedAuthoringProfileValue": "Vybraný profil pro tvorbu: {value}",
   "shellEscapeValue": "Spouštění příkazů shellu: {value}",
   "sourceIdValue": "ID zdroje: {value}",
   "sourceRefValue": "Odkaz na zdroj: {value}",

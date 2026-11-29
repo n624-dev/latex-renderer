@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Søker etter navn med inntil 50 per side: installerte skriftfamilier",
   "searchInstalledFonts": "Søk etter installerte skrifter",
   "searchPackageAndImportNamesIn": "Søker etter navn med inntil 50 per side: pakker og importer",
+  "selectedAuthoringProfileValue": "Valgt dokumentprofil: {value}",
   "shellEscapeValue": "Skallkommandoer: {value}",
   "sourceIdValue": "Kilde-ID: {value}",
   "sourceRefValue": "Kildereferanse: {value}",

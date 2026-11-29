@@ -18,11 +18,13 @@ rotations. Migration 033 records direct saved-file edits in revision history.
 Migration 034 tracks document content scrubbing for deleted Projects and lets
 scheduled cleanup process previously deleted Projects in batches.
 Migration 035 stores bounded per-file hashes for the render manifest.
+Migration 036 adds the optional authoring profile to the Project revision key.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 35 after
+application services and scheduled cleanup together. Verify schema 36 after
 startup. See the migration notes for
-[034](MIGRATIONS.md#migration-034-deleted-project-document-scrub) and
-[035](MIGRATIONS.md#migration-035-render-manifest-input-hashes).
+[034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
+[035](MIGRATIONS.md#migration-035-render-manifest-input-hashes) and
+[036](MIGRATIONS.md#migration-036-saved-revision-authoring-profile).
 
 Draft previews are subject to the regular artifact lifetime. The cleanup timer
 keeps up to three completed previews and targets 32 MiB of retained preview

@@ -31,39 +31,46 @@ export function unifiedDiff(original: string, updated: string): string {
 
   // Match interior context within a fixed work budget. Above it, the hunk is
   // an exact replacement of the range between the common prefix and suffix.
+  const beforeChange = before.slice(start, beforeEnd);
+  const afterChange = after.slice(start, afterEnd);
   const width = afterCount + 1;
   const cells = (beforeCount + 1) * width;
   if (beforeCount === 0 || afterCount === 0 || cells > 250_000) {
-    for (let i = start; i < beforeEnd; i++) append("-", before[i]!);
-    for (let i = start; i < afterEnd; i++) append("+", after[i]!);
+    for (const line of beforeChange) append("-", line);
+    for (const line of afterChange) append("+", line);
   } else {
     const lengths = new Uint32Array(cells);
     for (let i = beforeCount - 1; i >= 0; i--)
       for (let j = afterCount - 1; j >= 0; j--) {
         const cell = i * width + j;
         lengths[cell] =
-          before[start + i] === after[start + j]
-            ? lengths[cell + width + 1]! + 1
-            : Math.max(lengths[cell + width]!, lengths[cell + 1]!);
+          beforeChange[i] === afterChange[j]
+            ? (lengths[cell + width + 1] ?? 0) + 1
+            : Math.max(lengths[cell + width] ?? 0, lengths[cell + 1] ?? 0);
       }
     let i = 0;
     let j = 0;
-    while (i < beforeCount || j < afterCount) {
+    for (;;) {
+      const previousLine = beforeChange[i];
+      const nextLine = afterChange[j];
       const cell = i * width + j;
-      if (
-        i < beforeCount &&
-        j < afterCount &&
-        before[start + i] === after[start + j]
-      ) {
-        append(" ", before[start + i++]!);
+      if (previousLine === undefined) {
+        if (nextLine === undefined) break;
+        append("+", nextLine);
+        j++;
+      } else if (previousLine === nextLine) {
+        append(" ", previousLine);
+        i++;
         j++;
       } else if (
-        i < beforeCount &&
-        (j === afterCount || lengths[cell + width]! >= lengths[cell + 1]!)
+        nextLine === undefined ||
+        (lengths[cell + width] ?? 0) >= (lengths[cell + 1] ?? 0)
       ) {
-        append("-", before[start + i++]!);
+        append("-", previousLine);
+        i++;
       } else {
-        append("+", after[start + j++]!);
+        append("+", nextLine);
+        j++;
       }
     }
   }

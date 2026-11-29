@@ -2,6 +2,7 @@ import {
   projectPageSchema,
   projectDetailSchema,
   attachProjectRevisionResponseSchema,
+  authoringProfileSchema,
   projectIdSchema,
   projectRevisionIdSchema,
   projectRevisionJobsPageSchema,
@@ -149,6 +150,7 @@ const jobSchema = z
     rendererVersion: z.string(),
     sourceId: z.string().nullable(),
     projectRevisionId: projectRevisionIdSchema.nullable(),
+    authoringProfile: authoringProfileSchema.optional(),
     entrypoint: z.string(),
     outputs: z.array(z.enum(["pdf", "svg"])),
     createdAt: z.string(),
@@ -1033,6 +1035,7 @@ function rendererMcpRenderToolDefinitions(
             jobId,
             status: jobStatus,
             projectRevisionId: projectRevisionIdSchema.nullable(),
+            authoringProfile: authoringProfileSchema.optional(),
             sourceId: z.string().nullable(),
             inputSha256: z.string(),
             inputKind: z.enum(["source_zip", "draft_manifest", "unknown"]),
@@ -1045,10 +1048,7 @@ function rendererMcpRenderToolDefinitions(
             settingsFingerprint: z
               .string()
               .regex(/^[a-f0-9]{64}$/)
-              .optional()
-              .describe(
-                "SHA-256 of the recorded engine, outputs, date profile, Runtime digest and entrypoint.",
-              ),
+              .optional(),
             entrypoint: z.string(),
             engine: renderEngineSchema,
             runtimeDigest: z.string().nullable(),

@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Zoekt naar namen met maximaal 50 per pagina: geïnstalleerde lettertypefamilies",
   "searchInstalledFonts": "Geïnstalleerde lettertypen doorzoeken",
   "searchPackageAndImportNamesIn": "Zoekt naar namen met maximaal 50 per pagina: pakketten en imports",
+  "selectedAuthoringProfileValue": "Geselecteerd auteursprofiel: {value}",
   "shellEscapeValue": "Shell-escape: {value}",
   "sourceIdValue": "Bron-ID: {value}",
   "sourceRefValue": "Bronverwijzing: {value}",

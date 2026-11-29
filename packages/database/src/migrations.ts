@@ -5,7 +5,7 @@ const canonicalDirectory = new URL(
   "../../../deploy/migrations/",
   import.meta.url,
 );
-export const latestDatabaseMigration = 35;
+export const latestDatabaseMigration = 36;
 const numberedSqlFiles = readdirSync(canonicalDirectory)
   .filter((name) => name.endsWith(".sql"))
   .sort();
@@ -55,7 +55,8 @@ export function applyDatabaseMigrations(db: DatabaseSync): void {
   applyApiKeyKindV16(db);
   for (let version = 17; version <= 23; version += 1)
     applyNumberedMigrations(db, version, version);
-  applyNumberedMigrations(db, 24, latestDatabaseMigration);
+  applyNumberedMigrations(db, 24, 35);
+  applyNumberedMigrations(db, 36, 36);
 }
 
 // The initial schema already contains some columns when bringing up a fresh
@@ -75,9 +76,9 @@ function applyNumberedMigrations(
   start: number,
   end: number,
 ): void {
-  // Keep the runtime foreign-key settings for the historical table changes.
+  // Disable foreign keys while these migrations rebuild referenced tables.
   const requiresForeignKeysDisabled =
-    start === 2 || start === 3 || start === 23;
+    start === 2 || start === 3 || start === 23 || start === 36;
   if (requiresForeignKeysDisabled) db.exec("PRAGMA foreign_keys=OFF");
   let began = false;
   try {

@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   defaultRenderEngine,
   renderOutputsSchema,
+  type AuthoringProfile,
   type RenderEngine,
   type RenderOutput,
 } from "@latex-renderer/contracts";
@@ -31,6 +32,7 @@ export interface ProjectRevisionRow {
   entrypoint: string;
   engine: RenderEngine;
   outputs_json: string;
+  authoring_profile: AuthoringProfile | null;
   created_at: string;
 }
 
@@ -268,11 +270,13 @@ export class ProjectsRepository {
     entrypoint: string,
     engine: RenderEngine,
     outputs: readonly RenderOutput[],
+    authoringProfile?: AuthoringProfile,
   ): ProjectRevisionRow | undefined {
     return this.db
       .prepare(
         `SELECT * FROM project_revisions
-         WHERE project_id=? AND source_id=? AND entrypoint=? AND engine=? AND outputs_json=?`,
+         WHERE project_id=? AND source_id=? AND entrypoint=? AND engine=? AND outputs_json=?
+         AND authoring_profile IS ?`,
       )
       .get(
         projectId,
@@ -280,7 +284,18 @@ export class ProjectsRepository {
         entrypoint,
         engine,
         revisionOutputsJson(outputs),
+        authoringProfile ?? null,
       ) as unknown as ProjectRevisionRow | undefined;
+  }
+
+  authoringProfile(revisionId: string | null): AuthoringProfile | undefined {
+    if (revisionId === null) return undefined;
+    const row = this.db
+      .prepare("SELECT authoring_profile FROM project_revisions WHERE id=?")
+      .get(revisionId) as
+      | Pick<ProjectRevisionRow, "authoring_profile">
+      | undefined;
+    return row?.authoring_profile ?? undefined;
   }
 
   insertRevision(input: {
@@ -292,6 +307,7 @@ export class ProjectsRepository {
     entrypoint: string;
     engine?: RenderEngine;
     outputs?: readonly RenderOutput[];
+    authoringProfile?: AuthoringProfile | undefined;
     timestamp: string;
   }): ProjectRevisionRow {
     const outputsJson = revisionOutputsJson(input.outputs ?? ["pdf"]),
@@ -306,8 +322,8 @@ export class ProjectsRepository {
     this.db
       .prepare(
         `INSERT INTO project_revisions
-        (id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,engine,outputs_json,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        (id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,engine,outputs_json,created_at,authoring_profile)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         input.id,
@@ -320,6 +336,7 @@ export class ProjectsRepository {
         engine,
         outputsJson,
         input.timestamp,
+        input.authoringProfile ?? null,
       );
     return {
       id: input.id,
@@ -331,6 +348,7 @@ export class ProjectsRepository {
       entrypoint: input.entrypoint,
       engine,
       outputs_json: outputsJson,
+      authoring_profile: input.authoringProfile ?? null,
       created_at: input.timestamp,
     };
   }

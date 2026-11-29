@@ -124,6 +124,7 @@
   "searchInstalledFontFamilyNamesIn": "Busca nomes, até 50 por página: famílias de fontes instaladas",
   "searchInstalledFonts": "Pesquisar tipos de letra instalados",
   "searchPackageAndImportNamesIn": "Busca nomes, até 50 por página: pacotes e importações",
+  "selectedAuthoringProfileValue": "Perfil de autoria selecionado: {value}",
   "shellEscapeValue": "Escape para a shell: {value}",
   "sourceIdValue": "ID da entrada: {value}",
   "sourceRefValue": "Referência de entrada: {value}",

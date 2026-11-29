@@ -1043,6 +1043,11 @@ describe("numbered SQL application lifecycle", () => {
     try {
       migrated.migrate();
       expect(migrated.raw.prepare(history).all()).toEqual(before);
+      expect(
+        migrated.raw
+          .prepare("SELECT id, authoring_profile FROM project_revisions")
+          .all(),
+      ).toEqual([{ id: "revision", authoring_profile: null }]);
       expect(migrated.raw.prepare("PRAGMA foreign_key_check").all()).toEqual(
         [],
       );

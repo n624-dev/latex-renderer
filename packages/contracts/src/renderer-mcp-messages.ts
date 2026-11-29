@@ -165,6 +165,7 @@ export const rendererMcpEnglishMessages = {
   searchInstalledFonts: "Search installed fonts",
   searchPackageAndImportNamesIn:
     "Search package and import names in pages of at most 50.",
+  selectedAuthoringProfileValue: "Selected authoring profile: {value}",
   shellEscapeValue: "Shell escape: {value}",
   sourceIdValue: "Source ID: {value}",
   sourceRefValue: "Source ref: {value}",
