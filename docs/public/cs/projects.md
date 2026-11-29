@@ -48,6 +48,21 @@ Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 - **Převod starší revize.** Klikněte na **Převést znovu** pro použití uloženého dokumentu a enginu. Pokud zde změníte výstupní formát, výsledek se přidá do historie převodů stejné revize.
 - **Sdílení a odstranění.** Webová aplikace, CLI, HTTP API a MCP sdílejí projekty a revize uživatele. Odstranění projektu skryje jeho záznam. Existující vstupy a výstupy se čistí podle doby uchování. Pokud potřebujete okamžité úplné vymazání, obraťte se na správce. Vstupy odkazované aktivními revizemi se započítávají do kvóty uživatele. Viz [Sdílení a uchování](/cs/docs/reference/#保存プロジェクトの共有-保持).
 
+### Přístup k úlohám ve sdíleném projektu
+
+Tabulka platí pro běžné úlohy přiřazené k uložené revizi. Vlastník projektu vidí v historii úlohy vytvořené všemi čtyřmi způsoby. V historii MCP a HTTP označuje `detailAccess: "different_connection"` úlohu, jejíž podrobnosti nelze otevřít z aktuálního připojení. Úlohy a projekty jiných uživatelů nejsou dostupné. I u položky označené `available` se kontroluje oprávnění k dané operaci a stav úlohy.
+
+| Způsob přístupu | Historie revize              | Stav úlohy                                                                 | Výstupy                        | Operace s existující úlohou                                                                                                                                |
+| --------------- | ---------------------------- | -------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web             | Přihlášený vlastník projektu | Všechny úlohy tohoto uživatele                                             | Všechny úlohy tohoto uživatele | Uživatel může rušit a mazat vlastní úlohy. Opakování vyžaduje platné přihlašovací údaje pro vykreslování dané úlohy, případně interní identitu Remote MCP. |
+| Remote MCP      | `mcp:read`                   | `mcp:read` a vyhrazený servisní účet Remote MCP daného uživatele           | Stejně jako u stavu            | Stejný servisní účet a oprávnění `mcp:cancel` pro zrušení, `mcp:delete` pro smazání nebo `mcp:render` pro opakování.                                       |
+| Local MCP       | `render:read:own`            | Token úlohy obnovený klíčem ze stejné rotační řady jako původní klíč úlohy | Stejně jako u stavu            | Stejná rotační řada klíčů. Zrušení a smazání vyžadují obnovený token úlohy, opakování oprávnění `render:create`.                                           |
+| HTTP API        | `render:read:own`            | Platný token pro danou úlohu                                               | Stejně jako u stavu            | Zrušení a smazání vyžadují platný token úlohy. Opakování vyžaduje `render:create` a klíč ze stejné rotační řady jako původní klíč úlohy.                   |
+
+Obnovení tokenu přes HTTP vyžaduje `render:read:own` a klíč ze stejné rotační řady jako původní klíč úlohy. Při vytvoření úlohy lze token vydat s oprávněním `render:create`. Při běžné rotaci klíče API po zavedení evidence rotací přebírá přístup aktivní nástupnický klíč v rozsahu svých oprávnění. Původní klíč a jeho tokeny přestanou fungovat. Nezávisle vydané klíče téhož servisního účtu mohou s oprávněním ke čtení zobrazit sdílenou historii a s oprávněním k vytváření zakládat nové úlohy ze sdílených revizí. Operace s existujícími úlohami zůstávají omezené na původní rotační řadu klíčů. Samotné odvolání klíče přístup nepřenáší. Přístup se nedědí ani při rotacích provedených před zavedením jejich evidence.
+
+Nadále platí omezení podle stavu úlohy a doby uchování výstupů. Náhledy konceptů mají vlastní pravidla přístupu ke čtení.
+
 ### Úpravy v prohlížeči {#ブラウザーで編集する}
 
 Otevřete uložený projekt a vyberte **Upravit TeX**. Změny se ukládají do konceptu. Když přestanete psát, začne překlad a po jeho úspěšném dokončení se aktualizuje PDF. Pokud se vytvoření náhledu nezdaří, uvidíte poslední dostupné PDF a verzi konceptu, které odpovídá.

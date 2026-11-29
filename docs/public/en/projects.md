@@ -48,6 +48,21 @@ The web app (`/app/`) saves converted documents in projects.
 - **Compile a previous revision.** Choose **Convert again** to use the saved document and engine. Changing the output formats at this point adds a result to the same revision’s conversion history.
 - **Sharing and deletion.** The web app, CLI, HTTP API, and MCP share saved projects and revisions for the same user. Deleting a project removes its listing. Existing input and output files are cleaned up according to their retention periods. Ask an administrator if you need immediate complete deletion. Inputs referenced by active revisions count toward your storage quota. See [Project sharing and retention](/en/docs/reference/#保存プロジェクトの共有-保持).
 
+### Shared Project Job access
+
+This matrix applies to ordinary Jobs in a saved revision. The Project owner’s history includes Jobs created through all four surfaces. In MCP and HTTP history, `detailAccess: "different_connection"` marks a Job whose details are unavailable to the current connection. Jobs and Projects owned by another user are unavailable. An entry marked `available` still requires the operation’s scope and a Job in an eligible state.
+
+| Surface    | Revision history        | Job status                                                     | Artifacts                  | Existing Job mutations                                                                                                                        |
+| ---------- | ----------------------- | -------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web        | Signed-in Project owner | Any Job owned by that user                                     | Any Job owned by that user | Cancel or delete the user’s Jobs. Retry requires the Job’s active rendering credential (including the Remote MCP principal where applicable). |
+| Remote MCP | `mcp:read`              | `mcp:read` and the user’s dedicated Remote MCP service account | Same as status             | The same service account, with `mcp:cancel` for cancel, `mcp:delete` for delete, or `mcp:render` for retry.                                   |
+| Local MCP  | `render:read:own`       | Job ticket renewed by the owning key lineage                   | Same as status             | The same key lineage, using a renewed Job ticket for cancel or delete and `render:create` for retry.                                          |
+| HTTP API   | `render:read:own`       | Valid Job ticket for that Job                                  | Same as status             | Valid Job ticket for cancel or delete. Retry requires `render:create` and the owning key lineage.                                             |
+
+HTTP ticket renewal requires `render:read:own` and the owning key lineage. Job creation can issue a ticket under `render:create`. A normal API key rotation after the rollout of rotation tracking transfers access to the active successor, subject to its scopes. The old key and its tickets stop working. Independent keys in the same service account can see shared history with the read scope and can use shared revisions to create new Jobs with the create scope. Existing Job operations stay with the original lineage. Revocation alone gives no successor access, and rotations before tracking was introduced give no inheritance.
+
+Job state and artifact retention still apply. Draft previews have separate read rules.
+
 ### Edit in the browser {#ブラウザーで編集する}
 
 Open a saved project and choose **Edit TeX**. The editor saves changes as a draft. When you pause typing, it compiles the document and updates the PDF on success. If a preview fails, you can still see the last available PDF and the draft version that produced it.
