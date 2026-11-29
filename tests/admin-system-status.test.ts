@@ -2,6 +2,7 @@ import { japaneseAdminMessage } from "./helpers/admin-message.js";
 import { describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
 import { createDashboard } from "../apps/admin-web/src/browser/admin/dashboard.js";
 import { createSystem } from "../apps/admin-web/src/browser/admin/system.js";
 
@@ -220,40 +221,38 @@ it.each([
       writeEnabled: true,
       rendering: { operational: false, state: "unavailable", reason },
     };
-    const view = {
+    const systemJson = { textContent: "" };
+    const out = {
+      innerHTML: "",
+      querySelector: (selector: string) =>
+        selector === "#system-json" ? systemJson : null,
+    } as unknown as HTMLElement;
+    const input = {
       adminMessage: japaneseAdminMessage,
-      locale: "ja",
-      me: { role: "admin" },
-      out: { innerHTML: "" },
+      me: { role: "admin" as const },
+      out,
+      err: out,
+      ok: out,
       request: (path: string) =>
         Promise.resolve(
           path === "/system/status"
             ? status
             : { items: [], total: 0, verificationKids: [] },
         ),
-      esc: String,
-      displayLabel: String,
-      section: (_heading: string, content: string) => content,
-      table: () => "",
+    };
+    const view = {
+      ...input,
+      ...createControls({ ...input, refreshPage: () => Promise.resolve() }),
+      locale: "ja",
       bindAction: () => {},
-      details: () => {},
-      fmt: String,
       jobLabel: String,
     };
     await createDashboard(view).dashboard();
-    expect(view.out.innerHTML).toContain(`<dd>${label}</dd>`);
-    expect(view.out.innerHTML).toContain(">要確認</span>");
+    expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
+    expect(out.innerHTML).toContain(">要確認</span>");
 
-    const systemJson = { textContent: "" };
-    vi.stubGlobal("document", {
-      querySelector: (selector: string) =>
-        selector === "#system-json" ? systemJson : null,
-    });
-    try {
-      await createSystem(view).system();
-      expect(view.out.innerHTML).toContain(`<dd>${label}</dd>`);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    out.innerHTML = "";
+    await createSystem(view).system();
+    expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
   },
 );
