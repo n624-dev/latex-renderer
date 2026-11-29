@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import {
   ProjectDraftOperations,
@@ -12,6 +12,7 @@ import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 
@@ -766,11 +767,106 @@ describe("administrator Job results and Sources", () => {
   });
 });
 
+describe("shared Runtime inventory", () => {
+  it("refreshes warm Web and MCP searches after atomic inventory replacement", async () => {
+    const { app, database, root, environmentRoot, headers } = await setup();
+    const resource = new URL("https://latex.example.com/mcp");
+    const mcp = createRemoteMcpHandler(
+      new RemoteRenderService(
+        database,
+        root,
+        "test",
+        resource.origin,
+        20,
+        1_000_000,
+        environmentRoot,
+      ),
+      "test",
+    );
+    const inventories = ["packages", "fonts"] as const;
+    const query = "fixture";
+    let id = 0;
+    async function expectSearch(
+      inventory: (typeof inventories)[number],
+      match: string,
+    ) {
+      const expected = { query, matches: [match], nextCursor: null };
+      const web = await app.request(
+        `/app/api/v1/environment/${inventory}/search?query=${query}`,
+        { headers },
+      );
+      expect(web.status).toBe(200);
+      await expect(web.json()).resolves.toEqual(expected);
+
+      const response = await mcp.fetch(
+        new Request(resource, {
+          method: "POST",
+          headers: {
+            Accept: "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            "MCP-Protocol-Version": "2025-06-18",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: ++id,
+            method: "tools/call",
+            params: { name: `search_${inventory}`, arguments: { query } },
+          }),
+        }),
+        {
+          authInfo: {
+            token: "fixture",
+            clientId: "inventory-test",
+            scopes: ["mcp:read"],
+            resource,
+            extra: { userId: "user_owner" },
+          },
+        },
+      );
+      expect(response.status).toBe(200);
+      const data = (await response.text())
+        .split(/\r?\n/)
+        .find((line) => line.startsWith("data: "));
+      if (data === undefined) throw new Error("MCP response has no data event");
+      const result: unknown = JSON.parse(data.slice(6));
+      expect(result).toMatchObject({
+        result: {
+          structuredContent: { success: true, result: { search: expected } },
+        },
+      });
+    }
+
+    await mkdir(environmentRoot);
+    for (const inventory of inventories)
+      await writeFile(
+        join(environmentRoot, `${inventory}.txt`),
+        `${query}-${inventory}-old\n`,
+      );
+
+    // Keep both readers within the cache TTL while each file is replaced.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const inventory of inventories)
+        await expectSearch(inventory, `${query}-${inventory}-old`);
+      for (const inventory of inventories) {
+        const path = join(environmentRoot, `${inventory}.txt`);
+        const replacement = `${query}-${inventory}-new`;
+        await writeFile(`${path}.next`, `${replacement}\n`);
+        await rename(`${path}.next`, path);
+        await expectSearch(inventory, replacement);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 async function setup(readFreeStorageBytes?: () => number) {
   const database = new RendererDatabase(":memory:");
   databases.push(database);
   database.migrate();
   const root = await mkdtemp(join(tmpdir(), "admin-results-"));
+  const environmentRoot = join(root, "environment");
   roots.push(root);
   const now = new Date().toISOString();
   database.raw
@@ -816,6 +912,7 @@ async function setup(readFreeStorageBytes?: () => number) {
       allowedOrigins: new Set(),
       writeEnabled: true,
       storageRoot: root,
+      environmentRoot,
       rendererVersion: "test",
       maxOutputBytes: 1,
       maxQueueLength: 20,
@@ -833,6 +930,7 @@ async function setup(readFreeStorageBytes?: () => number) {
   return {
     database,
     root,
+    environmentRoot,
     app,
     tickets,
     apiKeys,
