@@ -11,12 +11,14 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ProjectDocumentState,
@@ -40,6 +42,71 @@ const linuxDescriptorAccess =
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
+});
+
+describe("backup capacity preflight", () => {
+  it.each([
+    { filesystem: "temporary", temporaryMiB: 12, destinationMiB: 32 },
+    { filesystem: "destination", temporaryMiB: 32, destinationMiB: 8 },
+    { filesystem: "shared", temporaryMiB: 20, destinationMiB: 20 },
+  ])("rejects a full $filesystem filesystem before staging", (capacity) => {
+    const fixture = backupFixture({ generateAgeKeys: false });
+    // The Source is larger than SQLite and contributes to each archive copy.
+    updateDatabase(fixture, "UPDATE sources SET size=8*1024*1024");
+    const existing = "existing.tar.age";
+    const previousBackup = join(fixture.backupDirectory, existing);
+    writeFileSync(previousBackup, "existing backup");
+    const destination =
+      capacity.filesystem === "destination"
+        ? join(fixture.backupDirectory, "missing", "backups")
+        : fixture.backupDirectory;
+    const result = runCapacityCheck(fixture, capacity, destination);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `Insufficient space for backup on ${capacity.filesystem} filesystem`,
+    );
+    expect(result.stderr).toMatch(
+      /requires at least \d+ free bytes, \d+ available/,
+    );
+    expect(result.stderr).toContain(
+      capacity.filesystem === "temporary"
+        ? join(fixture.root, "tmp")
+        : destination,
+    );
+    expect(result.stdout).toBe("");
+    expect(readdirSync(fixture.backupDirectory)).toEqual([existing]);
+    expect(readFileSync(previousBackup, "utf8")).toBe("existing backup");
+    expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
+    expect(readdirSync(join(fixture.root, "coordination"))).toEqual([]);
+  });
+
+  it("includes committed SQLite pages that have not left the WAL", () => {
+    const fixture = backupFixture({ generateAgeKeys: false });
+    const database = new DatabaseSync(fixture.databasePath);
+    try {
+      database.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+      const mainBytes = statSync(fixture.databasePath).size;
+      expect(mainBytes).toBeLessThan(1024 * 1024);
+      database.exec(`
+        CREATE TABLE wal_payload (value BLOB);
+        INSERT INTO wal_payload VALUES (zeroblob(8*1024*1024));
+      `);
+      expect(statSync(fixture.databasePath).size).toBe(mainBytes);
+      const result = runCapacityCheck(fixture, {
+        filesystem: "temporary",
+        temporaryMiB: 12,
+        destinationMiB: 32,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        "Insufficient space for backup on temporary filesystem",
+      );
+      expect(readdirSync(fixture.backupDirectory)).toEqual([]);
+      expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
+    } finally {
+      database.close();
+    }
+  });
 });
 
 it.runIf(linuxDescriptorAccess)(
@@ -1131,6 +1198,51 @@ function runBackup(
       },
     },
   );
+}
+
+function runCapacityCheck(
+  fixture: ReturnType<typeof backupFixture>,
+  capacity: {
+    filesystem: string;
+    temporaryMiB: number;
+    destinationMiB: number;
+  },
+  destination = fixture.backupDirectory,
+) {
+  const temporaryRoot = join(fixture.root, "tmp");
+  const coordination = join(fixture.root, "coordination");
+  mkdirSync(temporaryRoot);
+  mkdirSync(coordination);
+  const hook = join(fixture.root, "capacity.mjs");
+  writeFileSync(
+    hook,
+    `import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+const stat = fs.stat;
+const temporaryRoot = ${JSON.stringify(temporaryRoot)};
+const destinationProbe = ${JSON.stringify(fixture.backupDirectory)};
+fs.stat = async (path, ...options) => {
+  const info = await stat(path, ...options);
+  if (path === temporaryRoot) info.dev = 1;
+  if (path === destinationProbe) info.dev = ${capacity.filesystem === "shared" ? 1 : 2};
+  return info;
+};
+fs.statfs = async (path, options) => {
+  if (options.bigint !== true) throw new Error("Expected bigint disk probe");
+  if (path === temporaryRoot) return { bsize: 4096n, bavail: ${capacity.temporaryMiB}n * 256n };
+  if (path === destinationProbe) return { bsize: 4096n, bavail: ${capacity.destinationMiB}n * 256n };
+  throw new Error("Unexpected disk probe: " + path);
+};
+fs.mkdtemp = async () => { throw new Error("Backup tried to stage files before the capacity check"); };
+syncBuiltinESMExports();
+`,
+  );
+  return runBackup(fixture, {
+    NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
+    TMPDIR: temporaryRoot,
+    BACKUP_DIRECTORY: destination,
+    BACKUP_SOURCE_COORDINATION_DIR: coordination,
+  });
 }
 
 function backupEvents(stdout: string): unknown[] {
