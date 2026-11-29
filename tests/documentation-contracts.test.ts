@@ -211,6 +211,39 @@ describe("documentation implementation contracts", () => {
       expect(operations).toContain(`\`${service}\``);
   });
 
+  it("documents host runtime activation, retries, and rollback diagnostics", () => {
+    const refresh = "latex-renderer-host-runtime-refresh";
+    const timer = read(`deploy/systemd/${refresh}.timer`);
+    const service = read(`deploy/systemd/${refresh}.service`);
+    const schedule = /^OnCalendar=(\w+)$/m.exec(timer)?.[1];
+    const recovery = /^Requires=(\S+\.service)$/m.exec(service)?.[1];
+    if (!schedule || !recovery)
+      throw new Error("Host runtime retry or recovery unit setting is missing");
+
+    const section = read("OPERATIONS.md")
+      .split(/^## /m)
+      .find((part) => part.startsWith("Server Node.js and Corepack updates\n"));
+    expect(section).toBeDefined();
+    for (const marker of [
+      "sudo apt install --only-upgrade n624-latex",
+      `\`${refresh}.path\``,
+      `\`${refresh}.service\``,
+      `\`${refresh}.timer\``,
+      `${schedule} retry`,
+      `\`${recovery}\``,
+      "admission lock",
+      "latex-render-admin update status --json",
+      "`toolchain.apt.status`",
+      "`toolchain.update.status`",
+      "`toolchain.update.checkedAt`",
+      "`applied`",
+      "`rolled-back`",
+      `journalctl -u ${refresh}.service -u ${recovery}`,
+    ]) {
+      expect(section).toContain(marker);
+    }
+  });
+
   it("documents every Local and Remote MCP tool in the canonical MCP guide", () => {
     const tools = [
       ...registeredTools("apps/mcp-server/src/server.ts"),

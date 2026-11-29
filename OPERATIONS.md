@@ -35,6 +35,60 @@ Health endpoints are loopback `/health`; Renderer API also has `/ready`, which c
 
 Use `journalctl -u UNIT --since ... -o cat` and filter structured event names. Emergency containment is described in [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
 
+## Server Node.js and Corepack updates
+
+To update the managed Node.js and Corepack copy on the server, use the configured
+signed APT repository for patch and security updates.
+
+```sh
+sudo apt update
+sudo apt install --only-upgrade n624-latex
+```
+
+`latex-renderer-host-runtime-refresh.path` watches installed package changes and
+starts `latex-renderer-host-runtime-refresh.service`. The service applies eligible
+updates automatically, independently of the application Update Manager policy.
+It accepts stable versions within the running Node.js major (24 or 26) when at
+least one component is newer and neither is downgraded. It stages a server-owned
+copy and checks both executables against the package version metadata. Removing
+the APT client leaves the server copy usable. Reinstall the package to resume
+receiving runtime updates through APT.
+
+The refresh defers while an application or TeX environment mutation holds the
+shared mutation lock, a Job is validating, running or still leased, or a page
+preview, PDF inspection or document probe is running. The Worker takes a shared
+admission lock through each claim. To switch, the refresh takes the exclusive
+lock and checks for active work again. New work can still be queued and waits
+for the switch and service checks to finish. The daily retry in
+`latex-renderer-host-runtime-refresh.timer` covers deferred updates.
+
+The refresh switches to the staged copy and restarts and validates the running
+services that used the previous managed Node.js. If those checks fail, it restores
+the previous confirmed copy and restarts and verifies the services again. If an
+interrupted switch leaves the active copy unconfirmed, the Worker leaves work
+queued until a later refresh or the boot unit
+`latex-renderer-host-runtime-recovery.service` restores the confirmed copy.
+
+Open **Application update → Status → Node.js / Corepack** in `/admin/updates/`
+for the current versions, an APT candidate when applicable and the last recorded
+result. Use `latex-render-admin update status --json` for details.
+
+- `toolchain.node` and `toolchain.corepack` show the versions and their sources.
+  `toolchain.node.supportedMajors` lists the supported Node.js majors.
+- `toolchain.apt.status` is `available` for an eligible installed update,
+  `current` for matching versions or `incompatible` for an ineligible candidate.
+- `toolchain.update.status` is `applied` after successful activation or
+  `rolled-back` after successful restoration, with `toolchain.update.checkedAt`
+  recording the result time. The admin page displays `rolled-back` as **Failed**.
+  A deferral leaves the previous result in place, if any.
+
+If activation fails or the candidate stays `available`, check the running
+versions and inspect the refresh and recovery journals.
+
+```sh
+journalctl -u latex-renderer-host-runtime-refresh.service -u latex-renderer-host-runtime-recovery.service
+```
+
 ## Updater metadata retries and recovery versions
 
 The application Update Manager and its independent privileged
