@@ -1,9 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  accessibilityReviewSchema,
   projectDocumentConditionsSchema,
   projectReviewChecksSchema,
   type ProjectDocumentCondition,
   type ProjectReviewCheck,
+  type AccessibilityReview,
 } from "@latex-renderer/contracts";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import type { RendererDatabase } from "./index.js";
@@ -35,10 +37,10 @@ export function scrubDeletedProjectContent(
   ).run(projectId);
   db.prepare(
     `UPDATE project_pdf_reviews
-         SET review_json=json_set(review_json, '$.checks', (
+         SET review_json=json_remove(json_set(review_json, '$.checks', (
            SELECT json_group_array(json_remove(value, '$.note'))
            FROM json_each(project_pdf_reviews.review_json, '$.checks')
-         ))
+         )), '$.accessibility')
        WHERE project_id=?`,
   ).run(projectId);
   db.prepare(
@@ -324,10 +326,14 @@ export class ProjectDocumentState {
       conditionsVersion: number | null;
       checks: ProjectReviewCheck[];
       guideVersion: string | null;
+      accessibility?: AccessibilityReview | undefined;
     },
     retentionHours: number,
   ) {
     const checks = projectReviewChecksSchema.parse(input.checks);
+    const accessibility = accessibilityReviewSchema
+      .optional()
+      .parse(input.accessibility);
     return this.db.transaction(() => {
       assertSourceWritable(this.db);
       this.assertOwned(actor, projectId);
@@ -356,6 +362,12 @@ export class ProjectDocumentState {
           "The specified PDF is unavailable or no longer matches its digest",
           409,
         );
+      if (accessibility && !revision.authoring_profile)
+        throw new AppError(
+          "REVIEW_PROFILE_REQUIRED",
+          "Accessibility review requires a saved authoring profile",
+          409,
+        );
       if (
         input.conditionsVersion !== null &&
         this.conditions(projectId, input.conditionsVersion) === null
@@ -381,7 +393,11 @@ export class ProjectDocumentState {
           pdf.sha256,
           job.runtime_digest,
           input.conditionsVersion,
-          JSON.stringify({ checks, guideVersion: input.guideVersion }),
+          JSON.stringify({
+            checks,
+            guideVersion: input.guideVersion,
+            accessibility,
+          }),
           createdAt,
         );
       this.audit(actor, projectId, "pdf_review_recorded", {
@@ -394,10 +410,37 @@ export class ProjectDocumentState {
         projectId,
         ...input,
         checks,
+        ...(accessibility && { accessibility }),
         runtimeDigest: job.runtime_digest,
         createdAt,
       };
     });
+  }
+
+  accessibilityReview(
+    jobId: string,
+    revisionId: string,
+    pdfSha256: string,
+    runtimeDigest: string | null,
+  ) {
+    const row = this.db.raw
+      .prepare(
+        `SELECT id, created_at, json_extract(review_json, '$.accessibility') AS evidence
+       FROM project_pdf_reviews
+       WHERE project_id=(SELECT project_id FROM project_revisions WHERE id=?)
+         AND job_id=? AND revision_id=? AND pdf_sha256=? AND runtime_digest IS ?
+         AND json_type(review_json, '$.accessibility')='object'
+       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(revisionId, jobId, revisionId, pdfSha256, runtimeDigest) as
+      { id: string; created_at: string; evidence: string } | undefined;
+    return row
+      ? {
+          id: row.id,
+          createdAt: row.created_at,
+          evidence: accessibilityReviewSchema.parse(JSON.parse(row.evidence)),
+        }
+      : null;
   }
 
   reviews(actor: ProjectActor, projectId: string, after = 0, limit = 20) {
@@ -420,9 +463,12 @@ export class ProjectDocumentState {
     return {
       projectId,
       items: rows.slice(0, limit).map((row) => {
-        const { checks, guideVersion } = JSON.parse(row.review_json) as {
+        const { checks, guideVersion, accessibility } = JSON.parse(
+          row.review_json,
+        ) as {
           checks: unknown;
           guideVersion: string | null;
+          accessibility?: unknown;
         };
         return {
           id: row.id,
@@ -434,6 +480,9 @@ export class ProjectDocumentState {
           conditionsVersion: row.conditions_version,
           guideVersion,
           checks: projectReviewChecksSchema.parse(checks),
+          ...(accessibility !== undefined && {
+            accessibility: accessibilityReviewSchema.parse(accessibility),
+          }),
           createdAt: row.created_at,
         };
       }),

@@ -72,6 +72,7 @@ if [ "${CI_RENDERER_AUTHORING:-0}" = 1 ]; then
   run_stage authoring-date-and-synctex sh "$script_root/smoke-test-renderer-authoring.sh" "$runtime_id" date-profile || authoring_status=1
   run_stage authoring-reproducibility sh "$script_root/smoke-test-renderer-reproducibility.sh" "$runtime_id" || authoring_status=1
   run_stage authoring-tagged-ja sh "$script_root/smoke-test-renderer-authoring.sh" "$runtime_id" tagged-ja || authoring_status=1
+  run_stage authoring-tagged-ja-semantics sh "$script_root/smoke-test-renderer-authoring.sh" "$runtime_id" tagged-ja-semantics || authoring_status=1
 fi
 run_stage font-cache sh "$script_root/ci-font-cache-benchmark.sh" "$validation_runtime"
 # Reuse this exact immutable local Runtime before the existing cleanup trap;

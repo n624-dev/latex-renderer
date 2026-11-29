@@ -451,7 +451,7 @@ export function mountAuthoringRoutes(
   });
   router.post(routes.check_document_requirements.suffix, async (c) => {
     const identity = renderKey(c, scopes.check_document_requirements);
-    const { engine, requirements, revision } = parse(
+    const { engine, requirements, revision, authoringProfile } = parse(
       definitions.check_document_requirements.inputSchema,
       await json(c),
     );
@@ -465,6 +465,7 @@ export function mountAuthoringRoutes(
         engine,
         requirements,
         revision,
+        authoringProfile,
       ),
     );
   });
@@ -612,6 +613,9 @@ export function mountAuthoringRoutes(
         request,
         params: input.params,
         cursor: input.cursor,
+        includeAccessibilityReview: identity.scopes.includes(
+          "render:project:state:read",
+        ),
       }),
     );
   });

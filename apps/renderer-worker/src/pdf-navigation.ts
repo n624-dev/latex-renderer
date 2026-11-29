@@ -41,6 +41,62 @@ export function readPdfNavigation(text: string) {
   const catalog = dictionary(record(record(objects.trailer)?.value)?.["/Root"]);
   if (!catalog) return undefined;
 
+  const tagStructure = () => {
+    const root = dictionary(catalog["/StructTreeRoot"]);
+    if (catalog["/StructTreeRoot"] != null && !root) return undefined;
+    const roles: Record<string, number> = {};
+    const knownRoles =
+      /^\/(H[1-9][0-9]*|H|P|L|LI|Table|TH|TD|Figure|Formula|Link)$/;
+    const mapped = dictionary(root?.["/RoleMap"]);
+    const visited = new Set<object>();
+    const pending = [root?.["/K"]];
+    let figuresWithAlt = 0;
+    let mathMlRoots = 0;
+    while (pending.length) {
+      const node = dereference(pending.pop());
+      if (node === null || typeof node !== "object" || visited.has(node))
+        continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (const child of node) pending.push(child);
+        continue;
+      }
+      const element = record(node);
+      const role = dereference(element?.["/S"]);
+      if (typeof role !== "string" || !role.startsWith("/")) continue;
+      const standardRole = dereference(mapped?.[role]) ?? role;
+      if (typeof standardRole === "string" && knownRoles.test(standardRole))
+        roles[standardRole.slice(1)] = (roles[standardRole.slice(1)] ?? 0) + 1;
+      const alt = dereference(element?.["/Alt"]);
+      if (
+        standardRole === "/Figure" &&
+        typeof alt === "string" &&
+        /^[ubn]:.+/s.test(alt)
+      )
+        figuresWithAlt++;
+      if (
+        role === "/math" &&
+        dereference(dictionary(element?.["/NS"])?.["/NS"]) ===
+          "u:http://www.w3.org/1998/Math/MathML"
+      )
+        mathMlRoots++;
+      pending.push(element?.["/K"]);
+    }
+    const version = record(array(data.qpdf)[0])?.pdfversion;
+    return {
+      pdfVersion:
+        typeof version === "string" && /^\d+\.\d+$/.test(version)
+          ? version
+          : null,
+      marked:
+        dereference(dictionary(catalog["/MarkInfo"])?.["/Marked"]) === true,
+      hasStructureTree: root !== undefined,
+      roles,
+      figuresWithAlt,
+      mathMlRoots,
+    };
+  };
+
   const pages = new Map<string, number>();
   for (const entry of data.pages as unknown[]) {
     const page = record(entry);
@@ -165,5 +221,10 @@ export function readPdfNavigation(text: string) {
       } as const;
     }
   }
-  return { outlines, incompleteOutlines, internalDestinations: links() };
+  return {
+    outlines,
+    incompleteOutlines,
+    internalDestinations: links(),
+    tagStructure,
+  };
 }
