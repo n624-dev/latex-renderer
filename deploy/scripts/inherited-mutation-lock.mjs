@@ -7,23 +7,37 @@ const context = new AsyncLocalStorage();
 // Kept separate from the frozen bootstrap-v1 mutation-lock implementation.
 // flock operates on the shared open file description: close, never LOCK_UN,
 // so descendants still holding fd 3 retain protection after parent death.
-export async function acquireInheritedMutationLockForPath(path) {
+export async function acquireInheritedMutationLockForPath(
+  path,
+  { directory = false, shared = false } = {},
+) {
   const handle = await open(
     path,
-    constants.O_RDWR |
-      constants.O_CREAT |
+    (directory
+      ? constants.O_RDONLY | constants.O_DIRECTORY
+      : constants.O_RDWR | constants.O_CREAT) |
       constants.O_NOFOLLOW |
       constants.O_NONBLOCK,
     0o660,
   );
   try {
     const info = await handle.stat();
-    if (!info.isFile() || info.nlink !== 1 || info.mode & 0o002)
+    if (
+      directory
+        ? !info.isDirectory() || info.mode & 0o022
+        : !info.isFile() || info.nlink !== 1 || info.mode & 0o002
+    )
       throw new Error("Invalid mutation lock inode");
     await new Promise((resolve, reject) => {
       const child = spawn(
         "/usr/bin/flock",
-        ["--exclusive", "--nonblock", "--conflict-exit-code", "75", "3"],
+        [
+          shared ? "--shared" : "--exclusive",
+          "--nonblock",
+          "--conflict-exit-code",
+          "75",
+          "3",
+        ],
         { stdio: ["ignore", "ignore", "ignore", handle.fd] },
       );
       child.once("error", reject);
