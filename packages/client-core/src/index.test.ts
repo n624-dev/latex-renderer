@@ -490,6 +490,64 @@ describe("client core", () => {
     }
   });
 
+  it.each(["reservation", "upload"] as const)(
+    "bounds a stalled Source %s even when the transport ignores abort",
+    async (phase) => {
+      const root = await temporaryRoot();
+      await writeFile(join(root, "main.tex"), "main");
+      const client = new FakeClient([]);
+      const ticket = await client.createSource();
+      const reservation = deferred<SourceTicketResponse>();
+      const transfer = deferred<undefined>();
+      const reserved = deferred<AbortSignal | undefined>();
+      const uploading = deferred<AbortSignal | undefined>();
+      const createSource = vi.fn<ClientTransport["createSource"]>(
+        (_size, _sha256, _key, options) => {
+          reserved.resolve(options?.signal);
+          return reservation.promise;
+        },
+      );
+      const uploadSource = vi.fn<ClientTransport["uploadSource"]>(
+        (_ticket, _zipPath, _size, options) => {
+          uploading.resolve(options?.signal);
+          return transfer.promise;
+        },
+      );
+      const transport = Object.assign(client, { createSource, uploadSource });
+      const onEvent = vi.fn<(event: ClientCoreEvent) => void>();
+      const job = vi.spyOn(transport, "createSourceJob");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const operationSignal = deferred<AbortSignal>();
+      const result = withClientOperationDeadline((signal) => {
+        operationSignal.resolve(signal);
+        return renderProject(transport, root, { onEvent, signal });
+      }).catch((error: unknown) => error);
+      const signal = await reserved.promise;
+      expect(signal).toBe(await operationSignal.promise);
+      await vi.advanceTimersByTimeAsync(29 * 60_000);
+      if (phase === "upload") {
+        reservation.resolve(ticket);
+        expect(await uploading.promise).toBe(signal);
+      }
+      const settled = vi.fn();
+      void result.then(settled);
+      await vi.advanceTimersByTimeAsync(60_000);
+      // Allow renderProject's temporary archive cleanup to finish.
+      await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce());
+      const error = await result;
+      expect(error).toMatchObject({ code: "CLIENT_OPERATION_TIMEOUT" });
+      expect(signal?.reason).toBe(error);
+      reservation.resolve(ticket);
+      transfer.resolve(undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(uploadSource).toHaveBeenCalledTimes(phase === "upload" ? 1 : 0);
+      expect(job).not.toHaveBeenCalled();
+      expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual([
+        "archive.created",
+      ]);
+    },
+  );
+
   it("preflights the server's current file count before reserving an upload", async () => {
     const root = await temporaryRoot();
     await writeFile(join(root, "main.tex"), "main");

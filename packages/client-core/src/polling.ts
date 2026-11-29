@@ -2,9 +2,9 @@ import type {
   JobResponse,
   SourceRenderResponse,
 } from "@latex-renderer/contracts";
-import { AppError } from "@latex-renderer/shared";
+import { abortable, AppError } from "@latex-renderer/shared";
 import type { ClientTransport, RenderOptions } from "./index.js";
-import { abortable, createJobTicketAccess } from "./job-ticket-access.js";
+import { createJobTicketAccess } from "./job-ticket-access.js";
 
 const terminalStatuses = new Set([
   "succeeded",
@@ -116,7 +116,11 @@ export async function pollUntilTerminal(
           : {}),
       });
       if (terminalStatuses.has(job.status) || ready?.(job) === true)
-        return { job, jobTicket: access.credential.jobTicket, ticketExpiresAt: access.credential.expiresAt };
+        return {
+          job,
+          jobTicket: access.credential.jobTicket,
+          ticketExpiresAt: access.credential.expiresAt,
+        };
       await wait(interval);
     }
   } finally {

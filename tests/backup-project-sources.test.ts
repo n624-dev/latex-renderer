@@ -24,12 +24,12 @@ import {
   ProjectDocumentState,
   RendererDatabase,
 } from "@latex-renderer/database";
-import { RemoteRenderService } from "@latex-renderer/remote-mcp-core";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import {
   claimUnprotectedSources,
   protectBackupSources,
 } from "../deploy/scripts/backup-source-protection.mjs";
+import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 
 const roots: string[] = [];

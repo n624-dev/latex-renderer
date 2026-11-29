@@ -8,19 +8,19 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it, vi } from "vitest";
+import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
+import type { ResourceLimits } from "@latex-renderer/shared";
 import {
   rendererRelayAgentPaths,
   rendererRelaySocketMessage,
   rendererRelayVersion,
   type RendererMcpScope,
   type RendererRelayDownloadTarget,
-} from "@latex-renderer/contracts";
-import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
-import type { ResourceLimits } from "@latex-renderer/shared";
+} from "../packages/contracts/src/index.js";
 import {
   RemoteOAuthService,
   RemoteRenderService,
-} from "@latex-renderer/remote-mcp-core";
+} from "../packages/remote-mcp-core/src/index.js";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
 import { zipStoredFiles } from "../apps/admin-web/src/assets/render-script.js";
 import { createGatewayAgentSockets } from "../apps/public-mcp-gateway/src/agent-sockets.js";

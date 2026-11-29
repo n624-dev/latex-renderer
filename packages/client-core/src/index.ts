@@ -35,7 +35,12 @@ import {
   structuredErrorsSchema,
   type StructuredErrors,
 } from "@latex-renderer/contracts";
-import { AppError, DEFAULT_RESOURCE_LIMITS, type ResourceLimits } from "@latex-renderer/shared";
+import {
+  abortable,
+  AppError,
+  DEFAULT_RESOURCE_LIMITS,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
 import {
   listValidatedSourceFiles,
   validateEntrypointPath,
@@ -46,8 +51,8 @@ import yazl from "yazl";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
 import { pollUntilTerminal } from "./polling.js";
+import { withClientOperationDeadline } from "./operation-deadline.js";
 import {
-  abortable,
   createJobTicketAccess,
   type JobTicketAccess,
 } from "./job-ticket-access.js";
@@ -61,14 +66,16 @@ export { ensureSecureDirectory } from "./output-safety.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";
 export { openLocalTarget } from "./open-local-target.js";
-export { withClientOperationDeadline } from "./operation-deadline.js";
+export { withClientOperationDeadline };
 export {
   renderEngineSchema,
   type RenderEngine,
 } from "@latex-renderer/contracts";
 
 export interface ClientTransport {
-  sourceLimits?(options?: { signal?: AbortSignal | undefined }): Promise<ResourceLimits | undefined>;
+  sourceLimits?(options?: {
+    signal?: AbortSignal | undefined;
+  }): Promise<ResourceLimits | undefined>;
   preparePreview?(
     jobId: string,
     page: number,
@@ -723,7 +730,10 @@ async function prepareInputArchive(
         maxDepth: 10,
         maxNameLength: 200,
       });
-      assertExtractedSize(files.reduce((total, file) => total + file.size, 0), limits);
+      assertExtractedSize(
+        files.reduce((total, file) => total + file.size, 0),
+        limits,
+      );
     }
     return {
       source: {
@@ -741,14 +751,28 @@ async function prepareInputArchive(
   );
 }
 
-function assertArchiveSize(bytes: number, limits: Readonly<ResourceLimits> | undefined): void {
+function assertArchiveSize(
+  bytes: number,
+  limits: Readonly<ResourceLimits> | undefined,
+): void {
   if (limits && bytes > limits.maxUploadBytes)
-    throw new AppError("ARCHIVE_TOO_LARGE", `Source ZIP exceeds ${limits.maxUploadBytes} bytes`, 400);
+    throw new AppError(
+      "ARCHIVE_TOO_LARGE",
+      `Source ZIP exceeds ${limits.maxUploadBytes} bytes`,
+      400,
+    );
 }
 
-function assertExtractedSize(bytes: number, limits: Readonly<ResourceLimits>): void {
+function assertExtractedSize(
+  bytes: number,
+  limits: Readonly<ResourceLimits>,
+): void {
   if (bytes > limits.maxExtractedBytes)
-    throw new AppError("PROJECT_TOO_LARGE", `Project files exceed ${limits.maxExtractedBytes} bytes`, 400);
+    throw new AppError(
+      "PROJECT_TOO_LARGE",
+      `Project files exceed ${limits.maxExtractedBytes} bytes`,
+      400,
+    );
 }
 
 async function reserveAndUploadSource(
@@ -758,17 +782,19 @@ async function reserveAndUploadSource(
   options: RenderSubmissionOptions,
   { forRender }: { forRender?: boolean } = {},
 ): Promise<UploadedSource> {
-  options.signal?.throwIfAborted();
-  const ticket = await client.createSource(
-    source.size,
-    source.sha256,
-    options.idempotencyKey ?? randomUUID(),
-    { signal: options.signal, ...(forRender ? { forRender } : {}) },
-  );
-  if (ticket.uploadRequired)
-    await client.uploadSource(ticket, zipPath, source.size, {
-      signal: options.signal,
-    });
+  const { signal } = options;
+  const ticket = await abortable(signal, async () => {
+    const ticket = await client.createSource(
+      source.size,
+      source.sha256,
+      options.idempotencyKey ?? randomUUID(),
+      { signal, ...(forRender ? { forRender } : {}) },
+    );
+    signal?.throwIfAborted();
+    if (ticket.uploadRequired)
+      await client.uploadSource(ticket, zipPath, source.size, { signal });
+    return ticket;
+  });
   options.onEvent?.({
     type: "source.ready",
     sourceId: ticket.sourceId,
@@ -884,7 +910,11 @@ export async function createProjectArchive(
           400,
         );
       if (limits && size > limits.maxUploadBytes)
-        throw new AppError("PROJECT_FILE_TOO_LARGE", `Project file exceeds ${limits.maxUploadBytes} bytes: ${name}`, 400);
+        throw new AppError(
+          "PROJECT_FILE_TOO_LARGE",
+          `Project file exceeds ${limits.maxUploadBytes} bytes: ${name}`,
+          400,
+        );
       sourceBytes += size;
       assertExtractedSize(sourceBytes, limits ?? DEFAULT_RESOURCE_LIMITS);
       zip.addFile(path, name, { mode: 0o600, mtime: new Date(0) });
