@@ -1218,7 +1218,7 @@ function installJob(fetcher: Fetcher) {
         jobActionLabels.delete,
         async () => {
           await json(fetcher, path, { method: "DELETE" });
-          location.assign("/app/jobs/");
+          location.assign("/app/history/");
         },
         jobActionLabels.deleteConfirmation,
       );
