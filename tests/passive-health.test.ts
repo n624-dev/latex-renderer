@@ -12,6 +12,7 @@ import { expect, it, vi } from "vitest";
 import {
   readPassiveWorkerHealth,
   readWorkerHealth,
+  type WorkerHealth,
   writeWorkerHealth,
 } from "../deploy/scripts/worker-health.mjs";
 import { createStatusProbe } from "../apps/admin-web/src/status-probe.js";
@@ -99,33 +100,52 @@ SubState=listening`;
   },
 );
 
-it
-  .skipIf(process.platform === "win32")
-  .each(["activation_wait", "service_failed", undefined, "unknown"])(
-  "reads the passive responder's Worker reason %s",
-  async (workerReason) => {
+it.skipIf(process.platform === "win32").each([
+  { workerReason: "activation_wait", reason: "activation_wait" },
+  { workerReason: "service_failed", reason: "service_failed" },
+  { workerReason: undefined },
+  { workerReason: "unknown" },
+  { localFailed: true, workerReason: undefined, reason: "service_failed" },
+  {
+    localFailed: true,
+    workerReason: "activation_wait",
+    reason: "activation_wait",
+  },
+  { localFailed: true, worker: "idle", workerReason: undefined },
+])(
+  "reads passive Worker health ($worker, $workerReason, local failure: $localFailed)",
+  async ({ localFailed, worker = "unavailable", workerReason, reason }) => {
     const directory = mkdtempSync(join(tmpdir(), "passive-health-"));
     const socketPath = join(directory, "status.sock");
+    const operational = worker === "idle";
     const server = http.createServer((_request, response) => {
-      response.writeHead(503);
+      response.writeHead(operational ? 200 : 503);
       response.end(
         JSON.stringify({
-          rendering: false,
-          worker: "unavailable",
+          rendering: operational,
+          worker,
           workerReason,
         }),
       );
     });
-    vi.mocked(execFileSync).mockImplementationOnce(() => "");
+    vi.mocked(execFileSync).mockImplementationOnce(() =>
+      localFailed
+        ? `Id=latex-renderer-worker.service
+LoadState=loaded
+ActiveState=failed
+Result=exit-code
+
+Id=latex-renderer-worker.socket`
+        : "",
+    );
     requestPassiveHealth.mockImplementationOnce((options, callback) =>
       http.request({ ...options, socketPath }, callback),
     );
     try {
       await new Promise<void>((resolve) => server.listen(socketPath, resolve));
-      const reason = workerReason === "unknown" ? undefined : workerReason;
       expect(await readPassiveWorkerHealth()).toEqual({
-        operational: false,
-        state: "unavailable",
+        operational,
+        state: worker,
         ...(reason && { reason }),
       });
     } finally {
@@ -135,7 +155,14 @@ it
   },
 );
 
-it("does not wake sleeping APIs to render the public status page", async () => {
+const workerStates: WorkerHealth[] = [
+  { operational: true, state: "running" },
+  { operational: false, state: "unavailable" },
+  { operational: false, state: "unavailable", reason: "activation_wait" },
+  { operational: false, state: "unavailable", reason: "service_failed" },
+];
+
+it.each(workerStates)("probes $state ($reason) passively", async (worker) => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   const distribution = {
@@ -164,14 +191,16 @@ it("does not wake sleeping APIs to render the public status page", async () => {
             active: true,
           })),
         }),
-        worker: () => ({ operational: true, state: "running" }),
+        worker: () => worker,
       },
     );
-    expect(await probe()).toMatchObject({
+    const snapshot = await probe();
+    expect(snapshot).toMatchObject({
       api: true,
       apiIdle: true,
-      rendering: true,
+      rendering: worker.operational,
     });
+    expect(snapshot.workerReason).toBe(worker.reason);
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
