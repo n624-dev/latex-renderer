@@ -1744,6 +1744,11 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     .object({ projectId, revisionIds: z.array(revisionId).min(1).max(50) })
     .strict();
   const cleanupHash = z.string().regex(/^[a-f0-9]{64}$/);
+  const cleanupResult = z.strictObject({
+    projectId,
+    removed: z.array(revisionId),
+    estimatedSourceBytes: bytes,
+  });
   const path = draftPath;
   const draftSchema = z
     .object({
@@ -2043,20 +2048,24 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     apply_project_revision_cleanup: {
       _meta: oauthToolMeta("apply_project_revision_cleanup"),
       title: "Remove explicitly selected saved revisions",
-      description:
-        "After the owner confirms the exact selection, apply its current planHash. Any changed or protected revision causes the entire selection to be refused. Existing Source cleanup handles later reclamation.",
+      description: translate("applyConfirmedRevisionCleanup"),
       inputSchema: cleanupSelection.extend({ planHash: cleanupHash }),
       outputSchema: operationOutput(
         "apply_project_revision_cleanup",
-        z
-          .object({
-            projectId,
-            removed: z.array(revisionId),
-            estimatedSourceBytes: bytes,
-          })
-          .strict(),
+        cleanupResult,
       ),
-      annotations: { ...mutate, destructiveHint: true },
+      annotations: { ...mutate, destructiveHint: true, idempotentHint: true },
+    },
+    get_project_revision_cleanup_status: {
+      _meta: oauthToolMeta("get_project_revision_cleanup_status"),
+      title: translate("getRevisionCleanupStatus"),
+      description: translate("readRevisionCleanupResult"),
+      inputSchema: z.strictObject({ projectId, planHash: cleanupHash }),
+      outputSchema: operationOutput(
+        "get_project_revision_cleanup_status",
+        z.strictObject({ cleanup: cleanupResult.nullable() }),
+      ),
+      annotations: readOnly,
     },
     get_project_draft: {
       _meta: oauthToolMeta("get_project_draft"),
@@ -2496,6 +2505,11 @@ export const rendererApiAuthoringRoutes = {
     method: "POST",
     resource: "project",
     suffix: "/revision-cleanup/apply",
+  },
+  get_project_revision_cleanup_status: {
+    method: "GET",
+    resource: "project",
+    suffix: "/revision-cleanup/status",
   },
   get_project_draft: { method: "GET", resource: "project", suffix: "/draft" },
   get_project_draft_file: {

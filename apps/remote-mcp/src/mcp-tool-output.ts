@@ -112,10 +112,21 @@ export function modelReadableContent(
             `${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ") || "eligible"}.`,
         ),
       ]);
-    case "apply_project_revision_cleanup":
+    case "get_project_revision_cleanup_status":
+    case "apply_project_revision_cleanup": {
+      if (result.cleanup === null)
+        return textContent([mcpText(locale, "revisionCleanupResultUnavailable")]);
+      const cleanup =
+        operation === "get_project_revision_cleanup_status"
+          ? recordField(result, "cleanup")
+          : result;
       return textContent([
-        `Removed revision references: ${stringArray(result.removed).join(", ")}. Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+        mcpText(locale, "revisionCleanupRemoved", {
+          revisions: stringArray(cleanup.removed).join(", "),
+          bytes: numberField(cleanup, "estimatedSourceBytes"),
+        }),
       ]);
+    }
     case "get_project_draft":
     case "open_project_draft": {
       if (result.draft === null)

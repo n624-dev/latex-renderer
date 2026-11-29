@@ -1316,6 +1316,7 @@ describe("Remote MCP HTTP server", () => {
         "protect_project_revision",
         "plan_project_revision_cleanup",
         "apply_project_revision_cleanup",
+        "get_project_revision_cleanup_status",
         "get_project_draft",
         "open_project_draft",
         "get_project_draft_file",
@@ -1765,12 +1766,25 @@ describe("Remote MCP HTTP server", () => {
     const plan = structuredResult(
       await call(11, "plan_project_revision_cleanup", selection),
     );
-    const removed = await call(12, "apply_project_revision_cleanup", {
-      ...selection,
+    const confirmation = { ...selection, planHash: plan.planHash };
+    await call(12, "apply_project_revision_cleanup", confirmation);
+    const recovered = {
+      projectId,
+      removed: [first.id],
+      estimatedSourceBytes: plan.estimatedSourceBytes,
+    };
+    const status = await call(13, "get_project_revision_cleanup_status", {
       planHash: plan.planHash,
     });
-    expect(removed.result.structuredContent).toMatchObject({
-      result: { removed: [first.id] },
+    expect(structuredResult(status)).toEqual({ cleanup: recovered });
+    const replay = await call(14, "apply_project_revision_cleanup", confirmation);
+    expect(structuredResult(replay)).toEqual(recovered);
+    const mismatched = await call(15, "apply_project_revision_cleanup", {
+      ...confirmation,
+      revisionIds: [latest.id],
+    });
+    expect(mismatched.result.structuredContent).toMatchObject({
+      error: { code: "IDEMPOTENCY_CONFLICT" },
     });
     expect(f.database.sources.get(first.sourceId)?.status).toBe("ready");
     expect(f.renders.getProject(identity, projectId).latestRevision?.id).toBe(

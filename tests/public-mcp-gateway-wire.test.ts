@@ -429,6 +429,7 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     protect_project_revision: [{ ...revision, protected: true }],
     plan_project_revision_cleanup: [selection],
     apply_project_revision_cleanup: [{ ...selection, planHash: sha256 }],
+    get_project_revision_cleanup_status: [{ ...project, planHash: sha256 }],
     get_project_draft: [project],
     open_project_draft: [revision],
     get_project_draft_file: [{ ...draft, path }],

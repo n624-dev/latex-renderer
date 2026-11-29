@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "Käytä nykyistä planHash-arvoa, kun omistaja on vahvistanut tarkan valinnan. Yksikin muuttunut tai suojattu versio estää koko valinnan käsittelyn. Saat alkuperäisen tuloksen lähettämällä saman valinnan ja planHash-arvon uudelleen 24 tunnin kuluessa. Nykyinen lähdeaineiston siivous vapauttaa tilan myöhemmin.",
+  "getRevisionCleanupStatus": "Tarkista tallennettujen versioiden siivouksen tila",
+  "readRevisionCleanupResult": "Katso projektin ja planHash-arvon perusteella, mitkä versiot poistettiin. Tulos on saatavilla 24 tuntia siivouksen jälkeen. null tarkoittaa, ettei vahvistuksen tulosta ole saatavilla.",
+  "revisionCleanupRemoved": "Poistetut versioviitteet: {revisions}. Arvio myöhemmin vapautettavista lähdeaineiston tavuista: {bytes}.",
+  "revisionCleanupResultUnavailable": "Siivouksen vahvistuksen tulosta ei ole saatavilla.",
   "appendASourceZipChunk": "Lisää lähde-ZIPin lohko",
   "appendOneSequentialBase64ChunkOf": "Lisää järjestyksessä yhden enintään 512 KiB:n base64-lohkon omistajalle rajattuun aktiiviseen lähetykseen.",
   "attachAnOwnedReadyImmutableSource": "Liittää omistajan valmiin muuttumattoman lähteen tallennettuun projektiin lisäämättä työtä jonoon.",

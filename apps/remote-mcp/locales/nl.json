@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "Gebruik de huidige planHash nadat de eigenaar de exacte selectie heeft bevestigd. Een gewijzigde of beschermde revisie blokkeert de volledige selectie. Stuur binnen 24 uur dezelfde selectie en planHash opnieuw om het oorspronkelijke resultaat op te halen. Het bestaande proces voor bronopruiming maakt de ruimte later vrij.",
+  "getRevisionCleanupStatus": "Status van het opruimen van opgeslagen revisies ophalen",
+  "readRevisionCleanupResult": "Bekijk welke revisies voor dit project en deze planHash zijn verwijderd. Het resultaat is na de opruiming 24 uur beschikbaar. null betekent dat er geen bevestigingsresultaat beschikbaar is.",
+  "revisionCleanupRemoved": "Verwijderde revisieverwijzingen: {revisions}. Geschat aantal bronbytes dat later kan worden vrijgemaakt: {bytes}.",
+  "revisionCleanupResultUnavailable": "Er is geen bevestigingsresultaat voor de opruiming beschikbaar.",
   "appendASourceZipChunk": "Blok aan bron-ZIP toevoegen",
   "appendOneSequentialBase64ChunkOf": "Voegt op volgorde één base64-blok van hoogstens 512 KiB toe aan een actieve upload van de eigenaar.",
   "attachAnOwnedReadyImmutableSource": "Koppelt een eigen, gereedstaande onveranderlijke bron aan een opgeslagen project zonder een taak in te plannen.",

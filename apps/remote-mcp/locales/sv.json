@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "Använd aktuellt planHash när ägaren har bekräftat det exakta urvalet. En ändrad eller skyddad revision blockerar hela urvalet. Skicka samma urval och planHash igen inom 24 timmar för att hämta det ursprungliga resultatet. Den befintliga källrensningen frigör utrymmet senare.",
+  "getRevisionCleanupStatus": "Hämta status för rensning av sparade revisioner",
+  "readRevisionCleanupResult": "Se vilka revisioner som togs bort för det här projektet och planHash. Resultatet är tillgängligt i 24 timmar efter rensningen. null betyder att bekräftelseresultatet saknas.",
+  "revisionCleanupRemoved": "Borttagna revisionsreferenser: {revisions}. Uppskattat antal källbyte som kan frigöras senare: {bytes}.",
+  "revisionCleanupResultUnavailable": "Det finns inget bekräftelseresultat för rensningen.",
   "appendASourceZipChunk": "Lägg till ett block i käll-ZIP",
   "appendOneSequentialBase64ChunkOf": "Lägger i ordning till ett base64-block på högst 512 KiB i en aktiv uppladdning som är begränsad till ägaren.",
   "attachAnOwnedReadyImmutableSource": "Kopplar ägarens klara oföränderliga källa till ett sparat projekt utan att köa ett jobb.",

@@ -216,7 +216,7 @@ describe("local MCP v2", () => {
         ),
       ),
     );
-    expect(listed).toHaveLength(54);
+    expect(listed).toHaveLength(55);
     expect(listed.map(({ name }) => String(name)).sort()).toEqual(
       asRecordArray(manifest.tools)
         .map(({ name }) => String(name))
@@ -365,6 +365,15 @@ describe("local MCP v2", () => {
         method: "POST",
         path: "/revision-cleanup/apply",
         result: { projectId, removed: [revisionId], estimatedSourceBytes: 10 },
+      },
+      {
+        name: "get_project_revision_cleanup_status",
+        input: { planHash },
+        method: "GET",
+        path: `/revision-cleanup/status?planHash=${planHash}`,
+        result: {
+          cleanup: { projectId, removed: [revisionId], estimatedSourceBytes: 10 },
+        },
       },
     ];
     const fetch = vi.spyOn(globalThis, "fetch");

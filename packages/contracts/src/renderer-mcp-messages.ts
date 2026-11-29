@@ -1,4 +1,12 @@
 export const rendererMcpEnglishMessages = {
+  applyConfirmedRevisionCleanup:
+    "After the owner confirms the exact selection, apply its current planHash. Any changed or protected revision blocks the entire selection. Replay the same selection and planHash within 24 hours to recover the original result. Existing Source cleanup handles later reclamation.",
+  getRevisionCleanupStatus: "Get saved revision cleanup status",
+  readRevisionCleanupResult:
+    "Read which revisions were removed for this Project and planHash. The result is available for 24 hours after cleanup. A null result means no confirmation result is available.",
+  revisionCleanupRemoved:
+    "Removed revision references: {revisions}. Estimated Source bytes eligible for later cleanup: {bytes}.",
+  revisionCleanupResultUnavailable: "No cleanup confirmation result is available.",
   appendASourceZipChunk: "Append a Source ZIP chunk",
   appendOneSequentialBase64ChunkOf:
     "Append one sequential base64 chunk of at most 512 KiB to an active owner-scoped upload.",

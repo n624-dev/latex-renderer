@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "Po potwierdzeniu dokładnego wyboru przez właściciela użyj bieżącego planHash. Zmieniona lub chroniona wersja blokuje cały wybór. Wyślij ponownie ten sam wybór i planHash w ciągu 24 godzin, aby odzyskać pierwotny wynik. Miejsce zostanie zwolnione później przez istniejący proces czyszczenia źródeł.",
+  "getRevisionCleanupStatus": "Sprawdź stan czyszczenia zapisanych wersji",
+  "readRevisionCleanupResult": "Sprawdź, które wersje usunięto dla tego projektu i planHash. Wynik jest dostępny przez 24 godziny po czyszczeniu. null oznacza, że wynik potwierdzenia jest niedostępny.",
+  "revisionCleanupRemoved": "Usunięte odwołania do wersji: {revisions}. Szacowana liczba bajtów źródeł do późniejszego zwolnienia: {bytes}.",
+  "revisionCleanupResultUnavailable": "Wynik potwierdzenia czyszczenia jest niedostępny.",
   "appendASourceZipChunk": "Dodaj fragment źródłowego ZIP",
   "appendOneSequentialBase64ChunkOf": "Dodaje kolejno jeden fragment base64 do 512 KiB do aktywnego przesyłania właściciela.",
   "attachAnOwnedReadyImmutableSource": "Dołącza gotowe, niezmienne źródło właściciela do zapisanego projektu bez kolejkowania zadania.",

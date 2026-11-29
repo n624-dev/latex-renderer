@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "Sahip tam seçimi onayladıktan sonra geçerli planHash değerini kullanın. Değişmiş veya korumalı bir sürüm tüm seçimi engeller. İlk sonucu almak için aynı seçimi ve planHash değerini 24 saat içinde yeniden gönderin. Mevcut kaynak temizliği alanı daha sonra boşaltır.",
+  "getRevisionCleanupStatus": "Kayıtlı sürümlerin temizlik durumunu öğren",
+  "readRevisionCleanupResult": "Bu proje ve planHash için hangi sürümlerin kaldırıldığını görün. Sonuç temizlikten sonra 24 saat boyunca kullanılabilir. null değeri, onay sonucunun mevcut olmadığını belirtir.",
+  "revisionCleanupRemoved": "Kaldırılan sürüm referansları: {revisions}. Daha sonra boşaltılabilecek tahmini kaynak baytı: {bytes}.",
+  "revisionCleanupResultUnavailable": "Temizlik onay sonucu mevcut değil.",
   "appendASourceZipChunk": "Kaynak ZIP parçası ekle",
   "appendOneSequentialBase64ChunkOf": "Sahiple sınırlı etkin yüklemeye sırayla en fazla 512 KiB’lık tek bir base64 parçası ekler.",
   "attachAnOwnedReadyImmutableSource": "Sahibe ait hazır, değişmez kaynağı iş kuyruğa almadan kayıtlı projeye iliştirir.",

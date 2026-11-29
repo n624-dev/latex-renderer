@@ -1,4 +1,9 @@
 {
+  "applyConfirmedRevisionCleanup": "Depois que o proprietário confirmar a seleção exata, use o planHash atual. Uma revisão alterada ou protegida bloqueia toda a seleção. Reenvie a mesma seleção e o mesmo planHash em até 24 horas para recuperar o resultado original. A limpeza de fontes existente liberará o espaço mais tarde.",
+  "getRevisionCleanupStatus": "Consultar o estado da limpeza de revisões salvas",
+  "readRevisionCleanupResult": "Consulte quais revisões foram removidas para este projeto e planHash. O resultado fica disponível por 24 horas após a limpeza. null indica que nenhum resultado de confirmação está disponível.",
+  "revisionCleanupRemoved": "Referências a revisões removidas: {revisions}. Estimativa de bytes de fontes que poderão ser liberados mais tarde: {bytes}.",
+  "revisionCleanupResultUnavailable": "Nenhum resultado de confirmação da limpeza está disponível.",
   "appendASourceZipChunk": "Acrescentar um bloco ao ZIP de entrada",
   "appendOneSequentialBase64ChunkOf": "Acrescenta em sequência um bloco base64 de até 512 KiB a um envio ativo restrito ao proprietário.",
   "attachAnOwnedReadyImmutableSource": "Vincula uma fonte imutável, pronta e do proprietário a um projeto salvo sem enfileirar job.",

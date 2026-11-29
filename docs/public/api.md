@@ -94,7 +94,8 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/projects/{projectId}/storage-usage`                 | Project の保存量とアカウント上限を取得 |
 | `POST`                     | `/api/v1/projects/{projectId}/revision-protection`           | 保存版の明示的な保護を設定または解除 |
 | `POST`                     | `/api/v1/projects/{projectId}/revision-cleanup/plan`         | 指定した保存版の整理を計画 |
-| `POST`                     | `/api/v1/projects/{projectId}/revision-cleanup/apply`        | 現在の計画ハッシュを使って保存版整理を実行 |
+| `POST`                     | `/api/v1/projects/{projectId}/revision-cleanup/apply`        | 現在の計画ハッシュで保存版を整理。同じ選択とハッシュを24時間以内に再送すると元の結果を取得 |
+| `GET`                      | `/api/v1/projects/{projectId}/revision-cleanup/status`       | クエリの `planHash` を使って整理後24時間、削除した保存版を確認。結果がない場合や期限切れの場合は `{"cleanup":null}` |
 | `GET`                      | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | 指定した保存版の Source ZIP を取得 |
 
 > [!DETAILS] 保存 Project API と保守モード時の挙動を表示
