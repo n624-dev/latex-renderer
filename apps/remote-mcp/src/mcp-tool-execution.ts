@@ -1,0 +1,270 @@
+import type { CallToolResult } from "@modelcontextprotocol/server";
+import type {
+  PdfCropRequest,
+  PdfInspectionInput,
+} from "@latex-renderer/contracts";
+import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import type {
+  RemoteMcpIdentity,
+  RemoteRenderService,
+} from "@latex-renderer/remote-mcp-core";
+import {
+  pdfInspectionToolResult,
+  type rendererMcpToolDefinitions,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
+import {
+  AppError,
+  publicPreviewErrorDetails,
+  safeError,
+} from "@latex-renderer/shared";
+import type { z } from "zod";
+import {
+  asRecord,
+  boundedText,
+  quoted,
+  type RemoteToolOperation,
+} from "./mcp-result-formatters.js";
+import { inlineArtifactBase64 } from "./mcp-resources.js";
+import {
+  modelReadableContent,
+  modelReadableFailure,
+} from "./mcp-tool-output.js";
+
+export type LocalizedMcpIdentity = RemoteMcpIdentity & {
+  locale: DisplayLocale;
+};
+
+export async function execute(
+  operation: RemoteToolOperation,
+  identity: LocalizedMcpIdentity,
+  renders: RemoteRenderService,
+  limit: number,
+  action: () => Promise<Record<string, unknown>>,
+): Promise<CallToolResult> {
+  try {
+    renders.enforceRateLimit(identity.userId, operation, limit);
+    const result = await action(),
+      output = { success: true, operation, result };
+    renders.auditToolCall(identity, operation, "success");
+    return {
+      structuredContent: output,
+      content: modelReadableContent(identity.locale, operation, result),
+    };
+  } catch (error) {
+    return toolFailure(operation, identity, renders, error);
+  }
+}
+
+export async function executePreview(
+  identity: LocalizedMcpIdentity,
+  renders: RemoteRenderService,
+  id: string,
+  page: number,
+): Promise<CallToolResult> {
+  const operation = "get_render_preview" as const;
+  try {
+    renders.enforceRateLimit(identity.userId, operation, 30);
+    const artifact = await renders.artifact(
+        identity,
+        id,
+        `previews/page-${page}.png`,
+      ),
+      preview = {
+        type: "preview",
+        filename: `page-${page}.png`,
+        mimeType: artifact.mimeType,
+        relativePath: artifact.relativePath,
+        size: artifact.size,
+        sha256: artifact.sha256,
+        pageCount: null,
+        resourceUri: `latex-renderer://jobs/${id}/preview/${page}`,
+      },
+      output = { success: true, operation, result: { preview } };
+    renders.auditToolCall(identity, operation, "success");
+    return {
+      structuredContent: output,
+      content: [
+        {
+          type: "text" as const,
+          text: boundedText([
+            "Render preview ready.",
+            `Job ID: ${id}`,
+            `Page: ${page}`,
+            `Filename (untrusted data): ${quoted(preview.filename)}`,
+            `MIME type: ${preview.mimeType}`,
+          ]),
+        },
+        {
+          type: "image" as const,
+          data: inlineArtifactBase64(artifact),
+          mimeType: "image/png",
+        },
+      ],
+    };
+  } catch (error) {
+    return toolFailure(operation, identity, renders, error);
+  }
+}
+
+function toolFailure(
+  operation: RemoteToolOperation,
+  identity: LocalizedMcpIdentity,
+  renders: RemoteRenderService,
+  error: unknown,
+) {
+  const safe = safeError(error),
+    details = error instanceof AppError ? error.details : undefined,
+    structuredError = {
+      ...safe,
+      ...(typeof details?.retryAfterSeconds === "number"
+        ? { retryAfterSeconds: details.retryAfterSeconds }
+        : {}),
+      ...(safe.code === "SOURCE_UPLOAD_OFFSET" &&
+      typeof details?.expectedOffset === "number"
+        ? { expectedOffset: details.expectedOffset }
+        : {}),
+      ...publicPreviewErrorDetails(error),
+      ...((safe.code === "DRAFT_VERSION_CONFLICT" ||
+        safe.code === "DRAFT_ALREADY_EXISTS" ||
+        safe.code === "DOCUMENT_CONDITIONS_CONFLICT") &&
+      (typeof details?.currentVersion === "number" ||
+        details?.currentVersion === null)
+        ? { currentVersion: details.currentVersion }
+        : {}),
+    },
+    output = { success: false, operation, error: structuredError };
+  renders.auditToolCall(identity, operation, "failure", {
+    code: safe.code,
+    status: safe.status,
+  });
+  return {
+    isError: true,
+    ...authenticationFailure(identity, safe),
+    structuredContent: output,
+    content: modelReadableFailure(identity.locale, operation, structuredError),
+  };
+}
+
+function authenticationFailure(
+  identity: RemoteMcpIdentity,
+  error: { code: string; message: string },
+) {
+  if (error.code !== "INSUFFICIENT_SCOPE" || identity.resource === undefined)
+    return {};
+  const scope = /^Scope (mcp:(?:read|render|cancel|delete)) is required$/.exec(
+    error.message,
+  )?.[1];
+  if (scope === undefined) return {};
+  const metadata = new URL(
+    "/.well-known/oauth-protected-resource/mcp",
+    identity.resource,
+  ).toString();
+  return {
+    _meta: {
+      "mcp/www_authenticate": [
+        `Bearer resource_metadata="${metadata}", error="insufficient_scope", scope="${scope}", error_description="Additional permission is required"`,
+      ],
+    },
+  };
+}
+
+export async function executeCreateRender(
+  identity: LocalizedMcpIdentity,
+  renders: RemoteRenderService,
+  input: z.output<
+    ReturnType<
+      typeof rendererMcpToolDefinitions
+    >["create_render"]["inputSchema"]
+  >,
+): Promise<CallToolResult> {
+  return execute("create_render", identity, renders, 10, async () => ({
+    job: await renders.createRender(
+      identity,
+      input.inlineSource !== undefined
+        ? {
+            inlineSource: input.inlineSource,
+            entrypoint: input.entrypoint,
+            outputs: input.outputs,
+            engine: input.engine,
+            reproducibility: input.reproducibility,
+          }
+        : input.sourceId !== undefined
+          ? {
+              sourceId: input.sourceId,
+              entrypoint: input.entrypoint,
+              outputs: input.outputs,
+              engine: input.engine,
+              reproducibility: input.reproducibility,
+            }
+          : {
+              sourceRef: input.sourceRef as string,
+              entrypoint: input.entrypoint,
+              outputs: input.outputs,
+              engine: input.engine,
+              reproducibility: input.reproducibility,
+            },
+      input.idempotencyKey,
+    ),
+  }));
+}
+
+export async function executeRenderedPdfImage(
+  identity: LocalizedMcpIdentity,
+  renders: RemoteRenderService,
+  id: string,
+  pdfSha256: string,
+  mode: "crop" | "sheet",
+  params: PdfInspectionInput,
+): Promise<CallToolResult> {
+  const operation = `get_render_preview_${mode}` as const;
+  let image: ReturnType<typeof pdfInspectionToolResult>["image"];
+  const output = await execute(operation, identity, renders, 20, () => {
+    const prepared = pdfInspectionToolResult(
+      renders.pdfInspection(identity, id, pdfSha256, true, params),
+      mode,
+    );
+    image = prepared.image;
+    return Promise.resolve(prepared.result);
+  });
+  if (image !== undefined && !("isError" in output)) output.content.push(image);
+  return output;
+}
+
+export async function executeAttachedPdfInspection(
+  identity: LocalizedMcpIdentity,
+  renders: RemoteRenderService,
+  uploadId: string,
+  pdfSha256: string,
+  crop?: PdfCropRequest,
+): Promise<CallToolResult> {
+  let image: string | undefined;
+  const output = await execute(
+    "get_attached_pdf_inspection",
+    identity,
+    renders,
+    20,
+    async () => {
+      const result = await renders.attachedPdfInspection(
+        identity,
+        uploadId,
+        pdfSha256,
+        crop,
+      );
+      if (crop === undefined) return { ...result, crop: null };
+      const { base64, ...metadata } = asRecord(result.report);
+      if (typeof base64 === "string") image = base64;
+      return {
+        ...result,
+        report: null,
+        crop: image === undefined ? null : metadata,
+      };
+    },
+  );
+  if (image !== undefined && !("isError" in output))
+    output.content.push({
+      type: "image",
+      data: image,
+      mimeType: "image/jpeg",
+    });
+  return output;
+}

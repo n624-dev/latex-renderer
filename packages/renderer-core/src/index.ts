@@ -15,7 +15,11 @@ export {
 } from "./saved-sources.js";
 export { downloadProjectSource } from "./project-source.js";
 export { decodeSourceBase64 } from "./source-content.js";
-export { compareJobPdfInspections, inspectJobPdf } from "./pdf-inspection.js";
+export {
+  compareJobPdfInspections,
+  inspectJobPdf,
+  requireMatchingJobPdf,
+} from "./pdf-inspection.js";
 export {
   findOperationRequest,
   operationRequest,
@@ -34,6 +38,7 @@ export type {
   RemoteRenderDiagnostics,
 } from "./render-diagnostics.js";
 export {
+  artifactMimeType,
   previewPage,
   renderArtifactExpiry,
   renderJobManifest,

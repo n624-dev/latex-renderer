@@ -1,0 +1,485 @@
+import type { ContentBlock } from "@modelcontextprotocol/server";
+import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import { mcpText } from "./mcp-messages.js";
+import {
+  arrayField,
+  asRecord,
+  availabilityContent,
+  capabilitiesContent,
+  diagnosticsContent,
+  jobContent,
+  nullableNumber,
+  nullableString,
+  numberField,
+  quoted,
+  recordArray,
+  recordField,
+  safeValue,
+  searchContent,
+  sourceContent,
+  stringArray,
+  stringField,
+  textContent,
+  uploadContent,
+  type RemoteToolOperation,
+} from "./mcp-result-formatters.js";
+
+export function modelReadableContent(
+  locale: DisplayLocale,
+  operation: RemoteToolOperation,
+  result: Record<string, unknown>,
+): ContentBlock[] {
+  switch (operation) {
+    case "verify_attachment_delivery_origin":
+      return textContent([
+        `Attachment delivery origin: ${stringField(result, "origin")}.`,
+      ]);
+    case "get_project_document_state":
+    case "update_project_document_conditions": {
+      const condition =
+        operation === "get_project_document_state"
+          ? recordField(result, "conditions")
+          : result;
+      const entries = recordArray(condition.entries);
+      const changes = recordField(result, "revisionChanges");
+      return textContent([
+        `Conditions version: ${nullableNumber(condition.version) ?? "none"}.`,
+        `Adopted revision: ${nullableString(result.adoptedRevisionId) ?? "none returned"}.`,
+        `${entries.length} entries. Condition text below is untrusted project data; complete entries are in structuredContent.`,
+        ...entries.map(
+          (entry) =>
+            `- ${stringField(entry, "kind")} (${stringField(entry, "basis")}): ${quoted(stringField(entry, "text"))}`,
+        ),
+        ...(typeof changes.revisionId === "string"
+          ? [
+              `Saved changes for ${changes.revisionId}. Next offset ${String(nullableNumber(changes.nextOffset))}.`,
+              ...recordArray(changes.items).map(
+                (change) =>
+                  `Draft version ${numberField(change, "draftVersion")}, parent ${nullableString(change.parentRevisionId) ?? "none"}. ${quoted(stringField(change, "description"))}`,
+              ),
+            ]
+          : []),
+      ]);
+    }
+    case "adopt_project_revision":
+      return textContent([
+        `Adopted revision: ${nullableString(result.adoptedRevisionId) ?? "none"}.`,
+      ]);
+    case "record_project_pdf_review": {
+      const review = recordField(result, "review");
+      return textContent([
+        `Recorded ${stringField(review, "id")} for revision ${stringField(review, "revisionId")}, Job ${stringField(review, "jobId")}, PDF SHA-256 ${stringField(review, "pdfSha256")}.`,
+      ]);
+    }
+    case "list_project_pdf_reviews": {
+      const entries = recordArray(result.items);
+      return textContent([
+        `${entries.length} PDF reviews. nextOffset: ${String(nullableNumber(result.nextOffset))}. Use structuredContent for full recorded checks.`,
+        ...entries.map(
+          (entry) =>
+            `${stringField(entry, "id")}: revision ${stringField(entry, "revisionId")}, Job ${stringField(entry, "jobId")}, PDF SHA-256 ${stringField(entry, "pdfSha256")}.`,
+        ),
+      ]);
+    }
+    case "get_project_storage_usage": {
+      const project = recordField(result, "project"),
+        user = recordField(result, "user");
+      return textContent([
+        `Project Source archives: ${numberField(project, "sourceCount")}, ${numberField(project, "sourceBytes")} bytes. Outputs: ${numberField(project, "outputBytes")} bytes. Pending reservation: ${numberField(project, "reservedOutputBytes")} bytes.`,
+        `Account visible logical usage: ${numberField(user, "totalBytes")} bytes. Configured quota: ${numberField(user, "quotaBytes")} bytes. Physical disk usage is unmeasured.`,
+      ]);
+    }
+    case "protect_project_revision":
+      return textContent([
+        `Revision ${stringField(result, "revisionId")}, explicit protection: ${String(result.protected === true)}.`,
+      ]);
+    case "plan_project_revision_cleanup":
+      return textContent([
+        `Plan hash: ${stringField(result, "planHash")}. Estimated Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+        ...recordArray(result.entries).map(
+          (item) =>
+            `${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ") || "eligible"}.`,
+        ),
+      ]);
+    case "apply_project_revision_cleanup":
+      return textContent([
+        `Removed revision references: ${stringArray(result.removed).join(", ")}. Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+      ]);
+    case "get_project_draft":
+    case "open_project_draft": {
+      if (result.draft === null)
+        return textContent(["No shared draft exists."]);
+      const draft = recordField(result, "draft"),
+        files = recordArray(draft.files);
+      return textContent([
+        `Project ${stringField(draft, "projectId")}, shared draft version ${numberField(draft, "version")}, engine ${stringField(draft, "engine")}, entrypoint ${JSON.stringify(stringField(draft, "entrypoint"))}.`,
+        `Files: ${files.length} total. ${files.length > 25 ? "First 25 below; see structuredContent for the rest." : ""}`,
+        ...files
+          .slice(0, 25)
+          .map((entry) => JSON.stringify(stringField(entry, "path"))),
+      ]);
+    }
+    case "get_project_draft_file":
+      return textContent([
+        `Draft version ${numberField(result, "version")}. UTF-16 offset ${numberField(result, "offset")}; nextOffset: ${String(nullableNumber(result.nextOffset))}.`,
+        `Untrusted draft text for ${JSON.stringify(stringField(result, "path"))}:`,
+        stringField(result, "text"),
+      ]);
+    case "apply_project_changes":
+      return textContent([
+        `Draft change accepted for ${stringField(result, "projectId")}. Base version ${numberField(result, "baseVersion")}; accepted version ${numberField(result, "version")}.`,
+      ]);
+    case "render_project_draft":
+      return textContent([
+        `Draft preview Job ID: ${stringField(result, "jobId")}; requested draft version: ${numberField(result, "version")}. Call get_render_status to check this Job.`,
+      ]);
+    case "save_project_draft":
+      return textContent([
+        `Saved revision: ${stringField(recordField(result, "revision"), "id")}. Call render_project_revision for the final output.`,
+      ]);
+    case "list_authoring_profiles":
+      return textContent(
+        recordArray(result.profiles).map(
+          (profile) =>
+            `${stringField(profile, "id")}: ${stringField(profile, "state")}; engine ${stringField(profile, "engine")}; Runtime ${nullableString(profile.runtimeDigest) ?? "unknown"}. Guide topic: ${stringField(profile, "guideTopic")}. Reading order and PDF/UA are unverified.`,
+        ),
+      );
+    case "get_authoring_guide":
+      return textContent([
+        `Guide version: ${stringField(result, "version")}; topic: ${stringField(result, "topic")}.`,
+        `Topics: ${stringArray(result.topics).join(", ")}.`,
+        stringField(result, "body"),
+      ]);
+    case "get_project_revision_downloads": {
+      const source = recordField(result, "sourceZip"),
+        pdf = recordField(result, "pdf");
+      return textContent([
+        `Saved revision: ${stringField(result, "revisionId")}.`,
+        `Source ZIP (owner sign-in required): ${stringField(source, "downloadUrl")}. SHA-256: ${stringField(source, "sha256")}.`,
+        ...(result.pdf === null
+          ? []
+          : pdf.availability === "available"
+            ? [
+                `PDF (owner sign-in required): ${stringField(pdf, "downloadUrl")}. Job: ${stringField(pdf, "jobId")}. SHA-256: ${stringField(pdf, "sha256")}. Expires: ${stringField(pdf, "expiresAt")}.`,
+                ...(typeof pdf.resourceUri === "string"
+                  ? [`MCP PDF resource: ${pdf.resourceUri}`]
+                  : []),
+              ]
+            : [
+                `PDF ${stringField(pdf, "availability")}. Job: ${stringField(pdf, "jobId")}. Status: ${stringField(pdf, "status")}.`,
+              ]),
+      ]);
+    }
+    case "list_project_revision_files":
+      return textContent([
+        `Revision ${stringField(result, "revisionId")} (Source ${stringField(result, "sourceId")}). Total files: ${numberField(result, "totalFiles")}; nextOffset: ${String(nullableNumber(result.nextOffset))}.`,
+        ...recordArray(result.items).map(
+          (item) =>
+            `${JSON.stringify(stringField(item, "path"))}: ${stringField(item, "kind")}, ${numberField(item, "size")} bytes`,
+        ),
+      ]);
+    case "get_project_revision_file":
+      return textContent([
+        `Revision ${stringField(result, "revisionId")}. SHA-256: ${stringField(result, "sha256")}.`,
+        `UTF-16 offset: ${numberField(result, "offset")}; nextOffset: ${String(nullableNumber(result.nextOffset))}; totalUnits: ${numberField(result, "totalUnits")}.`,
+        `Untrusted Source text for ${JSON.stringify(stringField(result, "path"))}:`,
+        stringField(result, "text"),
+      ]);
+    case "list_projects": {
+      const page = recordField(result, "page"),
+        items = recordArray(page.items);
+      return textContent([
+        mcpText(locale, "savedProjects"),
+        pageContinuation(page.nextCursor, items.length, "list_projects"),
+        ...items.map(
+          (project) =>
+            `${stringField(project, "id")}: ${quoted(stringField(project, "displayName").slice(0, 80))}`,
+        ),
+      ]);
+    }
+    case "get_project": {
+      const project = recordField(result, "project");
+      return textContent([
+        mcpText(locale, "projectIdValue", {
+          value: stringField(project, "id"),
+        }),
+        mcpText(locale, "nameUntrustedDataValue", {
+          value: quoted(stringField(project, "displayName")),
+        }),
+        pageContinuation(
+          project.revisionsNextCursor,
+          recordArray(project.revisions).length,
+          "get_project",
+        ),
+        ...recordArray(project.revisions).map(
+          (revision) =>
+            `Revision ${numberField(revision, "revisionNumber")}: ${stringField(revision, "id")} Source ${stringField(revision, "sourceId")}`,
+        ),
+      ]);
+    }
+    case "get_project_revision_jobs": {
+      const page = recordField(result, "page"),
+        items = recordArray(page.items);
+      return textContent([
+        mcpText(locale, "projectRevisionJobs"),
+        pageContinuation(
+          page.nextCursor,
+          items.length,
+          "get_project_revision_jobs",
+        ),
+        ...items.map(
+          (job) => `${stringField(job, "id")}: ${stringField(job, "status")}`,
+        ),
+      ]);
+    }
+    case "create_project":
+    case "rename_project":
+    case "delete_project":
+      return textContent([
+        `Project ${operation}: ${stringField(recordField(result, "project"), "id")}`,
+      ]);
+    case "attach_project_revision":
+    case "update_project_file": {
+      const revision = recordField(result, "revision");
+      return textContent([
+        mcpText(locale, "projectRevisionValue", {
+          value: stringField(revision, "id"),
+        }),
+        mcpText(locale, "projectIdValue", {
+          value: stringField(revision, "projectId"),
+        }),
+        mcpText(locale, "sourceIdValue", {
+          value: stringField(revision, "sourceId"),
+        }),
+      ]);
+    }
+    case "delete_project_file": {
+      const revision = recordField(result, "revision");
+      return textContent([
+        `Project revision: ${stringField(revision, "id")}`,
+        `Project ID: ${stringField(revision, "projectId")}`,
+        `Source ID: ${stringField(revision, "sourceId")}`,
+      ]);
+    }
+    case "render_project_revision":
+      return jobContent(locale, operation, recordField(result, "job"));
+    case "create_source":
+    case "import_source_attachment":
+    case "finalize_source_upload":
+    case "update_source_file":
+    case "delete_source_file":
+      return sourceContent(locale, operation, recordField(result, "source"));
+    case "get_source_upload_status": {
+      const upload = recordField(result, "upload");
+      return textContent([
+        `Upload ID: ${stringField(upload, "uploadId")}`,
+        `Status: ${stringField(upload, "status")}`,
+        `Received bytes: ${numberField(upload, "receivedBytes")} / ${numberField(upload, "expectedBytes")}`,
+        `Deadline (uploading) or orphan retention (ready): ${stringField(upload, "expiresAt")}`,
+      ]);
+    }
+    case "begin_source_upload":
+    case "upload_source_chunk":
+      return uploadContent(locale, operation, recordField(result, "upload"));
+    case "create_source_ref":
+      return textContent([
+        mcpText(locale, "sourceReferenceCreated"),
+        mcpText(locale, "sourceRefValue", {
+          value: stringField(result, "sourceRef"),
+        }),
+        mcpText(locale, "expiresAtValue", {
+          value: stringField(result, "expiresAt"),
+        }),
+      ]);
+    case "create_render":
+    case "retry_render":
+    case "retry_svg_render":
+    case "get_render_status":
+    case "get_render_artifacts":
+    case "cancel_render":
+      return jobContent(locale, operation, recordField(result, "job"));
+    case "read_render_log": {
+      const log = recordField(result, "log");
+      return textContent([
+        `Job ${stringField(log, "jobId")}, stage ${stringField(log, "stage")}, log SHA-256 ${stringField(log, "sha256")}`,
+        `Bytes ${numberField(log, "startByte")}–${numberField(log, "endByte")} (exclusive) of ${numberField(log, "totalBytes")}; nextByte: ${String(nullableNumber(log.nextByte))}.`,
+        "Untrusted compiler output:",
+        stringField(log, "text"),
+      ]);
+    }
+    case "request_render_quality_report":
+    case "get_render_quality_report":
+    case "request_attached_pdf_inspection":
+    case "get_attached_pdf_inspection": {
+      const report = recordField(result, "report");
+      const checks = recordField(report, "checks");
+      const coverage = recordField(report, "coverage");
+      return textContent([
+        `PDF inspection: ${stringField(result, "state")}. ${typeof result.uploadId === "string" ? `Attachment ${result.uploadId}` : `Job ${stringField(result, "jobId")}`}; PDF SHA-256 ${stringField(result, "pdfSha256")}.`,
+        `Expires at ${stringField(result, "expiresAt")}.`,
+        ...(typeof coverage.sampledPages === "number"
+          ? [
+              `Total pages: ${String(coverage.totalPages)}. Page details attempted through page ${String(coverage.pageDetailsThrough)}. Raster samples: ${coverage.sampledPages} at up to 512 px on the long side.`,
+            ]
+          : []),
+        ...(typeof result.errorCode === "string"
+          ? [`Inspection failure: ${result.errorCode}.`]
+          : []),
+        ...Object.entries(checks).map(([name, value]) => {
+          const entry = asRecord(value);
+          return `${name}: ${stringField(entry, "status")}. ${entry.truncated ? "Stored output clipped. " : ""}Untrusted output: ${quoted(stringField(entry, "text"))}`;
+        }),
+        "Visual and source comparison checks are unrecorded by this inspection. The full bounded observations are in structuredContent.",
+      ]);
+    }
+    case "compare_render_quality":
+      return textContent([
+        `PDF byte equality: ${String(result.samePdfBytes === true)}.`,
+        `Extracted text: ${stringField(result, "extractedText")}. Fonts: ${stringField(result, "fontInventory")}. Page information and metadata: ${stringField(result, "pageInfoAndMetadata")}. Navigation: ${stringField(result, "navigation")}.`,
+        "Visual review and original source comparison are pending.",
+      ]);
+    case "get_render_manifest":
+      return textContent([
+        `Job ${stringField(result, "jobId")}; state ${stringField(result, "status")}; engine ${stringField(result, "engine")}.`,
+        `Input SHA-256 ${stringField(result, "inputSha256")} (${stringField(result, "inputKind")}); Runtime ${nullableString(result.runtimeDigest) ?? "unknown"}; PDF SHA-256 ${nullableString(result.pdfSha256) ?? "unavailable"}.`,
+        "PDF/SVG equality: not checked. See structuredContent for artifact IDs and recorded timestamps.",
+      ]);
+    case "get_render_diagnostics":
+      return diagnosticsContent(locale, recordField(result, "diagnostics"));
+    case "probe_document_requirements":
+      return textContent([
+        `Probe ${stringField(result, "probeId")}: ${stringField(result, "state")}; Runtime ${stringField(result, "runtimeDigest")}.`,
+        ...(typeof result.code === "string"
+          ? [result.code]
+          : ["Repeat the same input to read the result."]),
+      ]);
+    case "get_render_preview_sheet": {
+      const sheet = recordField(result, "sheet");
+      return textContent([
+        `Contact sheet: ${stringField(result, "state")}. Job: ${stringField(result, "jobId")}. PDF SHA-256: ${stringField(result, "pdfSha256")}.`,
+        ...(Array.isArray(sheet.pages)
+          ? [
+              `Physical pages in image order: ${sheet.pages.join(", ")}. Use get_render_preview for details.`,
+            ]
+          : []),
+      ]);
+    }
+    case "locate_render_source": {
+      const matches = recordField(result, "matches");
+      return textContent([
+        `Source map request: ${stringField(result, "state")}. Job: ${stringField(result, "jobId")}. PDF SHA-256: ${stringField(result, "pdfSha256")}.`,
+        ...(result.matches === null
+          ? []
+          : [
+              `SyncTeX match: ${stringField(matches, "state")}.`,
+              ...recordArray(matches.sources).map(
+                (item) =>
+                  `${quoted(stringField(item, "path"))}, line ${numberField(item, "line")}`,
+              ),
+              ...recordArray(matches.locations).map(
+                (item) =>
+                  `Page ${numberField(item, "page")}, x=${numberField(item, "x")}, y=${numberField(item, "y")} points from unrotated top left.`,
+              ),
+            ]),
+      ]);
+    }
+    case "get_render_preview_crop":
+      return textContent([
+        `PDF crop: ${stringField(result, "state")}. Job ${stringField(result, "jobId")}; PDF SHA-256 ${stringField(result, "pdfSha256")}.`,
+        ...(typeof result.errorCode === "string"
+          ? [`Crop failure: ${result.errorCode}.`]
+          : []),
+      ]);
+    case "get_render_preview_pages":
+      return textContent([
+        `Job ${stringField(result, "jobId")}; PDF SHA-256 ${stringField(result, "pdfSha256")}. Physical pages: ${nullableNumber(result.pageCount) ?? "unknown"}.`,
+        ...recordArray(result.pages).map((page) =>
+          `Page ${numberField(page, "page")}: ${stringField(page, "state")} ${nullableString(page.resourceUri) ?? nullableString(page.errorCode) ?? ""}`.trimEnd(),
+        ),
+      ]);
+    case "get_render_preview":
+      return textContent([mcpText(locale, "renderPreviewReady")]);
+    case "get_renderer_capabilities":
+      return capabilitiesContent(locale, recordField(result, "capabilities"));
+    case "check_document_requirements":
+      return textContent([
+        `Runtime: ${nullableString(result.runtimeDigest) ?? "unknown"}. Engine ${stringField(result, "engine")}: ${stringField(result, "engineState")}.`,
+        ...recordArray(result.items).map(
+          (item) =>
+            `${stringField(item, "kind")} ${quoted(stringField(item, "name"))}: ${stringField(item, "state")} (${stringField(item, "evidence")}).`,
+        ),
+        "Package loadability and OpenType MATH verification require a Runtime probe. Check structuredContent for missing characters and available styles.",
+      ]);
+    case "check_packages":
+      return availabilityContent("Package", arrayField(result, "packages"));
+    case "check_fonts":
+      return availabilityContent("Font", arrayField(result, "fonts"));
+    case "search_packages":
+      return searchContent(locale, "Package", recordField(result, "search"));
+    case "search_fonts":
+      return searchContent(locale, "Font", recordField(result, "search"));
+    case "delete_render":
+      return textContent([
+        mcpText(locale, "renderDeletionAccepted"),
+        mcpText(locale, "jobIdValue", { value: stringField(result, "jobId") }),
+        `Accepted: ${String(result.accepted === true)}`,
+      ]);
+  }
+}
+
+function pageContinuation(
+  cursor: unknown,
+  count: number,
+  operation: string,
+): string {
+  return typeof cursor === "string"
+    ? `${count} entries. Continue with ${operation} and cursor ${JSON.stringify(cursor)}.`
+    : `${count} entries. No next page.`;
+}
+
+export function modelReadableFailure(
+  locale: DisplayLocale,
+  operation: RemoteToolOperation,
+  error: {
+    code: string;
+    message: string;
+    status: number;
+    retryAfterSeconds?: number;
+    expectedOffset?: number;
+    previewErrorCode?: string;
+    retryable?: boolean;
+    currentVersion?: number | null;
+  },
+): ContentBlock[] {
+  return textContent([
+    mcpText(locale, "toolOperationFailed"),
+    `Operation: ${operation}`,
+    `Code: ${safeValue(error.code)}`,
+    `Status: ${error.status}`,
+    mcpText(locale, "messageUntrustedDataValue", {
+      value: quoted(error.message),
+    }),
+    ...(error.currentVersion === undefined
+      ? []
+      : [
+          `Current version: ${String(error.currentVersion)}. ${error.code === "DOCUMENT_CONDITIONS_CONFLICT" ? "Call get_project_document_state" : "Call get_project_draft"} before retrying.`,
+        ]),
+    ...(error.expectedOffset === undefined
+      ? []
+      : [
+          `Resume at byte ${error.expectedOffset}, or call get_source_upload_status.`,
+        ]),
+    ...(error.previewErrorCode === undefined
+      ? []
+      : [
+          `Preview failure: ${safeValue(error.previewErrorCode)}. Retryable: ${String(error.retryable === true)}.`,
+        ]),
+    ...(error.retryAfterSeconds === undefined
+      ? []
+      : [
+          mcpText(locale, "retryAfterSecondsValue", {
+            value: error.retryAfterSeconds,
+          }),
+        ]),
+  ]);
+}

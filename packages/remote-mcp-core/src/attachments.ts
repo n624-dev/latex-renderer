@@ -1,0 +1,372 @@
+import { mkdir, mkdtemp, realpath, rm, rmdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import {
+  assertSourceWritable,
+  pdfInspectionUploadDirectory,
+  pdfInspectionUploadResult,
+  type RendererDatabase,
+} from "@latex-renderer/database";
+import {
+  AppError,
+  nowIso,
+  sha256Hex,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
+import { validateAndExtract } from "@latex-renderer/zip-validation";
+import {
+  pdfCropRequestSchema,
+  type PdfCropRequest,
+} from "@latex-renderer/contracts";
+import {
+  operationRequest,
+  type RendererSourceStore,
+} from "@latex-renderer/renderer-core";
+import {
+  attachmentOriginForVerification,
+  attachmentOrigins,
+  downloadAttachment,
+} from "./attachment-download.js";
+import {
+  readUploadedPdfInspection,
+  validateUploadedPdf,
+} from "./attachment-pdf.js";
+import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
+import { summarizeSource } from "./source-ingest.js";
+import {
+  findRemoteOperationRequest,
+  recordRemoteOperationRequest,
+} from "./operation-policy.js";
+
+export class RemoteAttachments {
+  private attachmentImportsInFlight = 0;
+
+  constructor(
+    private readonly database: RendererDatabase,
+    private readonly storageRoot: string,
+    private readonly sources: RendererSourceStore,
+    private readonly resourceLimits: Readonly<ResourceLimits>,
+  ) {}
+
+  hasAttachmentImport(): boolean {
+    return attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS).size > 0;
+  }
+
+  canVerifyAttachmentOrigin(identity: RemoteMcpIdentity): boolean {
+    const verifier = process.env.REMOTE_MCP_ATTACHMENT_VERIFICATION_USER;
+    return Boolean(verifier && identity.userId === verifier);
+  }
+
+  verifyAttachmentOrigin(identity: RemoteMcpIdentity, downloadUrl: string) {
+    requireScope(identity.scopes, "mcp:read");
+    if (!this.canVerifyAttachmentOrigin(identity))
+      throw new AppError(
+        "ATTACHMENT_UNSUPPORTED",
+        "Attachment verification is disabled",
+        404,
+      );
+    return { origin: attachmentOriginForVerification(downloadUrl) };
+  }
+
+  async importSourceAttachment(
+    identity: RemoteMcpIdentity,
+    attachment: { download_url: string; file_id: string },
+    idempotencyKey: string,
+  ) {
+    requireScope(identity.scopes, "mcp:render");
+    const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
+    if (origins.size === 0)
+      throw new AppError(
+        "ATTACHMENT_UNSUPPORTED",
+        "Attachment import is not configured for this connection",
+        501,
+      );
+    const request = operationRequest(
+      "remote_mcp.import_source_attachment",
+      idempotencyKey,
+      {
+        fileId: attachment.file_id,
+        urlHash: sha256Hex(attachment.download_url),
+      },
+    );
+    const replay = findRemoteOperationRequest(
+      this.database,
+      identity.userId,
+      request,
+      nowIso(),
+    );
+    if (replay)
+      return summarizeSource(
+        this.database,
+        this.sources.resolveOwnedSource(identity.userId, replay),
+        null,
+      );
+    assertSourceWritable(this.database);
+    if (this.attachmentImportsInFlight >= 2)
+      throw new AppError(
+        "ATTACHMENT_IMPORT_BUSY",
+        "Attachment import capacity is in use",
+        503,
+      );
+    this.attachmentImportsInFlight += 1;
+    let root: string | undefined;
+    try {
+      root = await mkdtemp(join(this.storageRoot, ".remote-attachment-"));
+      const archive = join(root, "source.zip");
+      try {
+        await downloadAttachment(
+          attachment.download_url,
+          origins,
+          archive,
+          this.resourceLimits.maxUploadBytes,
+        );
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw new AppError(
+          "ATTACHMENT_UNAVAILABLE",
+          "Could not retrieve the attachment. Attach it again or upload the ZIP directly.",
+          409,
+        );
+      }
+      const validated = await validateAndExtract(
+        archive,
+        join(root, "inspection"),
+        this.sources.zipLimits(),
+        "",
+      );
+      let accepted: string | undefined;
+      const source = await this.sources
+        .storeReadySourceArchive(
+          identity.userId,
+          archive,
+          validated.paths,
+          (sourceId) => {
+            const timestamp = nowIso();
+            accepted = findRemoteOperationRequest(
+              this.database,
+              identity.userId,
+              request,
+              timestamp,
+            );
+            if (accepted !== undefined && accepted !== sourceId)
+              throw new AppError(
+                "ATTACHMENT_REPLAY",
+                "The attachment was already accepted",
+                409,
+              );
+            if (accepted === undefined)
+              recordRemoteOperationRequest(
+                this.database,
+                identity.userId,
+                request,
+                sourceId,
+                timestamp,
+              );
+          },
+        )
+        .catch((error: unknown) => {
+          if (
+            error instanceof AppError &&
+            error.code === "ATTACHMENT_REPLAY" &&
+            accepted !== undefined
+          )
+            return this.sources.resolveOwnedSource(identity.userId, accepted);
+          throw error;
+        });
+      return summarizeSource(this.database, source, null);
+    } finally {
+      try {
+        if (root !== undefined)
+          await rm(root, { recursive: true, force: true });
+      } finally {
+        this.attachmentImportsInFlight -= 1;
+      }
+    }
+  }
+
+  async requestAttachedPdfInspection(
+    identity: RemoteMcpIdentity,
+    attachment: { download_url: string; file_id: string },
+    idempotencyKey: string,
+  ) {
+    requireScope(identity.scopes, "mcp:render");
+    const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
+    if (origins.size === 0)
+      throw new AppError(
+        "ATTACHMENT_UNSUPPORTED",
+        "Attachment import is not configured for this connection",
+        501,
+      );
+    assertSourceWritable(this.database);
+    if (this.attachmentImportsInFlight >= 2)
+      throw new AppError(
+        "ATTACHMENT_IMPORT_BUSY",
+        "Attachment import capacity is in use",
+        503,
+      );
+    const { upload, existing } = this.database.transaction(() =>
+      this.database.pdfInspections.reserveUpload(
+        identity.userId,
+        sha256Hex(idempotencyKey),
+        sha256Hex(attachment.file_id),
+        nowIso(),
+      ),
+    );
+    if (existing) {
+      if (upload.pdf_sha256 === null)
+        throw new Error("Existing PDF upload is incomplete");
+      const row = this.database.pdfInspections.forUpload(upload);
+      if (!row)
+        throw new Error("Existing PDF upload is missing its inspection");
+      return {
+        uploadId: upload.id,
+        pdfSha256: upload.pdf_sha256,
+        expiresAt: upload.expires_at,
+        state: row.status,
+        errorCode: row.error_code,
+        report: null,
+      };
+    }
+    const directory = pdfInspectionUploadDirectory(this.storageRoot, upload.id);
+    const original = join(directory, "original");
+    const path = join(original, "result.pdf");
+    let created = false;
+    this.attachmentImportsInFlight += 1;
+    try {
+      const parent = dirname(directory);
+      await mkdir(parent, { mode: 0o770, recursive: true });
+      if ((await realpath(parent)) !== parent)
+        throw new Error("Invalid PDF upload directory");
+      await mkdir(directory, { mode: 0o770 });
+      created = true;
+      await mkdir(original, { mode: 0o770 });
+      const maxBytes = Math.min(
+        this.resourceLimits.maxUploadBytes,
+        20 * 1024 ** 2,
+      );
+      try {
+        await downloadAttachment(
+          attachment.download_url,
+          origins,
+          path,
+          maxBytes,
+          "PDF",
+        );
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw new AppError(
+          "ATTACHMENT_UNAVAILABLE",
+          "Could not retrieve the PDF attachment",
+          409,
+        );
+      }
+      const pdf = await validateUploadedPdf(path, maxBytes);
+      const row = this.database.transaction(() => {
+        assertSourceWritable(this.database);
+        const timestamp = nowIso();
+        const completed = this.database.pdfInspections.completeUpload(
+          upload.id,
+          pdf.sha256,
+          pdf.size,
+          timestamp,
+        );
+        return this.database.pdfInspections.requestUpload(completed, timestamp);
+      });
+      return {
+        uploadId: upload.id,
+        pdfSha256: pdf.sha256,
+        expiresAt: upload.expires_at,
+        state: row.status,
+        errorCode: row.error_code,
+        report: null,
+      };
+    } catch (error) {
+      if (created) {
+        await rm(path, { force: true });
+        await rmdir(original).catch((failure: unknown) => {
+          if ((failure as NodeJS.ErrnoException).code !== "ENOENT")
+            throw failure;
+        });
+        await rmdir(directory);
+      }
+      this.database.pdfInspections.discardUpload(upload.id);
+      throw error;
+    } finally {
+      this.attachmentImportsInFlight -= 1;
+    }
+  }
+
+  async attachedPdfInspection(
+    identity: RemoteMcpIdentity,
+    uploadId: string,
+    sha256: string,
+    crop?: PdfCropRequest,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    const lookup = () => {
+      const upload = this.database.pdfInspections.upload(uploadId);
+      if (
+        !upload ||
+        upload.user_id !== identity.userId ||
+        upload.pdf_sha256 === null
+      )
+        throw new AppError(
+          "PDF_UPLOAD_NOT_FOUND",
+          "The uploaded PDF is unavailable",
+          404,
+        );
+      if (upload.expires_at <= nowIso())
+        throw new AppError(
+          "PDF_INSPECTION_EXPIRED",
+          "The uploaded PDF has expired",
+          410,
+        );
+      if (upload.pdf_sha256 !== sha256)
+        throw new AppError(
+          "PDF_CHECKSUM_MISMATCH",
+          "The attached PDF does not match the requested digest",
+          409,
+        );
+      return upload;
+    };
+    const row = crop
+      ? this.database.transaction(() => {
+          const upload = lookup();
+          const params = pdfCropRequestSchema.parse(crop);
+          return (
+            this.database.pdfInspections.forUpload(upload, params) ??
+            this.database.pdfInspections.requestUpload(upload, nowIso(), params)
+          );
+        })
+      : this.database.pdfInspections.forUpload(lookup());
+    const upload = lookup();
+    let report: unknown = null;
+    if (row?.status === "ready") {
+      const directory = pdfInspectionUploadDirectory(
+        this.storageRoot,
+        upload.id,
+      );
+      try {
+        if ((await realpath(directory)) !== directory)
+          throw new Error("Invalid PDF upload directory");
+        report = await readUploadedPdfInspection(
+          pdfInspectionUploadResult(directory, row.id),
+        );
+      } catch {
+        throw new AppError(
+          "PDF_INSPECTION_UNAVAILABLE",
+          "The PDF inspection report is unavailable",
+          410,
+        );
+      }
+      lookup();
+    }
+    return {
+      uploadId: upload.id,
+      pdfSha256: sha256,
+      expiresAt: upload.expires_at,
+      state: row?.status ?? ("not_requested" as const),
+      errorCode: row?.error_code ?? null,
+      report,
+    };
+  }
+}
