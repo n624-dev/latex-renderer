@@ -50,7 +50,7 @@ afterEach(async () => {
 
 describe("client core", () => {
   it("renews on expiry between PDF, log, PNG and SVG using the HTTP client", async () => {
-    const root = await temporaryRoot();
+    const output = join(await temporaryRoot(), "output");
     let now = Date.now();
     const expiresAt = () => new Date(now + 120_000).toISOString();
     const reads: [string, string | null][] = [];
@@ -75,7 +75,7 @@ describe("client core", () => {
     });
     const result = await renderSource(client, wireSourceId, {
       now: () => now,
-      outputDirectory: root,
+      outputDirectory: output,
     });
 
     expect(reads).toEqual([
@@ -91,7 +91,7 @@ describe("client core", () => {
       "previews/page-1.png",
       wireSvg,
     ])
-      expect(await readFile(join(root, file), "utf8")).toBe(
+      expect(await readFile(join(output, file), "utf8")).toBe(
         file.replace(/^previews\//, ""),
       );
     expect(result.job.id).toBe(wireJobId);
@@ -104,9 +104,10 @@ describe("client core", () => {
   ] as const)(
     "stops artifact retrieval on %s and keeps the previous generation",
     async (scenario, code, logReads, renewalCount) => {
-      const root = await temporaryRoot();
-      await writeFile(join(root, "result.pdf"), "previous PDF");
-      await writeFile(join(root, "job.json"), "previous Job");
+      const output = join(await temporaryRoot(), "output");
+      await mkdir(output, { mode: 0o700 });
+      await writeFile(join(output, "result.pdf"), "previous PDF");
+      await writeFile(join(output, "job.json"), "previous Job");
       const requests: string[] = [];
       const fetcher = renderWire((route) => {
         requests.push(route);
@@ -132,7 +133,7 @@ describe("client core", () => {
       const events: ClientCoreEvent[] = [];
       await expect(
         renderSource(fetcher, wireSourceId, {
-          outputDirectory: root,
+          outputDirectory: output,
           onEvent: (event) => events.push(event),
         }),
       ).rejects.toMatchObject({
@@ -152,11 +153,11 @@ describe("client core", () => {
       expect(events.some(({ type }) => type === "artifact.downloaded")).toBe(
         false,
       );
-      expect(await readdir(root)).toEqual(["job.json", "result.pdf"]);
-      expect(await readFile(join(root, "result.pdf"), "utf8")).toBe(
+      expect(await readdir(output)).toEqual(["job.json", "result.pdf"]);
+      expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
         "previous PDF",
       );
-      expect(await readFile(join(root, "job.json"), "utf8")).toBe(
+      expect(await readFile(join(output, "job.json"), "utf8")).toBe(
         "previous Job",
       );
     },

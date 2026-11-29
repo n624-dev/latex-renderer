@@ -1,0 +1,50 @@
+# App API route inventory
+
+The user-scoped App API is mounted under `/app/api/v1`. Every mutation requires
+an active browser session, an exact `Origin` match, and an `X-CSRF-Token` header
+that matches the CSRF cookie and the token bound to that session.
+
+Paths use Hono notation. A `:name` segment is a named parameter, and `*` matches
+an artifact path suffix. Update this inventory when a registered operation changes.
+
+```text
+GET /app/api/v1/environment
+POST /app/api/v1/environment/fonts/check
+GET /app/api/v1/environment/fonts/search
+POST /app/api/v1/environment/packages/check
+GET /app/api/v1/environment/packages/search
+GET /app/api/v1/jobs
+DELETE /app/api/v1/jobs/:id
+GET /app/api/v1/jobs/:id
+POST /app/api/v1/jobs/:id/access-ticket
+GET /app/api/v1/jobs/:id/archive
+GET /app/api/v1/jobs/:id/artifacts/*
+POST /app/api/v1/jobs/:id/cancel
+GET /app/api/v1/jobs/:id/previews/:name
+POST /app/api/v1/jobs/:id/retry
+POST /app/api/v1/jobs/:id/retry-svg
+GET /app/api/v1/me
+PATCH /app/api/v1/me/locale
+GET /app/api/v1/projects
+POST /app/api/v1/projects
+DELETE /app/api/v1/projects/:id
+GET /app/api/v1/projects/:id
+PATCH /app/api/v1/projects/:id
+GET /app/api/v1/projects/:id/document-state
+PATCH /app/api/v1/projects/:id/document-state/conditions
+GET /app/api/v1/projects/:id/draft
+PATCH /app/api/v1/projects/:id/draft
+POST /app/api/v1/projects/:id/draft
+GET /app/api/v1/projects/:id/draft/file
+PUT /app/api/v1/projects/:id/draft/file
+PUT /app/api/v1/projects/:id/draft/file/content
+GET /app/api/v1/projects/:id/draft/preview
+POST /app/api/v1/projects/:id/draft/preview
+POST /app/api/v1/projects/:id/draft/replace
+POST /app/api/v1/projects/:id/draft/revisions
+GET /app/api/v1/projects/:id/revisions/:revisionId/jobs
+POST /app/api/v1/projects/:id/revisions/:revisionId/render
+GET /app/api/v1/projects/:id/revisions/:revisionId/source.zip
+POST /app/api/v1/render-tickets
+POST /app/api/v1/source-tickets
+```

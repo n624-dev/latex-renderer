@@ -73,6 +73,9 @@ export class AdminSystemService {
         queues: this.deps.database.worker.queueStatus(),
       },
       jobs: this.deps.database.jobs.statusCounts(),
+      cleanupBacklog: this.deps.database.cleanupBacklog(
+        this.deps.artifactRetentionHours,
+      ),
       httpServices: this.deps.httpServices?.() ?? {
         managed: false,
         services: [],

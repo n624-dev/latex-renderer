@@ -18,6 +18,7 @@ import * as previews from "../apps/renderer-worker/src/preview-processor.js";
 import { documentProbeSchema } from "../packages/contracts/src/index.js";
 import { runWorker } from "../apps/renderer-worker/src/worker.js";
 import { replaceHostRuntimeLink } from "../deploy/scripts/host-runtime-generation.mjs";
+import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
 import { tryAcquireHostRuntimeActivation } from "../deploy/scripts/refresh-host-runtime.mjs";
 import {
   MIB,
@@ -88,6 +89,31 @@ function fixture(databasePath = ":memory:") {
   };
 }
 describe("worker stop and orphan-recovery lifecycle", () => {
+  it("defers activation while a Worker claim holds the admission lock", async () => {
+    const root = await mkdtemp(join(tmpdir(), "worker-toolchain-"));
+    const path = join(root, "renderer.sqlite3");
+    try {
+      fixture(path);
+      const claim = await acquireInheritedMutationLockForPath(root, {
+        directory: true,
+        shared: true,
+      });
+      try {
+        await expect(
+          tryAcquireHostRuntimeActivation(root, path),
+        ).rejects.toMatchObject({ code: "MUTATION_LOCK_BUSY" });
+      } finally {
+        await claim.release();
+      }
+
+      const activation = await tryAcquireHostRuntimeActivation(root, path);
+      if (!activation) throw new Error("Toolchain activation was deferred");
+      await activation.release();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(["confirmed", "interrupted"])(
     "keeps a Job arriving at the toolchain switch queued until the runtime is %s or restored",
     async (outcome) => {

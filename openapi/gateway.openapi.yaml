@@ -1190,6 +1190,9 @@ components:
       properties:
         size: { type: integer, minimum: 1, maximum: 20971520 }
         sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        forRender:
+          type: boolean
+          description: Use the same Idempotency-Key for the Source reservation and the subsequent render. A replay uses the original job's Source and verifies the archive digest and size.
     JobPdf:
       type: object
       additionalProperties: false

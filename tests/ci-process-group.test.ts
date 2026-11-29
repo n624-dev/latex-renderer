@@ -38,7 +38,9 @@ it.skipIf(process.platform !== "linux")(
                 .split(") ")[1]
                 ?.split(" ")[0] ?? "?";
           } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            // A process can disappear before opening stat or while reading it.
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code !== "ENOENT" && code !== "ESRCH") throw error;
             state = "X";
           }
           if (["X", "Z"].includes(state)) break;

@@ -5,6 +5,7 @@ import {
 import { runtimeSettingDefinitions } from "../../packages/server-setup-core/src/runtime-settings.mjs";
 
 const definitions = {
+  backupSchedule: ["backupSchedule", "backupScheduleHelp"],
   deploymentMode: ["publicExposure", "deploymentHelp"],
   publicOrigin: ["publicUrl", "originHelp"],
   publishAdminApiUrl: ["publishAdminApiUrl", "publishAdminApiUrlHelp"],
@@ -83,6 +84,7 @@ const definitions = {
 };
 
 const general = new Set([
+  "backupSchedule",
   "deploymentMode",
   "publicOrigin",
   "authentication.backend",
@@ -150,7 +152,7 @@ export function wizardSettings(state) {
   ).map((item) => {
     const { name } = item;
     const [label, description] = definitions[name] ?? [name, ""];
-    const group = name.split(".")[0];
+    const group = name === "backupSchedule" ? "runtime" : name.split(".")[0];
     return {
       ...item,
       ...(name === "ingress.lanHttps.provider.keylessFallback" &&
@@ -239,6 +241,7 @@ export function canReuseWizardTls(state) {
 
 export function wizardValue(item, value, translate) {
   if (value === null || value === undefined) return translate("notSet");
+  if (item?.name === "backupSchedule") return translate(value);
   if (typeof value === "boolean")
     return translate(value ? "enabled" : "disabled");
   if (typeof value === "number")

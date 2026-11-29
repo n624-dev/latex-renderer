@@ -1,4 +1,4 @@
-import type { StructuredErrors } from "@latex-renderer/contracts";
+import type { StructuredErrors, TexPass } from "@latex-renderer/contracts";
 
 export function parseCompileLog(
   log: string,
@@ -16,6 +16,8 @@ export function parseCompileLog(
   };
   let continued: StructuredErrors["warnings"][number] | undefined;
   let continuationPrefix: string | undefined;
+  let activeTexPass: TexPass | undefined;
+  let lastTexPass: TexPass | undefined;
   const bound = (
     item: { message: string; messageTruncated?: boolean | undefined },
     message: string,
@@ -45,14 +47,44 @@ export function parseCompileLog(
     }
     continued = undefined;
     continuationPrefix = undefined;
+    const run = /^(?:Latexmk: )?Run number ([1-9]\d*) of rule '(.+)'$/.exec(
+      line,
+    );
+    if (run) {
+      activeTexPass = undefined;
+      const number = Number(run[1]);
+      // latexmk uses the "latex" rule for both pLaTeX and upLaTeX.
+      if (
+        /^(?:lua|pdf|xe)?latex$/.test(run[2] ?? "") &&
+        Number.isSafeInteger(number)
+      ) {
+        if (lastTexPass) lastTexPass.isFinal = false;
+        // All diagnostics for this pass share the flag, even when a rerun
+        // produces no diagnostics or the list has already reached its cap.
+        activeTexPass = lastTexPass = { number, isFinal: true };
+      }
+      continue;
+    }
+    if (
+      line.startsWith("RENDERER_METRIC stage=") ||
+      line.startsWith("Latexmk: This is Latexmk,")
+    ) {
+      // A separate latexmk invocation may follow, for example for SVG capture.
+      activeTexPass = lastTexPass = undefined;
+    } else if (
+      line.startsWith("Latexmk: ") &&
+      !line.startsWith("Latexmk: Running ")
+    ) {
+      activeTexPass = undefined;
+    }
     const fileError = parseFileError(line);
     if (fileError !== null) {
       if (errors.length >= 200) {
         coverage.errorsOmitted++;
       } else {
-        // Keep the existing shape for short errors. A cut message includes its
-        // physical line in compile.log for recovery.
+        // A cut message includes its physical line in compile.log for recovery.
         if (fileError.message.length > 2000) fileError.logLine = logLine;
+        if (activeTexPass) fileError.texPass = activeTexPass;
         bound(fileError, fileError.message);
         errors.push(fileError);
       }
@@ -111,6 +143,9 @@ export function parseCompileLog(
       logLine,
       message: "",
       ...(tool === undefined ? {} : { tool }),
+      ...(tool === undefined && activeTexPass
+        ? { texPass: activeTexPass }
+        : {}),
     };
     bound(item, line);
     warnings.push(item);

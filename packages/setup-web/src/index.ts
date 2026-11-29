@@ -24,6 +24,7 @@ import {
   type ClientPackageManager,
   type McpTarget,
   type SkillTarget,
+  type SystemClientPackage,
 } from "@latex-renderer/setup-core";
 import { AppError } from "@latex-renderer/shared";
 import { clientSetupHtml, setupCss, setupJavaScript } from "./assets.js";
@@ -56,6 +57,7 @@ export interface SetupWebActionOptions {
   readonly distributionBaseUri?: string;
   readonly rendererBaseUrl?: string | undefined;
   readonly profile?: string | undefined;
+  readonly systemPackage?: SystemClientPackage;
 }
 
 export interface SetupWebActions {
@@ -353,9 +355,14 @@ export function createSetupWebActions(
       : {}),
     ...(options.binDirectory ? { binDirectory: options.binDirectory } : {}),
   };
+  const diagnosticOptions = {
+    ...setupOptions,
+    profile: options.profile,
+    ...(options.systemPackage ? { systemPackage: options.systemPackage } : {}),
+  };
   return {
-    status: () => inspectSetup(setupOptions),
-    doctor: () => doctorSetup(setupOptions),
+    status: () => inspectSetup(diagnosticOptions),
+    doctor: () => doctorSetup(diagnosticOptions),
     saveApiKey: async (apiKey) => {
       const target = await connections.target(options.profile, options.rendererBaseUrl);
       await connections.save(target.name, target.origin, apiKey);

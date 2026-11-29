@@ -6,6 +6,11 @@ import {
 import { SERVER_IDLE_DEFAULTS, SERVER_IDLE_SETTINGS } from "./idle-review.mjs";
 import { LAN_HTTPS_COMMON, validateLanHttpsProvider } from "./lan-https.mjs";
 import { profileRecord } from "./profile-shape.mjs";
+import {
+  BACKUP_CALENDARS,
+  BACKUP_SCHEDULE_KEY,
+  DEFAULT_BACKUP_SCHEDULE,
+} from "./backup-schedule.mjs";
 
 const initial = initialServerSetupDefaults();
 const allScopes = ["initial", "existing", "ingress"];
@@ -111,6 +116,11 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
       }),
     ]),
   ),
+  backupSchedule: text(["initial", "existing"], {
+    environment: BACKUP_SCHEDULE_KEY,
+    values: Object.keys(BACKUP_CALENDARS),
+    default: DEFAULT_BACKUP_SCHEDULE,
+  }),
 });
 
 function readPath(root, name) {
@@ -131,6 +141,7 @@ export function setupSettingsValues(review) {
     ingress: review.deployment.ingress,
     runtime: review.runtime.limits,
     idle: review.idle ?? SERVER_IDLE_DEFAULTS,
+    backupSchedule: review.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
   };
   return Object.fromEntries(
     Object.keys(SERVER_SETUP_SETTINGS).map((name) => [
@@ -337,6 +348,9 @@ export function patchServerSetupReview(
       limits: group("runtime"),
     },
     ...(includeIdle ? { idle: group("idle") } : {}),
+    ...(supplied("backupSchedule")
+      ? { backupSchedule: values.backupSchedule }
+      : {}),
   });
 }
 
@@ -372,7 +386,13 @@ export function setupSettingsView(
 
 export function setupSettingsDiff(base, candidate, overrides = {}) {
   const previous = base ? setupSettingsValues(base) : {};
-  return setupSettingsView(candidate, overrides)
+  return setupSettingsView(
+    {
+      ...candidate,
+      backupSchedule: candidate.backupSchedule ?? base?.backupSchedule,
+    },
+    overrides,
+  )
     .filter(
       (item) =>
         JSON.stringify(previous[item.name] ?? null) !==

@@ -38,6 +38,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { JobStatus } from "@latex-renderer/contracts";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import { schemaSql } from "./schema.js";
+import { readCleanupBacklog } from "./cleanup-backlog.js";
 import {
   applyDatabaseMigrations,
   assertSupportedDatabaseVersion,
@@ -150,6 +151,10 @@ export class RendererDatabase {
   }
   close(): void {
     this.raw.close();
+  }
+
+  cleanupBacklog(retentionHours?: number) {
+    return readCleanupBacklog(this.raw, retentionHours);
   }
 
   transaction<T>(operation: () => T): T {

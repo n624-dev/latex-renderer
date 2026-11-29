@@ -109,9 +109,12 @@ export function createRenderTicketRequestSchema(
 export const renderTicketRequestSchema = createRenderTicketRequestSchema();
 export type RenderTicketRequest = z.infer<typeof renderTicketRequestSchema>;
 
-export const sourceTicketRequestSchema = legacyRenderTicketRequestSchema;
-export const createSourceTicketRequestSchema =
-  createLegacyRenderTicketRequestSchema;
+export function createSourceTicketRequestSchema(maxUploadBytes?: number) {
+  return createLegacyRenderTicketRequestSchema(maxUploadBytes).extend({
+    forRender: z.boolean().optional(),
+  });
+}
+export const sourceTicketRequestSchema = createSourceTicketRequestSchema();
 export type SourceTicketRequest = z.infer<typeof sourceTicketRequestSchema>;
 export const sourceTicketResponseSchema = z.object({
   sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
@@ -591,10 +594,19 @@ export const maintenanceModeSchema = z.enum([
 ]);
 export type MaintenanceMode = z.infer<typeof maintenanceModeSchema>;
 
+export const texPassSchema = z.strictObject({
+  number: z.number().int().positive().describe("TeX run number from latexmk."),
+  isFinal: z
+    .boolean()
+    .describe("This was the last TeX pass observed in its latexmk invocation."),
+});
+export type TexPass = z.infer<typeof texPassSchema>;
+
 const logDiagnosticLocation = {
   logLine: z.number().int().positive().optional(),
   messageTruncated: z.boolean().optional(),
   tool: z.string().optional(),
+  texPass: texPassSchema.optional(),
 };
 
 export const diagnosticCoverageSchema = z.object({

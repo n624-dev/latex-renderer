@@ -12,7 +12,7 @@ export interface GatewayEnv {
   INTERNAL_API: { fetch: typeof fetch };
 }
 
-const app = new Hono<{ Bindings: GatewayEnv }>();
+const app: Hono<{ Bindings: GatewayEnv }> = new Hono();
 app.use("*", requestId());
 app.use("*", secureHeaders());
 app.use("*", async (c, next) => {

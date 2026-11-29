@@ -89,8 +89,15 @@ export function modelReadableContent(
       const project = recordField(result, "project"),
         user = recordField(result, "user");
       return textContent([
-        `Project Source archives: ${numberField(project, "sourceCount")}, ${numberField(project, "sourceBytes")} bytes. Outputs: ${numberField(project, "outputBytes")} bytes. Pending reservation: ${numberField(project, "reservedOutputBytes")} bytes.`,
-        `Account visible logical usage: ${numberField(user, "totalBytes")} bytes. Configured quota: ${numberField(user, "quotaBytes")} bytes. Physical disk usage is unmeasured.`,
+        `This Project attributes ${numberField(project, "sourceCount")} Source archives totaling ${numberField(project, "sourceBytes")} bytes. Each archive counts once per Project and once in account Source bytes, even if several revisions or Drafts use it. Project totals can overlap.`,
+        "See sourceAttribution in structuredContent for the saved revisions and current Drafts that use each archive across your active Projects.",
+        ...(project.sourceAttributionTruncated === true
+          ? [
+              "The reference list is partial. Source counts and bytes cover the whole Project.",
+            ]
+          : []),
+        `This Project uses ${numberField(project, "outputBytes")} artifact bytes, with ${numberField(project, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(project, "previewReservationBytes")} for previews.`,
+        `The account has ${numberField(user, "outputBytes")} visible artifact bytes, with ${numberField(user, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(user, "previewReservationBytes")} for previews. Visible logical usage is ${numberField(user, "totalBytes")} bytes and the configured quota is ${numberField(user, "quotaBytes")} bytes. Physical disk usage is unmeasured.`,
       ]);
     }
     case "protect_project_revision":
