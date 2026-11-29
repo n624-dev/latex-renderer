@@ -3,11 +3,21 @@ import { z } from "zod";
 export const documentProbeFontFaceSchema = z.strictObject({
   postScriptName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,62}$/),
   characters: z.string().max(32).optional(),
+  math: z
+    .boolean()
+    .optional()
+    .describe("Check this exact face for OpenType MATH data in LuaLaTeX."),
 });
 
 export const documentProbeFontResultSchema = z.strictObject({
   postScriptName: documentProbeFontFaceSchema.shape.postScriptName,
   load: z.enum(["loaded", "load_failed", "timeout", "not_checked"]),
+  mathSupport: z
+    .enum(["present", "missing", "not_checked"])
+    .optional()
+    .describe(
+      "OpenType MATH data for the exact face, reported when math is true. Presence alone does not verify equation layout.",
+    ),
   glyphs: z
     .array(
       z.strictObject({
@@ -23,6 +33,7 @@ export type DocumentProbeFontResult = z.infer<
 
 // The existing result_code column stores a bounded report for a compiled probe.
 // Each face has F (failed), U (unchecked), or L followed by per-glyph G/M/U.
+// For requested math checks, a loaded face can append :P, :M or :U.
 export const documentProbeFontReportPrefix =
   "DOCUMENT_PROBE_COMPILED:fonts-v1:";
 export const documentProbeFontMarker = "LR-FONT-PROBE-1";

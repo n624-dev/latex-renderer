@@ -320,7 +320,12 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           mathFont: "Latin Modern Math",
           packages: ["amsmath"],
           fontFaces: [
-            { postScriptName: "LMRoman10-Bold", characters: "A字\uFE0F" },
+            {
+              postScriptName: "LMRoman10-Bold",
+              characters: "A字\uFE0F",
+              math: true,
+            },
+            { postScriptName: "LatinModernMath-Regular", math: true },
             { postScriptName: "RendererProbeMissing-Italic" },
           ],
         });
@@ -340,12 +345,20 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           evidence: {
             fontFaces: [
               {
+                postScriptName: "LMRoman10-Bold",
                 load: "loaded",
+                mathSupport: "missing",
                 glyphs: [
                   { codePoint: "U+0041", outcome: "rendered" },
                   { codePoint: "U+5B57", outcome: "missing_glyph" },
                   { codePoint: "U+FE0F", outcome: "not_checked" },
                 ],
+              },
+              {
+                postScriptName: "LatinModernMath-Regular",
+                load: "loaded",
+                mathSupport: "present",
+                glyphs: [],
               },
               { load: "load_failed", glyphs: [] },
             ],

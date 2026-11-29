@@ -1,4 +1,6 @@
+import { displayLocales } from "@latex-renderer/shared/locale";
 import { describe, expect, it } from "vitest";
+import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
 import { assertCompleteWireCatalog } from "../apps/remote-mcp/testing/catalog.js";
 const tool = {
   name: "read_status",
@@ -73,4 +75,22 @@ describe("complete wire tool catalog validation", () => {
       assertCompleteWireCatalog({ tools: [tool], nextCursor: "next" }),
     ).toThrow();
   });
+});
+
+describe("document requirements probe translations", () => {
+  it.each(displayLocales.filter((locale) => locale !== "en"))(
+    "describes the math check and formats its result in %s",
+    (locale) => {
+      const description = mcpText(locale, "probeDocumentRequirements");
+      expect(description).toMatch(/OpenType[ -]MATH/);
+      expect(description).toContain("true");
+      expect(description).not.toBe(mcpText("en", "probeDocumentRequirements"));
+
+      const values = { outcome: "missing" };
+      const outcome = mcpText(locale, "probeFontMathOutcome", values);
+      expect(outcome).toMatch(/^ .*OpenType[ -]MATH/);
+      expect(outcome).toContain(values.outcome);
+      expect(outcome).not.toBe(mcpText("en", "probeFontMathOutcome", values));
+    },
+  );
 });
