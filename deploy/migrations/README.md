@@ -1,13 +1,13 @@
 # Database migrations
 
 Application startup applies pending migrations through `RendererDatabase.migrate()`.
-The server reads the numbered SQL files for migrations 2, 8–14, and 17 onward.
+The server reads the numbered SQL files for migrations 2–4, 8–14, and 17 onward.
 The signed server bundle includes these files. The server owns the transaction
 and checks `schema_migrations` while holding the write lock. Migrations 12 and
 14 check for columns already present in the bootstrap schema. Migration 23
 checks foreign-key references before committing the table change.
 
-Migrations 1, 3–7, and 15–16 use the historical bootstrap and compatibility checks
+Migrations 1, 5–7, and 15–16 use the historical bootstrap and compatibility checks
 in the database package. Use the application preflight for partially initialized
 databases or databases that were restored with older schema markers. The
 numbered SQL and recovery notes for those versions document their standalone
@@ -26,8 +26,8 @@ with the upload columns and fresh API keys with `kind`.
 | Version | Historical runtime and numbered SQL                                                                                                                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 002     | Runtime uses the numbered SQL to rebuild `users`, backfill subject link timestamps and generations, and create a partial unique subject index.                                                                                       |
-| 003     | Both add Job Source linkage and entrypoints, backfill Sources from Jobs, and seed orphan retention. Runtime can reuse tables and indexes created by bootstrap.                                                                       |
-| 004     | Both create Remote MCP tables and indexes. Runtime creates `remote_mcp_authorization_codes.user_security_version` inline. Numbered SQL adds it in 012.                                                                               |
+| 003     | Runtime uses the numbered SQL to link Jobs to Sources, add entrypoints, backfill Sources, and seed orphan retention. It reuses tables and indexes created by bootstrap.                                                              |
+| 004     | Runtime uses the numbered SQL and reuses any Remote MCP tables and indexes created by bootstrap. Migration 012 adds `remote_mcp_authorization_codes.user_security_version` if bootstrap did not create it.                           |
 | 005     | Both create Web principals, Projects and revisions and link Jobs to revisions. Runtime creates `project_revisions.outputs_json` inline. Numbered SQL adds it in 014.                                                                 |
 | 006     | Both add Job output selection and rebuild `artifacts` to allow SVG. Runtime names the copied columns and numbered SQL uses `SELECT *` against the preceding layout.                                                                  |
 | 007     | Both rebuild `users` with nullable, non-unique email and add browser identities, credentials, sessions and login throttling.                                                                                                         |
