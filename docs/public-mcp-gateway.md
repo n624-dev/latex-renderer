@@ -24,12 +24,21 @@ For the project-operated gateway, set `GATEWAY_PUBLIC_ORIGIN=https://latex-mcp.n
 
 1. Install a compatible Renderer release that includes the gateway build. Create the dedicated system account and group `latex-renderer-mcp-gateway` without a login shell. Give this account read access to the gateway configuration. The service units use the Renderer group to read the signed release files and make the Renderer's configuration and data directories inaccessible inside the services.
 2. Copy [the environment example](../deploy/public-mcp/gateway.env.example) to `/etc/latex-renderer-mcp-gateway/gateway.env`. Generate four independent 32-byte base64url keys for refresh, pairing, protected references, and downstream credential encryption. Keep key files readable only by the gateway account and root. Copy [the client example](../deploy/public-mcp/clients.json.example) and replace the example entries with verified DCR callback URLs and CIMD metadata and key URLs. Review the example resource limits for the host before enabling public traffic.
-3. Install the gateway unit from `deploy/systemd/`. Bind the application to loopback and terminate TLS at your reverse proxy. The [nginx example](../deploy/reverse-proxy/public-mcp-gateway.nginx.conf.example) passes the exact host, replaces the client IP header and enables WebSocket upgrades. Apply equivalent request and response buffering, cache, access log and error log rules at every proxy or CDN layer. Check `/health` and the OAuth discovery endpoints over HTTPS.
-4. Install the backup unit and timer if this gateway will hold active connections. Install `age` and supply a recipient file. Keep the corresponding private identity separately from the VPS. The timer backs up only the gateway database and removes backups older than seven days after a successful backup.
+3. Host preparation and managed upgrades install the gateway unit and its journal policy. For a manual installation, copy [the journal config](../deploy/systemd/journald@latex-renderer-mcp-gateway.conf) to `/etc/systemd/` and [the gateway unit](../deploy/systemd/latex-renderer-public-mcp-gateway.service) to `/etc/systemd/system/`. Run `sudo systemctl daemon-reload` before starting the gateway. For a manual upgrade, replace both files, reload systemd, then run `sudo systemctl try-restart systemd-journald@latex-renderer-mcp-gateway.service` and `sudo systemctl try-restart latex-renderer-public-mcp-gateway.service`.
+4. Bind the application to loopback and terminate TLS at your reverse proxy. The [nginx example](../deploy/reverse-proxy/public-mcp-gateway.nginx.conf.example) passes the exact host, replaces the client IP header and enables WebSocket upgrades. Apply equivalent request and response buffering, cache, access log and error log rules at every proxy or CDN layer. Check `/health` and the OAuth discovery endpoints over HTTPS.
+5. Install the backup unit and timer if this gateway will hold active connections. Install `age` and supply a recipient file. Keep the corresponding private identity separately from the VPS. The timer backs up only the gateway database and removes backups older than seven days after a successful backup.
 
 For ChatGPT with the gateway's exact issuer identification enabled, confirm the redirect in the MCP settings. The stable DCR callback is `https://chatgpt.com/connector_platform_oauth_redirect`. The stable CIMD client and key URLs are `https://chatgpt.com/oauth/client.json` and `https://chatgpt.com/oauth/jwks.json`. Only add approved exact URLs. Keep the origin listening on loopback and configure the reverse proxy to overwrite the client-address header used for registration rate limits.
 
 ## Monitor credential cleanup
+
+The gateway service sends its operational logs to the dedicated `latex-renderer-mcp-gateway` journal namespace. Journald enforces seven-day retention at journal-file granularity with daily rotation. Entries written before the namespace was installed expire under the host's default journal policy.
+
+```sh
+sudo journalctl --namespace=latex-renderer-mcp-gateway -u latex-renderer-public-mcp-gateway.service
+```
+
+Gateway logs omit request and response bodies, including download contents. A failed download stream reports a fixed error message so upstream error details stay out of the journal.
 
 Cleanup runs at startup and hourly. Each run writes one JSON log entry with the event `public_mcp_gateway.cleanup`, its `startedAt` timestamp and a `status` of `ok` or `failed`. `GET /health` is reachable from the internet, so it reports only readiness; read cleanup results from the log.
 
@@ -54,13 +63,13 @@ Both transports appear under `/oauth/connection` in the browser that approved th
 
 ## Interrupted operations
 
-| Operation | After a lost response |
-| --- | --- |
-| Read a guide, Project file, Job, or artifact | Read again using the same gateway reference. |
-| Upload a Source in chunks | Query the upload status and continue at the reported offset. |
+| Operation                                                      | After a lost response                                                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Read a guide, Project file, Job, or artifact                   | Read again using the same gateway reference.                                   |
+| Upload a Source in chunks                                      | Query the upload status and continue at the reported offset.                   |
 | Submit a render or another operation that accepts a replay key | Use the same key and exactly the same input to recover the original operation. |
-| Make a change with no replay key | Check the Project, Job, or operation result before issuing a fresh change. |
-| Cancel a render | Check the Job state before trying again. |
+| Make a change with no replay key                               | Check the Project, Job, or operation result before issuing a fresh change.     |
+| Cancel a render                                                | Check the Job state before trying again.                                       |
 
 The gateway never queues a disconnected user's document for later execution. A Job accepted by Renderer continues on that installation when the gateway or agent disconnects.
 
