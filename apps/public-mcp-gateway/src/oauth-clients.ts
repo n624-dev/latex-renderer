@@ -52,6 +52,7 @@ export function parseDcrClientRegistration(
     body.client_name === undefined
       ? "OAuth client"
       : nonemptyString(body.client_name);
+  // Registration metadata such as scope and client_uri does not grant access.
   return { clientName, redirectUris };
 }
 
@@ -236,7 +237,7 @@ function safeHttpsUrl(value: string): boolean {
     url.port === "" &&
     !url.username &&
     !url.password &&
-    !url.hash &&
+    !value.includes("#") &&
     url.href === value
   );
 }

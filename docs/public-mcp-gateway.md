@@ -30,6 +30,8 @@ For the project-operated gateway, set `GATEWAY_PUBLIC_ORIGIN=https://latex-mcp.n
 
 For ChatGPT with the gateway's exact issuer identification enabled, confirm the redirect in the MCP settings. The stable DCR callback is `https://chatgpt.com/connector_platform_oauth_redirect`. The stable CIMD client and key URLs are `https://chatgpt.com/oauth/client.json` and `https://chatgpt.com/oauth/jwks.json`. Only add approved exact URLs. Keep the origin listening on loopback and configure the reverse proxy to overwrite the client-address header used for registration rate limits.
 
+For hosted Claude, add `https://claude.ai/api/mcp/auth_callback` as an exact entry in the `dcr` list in `GATEWAY_CLIENTS_FILE`. Select dynamic client registration for the directory listing or **Register automatically** when testing a custom connector. The gateway challenges for `mcp:read mcp:render` on the first request. Claude Code continues to use the installation's direct MCP connection.
+
 ## Monitor credential cleanup
 
 The gateway service sends its operational logs to the dedicated `latex-renderer-mcp-gateway` journal namespace. Journald enforces seven-day retention at journal-file granularity with daily rotation. Entries written before the namespace was installed expire under the host's default journal policy.

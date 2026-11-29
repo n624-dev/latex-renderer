@@ -127,15 +127,17 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
         return oauthError("invalid_client_metadata", 400);
       }
       try {
+        const now = tokens.clock();
         const client = options.clients.registerDcrClient(
           registration,
           options.dcrCapacity,
-          tokens.clock(),
+          now,
         );
         if (!client) return oauthError("temporarily_unavailable", 503);
         return json(
           {
             client_id: client.id,
+            client_id_issued_at: Math.floor(now / 1000),
             client_name: client.clientName,
             redirect_uris: client.redirectUris,
             token_endpoint_auth_method: "none",

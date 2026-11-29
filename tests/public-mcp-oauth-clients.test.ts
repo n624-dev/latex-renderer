@@ -65,6 +65,21 @@ describe("public OAuth client validation", () => {
     ).toThrow();
   });
 
+  it.each([
+    "http://localhost:3118/callback",
+    "http://127.0.0.1:3118/callback",
+    "https://claude.ai:8443/api/mcp/auth_callback",
+    "https://claude.ai/api/mcp/auth_callback#",
+    "https://claude.ai/api/mcp/auth_callback#fragment",
+  ])(
+    "requires canonical fragment-free HTTPS callbacks even on the allowlist (%s)",
+    (uri) => {
+      expect(() =>
+        parseDcrClientRegistration({ redirect_uris: [uri] }, new Set([uri])),
+      ).toThrow("OAuth client redirect URI is not allowed");
+    },
+  );
+
   it("reads the exact trusted CIMD document and requires the configured callback and key URI", async () => {
     const request = vi.fn().mockResolvedValue(metadata);
     expect(await readCimdClient(clientId, trust, limits, request)).toEqual(
