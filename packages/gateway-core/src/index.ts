@@ -212,6 +212,137 @@ export async function proxyGatewayJson(input: {
   });
 }
 
+interface GatewayRouteDefinition {
+  path: string;
+  methods: readonly string[];
+  aliases?: readonly string[];
+  upstreamPath?: string;
+  idempotencyRequired?: true;
+  bodyRequired?: false;
+}
+
+const project = "/api/v1/projects/{projectId}";
+const revision = `${project}/revisions/{revisionId}`;
+const job = "/api/v1/job-tickets/{jobId}";
+const upstreamJob = "/internal/v1/jobs/{jobId}";
+
+export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
+  {
+    path: "/api/v1/health",
+    methods: ["GET", "HEAD"],
+    aliases: ["/health"],
+    upstreamPath: "health",
+  },
+  {
+    path: "/api/v1/render-tickets",
+    methods: ["POST"],
+    aliases: ["/v1/render-tickets"],
+    idempotencyRequired: true,
+  },
+  {
+    path: "/api/v1/source-tickets",
+    methods: ["GET", "POST"],
+    aliases: ["/v1/source-tickets"],
+    idempotencyRequired: true,
+  },
+  { path: "/api/v1/projects", methods: ["GET", "POST"] },
+  { path: project, methods: ["GET", "PATCH", "DELETE"] },
+  { path: `${project}/draft`, methods: ["GET"] },
+  { path: `${project}/draft/file`, methods: ["GET"] },
+  { path: `${project}/draft/open`, methods: ["POST"] },
+  { path: `${project}/draft/changes`, methods: ["POST"] },
+  { path: `${project}/draft/preview`, methods: ["POST"] },
+  { path: `${project}/draft/save`, methods: ["POST"] },
+  { path: `${project}/document-state`, methods: ["GET"] },
+  { path: `${project}/document-state/conditions`, methods: ["PATCH"] },
+  { path: `${project}/document-state/adoption`, methods: ["POST"] },
+  { path: `${project}/pdf-reviews`, methods: ["GET", "POST"] },
+  { path: `${project}/storage-usage`, methods: ["GET"] },
+  { path: `${project}/revision-protection`, methods: ["POST"] },
+  { path: `${project}/revision-cleanup/plan`, methods: ["POST"] },
+  { path: `${project}/revision-cleanup/apply`, methods: ["POST"] },
+  { path: `${project}/revisions`, methods: ["POST"] },
+  // The bare revision path has always returned 405 for a valid ID.
+  { path: revision, methods: [] },
+  { path: `${revision}/jobs`, methods: ["GET"] },
+  { path: `${revision}/files`, methods: ["GET"] },
+  { path: `${revision}/source.zip`, methods: ["GET"] },
+  { path: `${revision}/render`, methods: ["POST"], idempotencyRequired: true },
+  { path: "/api/v1/environment", methods: ["GET"] },
+  { path: "/api/v1/environment/profiles", methods: ["GET"] },
+  { path: "/api/v1/environment/packages/check", methods: ["POST"] },
+  { path: "/api/v1/environment/packages/search", methods: ["GET"] },
+  { path: "/api/v1/environment/fonts/check", methods: ["POST"] },
+  { path: "/api/v1/environment/fonts/search", methods: ["GET"] },
+  { path: "/api/v1/environment/requirements/check", methods: ["POST"] },
+  { path: "/api/v1/environment/requirements/probe", methods: ["POST"] },
+  { path: "/api/v1/pdf-inspections/compare", methods: ["POST"] },
+  {
+    path: job,
+    methods: ["POST"],
+    aliases: [`${job}/ticket`, "/v1/jobs/{jobId}", "/v1/jobs/{jobId}/ticket"],
+    upstreamPath: `${upstreamJob}/ticket`,
+    bodyRequired: false,
+  },
+  {
+    path: `${job}/retry`,
+    methods: ["POST"],
+    upstreamPath: `${upstreamJob}/retry`,
+  },
+  {
+    path: `${job}/diagnostics`,
+    methods: ["GET"],
+    upstreamPath: `${upstreamJob}/diagnostics`,
+  },
+  {
+    path: `${job}/log`,
+    methods: ["GET"],
+    upstreamPath: `${upstreamJob}/log`,
+  },
+  {
+    path: `${job}/manifest`,
+    methods: ["GET"],
+    upstreamPath: `${upstreamJob}/manifest`,
+  },
+  {
+    path: `${job}/pdf-inspection`,
+    methods: ["GET", "POST"],
+    upstreamPath: `${upstreamJob}/pdf-inspection`,
+  },
+];
+
+const parameterPatterns = new Map([
+  ["projectId", "project_[a-f0-9]{32}"],
+  ["revisionId", "revision_[a-f0-9]{32}"],
+  ["jobId", "job_[a-f0-9]{32}"],
+]);
+const pathParameter = /\{(\w+)\}/g;
+
+function gatewayPathPattern(path: string): RegExp {
+  const pattern = path
+    .split("/")
+    .map((segment) => {
+      const name = /^\{(\w+)\}$/.exec(segment)?.[1];
+      if (name === undefined)
+        return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const pattern = parameterPatterns.get(name);
+      if (pattern === undefined)
+        throw new Error(`Unknown Gateway path parameter ${name}`);
+      return `(?<${name}>${pattern})`;
+    })
+    .join("/");
+  return new RegExp(`^${pattern}$`);
+}
+
+const gatewayMatchers = gatewayRoutes.flatMap((route) =>
+  [route.path, ...(route.aliases ?? [])].map((path) => ({
+    route,
+    pattern: gatewayPathPattern(path),
+    upstreamPath:
+      route.upstreamPath ?? route.path.replace(/^\/api/, "/internal"),
+  })),
+);
+
 export function gatewayRoute(
   pathname: string,
   method: string,
@@ -225,133 +356,21 @@ export function gatewayRoute(
   | "invalid-job"
   | "method-not-allowed"
   | undefined {
-  if (pathname === "/api/v1/health" || pathname === "/health")
-    return method === "GET" || method === "HEAD"
-      ? "health"
-      : "method-not-allowed";
-  if (
-    pathname === "/api/v1/render-tickets" ||
-    pathname === "/v1/render-tickets"
-  ) {
-    if (method !== "POST") return "method-not-allowed";
+  for (const { route, pattern, upstreamPath } of gatewayMatchers) {
+    const match = pattern.exec(pathname);
+    if (match === null) continue;
+    if (!route.methods.includes(method)) return "method-not-allowed";
+    if (upstreamPath === "health") return "health";
     return {
-      upstreamPath: "/internal/v1/render-tickets",
-      idempotencyRequired: true,
-      bodyRequired: true,
-    };
-  }
-  if (
-    pathname === "/api/v1/source-tickets" ||
-    pathname === "/v1/source-tickets"
-  ) {
-    if (method !== "POST" && method !== "GET") return "method-not-allowed";
-    return {
-      upstreamPath: "/internal/v1/source-tickets",
-      idempotencyRequired: method === "POST",
-      bodyRequired: method === "POST",
-    };
-  }
-  const draftPath =
-    /^\/api\/v1\/projects\/project_[a-f0-9]{32}\/draft(?:\/(file|open|changes|preview|save))?$/.exec(
-      pathname,
-    );
-  if (draftPath !== null) {
-    const hasBody = draftPath[1] !== undefined && draftPath[1] !== "file";
-    if (method !== (hasBody ? "POST" : "GET")) return "method-not-allowed";
-    return {
-      upstreamPath: pathname.replace(/^\/api\/v1/, "/internal/v1"),
-      idempotencyRequired: false,
-      bodyRequired: hasBody,
-    };
-  }
-  const projectAuthoringPath =
-    /^\/api\/v1\/projects\/project_[a-f0-9]{32}\/(document-state(?:\/(?:conditions|adoption))?|pdf-reviews|storage-usage|revision-protection|revision-cleanup\/(?:plan|apply))$/.exec(
-      pathname,
-    );
-  if (projectAuthoringPath !== null) {
-    const suffix = projectAuthoringPath[1];
-    const allowed =
-      suffix === "document-state" || suffix === "storage-usage"
-        ? ["GET"]
-        : suffix === "document-state/conditions"
-          ? ["PATCH"]
-          : suffix === "pdf-reviews"
-            ? ["GET", "POST"]
-            : ["POST"];
-    if (!allowed.includes(method)) return "method-not-allowed";
-    return {
-      upstreamPath: pathname.replace(/^\/api\/v1/, "/internal/v1"),
-      idempotencyRequired: false,
-      bodyRequired: method !== "GET",
-    };
-  }
-  const projectPath =
-    /^\/api\/v1\/projects(?:\/(project_[a-f0-9]{32})(?:\/revisions(?:\/(revision_[a-f0-9]{32})(?:\/(jobs|render|files|source\.zip))?)?)?)?$/.exec(
-      pathname,
-    );
-  if (projectPath !== null) {
-    const project = projectPath[1],
-      revision = projectPath[2],
-      suffix = projectPath[3];
-    const allowed =
-      project === undefined
-        ? ["GET", "POST"]
-        : revision === undefined
-          ? pathname.endsWith("/revisions")
-            ? ["POST"]
-            : ["GET", "PATCH", "DELETE"]
-          : suffix === "jobs" || suffix === "files" || suffix === "source.zip"
-            ? ["GET"]
-            : suffix === "render"
-              ? ["POST"]
-              : [];
-    if (!allowed.includes(method)) return "method-not-allowed";
-    return {
-      upstreamPath: pathname.replace(/^\/api\/v1/, "/internal/v1"),
-      idempotencyRequired: suffix === "render",
-      bodyRequired: method === "POST" || method === "PATCH",
-    };
-  }
-  if (
-    /^\/api\/v1\/(environment(?:\/(?:profiles|(?:packages|fonts)\/(?:check|search)|requirements\/(?:check|probe)))?|pdf-inspections\/compare)$/.test(
-      pathname,
-    )
-  ) {
-    const hasBody = /\/(check|probe|compare)$/.test(pathname);
-    if (method !== (hasBody ? "POST" : "GET")) return "method-not-allowed";
-    return {
-      upstreamPath: pathname.replace(/^\/api\/v1/, "/internal/v1"),
-      idempotencyRequired: false,
-      bodyRequired: hasBody,
-    };
-  }
-  const jobOperation =
-    /^\/api\/v1\/job-tickets\/(job_[a-f0-9]{32})\/(pdf-inspection|retry|diagnostics|log|manifest)$/.exec(
-      pathname,
-    );
-  if (jobOperation !== null) {
-    const suffix = jobOperation[2];
-    if (
-      method !== (suffix === "retry" ? "POST" : "GET") &&
-      !(suffix === "pdf-inspection" && method === "POST")
-    )
-      return "method-not-allowed";
-    return {
-      upstreamPath: `/internal/v1/jobs/${String(jobOperation[1])}/${String(suffix)}`,
-      idempotencyRequired: false,
-      bodyRequired: method === "POST",
-    };
-  }
-  const match =
-    /^\/(?:api\/v1\/job-tickets|v1\/jobs)\/(job_[a-f0-9]{32})(?:\/ticket)?$/.exec(
-      pathname,
-    );
-  if (match !== null) {
-    if (method !== "POST") return "method-not-allowed";
-    return {
-      upstreamPath: `/internal/v1/jobs/${String(match[1])}/ticket`,
-      idempotencyRequired: false,
-      bodyRequired: false,
+      upstreamPath: upstreamPath.replace(
+        pathParameter,
+        (parameter, name: string) => match.groups?.[name] ?? parameter,
+      ),
+      idempotencyRequired:
+        route.idempotencyRequired === true && method === "POST",
+      bodyRequired:
+        route.bodyRequired !== false &&
+        (method === "POST" || method === "PATCH"),
     };
   }
   if (
