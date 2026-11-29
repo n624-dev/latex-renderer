@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -12,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { RendererDatabase } from "@latex-renderer/database";
+import { ProjectOperations, RendererDatabase } from "@latex-renderer/database";
 import {
   readAuditDatabaseState,
   writeAuditCheckpoint,
@@ -27,6 +28,151 @@ afterEach(async () => {
 });
 
 describe("scheduled cleanup", () => {
+  it("resumes a bounded Project scrub after upgrading a database with retained history", async () => {
+    const root = await mkdtemp(join(tmpdir(), "latex-cleanup-projects-"));
+    roots.push(root);
+    const databasePath = join(root, "renderer.sqlite3");
+    const db = new RendererDatabase(databasePath);
+    try {
+      seedLegacyDeletedProjects(db);
+      db.migrate();
+      expect(
+        db.raw
+          .prepare("SELECT MAX(version) AS version FROM schema_migrations")
+          .get(),
+      ).toEqual({ version: 35 });
+
+      // New deletions complete the same scrub immediately.
+      const projects = new ProjectOperations(db);
+      const actor = {
+        userId: "legacy-owner",
+        type: "user",
+        id: "legacy-owner",
+      };
+      const current = projects.create(actor, "Current release");
+      db.raw
+        .prepare("INSERT INTO project_document_conditions VALUES (?,1,'[]',?)")
+        .run(current.id, new Date().toISOString());
+      projects.delete(actor, current.id);
+      expect(
+        db.raw
+          .prepare(
+            "SELECT 1 FROM project_document_conditions WHERE project_id=?",
+          )
+          .get(current.id),
+      ).toBeUndefined();
+
+      const run = async () => {
+        const { stdout } = await execFileAsync(
+          process.execPath,
+          [join(process.cwd(), "deploy/scripts/cleanup.mjs")],
+          {
+            env: {
+              ...process.env,
+              DATABASE_PATH: databasePath,
+              STORAGE_ROOT: join(root, "storage"),
+            },
+          },
+        );
+        return JSON.parse(stdout) as unknown;
+      };
+      const backlog = () =>
+        db.raw
+          .prepare(
+            "SELECT count(*) AS count FROM projects WHERE deleted_at IS NOT NULL AND document_content_scrubbed=0",
+          )
+          .get();
+      const conditions = () =>
+        db.raw
+          .prepare(
+            "SELECT * FROM project_document_conditions WHERE project_id='legacy' ORDER BY version",
+          )
+          .all();
+      const changes = () =>
+        db.raw
+          .prepare(
+            "SELECT * FROM project_revision_changes WHERE project_id='legacy' ORDER BY id",
+          )
+          .all();
+      const review = () =>
+        db.raw
+          .prepare("SELECT * FROM project_pdf_reviews WHERE id='review'")
+          .get();
+      const retainedHistory = () => [
+        ...db.raw.prepare("SELECT * FROM project_revisions ORDER BY id").all(),
+        ...db.raw.prepare("SELECT * FROM project_protected_revisions").all(),
+        ...db.raw.prepare("SELECT * FROM project_adopted_revisions").all(),
+        ...db.raw.prepare("SELECT * FROM sources WHERE id='source'").all(),
+        ...db.raw.prepare("SELECT * FROM jobs WHERE id='reviewed-job'").all(),
+        ...db.raw
+          .prepare("SELECT * FROM audit_logs WHERE target_id='legacy'")
+          .all(),
+        ...db.raw
+          .prepare(
+            "SELECT * FROM project_document_conditions WHERE project_id='active'",
+          )
+          .all(),
+      ];
+      const before = retainedHistory();
+      const legacyConditions = conditions();
+      const legacyChanges = changes();
+      const legacyReview = review();
+      expect(backlog()).toEqual({ count: 101 });
+      expect(legacyConditions).toHaveLength(3);
+      expect(legacyChanges).toHaveLength(2);
+
+      // Fail after both redactions to check that they roll back with progress.
+      db.raw.exec(`
+        CREATE TRIGGER interrupt_project_scrub BEFORE DELETE ON project_document_conditions
+        WHEN OLD.project_id='legacy'
+        BEGIN SELECT RAISE(ABORT,'scrub interrupted'); END;
+      `);
+      expect(await run()).toMatchObject({
+        result: "partial",
+        deletedProjectsScrubbed: 99,
+        itemFailures: [{ stage: "deleted-project-scrub", id: "legacy" }],
+      });
+      expect(backlog()).toEqual({ count: 2 });
+      expect(conditions()).toEqual(legacyConditions);
+      expect(changes()).toEqual(legacyChanges);
+      expect(review()).toEqual(legacyReview);
+
+      db.raw.exec("DROP TRIGGER interrupt_project_scrub");
+      expect(await run()).toMatchObject({
+        result: "success",
+        deletedProjectsScrubbed: 2,
+      });
+      expect(backlog()).toEqual({ count: 0 });
+      expect(
+        db.raw
+          .prepare("SELECT count(*) AS count FROM project_document_conditions")
+          .get(),
+      ).toEqual({ count: 3 });
+      expect(conditions()).toEqual(legacyConditions.slice(0, 2));
+      expect(changes()).toEqual(
+        legacyChanges.map((change) => ({ ...change, description: "" })),
+      );
+      expect(review()).toEqual({
+        ...legacyReview,
+        review_json: JSON.stringify({
+          checks: [
+            { type: "visual", status: "passed", pages: [1] },
+            { type: "machine", status: "not_checked" },
+          ],
+          guideVersion: "v1",
+        }),
+      });
+      expect(retainedHistory()).toEqual(before);
+      expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(await run()).toMatchObject({
+        result: "success",
+        deletedProjectsScrubbed: 0,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it.runIf(process.platform === "linux")(
     "drains Job and Source backlogs while retaining recent files and backup Sources",
     async () => {
@@ -1046,6 +1192,65 @@ describe("scheduled cleanup", () => {
     expired.close();
   });
 });
+
+function seedLegacyDeletedProjects(db: RendererDatabase) {
+  const migrations = new URL("../deploy/migrations/", import.meta.url);
+  // Schema 33 supports direct revision changes and predates the scrub.
+  for (const name of readdirSync(migrations)
+    .filter((name) => /^0(?:0[1-9]|[12][0-9]|3[0-3])_.*\.sql$/.test(name))
+    .sort()) {
+    db.raw.exec(readFileSync(new URL(name, migrations), "utf8"));
+  }
+
+  const old = "2026-01-01T00:00:00.000Z";
+  const now = new Date().toISOString();
+  db.raw.exec(`
+    INSERT INTO users(id,email,display_name,role,status,created_by,created_at,updated_at)
+    VALUES ('legacy-owner','legacy@example.test','Legacy','owner','active','test','${old}','${old}'),
+           ('active-owner','active@example.test','Active','user','active','test','${old}','${old}');
+    INSERT INTO projects(id,owner_user_id,display_name,created_at,updated_at,deleted_at)
+    VALUES ('legacy','legacy-owner','Legacy','${old}','${old}','${old}'),
+           ('active','active-owner','Active','${old}','${old}',NULL);
+    WITH RECURSIVE batch(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM batch WHERE n<100)
+    INSERT INTO projects(id,owner_user_id,display_name,created_at,updated_at,deleted_at)
+    SELECT printf('extra-%03d',n),'legacy-owner','Extra','${old}','${now}','${now}' FROM batch;
+    INSERT INTO project_document_conditions(project_id,version,conditions_json,created_at)
+    SELECT id,1,'[{"kind":"preserve","basis":"user_specified","text":"Condition one"}]','${old}' FROM projects
+    UNION ALL SELECT 'legacy',2,'[{"kind":"preserve","basis":"user_specified","text":"Condition two"}]','${old}'
+    UNION ALL SELECT 'legacy',3,'[{"kind":"preserve","basis":"user_specified","text":"Unreferenced"}]','${old}';
+  `);
+  db.webPrincipals.ensureAll();
+  db.raw.exec(`
+    INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+    VALUES ('source','legacy-owner',1,'${"a".repeat(64)}','sources/legacy/source.zip','ready','${old}','${old}','2999-01-01');
+    INSERT INTO project_revisions(id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,created_at)
+    VALUES ('parent','legacy','source',1,'Parent','main.tex','main.tex','${old}'),
+           ('revision','legacy','source',2,'Revision','main.tex','revised.tex','${old}');
+    INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_id,
+                     project_revision_id,source_size,source_sha256,created_at,updated_at,completed_at)
+    SELECT 'reviewed-job',user_id,service_account_id,api_key_id,'succeeded','test','source',
+           'revision',1,'${"a".repeat(64)}','${now}','${now}','${now}'
+    FROM web_principals WHERE user_id='legacy-owner';
+    INSERT INTO project_adopted_revisions VALUES ('legacy','revision','${old}');
+    INSERT INTO project_protected_revisions VALUES ('legacy','parent');
+    INSERT INTO project_revision_changes
+    VALUES ('change','legacy','revision','parent',1,1,'Private Draft description','${old}'),
+           ('direct-change','legacy','revision','parent',NULL,2,'Private direct edit description','${old}');
+    INSERT INTO project_pdf_reviews VALUES (
+      'review','legacy','revision','reviewed-job','${"b".repeat(64)}','sha256:test',1,
+      '{"checks":[{"type":"visual","status":"passed","pages":[1],"note":"Private note"},{"type":"machine","status":"not_checked"}],"guideVersion":"v1"}',
+      '${old}'
+    );
+  `);
+  db.audit({
+    actorType: "user",
+    actorId: "legacy-owner",
+    action: "project.deleted",
+    targetType: "project",
+    targetId: "legacy",
+    result: "success",
+  });
+}
 
 async function cleanupBacklogFixture() {
   const root = await mkdtemp(join(tmpdir(), "latex-cleanup-backlog-"));

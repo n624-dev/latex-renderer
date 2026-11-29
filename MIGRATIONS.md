@@ -206,11 +206,23 @@ Lineage preserves access during routine secret replacement and keeps the origina
 
 Project revision history can now record direct saved-file updates and deletions, not only Draft saves. The migration rebuilds `project_revision_changes` so that `draft_version` is optional and copies existing rows unchanged. A direct edit records its parent revision, change description and conditions version with no Draft version. Existing history pages keep returning only Draft saves unless a client sets `history.includeDirectEdits`.
 
-## Migration 034: Render manifest input hashes
+## Migration 034: Deleted Project document scrub
+
+Migration 034 tracks whether each deleted Project's document content has been
+scrubbed. New deletions clear revision change descriptions and PDF review notes
+and remove document conditions that no retained change or review references.
+Scheduled cleanup processes previously deleted Projects in batches of up to 100
+per run and retries any incomplete scrubs. Retained revision and review records
+keep their references to document conditions.
+
+Deploy the application and scheduled cleanup together. Verify schema 34 after
+startup.
+
+## Migration 035: Render manifest input hashes
 
 Adds a nullable column to `jobs` for file hashes established during Worker input preparation. The manifest exposes up to 100 files in path order and flags truncation. Jobs without recorded hashes return `inputFiles: null`. The settings fingerprint hashes recorded engine, output formats, date profile, Runtime digest and entrypoint. Missing profile or Runtime values are represented as null in the fingerprint input.
 
-Deploy the Worker and application services together after the backup, restore test and migration preflight. Verify schema 34. Previous versions reject newer schemas. Restore the pre-migration backup for downgrade.
+Deploy the Worker and application services together after the backup, restore test and migration preflight. Verify schema 35. Previous versions reject newer schemas. Restore the pre-migration backup for downgrade.
 
 ## Migration 022: PDF-bound preview requests
 
