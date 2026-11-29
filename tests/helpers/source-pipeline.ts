@@ -42,14 +42,16 @@ export function pipelineDocument(pages = 1, text = "Pipeline") {
   return `% pipeline-pages: ${pages}\n\\documentclass{article}\n\\begin{document}\n${Array.from({ length: pages }, () => text).join("\\newpage\n")}\n\\end{document}\n`;
 }
 
-// Three independent loopback HTTP listeners; no global fetch or service mocks.
-// Only the Docker child boundary is replaced in ordinary (no-image) tests.
+// HTTP tests use three independent loopback listeners by default. Limit tests
+// can dispatch to the same handlers in process, and DB/Worker-only tests can
+// disable HTTP entirely. Ordinary (no-image) tests mock the Docker child.
 export async function sourcePipelineFixture(
   overrides: Partial<ResourceLimits> = {},
   options: {
     lazyPreviews?: boolean;
     maxUserStorageBytes?: number;
     inProcess?: boolean;
+    listenForHttp?: boolean;
   } = {},
 ) {
   // All consumers must see the same instance limits, not only the MCP producer.
@@ -183,12 +185,13 @@ export async function sourcePipelineFixture(
     const http = async (
       fetcher: (request: Request) => Promise<Response> | Response,
     ) => {
-      // Limit tests exercise the same handlers without depending on socket I/O.
       if (options.inProcess) {
         const origin = `http://127.0.0.1:${30_000 + handlers.size}`;
         handlers.set(origin, fetcher);
         return origin;
       }
+      if (options.listenForHttp === false)
+        return "https://source-pipeline.invalid";
       const server = createServer((incoming, outgoing) => {
         void (async () => {
           const address = server.address();

@@ -398,9 +398,12 @@ export async function compileProjectPdf(
 }
 
 export async function uploadProjectSource(
-  client: ClientTransport,
+  client: Pick<
+    ClientTransport,
+    "sourceLimits" | "createSource" | "uploadSource"
+  >,
   projectPath: string,
-  options: ClientCoreOptions = {},
+  options: ClientCoreOptions & { idempotencyKey?: string } = {},
 ): Promise<UploadedSource> {
   const limits = await sourceLimits(client, options.signal);
   const temporary = await mkdtemp(join(tmpdir(), "latex-source-"));
@@ -420,13 +423,17 @@ export async function uploadProjectSource(
       zipPath,
       prepared.source,
       options,
+      options.idempotencyKey,
     );
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
 }
 
-function sourceLimits(client: ClientTransport, signal?: AbortSignal) {
+function sourceLimits(
+  client: Pick<ClientTransport, "sourceLimits">,
+  signal?: AbortSignal,
+) {
   return abortable(signal, async () => client.sourceLimits?.({ signal }));
 }
 
@@ -748,16 +755,17 @@ function assertExtractedSize(bytes: number, limits: Readonly<ResourceLimits>): v
 }
 
 async function reserveAndUploadSource(
-  client: ClientTransport,
+  client: Pick<ClientTransport, "createSource" | "uploadSource">,
   zipPath: string,
   source: { size: number; sha256: string; files: number },
   options: ClientCoreOptions,
+  idempotencyKey: string = randomUUID(),
 ): Promise<UploadedSource> {
   options.signal?.throwIfAborted();
   const ticket = await client.createSource(
     source.size,
     source.sha256,
-    randomUUID(),
+    idempotencyKey,
     { signal: options.signal },
   );
   if (ticket.uploadRequired)
