@@ -643,6 +643,17 @@ describe("administrator Job results and Sources", () => {
         { headers: fixture.headers },
       );
       expect(expiredDownload.status).toBe(410);
+      for (const prefix of ["/admin/api/v1", "/app/api/v1"]) {
+        const preview = await fixture.app.request(
+          `${prefix}/jobs/${jobId}/previews/${previewName}`,
+          { headers: fixture.headers },
+        );
+        expect(preview.status).toBe(410);
+        expect(preview.headers.get("Retry-After")).toBeNull();
+        await expect(preview.json()).resolves.toMatchObject({
+          error: { code: "PREVIEW_EXPIRED", retryable: false },
+        });
+      }
     },
   );
 
