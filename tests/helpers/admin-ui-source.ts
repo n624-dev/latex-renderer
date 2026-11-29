@@ -40,5 +40,5 @@ export const adminSource = [
   source("controller.ts"),
   source("dashboard.ts"),
   ...features.map((name) => source(name + ".ts")),
-  source("system.js"),
+  source("system.ts"),
 ].join("\n");
