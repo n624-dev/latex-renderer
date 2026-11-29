@@ -1,8 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { AppError } from "@latex-renderer/shared";
 import { ArtifactsRepository, type ArtifactRow } from "./artifacts.js";
-import type { ArtifactAvailability } from "../artifact-availability.js";
+import {
+  artifactAvailabilityCutoff,
+  type ArtifactAvailability,
+} from "../artifact-availability.js";
 import { JobsRepository } from "./jobs.js";
+import { OutputStagesRepository } from "./output-stages.js";
 
 export interface PreviewDocument {
   job_id: string;
@@ -103,6 +107,30 @@ export class PreviewsRepository {
       ? pdf
       : undefined;
   }
+  /** Call after authorizing access to the Job. */
+  expiration(
+    jobId: string,
+    policy: ArtifactAvailability,
+  ): AppError | undefined {
+    const job = new JobsRepository(this.db).get(jobId);
+    if (
+      !job ||
+      job.status === "deleting" ||
+      job.status === "deleted" ||
+      new OutputStagesRepository(this.db).retentionStart(
+        jobId,
+        job.completed_at ?? job.updated_at,
+      ) > artifactAvailabilityCutoff(policy) ||
+      !new ArtifactsRepository(this.db).hasPublishedPdf(jobId)
+    )
+      return undefined;
+    return new AppError(
+      "PREVIEW_EXPIRED",
+      "The PDF and its previews have expired",
+      410,
+      { retryable: false },
+    );
+  }
   request(
     jobId: string,
     page: number,
@@ -112,7 +140,10 @@ export class PreviewsRepository {
     const document = this.document(jobId),
       pdf = this.verifiedPdf(jobId, policy);
     if (!document || !pdf)
-      throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
+      throw (
+        this.expiration(jobId, policy) ??
+        new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404)
+      );
     if (!Number.isSafeInteger(page) || page < 1 || page > document.page_count)
       throw new AppError(
         "PREVIEW_PAGE_INVALID",
