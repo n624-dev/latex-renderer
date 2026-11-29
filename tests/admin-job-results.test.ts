@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -1184,9 +1184,7 @@ ${readFileSync("openapi/admin.openapi.yaml", "utf8")}---
       Authorization: `Bearer ${apiKey}`,
     };
     if (hasHeader("JobIdempotencyKey")) {
-      credentials["Idempotency-Key"] = createHash("sha256")
-        .update(path + (json ?? ""))
-        .digest("hex");
+      credentials["Idempotency-Key"] = randomUUID();
     }
     const response = await send(credentials);
     const scopes = authenticate.mock.calls.map(([, scope]) => scope);
