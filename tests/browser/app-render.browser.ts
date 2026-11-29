@@ -9,7 +9,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import yazl from "yazl";
 import { zipSingleTex } from "../../apps/admin-web/src/assets/render-script.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
-import { appRenderPage } from "../../apps/admin-web/src/templates-app.js";
+import {
+  appJobPage,
+  appRenderPage,
+} from "../../apps/admin-web/src/templates-app.js";
 
 // Real browser, real File/crypto/fetch/DOM, shipped HTML/CSS/script. The API
 // boundary is simulated; this does not claim to run TeX or production auth.
@@ -148,6 +151,10 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
       await route.fulfill({ contentType: "text/html", body: appRenderPage() });
       return;
     }
+    if (/^\/app\/jobs\/job_[a-f0-9]{32}\/$/.test(path)) {
+      await route.fulfill({ contentType: "text/html", body: appJobPage() });
+      return;
+    }
     if (path === "/app/assets/app.js") {
       await route.fulfill({ contentType: "text/javascript", body: appScript });
       return;
@@ -188,6 +195,13 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
     }
     if (path === "/app/api/v1/jobs") {
       await json({ items: [], hasMore: false });
+      return;
+    }
+    if (/^\/app\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(path)) {
+      await json({
+        entrypoint: "main.tex",
+        status: state.complete ? "succeeded" : "running",
+      });
       return;
     }
     if (path === "/app/api/v1/environment") {
@@ -742,6 +756,48 @@ describe("App render in the selected browser", () => {
     expect(await page.locator("#app-render-items").textContent()).not.toContain(
       "サーバー資源の空きを待っています",
     );
+    expect(errors).toEqual([]);
+  });
+
+  it("links each immediate result to its own Job detail and management controls", async () => {
+    const { page, state, errors } = await fixture();
+    state.complete = false;
+    await fastTimers(page);
+    await page
+      .locator("#app-files")
+      .setInputFiles([tex("one.tex"), tex("two.tex")]);
+    await ready(page);
+    await start(page).click();
+
+    const cards = page.locator("#app-render-items .render-result-card");
+    const links = cards.getByRole("link", { name: "ジョブ詳細" });
+    await expect.poll(() => links.count()).toBe(2);
+    state.complete = true;
+    await finish(page);
+
+    for (const [index, request] of state.requests.entries()) {
+      const id = `job_${(index + 1).toString(16).padStart(32, "0")}`;
+      const card = cards.filter({
+        has: page.getByRole("heading", {
+          name: String(request.body.displayName),
+          exact: true,
+        }),
+      });
+      expect(
+        await card
+          .getByRole("link", { name: "ジョブ詳細" })
+          .getAttribute("href"),
+      ).toBe(`/app/jobs/${id}/`);
+    }
+    await links.first().click();
+    await page
+      .locator("#app-job-detail")
+      .getByRole("heading", { name: "main.tex" })
+      .waitFor();
+    await page.getByRole("button", { name: "再実行", exact: true }).waitFor();
+    await page
+      .getByRole("button", { name: "ジョブを削除", exact: true })
+      .waitFor();
     expect(errors).toEqual([]);
   });
 
