@@ -13,7 +13,10 @@ export {
   ProjectDocumentState,
   type RevisionHistoryRequest,
 } from "./project-document-state.js";
-export { canRenderDraftPreview, jobTicketCredential } from "./job-credentials.js";
+export {
+  canRenderDraftPreview,
+  jobTicketCredential,
+} from "./job-credentials.js";
 export * from "./runtime-settings.js";
 export {
   assertMinimumFreeStorage,
@@ -51,6 +54,7 @@ export {
   sourceRequestExpiresAt,
   assertSourceWritable,
   createSourceReference,
+  registerReservedSource,
 } from "./source-lifecycle.js";
 export { artifactRetentionExpiresAt } from "./artifact-availability.js";
 export { waitForPreview } from "./preview-wait.js";

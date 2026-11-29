@@ -3,7 +3,7 @@ import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import {
   sourceRequestExpiresAt,
   assertSourceWritable,
-  assertUserStorageQuota,
+  registerReservedSource,
 } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import type { InternalApiDependencies } from "../types.js";
@@ -119,50 +119,27 @@ export class SourceTicketsService {
       nonce,
     });
     try {
-      this.deps.database.transaction(() => {
-        assertSourceWritable(this.deps.database);
-        assertUserStorageQuota(
-          this.deps.database,
-          actor.userId,
-          this.deps.maxUserStorageBytes,
-          input.size,
-        );
-        this.deps.database.sources.insertReserved({
-          id: sourceId,
+      registerReservedSource(
+        this.deps.database,
+        { maxUserStorageBytes: this.deps.maxUserStorageBytes },
+        {
+          sourceId,
           ownerUserId: actor.userId,
           serviceAccountId: actor.serviceAccountId,
           size: input.size,
           sha256: input.sha256,
-          storageKey: `sources/${sourceId}/source.zip`,
+          nonce,
           timestamp,
           expiresAt,
-        });
-        this.deps.database.security.insertSourceNonce(
-          nonce,
-          sourceId,
-          expiresAt,
-        );
-        this.deps.database.security.insertIdempotency({
-          actorType: "service_account",
-          actorId: actor.serviceAccountId,
-          operation: "source.create",
-          keyHash,
-          requestHash,
-          resourceId: sourceId,
-          responseCode: 201,
-          expiresAt,
-          createdAt: timestamp,
-        });
-        this.deps.database.audit({
-          actorType: "service_account",
-          actorId: actor.serviceAccountId,
-          action: "source.reserved",
-          targetType: "source",
-          targetId: sourceId,
-          result: "success",
-          metadata: { size: input.size, sha256: input.sha256 },
-        });
-      });
+          idempotency: {
+            actorType: "service_account",
+            actorId: actor.serviceAccountId,
+            operation: "source.create",
+            keyHash,
+            requestHash,
+          },
+        },
+      );
     } catch (caught) {
       const raced = this.deps.database.security.idempotency(
         "service_account",
