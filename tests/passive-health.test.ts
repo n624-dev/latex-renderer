@@ -1,14 +1,36 @@
 import { chmodSync, mkdtempSync, rmSync, symlinkSync, linkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import http, {
+  type ClientRequest,
+  type IncomingMessage,
+  type RequestOptions,
+} from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
 import {
+  readPassiveWorkerHealth,
   readWorkerHealth,
   writeWorkerHealth,
 } from "../deploy/scripts/worker-health.mjs";
 import { createStatusProbe } from "../apps/admin-web/src/status-probe.js";
 import type { ClientDistribution } from "../apps/admin-web/src/client-distribution.js";
+
+const { requestPassiveHealth } = vi.hoisted(() => ({
+  requestPassiveHealth:
+    vi.fn<
+      (
+        options: RequestOptions,
+        callback: (response: IncomingMessage) => void,
+      ) => ClientRequest
+    >(),
+}));
+vi.mock("node:http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:http")>()),
+  request: requestPassiveHealth,
+}));
+vi.mock(import("node:child_process"), { spy: true });
 
 it.skipIf(process.platform === "win32")(
   "keeps passive worker health bounded, fresh and bound to the running PID",
@@ -72,6 +94,42 @@ SubState=listening`;
       expect(readWorkerHealth(options).operational).toBe(false);
     } finally {
       db.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+it
+  .skipIf(process.platform === "win32")
+  .each(["activation_wait", "service_failed", undefined, "unknown"])(
+  "reads the passive responder's Worker reason %s",
+  async (workerReason) => {
+    const directory = mkdtempSync(join(tmpdir(), "passive-health-"));
+    const socketPath = join(directory, "status.sock");
+    const server = http.createServer((_request, response) => {
+      response.writeHead(503);
+      response.end(
+        JSON.stringify({
+          rendering: false,
+          worker: "unavailable",
+          workerReason,
+        }),
+      );
+    });
+    vi.mocked(execFileSync).mockImplementationOnce(() => "");
+    requestPassiveHealth.mockImplementationOnce((options, callback) =>
+      http.request({ ...options, socketPath }, callback),
+    );
+    try {
+      await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+      const reason = workerReason === "unknown" ? undefined : workerReason;
+      expect(await readPassiveWorkerHealth()).toEqual({
+        operational: false,
+        state: "unavailable",
+        ...(reason && { reason }),
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(directory, { recursive: true, force: true });
     }
   },
