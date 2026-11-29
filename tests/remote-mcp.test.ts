@@ -3326,6 +3326,10 @@ describe("Remote MCP HTTP server", () => {
       expect(limitedText).toContain("Code: REMOTE_MCP_RATE_LIMIT");
       expect(limitedText).toContain("Status: 429");
       expect(limitedText).toMatch(/Retry after seconds: [1-9][0-9]*/);
+      expect(limited.result.structuredContent).toMatchObject({ success: false });
+      expect(limited.result.structuredContent).not.toHaveProperty(
+        "result.capabilities.sourceLimits",
+      );
       vi.useRealTimers();
 
       const sanitized = contentText(

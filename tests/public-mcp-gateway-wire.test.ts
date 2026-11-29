@@ -22,7 +22,6 @@ import {
   RemoteRenderService,
 } from "../packages/remote-mcp-core/src/index.js";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
-import { zipStoredFiles } from "../apps/admin-web/src/assets/render-script.js";
 import { createGatewayAgentSockets } from "../apps/public-mcp-gateway/src/agent-sockets.js";
 import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairing.js";
 import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
@@ -43,7 +42,12 @@ import {
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
 import { publicGatewayBearer } from "./helpers/public-mcp.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
-import { sourceLimitFiles } from "./helpers/source-limit-files.js";
+import {
+  loweredSourceLimits,
+  raisedSourceLimits,
+  sourceLimitFiles,
+  sourceLimitZip,
+} from "./helpers/source-limit-files.js";
 import { createRemoteMcpApp } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
@@ -461,14 +465,8 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
 describe("public gateway wire", () => {
   it("preserves selected Renderer capabilities and enforces the distinct public upload ceiling", async () => {
     const publicMaxBytes = 1024 ** 2;
-    const instanceMaxBytes = 24 * 1024 ** 2;
     await using fixture = await rendererFixture(
-      {
-        maxUploadBytes: instanceMaxBytes,
-        maxExtractedBytes: 30 * 1024 ** 2,
-        maxFileCount: 501,
-        maxZipEntries: 600,
-      },
+      raisedSourceLimits,
       publicMaxBytes,
     );
     const { database, direct, gateway, storage } = fixture;
@@ -478,19 +476,19 @@ describe("public gateway wire", () => {
       directBytes: 4 * 1024 ** 2,
       directFiles: 100,
       directFileBytes: 1024 ** 2,
-      uploadBytes: instanceMaxBytes,
-      files: 501,
-      fileBytes: instanceMaxBytes,
+      uploadBytes: raisedSourceLimits.maxUploadBytes,
+      files: raisedSourceLimits.maxFileCount,
+      fileBytes: raisedSourceLimits.maxUploadBytes,
       chunkBytes: 512 * 1024,
-      maxZipEntries: 600,
-      maxExtractedBytes: 30 * 1024 ** 2,
+      maxZipEntries: raisedSourceLimits.maxZipEntries,
+      maxExtractedBytes: raisedSourceLimits.maxExtractedBytes,
     };
     expect(capabilities).toHaveProperty(
       `${capabilitiesPath}.sourceLimits`,
       sourceLimits,
     );
     expect(capabilities.result.content[0]?.text).toContain(
-      "ZIP limits allow up to 600 entries and 31457280 extracted bytes.",
+      "ZIP limits allow up to 1200 entries and 125829120 extracted bytes.",
     );
     const publicCapabilities = await gateway.call(
       "get_renderer_capabilities",
@@ -524,15 +522,7 @@ describe("public gateway wire", () => {
     });
 
     const uploadZip = async (count: number) => {
-      const archive = Buffer.from(
-        zipStoredFiles(
-          sourceLimitFiles(count).map(({ path, text }) => ({
-            name: path,
-            bytes: Buffer.from(text),
-          })),
-          count,
-        ),
-      );
+      const archive = sourceLimitZip(count);
       const sha256 = createHash("sha256").update(archive).digest("hex");
       const reservation = await gateway.call("begin_source_upload", {
         expectedBytes: archive.length,
@@ -610,30 +600,51 @@ describe("public gateway wire", () => {
     expect(await direct("begin_source_upload", oversizedUpload)).toMatchObject(
       accepted,
     );
+    expect(
+      await direct("begin_source_upload", {
+        ...upload,
+        expectedBytes: sourceLimits.uploadBytes,
+      }),
+    ).toMatchObject(accepted);
   });
 
   it.each([1024, 4096])(
     "keeps reduced Renderer ZIP limits when the gateway allows %i upload bytes",
     async (publicMaxBytes) => {
       await using fixture = await rendererFixture(
-        {
-          maxUploadBytes: 1024,
-          maxExtractedBytes: 2048,
-          maxFileCount: 2,
-          maxZipEntries: 3,
-        },
+        loweredSourceLimits,
         publicMaxBytes,
       );
-      const reply = await fixture.gateway.call("get_renderer_capabilities", {});
-      expect(reply).toHaveProperty(
-        `${capabilitiesPath}.sourceLimits`,
-        expect.objectContaining({
-          uploadBytes: 1024,
-          maxZipEntries: 3,
-          maxExtractedBytes: 2048,
-        }),
+      const { database, direct, gateway } = fixture;
+      const sourceLimits = {
+        uploadBytes: loweredSourceLimits.maxUploadBytes,
+        files: loweredSourceLimits.maxFileCount,
+        maxZipEntries: loweredSourceLimits.maxZipEntries,
+        maxExtractedBytes: loweredSourceLimits.maxExtractedBytes,
+      };
+      for (const call of [direct, gateway.call]) {
+        const reply = await call("get_renderer_capabilities", {});
+        expect(reply).toHaveProperty(
+          `${capabilitiesPath}.sourceLimits`,
+          expect.objectContaining(sourceLimits),
+        );
+        expect(reply).not.toHaveProperty(`${capabilitiesPath}.transportLimits`);
+        const oversized = {
+          expectedBytes: loweredSourceLimits.maxUploadBytes + 1,
+          sha256: "f".repeat(64),
+        };
+        expect(await call("begin_source_upload", oversized)).toMatchObject({
+          result: { isError: true },
+        });
+      }
+      expect(database.raw.prepare("SELECT id FROM sources").all()).toEqual([]);
+      const accepted = {
+        expectedBytes: loweredSourceLimits.maxUploadBytes,
+        sha256: "f".repeat(64),
+      };
+      expect(await gateway.call("begin_source_upload", accepted)).toMatchObject(
+        { result: { structuredContent: { success: true } } },
       );
-      expect(reply).not.toHaveProperty(`${capabilitiesPath}.transportLimits`);
     },
   );
 
@@ -659,6 +670,34 @@ describe("public gateway wire", () => {
         sourceLimits,
         transportLimits: { maxChunkedUploadBytes: 1024 },
       });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("keeps Source limits unavailable for older or unreachable Renderer connections", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const { call, forward } = catalogFixture(store);
+      forward.mockResolvedValueOnce({
+        result: {
+          structuredContent: { success: true, result: { capabilities: {} } },
+        },
+      });
+      const legacy = await call("get_renderer_capabilities", {});
+      expect(legacy).toHaveProperty(capabilitiesPath, {});
+
+      forward.mockRejectedValueOnce(new Error("Renderer disconnected"));
+      const unreachable = await call("get_renderer_capabilities", {}, true);
+      expect(unreachable).toMatchObject({
+        result: {
+          structuredContent: {
+            success: false,
+            error: { code: "renderer_unavailable" },
+          },
+        },
+      });
+      expect(unreachable).not.toHaveProperty(capabilitiesPath);
     } finally {
       store.close();
     }
