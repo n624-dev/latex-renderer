@@ -202,6 +202,10 @@ A routine rotation performed after this migration links the replacement key to t
 
 Lineage preserves access during routine secret replacement and keeps the original key ID on each Job. Independently issued keys stay isolated, including keys under the same service account.
 
+## Migration 033: Direct revision change history
+
+Project revision history can now record direct saved-file updates and deletions, not only Draft saves. The migration rebuilds `project_revision_changes` so that `draft_version` is optional and copies existing rows unchanged. A direct edit records its parent revision, change description and conditions version with no Draft version. Existing history pages keep returning only Draft saves unless a client sets `history.includeDirectEdits`.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for
