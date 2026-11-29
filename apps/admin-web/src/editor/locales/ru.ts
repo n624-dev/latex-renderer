@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "Восстановить несохранённые изменения",
+    discardUnsaved: "Отбросить несохранённые изменения",
     reviewConflict: "Проверить конфликт правок",
     saveUnsavedCopy: "Сохранить копию",
     currentServerFile: "Версия на сервере",

@@ -59,9 +59,18 @@ describe("database migration 002", () => {
     });
     expect(migrated.users.get("user_disabled")).toMatchObject({
       access_subject: "subject-disabled",
+      access_subject_linked_at: "2026-01-05T00:00:00Z",
+      access_subject_generation: 1,
       role: "admin",
       status: "disabled",
     });
+    expect(
+      migrated.raw
+        .prepare(
+          "SELECT owner_user_id FROM service_accounts WHERE id='sa_legacy'",
+        )
+        .get(),
+    ).toEqual({ owner_user_id: "user_owner" });
     expect(migrated.raw.prepare("PRAGMA foreign_key_check").all()).toHaveLength(
       0,
     );
@@ -77,6 +86,76 @@ describe("database migration 002", () => {
 
     expect(() => migrated.migrate()).not.toThrow();
     migrated.close();
+  });
+
+  it("rolls back before committing 002 when a foreign key is invalid and can retry", () => {
+    using db = new DatabaseSync(":memory:");
+    db.exec(initialSql);
+    seedLegacyUsers(db);
+    db.exec(`
+      PRAGMA busy_timeout=1234;
+      PRAGMA foreign_keys=OFF;
+      INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+        VALUES ('sa_orphan','user_missing','Orphan','generic','date','date');
+      PRAGMA foreign_keys=ON;
+    `);
+    const schemaBefore = normalizedSchema(db);
+    const users = db.prepare("SELECT * FROM users ORDER BY id");
+    const usersBefore = users.all();
+    const marker = db.prepare(
+      "SELECT applied_at FROM schema_migrations WHERE version=2",
+    );
+
+    expect(() => applyDatabaseMigrations(db)).toThrow(
+      "Database migration 2 introduced 1 foreign-key violation(s)",
+    );
+    expect(db.isTransaction).toBe(false);
+    expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({
+      foreign_keys: 1,
+    });
+    expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+    expect(marker.get()).toBeUndefined();
+    expect(normalizedSchema(db)).toEqual(schemaBefore);
+    expect(users.all()).toEqual(usersBefore);
+
+    db.exec("UPDATE service_accounts SET owner_user_id='user_owner'");
+    applyDatabaseMigrations(db);
+    expect(marker.get()).toBeDefined();
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({
+      foreign_keys: 1,
+    });
+    expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+  });
+
+  it("preserves link metadata when 002 was already applied by the numbered SQL", () => {
+    using db = new DatabaseSync(":memory:");
+    db.exec(initialSql);
+    seedLegacyUsers(db);
+    db.exec(deploymentMigration);
+    db.exec(`
+      UPDATE users SET access_subject_generation=3, access_subject_linked_at='relinked'
+        WHERE id='user_owner';
+      UPDATE schema_migrations SET applied_at='standalone' WHERE version=2;
+    `);
+
+    applyDatabaseMigrations(db);
+
+    expect(
+      db
+        .prepare(
+          "SELECT access_subject_generation, access_subject_linked_at FROM users WHERE id='user_owner'",
+        )
+        .get(),
+    ).toEqual({
+      access_subject_generation: 3,
+      access_subject_linked_at: "relinked",
+    });
+    expect(
+      db
+        .prepare("SELECT applied_at FROM schema_migrations WHERE version=2")
+        .get(),
+    ).toEqual({ applied_at: "standalone" });
   });
 
   it("accepts multiple NULL subjects but rejects duplicate linked subjects", () => {

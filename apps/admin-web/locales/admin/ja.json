@@ -217,6 +217,8 @@
   "filter": "絞り込む",
   "filters": "絞り込み",
   "finished": "完了",
+  "firstPagePreviewFailed": "1ページ目のプレビューを生成できませんでした。",
+  "firstPagePreviewMissing": "1ページ目のプレビューがありません。",
   "fonts": "フォント",
   "generalPurposeCli": "汎用CLI",
   "getSvgLog": "SVGログを取得",

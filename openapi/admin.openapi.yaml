@@ -6,6 +6,13 @@ info:
     Administrative API used by the authenticated Web UI and administration CLI.
     Browser login endpoints are rooted at `/auth` on the same origin.
 
+    Jobs and Sources operations return 401 for missing or invalid credentials
+    and 403 for insufficient permissions or invalid origin or CSRF credentials.
+    Both credentials require an active administrator or owner. The emergency
+    `admin:*` scope satisfies the API key scope checks. Bodies larger than 64 KiB
+    receive 413. Mutations receive 503 when Admin writes are disabled.
+    Error responses contain an `error` object with `code` and `message` strings.
+
     Use `/admin/api/v1` on both Standalone and Cloudflare.
     Standalone serves `/admin/v1` as a deprecated compatibility alias and
     includes the RFC 9745 `Deprecation` response header on that prefix.
@@ -227,18 +234,20 @@ paths:
   /jobs:
     get:
       summary: List render jobs
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
-        - $ref: "#/components/parameters/Query"
+        - { in: query, name: query, schema: { type: string } }
         - { in: query, name: status, schema: { type: string } }
         - { in: query, name: sourceId, schema: { type: string } }
       responses:
-        "200": { description: Jobs }
+        "200": { $ref: "#/components/responses/AdminPage" }
+        "400": { description: Invalid cursor or page size }
   /jobs/render-targets:
     get:
-      summary: List active render identities available to the administrator Web UI
-      description: Returns identifiers and labels only. API key secrets and hashes are never returned.
+      summary: List active render identities available to administrators
+      description: Requires an administrator session or an admin API key with `admin:jobs:write`. Returns identifiers and labels only. API key secrets and hashes are never returned.
       responses:
         "200":
           description: Eligible active service accounts and render API keys
@@ -254,54 +263,52 @@ paths:
                   sourceLimits: { $ref: "#/components/schemas/SourceLimits" }
   /jobs/render-tickets:
     post:
-      summary: Create a render job from the authenticated administrator Web UI
+      summary: Create a render job from a ZIP upload or retained Source
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new Job returns 201 and an idempotent replay returns 200. The ZIP size is in bytes and is bounded by the deployment's maxUploadBytes, which defaults to 20971520. Only ZIP-based requests include upload credentials.
       parameters:
-        - in: header
-          name: X-CSRF-Token
-          required: true
-          schema: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
-        - in: header
-          name: Idempotency-Key
-          required: true
-          schema: { type: string, minLength: 16, maxLength: 200 }
+        - $ref: "#/components/parameters/BrowserCsrf"
+        - $ref: "#/components/parameters/JobIdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AdminRenderTicketRequest" }
       responses:
-        "201":
-          description: Job reserved and short-lived tickets issued
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/RenderTicket" }
-        "200":
-          description: Existing idempotent job and freshly issued short-lived tickets
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/RenderTicket" }
+        "201": { $ref: "#/components/responses/AdminRenderTicket" }
+        "200": { $ref: "#/components/responses/AdminRenderTicket" }
         "409":
           {
-            description: The selected render identity is unavailable or the idempotency key conflicts,
+            description: The render identity or Source is unavailable,
+            or the request conflicts,
           }
+        "400": { description: Invalid body or idempotency key }
+        "404": { description: Idempotent Job no longer exists }
+        "410": { description: Original upload reservation expired }
+        "422": { description: Invalid or missing entrypoint }
+        "429": { description: Render quota exceeded }
+        "503": { description: Rendering temporarily unavailable }
   /jobs/source-tickets:
     post:
       summary: Reserve or reuse a Source for administrator registration and rendering
-      description: The selected render key identifies the user who owns the Source and the service account authorized to upload it.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. The selected render key identifies the Source owner and uploader. The ZIP size in bytes is bounded by the deployment's maxUploadBytes, which defaults to 20971520. A replay or reuse returns 200 and a new reservation returns 201.
       parameters:
         - $ref: "#/components/parameters/BrowserCsrf"
-        - in: header
-          name: Idempotency-Key
-          required: true
-          schema: { type: string, minLength: 16, maxLength: 200 }
+        - $ref: "#/components/parameters/JobIdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AdminSourceTicketRequest" }
       responses:
-        "200": { description: Existing ready or idempotent Source }
-        "201": { description: Source reserved }
+        "200": { $ref: "#/components/responses/AdminSourceTicket" }
+        "201": { $ref: "#/components/responses/AdminSourceTicket" }
+        "400": { description: Invalid body or idempotency key }
+        "404": { description: Idempotent Source no longer exists }
+        "409":
+          { description: Render identity unavailable or reservation conflict }
+        "410": { description: Original Source reservation is no longer usable }
+        "429": { description: Storage quota exceeded }
+        "503": { description: Source writes temporarily unavailable }
   /jobs/source-refs:
     post:
       summary: Issue a Remote MCP reference for a completed Source using the selected render identity
@@ -320,59 +327,107 @@ paths:
                 apiKeyId: { type: string, minLength: 1, maxLength: 128 }
                 sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
       responses:
-        "201":
-          description: Short-lived Source reference
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [sourceRef, expiresAt]
-                properties:
-                  sourceRef: { type: string }
-                  expiresAt: { type: string, format: date-time }
+        "201": { $ref: "#/components/responses/AdminSourceReference" }
         "403": { description: Insufficient privileges }
         "409":
           {
             description: The selected identity is unavailable or has no matching ready Source,
           }
+        "400": { description: Invalid request body }
+        "503": { description: Source writes temporarily unavailable }
   /jobs/bulk-delete:
     post:
       summary: Mark up to 100 terminal jobs for deletion
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
+      parameters:
+        - $ref: "#/components/parameters/BrowserCsrf"
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/BulkDeleteJobsRequest" }
       responses:
-        "202": { description: Accepted job IDs }
+        "202":
+          description: Accepted job IDs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted: { type: array, items: { type: string } }
+        "400": { description: Invalid request body }
   /jobs/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
     get:
       summary: Get a render job
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       responses:
-        "200": { description: Job }
+        "200":
+          description: Job with its status, artifacts and previews
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/AdminResourceSummary"
+                  - required: [artifacts, previews]
+                    properties:
+                      artifacts: { type: array, items: { type: object } }
+                      previews: { type: array, items: { type: object } }
+        "404": { description: Job not found }
     delete:
       summary: Mark a terminal render job for deletion
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
+      parameters:
+        - $ref: "#/components/parameters/BrowserCsrf"
       responses:
         "202": { description: Deletion requested }
+        "404": { description: Job not found }
+        "409": { description: Job cannot be deleted in its current state }
   /jobs/{id}/cancel:
     post:
       summary: Request cancellation
-      parameters: [{ $ref: "#/components/parameters/Id" }]
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
+      parameters:
+        - $ref: "#/components/parameters/BrowserCsrf"
+        - $ref: "#/components/parameters/Id"
       responses:
-        "202": { description: Cancellation requested }
+        "202":
+          description: Cancellation requested
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, cancelRequestedAt]
+                properties:
+                  id: { type: string }
+                  cancelRequestedAt: { type: string, format: date-time }
+        "404": { description: Job not found }
+        "409": { description: Job cannot be canceled }
   /jobs/{id}/retry:
     post:
       summary: Retry a terminal job
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new retry returns 202 and an idempotent replay returns 200.
       parameters:
+        - $ref: "#/components/parameters/BrowserCsrf"
         - $ref: "#/components/parameters/Id"
-        - in: header
-          name: Idempotency-Key
-          required: true
-          schema: { type: string, minLength: 16, maxLength: 200 }
+        - $ref: "#/components/parameters/JobIdempotencyKey"
       responses:
-        "202": { description: Retry created }
+        "200": { $ref: "#/components/responses/AdminJobRetry" }
+        "202": { $ref: "#/components/responses/AdminJobRetry" }
+        "400": { description: Missing or invalid idempotency key }
+        "404": { description: Job not found }
+        "409":
+          {
+            description: Job cannot be retried or the idempotency key conflicts,
+          }
+        "410":
+          {
+            description: Original Source or the idempotent Retry Job is unavailable,
+          }
+        "429": { description: Render quota exceeded }
+        "503": { description: Rendering temporarily unavailable }
   /jobs/{id}/access-ticket:
     post:
       summary: Issue a fresh short-lived ticket for an existing render job
@@ -381,17 +436,7 @@ paths:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/BrowserCsrf"
       responses:
-        "200":
-          description: Existing Job and its renewed ticket
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [jobId, jobTicket, expiresAt]
-                properties:
-                  jobId: { type: string }
-                  jobTicket: { type: string }
-                  expiresAt: { type: string, format: date-time }
+        "200": { $ref: "#/components/responses/SourceRenderTicket" }
         "403":
           {
             description: Insufficient privileges or the Job identity was revoked,
@@ -401,6 +446,7 @@ paths:
           {
             description: Job is unavailable or its artifact retention has expired,
           }
+        "503": { description: Ticket signing unavailable }
   /jobs/{id}/retry-svg:
     post:
       summary: Retry SVG generation using the PDF from an existing job
@@ -408,10 +454,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/BrowserCsrf"
-        - in: header
-          name: Idempotency-Key
-          required: true
-          schema: { type: string, minLength: 16, maxLength: 200 }
+        - $ref: "#/components/parameters/JobIdempotencyKey"
       responses:
         "200":
           description: Existing SVG retry returned for the same idempotency key
@@ -431,26 +474,39 @@ paths:
             description: Job cannot be retried or the idempotency key conflicts,
           }
         "503": { description: Rendering temporarily unavailable }
+        "429": { description: Render quota exceeded }
   /jobs/{id}/artifacts/{path}:
     get:
-      summary: Download a retained Job artifact through the administrator session
+      summary: Download a retained Job artifact with administrator authorization
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
         - $ref: "#/components/parameters/Id"
         - in: path
           name: path
           required: true
-          description: Nested relative artifact path, including svg/manifest.json and svg/objects/*.svg.
+          description: Nested relative artifact path supplied by Job detail, including svg/manifest.json and svg/objects/*.svg.
           schema: { type: string, minLength: 1, maxLength: 512 }
         - in: query
           name: disposition
-          schema: { type: string, enum: [attachment, inline] }
+          description: Only PDFs support inline delivery.
+          schema:
+            { type: string, enum: [attachment, inline], default: attachment }
       responses:
-        "200": { description: Integrity-labelled artifact stream }
-        "410": { description: Job artifact retention has expired }
+        "200":
+          description: Integrity-labelled artifact stream
+          content:
+            {
+              application/pdf: {},
+              image/svg+xml: {},
+              application/json: {},
+              text/plain: {},
+            }
+        "410": { description: Job or artifact is no longer available }
+        "404": { description: Artifact path is invalid or artifact is missing }
   /jobs/{id}/archive:
     get:
       summary: Stream all retained Job artifacts as a ZIP archive
-      description: The archive is assembled as a bounded stream; artifacts are not aggregated in browser or server memory.
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`. The archive is assembled as a bounded stream; artifacts are not aggregated in browser or server memory.
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -459,73 +515,100 @@ paths:
           content:
             application/zip: {}
         "404": { description: No downloadable artifacts exist }
-        "410": { description: Job artifact retention has expired }
+        "410": { description: Job or artifact is no longer available }
   /jobs/{id}/previews/{name}:
     get:
-      summary: View or download a retained page preview through the administrator session
+      summary: View a retained page preview inline
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
         - $ref: "#/components/parameters/Id"
         - in: path
           name: name
           required: true
+          description: Page number from 1 to 100.
           schema: { type: string, pattern: "^page-[0-9]{1,3}\\.png$" }
-        - in: query
-          name: disposition
-          schema: { type: string, enum: [attachment, inline] }
       responses:
-        "200": { description: Integrity-labelled PNG stream }
+        "200":
+          description: Integrity-labelled PNG stream
+          content: { image/png: {} }
         "404": { description: PDF or page unavailable }
         "503":
           description: Preview pending or bounded queue unavailable
           headers:
             Retry-After:
               schema: { type: integer, minimum: 1 }
-        "410": { description: Job artifact retention has expired }
+        "410": { description: Job or artifact is no longer available }
+        "409":
+          { description: Preview generation failed or the page is ambiguous }
   /sources:
     get:
-      summary: List retained Sources and their related Jobs
+      summary: List retained Sources with jobCount and latestJob for each Source
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
-        - $ref: "#/components/parameters/Query"
+        - { in: query, name: query, schema: { type: string } }
         - { in: query, name: status, schema: { type: string } }
       responses:
-        "200": { description: Sources }
+        "200": { $ref: "#/components/responses/AdminPage" }
+        "400": { description: Invalid cursor or page size }
   /sources/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
     get:
       summary: Get Source paths, entrypoints, retention, and related Jobs
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
       responses:
-        "200": { description: Source }
+        "200":
+          description: Source with a cursor-paginated page of related Jobs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSourceDetail" }
+        "400": { description: Invalid cursor or page size }
+        "404": { description: Source not found }
     delete:
       summary: Delete an unreferenced retained Source
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
+      parameters:
+        - $ref: "#/components/parameters/BrowserCsrf"
       responses:
         "202": { description: Deletion requested }
         "409": { description: Retained Jobs still reference the Source }
+        "404": { description: Source not found }
   /sources/{id}/render:
     post:
-      summary: Create a new Job from an existing Source and selected entrypoint
+      summary: Create a Job from an existing Source and selected entrypoint
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new Job returns 201 and an idempotent replay returns 200.
       parameters:
+        - $ref: "#/components/parameters/BrowserCsrf"
         - $ref: "#/components/parameters/Id"
-        - in: header
-          name: Idempotency-Key
-          required: true
-          schema: { type: string, minLength: 16, maxLength: 200 }
+        - $ref: "#/components/parameters/JobIdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/SourceRenderRequest" }
       responses:
-        "201": { description: Job created }
+        "200": { $ref: "#/components/responses/SourceRenderTicket" }
+        "201": { $ref: "#/components/responses/SourceRenderTicket" }
+        "400": { description: Invalid body or idempotency key }
+        "404": { description: Idempotent Job no longer exists }
+        "409":
+          {
+            description: Source or render identity unavailable or idempotency key conflicts,
+          }
+        "422": { description: Invalid or missing entrypoint }
+        "429": { description: Render quota exceeded }
+        "503": { description: Rendering temporarily unavailable }
   /sources/{id}/source-ref:
     post:
       summary: Issue a short-lived Remote MCP reference for a retained Source
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
+        - $ref: "#/components/parameters/BrowserCsrf"
         - $ref: "#/components/parameters/Id"
       requestBody:
         required: true
@@ -533,7 +616,13 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/SourceReferenceRequest" }
       responses:
-        "201": { description: Source reference issued }
+        "201": { $ref: "#/components/responses/AdminSourceReference" }
+        "400": { description: Invalid request body }
+        "409":
+          {
+            description: Render identity unavailable or Source is not ready for that identity,
+          }
+        "503": { description: Source writes temporarily unavailable }
   /tex-environment/state:
     get:
       summary: Read persisted desired, current, previous, and active TeX image state
@@ -995,6 +1084,11 @@ components:
       name: X-CSRF-Token
       description: Required when authenticating a mutation with a browser session.
       schema: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+    JobIdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 200 }
     Id:
       in: path
       name: id
@@ -1013,6 +1107,71 @@ components:
       in: query
       name: query
       schema: { type: string, maxLength: 500 }
+  responses:
+    AdminPage:
+      description: Cursor-paginated items and total matching count
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, nextCursor, hasMore, total]
+            properties:
+              items:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/AdminResourceSummary" },
+                }
+              nextCursor: { type: [string, "null"] }
+              hasMore: { type: boolean }
+              total: { type: integer, minimum: 0 }
+    AdminRenderTicket:
+      description: Render Job ticket with upload credentials when a ZIP upload is required
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/RenderTicket"
+              - $ref: "#/components/schemas/SourceRenderTicket"
+    AdminSourceTicket:
+      description: Source reservation with upload credentials when an upload is required
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [sourceId, uploadRequired, expiresAt]
+            properties:
+              sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+              uploadRequired: { type: boolean }
+              expiresAt: { type: string, format: date-time }
+              uploadTicket: { type: string, minLength: 16 }
+              uploadUrl: { type: string, format: uri }
+            if: { properties: { uploadRequired: { const: true } } }
+            then: { required: [uploadTicket, uploadUrl] }
+    AdminSourceReference:
+      description: Short-lived Source reference
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [sourceRef, expiresAt]
+            properties:
+              sourceRef: { type: string }
+              expiresAt: { type: string, format: date-time }
+    SourceRenderTicket:
+      description: Short-lived ticket for an existing Job
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SourceRenderTicket" }
+    AdminJobRetry:
+      description: Identifier of the new or replayed Retry Job and its original Job
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, retryOfJobId]
+            properties:
+              id: { type: string }
+              retryOfJobId: { type: string }
   schemas:
     SourceLimits:
       type: object
@@ -1366,24 +1525,27 @@ components:
           required: [apiKeyId, size, sha256]
           properties:
             apiKeyId: { type: string, minLength: 1, maxLength: 128 }
-            size: { type: integer, minimum: 1, maximum: 20971520 }
+            size: { type: integer, minimum: 1 }
             sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
             outputs: { $ref: "#/components/schemas/RenderOutputs" }
+            engine: { $ref: "#/components/schemas/AdminRenderEngine" }
         - type: object
           additionalProperties: false
           required: [apiKeyId, sourceId]
           properties:
             apiKeyId: { type: string, minLength: 1, maxLength: 128 }
             sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
-            entrypoint: { type: string, maxLength: 2048, default: main.tex }
+            entrypoint:
+              { type: string, minLength: 1, maxLength: 2048, default: main.tex }
             outputs: { $ref: "#/components/schemas/RenderOutputs" }
+            engine: { $ref: "#/components/schemas/AdminRenderEngine" }
     AdminSourceTicketRequest:
       type: object
       additionalProperties: false
       required: [apiKeyId, size, sha256]
       properties:
         apiKeyId: { type: string, minLength: 1, maxLength: 128 }
-        size: { type: integer, minimum: 1, maximum: 20971520 }
+        size: { type: integer, minimum: 1 }
         sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
     BulkDeleteJobsRequest:
       type: object
@@ -1401,7 +1563,8 @@ components:
       required: [apiKeyId]
       properties:
         apiKeyId: { type: string, minLength: 1, maxLength: 128 }
-        entrypoint: { type: string, minLength: 1, maxLength: 240 }
+        entrypoint:
+          { type: string, minLength: 1, maxLength: 240, default: main.tex }
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
     SourceReferenceRequest:
       type: object
@@ -1455,6 +1618,47 @@ components:
           type: string
           enum: [reject-new-jobs, read-only, lockdown]
         reason: { type: string, minLength: 1, maxLength: 500 }
+    AdminRenderEngine:
+      type: string
+      enum: [lualatex, pdflatex, xelatex, uplatex, platex]
+      default: lualatex
+    AdminResourceSummary:
+      type: object
+      required: [id, status, created_at]
+      properties:
+        id: { type: string }
+        status: { type: string }
+        created_at: { type: string }
+    AdminSource:
+      type: object
+      required: [id, status, size, entrypoints, jobs, deletable]
+      properties:
+        id: { type: string }
+        status: { type: string }
+        size: { type: integer, description: Source ZIP size in bytes }
+        entrypoints: { type: array, items: { type: string } }
+        jobs:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/AdminResourceSummary" },
+          }
+        deletable: { type: boolean }
+    AdminSourceDetail:
+      allOf:
+        - $ref: "#/components/schemas/AdminSource"
+        - required: [paths, jobsNextCursor, jobsHasMore]
+          properties:
+            paths: { type: array, items: { type: string } }
+            jobsNextCursor: { type: [string, "null"] }
+            jobsHasMore: { type: boolean }
+    SourceRenderTicket:
+      type: object
+      additionalProperties: false
+      required: [jobId, jobTicket, expiresAt]
+      properties:
+        jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+        jobTicket: { type: string, minLength: 16 }
+        expiresAt: { type: string, format: date-time }
     RenderOutputs:
       type: array
       default: [pdf]
@@ -1462,14 +1666,15 @@ components:
       maxItems: 2
       uniqueItems: true
       items: { type: string, enum: [pdf, svg] }
+      contains: { const: pdf }
     RenderTicket:
       type: object
       additionalProperties: false
       required: [jobId, uploadTicket, jobTicket, uploadUrl, expiresAt]
       properties:
         jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
-        uploadTicket: { type: string }
-        jobTicket: { type: string }
+        uploadTicket: { type: string, minLength: 16 }
+        jobTicket: { type: string, minLength: 16 }
         uploadUrl: { type: string, format: uri }
         expiresAt: { type: string, format: date-time }
   securitySchemes:

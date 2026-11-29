@@ -926,8 +926,8 @@ describe("public and administrative Web", () => {
     expect(adminScript).toContain("watchAdminJob");
     expect(adminScript).toContain('esc(adminMessage("previousPage"))');
     expect(adminScript).toContain('esc(adminMessage("nextPage"))');
-    expect(adminScript).toContain(
-      'img.alt=adminMessage("previewPageNumber",{page})',
+    expect(adminScript).toMatch(
+      /img\.alt\s*=\s*adminMessage\("previewPageNumber",\s*\{\s*page\s*\}\)/,
     );
     expect(adminScript).toContain("数十分〜数時間");
     expect(adminScript).toContain("CPU・ディスク容量");

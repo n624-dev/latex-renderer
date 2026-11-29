@@ -217,6 +217,8 @@
   "filter": "Suodata",
   "filters": "Suodattimet",
   "finished": "Päättymisaika",
+  "firstPagePreviewFailed": "Ensimmäisen sivun esikatselua ei voitu luoda.",
+  "firstPagePreviewMissing": "Ensimmäisen sivun esikatselu ei ole saatavilla.",
   "fonts": "Fontit",
   "generalPurposeCli": "Yleinen komentorivityökalu",
   "getSvgLog": "Hae SVG-loki",

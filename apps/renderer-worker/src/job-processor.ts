@@ -1,10 +1,11 @@
 import { chmod, copyFile, lstat, mkdir, rename, rm } from "node:fs/promises";
 import { constants } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { RendererDatabase, WorkerJobRow } from "@latex-renderer/database";
 import { newId, nowIso } from "@latex-renderer/shared";
 import {
   syncArtifactTree,
+  syncDirectory,
   syncPublishedAncestors,
 } from "../../../deploy/scripts/durable-storage.mjs";
 import { prepareSourceInput } from "./source-tree-cache.js";
@@ -115,6 +116,7 @@ export async function processJob(
   let published = false,
     committed = false,
     workCacheStored = false;
+  const attemptState = { removed: false };
   let rendererInput = extracted,
     releaseInput = () => {};
   const needsOutputCleanup = (): boolean => published && !committed;
@@ -409,6 +411,10 @@ export async function processJob(
       await rename(candidateOutput, output);
       published = true;
       await syncPublishedAncestors(output, config.storageRoot);
+      // A terminal job no longer has a lease for recovery to clean its attempt.
+      await rm(attempt, { recursive: true, force: true });
+      attemptState.removed = true;
+      await syncDirectory(dirname(attempt));
       committed = database.transaction(() => {
         const finalRuntime = database.worker.runtimeState(job.id);
         if (finalRuntime === undefined)
@@ -451,7 +457,9 @@ export async function processJob(
               artifactId,
               sourceMap.sha256,
               sourceMap.size,
-              database.drafts.renderInput(job.id)?.files.map(({ path }) => path),
+              database.drafts
+                .renderInput(job.id)
+                ?.files.map(({ path }) => path),
             );
           if (artifact.type === "pdf" && pageCount !== undefined)
             database.previews.register({
@@ -564,7 +572,8 @@ export async function processJob(
     }
   }
   if (needsOutputCleanup()) await rm(output, { recursive: true, force: true });
-  await rm(attempt, { recursive: true, force: true });
+  if (!attemptState.removed)
+    await rm(attempt, { recursive: true, force: true });
   if (needsWorkCacheRelease())
     database.drafts.releaseWorkCache(job.id, job.lease_generation);
   releaseInput();

@@ -217,6 +217,8 @@
   "filter": "필터 적용",
   "filters": "필터",
   "finished": "완료 시각",
+  "firstPagePreviewFailed": "첫 페이지 미리보기를 생성하지 못했습니다.",
+  "firstPagePreviewMissing": "첫 페이지 미리보기가 없습니다.",
   "fonts": "글꼴",
   "generalPurposeCli": "범용 CLI",
   "getSvgLog": "SVG 로그 가져오기",

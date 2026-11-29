@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "저장하지 않은 변경 사항 복원",
+    discardUnsaved: "저장하지 않은 변경 사항 삭제",
     reviewConflict: "편집 충돌 확인",
     saveUnsavedCopy: "사본 저장",
     currentServerFile: "서버 버전",

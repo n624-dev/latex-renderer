@@ -217,6 +217,8 @@
   "filter": "Filtrar",
   "filters": "Filtros",
   "finished": "Fim",
+  "firstPagePreviewFailed": "Não foi possível gerar a pré-visualização da primeira página.",
+  "firstPagePreviewMissing": "A pré-visualização da primeira página não está disponível.",
   "fonts": "Tipos de letra",
   "generalPurposeCli": "CLI de uso geral",
   "getSvgLog": "Obter registo SVG",

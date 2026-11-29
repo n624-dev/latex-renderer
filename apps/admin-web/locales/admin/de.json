@@ -217,6 +217,8 @@
   "filter": "Filtern",
   "filters": "Filter",
   "finished": "Ende",
+  "firstPagePreviewFailed": "Die Vorschau der ersten Seite konnte nicht erstellt werden.",
+  "firstPagePreviewMissing": "Die Vorschau der ersten Seite ist nicht verfügbar.",
   "fonts": "Schriftarten",
   "generalPurposeCli": "Allgemeine CLI",
   "getSvgLog": "SVG-Protokoll abrufen",

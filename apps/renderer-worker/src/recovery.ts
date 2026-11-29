@@ -9,8 +9,14 @@ export async function recoverStaleLeases(
   config: WorkerConfig,
 ): Promise<void> {
   for (const job of database.worker.staleLeases(nowIso())) {
+    // A retry fences the previous recovery claim but cleans the same attempt.
+    const recovery = /:recovery:(\d+)(?::(\d+))?$/.exec(job.lease_owner);
+    const attemptGeneration =
+      Number(recovery?.[1]) === job.lease_generation
+        ? Number(recovery?.[2] ?? job.lease_generation - 1)
+        : job.lease_generation;
     const claimedAt = nowIso(),
-      recoveryOwner = `${config.workerId}:recovery:${job.lease_generation + 1}`,
+      recoveryOwner = `${config.workerId}:recovery:${job.lease_generation + 1}:${attemptGeneration}`,
       recoveryGeneration = database.transaction(() =>
         database.worker.claimExpiredLease(
           job,
@@ -40,7 +46,7 @@ export async function recoverStaleLeases(
       await pruneRecoveredStageAttempt(
         database,
         config,
-        job,
+        { id: job.id, lease_generation: attemptGeneration },
         recoveryOwner,
         recoveryGeneration,
       );

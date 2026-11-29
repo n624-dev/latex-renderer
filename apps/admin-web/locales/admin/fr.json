@@ -217,6 +217,8 @@
   "filter": "Filtrer",
   "filters": "Filtres",
   "finished": "Fin",
+  "firstPagePreviewFailed": "L’aperçu de la première page n’a pas pu être généré.",
+  "firstPagePreviewMissing": "L’aperçu de la première page est indisponible.",
   "fonts": "Polices",
   "generalPurposeCli": "CLI générique",
   "getSvgLog": "Récupérer le journal SVG",

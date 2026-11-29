@@ -217,6 +217,8 @@
   "filter": "Filtruj",
   "filters": "Filtry",
   "finished": "Koniec",
+  "firstPagePreviewFailed": "Nie udało się wygenerować podglądu pierwszej strony.",
+  "firstPagePreviewMissing": "Podgląd pierwszej strony jest niedostępny.",
   "fonts": "Czcionki",
   "generalPurposeCli": "Uniwersalny CLI",
   "getSvgLog": "Pobierz dziennik SVG",
