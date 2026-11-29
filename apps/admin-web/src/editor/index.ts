@@ -122,7 +122,8 @@ export async function installEditor(
     "[data-theme-toggle]",
   );
   const regionalWebFonts = JSON.parse(
-    document.querySelector<HTMLMetaElement>('meta[name="regional-web-fonts"]')?.content ?? "{}",
+    document.querySelector<HTMLMetaElement>('meta[name="regional-web-fonts"]')
+      ?.content ?? "{}",
   ) as Partial<Record<string, string>>;
   const displayTheme = () => {
     if (!themeToggle) return;
@@ -140,7 +141,8 @@ export async function installEditor(
   const displayLanguage = () => {
     section.lang = locale;
     document.documentElement.lang = locale;
-    const regionalFont = document.querySelector<HTMLLinkElement>("#regional-web-font");
+    const regionalFont =
+      document.querySelector<HTMLLinkElement>("#regional-web-font");
     const href = regionalWebFonts[locale];
     if (!href) regionalFont?.remove();
     else if (regionalFont) {
@@ -198,6 +200,7 @@ export async function installEditor(
   const settingsDialog = element("editor-settings-dialog", HTMLDialogElement);
   const revisionOutputs = element("editor-revision-outputs", HTMLSelectElement);
   const saveStatus = element("editor-save-status");
+  const retrySave = element("editor-retry-save", HTMLButtonElement);
   const reviewConflict = element("editor-review-conflict", HTMLButtonElement);
   const saveCopy = element("editor-save-copy", HTMLButtonElement);
   const previewStatus = element("editor-preview-status");
@@ -341,7 +344,8 @@ export async function installEditor(
     }
     if (building.has(status)) return;
     errorTab.hidden = !buildFailures.has(status);
-    if (errorTab.hidden && layout.dataset.panel === "errors") showPanel("source");
+    if (errorTab.hidden && layout.dataset.panel === "errors")
+      showPanel("source");
   }
 
   language.addEventListener("change", () => {
@@ -393,6 +397,11 @@ export async function installEditor(
     return editor !== undefined && editor.state.doc !== savedDocument;
   }
 
+  function resetSaveRetries() {
+    saveRetries = 0;
+    retryDelay = undefined;
+  }
+
   function showVersion() {
     const stale = changed() || shownVersion !== current().version;
     if (shownVersion !== 0)
@@ -402,7 +411,9 @@ export async function installEditor(
   }
 
   function showError(error: unknown, target: HTMLElement) {
-    if ((error as { code?: string } | null)?.code === "DRAFT_VERSION_CONFLICT") {
+    if (
+      (error as { code?: string } | null)?.code === "DRAFT_VERSION_CONFLICT"
+    ) {
       setText(target, "conflict");
       reviewConflict.hidden = false;
     } else if (error instanceof Error) {
@@ -419,12 +430,14 @@ export async function installEditor(
       return save();
     }
     if (!editor || !changed()) return true;
+    retrySave.disabled = true;
     const operation = saveCurrentFile(editor);
     saving = operation;
     try {
       return (await operation) && !changed();
     } finally {
       saving = undefined;
+      retrySave.disabled = false;
     }
   }
 
@@ -436,8 +449,8 @@ export async function installEditor(
     try {
       draft = await writeTextFile(selected, version, text);
       savedDocument = document;
-      saveRetries = 0;
-      retryDelay = undefined;
+      resetSaveRetries();
+      retrySave.hidden = true;
       if (changed()) {
         schedule();
         return true;
@@ -450,13 +463,17 @@ export async function installEditor(
       conflicted =
         (error as { code?: string } | null)?.code === "DRAFT_VERSION_CONFLICT";
       const status = (error as { status?: number } | null)?.status;
-      if (
-        !conflicted && (status === undefined || status === 408 || status === 429 || status >= 500) &&
-        saveRetries < maximumSaveRetries
-      ) {
+      const retryable =
+        !conflicted &&
+        (status === undefined ||
+          status === 408 ||
+          status === 429 ||
+          status >= 500);
+      if (retryable && saveRetries < maximumSaveRetries) {
         retryDelay = Math.min(1000 * 2 ** saveRetries++, 8000);
         schedule();
       }
+      retrySave.hidden = !retryable || !changed();
       saveCopy.hidden = !changed();
       showError(error, saveStatus);
       return false;
@@ -473,9 +490,15 @@ export async function installEditor(
         );
   }
 
-  async function readDraftFile(path: string, version: number, signal = pageController.signal) {
+  async function readDraftFile(
+    path: string,
+    version: number,
+    signal = pageController.signal,
+  ) {
     const query = new URLSearchParams({ path, version: String(version) });
-    return (await request<{ text: string }>(`${base}/file?${query}`, { signal })).text;
+    return (
+      await request<{ text: string }>(`${base}/file?${query}`, { signal })
+    ).text;
   }
 
   async function openFile(path: string) {
@@ -530,8 +553,7 @@ export async function installEditor(
             }),
             EditorView.updateListener.of((update) => {
               if (!update.docChanged) return;
-              saveRetries = 0;
-              retryDelay = undefined;
+              resetSaveRetries();
               setText(saveStatus, "unsaved");
               updateTemplate();
               showVersion();
@@ -764,8 +786,12 @@ export async function installEditor(
         ? await preview.showPng(png, signal)
         : await preview.show(pdf, signal);
     if (
-      !rendered && format === "pdf" && isCurrent() &&
-      (await preview.assetsMissing(AbortSignal.any([signal, AbortSignal.timeout(5000)]))) &&
+      !rendered &&
+      format === "pdf" &&
+      isCurrent() &&
+      (await preview.assetsMissing(
+        AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      )) &&
       isCurrent()
     ) {
       format = "png";
@@ -945,7 +971,10 @@ export async function installEditor(
     status: element("editor-conflict-status"),
     serverText: element("editor-conflict-server"),
     localText: element("editor-conflict-local"),
-    buffer: () => ({ path: selected, unsaved: changed() ? editor?.state.sliceDoc() : undefined }),
+    buffer: () => ({
+      path: selected,
+      unsaved: changed() ? editor?.state.sliceDoc() : undefined,
+    }),
     readDraft: (signal) => request<Draft | null>(base, { signal }),
     readText: readDraftFile,
     writeText: writeTextFile,
@@ -1107,12 +1136,21 @@ export async function installEditor(
     }
   };
   cancel.addEventListener("click", () => void cancelPreview());
-  addEventListener("online", () => {
-    if (!changed()) return;
-    saveRetries = 0;
-    retryDelay = undefined;
-    schedule();
-  }, { signal: pageController.signal });
+  retrySave.addEventListener("click", () => {
+    if (!isAlive() || composing || changing || files.disabled || saving) return;
+    clearTimeout(timer);
+    resetSaveRetries();
+    void save();
+  });
+  addEventListener(
+    "online",
+    () => {
+      if (!changed()) return;
+      resetSaveRetries();
+      schedule();
+    },
+    { signal: pageController.signal },
+  );
   addEventListener("beforeunload", (event) => {
     if (changed()) event.preventDefault();
   });
