@@ -290,7 +290,7 @@ it("confirms policy requests only after atomic rename and reloads the last confi
   }
 });
 
-it("records an interrupted apply on startup without resetting the saved policy", async () => {
+it("persists an interrupted automatic apply on startup without resetting the saved policy", async () => {
   const f = await managerFixture();
   try {
     await f.start();
@@ -299,13 +299,14 @@ it("records an interrupted apply on startup without resetting the saved policy",
       body: automatic,
     });
     const id = "updop_1700000000000_interrupted";
+    const operationPath = join(f.root, "operations", `${id}.json`);
     await fs.writeFile(
       f.statePath,
       JSON.stringify({ ...(await f.disk()), lastOperationId: id }),
     );
     await fs.writeFile(
-      join(f.root, "operations", `${id}.json`),
-      JSON.stringify({ id, type: "apply", status: "running" }),
+      operationPath,
+      JSON.stringify({ id, type: "automatic-apply", status: "running" }),
     );
     await f.start();
     const persisted = await f.disk();
@@ -314,16 +315,54 @@ it("records an interrupted apply on startup without resetting the saved policy",
       lastOperationId: id,
     });
     expect(persisted.lastError).toContain("restarted");
-    expect(await f.request("state")).toMatchObject({
-      status: 200,
-      body: persisted,
+    expect(JSON.parse(await fs.readFile(operationPath, "utf8"))).toMatchObject({
+      id,
+      status: "failed",
+      interrupted: true,
+      error: persisted.lastError,
     });
-    expect(await f.request(`operations/${id}?includeLog=0`)).toMatchObject({
+    const state = await f.request("state");
+    const details = await f.request(`operations/${id}?includeLog=0`);
+    expect(state).toMatchObject({
+      status: 200,
+      body: { ...persisted, lastOperationOutcome: "interrupted" },
+    });
+    expect(details).toMatchObject({
       status: 200,
       body: {
         id,
         status: "failed",
         error: persisted.lastError,
+        outcome: {
+          application: "interrupted",
+          updater: "not-confirmed",
+          complete: false,
+        },
+      },
+    });
+    await f.start();
+    expect(await f.request("state")).toEqual(state);
+    expect(await f.request(`operations/${id}?includeLog=0`)).toEqual(details);
+
+    await fs.writeFile(
+      f.statePath,
+      JSON.stringify({
+        ...persisted,
+        lastOperationId: "updop_newer",
+        lastError: null,
+      }),
+    );
+    await f.start();
+    expect(await f.request(`operations/${id}?includeLog=0`)).toMatchObject({
+      status: 200,
+      body: {
+        id,
+        status: "failed",
+        outcome: {
+          application: "interrupted",
+          updater: "historical",
+          complete: false,
+        },
       },
     });
   } finally {
@@ -376,7 +415,7 @@ it("preserves policy through refresh, apply bookkeeping and a failed persistence
     });
     expect(await f.request(`operations/${id}?includeLog=0`)).toMatchObject({
       status: 200,
-      body: { id, status: "failed" },
+      body: { id, status: "failed", outcome: { application: "failed" } },
     });
     const committed = await f.disk();
     expect(committed).toMatchObject({

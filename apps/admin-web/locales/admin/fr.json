@@ -45,6 +45,7 @@
   "apiKeys": "Clés API",
   "appUpdateScope": "{scope} : consulter les mises à jour ou demander une opération. Le changement de politique, l’actualisation, l’application et le retour en arrière sont réservés aux propriétaires. Le motif est toujours enregistré.",
   "applicationUpdate": "Mise à jour de l’application",
+  "applicationUpdateInterrupted": "La mise à jour de l’application a été interrompue",
   "applicationUpdateOperationFailed": "Mise à jour de l’application : échec de l’opération.",
   "applicationUpdateOperationStarted": "Mise à jour de l’application : opération lancée.",
   "applicationUpdatePolicySaved": "La politique de mise à jour de l’application a été enregistrée.",
