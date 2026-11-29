@@ -82,8 +82,16 @@ async function fixture(
 }
 
 describe("real server-settings Web flow", () => {
-  it("reviews MiB memory values as distinct admission, RAM and additional swap limits", async () => {
+  it("reviews distinct MiB memory limits and a backup preset", async () => {
     const f = await fixture();
+    const schedule = f.page.locator("#setting-backupSchedule");
+    expect(await schedule.inputValue()).toBe("daily");
+    expect(await schedule.locator("option").allTextContents()).toEqual([
+      "毎日",
+      "12 時間ごと",
+      "毎週",
+    ]);
+    await schedule.selectOption({ label: "毎週" });
     await f.page
       .getByRole("spinbutton", {
         name: "開始に必要な空きRAM（MiB）",
@@ -103,6 +111,10 @@ describe("real server-settings Web flow", () => {
       .getByRole("button", { name: "変更内容を確認", exact: true })
       .click();
     await f.page.locator("#confirmation").waitFor({ state: "visible" });
+    expect(f.preview.mock.calls[0]?.[0].backupSchedule).toBe("weekly");
+    expect(await f.page.locator("#summary").textContent()).toContain(
+      "毎日 → 毎週",
+    );
     expect(f.preview.mock.calls[0]?.[0].runtime.limits).toMatchObject({
       minimumAvailableMemoryBytes: 500 * 1024 ** 2,
       maximumMemoryBytes: 2 * 1024 ** 3,

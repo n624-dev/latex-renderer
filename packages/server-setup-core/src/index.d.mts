@@ -130,6 +130,7 @@ export interface ServerSetupReview {
   readonly deployment: ServerSetupDeploymentReview;
   readonly runtime: Readonly<ServerRuntimeReview>;
   readonly idle?: Readonly<ServerIdleReview>;
+  readonly backupSchedule?: "daily" | "every-12-hours" | "weekly";
 }
 export function validateServerRuntimeReview(
   input: unknown,

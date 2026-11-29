@@ -17,6 +17,7 @@ export class ServerInstallStore implements InstallationStore {
     uid?: number,
   );
   parents(path: string, allowMissing?: boolean): Promise<void | false>;
+  sync(path: string): Promise<void>;
   slot(name: string): InstallationSlot;
   read(
     slot: InstallationSlot,

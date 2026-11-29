@@ -58,6 +58,18 @@ async function editSetting(io, item, draft, edited) {
     io.print(
       `${t("allowedValues")} · ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
     );
+  if (name === "backupSchedule") {
+    const selected = await choose(
+      io,
+      item.values.map((value) => t(value)),
+      `${t(item.label)} [${wizardValue(item, current, t)}; ${t("keepValue")}]`,
+    );
+    if (selected >= 0) {
+      draft[name] = item.values[selected];
+      edited.add(name);
+    }
+    return;
+  }
   if (name === backend) {
     const methods = [
       "password",

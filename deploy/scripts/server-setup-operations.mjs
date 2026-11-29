@@ -48,6 +48,8 @@ import {
 } from "../../packages/auth/src/password-kdf.mjs";
 import { ServerSetupSecrets } from "./server-setup-secrets.mjs";
 import { applicationDatabaseIdentity } from "./application-database-file.mjs";
+import { backupTimer } from "./backup-schedule.mjs";
+import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
 
 const slots = [
   "environment",
@@ -179,7 +181,12 @@ async function reviewExisting(candidate, store) {
     unchanged: prepared.unchanged,
     units: prepared.unchanged
       ? []
-      : serverSetupChangeUnits(before, prepared.after),
+      : [
+          ...serverSetupChangeUnits(before, prepared.after),
+          ...(backupScheduleChanged(before, prepared.after)
+            ? [backupTimer]
+            : []),
+        ],
     ownerReady: ready,
   };
 }

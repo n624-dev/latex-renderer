@@ -6,6 +6,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openBackupFile } from "./backup-boundary.mjs";
 import { readFreeFilesystemBytes } from "./disk-space.mjs";
+import { readBackupSchedule } from "./backup-schedule.mjs";
 import {
   backupRetentionCandidates,
   isBackupRetentionProposal,
@@ -76,6 +77,7 @@ export async function handleBackupRequest(
     now = new Date(),
     log = console.error,
     writeState = writeBackupState,
+    backupSchedule = readBackupSchedule,
   } = {},
 ) {
   const match = /^(status|create|verify|retention|prune)(?: ([ -~]+))?\n$/.exec(
@@ -113,12 +115,13 @@ export async function handleBackupRequest(
     const { minFreeStorageBytes, proposedPolicy } =
       parseRetentionOptions(input);
     const { policy, warning } = readLiveBackupRetentionPolicy(databasePath);
-    const [archives, freeBytes, latestVerification, lastRun] =
+    const [archives, freeBytes, latestVerification, lastRun, schedule] =
       await Promise.all([
         listBackupArchives(directory, fs),
         readFreeFilesystemBytes(directory, statfs),
         readVerificationReceipt(receiptPath, { fs }),
         readLastRetentionRun(statePath, { fs }),
+        backupSchedule(),
       ]);
     archives.sort((left, right) => right.name.localeCompare(left.name));
     const planOptions = {
@@ -132,7 +135,7 @@ export async function handleBackupRequest(
       archives,
       freeBytes: Number(freeBytes),
       latestVerification,
-      schedule: "daily",
+      schedule,
       policy,
       lastRun,
       candidates: backupRetentionCandidates({
