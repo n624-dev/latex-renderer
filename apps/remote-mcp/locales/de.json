@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Datei in gespeicherten Projektrevisionen vergleichen",
   "compareSavedRevisionFileDescription": "Vergleicht einen Pfad in zwei gespeicherten Revisionen desselben Projekts. Pfade finden Sie mit list_project_revision_files. Die Texteingabe ist auf 1 MiB pro Revision begrenzt. Binärdateien werden gekennzeichnet. Verwenden Sie nextOffset in UTF-16-Codeeinheiten, bis der Wert null ist.",
   "completeCompileLog": "vollständiges Kompilierprotokoll",
-  "comparePdfCrops": "Gib in compareTo einen zweiten Auftrag und dessen PDF-SHA-256 an. Beide PDFs werden auf derselben physischen Seitennummer mit demselben normalisierten Rechteck zugeschnitten. Ob die Inhalte übereinstimmen, ist unbekannt. Der Status des zweiten Ausschnitts steht in comparison. Zuerst erscheint das primäre Bild, dann das Vergleichsbild. Fehlende Ausschnitte werden übersprungen.",
+  "comparePdfCrops": "Mit compareTo schneidest du denselben Bereich auf derselben Seite im PDF eines zweiten Auftrags aus.",
   "comparisonPdfCropStatus": "PDF-Vergleichsausschnitt: {state}. Auftrag {jobId}, PDF-SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopiert exakt die angegebene gespeicherte Revision. Entfernt eine Datei. Verknüpft die neue unveränderliche Quelle und Projektrevision atomar.",
   "copyAnExactSavedRevisionReplace": "Kopiert exakt die angegebene gespeicherte Revision. Ersetzt eine Datei. Verknüpft die neue unveränderliche Quelle und Projektrevision atomar.",

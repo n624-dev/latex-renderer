@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Jämför en fil i sparade projektrevisioner",
   "compareSavedRevisionFileDescription": "Jämför en sökväg i två sparade revisioner av samma projekt. Hitta sökvägar med list_project_revision_files. Textindata är begränsade till 1 MiB per revision. Binära filer markeras. Fortsätt med nextOffset i UTF-16-kodenheter tills värdet är null.",
   "completeCompileLog": "fullständig kompileringslogg",
-  "comparePdfCrops": "Ange ett andra jobb och PDF-filens SHA-256 i compareTo. Samma fysiska sidnummer och normaliserade rektangel används för båda PDF-filerna. Det är okänt om innehållet motsvarar varandra. Status för det andra utsnittet finns i comparison. Den primära bilden visas först och jämförelsebilden därefter. Utsnitt som saknas utelämnas.",
+  "comparePdfCrops": "Använd compareTo för att beskära samma område på samma sida i PDF-filen för ett annat jobb.",
   "comparisonPdfCropStatus": "PDF-utsnitt för jämförelse: {state}. Jobb {jobId}, PDF-filens SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopierar exakt den angivna sparade revisionen. Tar bort en fil. Kopplar den nya oföränderliga källan och projektrevisionen atomärt.",
   "copyAnExactSavedRevisionReplace": "Kopierar exakt den angivna sparade revisionen. Ersätter en fil. Kopplar den nya oföränderliga källan och projektrevisionen atomärt.",

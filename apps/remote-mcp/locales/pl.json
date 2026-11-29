@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Porównaj plik w zapisanych wersjach projektu",
   "compareSavedRevisionFileDescription": "Porównuje jedną ścieżkę w dwóch zapisanych wersjach tego samego projektu. Użyj list_project_revision_files, aby znaleźć ścieżki. Limit tekstu wejściowego to 1 MiB na wersję. Pliki binarne są oznaczane. Kontynuuj z nextOffset w jednostkach kodu UTF-16 aż do wartości null.",
   "completeCompileLog": "pełny dziennik kompilacji",
-  "comparePdfCrops": "W compareTo podaj drugie zadanie i skrót SHA-256 jego pliku PDF. W obu plikach zostanie wycięty ten sam znormalizowany prostokąt na stronie o tym samym numerze fizycznym. Zgodność treści nie jest znana. Stan drugiego wycinka jest w polu comparison. Najpierw pojawia się obraz podstawowy, potem porównawczy. Brakujące wycinki są pomijane.",
+  "comparePdfCrops": "Użyj compareTo, aby wyciąć ten sam obszar na tej samej stronie pliku PDF innego zadania.",
   "comparisonPdfCropStatus": "Wycinek porównawczego PDF: {state}. Zadanie {jobId}, SHA-256 pliku PDF {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopiuje dokładnie wskazaną zapisaną rewizję. Usuwa jeden plik. Atomowo dołącza nowe niezmienne źródło i rewizję projektu.",
   "copyAnExactSavedRevisionReplace": "Kopiuje dokładnie wskazaną zapisaną rewizję. Zastępuje jeden plik. Atomowo dołącza nowe niezmienne źródło i rewizję projektu.",

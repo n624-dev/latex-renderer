@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Comparer un fichier entre deux révisions enregistrées du projet",
   "compareSavedRevisionFileDescription": "Compare un chemin dans deux révisions enregistrées du même projet. Utilisez list_project_revision_files pour trouver les chemins. Le texte en entrée est limité à 1 Mio par révision. Les fichiers binaires sont signalés. Utilisez nextOffset en unités de code UTF-16 jusqu’à la valeur null.",
   "completeCompileLog": "journal complet de compilation",
-  "comparePdfCrops": "Indiquez dans compareTo une seconde tâche et le SHA-256 de son PDF. Le même numéro de page physique et le même rectangle normalisé sont utilisés pour les deux PDF. La correspondance du contenu est inconnue. L’état du second recadrage figure dans comparison. L’image principale précède l’image de comparaison. Les recadrages indisponibles sont omis.",
+  "comparePdfCrops": "Utilisez compareTo pour recadrer la même zone de la même page dans le PDF d’une autre tâche.",
   "comparisonPdfCropStatus": "Recadrage du PDF de comparaison : {state}. Tâche {jobId}, SHA-256 du PDF {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Copie à l’identique la révision enregistrée indiquée. Supprime un fichier. Rattache en une opération atomique la nouvelle source immuable et la révision du projet.",
   "copyAnExactSavedRevisionReplace": "Copie à l’identique la révision enregistrée indiquée. Remplace un fichier. Rattache en une opération atomique la nouvelle source immuable et la révision du projet.",

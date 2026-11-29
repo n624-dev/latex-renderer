@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Vertaa tiedostoa projektin tallennetuissa versioissa",
   "compareSavedRevisionFileDescription": "Vertaa yhtä polkua saman projektin kahdessa tallennetussa versiossa. Etsi polut komennolla list_project_revision_files. Tekstisyötteen raja on 1 MiB versiota kohti. Binääritiedostot merkitään. Jatka nextOffset-arvolla UTF-16-koodiyksiköissä, kunnes arvo on null.",
   "completeCompileLog": "koko käännösloki",
-  "comparePdfCrops": "Anna compareTo-kentässä toinen työ ja sen PDF-tiedoston SHA-256-tiiviste. Molemmista PDF-tiedostoista rajataan sama fyysinen sivunumero ja sama normalisoitu suorakulmio. Sisällön vastaavuutta ei tiedetä. Toisen rajauksen tila on comparison-kentässä. Ensisijainen kuva näytetään ensin ja vertailukuva sen jälkeen. Puuttuvat rajaukset ohitetaan.",
+  "comparePdfCrops": "Käytä compareTo-kenttää rajataksesi saman alueen samalta sivulta toisen työn PDF-tiedostossa.",
   "comparisonPdfCropStatus": "Vertailun PDF-rajaus: {state}. Työ {jobId}, PDF-tiedoston SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kopioi määrätyn tallennetun version täsmällisesti. Poistaa yhden tiedoston. Liittää uuden muuttumattoman lähteen ja projektiversion atomisesti.",
   "copyAnExactSavedRevisionReplace": "Kopioi määrätyn tallennetun version täsmällisesti. Korvaa yhden tiedoston. Liittää uuden muuttumattoman lähteen ja projektiversion atomisesti.",

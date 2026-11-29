@@ -46,6 +46,7 @@ import {
   type RendererMcpTool,
 } from "./renderer-mcp.js";
 import { z } from "zod";
+import { compactMcpOutputJsonSchema } from "./mcp-output-json-schema.js";
 import {
   rendererMcpEnglishText,
   type RendererMcpTranslate,
@@ -271,14 +272,14 @@ function operationOutput<T extends z.ZodType, const Name extends string>(
   operation: Name,
   result: T,
 ) {
-  return z
-    .object({
+  return compactMcpOutputJsonSchema(
+    z.strictObject({
       success: z.boolean(),
       operation: z.literal(operation),
       result: result.optional(),
       error: errorSchema.optional(),
-    })
-    .strict();
+    }),
+  );
 }
 
 const zipExpansionLimitsSchema = sourceLimitsSchema.pick({
@@ -364,22 +365,24 @@ export const draftChangeResultSchema = z
   .strict();
 export type DraftChangeResult = z.infer<typeof draftChangeResultSchema>;
 
+const authoringTopic = z.enum(authoringTopics);
+
 export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
   title: "Get the LaTeX authoring guide",
   description:
-    "Read the published LaTeX Renderer authoring guide by topic. Start with overview; choose remote or local for tool-specific steps, then use layout and quality for the final PDF.",
+    "Read the LaTeX Renderer authoring guide by topic. Start with overview.",
   inputSchema: z
-    .object({ topic: z.enum(authoringTopics).default("overview") })
+    .object({ topic: authoringTopic.default("overview") })
     .strict(),
   outputSchema: operationOutput(
     "get_authoring_guide",
     z
       .object({
         version: z.string(),
-        topic: z.enum(authoringTopics),
+        topic: authoringTopic,
         body: z.string(),
-        topics: z.array(z.enum(authoringTopics)),
+        topics: z.array(authoringTopic),
       })
       .strict(),
   ),
@@ -411,44 +414,41 @@ function rendererMcpRenderToolDefinitions(
     })
     .strict();
   const observationName = z.enum(pdfObservationNames);
-  const reportSchema = z
+  const inspectionStatus = z
     .object({
       jobId,
       revisionId: projectRevisionIdSchema.nullable(),
       pdfSha256: z.string(),
       generation: z.number().int().nullable(),
       inspectorVersion: z.number().int().positive(),
-      accessibility: pdfAccessibilityReportSchema.optional(),
       expiresAt: z.string(),
       state: z.enum(["not_requested", "queued", "running", "ready", "failed"]),
       errorCode: z.string().nullable(),
-      report: z
-        .object({
-          version: z.number().int(),
-          runtimeImage: z.string(),
-          checks: z.record(z.string(), reportPart),
-          nextCursors: z.partialRecord(observationName, z.string()).optional(),
-          coverage: z
-            .object({
-              totalPages: z.number().int().positive().nullable(),
-              pageDetailsThrough: z
-                .number()
-                .int()
-                .positive()
-                .max(100)
-                .nullable(),
-              sampledPages: z.number().int().min(0).max(12),
-              maxSampleSidePixels: z.literal(512),
-            })
-            .strict()
-            .optional(),
-          visual: z.literal("not_checked"),
-          sourceComparison: z.literal("not_checked"),
-        })
-        .strict()
-        .nullable(),
     })
     .strict();
+  const reportSchema = inspectionStatus.extend({
+    accessibility: pdfAccessibilityReportSchema.optional(),
+    report: z
+      .object({
+        version: z.number().int(),
+        runtimeImage: z.string(),
+        checks: z.record(z.string(), reportPart),
+        nextCursors: z.partialRecord(observationName, z.string()).optional(),
+        coverage: z
+          .object({
+            totalPages: z.number().int().positive().nullable(),
+            pageDetailsThrough: z.number().int().positive().max(100).nullable(),
+            sampledPages: z.number().int().min(0).max(12),
+            maxSampleSidePixels: z.literal(512),
+          })
+          .strict()
+          .optional(),
+        visual: z.literal("not_checked"),
+        sourceComparison: z.literal("not_checked"),
+      })
+      .strict()
+      .nullable(),
+  });
   const cropRect = z
     .object({
       x: z.number(),
@@ -481,9 +481,9 @@ function rendererMcpRenderToolDefinitions(
     })
     .strict();
   const attachedReport = attachedTarget.extend({
-    expiresAt: reportSchema.shape.expiresAt,
-    state: reportSchema.shape.state,
-    errorCode: reportSchema.shape.errorCode,
+    expiresAt: inspectionStatus.shape.expiresAt,
+    state: inspectionStatus.shape.state,
+    errorCode: inspectionStatus.shape.errorCode,
     report: reportSchema.shape.report,
   });
   const inspectionComparison = z.enum([
@@ -493,7 +493,7 @@ function rendererMcpRenderToolDefinitions(
   ]);
   const comparedPdf = targetPdf.extend({
     revisionId: projectRevisionIdSchema.nullable(),
-    state: reportSchema.shape.state,
+    state: inspectionStatus.shape.state,
   });
   const inputFile = renderManifestInputFilesSchema.shape.files.element;
   const dateProfile = z.strictObject({
@@ -532,7 +532,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("list_authoring_profiles"),
       title: "Read verified authoring profile availability",
       description:
-        "Check whether this Runtime passed the Japanese tagged PDF fixture. The result describes the fixture and validation scope, not PDF/UA conformance for a user document.",
+        "Check Runtime fixture evidence for the tagged Japanese PDF profile. See the accessibility guide for its scope.",
       inputSchema: z.object({}).strict(),
       outputSchema: operationOutput(
         "list_authoring_profiles",
@@ -892,7 +892,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("request_render_quality_report"),
       title: "Request a PDF quality inspection",
       description:
-        "Request bounded machine inspection for the exact canonical PDF. The Worker checks structure, page information, fonts, text extraction and outlines without recompiling TeX. Poll get_render_quality_report with the same PDF digest.",
+        "Request machine inspection for the exact Job PDF. Poll get_render_quality_report with the same Job and PDF digest.",
       inputSchema: targetPdf,
       outputSchema: operationOutput(
         "request_render_quality_report",
@@ -909,7 +909,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_quality_report"),
       title: "Read the PDF quality inspection",
       description:
-        "Read the requested PDF inspection. Pass a cursor from report.nextCursors with the same Job and PDF digest to read the next chunk of that check. Machine observations do not mark visual or content checks complete.",
+        "Read machine observations for the exact Job PDF. Follow report.nextCursors with the same Job and PDF digest.",
       inputSchema: targetPdf.extend({
         cursor: z.string().min(1).max(1024).optional(),
       }),
@@ -925,16 +925,11 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_preview_crop"),
       title: "Request or read an enlarged page region",
       description:
-        "Use the physical page number and 0–1 fractions measured from the displayed page’s top left. Repeat the same rectangle to check its status. The Worker renders only the requested region, with bounded resolution.",
+        "Crop a physical page using 0–1 fractions from the displayed page’s top left. Repeat the request to poll.",
       inputSchema: targetPdf.extend({ crop: pdfCropRequestSchema }),
       outputSchema: operationOutput(
         "get_render_preview_crop",
-        z
-          .object({
-            ...reportSchema.omit({ report: true }).shape,
-            crop: cropResponse,
-          })
-          .strict(),
+        inspectionStatus.extend({ crop: cropResponse }),
       ),
       annotations: {
         readOnlyHint: false,
@@ -950,7 +945,7 @@ function rendererMcpRenderToolDefinitions(
       },
       title: "Inspect an attached PDF",
       description:
-        "Inspect the exact PDF the user attached. Reuse the request key after an interrupted reply. Use the returned upload ID and PDF digest to poll the report or zoom in. The PDF, report and preview expire one hour after acceptance.",
+        "Inspect the attached PDF. Poll get_attached_pdf_inspection with the returned upload ID and PDF digest.",
       inputSchema: z
         .object({
           idempotencyKey: idempotencyKey.unwrap(),
@@ -972,7 +967,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_attached_pdf_inspection"),
       title: "Read the attached PDF report or zoom in",
       description:
-        "Use the exact upload ID and PDF digest. Omit crop for quality observations, or supply a physical page and a rectangle of 0–1 fractions from the displayed page’s top left. Repeat the same request if the crop is preparing. A machine report does not check the meaning or correctness of the content.",
+        "Read an attached PDF report or poll a crop using the upload ID and PDF digest. Crop coordinates use 0–1 fractions from the displayed page’s top left.",
       inputSchema: attachedTarget.extend({
         crop: pdfCropRequestSchema.optional(),
       }),
@@ -991,11 +986,11 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("locate_render_source"),
       title: "Find correspondence between a PDF and its TeX source",
       description:
-        "Query the exact PDF digest for candidate source lines or page positions. PDF coordinates are unrotated points from the top left of the page, before a viewer applies cropping or rotation. Repeat the same request until ready; older PDFs without a retained source map report unavailable.",
+        "Find candidate source lines or PDF positions using unrotated page points from the top left. Repeat the request to poll.",
       inputSchema: targetPdf.extend({ query: pdfSyncQuerySchema }),
       outputSchema: operationOutput(
         "locate_render_source",
-        reportSchema.omit({ report: true }).extend({
+        inspectionStatus.extend({
           matches: z
             .object({
               evidence: z.literal("canonical_synctex"),
@@ -1036,11 +1031,11 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_preview_sheet"),
       title: "Request a contact sheet for selected PDF pages",
       description:
-        "Request up to four physical pages from the exact PDF. Repeat the same ordered page list to poll. The image reads left to right in rows in returned page order. Use full-size pages or crops for detailed checks.",
+        "Request a contact sheet for up to four physical pages. Repeat the same ordered page list to poll.",
       inputSchema: targetPdf.extend({ sheet: pdfSheetQuerySchema }),
       outputSchema: operationOutput(
         "get_render_preview_sheet",
-        reportSchema.omit({ report: true }).extend({
+        inspectionStatus.extend({
           sheet: z
             .object({
               pages: z.array(z.number().int().positive()),
@@ -1063,7 +1058,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("compare_render_quality"),
       title: "Compare recorded observations for two exact PDFs",
       description:
-        "Compare recorded observations for two exact PDFs. Request each report first. Image sampling compares corresponding physical pages at 512 pixels on the longest side and cannot determine whether text or mathematics has the same meaning.",
+        "Compare machine observations for two exact PDFs after requesting both quality reports.",
       inputSchema: z.object({ before: targetPdf, after: targetPdf }).strict(),
       outputSchema: operationOutput(
         "compare_render_quality",
@@ -1530,7 +1525,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("check_document_requirements"),
       title: "Check explicit document requirements against the Runtime",
       description:
-        "Check class, package, distribution, font family, face and character coverage for the selected engine and Runtime. Explicitly request inspectEntrypoint to list candidate declarations in the saved entrypoint. Candidates and inventory coverage do not establish that the document compiles.",
+        "Check document requirements for the selected engine and Runtime. Use inspectEntrypoint to list candidate declarations.",
       inputSchema: constrainInput(
         z.strictObject({
           engine: renderEngineSchema,
@@ -2432,7 +2427,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("get_project_revision_downloads"),
       title: "Get downloads for the exact saved revision",
       description:
-        "Get the owner-only login link for the exact saved TeX ZIP and optionally the matching Job PDF. A PDF resource URI is included only when it fits the MCP inline limit. " +
+        "Get download links for the exact saved TeX ZIP and optional matching Job PDF. " +
         translate("revisionBundleDescription"),
       inputSchema: z
         .object({ projectId, revisionId, jobId: jobId.optional() })

@@ -110,9 +110,9 @@ describe("Remote MCP HTTP server", () => {
       id: 1,
       method: "tools/list",
     });
-    expect(assertCompleteWireCatalog(result).toolCount).toBe(
-      Object.keys(rendererMcpToolPolicies).length,
-    );
+    const catalog = assertCompleteWireCatalog(result);
+    expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
+    expect(catalog.bytes).toBeLessThan(256 * 1024);
     const scopesByTool = Object.fromEntries(
       (result.tools ?? []).map(({ name, _meta }) => [name, _meta?.securitySchemes]),
     );
