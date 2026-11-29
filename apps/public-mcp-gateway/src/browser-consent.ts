@@ -1,12 +1,14 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { RendererMcpScope } from "@latex-renderer/contracts";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
+import { DEFAULT_NEGOTIATED_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import {
   authorizationLifetimeMs,
   GatewayOAuthTokens,
   type ConsentSession,
   type OAuthAuthorizationRequest,
 } from "./oauth-tokens.js";
-import { GatewayAgentPairing, pairingLifetimeMs } from "./agent-pairing.js";
+import type { GatewayAgentPairing } from "./agent-pairing.js";
 import { expiredConnectionRetentionMs } from "./oauth-clients.js";
 import { discoverRendererHttps } from "./renderer-https-discovery.js";
 import {
@@ -22,14 +24,14 @@ import type { HttpsJsonClient } from "./https-json.js";
 import { verifyHttpsRenderer } from "./https-dispatch.js";
 import type { RelayReferences } from "./relay-references.js";
 
-interface Pending {
+interface PendingFlow {
   session: ConsentSession;
-  authorization: OAuthAuthorizationRequest;
   expiresAt: number;
   view:
     | { kind: "choose" }
     | { kind: "pair"; code: string }
     | { kind: "https"; attempt: RendererAuthorizationAttempt }
+    | { kind: "verifying-https" }
     | {
         kind: "review-https";
         attempt: RendererAuthorizationAttempt;
@@ -37,6 +39,15 @@ interface Pending {
         identity: Awaited<ReturnType<typeof verifyHttpsRenderer>>;
       };
 }
+
+type Pending = PendingFlow & {
+  purpose: "connect";
+  authorization: OAuthAuthorizationRequest;
+};
+type PendingReauthentication = PendingFlow & {
+  purpose: "reauthenticate";
+  authorizationId: string;
+};
 
 export function createBrowserConsent(options: {
   tokens: GatewayOAuthTokens;
@@ -53,7 +64,7 @@ export function createBrowserConsent(options: {
   deliverAgentRevocations: (transportId: string) => Promise<void>;
 }) {
   const { tokens } = options;
-  const pending = new Map<string, Pending>();
+  const pending = new Map<string, Pending | PendingReauthentication>();
   const callback = `${tokens.issuer}/oauth/renderer/callback`;
 
   function prune(): void {
@@ -62,7 +73,7 @@ export function createBrowserConsent(options: {
       if (entry.expiresAt <= now) pending.delete(id);
   }
 
-  function get(request: Request, id: string | null): Pending | undefined {
+  function get(request: Request, id: string | null) {
     prune();
     if (!id || !/^[A-Za-z0-9_-]{32}$/.test(id)) return undefined;
     const entry = pending.get(id);
@@ -77,8 +88,11 @@ export function createBrowserConsent(options: {
 
   function show(entry: Pending): Response {
     const id = entry.session.id;
+    const clientHost = escape(
+      new URL(entry.authorization.redirectUri).hostname,
+    );
     const form = (content: string) =>
-      `<form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="${id}">${content}</form>`;
+      `<p><strong>${clientHost}</strong></p><form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="${id}">${content}</form>`;
     const button = (value: string, label: string) =>
       `<button name="action" value="${value}">${label}</button>`;
     if (entry.view.kind === "choose")
@@ -127,13 +141,14 @@ export function createBrowserConsent(options: {
     if (pending.size >= options.capacity)
       return Promise.resolve(page("Try again later", "", 503));
     const session = tokens.beginConsent(authorization, {
-      lifetimeMs: pairingLifetimeMs,
+      lifetimeMs: options.pairing.lifetimeMs,
       capacity: options.capacity,
     });
     const entry: Pending = {
+      purpose: "connect",
       session,
       authorization,
-      expiresAt: tokens.clock() + pairingLifetimeMs,
+      expiresAt: tokens.clock() + options.pairing.lifetimeMs,
       view: { kind: "choose" },
     };
     pending.set(session.id, entry);
@@ -143,7 +158,7 @@ export function createBrowserConsent(options: {
       cookie(
         `relay_consent_${session.id}`,
         session.browserSecret,
-        pairingLifetimeMs,
+        options.pairing.lifetimeMs,
       ),
     );
     return Promise.resolve(response);
@@ -154,7 +169,8 @@ export function createBrowserConsent(options: {
     fields: URLSearchParams,
   ): Promise<Response> {
     const entry = get(request, fields.get("flow"));
-    if (!entry) return page("Connection request expired", "", 400);
+    if (entry?.purpose !== "connect")
+      return page("Connection request expired", "", 400);
     const action = fields.get("action");
     if (action === "deny") {
       pending.delete(entry.session.id);
@@ -171,31 +187,7 @@ export function createBrowserConsent(options: {
     if (action === "https" && entry.view.kind === "choose") {
       const renderer = fields.get("renderer");
       if (!renderer) return page("Enter a Renderer HTTPS URL", "", 400);
-      const signal = AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(options.timeoutMs),
-      ]);
-      const connection = await discoverRendererHttps(
-        renderer,
-        { signal, maxResponseBytes: options.maxMetadataBytes },
-        options.request,
-      );
-      const client = new RendererHttpsOAuth(
-        connection,
-        options.maxMetadataBytes,
-        options.request,
-        tokens.clock,
-      );
-      const clientId = await client.registerClient(callback, signal);
-      if (get(request, entry.session.id)?.view.kind !== "choose")
-        return page("Connection request expired", "", 400);
-      const attempt = client.authorize(
-        clientId,
-        callback,
-        entry.authorization.scopes,
-      );
-      entry.view = { kind: "https", attempt };
-      return redirect(attempt.authorizationUrl);
+      return startHttps(request, entry, renderer, entry.authorization.scopes);
     }
     if (action !== "approve")
       return page("Invalid connection request", "", 400);
@@ -284,6 +276,35 @@ export function createBrowserConsent(options: {
     return managedRedirect(location, authorization);
   }
 
+  async function startHttps(
+    request: Request,
+    entry: Pending | PendingReauthentication,
+    renderer: string,
+    scopes: readonly RendererMcpScope[],
+  ): Promise<Response> {
+    const signal = AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(options.timeoutMs),
+    ]);
+    const limits = { signal, maxResponseBytes: options.maxMetadataBytes };
+    const connection = await discoverRendererHttps(
+      renderer, limits, options.request,
+    );
+    const client = new RendererHttpsOAuth(
+      connection,
+      options.maxMetadataBytes,
+      options.request,
+      tokens.clock,
+    );
+    const clientId = await client.registerClient(callback, signal);
+    prune();
+    if (pending.get(entry.session.id) !== entry || entry.view.kind !== "choose")
+      return page("Connection request expired", "", 400);
+    const attempt = client.authorize(clientId, callback, scopes);
+    entry.view = { kind: "https", attempt };
+    return redirect(attempt.authorizationUrl);
+  }
+
   function managedRedirect(
     location: URL,
     authorization: ConnectionAuthorization,
@@ -305,6 +326,116 @@ export function createBrowserConsent(options: {
     return response;
   }
 
+  function managedAuthorization(request: Request, id: string) {
+    if (!/^authorization_[a-f0-9]{32}$/.test(id)) return undefined;
+    const authorization = options.store.authorization(id);
+    if (
+      !authorization ||
+      authorization.expiresAt + expiredConnectionRetentionMs <= tokens.clock()
+    )
+      return undefined;
+    try {
+      return options.references.open(
+        authorization,
+        "manage-connection",
+        readCookie(request, `relay_manage_${id}`),
+      ) === id
+        ? authorization
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function reauthenticationAvailable(authorization: ConnectionAuthorization) {
+    const transport = options.store.transport(authorization.transportId);
+    return authorization.reauthRequired &&
+      authorization.revokedAt === null &&
+      authorization.expiresAt > tokens.clock() &&
+      transport?.disabledAt === null &&
+      transport.endpoint.kind === "https"
+      ? transport.endpoint
+      : undefined;
+  }
+
+  async function startReauthentication(
+    request: Request,
+    authorization: ConnectionAuthorization,
+  ): Promise<Response> {
+    const endpoint = reauthenticationAvailable(authorization);
+    if (!endpoint) return page("This connection cannot be renewed.", "", 409);
+    prune();
+    if (pending.size >= options.capacity) return page("Try again later", "", 503);
+    const session = {
+      id: randomBytes(24).toString("base64url"),
+      browserSecret: randomBytes(32).toString("base64url"),
+    };
+    const lifetimeMs = Math.min(
+      options.pairing.lifetimeMs,
+      authorization.expiresAt - tokens.clock(),
+    );
+    const entry: PendingReauthentication = {
+      purpose: "reauthenticate",
+      authorizationId: authorization.id,
+      session,
+      expiresAt: tokens.clock() + lifetimeMs,
+      view: { kind: "choose" },
+    };
+    pending.set(session.id, entry);
+    try {
+      const response = await startHttps(
+        request,
+        entry,
+        endpoint.mcpUrl,
+        authorization.scopes,
+      );
+      if (response.status === 303)
+        response.headers.append(
+          "Set-Cookie",
+          cookie(
+            `relay_consent_${session.id}`,
+            session.browserSecret,
+            Math.max(0, entry.expiresAt - tokens.clock()),
+          ),
+        );
+      return response;
+    } catch {
+      pending.delete(session.id);
+      return page("Could not reach Renderer", '<a href="/oauth/connection">View connections</a>', 502);
+    }
+  }
+
+  function confirmReauthentication(
+    request: Request,
+    authorization: ConnectionAuthorization,
+    flowId: string | null,
+  ): Response {
+    const entry = get(request, flowId);
+    if (
+      entry?.purpose !== "reauthenticate" ||
+      entry.authorizationId !== authorization.id ||
+      entry.view.kind !== "review-https"
+    )
+      return page("Connection request expired", "", 400);
+    const { attempt, identity, credentials } = entry.view;
+    const renewed = options.store.reauthenticateHttps(
+      {
+        id: authorization.id,
+        mcpUrl: attempt.connection.resource,
+        instance: identity.instance,
+        localProfileId: identity.profile,
+        localGrantId: identity.grant,
+        scopes: credentials.scopes,
+        envelope: options.keys.seal(authorization.id, credentials),
+      },
+      tokens.clock(),
+    );
+    pending.delete(entry.session.id);
+    return renewed
+      ? redirect(`${tokens.issuer}/oauth/connection`)
+      : page("This connection cannot be renewed.", '<a href="/oauth/connection">View connections</a>', 409);
+  }
+
   async function handle(request: Request): Promise<Response | undefined> {
     const url = new URL(request.url);
     if (url.origin !== tokens.issuer) return undefined;
@@ -321,7 +452,17 @@ export function createBrowserConsent(options: {
       );
       if (entry?.view.kind !== "https" || !get(request, entry.session.id))
         return page("Connection request expired", "", 400);
+      const existing =
+        entry.purpose === "reauthenticate"
+          ? managedAuthorization(request, entry.authorizationId)
+          : undefined;
+      if (
+        entry.purpose === "reauthenticate" &&
+        (!existing || !reauthenticationAvailable(existing))
+      )
+        return page("Connection request expired", "", 400);
       const { attempt } = entry.view;
+      entry.view = { kind: "verifying-https" };
       const signal = AbortSignal.any([
         request.signal,
         AbortSignal.timeout(options.timeoutMs),
@@ -340,11 +481,40 @@ export function createBrowserConsent(options: {
           { signal, maxResponseBytes: options.maxMetadataBytes },
           options.request,
         );
-        if (get(request, entry.session.id)?.view.kind !== "https")
+        const profile = await client.getProfile(
+          credentials.accessToken,
+          DEFAULT_NEGOTIATED_PROTOCOL_VERSION,
+          signal,
+        );
+        if (profile.id !== identity.profile)
+          throw new Error("Renderer account evidence did not match");
+        if (get(request, entry.session.id)?.view.kind !== "verifying-https")
           return page("Connection request expired", "", 400);
+        if (
+          existing &&
+          (
+            existing.instanceId !== identity.instance.id ||
+            options.store.profile(existing.profileId)?.localProfileId !== identity.profile ||
+            existing.scopes.length !== credentials.scopes.length ||
+            !existing.scopes.every((scope) => credentials.scopes.includes(scope))
+          )
+        ) {
+          pending.delete(entry.session.id);
+          return page(
+            "Renderer sign-in did not match this connection",
+            '<p>Use the original Renderer account and approve its existing permissions. For a different account, start a new connection in your MCP client.</p><a href="/oauth/connection">View connections</a>',
+            409,
+          );
+        }
         entry.view = { kind: "review-https", attempt, credentials, identity };
-        return show(entry);
+        return entry.purpose === "connect"
+          ? show(entry)
+          : page(
+              "Confirm Renderer sign-in",
+              `<p>Renderer: ${escape(attempt.connection.issuer)}<br>Account: ${escape(identity.profile)}<br>Permissions: ${escape(credentials.scopes.join(", "))}</p><form method="post" action="/oauth/connection"><input type="hidden" name="id" value="${entry.authorizationId}"><input type="hidden" name="flow" value="${entry.session.id}"><button name="action" value="confirm-reauthentication">Confirm sign-in</button></form><a href="/oauth/connection">View connections</a>`,
+            );
       } catch {
+        if (entry.purpose === "reauthenticate") pending.delete(entry.session.id);
         return page(
           "Renderer connection could not be verified",
           "<p>Check the Renderer version and try connecting again.</p>",
@@ -353,23 +523,6 @@ export function createBrowserConsent(options: {
       }
     }
     if (url.pathname !== "/oauth/connection") return undefined;
-    const verified = (id: string) => {
-      if (!/^authorization_[a-f0-9]{32}$/.test(id)) return undefined;
-      const authorization = options.store.authorization(id);
-      if (!authorization || authorization.expiresAt + expiredConnectionRetentionMs <= tokens.clock())
-        return undefined;
-      try {
-        return options.references.open(
-          authorization,
-          "manage-connection",
-          readCookie(request, `relay_manage_${id}`),
-        ) === id
-          ? authorization
-          : undefined;
-      } catch {
-        return undefined;
-      }
-    };
     if (request.method === "GET") {
       const names = [
         ...(request.headers.get("Cookie") ?? "").matchAll(
@@ -377,7 +530,7 @@ export function createBrowserConsent(options: {
         ),
       ];
       const entries = names.slice(0, options.capacity).flatMap((match) => {
-        const authorization = verified(match[1] ?? "");
+        const authorization = managedAuthorization(request, match[1] ?? "");
         const transport =
           authorization && options.store.transport(authorization.transportId);
         if (!authorization || !transport) return [];
@@ -401,7 +554,7 @@ export function createBrowserConsent(options: {
                   : "Offline"
                 : "Authorized";
         return [
-          `<form method="post"><p><strong>${escape(label)}</strong><br>${escape(status)} · ${transport.endpoint.kind === "https" ? "HTTPS" : "Agent"}<br>${escape(authorization.scopes.join(", "))}</p><input name="id" type="hidden" value="${authorization.id}">${authorization.revokedAt === null && !expired ? '<button name="action" value="disconnect">Disconnect</button>' : '<button name="action" value="forget">Forget connection</button>'}</form>`,
+          `<form method="post"><p><strong>${escape(label)}</strong><br>${escape(status)} · ${transport.endpoint.kind === "https" ? "HTTPS" : "Agent"}<br>${escape(authorization.scopes.join(", "))}</p><input name="id" type="hidden" value="${authorization.id}">${reauthenticationAvailable(authorization) ? '<button name="action" value="reauthenticate">Sign in again</button>' : ""}${authorization.revokedAt === null && !expired ? '<button name="action" value="disconnect">Disconnect</button>' : '<button name="action" value="forget">Forget connection</button>'}</form>`,
         ];
       });
       return page(
@@ -417,9 +570,13 @@ export function createBrowserConsent(options: {
     const fields = new URLSearchParams(
       await readBoundedBody(request, "application/x-www-form-urlencoded", 1024),
     );
-    const authorization = verified(fields.get("id") ?? "");
+    const authorization = managedAuthorization(request, fields.get("id") ?? "");
     if (!authorization) return page("This connection is unavailable.", "", 404);
     const action = fields.get("action");
+    if (action === "reauthenticate")
+      return startReauthentication(request, authorization);
+    if (action === "confirm-reauthentication")
+      return confirmReauthentication(request, authorization, fields.get("flow"));
     if (action !== "disconnect" && action !== "forget")
       return page("Invalid connection request", "", 400);
     const active = authorization.revokedAt === null && authorization.expiresAt > tokens.clock();
@@ -510,7 +667,7 @@ function page(title: string, content: string, status = 200): Response {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
-        "Referrer-Policy": "same-origin",
+        "Referrer-Policy": "no-referrer",
         "Content-Security-Policy":
           "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action https:; frame-ancestors 'none'",
       },

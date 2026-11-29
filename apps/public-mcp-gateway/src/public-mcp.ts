@@ -11,6 +11,7 @@ import {
   rendererMcpToolDefinitions,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
+  publicMcpDefaultScopes,
   rendererMcpToolPolicies,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
@@ -215,6 +216,18 @@ export function createPublicMcp(options: {
             };
             return result;
           }
+          if (
+            code === "reauthentication_required" &&
+            options.transport(authorization.transportId)?.endpoint.kind === "https"
+          ) {
+            return {
+              ...failure(code),
+              content: [{
+                type: "text",
+                text: `Sign in again to this Renderer from ${options.tokens.issuer}/oauth/connection in the browser that approved it.`,
+              }],
+            };
+          }
           return failure(code);
         }
       });
@@ -299,7 +312,7 @@ export function createPublicMcp(options: {
           status: 401,
           headers: {
             "Cache-Control": "no-store",
-            "WWW-Authenticate": `Bearer resource_metadata="${options.tokens.issuer}/.well-known/oauth-protected-resource/mcp"`,
+            "WWW-Authenticate": `Bearer resource_metadata="${options.tokens.issuer}/.well-known/oauth-protected-resource/mcp", scope="${publicMcpDefaultScopes.join(" ")}"`,
           },
         },
       );

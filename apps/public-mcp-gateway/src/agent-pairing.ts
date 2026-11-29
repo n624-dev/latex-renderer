@@ -73,9 +73,12 @@ export class GatewayAgentPairing {
     key: Uint8Array,
     private readonly limits: PairingAttemptLimits,
     private readonly clock: () => number = Date.now,
+    readonly lifetimeMs: number = pairingLifetimeMs,
   ) {
     if (
       key.byteLength !== 32 ||
+      !Number.isSafeInteger(lifetimeMs) ||
+      lifetimeMs < 1 ||
       !Object.values(limits).every(
         (limit) => Number.isSafeInteger(limit) && limit > 0,
       )
@@ -94,7 +97,7 @@ export class GatewayAgentPairing {
         this.#codeHash(code),
         request,
         now,
-        now + pairingLifetimeMs,
+        now + this.lifetimeMs,
       );
       if (status === "created") return code;
       if (status === "unavailable") break;

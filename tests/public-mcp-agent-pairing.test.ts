@@ -18,7 +18,7 @@ const request = {
   scopes: ["mcp:read", "mcp:render"] as const,
 };
 
-function fixture() {
+function fixture(lifetimeMs?: number) {
   const store = new SqliteConnectionStore(":memory:");
   let now = 1000;
   const clock = () => now;
@@ -27,6 +27,7 @@ function fixture() {
     Buffer.alloc(32, 6),
     { perTransport: 2, perInstance: 3, total: 10 },
     clock,
+    lifetimeMs,
   );
   const tokens = new GatewayOAuthTokens(
     issuer,
@@ -163,6 +164,12 @@ describe("agent pairing", () => {
     expect(f.pairing.claim(alternate, "local-user", wrongCode)).toBeUndefined();
     expect(f.pairing.claim(alternate, "local-user", f.code)).toBeUndefined();
     expect(f.pairing.claim(f.second, "local-user", f.code)).toBeDefined();
+  });
+
+  it("expires an unused code at the configured deadline", () => {
+    using f = fixture(15_000);
+    f.advance(15_000);
+    expect(f.pairing.claim(f.first, "local-user", f.code)).toBeUndefined();
   });
 
   it("expires codes and refuses final consent on a disabled transport", () => {

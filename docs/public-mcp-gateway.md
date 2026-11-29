@@ -30,9 +30,13 @@ For the project-operated gateway, set `GATEWAY_PUBLIC_ORIGIN=https://latex-mcp.n
 
 For ChatGPT with the gateway's exact issuer identification enabled, confirm the redirect in the MCP settings. The stable DCR callback is `https://chatgpt.com/connector_platform_oauth_redirect`. The stable CIMD client and key URLs are `https://chatgpt.com/oauth/client.json` and `https://chatgpt.com/oauth/jwks.json`. Only add approved exact URLs. Keep the origin listening on loopback and configure the reverse proxy to overwrite the client-address header used for registration rate limits.
 
+For hosted Claude, add `https://claude.ai/api/mcp/auth_callback` as an exact entry in the `dcr` list in `GATEWAY_CLIENTS_FILE`. Select dynamic client registration for the directory listing or **Register automatically** when testing a custom connector. The gateway challenges for `mcp:read mcp:render` on the first request. Claude Code continues to use the installation's direct MCP connection.
+
 ## Monitor credential cleanup
 
 The gateway service sends its operational logs to the dedicated `latex-renderer-mcp-gateway` journal namespace. Journald enforces seven-day retention at journal-file granularity with daily rotation. Entries written before the namespace was installed expire under the host's default journal policy.
+
+Set `MaxRetentionSec` in the `[Journal]` section of a local drop-in under `/etc/systemd/journald@latex-renderer-mcp-gateway.conf.d/` to override the seven-day default. Restart the namespaced journal after changing its configuration.
 
 ```sh
 sudo journalctl --namespace=latex-renderer-mcp-gateway -u latex-renderer-public-mcp-gateway.service
@@ -49,6 +53,8 @@ Registration and cleanup retry SQLite lock acquisition for up to five seconds. I
 ## Enable a Renderer connection
 
 For a public HTTPS installation, generate an Ed25519 installation key and a unique `instance_` identifier followed by 32 lower-case hexadecimal characters. Configure `RENDERER_RELAY_INSTANCE_ID` and `RENDERER_RELAY_INSTANCE_KEY_FILE` on the Remote MCP service, keeping the key private to that service. Preserve them for recovery or switching transport. At the gateway authorization page, enter the installation's public HTTPS `/mcp` URL, finish the Renderer approval, and confirm the connection back at the gateway. The same browser can later disconnect each grant at `/oauth/connection`.
+
+If the gateway reports that HTTPS sign-in is required, open `/oauth/connection` in the browser that approved the connection and choose **Sign in again**. Approve the original account and permissions in Renderer and confirm the sign-in at the gateway. The connection retains its existing profile, permissions, and original expiry. To connect a different account or replace an expired grant, start a new OAuth connection in the MCP client.
 
 For a private installation, the optional agent setup starts after Renderer setup succeeds:
 
@@ -79,13 +85,15 @@ When `GATEWAY_MAX_SOURCE_BYTES` is lower than the Renderer's `sourceLimits.uploa
 
 The gateway never queues a disconnected user's document for later execution. A Job accepted by Renderer continues on that installation when the gateway or agent disconnects.
 
+`GATEWAY_TIMEOUT_MS` defaults to 60000. It sets the HTTPS acceptance deadline starting before credential refresh. Keep the gateway and Renderer clocks synchronized so Renderer can reject a late request before dispatch. An older compatible Renderer may ignore the deadline header. `GATEWAY_PAIRING_LIFETIME_MS` defaults to 300000, and `GATEWAY_PAIR_ATTEMPTS_*` limits attempts per transport, installation, and gateway during five-minute windows. `GATEWAY_DOWNLOAD_LINK_LIFETIME_MS` defaults to 600000.
+
 ## Recover a gateway
 
 1. Stop the gateway and backup timer. Preserve the current DB and its sidecars together until recovery is verified.
 2. Run `node apps/public-mcp-gateway/dist/backup-cli.js prepare-restore BACKUP UNUSED_DATABASE AGE_IDENTITY` as the gateway account, with temporary read access to the verified release. Use absolute paths and a new database filename inside the private state directory. The restore validates integrity and disables recovered authorizations and agent transports before it writes the replacement. Remove temporary access to the age identity when the restore finishes.
 3. Set the service's database path to the new file and start the gateway. Keep its configured public origin and the separately backed-up secrets. On each private Renderer, rerun `sudo n624-latex server chatgpt --connect GATEWAY_HTTPS_ORIGIN --rotate-agent-key` and restart the agent. This retains the installation identity and replaces the previous communications key. Each user then reapproves access.
 
-Central download links expire after ten minutes. A link permits only reading the named artifact and becomes invalid when its authorization is revoked. Treat these URLs as credentials. Render results, files and download links are not persisted by the gateway.
+Central download links expire after ten minutes by default. A link permits only reading the named artifact and becomes invalid when its authorization is revoked. Treat these URLs as credentials. Render results, files and download links are not persisted by the gateway.
 
 ## Verification scope
 

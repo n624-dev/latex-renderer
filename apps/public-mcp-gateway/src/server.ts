@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { PLATFORM_VERSION } from "@latex-renderer/shared";
 import { z } from "zod";
+import { pairingLifetimeMs } from "./agent-pairing.js";
+import { downloadLinkLifetimeMs } from "./downloads.js";
 import { createGateway } from "./gateway.js";
 import { HttpsCredentialKeys } from "./https-credential-keys.js";
 import { SqliteConnectionStore } from "./sqlite-connections.js";
@@ -12,8 +14,8 @@ function required(name: string): string {
   return value;
 }
 
-function integer(name: string, max = Number.MAX_SAFE_INTEGER): number {
-  const value = Number(required(name));
+function integer(name: string, max = Number.MAX_SAFE_INTEGER, fallback?: number): number {
+  const value = Number(process.env[name] ?? fallback ?? required(name));
   if (!Number.isSafeInteger(value) || value < 1 || value > max)
     throw new Error(`${name} must be a valid integer`);
   return value;
@@ -49,6 +51,7 @@ const clients = approvedClients.parse(
 const origin = required("GATEWAY_PUBLIC_ORIGIN"),
   port = integer("GATEWAY_PORT", 65535);
 const store = new SqliteConnectionStore(required("GATEWAY_DATABASE"));
+const maxTimerMs = 2_147_483_647;
 const limits = {
   pending: integer("GATEWAY_MAX_PENDING"),
   maxBodyBytes: integer("GATEWAY_MAX_BODY_BYTES"),
@@ -58,11 +61,13 @@ const limits = {
   maxSockets: integer("GATEWAY_MAX_AGENT_SOCKETS"),
   concurrency: integer("GATEWAY_MAX_OPERATIONS"),
   registrations: integer("GATEWAY_MAX_REGISTRATIONS"),
-  timeoutMs: integer("GATEWAY_TIMEOUT_MS", 2_147_483_647),
+  timeoutMs: integer("GATEWAY_TIMEOUT_MS", maxTimerMs, 60_000),
+  pairingLifetimeMs: integer("GATEWAY_PAIRING_LIFETIME_MS", maxTimerMs, pairingLifetimeMs),
+  downloadLinkLifetimeMs: integer("GATEWAY_DOWNLOAD_LINK_LIFETIME_MS", maxTimerMs, downloadLinkLifetimeMs),
   attempts: {
-    perTransport: integer("GATEWAY_PAIR_ATTEMPTS_PER_TRANSPORT"),
-    perInstance: integer("GATEWAY_PAIR_ATTEMPTS_PER_INSTANCE"),
-    total: integer("GATEWAY_PAIR_ATTEMPTS_TOTAL"),
+    perTransport: integer("GATEWAY_PAIR_ATTEMPTS_PER_TRANSPORT", Number.MAX_SAFE_INTEGER, 10),
+    perInstance: integer("GATEWAY_PAIR_ATTEMPTS_PER_INSTANCE", Number.MAX_SAFE_INTEGER, 10),
+    total: integer("GATEWAY_PAIR_ATTEMPTS_TOTAL", Number.MAX_SAFE_INTEGER, 100),
   },
 };
 const routes = new Map<string, number>();

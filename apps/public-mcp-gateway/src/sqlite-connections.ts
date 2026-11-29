@@ -516,17 +516,65 @@ export class SqliteConnectionStore
     };
   }
 
-  requireReauthentication(id: string): boolean {
+  requireReauthentication(id: string, expectedHttpsGeneration?: number): boolean {
     return (
       this.#database
         .prepare(
           `
       UPDATE authorizations SET reauth_required = 1
       WHERE id = ? AND revoked_at IS NULL AND reauth_required = 0
+        AND (? IS NULL OR EXISTS (
+          SELECT 1 FROM https_credentials
+          WHERE authorization_id = authorizations.id AND generation = ?
+        ))
     `,
         )
-        .run(id).changes === 1
+        .run(
+          id,
+          expectedHttpsGeneration ?? null,
+          expectedHttpsGeneration ?? null,
+        ).changes === 1
     );
+  }
+
+  reauthenticateHttps(
+    input: Parameters<ConnectionStore["reauthenticateHttps"]>[0],
+    now: number,
+  ): boolean {
+    return this.#transaction(() => {
+      const grant = this.authorization(input.id);
+      if (
+        !grant?.reauthRequired ||
+        grant.revokedAt !== null ||
+        grant.expiresAt <= now ||
+        grant.instanceId !== input.instance.id ||
+        grant.scopes.length !== input.scopes.length ||
+        !grant.scopes.every((scope) => input.scopes.includes(scope))
+      )
+        return false;
+      const existing = this.#database
+        .prepare(`
+          SELECT 1 FROM https_credentials c
+          JOIN authorizations a ON a.id = c.authorization_id
+          JOIN profiles p ON p.id = a.profile_id
+          JOIN instances i ON i.id = a.instance_id
+          JOIN transports t ON t.id = a.transport_id
+          WHERE a.id = ? AND p.local_profile_id = ? AND i.public_key = ?
+            AND t.kind = 'https' AND t.mcp_url = ? AND t.disabled_at IS NULL
+        `)
+        .get(input.id, input.localProfileId, input.instance.publicKey, input.mcpUrl);
+      if (!existing) return false;
+      this.#database
+        .prepare(`
+          UPDATE https_credentials SET envelope = ?, generation = generation + 1
+          WHERE authorization_id = ?
+        `)
+        .run(input.envelope, input.id);
+      this.#database
+        .prepare("UPDATE authorizations SET local_grant_id = ?, reauth_required = 0 WHERE id = ?")
+        .run(input.localGrantId, input.id);
+      return true;
+    });
   }
 
   revokeAuthorization(id: string, now: number): boolean {
@@ -810,6 +858,7 @@ export class SqliteConnectionStore
   httpsCredentials(
     id: string,
     now: number,
+    localGrantId?: string,
   ): { envelope: string; generation: number } | undefined {
     return this.#database
       .prepare(
@@ -819,9 +868,12 @@ export class SqliteConnectionStore
       JOIN transports t ON t.id = a.transport_id
       WHERE a.id = ? AND a.revoked_at IS NULL AND a.reauth_required = 0
         AND a.expires_at > ? AND t.kind = 'https' AND t.disabled_at IS NULL
+        AND (? IS NULL OR a.local_grant_id = ?)
     `,
       )
-      .get(id, now) as { envelope: string; generation: number } | undefined;
+      .get(id, now, localGrantId ?? null, localGrantId ?? null) as
+      | { envelope: string; generation: number }
+      | undefined;
   }
 
   replaceHttpsCredentials(
