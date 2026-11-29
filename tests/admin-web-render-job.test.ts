@@ -137,6 +137,7 @@ describe("administrator Web render jobs", () => {
         verify: () =>
           Promise.resolve({ subject: "subject", payload: { sub: "subject" } }),
       } as unknown as AccessJwtVerifier;
+    let freeStorageBytes = 1;
     const app = createAdminApp({
       database,
       apiKeys: new ApiKeyService(
@@ -155,6 +156,7 @@ describe("administrator Web render jobs", () => {
       maxQueueLength: 5,
       maxUserStorageBytes: 1024,
       minFreeStorageBytes: 1,
+      readFreeStorageBytes: () => freeStorageBytes,
       activeTicketKid: "v1",
       verificationTicketKids: [],
       renderTickets: {
@@ -415,6 +417,13 @@ describe("administrator Web render jobs", () => {
         apiKeyId: "key_target",
         ...metadata,
       });
+    freeStorageBytes = 0;
+    const storagePressure = await register();
+    expect(storagePressure.status).toBe(503);
+    expect(await storagePressure.json()).toMatchObject({
+      error: { code: "STORAGE_PRESSURE" },
+    });
+    freeStorageBytes = 1;
     const registration = await register();
     expect(registration.status).toBe(201);
     const { sourceId, uploadTicket } = (await registration.json()) as {
@@ -456,9 +465,23 @@ describe("administrator Web render jobs", () => {
     expect((await render("key_web", "other-user-source-fixture")).status).toBe(
       409,
     );
-    const rendered = await render("key_target", "first-source-render-fixture");
+    const renderRegistered = () =>
+      render("key_target", "first-source-render-fixture");
+    freeStorageBytes = 0;
+    expect((await renderRegistered()).status).toBe(503);
+    freeStorageBytes = 1;
+    const rendered = await renderRegistered();
     expect(rendered.status).toBe(201);
-    const { jobId } = (await rendered.json()) as { jobId: string };
+    const { jobId, jobTicket } = (await rendered.json()) as {
+      jobId: string;
+      jobTicket: string;
+    };
+    await expect(
+      tickets.verify(jobTicket, "status", jobId),
+    ).resolves.toMatchObject({
+      api_key_id: "key_target",
+      auth_scope: "render:create",
+    });
     expect(database.jobs.get(jobId)).toMatchObject({
       user_id: "user_target",
       service_account_id: "sa_target",
@@ -466,7 +489,8 @@ describe("administrator Web render jobs", () => {
       source_id: sourceId,
     });
     expect(database.sources.get(sourceId)?.owner_user_id).toBe("user_target");
-    const duplicate = await render("key_target", "first-source-render-fixture");
+    freeStorageBytes = 0;
+    const duplicate = await renderRegistered();
     expect(duplicate.status).toBe(200);
     expect(await duplicate.json()).toMatchObject({ jobId });
     const replay = await register();

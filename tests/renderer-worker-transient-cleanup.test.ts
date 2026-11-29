@@ -109,8 +109,9 @@ describe("renderer transient workspace cleanup", () => {
       apiKeyId: "key",
       rendererVersion: "test",
       runtime: config.image,
-      reservedOutputBytes: 1024,
-      admit: () => {},
+      maxOutputBytes: 1024,
+      maxQueueLength: 100,
+      maxUserStorageBytes: 1024 ** 3,
     });
     const job = defined(
       database.worker.claimNext(
