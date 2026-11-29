@@ -22,6 +22,7 @@ import {
   resolve,
   sep,
 } from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type {
   JobResponse,
@@ -43,12 +44,15 @@ import {
   type ResourceLimits,
 } from "@latex-renderer/shared";
 import {
+  sourceZipChunks,
+  type SourceZipFile,
+} from "@latex-renderer/shared/source-zip-node";
+import {
   listValidatedSourceFiles,
   validateEntrypointPath,
   validateSourceFilePath,
 } from "@latex-renderer/zip-validation";
 import ignore, { type Ignore } from "ignore";
-import yazl from "yazl";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
 import { pollUntilTerminal } from "./polling.js";
@@ -961,27 +965,16 @@ export async function createProjectArchive(
     isAbsolute(excludedRelative)
       ? undefined
       : excludedRelative.replaceAll("\\", "/");
-  const zip = new yazl.ZipFile();
   // Await exclusive creation before entering cleanup: an EEXIST failure must
   // never cause us to remove a destination belonging to the caller.
   const handle = await open(destination, "wx", 0o600);
-  const output = handle.createWriteStream();
-  zip.on("error", (error: Error) => output.destroy(error));
-  const completion = pipeline(
-    zip.outputStream,
-    output,
-    signal ? { signal } : {},
-  );
-  // Observe early stream failures while the project directory is being walked.
-  void completion.catch(() => undefined);
-  let files = 0;
+  const files: SourceZipFile[] = [];
   const maxFiles = limits
     ? Math.min(limits.maxFileCount, limits.maxZipEntries)
     : DEFAULT_RESOURCE_LIMITS.maxFileCount;
   let entrypointFound = false,
     texFound = false;
   let sourceBytes = 0;
-  let ended = false;
   try {
     const exclusions = await projectIgnore(root);
     for await (const { path, name, size } of walkProject(
@@ -1006,8 +999,7 @@ export async function createProjectArchive(
       }
       if (name === requiredEntrypoint) entrypointFound = true;
       if (extname(name).toLowerCase() === ".tex") texFound = true;
-      files += 1;
-      if (files > maxFiles)
+      if (files.length >= maxFiles)
         throw new AppError(
           "TOO_MANY_FILES",
           `Project has more than ${maxFiles} files`,
@@ -1021,7 +1013,7 @@ export async function createProjectArchive(
         );
       sourceBytes += size;
       assertExtractedSize(sourceBytes, limits ?? DEFAULT_RESOURCE_LIMITS);
-      zip.addFile(path, name, { mode: 0o600, mtime: new Date(0) });
+      files.push({ path: name, absolutePath: path, size });
     }
     if (!texFound)
       throw new AppError(
@@ -1035,24 +1027,34 @@ export async function createProjectArchive(
         `Project does not contain ${requiredEntrypoint}`,
         400,
       );
-    ended = true;
-    zip.end();
-    await completion;
+    const maximum = limits?.maxUploadBytes ?? Number.MAX_SAFE_INTEGER;
+    await pipeline(
+      Readable.from(
+        sourceZipChunks(
+          files,
+          maximum,
+          () => new AppError(
+            "ARCHIVE_TOO_LARGE",
+            `Source ZIP exceeds ${maximum} bytes`,
+            400,
+          ),
+          signal,
+        ),
+      ),
+      handle.createWriteStream(),
+      { signal },
+    );
+    await handle.close();
     const info = await stat(destination);
-    assertArchiveSize(info.size, limits);
     return {
       size: info.size,
       sha256: await hashFile(destination, signal),
-      files,
+      files: files.length,
     };
   } catch (error) {
-    if (!ended) zip.end();
-    output.destroy();
-    await completion.catch(() => undefined);
+    await handle.close().catch(() => undefined);
     await rm(destination, { force: true });
     throw error;
-  } finally {
-    await handle.close().catch(() => undefined);
   }
 }
 

@@ -7,6 +7,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
@@ -35,7 +36,7 @@ const limits = {
   maxNameLength: 200,
 };
 
-it("preserves the same document files through Web, CLI and MCP ZIP producers", async () => {
+it("writes byte-identical Web, CLI/Local MCP and Remote MCP Source ZIPs", async () => {
   const root = await mkdtemp(join(tmpdir(), "source-archive-producers-"));
   try {
     const project = join(root, "project");
@@ -48,11 +49,21 @@ it("preserves the same document files through Web, CLI and MCP ZIP producers", a
       web,
       zipSourceFiles(files.map(({ path: name, bytes }) => ({ name, bytes }))),
     );
-    await createProjectArchive(project, cli, sourceArchiveEntrypoint);
-    await writeZipFiles(files, mcp, limits);
-    expect(await readFile(mcp)).toEqual(
-      await zipFiles([...files].reverse(), limits),
+    const cliIdentity = await createProjectArchive(
+      project,
+      cli,
+      sourceArchiveEntrypoint,
     );
+    await writeZipFiles(files, mcp, limits);
+    const canonical = await readFile(web);
+    expect(await readFile(cli)).toEqual(canonical);
+    expect(await readFile(mcp)).toEqual(canonical);
+    expect(await zipFiles(files.toReversed(), limits)).toEqual(canonical);
+    expect(cliIdentity).toEqual({
+      size: canonical.length,
+      sha256: createHash("sha256").update(canonical).digest("hex"),
+      files: files.length,
+    });
     for (const [producer, archive] of [
       ["web", web],
       ["cli", cli],
