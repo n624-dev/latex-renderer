@@ -1,10 +1,19 @@
-import { mkdir, mkdtemp, realpath, rm, rmdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  realpath,
+  rm,
+  rmdir,
+  stat,
+} from "node:fs/promises";
+import { dirname, extname, join } from "node:path";
 import {
   assertSourceWritable,
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
   type RendererDatabase,
+  type SourceRow,
 } from "@latex-renderer/database";
 import {
   AppError,
@@ -12,7 +21,11 @@ import {
   sha256Hex,
   type ResourceLimits,
 } from "@latex-renderer/shared";
-import { validateAndExtract } from "@latex-renderer/zip-validation";
+import {
+  validateAndExtract,
+  validateEntrypointPath,
+  validateSourceFilePath,
+} from "@latex-renderer/zip-validation";
 import {
   pdfCropRequestSchema,
   type PdfCropRequest,
@@ -20,8 +33,10 @@ import {
 import {
   operationRequest,
   sha256File,
+  writeZipFiles,
   type RendererSourceStore,
 } from "@latex-renderer/renderer-core";
+import { rendererMcpEnglishMessages } from "@latex-renderer/contracts/renderer-mcp-messages";
 import {
   attachmentOriginForVerification,
   attachmentOrigins,
@@ -37,6 +52,52 @@ import {
   findRemoteOperationRequest,
   recordRemoteOperationRequest,
 } from "./operation-policy.js";
+
+type Attachment = {
+  download_url: string;
+  file_id: string;
+  file_name?: string | undefined;
+};
+export type SourceAttachmentInput = {
+  file?: Attachment | undefined;
+  files?: readonly Attachment[] | undefined;
+  paths?: readonly string[] | undefined;
+  entrypoint?: string | undefined;
+};
+
+function looseZipError() {
+  return new AppError(
+    "SOURCE_ATTACHMENT_ZIP",
+    rendererMcpEnglishMessages.sourceAttachmentInput,
+    422,
+  );
+}
+
+async function downloadSourceAttachment(
+  file: Attachment,
+  origins: ReadonlySet<string>,
+  path: string,
+  maxBytes: number,
+  signal?: AbortSignal,
+) {
+  try {
+    await downloadAttachment(
+      file.download_url,
+      origins,
+      path,
+      maxBytes,
+      signal ? "loose" : "ZIP",
+      signal,
+    );
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(
+      "ATTACHMENT_UNAVAILABLE",
+      "Could not retrieve this attachment. Attach the file again or upload it directly.",
+      409,
+    );
+  }
+}
 
 export class RemoteAttachments {
   private attachmentImportsInFlight = 0;
@@ -70,7 +131,7 @@ export class RemoteAttachments {
 
   async importSourceAttachment(
     identity: RemoteMcpIdentity,
-    attachment: { download_url: string; file_id: string },
+    input: SourceAttachmentInput,
     idempotencyKey: string,
   ) {
     requireScope(identity.scopes, "mcp:render");
@@ -92,26 +153,26 @@ export class RemoteAttachments {
     try {
       root = await mkdtemp(join(this.storageRoot, ".remote-attachment-"));
       const archive = join(root, "source.zip");
-      try {
-        await downloadAttachment(
-          attachment.download_url,
+      const loose =
+        input.file === undefined
+          ? await this.assembleLooseAttachments(input, origins, root, archive)
+          : undefined;
+      if (input.file !== undefined)
+        await downloadSourceAttachment(
+          input.file,
           origins,
           archive,
           this.resourceLimits.maxUploadBytes,
         );
-      } catch (error) {
-        if (error instanceof AppError) throw error;
-        throw new AppError(
-          "ATTACHMENT_UNAVAILABLE",
-          "Could not retrieve the attachment. Attach it again or upload the ZIP directly.",
-          409,
-        );
-      }
       const sha256 = await sha256File(archive);
+      const result = (source: SourceRow) => ({
+        source: summarizeSource(this.database, source, null),
+        ...loose,
+      });
       const request = operationRequest(
         "remote_mcp.import_source_attachment",
         idempotencyKey,
-        { sha256 },
+        { sha256, ...loose },
       );
       const findReplay = (timestamp: string) => {
         const sourceId = findRemoteOperationRequest(
@@ -120,9 +181,11 @@ export class RemoteAttachments {
           request,
           timestamp,
           // Older records used the URL. Their owned Source retains the ZIP digest.
-          (id) =>
+          (id, responseJson) =>
+            loose === undefined &&
+            responseJson === null &&
             this.database.sources.getOwned(id, identity.userId)?.sha256 ===
-            sha256,
+              sha256,
         );
         if (sourceId === undefined) return undefined;
         const source = this.sources.resolveOwnedSource(
@@ -138,13 +201,13 @@ export class RemoteAttachments {
         return source;
       };
       const replay = findReplay(nowIso());
-      if (replay) return summarizeSource(this.database, replay, null);
+      if (replay) return result(replay);
       assertSourceWritable(this.database);
       const validated = await validateAndExtract(
         archive,
         join(root, "inspection"),
         this.sources.zipLimits(),
-        "",
+        loose?.entrypoint ?? "",
       );
       let accepted: string | undefined;
       const source = await this.sources
@@ -168,6 +231,7 @@ export class RemoteAttachments {
                 request,
                 sourceId,
                 timestamp,
+                loose,
               );
           },
           sha256,
@@ -181,7 +245,7 @@ export class RemoteAttachments {
             return this.sources.resolveOwnedSource(identity.userId, accepted);
           throw error;
         });
-      return summarizeSource(this.database, source, null);
+      return result(source);
     } finally {
       try {
         if (root !== undefined)
@@ -190,6 +254,101 @@ export class RemoteAttachments {
         this.attachmentImportsInFlight -= 1;
       }
     }
+  }
+
+  private async assembleLooseAttachments(
+    { files = [], paths, entrypoint }: SourceAttachmentInput,
+    origins: ReadonlySet<string>,
+    root: string,
+    archive: string,
+  ) {
+    const limits = this.sources.zipLimits();
+    if (files.length > Math.min(limits.maxFiles, limits.maxEntries))
+      throw new AppError(
+        "ZIP_TOO_MANY_FILES",
+        "Source archive exceeds the configured entry count",
+        422,
+      );
+    if (paths !== undefined && paths.length !== files.length)
+      throw new AppError(
+        "SOURCE_ATTACHMENT_PATHS",
+        rendererMcpEnglishMessages.sourceAttachmentPaths,
+        422,
+      );
+    const placements = files
+      .map((file, index) => {
+        const originalName = file.file_name || null;
+        const target = paths?.[index] ?? originalName;
+        if (!target || Buffer.from(target).toString() !== target)
+          throw new AppError(
+            "SOURCE_ATTACHMENT_PATHS",
+            rendererMcpEnglishMessages.sourceAttachmentPaths,
+            422,
+          );
+        if (originalName && extname(originalName).toLowerCase() === ".zip")
+          throw looseZipError();
+        return {
+          file,
+          originalName,
+          path: validateSourceFilePath(target, limits),
+        };
+      })
+      .sort((left, right) =>
+        Buffer.compare(Buffer.from(left.path), Buffer.from(right.path)),
+      );
+    const texPaths = placements.filter(
+      ({ path }) => extname(path).toLowerCase() === ".tex",
+    );
+    const selected =
+      entrypoint ?? (texPaths.length === 1 ? texPaths[0]?.path : undefined);
+    if (selected === undefined)
+      throw new AppError(
+        "SOURCE_ATTACHMENT_ENTRYPOINT",
+        rendererMcpEnglishMessages.sourceAttachmentEntrypoint,
+        422,
+      );
+    const validatedEntrypoint = validateEntrypointPath(selected, limits);
+
+    let remaining = limits.maxExtractedBytes;
+    const signal = AbortSignal.timeout(30_000);
+    const entries: { path: string; absolutePath: string; size: number }[] = [];
+    const receipts: {
+      originalName: string | null;
+      path: string;
+      sha256: string;
+    }[] = [];
+    for (const { file, originalName, path } of placements) {
+      const absolutePath = join(root, `file-${entries.length}`);
+      await downloadSourceAttachment(
+        file,
+        origins,
+        absolutePath,
+        Math.min(remaining, limits.maxFileBytes),
+        signal,
+      );
+      const { size } = await stat(absolutePath);
+      remaining -= size;
+      const handle = await open(absolutePath, "r");
+      try {
+        const header = Buffer.alloc(4);
+        const { bytesRead } = await handle.read(header);
+        if (
+          bytesRead === 4 &&
+          [0x04034b50, 0x06054b50, 0x08074b50].includes(header.readUInt32LE())
+        )
+          throw looseZipError();
+      } finally {
+        await handle.close();
+      }
+      entries.push({ path, absolutePath, size });
+      receipts.push({
+        originalName,
+        path,
+        sha256: await sha256File(absolutePath),
+      });
+    }
+    await writeZipFiles(entries, archive, limits);
+    return { entrypoint: validatedEntrypoint, receipts };
   }
 
   async requestAttachedPdfInspection(

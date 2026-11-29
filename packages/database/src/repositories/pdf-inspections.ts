@@ -180,6 +180,7 @@ export class PdfInspectionsRepository {
     params?: PdfInspectionInput,
     includeLegacy = false,
     inspectionId?: string,
+    readyAt?: string,
   ): PdfInspectionRow | undefined {
     const version =
       params === undefined
@@ -190,6 +191,7 @@ export class PdfInspectionsRepository {
         `SELECT * FROM pdf_inspections WHERE job_id=?
       AND artifact_id=? AND pdf_sha256=? AND inspector_version BETWEEN ? AND ? AND request_key=?
       AND (? IS NULL OR id=?)
+      ${readyAt === undefined ? "" : "AND status='ready' AND result_json IS NOT NULL AND expires_at>?"}
       ORDER BY inspector_version DESC LIMIT 1`,
       )
       .get(
@@ -201,6 +203,7 @@ export class PdfInspectionsRepository {
         inspectionKey(params),
         inspectionId ?? null,
         inspectionId ?? null,
+        ...(readyAt === undefined ? [] : [readyAt]),
       ) as PdfInspectionRow | undefined;
   }
 

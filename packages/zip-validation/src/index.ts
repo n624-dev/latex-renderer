@@ -75,7 +75,10 @@ export async function validateAndExtract(
   const zip = await openZip(zipPath);
   const zipHandle = await open(zipPath, "r");
   const seen = new Set<string>();
-  const canonicalNames = new Map<string, string>();
+  const canonicalNames = new Map<
+    string,
+    { path: string; directory: boolean }
+  >();
   const paths: string[] = [];
   let entries = 0;
   let files = 0;
@@ -114,13 +117,17 @@ export async function validateAndExtract(
         const original = components.slice(0, index).join("/");
         const key = original.normalize("NFC").toLowerCase();
         const prior = canonicalNames.get(key);
-        if (prior !== undefined && prior !== original)
+        const directory = index < components.length || normalized.endsWith("/");
+        if (
+          prior !== undefined &&
+          (prior.path !== original || prior.directory !== directory)
+        )
           throw new AppError(
             "ZIP_DUPLICATE_PATH",
             "ZIP contains duplicate normalized paths",
             422,
           );
-        canonicalNames.set(key, original);
+        canonicalNames.set(key, { path: original, directory });
       }
       assertEntryType(entry, normalized);
       if (normalized.endsWith("/")) continue;

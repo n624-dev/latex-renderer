@@ -16,7 +16,10 @@ export function findRemoteOperationRequest(
   userId: string,
   request: OperationRequest | undefined,
   timestamp: string,
-  matchesLegacyRequest?: (resourceId: string) => boolean,
+  matchesLegacyRequest?: (
+    resourceId: string,
+    responseJson: string | null,
+  ) => boolean,
 ) {
   return findOperationRequest(
     database,
@@ -33,6 +36,7 @@ export function recordRemoteOperationRequest(
   request: OperationRequest | undefined,
   resourceId: string,
   timestamp: string,
+  response?: object,
 ) {
   recordOperationRequest(
     database,
@@ -40,6 +44,7 @@ export function recordRemoteOperationRequest(
     request,
     resourceId,
     timestamp,
+    response,
   );
 }
 

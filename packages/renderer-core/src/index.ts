@@ -13,10 +13,16 @@ export {
   sourceFileKind,
   sourceTextPage,
 } from "./saved-sources.js";
-export { downloadProjectSource } from "./project-source.js";
+export {
+  assertRevisionJobMatch,
+  downloadProjectSource,
+  openVerifiedDownload,
+  openVerifiedProjectSource,
+} from "./project-source.js";
 export { decodeSourceBase64 } from "./source-content.js";
 export {
   compareJobPdfInspections,
+  jobQualityReport,
   inspectJobPdf,
   requestJobPdfCropPair,
   requireMatchingJobPdf,

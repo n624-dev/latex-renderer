@@ -239,3 +239,25 @@ it("validates derived outputs directly, excludes operation tooling, and rejects 
     validateBuildArtifacts({ verifiedSource, buildSource }),
   ).rejects.toThrow();
 });
+
+it("requires the built server setup controller for releases with the TypeScript entry", async () => {
+  const buildSource = await directory();
+  const verifiedSource = await directory();
+  const controller = "packages/setup-web/dist/browser-assets/server-setup.js";
+  for (const path of requiredProductionBuildOutputs)
+    if (path !== controller) await file(buildSource, path, "built");
+  await validateBuildArtifacts({ verifiedSource, buildSource });
+  await file(
+    verifiedSource,
+    "deploy/scripts/server-setup-browser.ts",
+    "source",
+  );
+  await expect(
+    validateBuildArtifacts({ verifiedSource, buildSource }),
+  ).rejects.toMatchObject({
+    code: "ENOENT",
+    path: join(buildSource, controller),
+  });
+  await file(buildSource, controller, "built");
+  await validateBuildArtifacts({ verifiedSource, buildSource });
+});

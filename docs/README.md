@@ -51,3 +51,7 @@ PUBLIC_DOCS_SOURCE=legacy pnpm --filter @latex-renderer/public-web build
 
 Remove the legacy templates only after the Markdown pages and their operational
 rollback have remained stable through the Phase 2 compatibility window.
+
+## Architecture
+
+- [Package dependencies and shared document operations](architecture/package-dependencies.md)

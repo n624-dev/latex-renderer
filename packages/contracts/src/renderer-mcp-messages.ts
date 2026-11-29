@@ -10,6 +10,12 @@ export const rendererMcpEnglishMessages = {
   probeDocumentRequirements:
     "Queue a small synthetic document in the selected engine and repeat the same input for results. No Project, source upload, or render history is created. For fontFaces, supply exact PostScript names such as LMRoman10-Bold and optional characters. LuaLaTeX checks each face and renders isolated code points. Shaping, variation sequences, and face checks on other engines are unchecked.",
   probeFontFaceOutcome: "Font face {name} ({outcome}).",
+  revisionBundleDescription:
+    "Direct Remote MCP also provides a ZIP with the PDF, the saved Source ZIP, the production manifest and any completed quality report.",
+  revisionBundleLink:
+    "Export the revision as a ZIP (owner sign-in required): {value}",
+  revisionBundleReportUnavailable:
+    "A completed quality report is currently unavailable for this PDF.",
   appendASourceZipChunk: "Append a Source ZIP chunk",
   appendOneSequentialBase64ChunkOf:
     "Append one sequential base64 chunk of at most 512 KiB to an active owner-scoped upload.",
@@ -85,6 +91,9 @@ export const rendererMcpEnglishMessages = {
   hideASavedProjectAfterExplicit:
     "Hide a saved Project after explicit user approval; Source and Job retention remains unchanged.",
   humanWebResult: "Human Web result",
+  importSourceAttachment: "Import ChatGPT attachments as a LaTeX Source",
+  importSourceAttachmentDescription:
+    "Import one attached ZIP using file or several loose files using files. Loose files use their original names as paths unless you supply paths in the same order. Specify the .tex entrypoint when there is more than one .tex file. Pass the Source ID and selected entrypoint to create_render. If a link expires, attach the same files again and retry with the same idempotency key.",
   jobIdValue: "Job ID: {value}",
   latexRendererRemoteMcpGuide: "LaTeX Renderer Remote MCP guide",
   listOwnerScopedSavedProjectsShared:
@@ -175,6 +184,11 @@ export const rendererMcpEnglishMessages = {
   selectedAuthoringProfileValue: "Selected authoring profile: {value}",
   shellEscapeValue: "Shell escape: {value}",
   sourceIdValue: "Source ID: {value}",
+  sourceAttachmentInput: "Supply one ZIP or a list of loose files.",
+  sourceAttachmentPaths:
+    "Supply one Source path for each attachment if any original name is missing or you want to set the paths.",
+  sourceAttachmentEntrypoint:
+    "Select one of the attached .tex files as the entrypoint.",
   sourceRefValue: "Source ref: {value}",
   sourceReferenceCreated: "Source reference created.",
   svgStatusValue: "SVG status: {value}",

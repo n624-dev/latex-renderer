@@ -39,6 +39,7 @@ import {
   adminArtifactResponse,
   adminArtifactsArchiveResponse,
   adminPreviewResponse,
+  projectBundleResponse,
 } from "../services/artifacts.js";
 import { AdminJobsService } from "../services/jobs.js";
 import { AppProjectsService } from "../services/app-projects.js";
@@ -389,6 +390,24 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       parse(projectRevisionIdSchema, c.req.param("revisionId")),
       c.req.raw.signal,
     ),
+  );
+  router.get(
+    "/projects/:id/revisions/:revisionId/jobs/:jobId/bundle.zip",
+    async (c) => {
+      const actor = await requireAppActor(deps, c);
+      if (c.req.raw.method === "HEAD")
+        return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      const id = parse(jobId, c.req.param("jobId"));
+      return projectBundleResponse(
+        deps,
+        actor,
+        parse(projectId, c.req.param("id")),
+        parse(projectRevisionIdSchema, c.req.param("revisionId")),
+        () => assertOwnedJob(deps, actor, id),
+        parse(z.string().regex(/^[a-f0-9]{64}$/), c.req.query("pdfSha256")),
+        c.req.raw.signal,
+      );
+    },
   );
   router.get("/projects/:id/draft", async (c) => {
     const actor = await requireAppActor(deps, c);

@@ -65,6 +65,7 @@
     "*.ts",
     "apps/**/*.ts",
     "client/**/*.ts",
+    "deploy/scripts/server-setup-browser.ts",
     "packages/**/*.ts",
     "tests/**/*.ts"
   ],

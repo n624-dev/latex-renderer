@@ -13,6 +13,7 @@ import {
   nowIso,
   sha256Hex,
 } from "@latex-renderer/shared";
+import { validateAndExtract } from "@latex-renderer/zip-validation";
 
 const identity = { userId: "attachment-user", scopes: ["mcp:render"] as const };
 const origin = "https://attachments.example.test";
@@ -70,6 +71,11 @@ describe("ChatGPT ZIP attachment replay", () => {
       .mockImplementation((_url, _origins, path) => writeFile(path, bytes));
   }
 
+  async function importZip(file: typeof firstFile) {
+    return (await attachments.importSourceAttachment(identity, { file }, key))
+      .source;
+  }
+
   it("recovers from expiry and replays only the exact ZIP bytes", async () => {
     const original = await archive("first");
     const different = await archive("other");
@@ -80,31 +86,25 @@ describe("ChatGPT ZIP attachment replay", () => {
       ...firstFile,
       download_url: `${origin}/source.zip?token=expired`,
     };
-    await expect(
-      attachments.importSourceAttachment(identity, expiredFile, key),
-    ).rejects.toMatchObject({ code: "ATTACHMENT_EXPIRED" });
+    await expect(importZip(expiredFile)).rejects.toMatchObject({
+      code: "ATTACHMENT_EXPIRED",
+    });
     expect(database.sources.list()).toEqual([]);
 
-    const accepted = await attachments.importSourceAttachment(
-      identity,
-      firstFile,
-      key,
-    );
+    const accepted = await importZip(firstFile);
     expect(accepted).toMatchObject({
       sha256: sha256Hex(original),
       size: original.length,
       status: "ready",
       paths: ["章/main.tex"],
     });
-    await expect(
-      attachments.importSourceAttachment(identity, reissuedFile, key),
-    ).resolves.toEqual(accepted);
+    await expect(importZip(reissuedFile)).resolves.toEqual(accepted);
     fetch.mockImplementationOnce((_url, _origins, path) =>
       writeFile(path, different),
     );
-    await expect(
-      attachments.importSourceAttachment(identity, firstFile, key),
-    ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    await expect(importZip(firstFile)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_CONFLICT",
+    });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       expiredFile.download_url,
       firstFile.download_url,
@@ -141,16 +141,17 @@ describe("ChatGPT ZIP attachment replay", () => {
       expiresAt: new Date(Date.parse(createdAt) + 86_400_000).toISOString(),
     });
     const fetch = download(original);
-    await expect(
-      attachments.importSourceAttachment(identity, reissuedFile, key),
-    ).resolves.toMatchObject({ id: accepted.id, sha256: accepted.sha256 });
+    await expect(importZip(reissuedFile)).resolves.toMatchObject({
+      id: accepted.id,
+      sha256: accepted.sha256,
+    });
     const different = await archive("changed");
     fetch.mockImplementationOnce((_url, _origins, path) =>
       writeFile(path, different),
     );
-    await expect(
-      attachments.importSourceAttachment(identity, firstFile, key),
-    ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    await expect(importZip(firstFile)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_CONFLICT",
+    });
     expect(database.sources.list().map(({ id }) => id)).toEqual([accepted.id]);
   });
 
@@ -166,22 +167,23 @@ describe("ChatGPT ZIP attachment replay", () => {
         return store(userId, path, ...remaining);
       },
     );
-    await expect(
-      attachments.importSourceAttachment(identity, firstFile, key),
-    ).rejects.toMatchObject({ code: "SOURCE_FILE_CHANGED" });
+    await expect(importZip(firstFile)).rejects.toMatchObject({
+      code: "SOURCE_FILE_CHANGED",
+    });
     expect(database.sources.list()).toEqual([]);
     await expect(readdir(storage)).resolves.toEqual([]);
-    await expect(
-      attachments.importSourceAttachment(identity, reissuedFile, key),
-    ).resolves.toMatchObject({ sha256: sha256Hex(original), status: "ready" });
+    await expect(importZip(reissuedFile)).resolves.toMatchObject({
+      sha256: sha256Hex(original),
+      status: "ready",
+    });
   });
 
   it("returns one Source when identical ZIP bytes arrive concurrently", async () => {
     const original = await archive("concurrent");
     download(original);
     const [first, second] = await Promise.all([
-      attachments.importSourceAttachment(identity, firstFile, key),
-      attachments.importSourceAttachment(identity, reissuedFile, key),
+      importZip(firstFile),
+      importZip(reissuedFile),
     ]);
     expect(second).toEqual(first);
     expect(database.sources.list().map(({ id }) => id)).toEqual([first.id]);
@@ -189,4 +191,104 @@ describe("ChatGPT ZIP attachment replay", () => {
       first.id,
     ]);
   });
+
+  const files = [
+    { ...firstFile, file_name: "章/本文.tex" },
+    { ...reissuedFile, file_name: "データ.csv" },
+  ] as const;
+  const paths = ["章/本文.tex", "章/データ.csv"] as const;
+
+  it("preserves loose bytes and receipts across reordered, reissued files", async () => {
+    const tex = Buffer.from("\\input{図}");
+    const csv = Buffer.from([0x61, 0x2c, 0xff, 0x0a]);
+    const fetch = download(tex).mockImplementation((url, _origins, path) =>
+      writeFile(path, url.includes("token=first") ? tex : csv),
+    );
+    const accepted = await importLoose({ files, paths });
+    expect(accepted).toMatchObject({
+      source: { status: "ready", paths: paths.toReversed() },
+      entrypoint: paths[0],
+      receipts: [
+        { originalName: "データ.csv", path: paths[1], sha256: sha256Hex(csv) },
+        { originalName: "章/本文.tex", path: paths[0], sha256: sha256Hex(tex) },
+      ],
+    });
+    const zip = join(storage, "sources", accepted.source.id, "source.zip");
+    const bytes = await readFile(zip);
+    const extracted = join(storage, "extracted");
+    await validateAndExtract(zip, extracted, sources.zipLimits(), paths[0]);
+    await expect(readFile(join(extracted, paths[0]))).resolves.toEqual(tex);
+    await expect(readFile(join(extracted, paths[1]))).resolves.toEqual(csv);
+    await expect(
+      importLoose({
+        files: files.toReversed().map((file) => ({
+          ...file,
+          file_id: `new-${file.file_id}`,
+          download_url: `${file.download_url}-new`,
+        })),
+        paths: paths.toReversed(),
+      }),
+    ).resolves.toEqual(accepted);
+    await expect(
+      importLoose({
+        files: [{ ...files[0], file_name: "renamed.tex" }, files[1]],
+        paths,
+      }),
+    ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    fetch.mockImplementation((_url, _origins, path) => writeFile(path, bytes));
+    await expect(importZip(firstFile)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_CONFLICT",
+    });
+    expect(database.sources.list()).toHaveLength(1);
+  });
+
+  it.each([
+    [["章/main.tex", "章/MAIN.tex"], "章/main.tex", "ZIP_DUPLICATE_PATH"],
+    [["main.tex", "main.tex/data.csv"], "main.tex", "ZIP_DUPLICATE_PATH"],
+    [["é/main.tex", "é/data.csv"], "é/main.tex", "ZIP_DUPLICATE_PATH"],
+    [["main.tex", "data\uD800.csv"], "main.tex", "SOURCE_ATTACHMENT_PATHS"],
+    [["main.tex", "other.tex"], undefined, "SOURCE_ATTACHMENT_ENTRYPOINT"],
+    [["main.tex", "other.tex"], "missing.tex", "ENTRYPOINT_MISSING"],
+  ] as const)(
+    "rejects invalid placement or entrypoint %j",
+    async (paths, entrypoint, code) => {
+      download(Buffer.from("test"));
+      await expect(
+        importLoose({ files, paths, entrypoint }),
+      ).rejects.toMatchObject({ code });
+      expect(database.sources.list()).toEqual([]);
+      await expect(readdir(storage)).resolves.toEqual([]);
+    },
+  );
+
+  it("requires all files before accepting the batch or reserving its key", async () => {
+    download(Buffer.from("test"))
+      .mockImplementationOnce((_url, _origins, path) => writeFile(path, "test"))
+      .mockRejectedValueOnce(
+        new AppError("ATTACHMENT_EXPIRED", "Attachment expired", 409),
+      );
+    const input = {
+      files: [files[0], reissuedFile],
+      paths: [paths[0], "section.tex"],
+      entrypoint: paths[0],
+    };
+    await expect(importLoose(input)).rejects.toMatchObject({
+      code: "ATTACHMENT_EXPIRED",
+    });
+    expect(database.sources.list()).toEqual([]);
+    await expect(readdir(storage)).resolves.toEqual([]);
+    const accepted = await importLoose(input);
+    expect(accepted.entrypoint).toBe(paths[0]);
+    expect(accepted.receipts).toContainEqual({
+      originalName: null,
+      path: "section.tex",
+      sha256: sha256Hex("test"),
+    });
+  });
+
+  function importLoose(
+    input: Parameters<RemoteAttachments["importSourceAttachment"]>[1],
+  ) {
+    return attachments.importSourceAttachment(identity, input, key);
+  }
 });

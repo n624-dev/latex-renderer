@@ -1,13 +1,25 @@
 import { createReadStream } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { basename, normalize, sep } from "node:path";
 import {
   artifactStoragePath,
   artifactRetentionExpiresAt,
   bindArtifactDownloadLeases,
   ARTIFACT_DOWNLOAD_LEASE_MS,
+  ProjectOperations,
   waitForPreview,
+  type ArtifactRow,
+  type JobRow,
 } from "@latex-renderer/database";
-import { Readable } from "node:stream";
+import {
+  assertRevisionJobMatch,
+  jobQualityReport,
+  openVerifiedDownload,
+  openVerifiedProjectSource,
+  renderJobManifest,
+  requireMatchingJobPdf,
+} from "@latex-renderer/renderer-core";
+import { addAbortSignal, Readable } from "node:stream";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import yazl from "yazl";
 import type { AdminDependencies, AppActor } from "../types.js";
@@ -85,19 +97,7 @@ export function adminArtifactsArchiveResponse(
       assertStoredArtifactPath(row.relative_path);
       artifactStoragePath(deps.storageRoot, row);
     }
-    const leases = rows.map((row) => {
-      const leaseId = newId("download");
-      deps.database.artifacts.createLease({
-        id: leaseId,
-        jobId,
-        artifactId: row.id,
-        expiresAt: new Date(
-          Date.now() + ARTIFACT_DOWNLOAD_LEASE_MS,
-        ).toISOString(),
-        createdAt: nowIso(),
-      });
-      return leaseId;
-    });
+    const leases = rows.map((row) => leaseArtifact(deps, row));
     deps.database.audit({
       actorType: actor.type,
       actorId: actor.id,
@@ -112,12 +112,121 @@ export function adminArtifactsArchiveResponse(
     });
     return { rows, leases };
   });
+  return artifactArchiveResponse(
+    deps,
+    `${jobId}-artifacts.zip`,
+    leased.leases,
+    (archive) => {
+      for (const row of leased.rows) {
+        archive.addFile(
+          artifactStoragePath(deps.storageRoot, row),
+          row.relative_path,
+          { compress: false },
+        );
+      }
+    },
+  );
+}
 
+export async function projectBundleResponse(
+  deps: AdminDependencies,
+  actor: AppActor,
+  projectId: string,
+  revisionId: string,
+  readJob: () => JobRow,
+  pdfSha256: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  const { database, storageRoot } = deps;
+  const retentionHours = deps.artifactRetentionHours ?? 24;
+  const projects = new ProjectOperations(database);
+  const readTarget = () => {
+    const { revision, source } = projects.revision(actor, projectId, revisionId);
+    const job = readJob();
+    assertRevisionJobMatch(job, revision, source);
+    const pdf = requireMatchingJobPdf(database, job.id, pdfSha256, retentionHours);
+    return { source, job, pdf };
+  };
+  const { source, pdf } = readTarget();
+  const pdfUnavailable = () =>
+    new AppError("PDF_UNAVAILABLE", "The canonical PDF is not available", 410);
+  const sourceFile = await openVerifiedProjectSource(storageRoot, source, signal);
+  let pdfFile: FileHandle | undefined;
+  try {
+    const file = await openVerifiedDownload(
+      artifactStoragePath(storageRoot, pdf),
+      pdf,
+      signal,
+      pdfUnavailable,
+    );
+    pdfFile = file;
+    // Recheck authorization and retention after the asynchronous file reads.
+    const { lease, manifest, report } = database.transaction(() => {
+      const current = readTarget();
+      if (current.pdf.id !== pdf.id) throw pdfUnavailable();
+      const manifest = renderJobManifest(
+        database,
+        current.job,
+        retentionHours,
+        deps.publicOrigin,
+      );
+      const report = jobQualityReport(database, pdf);
+      const lease = leaseArtifact(deps, pdf);
+      return { lease, manifest, report };
+    });
+    return artifactArchiveResponse(
+      deps,
+      `${revisionId}-${pdf.job_id}.zip`,
+      [lease],
+      (archive, output) => {
+        for (const [handle, name, size] of [
+          [file, "result.pdf", pdf.size],
+          [sourceFile, "source.zip", source.size],
+        ] as const) {
+          const input = handle.createReadStream({ start: 0 });
+          input.once("error", (error) => output.destroy(error));
+          output.once("close", () => input.destroy());
+          archive.addReadStream(input, name, { compress: false, size });
+        }
+        archive.addBuffer(
+          Buffer.from(JSON.stringify(manifest)),
+          "production-manifest.json",
+        );
+        if (report !== null)
+          archive.addBuffer(Buffer.from(report), "quality-report.json");
+      },
+      signal,
+    );
+  } catch (error) {
+    await Promise.allSettled([sourceFile.close(), pdfFile?.close()]);
+    throw error;
+  }
+}
+
+function leaseArtifact(deps: AdminDependencies, row: ArtifactRow): string {
+  const id = newId("download");
+  deps.database.artifacts.createLease({
+    id,
+    jobId: row.job_id,
+    artifactId: row.id,
+    expiresAt: new Date(Date.now() + ARTIFACT_DOWNLOAD_LEASE_MS).toISOString(),
+    createdAt: nowIso(),
+  });
+  return id;
+}
+
+function artifactArchiveResponse(
+  deps: AdminDependencies,
+  filename: string,
+  leases: readonly string[],
+  fill: (archive: yazl.ZipFile, output: Readable) => void,
+  signal?: AbortSignal,
+): Response {
   const archive = new yazl.ZipFile();
   const output = archive.outputStream as unknown as Readable;
   const cleanup = bindArtifactDownloadLeases(
     deps.database.artifacts,
-    leased.leases,
+    leases,
     output,
   );
   // yazl emits file stat/read failures on ZipFile, not just outputStream.
@@ -127,25 +236,39 @@ export function adminArtifactsArchiveResponse(
     cleanup();
   });
   try {
-    for (const row of leased.rows) {
-      archive.addFile(
-        artifactStoragePath(deps.storageRoot, row),
-        row.relative_path,
-        { compress: false },
-      );
-    }
+    signal?.throwIfAborted();
+    if (signal) addAbortSignal(signal, output);
+    fill(archive, output);
     archive.end();
   } catch (error) {
     output.destroy();
     cleanup();
     throw error;
   }
-  // Bridge Node and DOM stream definitions for the Response body.
-  const responseBody = Readable.toWeb(output) as ReadableStream<Uint8Array>;
+  // Pull chunks so canceling cannot race a pending Node 'data' event.
+  const chunks = output[Symbol.asyncIterator]() as AsyncIterableIterator<Uint8Array>;
+  let canceled = false;
+  const responseBody = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const chunk = await chunks.next();
+        if (canceled) return;
+        if (chunk.done) controller.close();
+        else controller.enqueue(chunk.value);
+      },
+      async cancel() {
+        canceled = true;
+        output.destroy();
+        cleanup();
+        await chunks.return?.();
+      },
+    },
+    { highWaterMark: 0 },
+  );
   return new Response(responseBody, {
     headers: {
       "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${jobId}-artifacts.zip"`,
+      "Content-Disposition": `attachment; filename="${filename}"`,
       "Cache-Control":
         "private, no-store, no-cache, max-age=0, must-revalidate",
       "Cloudflare-CDN-Cache-Control": "no-store",
@@ -207,16 +330,7 @@ export function adminArtifactResponse(
         ? pdfByteRange(pdfRequest?.range, row.size)
         : undefined;
     if (range === "unsatisfied") return { row, etag, range } as const;
-    const leaseId = newId("download");
-    deps.database.artifacts.createLease({
-      id: leaseId,
-      jobId,
-      artifactId: row.id,
-      expiresAt: new Date(
-        Date.now() + ARTIFACT_DOWNLOAD_LEASE_MS,
-      ).toISOString(),
-      createdAt: nowIso(),
-    });
+    const leaseId = leaseArtifact(deps, row);
     deps.database.audit({
       actorType: actor.type,
       actorId: actor.id,

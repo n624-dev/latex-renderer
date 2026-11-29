@@ -59,7 +59,8 @@ export async function downloadAttachment(
   origins: ReadonlySet<string>,
   destination: string,
   maxBytes: number,
-  format: "ZIP" | "PDF" = "ZIP",
+  format: "ZIP" | "PDF" | "loose" = "ZIP",
+  signal = AbortSignal.timeout(30_000),
 ): Promise<void> {
   let url: URL;
   try {
@@ -76,7 +77,14 @@ export async function downloadAttachment(
   )
     throw invalidOrigin();
 
-  const signal = AbortSignal.timeout(30_000);
+  const tooLarge = () =>
+    new AppError(
+      format === "PDF" ? "PDF_UPLOAD_SIZE" : "SOURCE_ARCHIVE_SIZE",
+      format === "loose"
+        ? "Extracted data exceeds limit"
+        : `Attachment exceeds the ${format} upload limit`,
+      413,
+    );
   const connection = await pinPublicHttps(url, url.origin, signal).catch(
     (error: unknown) => {
       if (signal.aborted)
@@ -122,27 +130,14 @@ export async function downloadAttachment(
         const declared = Number(response.headers["content-length"] ?? 0);
         if (declared > maxBytes) {
           response.destroy();
-          reject(
-            new AppError(
-              format === "ZIP" ? "SOURCE_ARCHIVE_SIZE" : "PDF_UPLOAD_SIZE",
-              `Attachment exceeds the ${format} upload limit`,
-              413,
-            ),
-          );
+          reject(tooLarge());
           return;
         }
         let received = 0;
         const limit = new Transform({
           transform(chunk: Buffer, _, callback) {
             received += chunk.length;
-            if (received > maxBytes)
-              callback(
-                new AppError(
-                  format === "ZIP" ? "SOURCE_ARCHIVE_SIZE" : "PDF_UPLOAD_SIZE",
-                  `Attachment exceeds the ${format} upload limit`,
-                  413,
-                ),
-              );
+            if (received > maxBytes) callback(tooLarge());
             else callback(null, chunk);
           },
         });

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
 import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
@@ -6,14 +7,14 @@ import { createServer, type Server } from "node:http";
 import type { Browser, Locator, Page } from "playwright";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
+import { assertion, createAppApiFixture, mutation } from "../helpers/app-api.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import yazl from "yazl";
 import { zipSingleTex } from "../../apps/admin-web/src/assets/render-script.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 
-// Real browser, real File/crypto/fetch/DOM, shipped HTML/CSS/script. The API
-// boundary is simulated; this does not claim to run TeX or production auth.
+// The tests use the shipped UI in a real browser with a simulated renderer.
 const expiresAt = "2099-01-01T00:00:00.000Z";
 const previewPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT1cAAAAASUVORK5CYII=",
@@ -21,18 +22,19 @@ const previewPng = Buffer.from(
 );
 const previewSha = createHash("sha256").update(previewPng).digest("hex");
 const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
-const ownedJobId = `job_${"a".repeat(32)}`;
-const retryJobId = `job_${"b".repeat(32)}`;
-const ownedJobPath = `/app/jobs/${ownedJobId}/`;
-const ownedJobApi = `/app/api/v1/jobs/${ownedJobId}`;
 let browser: Browser | undefined;
 const pages: Page[] = [];
 const uploadServers: Server[] = [];
+const jobFixtures: ReturnType<typeof createAppApiFixture>[] = [];
 beforeAll(async () => {
   browser = await launchTestBrowser();
 });
 afterEach(async () => {
   await Promise.all(pages.splice(0).map((page) => page.close()));
+  for (const { database, root } of jobFixtures.splice(0)) {
+    database.close();
+    rmSync(root, { recursive: true });
+  }
   await Promise.all(
     uploadServers.splice(0).map(
       (server) =>
@@ -86,13 +88,6 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
     previewPending: 0,
     previewCalls: [] as number[],
     previewDigestMismatch: false,
-    ownedJobs: new Map<string, string>(),
-    jobMutations: [] as Array<{
-      path: string;
-      method: string;
-      csrfToken: string | undefined;
-      idempotencyKey: string | undefined;
-    }>,
   };
   // WebKit's interception protocol does not expose Blob request bytes through
   // postDataBuffer(). Receive real network bytes instead, in both engines;
@@ -206,47 +201,10 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
       await json({ items: [], hasMore: false });
       return;
     }
-    if (
-      request.method() !== "GET" &&
-      [ownedJobApi, `${ownedJobApi}/cancel`, `${ownedJobApi}/retry`].includes(
-        path,
-      )
-    ) {
-      state.jobMutations.push({
-        path,
-        method: request.method(),
-        csrfToken: request.headers()["x-csrf-token"],
-        idempotencyKey: request.headers()["idempotency-key"],
-      });
-      if (path === `${ownedJobApi}/cancel`) {
-        state.ownedJobs.set(ownedJobId, "canceled");
-        await json(
-          { id: ownedJobId, cancelRequestedAt: new Date().toISOString() },
-          202,
-        );
-      } else if (path === `${ownedJobApi}/retry`) {
-        state.ownedJobs.set(retryJobId, "queued");
-        await json(
-          {
-            jobId: retryJobId,
-            jobTicket: "test-job-ticket-1234567890",
-            expiresAt,
-            retryOfJobId: ownedJobId,
-          },
-          202,
-        );
-      } else {
-        state.ownedJobs.set(ownedJobId, "deleting");
-        await route.fulfill({ status: 204 });
-      }
-      return;
-    }
     if (/^\/app\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(path)) {
       await json({
         entrypoint: "main.tex",
-        status:
-          state.ownedJobs.get(path.split("/").at(-1) ?? "") ??
-          (state.complete ? "succeeded" : "running"),
+        status: state.complete ? "succeeded" : "running",
       });
       return;
     }
@@ -367,14 +325,13 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
       await json({
         id,
         status:
-          state.ownedJobs.get(id) ??
-          (state.svgFailed
+          state.svgFailed
             ? "failed"
             : state.resourceWait
               ? "queued"
               : state.complete
                 ? "succeeded"
-                : "running"),
+                : "running",
         errorCode: state.resourceWait ? "HOST_RESOURCE_WAIT" : null,
         errorMessage: state.resourceWait
           ? "空きメモリ不足。利用可能: 700MiB、開始条件: 704MiB。待機だけではJobを失敗にしません。"
@@ -541,16 +498,145 @@ async function releaseRead(page: Page, name: string, fail = false) {
 }
 
 describe("Owned Job detail actions in the selected browser", () => {
-  async function openJob(status: "queued" | "failed" | "succeeded") {
-    const result = await fixture();
-    const { page, state } = result;
-    state.ownedJobs.set(ownedJobId, status);
-    const url = new URL(ownedJobPath, page.url()).href;
-    await page.goto(url);
+  async function openJob(
+    status: "queued" | "failed" | "succeeded",
+    visitor: "user" | "other" = "user",
+  ) {
+    const { page, errors } = await fixture();
+    const origin = new URL(page.url()).origin;
+    const api = createAppApiFixture({}, origin);
+    jobFixtures.push(api);
+    const { database } = api;
+    const reserve = (path: string, input: object) =>
+      api.app.request("/app/api/v1/" + path, {
+        method: "POST",
+        headers: {
+          ...mutation("user"),
+          "Idempotency-Key": "browser-job-" + path,
+        },
+        body: JSON.stringify(input),
+      });
+    const source = await reserve("source-tickets", {
+      size: 10,
+      sha256: "a".repeat(64),
+    });
+    expect(source.status).toBe(201);
+    const { sourceId } = (await source.json()) as { sourceId: string };
+    const now = new Date().toISOString();
+    database.raw
+      .prepare(
+        "UPDATE sources SET status='ready',paths_json=?,uploaded_at=? WHERE id=?",
+      )
+      .run('["main.tex"]', now, sourceId);
+    const project = await reserve("projects", {
+      displayName: "Owned Job fixture",
+    });
+    expect(project.status).toBe(201);
+    const { id: projectId } = (await project.json()) as { id: string };
+    const queued = await reserve("render-tickets", {
+      sourceId,
+      projectId,
+      entrypoint: "main.tex",
+      displayName: "main.tex",
+      originalFilename: "main.tex",
+      outputs: ["pdf"],
+    });
+    expect(queued.status).toBe(201);
+    const { jobId } = (await queued.json()) as { jobId: string };
+    if (status !== "queued") {
+      database.raw
+        .prepare(
+          "UPDATE jobs SET status=?,updated_at=?,completed_at=? WHERE id=?",
+        )
+        .run(status, now, now, jobId);
+    }
+
+    const url = new URL(`/app/jobs/${jobId}/`, origin);
+    const jobApi = `/app/api/v1/jobs/${jobId}`;
+    const jobMutations: Array<{
+      path: string;
+      method: string;
+      csrfToken: string | undefined;
+      idempotencyKey: string | undefined;
+      status: number;
+    }> = [];
+    await page.route(url.origin + "/auth/session", (route) =>
+      route.fulfill({ json: { csrfToken: mutation(visitor)["X-CSRF-Token"] } }),
+    );
+    await page.route(
+      (requestUrl) =>
+        requestUrl.origin === url.origin &&
+        (/^\/app\/api\/v1\/jobs(?:\/|$)/.test(requestUrl.pathname) ||
+          requestUrl.pathname === "/app/api/v1/me"),
+      async (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        const headers = request.headers();
+        const response = await api.app.request(request.url(), {
+          method: request.method(),
+          headers: { ...headers, ...assertion(visitor) },
+          body: request.postData(),
+        });
+        if (request.method() === "DELETE" || /\/(?:cancel|retry)$/.test(path)) {
+          jobMutations.push({
+            path,
+            method: request.method(),
+            csrfToken: headers["x-csrf-token"],
+            idempotencyKey: headers["idempotency-key"],
+            status: response.status,
+          });
+        }
+        await route.fulfill({
+          status: response.status,
+          headers: Object.fromEntries(response.headers),
+          body: await response.text(),
+        });
+      },
+    );
+    // The worker is simulated. The renderer status reflects the real Job row.
+    await page.route(
+      (requestUrl) =>
+        requestUrl.origin === url.origin &&
+        /^\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(requestUrl.pathname),
+      async (route) => {
+        const id =
+          new URL(route.request().url()).pathname.split("/").at(-1) ?? "";
+        const row = database.jobs.get(id);
+        await route.fulfill(
+          row
+            ? {
+                json: {
+                  id,
+                  status: row.status,
+                  errorCode: row.error_code,
+                  errorMessage: row.error_message,
+                  retentionExpiresAt: null,
+                  artifacts: [],
+                  previews: [],
+                },
+              }
+            : { status: 404 },
+        );
+      },
+    );
+    await page.goto(url.href);
     const detail = page.locator("#app-job-detail");
-    await detail.getByRole("heading", { name: "main.tex" }).waitFor();
-    expect(await page.locator("#admin-link").isVisible()).toBe(false);
-    return { ...result, url, detail };
+    if (visitor === "user") {
+      await detail
+        .getByRole("heading", { name: "main.tex" })
+        .waitFor({ timeout: 5_000 });
+      expect(await page.locator("#admin-link").isVisible()).toBe(false);
+    }
+    return {
+      page,
+      errors,
+      url: url.href,
+      detail,
+      database,
+      jobId,
+      jobApi,
+      jobMutations,
+    };
   }
 
   async function dismissConfirmation(page: Page, button: Locator) {
@@ -564,7 +650,8 @@ describe("Owned Job detail actions in the selected browser", () => {
   }
 
   it("confirms cancellation of a queued Job and renders the canceled status", async () => {
-    const { page, state, errors, url, detail } = await openJob("queued");
+    const { page, database, jobId, jobApi, jobMutations, errors, url, detail } =
+      await openJob("queued");
     const cancel = page.getByRole("button", {
       name: "ジョブを中止",
       exact: true,
@@ -582,7 +669,7 @@ describe("Owned Job detail actions in the selected browser", () => {
     ).toBe(0);
 
     await dismissConfirmation(page, cancel);
-    expect(state.jobMutations).toEqual([]);
+    expect(jobMutations).toEqual([]);
     expect(page.url()).toBe(url);
 
     page.once("dialog", (dialog) => dialog.accept());
@@ -593,25 +680,28 @@ describe("Owned Job detail actions in the selected browser", () => {
       .waitFor();
     await detail.getByText("中止", { exact: true }).waitFor();
     expect(await cancel.count()).toBe(0);
-    expect(state.jobMutations).toEqual([
+    expect(jobMutations).toEqual([
       {
-        path: `${ownedJobApi}/cancel`,
+        path: `${jobApi}/cancel`,
         method: "POST",
-        csrfToken: "test-csrf",
+        csrfToken: "1",
         idempotencyKey: undefined,
+        status: 202,
       },
     ]);
+    expect(database.jobs.get(jobId)?.status).toBe("canceled");
     expect(errors).toEqual([]);
   });
 
   it("confirms deletion of a completed Job and returns to conversion history", async () => {
-    const { page, state, errors, url } = await openJob("succeeded");
+    const { page, database, jobId, jobApi, jobMutations, errors, url } =
+      await openJob("succeeded");
     const remove = page.getByRole("button", {
       name: "ジョブを削除",
       exact: true,
     });
     await dismissConfirmation(page, remove);
-    expect(state.jobMutations).toEqual([]);
+    expect(jobMutations).toEqual([]);
     expect(page.url()).toBe(url);
 
     page.once("dialog", (dialog) => dialog.accept());
@@ -624,19 +714,22 @@ describe("Owned Job detail actions in the selected browser", () => {
     expect(navigation.url()).toBe(new URL("/app/history/", url).href);
     expect(navigation.status()).toBe(200);
     await page.getByRole("heading", { name: "変換履歴" }).waitFor();
-    expect(state.jobMutations).toEqual([
+    expect(jobMutations).toEqual([
       {
-        path: ownedJobApi,
+        path: jobApi,
         method: "DELETE",
-        csrfToken: "test-csrf",
+        csrfToken: "1",
         idempotencyKey: undefined,
+        status: 204,
       },
     ]);
+    expect(database.jobs.get(jobId)?.status).toBe("deleting");
     expect(errors).toEqual([]);
   });
 
   it("retries the whole failed Job and opens the new Job detail", async () => {
-    const { page, state, errors, url, detail } = await openJob("failed");
+    const { page, database, jobId, jobApi, jobMutations, errors, url, detail } =
+      await openJob("failed");
     expect(
       await detail.getByText("変換失敗", { exact: true }).isVisible(),
     ).toBe(true);
@@ -646,14 +739,82 @@ describe("Owned Job detail actions in the selected browser", () => {
         .count(),
     ).toBe(0);
     await page.getByRole("button", { name: "再実行", exact: true }).click();
-    await page.waitForURL(new URL(`/app/jobs/${retryJobId}/`, url).href);
+    await page.waitForURL(
+      (target) =>
+        target.href !== url &&
+        /^\/app\/jobs\/job_[a-f0-9]{32}\/$/.test(target.pathname),
+    );
+    const retryJobId = new URL(page.url()).pathname.split("/").at(-2) ?? "";
     await detail.getByText("待機中", { exact: true }).waitFor();
-    expect(state.jobMutations).toMatchObject([
-      { path: `${ownedJobApi}/retry`, method: "POST", csrfToken: "test-csrf" },
+    expect(jobMutations).toMatchObject([
+      { path: `${jobApi}/retry`, method: "POST", csrfToken: "1", status: 202 },
     ]);
-    expect(state.jobMutations[0]?.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
+    expect(jobMutations[0]?.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
+    expect(database.jobs.get(retryJobId)).toMatchObject({
+      status: "queued",
+      retry_of_job_id: jobId,
+      user_id: database.jobs.get(jobId)?.user_id,
+    });
     expect(errors).toEqual([]);
   });
+
+  it.each([
+    ["queued", "POST", "/cancel"],
+    ["succeeded", "DELETE", ""],
+    ["failed", "POST", "/retry"],
+  ] as const)(
+    "denies %s Job access and %s %s to a different owner",
+    async (status, method, suffix) => {
+      const { page, errors, database, jobApi, jobMutations } = await openJob(
+        status,
+        "other",
+      );
+      const rows = () =>
+        database.raw.prepare("SELECT * FROM jobs ORDER BY id").all();
+      const before = rows();
+
+      const error = page.locator("#app-error");
+      await error.locator("summary").waitFor();
+      await error.locator("summary").click();
+      await error
+        .locator("code")
+        .filter({ hasText: "JOB_NOT_FOUND:" })
+        .waitFor();
+      for (const name of ["ジョブを中止", "ジョブを削除", "再実行"])
+        expect(
+          await page.getByRole("button", { name, exact: true }).count(),
+        ).toBe(0);
+
+      const path = jobApi + suffix;
+      const denied = await page.evaluate(
+        async ({ path, method }) => {
+          const response = await fetch(path, {
+            method,
+            headers: {
+              "X-CSRF-Token": "1",
+              "Content-Type": "application/json",
+              "Idempotency-Key": crypto.randomUUID(),
+            },
+            body: method === "POST" ? "{}" : null,
+          });
+          return {
+            status: response.status,
+            body: (await response.json()) as unknown,
+          };
+        },
+        { path, method },
+      );
+      expect(denied).toMatchObject({
+        status: 404,
+        body: { error: { code: "JOB_NOT_FOUND" } },
+      });
+      expect(jobMutations).toMatchObject([
+        { path, method, csrfToken: "1", status: 404 },
+      ]);
+      expect(rows()).toEqual(before);
+      expect(errors).toEqual([]);
+    },
+  );
 });
 
 describe("App render in the selected browser", () => {

@@ -22,17 +22,35 @@ const remoteMcpPackages = [
   "@latex-renderer/remote-mcp",
 ];
 const remoteMcpWorkspaces = ["packages/remote-mcp-core", "apps/remote-mcp"];
+const boundaries = [
+  {
+    side: "Web",
+    workspaces: webWorkspaces,
+    forbiddenPackages: remoteMcpPackages,
+    forbiddenWorkspaces: remoteMcpWorkspaces,
+  },
+  {
+    side: "Remote MCP",
+    workspaces: remoteMcpWorkspaces,
+    forbiddenPackages: ["@latex-renderer/admin-api", "@latex-renderer/web"],
+    forbiddenWorkspaces: ["apps/admin-api", "apps/admin-web"],
+  },
+];
 
-function isRemoteMcpImport(specifier: string, from: string): boolean {
+function crossesBoundary(
+  specifier: string,
+  from: string,
+  { forbiddenPackages, forbiddenWorkspaces }: (typeof boundaries)[number],
+): boolean {
   const workspacePath = resolve(
     specifier.startsWith(".") ? dirname(from) : root,
     specifier,
   );
   return (
-    remoteMcpPackages.some(
+    forbiddenPackages.some(
       (name) => specifier === name || specifier.startsWith(`${name}/`),
     ) ||
-    remoteMcpWorkspaces.some((workspace) => {
+    forbiddenWorkspaces.some((workspace) => {
       const target = resolve(root, workspace);
       return (
         workspacePath === target || workspacePath.startsWith(`${target}${sep}`)
@@ -41,9 +59,9 @@ function isRemoteMcpImport(specifier: string, from: string): boolean {
   );
 }
 
-describe("Web dependency boundary", () => {
-  it.each(webWorkspaces)(
-    "keeps Remote MCP out of %s dependencies",
+describe.each(boundaries)("$side dependency boundary", (boundary) => {
+  it.each(boundary.workspaces)(
+    "keeps forbidden workspaces out of %s dependencies",
     (workspace) => {
       const path = resolve(root, workspace, "package.json");
       const manifest = JSON.parse(readFileSync(path, "utf8")) as Partial<
@@ -56,7 +74,8 @@ describe("Web dependency boundary", () => {
               .replace(/^(?:workspace|npm|file|link):/, "")
               .replace(/@[^@/]*$/, "");
             return (
-              isRemoteMcpImport(name, path) || isRemoteMcpImport(target, path)
+              crossesBoundary(name, path, boundary) ||
+              crossesBoundary(target, path, boundary)
             );
           })
           .map(([name, version]) => `${field}.${name}: ${version}`),
@@ -65,8 +84,8 @@ describe("Web dependency boundary", () => {
     },
   );
 
-  it.each(webWorkspaces)(
-    "keeps Remote MCP imports out of %s source",
+  it.each(boundary.workspaces)(
+    "keeps forbidden imports out of %s source",
     (workspace) => {
       const files = globSync(
         `${workspace}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`,
@@ -80,7 +99,7 @@ describe("Web dependency boundary", () => {
         return ts
           .preProcessFile(readFileSync(path, "utf8"), true, true)
           .importedFiles.filter(({ fileName }) =>
-            isRemoteMcpImport(fileName, path),
+            crossesBoundary(fileName, path, boundary),
           )
           .map(({ fileName }) => `${file}: ${fileName}`);
       });

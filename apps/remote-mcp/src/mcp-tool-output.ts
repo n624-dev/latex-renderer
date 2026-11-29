@@ -174,7 +174,8 @@ export function modelReadableContent(
       ]);
     case "get_project_revision_downloads": {
       const source = recordField(result, "sourceZip"),
-        pdf = recordField(result, "pdf");
+        pdf = recordField(result, "pdf"),
+        bundle = recordField(pdf, "bundle");
       return textContent([
         `Saved revision: ${stringField(result, "revisionId")}.`,
         `Source ZIP (owner sign-in required): ${stringField(source, "downloadUrl")}. SHA-256: ${stringField(source, "sha256")}.`,
@@ -185,6 +186,16 @@ export function modelReadableContent(
                 `PDF (owner sign-in required): ${stringField(pdf, "downloadUrl")}. Job: ${stringField(pdf, "jobId")}. SHA-256: ${stringField(pdf, "sha256")}. Expires: ${stringField(pdf, "expiresAt")}.`,
                 ...(typeof pdf.resourceUri === "string"
                   ? [`MCP PDF resource: ${pdf.resourceUri}`]
+                  : []),
+                ...(typeof bundle.downloadUrl === "string"
+                  ? [
+                      mcpText(locale, "revisionBundleLink", {
+                        value: bundle.downloadUrl,
+                      }),
+                      ...(bundle.qualityReportAvailable === false
+                        ? [mcpText(locale, "revisionBundleReportUnavailable")]
+                        : []),
+                    ]
                   : []),
               ]
             : [
@@ -301,7 +312,12 @@ export function modelReadableContent(
     case "finalize_source_upload":
     case "update_source_file":
     case "delete_source_file":
-      return sourceContent(locale, operation, recordField(result, "source"));
+      return sourceContent(
+        locale,
+        operation,
+        recordField(result, "source"),
+        nullableString(result.entrypoint),
+      );
     case "get_source_upload_status": {
       const upload = recordField(result, "upload");
       return textContent([

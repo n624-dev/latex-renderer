@@ -159,17 +159,32 @@ function texOperationPending(operation: TexOperation){return operation.status===
 function startTexOperation(operation: TexOperation,signal: AbortSignal) {
   const target=document.querySelector('#tex-operation');
   if(!operation.id||!target)return;
-  void adminAction(()=>watchManagerOperation(operation,{
-    signal,endpoint:'/tex-environment/operations/',target,
-    pending:texOperationPending,render:renderTexOperation,
-    reconnectMessage:adminMessage("couldNotReconnectToTheAdmin"),
-    maxFailures:40,
-    finish:async operation=>{
-      if(operation.status==='succeeded')ok.textContent=adminMessage("texEnvironmentOperationSucceeded");
-      else err.textContent=operation.error||adminMessage("texEnvironmentOperationFailed");
-      await texEnvironment();
+  const buttons = texOperationPending(operation)
+    ? target.closest("section")?.querySelectorAll<HTMLButtonElement>("button:enabled") ?? []
+    : [];
+  for (const button of buttons) button.disabled = true;
+  void adminAction(async () => {
+    try {
+      await watchManagerOperation(operation, {
+        signal,
+        endpoint: "/tex-environment/operations/",
+        target,
+        pending: texOperationPending,
+        render: renderTexOperation,
+        reconnectMessage: adminMessage("couldNotReconnectToTheAdmin"),
+        maxFailures: 40,
+        finish: async (result) => {
+          if (result.status === "succeeded")
+            ok.textContent = adminMessage("texEnvironmentOperationSucceeded");
+          else
+            err.textContent = result.error || adminMessage("texEnvironmentOperationFailed");
+          await texEnvironment();
+        },
+      });
+    } finally {
+      for (const button of buttons) button.disabled = false;
     }
-  }))();
+  })();
 }
 
   return { texEnvironment };

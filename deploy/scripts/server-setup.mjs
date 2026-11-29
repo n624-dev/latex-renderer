@@ -12,7 +12,6 @@ import {
   validateServerSetupReview,
 } from "../../packages/server-setup-core/src/index.mjs";
 import { runServerSetupCui } from "./server-setup-cui.mjs";
-import { startServerSetupWeb } from "./server-setup-web.mjs";
 import {
   controlledServerSetupRelease,
   createInitialServerSetupHost,
@@ -266,6 +265,7 @@ async function main() {
       terminal.close();
     }
   } else {
+    const { startServerSetupWeb } = await import("./server-setup-web.mjs");
     if (webOptions.listenAddress)
       process.stdout.write(
         "WARNING: temporary plaintext HTTP on a trusted LAN exposes bootstrap credentials to that network. Prefer SSH forwarding. Never use an untrusted/public network.\n",

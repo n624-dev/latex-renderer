@@ -127,19 +127,9 @@ export function createRemoteMcpHandler(
         server.registerTool(
           "import_source_attachment",
           definitions.import_source_attachment,
-          ({ file, idempotencyKey }) =>
-            execute(
-              "import_source_attachment",
-              identity,
-              renders,
-              8,
-              async () => ({
-                source: await renders.importSourceAttachment(
-                  identity,
-                  file,
-                  idempotencyKey,
-                ),
-              }),
+          ({ idempotencyKey, ...input }) =>
+            execute("import_source_attachment", identity, renders, 8, () =>
+              renders.importSourceAttachment(identity, input, idempotencyKey),
             ),
         );
       }
