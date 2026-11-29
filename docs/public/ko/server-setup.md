@@ -56,7 +56,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 sudo n624-latex server setup --cui
 ```
 
-기존 서버는 항목별로 변경할 값을 입력합니다. 빈 상태로 Enter를 누르면 현재 값이 유지됩니다. 새 서버에서 자동 LAN HTTPS를 사용하려면 `LAN`을 선택하고 안내를 따릅니다.
+카테고리를 열고 변경할 항목을 선택합니다. Enter를 누르면 현재 값이 유지됩니다. 메뉴로 돌아가 변경 사항을 확인합니다. 자동 LAN HTTPS는 네트워크 및 HTTPS 카테고리에서 설정합니다.
 
 ### 비대화형 설정 {#non-interactive-server-settings}
 
