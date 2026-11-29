@@ -72,6 +72,8 @@ export const english = {
   file: "File",
   filesAreNotReadyYetWait:
     "Files are not ready yet. Wait a moment and try again.",
+  firstPagePreviewFailed: "The first-page preview could not be generated.",
+  firstPagePreviewMissing: "The first-page preview is unavailable.",
   fitWidth: "Fit width",
   generatePdfAndSvgInA: "Generate PDF and SVG in a new job",
   history: "History",
@@ -130,6 +132,7 @@ export const english = {
   renderingEnvironment: "Rendering environment",
   report: "Report",
   result: "Result",
+  retryPreview: "Retry preview",
   retrySvgOnly: "Retry SVG only",
   revisionDefault: "Revision default",
   revisionRevisionName: "Revision {revision}: {name}",
