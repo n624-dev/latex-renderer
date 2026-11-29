@@ -1,0 +1,254 @@
+import {
+  setupSettingsDiff,
+  setupSettingsView,
+} from "../../packages/server-setup-core/src/index.mjs";
+import { runtimeSettingDefinitions } from "../../packages/server-setup-core/src/runtime-settings.mjs";
+
+const definitions = {
+  deploymentMode: ["publicExposure", "deploymentHelp"],
+  publicOrigin: ["publicUrl", "originHelp"],
+  publishAdminApiUrl: ["publishAdminApiUrl", "publishAdminApiUrlHelp"],
+  rendererImage: ["pinnedTexImage", "imageHelp"],
+  "authentication.backend": ["signInMethod", "authenticationHelp"],
+  "authentication.passwordEnabled": [
+    "passwordAuthentication",
+    "authenticationHelp",
+  ],
+  "authentication.oidcEnabled": ["oidcAuthentication", "authenticationHelp"],
+  "authentication.oidc.issuer": ["issuerUrl", "oidcIssuerHelp"],
+  "authentication.oidc.clientId": ["oidcClientId", "oidcClientHelp"],
+  "authentication.oidc.displayName": ["displayName", "oidcLabelHelp"],
+  "authentication.oidc.allowedAlgorithms": [
+    "signingMode",
+    "oidcAlgorithmsHelp",
+  ],
+  "authentication.issuer": ["issuerUrl", "accessIssuerHelp"],
+  "authentication.adminAudience": ["adminAudience", "accessAdminHelp"],
+  "authentication.remoteMcpAudience": ["mcpAudience", "accessMcpHelp"],
+  "ingress.accessScope": ["networkExposure", "accessScopeHelp"],
+  "ingress.tlsProvider": ["httpsMethod", "httpsMethodHelp"],
+  "ingress.listenAddress": ["listenAddress", "listenAddressHelp"],
+  "ingress.allowedNetworks": ["allowedNetworks", "allowedNetworksHelp"],
+  "ingress.lanHttps.issuerId": ["certificateAuthorityId", "authorityIdHelp"],
+  "ingress.lanHttps.termsAccepted": [
+    "acceptTheSelectedCertificateAuthorityS",
+    "authorityTermsHelp",
+  ],
+  "ingress.lanHttps.provider.provider": ["httpsMethod", "httpsMethodHelp"],
+  "ingress.lanHttps.provider.serverOrigin": [
+    "managementApiHttpsOrigin",
+    "authorityOriginHelp",
+  ],
+  "ingress.lanHttps.provider.lanDomain": [
+    "lanDnsDomain",
+    "authorityDomainHelp",
+  ],
+  "ingress.lanHttps.provider.port": ["httpsPort", "httpsPortHelp"],
+  "ingress.lanHttps.provider.keylessFallback": [
+    "useKeylessSigningWhileNoLocal",
+    "keylessFallbackHelp",
+  ],
+  "runtime.maxUploadBytes": ["uploadLimit", "uploadHelp"],
+  "runtime.maxExtractedBytes": ["extractLimit", "extractHelp"],
+  "runtime.maxFileCount": ["inputFileCount", "inputFilesHelp"],
+  "runtime.maxZipEntries": ["zipEntryCount", "zipEntriesHelp"],
+  "runtime.maxOutputBytes": ["artifactSizeLimit", "outputHelp"],
+  "runtime.maxOutputFileCount": ["artifactFileCount", "outputFilesHelp"],
+  "runtime.maxOutputDirectoryCount": [
+    "artifactDirectoryCount",
+    "outputDirsHelp",
+  ],
+  "runtime.maxLogBytes": ["logLimit", "logHelp"],
+  "runtime.maxSvgObjects": ["svgCount", "svgCountHelp"],
+  "runtime.maxSvgBytes": ["svgItemLimit", "svgItemHelp"],
+  "runtime.maxSvgTotalBytes": ["svgTotalLimit", "svgTotalHelp"],
+  "runtime.svgConversionTimeoutSeconds": ["svgTimeout", "svgTimeoutHelp"],
+  "runtime.maxQueueLength": ["queuedJobs", "queueHelp"],
+  "runtime.maxUserStorageBytes": ["userQuota", "quotaHelp"],
+  "runtime.minFreeStorageBytes": ["freeDisk", "freeDiskHelp"],
+  "runtime.jobTimeoutSeconds": ["renderTimeout", "jobTimeoutHelp"],
+  "runtime.minimumAvailableMemoryBytes": ["freeRam", "freeRamHelp"],
+  "runtime.maximumMemoryBytes": ["executionRam", "executionRamHelp"],
+  "runtime.maximumSwapBytes": ["swapLimit", "swapHelp"],
+  "runtime.admissionWaitSeconds": ["longWait", "admissionWaitHelp"],
+  "idle.runtimeMode": ["runtimeMode", "runtimeModeHelp"],
+  "idle.httpEnabled": ["httpIdle", "httpIdleHelp"],
+  "idle.httpTimeoutSeconds": ["httpIdleTimeout", "httpIdleTimeoutHelp"],
+  "idle.workerEnabled": ["workerIdle", "workerIdleHelp"],
+  "idle.workerTimeoutSeconds": ["workerIdleTimeout", "workerIdleTimeoutHelp"],
+  "idle.managerTimeoutSeconds": [
+    "managerIdleTimeout",
+    "managerIdleTimeoutHelp",
+  ],
+};
+
+const general = new Set([
+  "deploymentMode",
+  "publicOrigin",
+  "authentication.backend",
+  "ingress.accessScope",
+  "ingress.tlsProvider",
+  "ingress.listenAddress",
+  "ingress.allowedNetworks",
+  "ingress.lanHttps.provider.provider",
+  "ingress.lanHttps.termsAccepted",
+  "runtime.maxQueueLength",
+  "runtime.jobTimeoutSeconds",
+  "runtime.maxUserStorageBytes",
+  "runtime.minimumAvailableMemoryBytes",
+  "runtime.maximumMemoryBytes",
+  "runtime.maximumSwapBytes",
+  "idle.runtimeMode",
+]);
+
+function conditions(name) {
+  const standalone = ["deploymentMode", "standalone"];
+  const lan = ["ingress.accessScope", "lan"];
+  const automatic = ["ingress.tlsProvider", "automatic"];
+  const localAcme = ["ingress.lanHttps.provider.provider", "akebi-local-acme"];
+  if (name.startsWith("authentication.oidc."))
+    return [
+      ["authentication.backend", "native"],
+      ["authentication.oidcEnabled", true],
+    ];
+  if (
+    [
+      "authentication.issuer",
+      "authentication.adminAudience",
+      "authentication.remoteMcpAudience",
+    ].includes(name)
+  )
+    return [["authentication.backend", "cloudflare-access"]];
+  if (name.startsWith("ingress.lanHttps."))
+    return [
+      standalone,
+      lan,
+      automatic,
+      ...([
+        "ingress.lanHttps.termsAccepted",
+        "ingress.lanHttps.provider.keylessFallback",
+      ].includes(name)
+        ? [localAcme]
+        : []),
+    ];
+  if (name === "ingress.allowedNetworks") return [standalone, lan];
+  if (name.startsWith("ingress.")) return [standalone];
+  return [];
+}
+
+export function wizardScope(scope) {
+  return scope.split("-")[0];
+}
+
+export function wizardSettings(state) {
+  const { scope, review, settings } = state;
+  const keys = runtimeSettingDefinitions(review.runtime.limits);
+  return setupSettingsView(
+    review,
+    settings?.overrides,
+    settings?.configuredEnvironment,
+  ).map((item) => {
+    const { name } = item;
+    const [label, description] = definitions[name] ?? [name, ""];
+    const group = name.split(".")[0];
+    return {
+      ...item,
+      ...(name === "ingress.lanHttps.provider.keylessFallback" &&
+      review.deployment.ingress?.lanHttps?.provider.provider === "akebi-keyless"
+        ? { draft: item.default }
+        : {}),
+      label,
+      when: conditions(name),
+      description,
+      category: ["authentication", "runtime", "idle"].includes(group)
+        ? group
+        : "network",
+      advanced: !general.has(name) && group !== "authentication",
+      editable:
+        item.scopes.includes(wizardScope(scope)) &&
+        !(
+          scope === "ingress-prepared-host" &&
+          name === "publishAdminApiUrl" &&
+          item.host
+        ),
+      scale: ["freeRam", "executionRam", "swapLimit"].includes(label)
+        ? 1024 ** 2
+        : 1,
+      unit: ["freeRam", "executionRam", "swapLimit"].includes(label)
+        ? "MiB"
+        : item.unit,
+      overrideKey: Object.keys(keys).find(
+        (key) => item.environment && keys[key].environment === item.environment,
+      ),
+    };
+  });
+}
+
+function methods(review) {
+  const auth = review.deployment.authentication.authentication;
+  if (auth.backend === "cloudflare-access") return { Access: auth.issuer };
+  return {
+    ...(auth.passwordEnabled ? { Password: true } : {}),
+    ...(auth.oidcEnabled ? { OIDC: auth.oidc.issuer } : {}),
+  };
+}
+
+export function wizardConfirmation(state, checked) {
+  const { review, confirmation, wizard } = checked;
+  const scope = wizardScope(state.scope);
+  const before = scope === "initial" ? null : (wizard?.current ?? state.review);
+  const overrides = wizard?.settings?.overrides ?? state.settings?.overrides;
+  const diff = wizard?.unchanged
+    ? []
+    : setupSettingsDiff(before, review, overrides).map((item) => ({
+        ...item,
+        shadowed: item.shadowed && item.after !== item.effective,
+      }));
+  const nextMethods = methods(review);
+  return {
+    review,
+    confirmation,
+    diff,
+    unchanged: wizard?.unchanged ?? diff.length === 0,
+    services: wizard?.units ?? [],
+    credentialChanges: wizard?.credentialChanges ?? [],
+    generatedConfigChanges: wizard?.generatedConfigChanges ?? [],
+    ownerPreparation: wizard?.ownerPreparation ?? null,
+    requirements: wizard?.requirements ?? null,
+    optionalPreparation: wizard?.optionalPreparation ?? null,
+    sessions: before
+      ? Object.entries(methods(before))
+          .filter(([method, issuer]) => nextMethods[method] !== issuer)
+          .map(([method]) => method)
+      : [],
+    tls:
+      scope !== "existing" &&
+      review.deployment.ingress?.mode === "standalone" &&
+      review.deployment.ingress.tlsProvider === "custom",
+    cloudflare:
+      scope === "initial" && review.deployment.ingress?.mode === "cloudflare",
+  };
+}
+
+export function canReuseWizardTls(state) {
+  return (
+    state.scope === "ingress-prepared-host" &&
+    state.review.deployment.ingress?.tlsProvider === "custom"
+  );
+}
+
+export function wizardValue(item, value, translate) {
+  if (value === null || value === undefined) return translate("notSet");
+  if (typeof value === "boolean")
+    return translate(value ? "enabled" : "disabled");
+  if (typeof value === "number")
+    return String(value / item.scale) + (item.unit ? " " + item.unit : "");
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
+export function wizardSource(item) {
+  if (item.override !== null) return "databaseSource";
+  return item.hostConfigured === false || item.host === null
+    ? "defaultValue"
+    : "hostSource";
+}
