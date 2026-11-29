@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { AppError } from "@latex-renderer/shared";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createLatexRendererMcpServer } from "../apps/mcp-server/src/server.js";
 import {
@@ -71,12 +72,23 @@ describe("local project render replay", () => {
             outputDirectory: join(f.root, "output"),
             sleep: f.runNext,
           });
-        await expect(submit()).rejects.toThrow("fetch failed");
+        const error = await submit().catch((cause: unknown) => cause);
         const jobs = f.database.raw.prepare("SELECT id,source_id FROM jobs");
         const accepted = jobs.get();
         expect(accepted?.id).toMatch(/^job_/);
         expect(accepted?.source_id).toMatch(/^source_/);
         expect(accepted?.source_id).not.toBe(overlappingSourceId);
+        expect(error).toBeInstanceOf(AppError);
+        expect(error).toMatchObject({
+          code: "RENDER_ADMISSION_UNCERTAIN",
+          message: "The server did not return a Job admission reply.",
+          status: 503,
+          details: {
+            admissionUncertain: true,
+            idempotencyKey,
+            sourceId: accepted?.source_id,
+          },
+        });
 
         // The competing source is newer, and the original reservation's key
         // has expired while the accepted job's key is still active.
