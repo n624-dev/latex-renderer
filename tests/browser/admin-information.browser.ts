@@ -10,6 +10,7 @@ import {
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.mjs";
+import { resolveRuntimeSetting } from "../../packages/server-setup-core/src/runtime-settings.mjs";
 
 const script = localizedAdminScript("ja");
 const origin = "https://renderer.invalid";
@@ -85,7 +86,7 @@ afterAll(async () => {
 
 async function fixture(
   kind: string,
-  query = "",
+  options: string | { storageQuota: number } = "",
   pagedOwners = false,
   pagedAccounts = false,
   denyStorage = false,
@@ -174,6 +175,15 @@ async function fixture(
     unit: "jobs",
     environment: "MAX_QUEUE_LENGTH",
   };
+  const storageSetting = resolveRuntimeSetting(
+    "max_user_storage_bytes",
+    {
+      maxQueueLength: 32,
+      maxUserStorageBytes:
+        typeof options === "string" ? 524288001 : options.storageQuota,
+    },
+    undefined,
+  );
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
     const request = route.request(),
@@ -183,7 +193,7 @@ async function fixture(
       await route.abort();
       return;
     }
-    if (request.method() === "POST") {
+    if (request.method() === "POST" || request.method() === "PATCH") {
       mutations.push({
         path: url.pathname,
         csrf: request.headers()["x-csrf-token"],
@@ -224,6 +234,19 @@ async function fixture(
         queueSetting.source = "host";
         queueSetting.value = queueSetting.fallback;
         await route.fulfill({ json: queueSetting });
+        return;
+      }
+      if (
+        request.method() === "PATCH" &&
+        url.pathname === "/admin/api/v1/system/config"
+      ) {
+        const { key, value } = request.postDataJSON() as {
+          key: string;
+          value: number;
+        };
+        storageSetting.value = value;
+        storageSetting.source = "database";
+        await route.fulfill({ json: { key, value } });
         return;
       }
       if (
@@ -441,16 +464,7 @@ async function fixture(
         items: [],
         effective: [
           queueSetting,
-          {
-            key: "max_user_storage_bytes",
-            value: 524288001,
-            source: "host",
-            fallback: 524288001,
-            minimum: 104857600,
-            maximum: 107374182400,
-            unit: "bytes",
-            environment: "MAX_USER_STORAGE_BYTES",
-          },
+          storageSetting,
           {
             key: "max_user_active_jobs",
             value: 20,
@@ -493,6 +507,7 @@ async function fixture(
           ? "audit-logs"
           : kind;
   await routeWebFonts(page, origin);
+  const query = typeof options === "string" ? options : "";
   await page.goto(`${origin}/admin/${path}/${query}`);
   if (kind !== "docs") {
     await page.waitForFunction(
@@ -759,6 +774,36 @@ it("shows effective system limits and resets an override after confirmation", as
       body: JSON.stringify({
         key: "max_queue_length",
         reason: "設定を見直したため",
+      }),
+    },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("sends storage limits in bytes when the editor displays MiB", async () => {
+  const { page, errors, mutations } = await fixture("system", {
+    storageQuota: 500 * 1024 ** 2,
+  });
+  expect(await page.getByText("500 MiB", { exact: true }).count()).toBe(2);
+  const edit = page.locator('[data-config="max_user_storage_bytes"]');
+  const dialog = page.getByRole("dialog");
+  const value = dialog.locator('input[name="value"]');
+  await edit.click();
+  expect(await value.inputValue()).toBe("500");
+  expect(await value.getAttribute("min")).toBe("100");
+  expect(await value.getAttribute("max")).toBe("102400");
+  await value.fill("501");
+  await dialog.locator('input[name="reason"]').fill("Adjust quota");
+  await dialog.locator('button[type="submit"]').click();
+  await page.getByText("501 MiB", { exact: true }).waitFor();
+  expect(mutations).toEqual([
+    {
+      path: "/admin/api/v1/system/config",
+      csrf: "fixture-csrf",
+      body: JSON.stringify({
+        key: "max_user_storage_bytes",
+        value: 501 * 1024 ** 2,
+        reason: "Adjust quota",
       }),
     },
   ]);

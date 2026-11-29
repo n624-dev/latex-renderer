@@ -1,0 +1,429 @@
+import type { MaintenanceMode } from "@latex-renderer/contracts";
+import type { resolveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
+import type { AdminMessage } from "../../admin-messages.js";
+import { createBackups } from "./backups.js";
+import { formText, required, requireElement, type AdminView } from "./view.js";
+
+type RuntimeLimit = ReturnType<typeof resolveRuntimeSetting>;
+
+interface SystemStatus {
+  maintenance: MaintenanceMode;
+  worker: string;
+  writeEnabled: boolean;
+  rendering?: { state: string } | null;
+  httpServices?: {
+    managed: boolean;
+    services: { service: string; state: string }[];
+  } | null;
+}
+
+interface TicketKeys {
+  activeKid: string;
+  verificationKids: readonly string[];
+}
+
+interface AuditPage {
+  items: {
+    id: string;
+    created_at: string;
+    actor_type: string;
+    action: string;
+    target_type: string;
+    target_id: string;
+    result: string;
+  }[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export function createSystem(view: AdminView) {
+  const {
+    adminMessage: t,
+    bindAction,
+    confirmDialog,
+    details,
+    displayLabel,
+    esc,
+    formDialog,
+    me,
+    out,
+    request,
+    section,
+    table,
+  } = view;
+  const { backups } = createBackups(view);
+  const label = (key: AdminMessage) => esc(t(key));
+  const panel = (key: AdminMessage, content: string) =>
+    section(t(key), content);
+  const post = (path: string, value: object) =>
+    request(path, { method: "POST", ...view.jsonBody(value) });
+
+  async function system() {
+    const [status, configResponse, keys] = await Promise.all([
+      request("/system/status") as Promise<SystemStatus>,
+      request("/system/config") as Promise<{
+        effective?: RuntimeLimit[] | null;
+      }>,
+      request("/system/ticket-keys") as Promise<TicketKeys>,
+    ]);
+    const settingLabels: Readonly<Record<string, string>> = {
+      max_queue_length: t("maximumQueueLength"),
+      max_user_active_jobs: t("concurrentConversionLimitPerUser"),
+      max_user_storage_bytes: t("storageQuotaPerUser"),
+      source_orphan_retention_minutes: t("retentionForUnusedInputFiles"),
+    } satisfies Record<RuntimeLimit["key"], string>;
+    const sourceLabels: Record<RuntimeLimit["source"], string> = {
+      database: t("adminOverride"),
+      host: t("hostSetting"),
+      default: t("builtInDefault"),
+    };
+    const configs = (configResponse.effective ?? []).map((entry) => {
+      const { key, value, fallback, minimum, maximum } = entry;
+      const isBytes = entry.unit === "bytes";
+      const mib = 1024 ** 2;
+      const scale =
+        isBytes &&
+        [value, fallback, minimum, maximum].every((n) => n % mib === 0)
+          ? mib
+          : 1;
+      let unit = "";
+      if (isBytes) unit = scale === mib ? "MiB" : "B";
+      if (entry.unit === "minutes") unit = t("min");
+      const format = (n: number) =>
+        unit ? `${n / scale} ${unit}` : String(n / scale);
+      return {
+        ...entry,
+        label: settingLabels[key] ?? key,
+        value: value / scale,
+        min: minimum / scale,
+        max: maximum / scale,
+        scale,
+        unit,
+        display: format(value),
+        fallbackDisplay: format(fallback),
+      };
+    });
+    const settingsTable = table(
+      configs,
+      [
+        [t("settings"), "label"],
+        [t("effectiveValue"), "display"],
+        [t("configurationSource"), (config) => sourceLabels[config.source]],
+        [t("hostDefault"), "fallbackDisplay"],
+      ],
+      (config) => `
+        <button class="secondary" data-config="${esc(config.key)}">${label("edit")}</button>
+        ${config.source === "database" ? `<button class="secondary" data-config-reset="${esc(config.key)}">${label("returnToHostDefault")}</button>` : ""}
+      `,
+    );
+    const renderingLabels: Readonly<Record<string, string>> = {
+      idle: t("standbyStartsOnRequest"),
+      starting: t("starting"),
+      unavailable: t("unavailable"),
+    };
+    const serviceStates: Readonly<Record<string, string>> = {
+      running: t("running"),
+      ...renderingLabels,
+    };
+    const serviceLabels: Readonly<Record<string, string>> = {
+      "latex-renderer-web.service": "Web",
+      "latex-renderer-admin-web.service": "Web",
+      "latex-renderer-api.service": t("rendererApi"),
+      "latex-renderer-internal-api.service": t("internalApi"),
+      "latex-renderer-admin-api.service": t("adminApi"),
+      "latex-renderer-remote-mcp.service": t("aiIntegrations"),
+    };
+    const httpServices = status.httpServices?.managed
+      ? panel(
+          "httpServices",
+          table(status.httpServices.services, [
+            [t("service"), ({ service }) => serviceLabels[service] || service],
+            [
+              t("status"),
+              ({ state }) => serviceStates[state] || t("couldNotVerify"),
+            ],
+          ]),
+        )
+      : "";
+    const workerLabel =
+      renderingLabels[status.rendering?.state ?? ""] ||
+      displayLabel(status.worker);
+    const keySummary = keys.verificationKids.length
+      ? `<button id="ticket-revoke" class="danger">${label("revokeOldSigningKey")}</button>`
+      : `<p class="muted">${label("noVerificationKeysAreAvailableTo")}</p>`;
+    out.innerHTML =
+      panel(
+        "status",
+        `<dl class="details">
+        <dt>${label("maintenance")}</dt><dd>${esc(displayLabel(status.maintenance))}</dd>
+        <dt>${label("worker")}</dt><dd>${esc(workerLabel)}</dd>
+        <dt>${label("writes")}</dt><dd>${status.writeEnabled ? t("enabled") : t("paused")}</dd>
+      </dl><details><summary>${label("detailedDataJson")}</summary><pre id="system-json"></pre></details>`,
+      ) +
+      httpServices +
+      panel("settings", settingsTable) +
+      panel(
+        "maintenance",
+        `<p><strong>${label("readOnly2")}</strong> ${label("stopNewWorkAndAllowReads")} <strong>${label("emergencyLockdown2")}</strong> ${label("stopAllUse")} <strong>${label("clear")}</strong> ${label("returnToNormalOperation")}</p>
+        <div class="actions"><button data-maint="read-only">${label("readOnly")}</button><button data-maint="lockdown" class="danger">${label("emergencyLockdown")}</button><button data-maint="normal" class="secondary">${label("clear2")}</button></div>`,
+      ) +
+      panel(
+        "worker",
+        `<p class="muted">${label("pauseStopsTheWorkerFromTaking")}</p>
+        <div class="actions"><button data-worker="pause">${label("pause")}</button><button data-worker="drain">${label("drain")}</button><button data-worker="resume">${label("resume")}</button></div>`,
+      ) +
+      (me.role === "owner"
+        ? panel(
+            "advancedActions",
+            `<details><summary>${label("signingKeyRevocation")}</summary>
+          <div class="notice warning"><strong>${esc(t("cannotRevokeActiveKey", { keyId: keys.activeKid }))}</strong> ${label("switchToANewKeyAnd")}</div>
+          <div class="actions">${keySummary}</div></details>`,
+          )
+        : "");
+    const statusJson = requireElement(out, "#system-json");
+    statusJson.textContent = JSON.stringify(status, null, 2);
+    if (me.role === "owner") await backups();
+
+    bindAction("[data-config]", (button) => {
+      const config = required(
+        configs.find((entry) => entry.key === button.dataset.config),
+        "runtime setting",
+      );
+      formDialog({
+        title: t("editSetting", { setting: config.label }),
+        description: t("currentValue2") + " " + config.display,
+        fields: `<label>${label("newValue")}${config.unit ? " (" + esc(config.unit) + ")" : ""}
+          <input name="value" type="number" min="${esc(config.min)}" max="${esc(config.max)}" value="${esc(config.value)}" required autofocus>
+          <small>${esc(t("ownerRequiredToIncreaseLimit", { min: config.min, max: config.max, unit: config.unit }))}</small>
+        </label>
+        <label class="wide">${label("reasonForChange")}<input name="reason" required maxlength="500"></label>`,
+        submitLabel: t("saveSettings"),
+        successMessage: t("settingsUpdated"),
+        onSubmit: (form) =>
+          request("/system/config", {
+            method: "PATCH",
+            ...view.jsonBody({
+              key: config.key,
+              value: Number(form.get("value")) * config.scale,
+              reason: form.get("reason"),
+            }),
+          }),
+      });
+    });
+    bindAction("[data-config-reset]", (button) => {
+      const config = required(
+        configs.find((entry) => entry.key === button.dataset.configReset),
+        "runtime setting",
+      );
+      const title = t("returnToHostDefault");
+      confirmDialog({
+        title,
+        description: config.label,
+        summary: `<dl class="details">
+          <dt>${label("effectiveValue")}</dt><dd>${esc(config.display)}</dd>
+          <dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd>
+        </dl>`,
+        reason: true,
+        submitLabel: title,
+        successMessage: t("settingReset"),
+        onSubmit: (form) =>
+          post("/system/config/reset", {
+            key: config.key,
+            reason: formText(form, "reason").trim(),
+          }),
+      });
+    });
+    bindAction("[data-maint]", (button) => {
+      const mode = button.dataset.maint;
+      if (mode === "normal") {
+        confirmDialog({
+          title: t("returnToNormalOperation2"),
+          summary: `<p>${label("exitMaintenanceModeAndResumeAccepting")}</p>`,
+          submitLabel: t("returnToNormalOperation2"),
+          successMessage: t("maintenanceModeChanged"),
+          onSubmit: () => post("/system/maintenance/disable", {}),
+        });
+        return;
+      }
+      const lockdown = mode === "lockdown";
+      formDialog({
+        title: t(lockdown ? "startEmergencyLockdown" : "enableReadOnlyMode"),
+        description: t(lockdown ? "stopAllUse" : "stopNewWorkAndAllowReads"),
+        fields: `<div class="wide notice warning">${
+          lockdown
+            ? `<strong>${label("thisAffectsAllAccessIncludingThe")}</strong>`
+            : t("newRenderingRequestsWillNoLonger")
+        }</div><label class="wide">${label("reasonForStarting")}<input name="reason" required maxlength="500" autofocus></label>`,
+        submitLabel: t(lockdown ? "emergencyLockdown" : "enableReadOnlyMode"),
+        danger: lockdown,
+        successMessage: t("maintenanceModeChanged"),
+        onSubmit: (form) =>
+          post("/system/maintenance/enable", {
+            mode,
+            reason: form.get("reason"),
+          }),
+      });
+    });
+    bindAction("[data-worker]", (button) => {
+      const action = required(button.dataset.worker, "worker action");
+      const labels: Readonly<Record<string, string>> = {
+        pause: t("pause"),
+        drain: t("drain"),
+        resume: t("resume"),
+      };
+      const actionLabel = required(labels[action], "worker action label");
+      confirmDialog({
+        title: t("workerAction", { action: actionLabel }),
+        summary: `<p>${esc(t("confirmWorkerState", { state: actionLabel }))}</p>`,
+        submitLabel: actionLabel,
+        danger: action === "pause",
+        successMessage: t("workerStateChanged"),
+        onSubmit: () => post("/worker/" + action, {}),
+      });
+    });
+    const ticketButton = out.querySelector<HTMLButtonElement>("#ticket-revoke");
+    if (ticketButton)
+      ticketButton.onclick = () => {
+        const expiryDate = new Date(Date.now() + 86400000);
+        const defaultExpiry = new Date(
+          expiryDate.getTime() - expiryDate.getTimezoneOffset() * 60000,
+        )
+          .toISOString()
+          .slice(0, 16);
+        const options = keys.verificationKids
+          .map((kid) => `<option value="${esc(kid)}">${esc(kid)}</option>`)
+          .join("");
+        formDialog({
+          title: t("revokeOldSigningKey"),
+          description: t("activeKeyCannotBeSelected", {
+            keyId: keys.activeKid,
+          }),
+          fields: `<div class="wide notice warning"><strong>${label("thisOperationAffectsExistingTokens")}</strong> ${label("keepTheRevocationRecordForAt")}</div>
+          <label>${label("oldKeyId")}<select name="kid" autofocus>${options}</select></label>
+          <label>${label("revocationRecordExpiry")}<input name="expiresAt" type="datetime-local" value="${defaultExpiry}" required></label>
+          <label class="wide">${label("reason")}<input name="reason" required maxlength="500"></label>`,
+          submitLabel: t("revokeOldSigningKey"),
+          danger: true,
+          successMessage: t("signingKeyRevoked"),
+          onSubmit: (form) => {
+            const kid = encodeURIComponent(formText(form, "kid"));
+            return post(`/system/ticket-keys/${kid}/revoke`, {
+              reason: form.get("reason"),
+              expiresAt: new Date(formText(form, "expiresAt")).toISOString(),
+            });
+          },
+        });
+      };
+  }
+
+  async function audit() {
+    out.innerHTML =
+      panel(
+        "filters",
+        `<form id="audit-filter" class="form-grid">
+      <label>${label("actions")}<input name="action" placeholder="render."></label>
+      <label>${label("actor")}<input name="actor" placeholder="user / ID"></label>
+      <label>${label("target")}<input name="target" placeholder="job / ID"></label>
+      <label>${label("result")}<select name="result">
+        <option value="">${label("all")}</option><option value="success">${label("succeeded")}</option>
+        <option value="failure">${label("failed")}</option><option value="requested">${label("requested")}</option>
+        <option value="failed">${label("operationFailed")}</option><option value="rejected">${label("rejected")}</option>
+      </select></label>
+      <label>${label("startDateAndTime")}<input name="from" type="datetime-local"></label>
+      <label>${label("endDateAndTime")}<input name="to" type="datetime-local"></label>
+      <button>${label("search")}</button><button type="reset" class="secondary">${label("clear2")}</button>
+    </form>`,
+      ) + panel("auditLog", '<div id="audit-table"></div>');
+    const form = requireElement<HTMLFormElement>(out, "#audit-filter");
+    const reportError = (error: unknown) => {
+      view.err.textContent =
+        error instanceof Error ? error.message : String(error);
+    };
+    let page = 1;
+    const render = async () => {
+      const values = new FormData(form);
+      const query = new URLSearchParams({ page: String(page), pageSize: "50" });
+      for (const key of ["action", "actor", "target", "result"]) {
+        const value = formText(values, key, "").trim();
+        if (value) query.set(key, value);
+      }
+      for (const key of ["from", "to"]) {
+        const value = formText(values, key, "");
+        if (value) query.set(key, new Date(value).toISOString());
+      }
+      const path = "/audit-logs?" + query.toString();
+      const data = (await request(path)) as AuditPage;
+      const { items, total, pageSize, totalPages } = data;
+      const first = total === 0 ? 0 : (data.page - 1) * pageSize + 1;
+      const last = Math.min(data.page * pageSize, total);
+      const actorLabels: Readonly<Record<string, string>> = {
+        user: t("user"),
+        api_key: t("apiKeys"),
+        service_account: t("serviceAccounts"),
+        system: t("system"),
+      };
+      const targetLabels: Readonly<Record<string, string>> = {
+        ...actorLabels,
+        job: t("jobs"),
+        source: t("inputFiles"),
+      };
+      const results = requireElement<HTMLElement>(out, "#audit-table");
+      results.innerHTML =
+        `<p class="muted">${esc(t("auditPageRange", { first, last, total }))}</p>` +
+        table(
+          items,
+          [
+            [t("date"), (item) => view.fmt(item.created_at)],
+            [
+              t("actor"),
+              ({ actor_type }) => actorLabels[actor_type] || actor_type,
+            ],
+            [t("actions"), "action"],
+            [
+              t("target"),
+              ({ target_type }) => targetLabels[target_type] || target_type,
+            ],
+            [t("result"), (item) => displayLabel(item.result)],
+          ],
+          (item) =>
+            `<button class="secondary" data-log="${esc(item.id)}">${label("details")}</button><button class="secondary" data-copy-log="${esc(item.target_id)}">${label("copyId")}</button>`,
+        ) +
+        `<div class="actions"><button id="audit-prev" class="secondary"${data.page <= 1 ? " disabled" : ""}>${label("previousPageLink")}</button><span>${data.page} / ${Math.max(totalPages, 1)}${label("page")}</span><button id="audit-next" class="secondary"${data.page >= totalPages ? " disabled" : ""}>${label("nextPageLink")}</button></div>`;
+      bindAction("[data-log]", (button) => {
+        const item = items.find((item) => item.id === button.dataset.log);
+        details(item, t("auditLogDetails"));
+      });
+      for (const button of results.querySelectorAll<HTMLElement>(
+        "[data-copy-log]",
+      )) {
+        button.addEventListener("click", () => {
+          const id = required(button.dataset.copyLog, "audit target ID");
+          void navigator.clipboard.writeText(id).then(() => {
+            view.ok.textContent = t("targetIdCopied");
+          });
+        });
+      }
+      const previous = requireElement<HTMLButtonElement>(
+        results,
+        "#audit-prev",
+      );
+      const next = requireElement<HTMLButtonElement>(results, "#audit-next");
+      previous.onclick = () => changePage(page - 1);
+      next.onclick = () => changePage(page + 1);
+    };
+    function changePage(nextPage: number) {
+      page = nextPage;
+      void render().catch(reportError);
+    }
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      changePage(1);
+    };
+    form.onreset = () => setTimeout(() => changePage(1));
+    await render();
+  }
+
+  return { system, audit };
+}
