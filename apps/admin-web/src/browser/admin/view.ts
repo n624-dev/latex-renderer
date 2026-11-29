@@ -18,7 +18,11 @@ export interface AdminInput {
   err: HTMLElement;
   ok: HTMLElement;
   me: AdminIdentity;
-  request: (path: string, options?: RequestInit) => Promise<unknown>;
+  request: (
+    path: string,
+    options?: RequestInit,
+    receiptGuidance?: string,
+  ) => Promise<unknown>;
 }
 
 export interface AdminView
