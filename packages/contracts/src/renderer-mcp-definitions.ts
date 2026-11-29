@@ -9,6 +9,7 @@ import {
   projectRevisionChangeSchema,
   projectReviewChecksSchema,
   renderEngineSchema,
+  renderManifestInputFilesSchema,
   renderReproducibilitySchema,
   diagnosticCoverageSchema,
   pdfCropRequestSchema,
@@ -439,10 +440,14 @@ function rendererMcpRenderToolDefinitions(
       },
       title: "Import a supplied TeX ZIP attachment",
       description:
-        "Import a ZIP the user attached in ChatGPT. After import, pass the returned Source ID to create_render. Reuse the same idempotency key for an identical request after a lost reply.",
+        "Import a ZIP the user attached in ChatGPT. After import, pass the returned Source ID to create_render. If the attachment URL expires, attach the same ZIP again and retry with the same idempotency key.",
       inputSchema: z
         .object({
-          idempotencyKey: idempotencyKey.unwrap(),
+          idempotencyKey: idempotencyKey
+            .unwrap()
+            .describe(
+              "Reuse this key for the exact same ZIP bytes, including after a lost reply or URL reissue. Keys are scoped per user and operation for 24 hours.",
+            ),
           file: chatGptFile,
         })
         .strict(),
@@ -942,6 +947,19 @@ function rendererMcpRenderToolDefinitions(
             sourceId: z.string().nullable(),
             inputSha256: z.string(),
             inputKind: z.enum(["source_zip", "draft_manifest", "unknown"]),
+            inputFiles: renderManifestInputFilesSchema
+              .nullable()
+              .optional()
+              .describe(
+                "Recorded input file hashes in path order, or null when unavailable.",
+              ),
+            settingsFingerprint: z
+              .string()
+              .regex(/^[a-f0-9]{64}$/)
+              .optional()
+              .describe(
+                "SHA-256 of the recorded engine, outputs, date profile, Runtime digest and entrypoint.",
+              ),
             entrypoint: z.string(),
             engine: renderEngineSchema,
             runtimeDigest: z.string().nullable(),
@@ -2353,6 +2371,12 @@ export function rendererMcpResourceDefinitions(
 
 export const rendererAuthoringRequestBytes = 8 * 1024 * 1024;
 
+const requestJobPdfInspectionRoute = {
+  method: "POST",
+  resource: "job",
+  suffix: "/pdf-inspection",
+} as const;
+
 export const rendererApiAuthoringRoutes = {
   get_project_document_state: {
     method: "GET",
@@ -2430,11 +2454,7 @@ export const rendererApiAuthoringRoutes = {
     resource: "job",
     suffix: "/pdf-inspection",
   },
-  request_render_quality_report: {
-    method: "POST",
-    resource: "job",
-    suffix: "/pdf-inspection",
-  },
+  request_render_quality_report: requestJobPdfInspectionRoute,
   get_renderer_capabilities: {
     method: "GET",
     resource: "collection",
@@ -2487,6 +2507,7 @@ export const rendererApiAuthoringRoutes = {
     suffix: "/diagnostics",
   },
   read_render_log: { method: "GET", resource: "job", suffix: "/log" },
+  get_render_preview_pages: requestJobPdfInspectionRoute,
   get_render_preview_crop: {
     method: "POST",
     resource: "job",

@@ -2,13 +2,13 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ApiKeyService } from "@latex-renderer/auth";
+import type { RenderApiScope } from "@latex-renderer/contracts";
 import {
   RendererDatabase,
   artifactStoragePath,
 } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
-import type { RenderApiScope } from "../packages/contracts/src/index.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import {
   gatewayRoute,
@@ -380,6 +380,7 @@ describe("Local MCP parity Internal API routes", () => {
           sourceId,
           pdfSha256,
           inputKind: "source_zip",
+          inputFiles: null,
           schemaVersion: 1,
         },
       ],
@@ -414,6 +415,58 @@ describe("Local MCP parity Internal API routes", () => {
         )
       ).status,
     ).toBe(400);
+  });
+
+  it("fingerprints recorded settings independently of input identity and output order", async () => {
+    const f = await fixture();
+    async function fingerprint() {
+      const response = await f.request(
+        f.successor.token,
+        "GET",
+        `/jobs/${jobId}/manifest`,
+      );
+      expect(response.status).toBe(200);
+      const { settingsFingerprint } = (await response.json()) as {
+        settingsFingerprint: string;
+      };
+      return settingsFingerprint;
+    }
+    const original = await fingerprint();
+    expect(original).toMatch(/^[a-f0-9]{64}$/);
+    f.database.raw
+      .prepare("UPDATE jobs SET outputs_json=?,source_sha256=? WHERE id=?")
+      .run('["svg","pdf"]', "c".repeat(64), jobId);
+    expect(await fingerprint()).toBe(original);
+
+    for (const [update, before, after] of [
+      ["engine=?", "lualatex", "xelatex"],
+      ["outputs_json=?", '["svg","pdf"]', '["pdf"]'],
+      ["runtime_digest=?", null, runtimeDigest],
+      ["entrypoint=?", "main.tex", "chapter.tex"],
+    ] as const) {
+      const statement = f.database.raw.prepare(
+        `UPDATE jobs SET ${update} WHERE id=?`,
+      );
+      statement.run(after, jobId);
+      expect(await fingerprint()).not.toBe(original);
+      statement.run(before, jobId);
+      expect(await fingerprint()).toBe(original);
+    }
+
+    f.database.jobs.setReproducibility(jobId, "fixed", 1_700_000_000);
+    const fixed = await fingerprint();
+    expect(fixed).not.toBe(original);
+    f.database.raw
+      .prepare("UPDATE job_reproducibility SET mode='latest' WHERE job_id=?")
+      .run(jobId);
+    const latest = await fingerprint();
+    expect(latest).not.toBe(fixed);
+    f.database.raw
+      .prepare(
+        "UPDATE job_reproducibility SET epoch_seconds=epoch_seconds+1 WHERE job_id=?",
+      )
+      .run(jobId);
+    expect(await fingerprint()).not.toBe(latest);
   });
 
   it("queues distinct PDF crops, sheets and SyncTeX queries and compares reports only after authorizing both jobs", async () => {
@@ -537,6 +590,69 @@ describe("Local MCP parity Internal API routes", () => {
       visualCoverage: { comparedPages: 1, changedPreviewPages: [] },
       before: { state: "ready" },
     });
+  });
+
+  it("polls individual PNG previews in order through the owned PDF inspection route", async () => {
+    const f = await fixture();
+    const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    const ready = await f.artifact(
+      jobId,
+      "previews/page-1.png",
+      "preview",
+      "png",
+    );
+    f.database.previews.register({
+      job_id: jobId,
+      pdf_artifact_id: pdf.id,
+      pdf_sha256: pdf.sha256,
+      page_count: 3,
+      runtime_image: "fixture",
+      created_at: pdf.created_at,
+    });
+
+    const path = `/jobs/${jobId}/pdf-inspection`;
+    const input = { pdfSha256, pages: [2, 1, 4] };
+    const post = (token: string, body: object = input) =>
+      f.request(token, "POST", path, body);
+    expect((await post(f.createOnly.token)).status).toBe(403);
+    expect((await post(f.readOnly.token)).status).toBe(403);
+    expect((await post(f.independent.token)).status).toBe(404);
+    const wrongPdf = await post(f.successor.token, {
+      ...input,
+      pdfSha256: "0".repeat(64),
+    });
+    expect(wrongPdf.status).toBe(409);
+    expect(await wrongPdf.json()).toMatchObject({
+      error: { code: "PDF_CHECKSUM_MISMATCH" },
+    });
+    expect(
+      (await post(f.successor.token, { ...input, pages: [2, 2] })).status,
+    ).toBe(400);
+    expect(
+      (await post(f.successor.token, { ...input, params: { pages: [1] } }))
+        .status,
+    ).toBe(400);
+    expect(f.database.previews.get(jobId, 2)).toBeUndefined();
+
+    const first = await post(f.successor.token);
+    expect(first.status).toBe(200);
+    const result: unknown = await first.json();
+    expect(result).toMatchObject({
+      jobId,
+      pdfSha256,
+      pageCount: 3,
+      pages: [
+        { page: 2, state: "pending", retryable: true },
+        { page: 1, state: "ready", sha256: ready.sha256, resourceUri: null },
+        { page: 4, state: "unavailable", retryable: false },
+      ],
+    });
+    const queued = f.database.previews.get(jobId, 2);
+    expect(queued).toMatchObject({ status: "queued" });
+    const poll = await post(f.successor.token);
+    expect(poll.status).toBe(200);
+    expect(await poll.json()).toEqual(result);
+    expect(f.database.previews.get(jobId, 2)).toEqual(queued);
   });
 });
 
