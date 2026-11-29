@@ -161,8 +161,13 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const { document, recovery } = deps.database.previews.resultMetadata(id, {
       retentionHours: deps.artifactRetentionHours ?? 24,
     });
+    const original = job.retry_of_job_id
+      ? deps.database.jobs.getVisible(job.retry_of_job_id)
+      : undefined;
     return c.json({
       ...jobSummary(deps, job),
+      canRetry: jobs.canRetryOwnedJob(job),
+      retryOfJobId: original?.user_id === actor.userId ? original.id : null,
       pdfPageCount:
         document?.page_count ??
         deps.database.previews.document(id)?.page_count ??

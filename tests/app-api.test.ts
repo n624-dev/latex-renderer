@@ -936,6 +936,24 @@ describe("user Web application API", () => {
     const jobsBeforeDenial = fixture.database.raw
       .prepare("SELECT * FROM jobs ORDER BY id")
       .all();
+    const retryPath = `/app/api/v1/jobs/${rerendered.jobId}/retry`;
+    const retryHeaders = { "Idempotency-Key": "web-retry-without-permission" };
+    const noCsrf = await fixture.app.request(retryPath, {
+      method: "POST",
+      headers: { ...assertion("user"), ...retryHeaders },
+    });
+    expect(noCsrf.status).toBe(403);
+    await expect(noCsrf.json()).resolves.toMatchObject({
+      error: { code: "CSRF_TOKEN_REQUIRED" },
+    });
+    const adminOnly = await fixture.app.request(
+      retryPath.replace("/app/", "/admin/"),
+      { method: "POST", headers: { ...headers, ...retryHeaders } },
+    );
+    expect(adminOnly.status).toBe(403);
+    await expect(adminOnly.json()).resolves.toMatchObject({
+      error: { code: "ADMIN_FORBIDDEN" },
+    });
     for (const [method, path] of [
       ["POST", `${rendered.jobId}/cancel`],
       ["DELETE", rendered.jobId],

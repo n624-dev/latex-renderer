@@ -49,3 +49,11 @@ GET /app/api/v1/projects/:id/revisions/:revisionId/source.zip
 POST /app/api/v1/render-tickets
 POST /app/api/v1/source-tickets
 ```
+
+Job detail includes `canRetry` and `retryOfJobId`. `canRetry` reflects the Job
+state, Source availability and render permission at the time of the read.
+`retryOfJobId` identifies the original owned Job and is `null` when there is no
+visible original. `POST /app/api/v1/jobs/:id/retry` rechecks eligibility and
+applies queue and storage limits before creating a new Job. Use the
+`Idempotency-Key` from the original request to recover the same Job after an
+interrupted response.

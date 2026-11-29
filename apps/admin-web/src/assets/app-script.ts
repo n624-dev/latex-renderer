@@ -35,6 +35,7 @@ export interface AppBrowserConfig {
     deleteConfirmation: string;
     details: string;
     retry: string;
+    retriedFrom: string;
   }>;
 }
 
@@ -267,6 +268,25 @@ function parseRender(value: unknown) {
   };
 }
 
+async function retryWholeJob(fetcher: Fetcher, id: string, key: string) {
+  const value = await json(
+    fetcher,
+    `/app/api/v1/jobs/${encodeURIComponent(id)}/retry`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: "{}",
+    },
+  );
+  const retry = parseRender(value);
+  if (
+    (value as { retryOfJobId?: unknown }).retryOfJobId !== id ||
+    retry.jobId === id
+  )
+    throw new Error(appMessage("invalidResponseWhenStartingConversion"));
+  location.assign(`/app/jobs/${encodeURIComponent(retry.jobId)}/`);
+}
+
 // Only explicit, pre-admission capacity rejections are safe to retry. Keep
 // the caller's request body and idempotency key unchanged across attempts.
 export async function retryRenderCapacity<T>(
@@ -489,6 +509,7 @@ export function renderJobResult(
   job: Job,
   title: string,
   connection = "connected",
+  onDetailStatus?: (status: string) => Promise<void>,
 ) {
   const technicalOpen =
     container.querySelector<HTMLDetailsElement>(".job-technical")?.open ??
@@ -547,7 +568,15 @@ export function renderJobResult(
         url: recovery.retryUrl,
         update(current) {
           if (container.isConnected)
-            renderJobResult(container, fetcher, tracker, current, title);
+            renderJobResult(
+              container,
+              fetcher,
+              tracker,
+              current,
+              title,
+              connection,
+              onDetailStatus,
+            );
         },
       },
     );
@@ -585,49 +614,68 @@ export function renderJobResult(
     label.append(select);
     actions.append(label, selected);
   }
+  const svgRuntimeChanged =
+    job.errorCode === "SVG_RUNTIME_CHANGED" ||
+    job.stages?.svg.errorCode === "SVG_RUNTIME_CHANGED";
   if (
     job.stages?.pdf.status === "succeeded" &&
     ["failed", "timeout", "canceled"].includes(job.stages.svg.status) &&
     ["failed", "timeout", "canceled"].includes(job.status) &&
     job.stages.svg.attempt < 8 &&
     job.retentionExpiresAt !== null &&
-    Date.parse(job.retentionExpiresAt) > Date.now()
+    Date.parse(job.retentionExpiresAt) > Date.now() &&
+    !(svgRuntimeChanged && onDetailStatus)
   ) {
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "secondary";
-    let fullRetry =
-      job.errorCode === "SVG_RUNTIME_CHANGED" ||
-      job.stages.svg.errorCode === "SVG_RUNTIME_CHANGED";
+    let fullRetry = svgRuntimeChanged;
     retry.textContent = fullRetry
       ? appMessage("generatePdfAndSvgInA")
       : appMessage("retrySvgOnly");
     const key = crypto.randomUUID();
+    const wholeRetryKey = crypto.randomUUID();
     retry.onclick = () => {
       retry.disabled = true;
-      void json(
-        fetcher,
-        `/app/api/v1/jobs/${encodeURIComponent(job.id)}/${fullRetry ? "retry" : "retry-svg"}`,
-        { method: "POST", headers: { "Idempotency-Key": key }, body: "{}" },
-      )
-        .then((value) => {
-          const ticket = parseRender(value);
+      void (async () => {
+        try {
           if (fullRetry) {
-            location.assign(`/app/jobs/${encodeURIComponent(ticket.jobId)}/`);
+            await retryWholeJob(fetcher, job.id, wholeRetryKey);
             return;
           }
-          return followJob(fetcher, job.id, container, title, ticket);
-        })
-        .catch((error: unknown) => {
+          const ticket = parseRender(
+            await json(
+              fetcher,
+              `/app/api/v1/jobs/${encodeURIComponent(job.id)}/retry-svg`,
+              {
+                method: "POST",
+                headers: { "Idempotency-Key": key },
+                body: "{}",
+              },
+            ),
+          );
+          await followJob(
+            fetcher,
+            job.id,
+            container,
+            title,
+            ticket,
+            onDetailStatus,
+          );
+        } catch (error) {
           retry.disabled = false;
           if (
             (error as { code?: string } | null)?.code === "SVG_RUNTIME_CHANGED"
           ) {
-            fullRetry = true;
-            retry.textContent = appMessage("generatePdfAndSvgInA");
+            if (onDetailStatus) retry.remove();
+            else {
+              fullRetry = true;
+              retry.textContent = appMessage("generatePdfAndSvgInA");
+            }
           }
           showError(error);
-        });
+        }
+      })();
     };
     actions.append(retry);
   }
@@ -705,7 +753,7 @@ async function followJob(
   container: HTMLElement,
   title: string,
   initial?: { jobTicket: string; expiresAt: string },
-  onStatus?: (status: string) => void,
+  onDetailStatus?: (status: string) => Promise<void>,
 ) {
   const tracker = jobTracker(fetcher, id, initial);
   let failures = 0,
@@ -714,8 +762,16 @@ async function followJob(
     try {
       last = await tracker.get();
       failures = 0;
-      renderJobResult(container, fetcher, tracker, last, title);
-      onStatus?.(last.status);
+      renderJobResult(
+        container,
+        fetcher,
+        tracker,
+        last,
+        title,
+        "connected",
+        onDetailStatus,
+      );
+      await onDetailStatus?.(last.status);
       if (
         [
           "succeeded",
@@ -739,6 +795,7 @@ async function followJob(
           last,
           title,
           "reconnecting",
+          onDetailStatus,
         );
       else
         container.textContent = appMessage(
@@ -1143,6 +1200,21 @@ function installJob(fetcher: Fetcher) {
   const panel = document.createElement("div");
   const feedback = document.createElement("p");
   const controls = document.createElement("div");
+  const terminal = new Set([
+    "succeeded",
+    "failed",
+    "timeout",
+    "canceled",
+    "rejected",
+    "expired",
+  ]);
+  const readMeta = async () =>
+    (await json(fetcher, path)) as {
+      entrypoint: string;
+      status: string;
+      canRetry?: boolean;
+      retryOfJobId?: string | null;
+    };
   panel.className = "stack";
   feedback.setAttribute("role", "status");
   controls.className = "actions";
@@ -1150,8 +1222,7 @@ function installJob(fetcher: Fetcher) {
   container.after(panel);
   let pending = false;
   let lastStatus = "";
-  const updateActions = (status: string) => {
-    if (status === lastStatus) return;
+  const updateActions = (status: string, canRetry: boolean) => {
     lastStatus = status;
     controls.replaceChildren();
     const add = (
@@ -1181,14 +1252,6 @@ function installJob(fetcher: Fetcher) {
       };
       controls.append(button);
     };
-    const terminal = [
-      "succeeded",
-      "failed",
-      "timeout",
-      "canceled",
-      "rejected",
-      "expired",
-    ];
     if (
       ["reserved", "uploading", "queued", "validating", "running"].includes(
         status,
@@ -1203,19 +1266,10 @@ function installJob(fetcher: Fetcher) {
         jobActionLabels.cancelConfirmation,
       );
     }
-    if (terminal.includes(status)) {
-      add(jobActionLabels.retry, async () => {
-        const result = parseRender(
-          await json(fetcher, `${path}/retry`, {
-            method: "POST",
-            headers: { "Idempotency-Key": retryKey },
-            body: "{}",
-          }),
-        );
-        location.assign(`/app/jobs/${encodeURIComponent(result.jobId)}/`);
-      });
+    if (canRetry && terminal.has(status)) {
+      add(jobActionLabels.retry, () => retryWholeJob(fetcher, id, retryKey));
     }
-    if (terminal.includes(status)) {
+    if (terminal.has(status)) {
       add(
         jobActionLabels.delete,
         async () => {
@@ -1228,11 +1282,16 @@ function installJob(fetcher: Fetcher) {
   };
   void (async () => {
     try {
-      const meta = (await json(fetcher, path)) as {
-        entrypoint: string;
-        status: string;
-      };
-      updateActions(meta.status);
+      const meta = await readMeta();
+      if (meta.retryOfJobId && /^job_[a-f0-9]{32}$/.test(meta.retryOfJobId)) {
+        const provenance = document.createElement("p");
+        const original = document.createElement("a");
+        original.href = `/app/jobs/${meta.retryOfJobId}/`;
+        original.textContent = meta.retryOfJobId;
+        provenance.append(`${jobActionLabels.retriedFrom} `, original);
+        panel.prepend(provenance);
+      }
+      updateActions(meta.status, meta.canRetry === true);
       if (["expired", "deleting", "deleted"].includes(meta.status)) {
         container.textContent = statusLabel(meta.status);
         return;
@@ -1243,7 +1302,19 @@ function installJob(fetcher: Fetcher) {
         container,
         meta.entrypoint,
         undefined,
-        updateActions,
+        async (status) => {
+          if (status === lastStatus) return;
+          updateActions(status, false);
+          if (terminal.has(status)) {
+            try {
+              const current = await readMeta();
+              if (current.status === status && current.canRetry === true)
+                updateActions(status, true);
+            } catch (error) {
+              showError(error);
+            }
+          }
+        },
       );
     } catch (error) {
       showError(error);
