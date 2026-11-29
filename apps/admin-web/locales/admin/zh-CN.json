@@ -45,6 +45,7 @@
   "apiKeys": "API 密钥",
   "appUpdateScope": "{scope}：查看应用更新状态或请求更新操作。只有所有者能更改更新策略、刷新、应用或回滚，必须记录原因。",
   "applicationUpdate": "应用程序更新",
+  "applicationUpdateInterrupted": "应用程序更新已中断",
   "applicationUpdateOperationFailed": "应用程序更新：操作失败。",
   "applicationUpdateOperationStarted": "应用程序更新：操作已开始。",
   "applicationUpdatePolicySaved": "应用更新策略已保存。",
