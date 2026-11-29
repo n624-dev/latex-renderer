@@ -2,7 +2,10 @@ import {
   httpServicesSnapshot,
   type HttpServiceState,
 } from "../../../deploy/scripts/http-services.mjs";
-import { readPassiveWorkerHealth } from "../../../deploy/scripts/worker-health.mjs";
+import {
+  readPassiveWorkerHealth,
+  type WorkerHealth,
+} from "../../../deploy/scripts/worker-health.mjs";
 import type { ClientDistribution } from "./client-distribution.js";
 import type { WebConfig } from "./config.js";
 
@@ -12,13 +15,12 @@ export interface StatusSnapshot {
   downloads: boolean;
   checkedAt: string;
   apiIdle?: boolean;
+  workerReason?: WorkerHealth["reason"];
 }
 export type StatusProbe = () => Promise<StatusSnapshot>;
 interface ProbeDependencies {
   services?: () => { managed: boolean; services: HttpServiceState[] };
-  worker?: () =>
-    | { operational: boolean; state: string }
-    | Promise<{ operational: boolean; state: string }>;
+  worker?: () => WorkerHealth | Promise<WorkerHealth>;
 }
 export function createStatusProbe(
   config: WebConfig,
@@ -38,21 +40,21 @@ export function createStatusProbe(
       const admin = snapshot.services.find(
         (entry) => entry.service === "latex-renderer-admin-api.service",
       );
-      const [apiHealthy, rendering] = await Promise.all([
+      const [apiHealthy, rendering, worker] = await Promise.all([
         api?.state === "running"
           ? healthy("http://127.0.0.1:3100/health", config.statusProbeTimeoutMs)
           : Promise.resolve(api?.state === "idle"),
         admin?.state === "running"
           ? healthy(config.renderingHealthUrl, config.statusProbeTimeoutMs)
-          : admin?.state === "idle"
-            ? Promise.resolve(
-                (dependencies.worker ?? readPassiveWorkerHealth)(),
-              ).then((state) => state.operational)
-            : Promise.resolve(false),
+          : false,
+        admin?.state === "idle"
+          ? (dependencies.worker ?? readPassiveWorkerHealth)()
+          : undefined,
       ]);
       return {
         api: apiHealthy,
-        rendering,
+        rendering: worker?.operational ?? rendering,
+        ...(worker?.reason && { workerReason: worker.reason }),
         downloads,
         checkedAt: new Date().toISOString(),
         apiIdle: api?.state === "idle",

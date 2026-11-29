@@ -600,6 +600,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "При автоматическом применении службы перезапускаются после резервного копирования и проверки. Кандидаты в релиз (RC) не применяются автоматически.",
   "worker": "Обработчик",
   "workerAction": "Обработчик: {action}",
+  "workerActivationWait": "Ожидание запуска",
+  "workerServiceFailed": "Сбой службы",
   "workerStateChanged": "Состояние обработчика изменено.",
   "writes": "Запись",
   "youAreDisablingYourOwnAccount": "Вы отключаете собственную учётную запись.",
