@@ -10,8 +10,14 @@ import {
   vi,
 } from "vitest";
 import { startServerSetupWeb } from "../../deploy/scripts/server-setup-web.mjs";
+import { runServerSetupCui } from "../../deploy/scripts/server-setup-cui.mjs";
+import { createIngressSetupWizard } from "../../deploy/scripts/server-setup-initial-host.mjs";
+import { createExistingSetupWizardHost } from "../../deploy/scripts/server-setup-operations.mjs";
+import { setupTexts } from "../../deploy/scripts/setup-messages.mjs";
 import {
   importServerSetupReview,
+  initialServerSetupDefaults,
+  patchServerSetupReview,
   type ServerSetupReview,
   type ServerSetupSessionHost,
 } from "../../packages/server-setup-core/src/index.mjs";
@@ -88,7 +94,10 @@ describe("real server-settings Web flow", () => {
       .getByRole("spinbutton", { name: "実行RAMの上限（MiB）", exact: true })
       .fill("2048");
     await f.page
-      .getByRole("spinbutton", { name: "追加swapの上限（MiB・0は無効）", exact: true })
+      .getByRole("spinbutton", {
+        name: "追加swapの上限（MiB・0は無効）",
+        exact: true,
+      })
       .fill("1024");
     await f.page
       .getByRole("button", { name: "変更内容を確認", exact: true })
@@ -341,6 +350,82 @@ describe("real server-settings Web flow", () => {
       tls.cleanup();
     }
   });
+  it("requires fresh initial OIDC credentials after provider edits and recovery", async () => {
+    const review = patchServerSetupReview(
+      initialServerSetupDefaults(),
+      {
+        deploymentMode: "cloudflare",
+        publicOrigin: "https://renderer.example.test",
+        "authentication.passwordEnabled": false,
+        "authentication.oidcEnabled": true,
+        "authentication.oidc.issuer": "https://issuer.example.test",
+        "authentication.oidc.clientId": "first-client",
+      },
+      "initial",
+    );
+    const apply = vi.fn(() => {
+      throw new Error("injected apply failure");
+    });
+    const recover = vi.fn(() => ({ awaitingCredentials: true }));
+    const { page } = await fixture(false, {
+      scope: "initial-prepared-host",
+      current: () => review,
+      preview: (candidate) => ({ candidate }),
+      apply,
+      recover,
+    });
+    const subject = page.locator("#owner-subject");
+    const secret = page.locator("#oidc-secret");
+    const credentials = async () => {
+      await subject.fill("fixture-owner-subject");
+      await secret.fill("fixture-oidc-client-secret");
+    };
+    for (const edit of [
+      () =>
+        page
+          .locator('[id="setting-authentication.oidc.issuer"]')
+          .fill("https://new-issuer.example.test"),
+      () =>
+        page
+          .locator('[id="setting-authentication.oidc.clientId"]')
+          .fill("new-client"),
+      async () => {
+        await page.locator("#setup-auth").selectOption("password");
+        await page.locator("#setup-auth").selectOption("oidc");
+      },
+    ]) {
+      await credentials();
+      await edit();
+      expect(await subject.inputValue()).toBe("");
+      expect(await secret.inputValue()).toBe("");
+    }
+    await page
+      .locator('[id="setting-publicOrigin"]')
+      .fill("https://renderer.example.test");
+    await page.locator("#owner-name").fill("Owner");
+    await page.locator("#deployment-user").fill("ubuntu");
+    await page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
+    await page.locator("#summary").waitFor({ state: "visible" });
+    await page.locator("#apply").click();
+    expect(apply).not.toHaveBeenCalled();
+    await credentials();
+    await page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
+    await page.locator("#summary").waitFor({ state: "visible" });
+    await page.locator("#apply").click();
+    await page.locator("#recover").waitFor({ state: "visible" });
+    expect(apply).toHaveBeenCalledOnce();
+    await page.locator("#recover").click();
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLFieldSetElement>("#fields")?.disabled,
+    );
+    expect(recover).toHaveBeenCalledOnce();
+    expect(await subject.inputValue()).toBe("");
+    expect(await secret.inputValue()).toBe("");
+  });
   it("recovers a failed host apply within the same Web session", async () => {
     const recover = vi.fn(() => ({ committed: true }));
     const f = await fixture(false, {
@@ -406,8 +491,14 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
   );
   await f.page.locator("#network-scope").selectOption("lan");
   await f.page.locator("#lan-interface").selectOption("192.168.1.50");
+  await f.page
+    .locator('[id="setting-ingress.tlsProvider"]')
+    .selectOption("automatic");
   await f.page.locator("#lan-provider").selectOption("akebi-local-acme");
   await f.page.locator("#lan-authority").selectOption("custom");
+  await f.page.locator("#network-settings details").evaluate((details) => {
+    (details as HTMLDetailsElement).open = true;
+  });
   await f.page.locator("#lan-server").fill("https://akebi.example.test");
   await f.page.locator("#lan-server").dispatchEvent("change");
   await f.page.locator("#lan-domain").fill("lan.example.test");
@@ -437,3 +528,730 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
     ),
   ).toBe(true);
 });
+
+it.each(["success", "before preparation", "after preparation"] as const)(
+  "applies reviewed Owner preparation in Web and CUI (%s)",
+  async (scenario) => {
+    const current = importServerSetupReview(
+      [
+        "DEPLOYMENT_MODE=cloudflare",
+        "AUTH_MODE=cloudflare-access",
+        "PUBLIC_ORIGIN=https://renderer.example.test",
+        "RENDERER_PUBLIC_URL=https://renderer.example.test",
+        "CLOUDFLARE_ACCESS_ISSUER=https://fixture.cloudflareaccess.com",
+        `CLOUDFLARE_ADMIN_AUDIENCE=${"a".repeat(64)}`,
+        `CLOUDFLARE_REMOTE_MCP_AUDIENCE=${"b".repeat(64)}`,
+        "DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3",
+        "STORAGE_ROOT=/var/lib/latex-renderer/storage",
+        `RENDERER_IMAGE=sha256:${"a".repeat(64)}`,
+      ].join("\n"),
+    );
+    const ownerId = "user_" + "a".repeat(32);
+    const password = "fixture-only-owner-passphrase";
+    const reviewed = {
+      current,
+      binding: {
+        envelope: "installed snapshot",
+        oidcSecret: null,
+        ownerReady: false,
+      },
+      overrides: { MAX_QUEUE_LENGTH: 30 },
+      unchanged: false,
+      units: [
+        "latex-renderer-admin-api.service",
+        "latex-renderer-remote-mcp.service",
+      ],
+      ownerReady: false,
+    };
+    const changedOverrides = { MAX_QUEUE_LENGTH: 31 };
+    function ownerFixture() {
+      const writes: string[] = [];
+      const prepare = vi.fn<
+        NonNullable<
+          NonNullable<
+            Parameters<typeof createExistingSetupWizardHost>[2]
+          >["prepare"]
+        >
+      >((_candidate, _request, confirm) => {
+        const inspection = {
+          binding: { envelope: reviewed.binding.envelope, secretBefore: null },
+          overrides: reviewed.overrides,
+          units: [],
+          secretChanged: false,
+          unchanged: false,
+        };
+        if (confirm) {
+          confirm(
+            scenario === "before preparation"
+              ? { ...inspection, overrides: changedOverrides }
+              : inspection,
+          );
+          writes.push("Owner preparation");
+        }
+        return Promise.resolve(inspection);
+      });
+      const host = createExistingSetupWizardHost("release", () => current, {
+        settings: () => ({ overrides: reviewed.overrides }),
+        requireIdle: () => {},
+        inspect: () => Promise.resolve(reviewed),
+        prepare,
+        apply: (_scope, _candidate, _credentials, confirm) => {
+          confirm({
+            ...reviewed,
+            ownerReady: true,
+            overrides:
+              scenario === "after preparation"
+                ? changedOverrides
+                : reviewed.overrides,
+          });
+          writes.push("cutover");
+          return Promise.resolve({ unchanged: false });
+        },
+      });
+      return { host, prepare, writes };
+    }
+    const web = ownerFixture();
+    const f = await fixture(false, web.host);
+    const page = f.page;
+    expect(await page.locator("textarea:visible").count()).toBe(0);
+    expect(
+      await page
+        .locator('[id="setting-authentication.adminAudience"]')
+        .isVisible(),
+    ).toBe(true);
+    await page.locator("#setup-auth").selectOption("password");
+    expect(
+      await page
+        .locator('[id="setting-authentication.adminAudience"]')
+        .isVisible(),
+    ).toBe(false);
+    const reviewButton = page.getByRole("button", {
+      name: "変更内容を確認",
+      exact: true,
+    });
+    await reviewButton.click();
+    await page.locator("#prepare-owner").waitFor();
+    expect(await page.locator("#confirmation").isVisible()).toBe(false);
+    expect(await page.locator("#prepare-subject").isVisible()).toBe(false);
+    await page.locator("#prepare-id").fill(ownerId);
+    await page.locator("#prepare-login").fill("owner");
+    await page.locator("#prepare-password").fill(password);
+    await page.locator("#prepare-confirm").fill(password);
+    const response = page.waitForResponse((response) =>
+      response.url().endsWith("/api/preview"),
+    );
+    await reviewButton.click();
+    expect(await (await response).text()).not.toContain(password);
+    await page.locator("#confirmation").waitFor();
+    expect(await page.locator("#summary").textContent()).toContain(
+      "latex-renderer-admin-api.service",
+    );
+    expect(await page.locator("#summary").textContent()).toContain("Access");
+    expect(await page.locator("#prepare-password").inputValue()).toBe("");
+    expect(web.prepare.mock.calls[0]?.[1]).toMatchObject({
+      ownerId,
+      method: "password",
+      loginName: "owner",
+      password,
+    });
+    expect(
+      web.prepare.mock.calls[0]?.[0].deployment.authentication.authentication,
+    ).toEqual({
+      backend: "native",
+      passwordEnabled: true,
+      oidcEnabled: false,
+    });
+    expect(web.writes).toEqual([]);
+    const applied = page.waitForResponse((response) =>
+      response.url().endsWith("/api/apply"),
+    );
+    await page.locator("#apply").click();
+    expect((await applied).ok()).toBe(scenario === "success");
+    const code =
+      scenario === "before preparation"
+        ? "SETTINGS_CHANGED"
+        : "OWNER_PREPARATION_COMMITTED";
+    if (scenario !== "success")
+      await page.waitForFunction(
+        (message) => document.getElementById("status")?.textContent === message,
+        setupTexts("ja")[code],
+      );
+    expect(f.errors).toEqual([]);
+
+    const cui = ownerFixture();
+    const lines: string[] = [];
+    const answers = ["1", "1", "1", "", "4", ownerId, "owner", "APPLY", ""];
+    const outcome = runServerSetupCui(cui.host, {
+      ask: answerPrompts(answers),
+      askSecret: () => Promise.resolve(password),
+      print: (line) => lines.push(line),
+    });
+    if (scenario === "after preparation")
+      await expect(outcome).rejects.toThrow("Recovery required");
+    else
+      await expect(outcome).resolves.toEqual({
+        applied: scenario === "success",
+      });
+    if (scenario !== "success") expect(lines).toContain(setupTexts("en")[code]);
+
+    const expectedWrites =
+      scenario === "success"
+        ? ["Owner preparation", "cutover"]
+        : scenario === "before preparation"
+          ? []
+          : ["Owner preparation"];
+    expect(web.writes).toEqual(expectedWrites);
+    expect(cui.writes).toEqual(expectedWrites);
+  },
+);
+
+it("shows the Admin override and keeps it outside the settings apply", async () => {
+  const apply = vi.fn();
+  const preview = vi.fn((review: ServerSetupReview) => ({ review }));
+  const f = await fixture(false, {
+    current: model,
+    preview,
+    apply,
+    settings: () => ({
+      overrides: { MAX_QUEUE_LENGTH: 35 },
+      configuredEnvironment: [],
+    }),
+  });
+  const queue = f.page.getByRole("spinbutton", {
+    name: "待機ジョブ数",
+    exact: true,
+  });
+  const item = queue.locator("../..");
+  expect(await item.textContent()).toContain("35");
+  expect(await item.textContent()).toContain(
+    "admin system config reset max_queue_length",
+  );
+  await queue.fill("42");
+  await f.page
+    .getByRole("button", { name: "変更内容を確認", exact: true })
+    .click();
+  await f.page.locator("#confirmation").waitFor();
+  const summary = await f.page.locator("#summary").textContent();
+  expect(summary).toContain("100 count → 42 count");
+  expect(summary).toContain("35 count");
+  expect(summary).not.toContain("2048 MiB");
+  expect(preview.mock.calls[0]?.[0].runtime.limits).toEqual({
+    ...model().runtime.limits,
+    maxQueueLength: 42,
+  });
+  expect(apply).not.toHaveBeenCalled();
+  expect(f.errors).toEqual([]);
+});
+
+it("configures Cloudflare and conditional provider details from the initial form", async () => {
+  const current = model();
+  const preview = vi.fn((review: ServerSetupReview) => ({ review }));
+  const f = await fixture(false, {
+    scope: "initial-prepared-host",
+    current: () => current,
+    preview,
+    apply: () => {},
+  });
+  f.page.setDefaultTimeout(5000);
+  const field = (name: string) => f.page.locator(`[id="setting-${name}"]`);
+  await field("deploymentMode").selectOption("cloudflare");
+  await field("publicOrigin").fill("https://cloud.example.test");
+  await f.page.locator("#setup-auth").selectOption("both");
+  expect(await field("authentication.oidc.issuer").isVisible()).toBe(true);
+  expect(await f.page.locator("#owner-password").isVisible()).toBe(true);
+  expect(await f.page.locator("#oidc-secret").isVisible()).toBe(true);
+  await f.page.locator("#setup-auth").selectOption("cloudflare-access");
+  expect(await field("authentication.oidc.issuer").isVisible()).toBe(false);
+  expect(await f.page.locator("#owner-password").isVisible()).toBe(false);
+  expect(await f.page.locator("#oidc-secret").isVisible()).toBe(false);
+  expect(await f.page.locator("#owner-subject").isVisible()).toBe(true);
+  expect(await f.page.locator("#tls-key").isVisible()).toBe(false);
+  await field("authentication.issuer").fill(
+    "https://fixture.cloudflareaccess.com",
+  );
+  await field("authentication.adminAudience").fill("a".repeat(64));
+  await field("authentication.remoteMcpAudience").fill("b".repeat(64));
+  await field("idle.runtimeMode").selectOption("compact");
+  await f.page.locator("#idle-settings details summary").click();
+  await field("idle.workerEnabled").check();
+  await f.page
+    .getByRole("button", { name: "変更内容を確認", exact: true })
+    .click();
+  await f.page.waitForFunction(
+    () => !document.getElementById("fields")?.hasAttribute("disabled"),
+  );
+  expect(
+    await f.page.locator("#confirmation").isVisible(),
+    (await f.page.locator("#status").textContent()) ?? "",
+  ).toBe(true);
+  expect(preview.mock.calls[0]?.[0]).toMatchObject({
+    deployment: {
+      authentication: { authentication: { backend: "cloudflare-access" } },
+      ingress: {
+        mode: "cloudflare",
+        accessScope: "internet",
+        tlsProvider: "cloudflare",
+        publicOrigin: "https://cloud.example.test",
+      },
+    },
+    idle: { runtimeMode: "compact" },
+  });
+  expect(f.errors).toEqual([]);
+});
+
+it("changes an Ingress runtime setting while reusing installed custom TLS", async () => {
+  const imported = model();
+  const current: ServerSetupReview = {
+    ...imported,
+    deployment: {
+      ...imported.deployment,
+      ingress: {
+        format: 1,
+        mode: "standalone",
+        publicOrigin: "https://renderer.example.test",
+        accessScope: "local",
+        listenAddress: "127.0.0.1",
+        tlsProvider: "custom",
+      },
+    },
+  };
+  const apply = vi.fn<ServerSetupSessionHost["apply"]>();
+  const f = await fixture(false, {
+    scope: "ingress-prepared-host",
+    current: () => current,
+    preview: (review) => ({ review }),
+    apply,
+  });
+  await f.page
+    .getByRole("spinbutton", { name: "待機ジョブ数", exact: true })
+    .fill("42");
+  await f.page
+    .getByRole("button", { name: "変更内容を確認", exact: true })
+    .click();
+  await f.page.locator("#confirmation").waitFor();
+  expect(await f.page.locator("#summary").textContent()).toContain(
+    setupTexts("ja").reuseTlsImpact,
+  );
+  await f.page.locator("#apply").click();
+  await f.web.closed;
+  expect(apply).toHaveBeenCalledWith(
+    {
+      review: {
+        ...current,
+        runtime: {
+          ...current.runtime,
+          limits: { ...current.runtime.limits, maxQueueLength: 42 },
+        },
+      },
+    },
+    {},
+  );
+  expect(f.errors).toEqual([]);
+});
+
+function setupText(locale: "en" | "ja") {
+  const catalog = setupTexts(locale);
+  return (key: string) => {
+    const text = catalog[key];
+    if (text === undefined)
+      throw new Error(`Missing ${locale} setup message ${key}`);
+    return text;
+  };
+}
+
+function answerPrompts(answers: (string | (() => string))[]) {
+  return () => {
+    const answer = answers.shift() ?? "";
+    return Promise.resolve(typeof answer === "function" ? answer() : answer);
+  };
+}
+
+function menu(lines: string[], label: string) {
+  const entry = lines.findLast(
+    (line) =>
+      line.replace(/^\d+\. /, "").startsWith(label) && /^\d+\. /.test(line),
+  );
+  if (!entry) throw new Error(`Missing menu entry ${label}`);
+  return entry.split(".")[0] ?? "";
+}
+
+const lanCustom = () =>
+  patchServerSetupReview(
+    model(),
+    {
+      "ingress.accessScope": "lan",
+      "ingress.tlsProvider": "custom",
+      "ingress.listenAddress": "192.168.1.50",
+      "ingress.allowedNetworks": ["192.168.1.0/24"],
+    },
+    "ingress",
+  );
+const lanAcme = () =>
+  patchServerSetupReview(
+    lanCustom(),
+    {
+      "ingress.tlsProvider": "automatic",
+      "ingress.lanHttps.termsAccepted": true,
+    },
+    "ingress",
+  );
+
+it.each([
+  {
+    setting: "issuer",
+    value: "https://other.example.test/tenant",
+    label: "issuerUrl",
+  },
+  { setting: "clientId", value: "another-client", label: "oidcClientId" },
+])(
+  "requires disabling active OIDC before changing $setting in Web and CUI",
+  async ({ setting, value, label }) => {
+    const current = patchServerSetupReview(
+      model(),
+      {
+        "authentication.oidcEnabled": true,
+        "authentication.oidc.issuer": "https://id.example.test/tenant",
+        "authentication.oidc.clientId": "renderer",
+      },
+      "existing",
+    );
+    const apply = vi.fn();
+    const prepare = vi.fn();
+    const host = createExistingSetupWizardHost("release", () => current, {
+      settings: () => ({}),
+      requireIdle: () => {},
+      inspect: () =>
+        Promise.resolve({
+          current,
+          binding: {
+            envelope: "installed",
+            oidcSecret: "fixture-secret",
+            ownerReady: true,
+          },
+          overrides: {},
+          unchanged: false,
+          units: [],
+          ownerReady: true,
+        }),
+      apply,
+      prepare,
+    });
+    const { page } = await fixture(false, host);
+    await page
+      .locator(`[id="setting-authentication.oidc.${setting}"]`)
+      .fill(value);
+    await page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
+    await page.waitForFunction(
+      (message) => document.querySelector("#status")?.textContent === message,
+      setupTexts("ja").ACTIVE_OIDC_PROVIDER,
+    );
+    expect(await page.locator("#confirmation").isVisible()).toBe(false);
+
+    const lines: string[] = [];
+    const text = setupText("en");
+    const answers = [
+      () => menu(lines, text("authentication")),
+      () => menu(lines, text(label)),
+      value,
+      "",
+      () => menu(lines, text("reviewMenu")),
+      "",
+    ];
+    expect(
+      await runServerSetupCui(host, {
+        ask: answerPrompts(answers),
+        print: (line) => lines.push(line),
+      }),
+    ).toEqual({ applied: false });
+    expect(lines).toContain(text("ACTIVE_OIDC_PROVIDER"));
+    expect(prepare).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  },
+);
+
+it("carries the prepared managed image digest through review and apply in Web and CUI", async () => {
+  const digest = `sha256:${"b".repeat(64)}`;
+  const current = patchServerSetupReview(
+    initialServerSetupDefaults(digest),
+    {
+      deploymentMode: "cloudflare",
+      publicOrigin: "https://prepared.example.test",
+    },
+    "initial",
+  );
+  const preview = vi.fn((candidate: ServerSetupReview) => ({ candidate }));
+  const apply = vi.fn<ServerSetupSessionHost["apply"]>();
+  const host: ServerSetupSessionHost = {
+    scope: "initial-prepared-host",
+    current: () => current,
+    preview,
+    apply,
+  };
+  const { page, web } = await fixture(false, host);
+  await page.locator("#network-settings details").evaluate((details) => {
+    (details as HTMLDetailsElement).open = true;
+  });
+  await page.locator("#setting-rendererImage").fill("managed");
+  await page.locator("#owner-name").fill("Owner");
+  await page.locator("#owner-login").fill("owner");
+  await page.locator("#owner-password").fill("fixture-owner-password");
+  await page.locator("#owner-confirm").fill("fixture-owner-password");
+  await page.locator("#deployment-user").fill("deploy");
+  await page
+    .getByRole("button", { name: "変更内容を確認", exact: true })
+    .click();
+  await page.locator("#confirmation").waitFor();
+  await page.locator("#apply").click();
+  await web.closed;
+
+  const lines: string[] = [];
+  const text = setupText("en");
+  const answers = [
+    () => menu(lines, text("network")),
+    () => menu(lines, text("pinnedTexImage")),
+    "managed",
+    "",
+    () => menu(lines, text("reviewMenu")),
+    "Owner",
+    "",
+    "owner",
+    "deploy",
+    "APPLY",
+  ];
+  expect(
+    await runServerSetupCui(host, {
+      ask: answerPrompts(answers),
+      askSecret: () => Promise.resolve("fixture-owner-password"),
+      print: (line) => lines.push(line),
+    }),
+  ).toEqual({ applied: true });
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(apply).toHaveBeenCalledTimes(2);
+  for (const call of preview.mock.calls)
+    expect(call[0].runtime.rendererImage).toBe(digest);
+  for (const [envelope] of apply.mock.calls)
+    expect(envelope).toMatchObject({
+      candidate: { runtime: { rendererImage: digest } },
+    });
+});
+
+it.each([
+  "unchanged",
+  "reused TLS",
+  "invitation only",
+  "generated configuration only",
+  "automatic default",
+  "explicit Keyless",
+  "stale overrides",
+] as const)(
+  "reviews the same ingress transition in Web and CUI (%s)",
+  async (scenario) => {
+    const automatic =
+      scenario === "invitation only" || scenario === "explicit Keyless";
+    const current = automatic ? lanAcme() : lanCustom();
+    const invitation = "A".repeat(43);
+    const unchanged = scenario === "unchanged";
+    const stale = scenario === "stale overrides";
+    const changes = scenario === "invitation only" ? ["lanInvitation"] : [];
+    const generated =
+      scenario === "generated configuration only" ? ["nginx"] : [];
+    const units = unchanged ? [] : ["latex-renderer-ingress.service"];
+    const runtime = scenario === "reused TLS" || stale;
+    const text = setupText("en");
+
+    function ingressFixture() {
+      const overrides = { MAX_QUEUE_LENGTH: 30 };
+      const inspect = vi.fn<Parameters<typeof createIngressSetupWizard>[0]>(
+        (candidate) =>
+          Promise.resolve({
+            envelope: { candidate, baseSha256: "installed snapshot" },
+            pendingId: null,
+            current,
+            overrides,
+            unchanged,
+            units,
+            credentialChanges: changes,
+            generatedConfigChanges: generated,
+          }),
+      );
+      const mutate = vi.fn();
+      const host: ServerSetupSessionHost = {
+        scope: "ingress-prepared-host",
+        current: () => current,
+        settings: () => ({ overrides }),
+        ...createIngressSetupWizard(
+          inspect,
+          async (candidate, credentials, confirm) => {
+            const reviewed = await inspect(candidate, credentials);
+            confirm(
+              stale
+                ? { ...reviewed, overrides: { MAX_QUEUE_LENGTH: 31 } }
+                : reviewed,
+            );
+            if (!reviewed.unchanged) mutate();
+          },
+        ),
+      };
+      return { host, inspect, mutate };
+    }
+
+    const web = ingressFixture();
+    const { page, errors } = await fixture(false, web.host);
+    if (runtime)
+      await page
+        .getByRole("spinbutton", { name: "待機ジョブ数", exact: true })
+        .fill("42");
+    if (scenario === "automatic default") {
+      await page
+        .locator('[id="setting-ingress.tlsProvider"]')
+        .selectOption("automatic");
+      expect(await page.locator("#lan-provider").inputValue()).toBe(
+        "akebi-local-acme",
+      );
+      await page.locator("#lan-terms").check();
+    }
+    if (scenario === "explicit Keyless")
+      await page.locator("#lan-provider").selectOption("akebi-keyless");
+    if (scenario === "invitation only")
+      await page.locator("#lan-invitation").fill(invitation);
+    const response = page.waitForResponse((r) =>
+      r.url().endsWith("/api/preview"),
+    );
+    await page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
+    const review: unknown = await (await response).json();
+    expect(review).toMatchObject({
+      unchanged,
+      credentialChanges: changes,
+      generatedConfigChanges: generated,
+      services: units,
+    });
+    expect(JSON.stringify(review)).not.toContain(invitation);
+    expect(review).not.toHaveProperty("envelope");
+    await page.locator("#confirmation").waitFor();
+    const summary = await page.locator("#summary").textContent();
+    const japanese = setupText("ja");
+    expect(summary?.includes(japanese("noChanges"))).toBe(unchanged);
+    expect(summary?.includes(japanese("lanInvitation"))).toBe(
+      changes.length > 0,
+    );
+    expect(summary?.includes(japanese("nginx"))).toBe(generated.length > 0);
+    const applied = page.waitForResponse((r) => r.url().endsWith("/api/apply"));
+    await page.locator("#apply").click();
+    expect((await applied).ok()).toBe(!stale);
+    if (stale)
+      expect(await page.locator("#status").textContent()).toBe(
+        japanese("SETTINGS_CHANGED"),
+      );
+    expect(errors).toEqual([]);
+
+    const cui = ingressFixture();
+    const lines: string[] = [];
+    type Answer = string | (() => string);
+    const item = (label: string) => () => menu(lines, label);
+    const answers: Answer[] = [
+      ...(runtime
+        ? [item(text("runtime")), item(text("queuedJobs")), "42", ""]
+        : []),
+      ...(scenario === "automatic default"
+        ? [
+            item(text("network")),
+            item(`${text("httpsMethod")} [custom]`),
+            "automatic",
+            item(text("acceptTheSelectedCertificateAuthorityS")),
+            "true",
+            "",
+          ]
+        : []),
+      ...(scenario === "explicit Keyless"
+        ? [
+            item(text("network")),
+            item(`${text("httpsMethod")} [akebi-local-acme]`),
+            "akebi-keyless",
+            "",
+          ]
+        : []),
+      item(text("reviewMenu")),
+      ...(!automatic && scenario !== "automatic default" ? [""] : []),
+      "APPLY",
+    ];
+    const readFile = vi.fn();
+    expect(
+      await runServerSetupCui(cui.host, {
+        ask: answerPrompts(answers),
+        askSecret: () =>
+          Promise.resolve(scenario === "invitation only" ? invitation : ""),
+        readFile,
+        print: (line) => lines.push(line),
+      }),
+    ).toEqual({ applied: !stale });
+    expect(readFile).not.toHaveBeenCalled();
+    expect(lines.includes(text("noChanges"))).toBe(unchanged);
+    expect(lines.includes(`  ${text("lanInvitation")}`)).toBe(
+      changes.length > 0,
+    );
+    expect(lines.includes(`  ${text("nginx")}`)).toBe(generated.length > 0);
+    expect(lines.includes(`  ${units[0]}`)).toBe(units.length > 0);
+    if (stale) expect(lines).toContain(text("SETTINGS_CHANGED"));
+    expect(lines.join("\n")).not.toContain(invitation);
+    const expectedCredentials = changes.length
+      ? { lanInvitation: invitation }
+      : {};
+    expect(web.inspect).toHaveBeenCalledTimes(2);
+    expect(cui.inspect.mock.calls).toEqual(web.inspect.mock.calls);
+    expect(web.inspect.mock.calls[0]?.[1]).toEqual(expectedCredentials);
+    expect(web.inspect.mock.calls[1]).toEqual(web.inspect.mock.calls[0]);
+    expect(web.mutate).toHaveBeenCalledTimes(unchanged || stale ? 0 : 1);
+    expect(cui.mutate).toHaveBeenCalledTimes(unchanged || stale ? 0 : 1);
+    if (scenario === "automatic default" || scenario === "explicit Keyless")
+      expect(web.inspect.mock.calls[0]?.[0].deployment.ingress).toMatchObject({
+        lanHttps: {
+          provider: {
+            provider:
+              scenario === "automatic default"
+                ? "akebi-local-acme"
+                : "akebi-keyless",
+            keylessFallback: scenario === "explicit Keyless",
+          },
+        },
+      });
+  },
+);
+
+it.each(["#lan-server", "#lan-issuer"])(
+  "clears a LAN invitation tied to a draft authority on recovery (%s)",
+  async (field) => {
+    const current = lanAcme();
+    const preview = vi.fn<ServerSetupSessionHost["preview"]>(() => ({}));
+    const { page } = await fixture(false, {
+      scope: "ingress-prepared-host",
+      current: () => current,
+      preview,
+      apply: () => {},
+      recover: () => ({ committed: false }),
+    });
+    await page.locator("#network-settings details").evaluate((details) => {
+      (details as HTMLDetailsElement).open = true;
+    });
+    await page
+      .locator(field)
+      .fill(
+        field === "#lan-server" ? "https://other.example.test" : "another-ca",
+      );
+    await page.locator("#lan-invitation").fill("B".repeat(43));
+    await page.locator("#recover").click();
+    await page.waitForFunction(
+      (message) => document.querySelector("#status")?.textContent === message,
+      setupTexts("ja").reviewRecovery,
+    );
+    expect(await page.locator("#lan-invitation").inputValue()).toBe("");
+    await page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
+    await page.locator("#confirmation").waitFor();
+    expect(preview).toHaveBeenCalledWith(current, {});
+  },
+);

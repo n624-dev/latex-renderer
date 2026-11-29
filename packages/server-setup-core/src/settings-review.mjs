@@ -20,6 +20,7 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
     default: "standalone",
   }),
   publicOrigin: text(publication),
+  publishAdminApiUrl: field("boolean", publication, { default: false }),
   rendererImage: text(["initial"], { default: "managed" }),
   "authentication.backend": text(authentication, {
     values: ["native", "cloudflare-access"],
@@ -57,7 +58,7 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
   }),
   "ingress.lanHttps.provider.provider": text(publication, {
     values: ["akebi-keyless", "akebi-local-acme"],
-    default: "akebi-keyless",
+    default: "akebi-local-acme",
   }),
   "ingress.lanHttps.provider.serverOrigin": text(publication, {
     default: LAN_HTTPS_COMMON.serverOrigin,
@@ -71,7 +72,7 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
     default: 443,
   }),
   "ingress.lanHttps.provider.keylessFallback": field("boolean", publication, {
-    default: true,
+    default: false,
   }),
   ...Object.fromEntries(
     Object.entries(SERVER_RUNTIME_LIMITS).map(
@@ -121,6 +122,7 @@ export function setupSettingsValues(review) {
   const values = {
     deploymentMode: profile.deployment.mode,
     publicOrigin: profile.deployment.publicOrigin,
+    publishAdminApiUrl: Boolean(profile.deployment.adminApiUrl),
     rendererImage:
       review.runtime.rendererImage === initial.runtime.rendererImage
         ? "managed"
@@ -253,13 +255,27 @@ export function patchServerSetupReview(
         delete ingress.allowedNetworks;
       }
       if (ingress.tlsProvider === "automatic") {
+        const lanProvider = group("ingress.lanHttps.provider");
+        const providerKey = "ingress.lanHttps.provider.provider";
+        const fallbackKey = "ingress.lanHttps.provider.keylessFallback";
+        if (supplied(providerKey)) {
+          if (lanProvider.provider === "akebi-keyless")
+            lanProvider.keylessFallback = true;
+          else if (
+            !supplied(fallbackKey) &&
+            base.deployment.ingress?.lanHttps?.provider.provider ===
+              "akebi-keyless"
+          )
+            lanProvider.keylessFallback =
+              SERVER_SETUP_SETTINGS[fallbackKey].default;
+        }
         const provider = validateLanHttpsProvider({
           format: 1,
-          provider: "akebi-keyless",
+          provider: SERVER_SETUP_SETTINGS[providerKey].default,
           serverOrigin: LAN_HTTPS_COMMON.serverOrigin,
           lanDomain: LAN_HTTPS_COMMON.lanDomain,
-          keylessFallback: true,
-          ...group("ingress.lanHttps.provider"),
+          keylessFallback: SERVER_SETUP_SETTINGS[fallbackKey].default,
+          ...lanProvider,
           address: ingress.listenAddress,
         });
         ingress.lanHttps = {
@@ -269,6 +285,14 @@ export function patchServerSetupReview(
           ...group("ingress.lanHttps"),
           provider,
         };
+        const previous = base.deployment.ingress?.lanHttps;
+        if (
+          (previous?.provider.serverOrigin !== provider.serverOrigin ||
+            previous?.issuerId !== ingress.lanHttps.issuerId) &&
+          (provider.provider !== "akebi-local-acme" ||
+            !supplied("ingress.lanHttps.termsAccepted"))
+        )
+          ingress.lanHttps.termsAccepted = false;
         if (!supplied("publicOrigin")) publicOrigin = provider.publicOrigin;
       } else reject("ingress.lanHttps");
     }
@@ -280,7 +304,9 @@ export function patchServerSetupReview(
     publicOrigin === initial.deployment.ingress.publicOrigin
   )
     throw new Error("Initial setup requires an explicit public HTTPS origin");
-  const changedOrigin = publicOrigin !== authBefore.deployment.publicOrigin;
+  const { adminApiUrl, ...deployment } = authBefore.deployment;
+  if (scope === "ingress" && adminApiUrl && !values.publishAdminApiUrl)
+    throw new Error("Ingress preserves the published Admin API URL");
   const includeIdle =
     !preserveOmittedIdle ||
     base.idle !== undefined ||
@@ -292,17 +318,11 @@ export function patchServerSetupReview(
       authentication: {
         ...authBefore,
         deployment: {
-          ...authBefore.deployment,
+          ...deployment,
           mode: values.deploymentMode,
           publicOrigin,
-          ...(changedOrigin
-            ? {
-                rendererPublicUrl: publicOrigin,
-                ...(authBefore.deployment.adminApiUrl
-                  ? { adminApiUrl: publicOrigin }
-                  : {}),
-              }
-            : {}),
+          rendererPublicUrl: publicOrigin,
+          ...(values.publishAdminApiUrl ? { adminApiUrl: publicOrigin } : {}),
         },
         authentication: auth,
       },
@@ -312,7 +332,7 @@ export function patchServerSetupReview(
       ...base.runtime,
       rendererImage:
         values.rendererImage === "managed"
-          ? initial.runtime.rendererImage
+          ? base.runtime.rendererImage
           : values.rendererImage,
       limits: group("runtime"),
     },
