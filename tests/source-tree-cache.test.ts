@@ -25,6 +25,9 @@ import {
   loadDraftWorkCache,
   storeDraftWorkCache,
 } from "../apps/renderer-worker/src/draft-work-cache.js";
+import { renderManifestInputFileLimit } from "../packages/contracts/src/index.js";
+import { zipFiles } from "../packages/renderer-core/src/index.js";
+import { sha256Hex } from "../packages/shared/src/index.js";
 import {
   ProjectDraftOperations,
   ProjectOperations,
@@ -347,6 +350,20 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect(await readFile(join(destination, "notes.bib"), "utf8")).toBe(
         "frozen",
       );
+      expect(f.renders.renderManifest(identity, job.id)).toMatchObject({
+        inputKind: "draft_manifest",
+        inputFiles: {
+          files: [
+            { path: "main.tex", sha256: sha256Hex(pipelineDocument()) },
+            { path: "notes.bib", sha256: sha256Hex("frozen") },
+            {
+              path: "other.tex",
+              sha256: sha256Hex(pipelineDocument(1, "Other")),
+            },
+          ],
+          truncated: false,
+        },
+      });
       expect(f.rows()).toEqual([]);
 
       const file = defined(
@@ -495,10 +512,95 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       await expect(lstat(first.input)).rejects.toMatchObject({
         code: "ENOENT",
       });
+      const inputFiles = {
+        files: [
+          { path: "main.tex", sha256: sha256Hex(pipelineDocument()) },
+          {
+            path: "other.tex",
+            sha256: sha256Hex(pipelineDocument(1, "Other")),
+          },
+        ],
+        truncated: false,
+      };
+      expect(f.renders.renderManifest(identity, a.job.id).inputFiles).toEqual(
+        inputFiles,
+      );
+      expect(f.renders.renderManifest(identity, b.job.id).inputFiles).toEqual(
+        inputFiles,
+      );
     } finally {
       await f.close();
     }
   });
+  it.each([false, true])(
+    "bounds archived inputs with truncation set to %s",
+    async (truncated) => {
+      const f = await fixture();
+      try {
+        f.config.sourceTreeMaxBytes = 0;
+        const files = [
+          { path: "main.tex", text: pipelineDocument() },
+          ...Array.from(
+            { length: renderManifestInputFileLimit - 1 },
+            (_, index) => ({
+              path: `parts/${String(index).padStart(3, "0")}.tex`,
+              text: `Chapter ${index}`,
+            }),
+          ),
+        ];
+        const archiveFiles = [
+          ...(truncated ? [{ path: "z-last.tex", text: "Omitted" }] : []),
+          ...files.toReversed(),
+        ];
+        const archive = await zipFiles(
+          archiveFiles.map(({ path, text }) => ({
+            path,
+            bytes: Buffer.from(text),
+          })),
+          {
+            maxArchiveBytes: f.config.maxUploadBytes,
+            maxExtractedBytes: f.config.maxExtractedBytes,
+            maxFileBytes: f.config.maxUploadBytes,
+            maxFiles: f.config.maxFileCount,
+            maxEntries: f.config.maxZipEntries,
+            maxDepth: 10,
+            maxNameLength: 200,
+          },
+        );
+        const upload = await f.renders.beginSourceUpload(
+          identity,
+          archive.length,
+          sha256Hex(archive),
+        );
+        await f.renders.uploadSourceChunk(
+          identity,
+          upload.uploadId,
+          0,
+          archive.toString("base64"),
+        );
+        const source = await f.renders.finalizeSourceUpload(
+          identity,
+          upload.uploadId,
+        );
+        const next = await f.next("main.tex", source);
+        expect(
+          f.renders.renderManifest(identity, next.job.id).inputFiles,
+        ).toBeNull();
+        await next.prepare();
+        expect(
+          f.renders.renderManifest(identity, next.job.id).inputFiles,
+        ).toEqual({
+          files: files.map(({ path, text }) => ({
+            path,
+            sha256: sha256Hex(text),
+          })),
+          truncated,
+        });
+      } finally {
+        await f.close();
+      }
+    },
+  );
   it.each(["content", "missing", "manifest", "limits"])(
     "falls back to complete ZIP validation after %s changes",
     async (mode) => {
