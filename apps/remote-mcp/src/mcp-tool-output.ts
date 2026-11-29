@@ -363,7 +363,10 @@ export function modelReadableContent(
           : []),
         ...Object.entries(checks).map(([name, value]) => {
           const entry = asRecord(value);
-          return `${name}: ${stringField(entry, "status")}. ${entry.truncated ? "Stored output clipped. " : ""}Untrusted output: ${quoted(stringField(entry, "text"))}`;
+          const output = Array.isArray(entry.items)
+            ? JSON.stringify(entry.items)
+            : stringField(entry, "text");
+          return `${name}: ${stringField(entry, "status")}. ${entry.truncated ? "Stored output clipped. " : ""}Untrusted output: ${quoted(output)}`;
         }),
         "Visual and source comparison checks are unrecorded by this inspection. The full bounded observations are in structuredContent.",
       ]);
@@ -390,6 +393,19 @@ export function modelReadableContent(
         ...(typeof evidence.outcome === "string"
           ? [`Synthetic document outcome: ${evidence.outcome}.`]
           : []),
+        ...recordArray(evidence.fontFaces).map(
+          (face) =>
+            mcpText(locale, "probeFontFaceOutcome", {
+              name: quoted(stringField(face, "postScriptName")),
+              outcome: stringField(face, "load"),
+            }) +
+            recordArray(face.glyphs)
+              .map(
+                (glyph) =>
+                  ` ${stringField(glyph, "codePoint")}=${stringField(glyph, "outcome")}`,
+              )
+              .join(""),
+        ),
         ...(typeof result.code === "string"
           ? [result.code]
           : ["Repeat the same input to read the result."]),
@@ -425,13 +441,31 @@ export function modelReadableContent(
             ]),
       ]);
     }
-    case "get_render_preview_crop":
+    case "get_render_preview_crop": {
+      const comparison = recordField(result, "comparison");
       return textContent([
         `PDF crop: ${stringField(result, "state")}. Job ${stringField(result, "jobId")}; PDF SHA-256 ${stringField(result, "pdfSha256")}.`,
         ...(typeof result.errorCode === "string"
           ? [`Crop failure: ${result.errorCode}.`]
           : []),
+        ...(result.comparison === undefined
+          ? []
+          : [
+              mcpText(locale, "comparisonPdfCropStatus", {
+                state: stringField(comparison, "state"),
+                jobId: stringField(comparison, "jobId"),
+                pdfSha256: stringField(comparison, "pdfSha256"),
+              }),
+              ...(typeof comparison.errorCode === "string"
+                ? [
+                    mcpText(locale, "errorCodeValue", {
+                      value: comparison.errorCode,
+                    }),
+                  ]
+                : []),
+            ]),
       ]);
+    }
     case "get_render_preview_pages":
       return textContent([
         `Job ${stringField(result, "jobId")}; PDF SHA-256 ${stringField(result, "pdfSha256")}. Physical pages: ${nullableNumber(result.pageCount) ?? "unknown"}.`,

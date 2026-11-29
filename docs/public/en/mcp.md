@@ -86,6 +86,8 @@ Send document text to your AI client to generate PDFs and SVGs, diagnose errors,
 
 Available operations depend on the connected Renderer and its version. Check the MCP tool list and use `get_renderer_capabilities`, when available, to check the rendering environment and attachment support. Local MCP can read or edit shared drafts and inspect PDFs when the server supports those operations and the API key explicitly grants the relevant scopes. Use Local MCP or the CLI to save artifacts to your computer.
 
+On compatible servers, Local MCP's `get_renderer_capabilities` reports availability by tool and suggests alternatives for unavailable operations. Any active rendering key can read the report. Runtime details and effective ZIP limits require `render:create`. An omitted report means the connected server's operation availability is unverified.
+
 With the public gateway, the selected Renderer stores the documents, jobs, and artifacts. Each connection requires user approval. Attachment import also requires support from the connected Renderer and configuration by its administrator.
 
 ## Work directly with local files {#ローカルファイルを直接扱う}

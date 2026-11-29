@@ -199,6 +199,105 @@ afterEach(async () => {
 });
 
 describe("local MCP v2", () => {
+  it("requests connection capabilities and returns them through stdio", async () => {
+    const client = new RendererClient("https://renderer.example.test", secret);
+    const capabilities = {
+      rendererVersion: "renderer:test", serverVersion: "test", guideVersion: "test",
+      contractVersion: 2, attachmentImport: false, runtimeDigest: null,
+      engineVerification: "unknown", maxInlineArtifactBytes: 1024,
+      texliveVersion: "2026", engines: ["lualatex"], outputs: ["pdf", "svg"],
+      shellEscape: false, networkAccess: false, maxCompileSeconds: 300,
+      maxPdfPages: 100,
+      sourceLimits: Object.fromEntries([
+        "inlineBytes", "directBytes", "directFiles", "directFileBytes",
+        "uploadBytes", "files", "fileBytes", "chunkBytes",
+      ].map((key) => [key, 1024])),
+      connection: {
+        operations: ["get_project_revision_file", "get_renderer_capabilities"],
+        deliveryModes: ["local_file"],
+        previewLimits: {},
+      },
+    };
+    const operationAvailability = {
+      get_renderer_capabilities: { status: "available" },
+    };
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      expect(new Headers(init?.headers).get("Prefer")).toBe("operation-availability");
+      return Promise.resolve(Response.json({ capabilities, operationAvailability }));
+    });
+    try {
+      const server = await connect({
+        ...operations,
+        runAuthoringOperation: client.runAuthoringOperation.bind(client),
+      });
+      const result = await server.request("tools/call", { name: "get_renderer_capabilities", arguments: {} });
+      const connection = {
+        ...capabilities.connection,
+        operations: ["get_authoring_guide", "get_renderer_capabilities"],
+      };
+      expect(result).toHaveProperty("structuredContent.result.capabilities.connection", connection);
+      expect(result).toHaveProperty(
+        "structuredContent.result.operationAvailability",
+        operationAvailability,
+      );
+      expect(result).toHaveProperty("content.1.text", JSON.stringify({ connection }));
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("serves a scoped operation report and preserves older capability responses", async () => {
+    const legacy = {
+      capabilities: {
+        rendererVersion: "test",
+        serverVersion: "test",
+        contractVersion: 2,
+        guideVersion: "test",
+        attachmentImport: false,
+        runtimeDigest: null,
+        engineVerification: "unknown",
+        maxInlineArtifactBytes: 100,
+        texliveVersion: "2026",
+        engines: ["lualatex"],
+        shellEscape: false,
+        networkAccess: false,
+        maxCompileSeconds: 300,
+        maxPdfPages: 100,
+        outputs: ["pdf", "svg"],
+        sourceLimits: {
+          inlineBytes: 100, directBytes: 100, directFiles: 10, directFileBytes: 100,
+          uploadBytes: 100, files: 10, fileBytes: 100, chunkBytes: 100,
+        },
+      },
+    };
+    const restricted = {
+      operationAvailability: {
+        upload_source: {
+          status: "missing_scope", missingScopes: ["render:create"], alternative: { surface: "api_key" },
+        },
+      },
+    };
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json(restricted))
+      .mockResolvedValueOnce(Response.json(legacy));
+    try {
+      const client = new RendererClient("https://renderer.example.test", secret);
+      const connection = await connect(createMcpOperations({ clientFactory: () => Promise.resolve(client) }));
+      for (const result of [restricted, legacy]) {
+        await expect(connection.request("tools/call", { name: "get_renderer_capabilities", arguments: {} })).resolves.toMatchObject({
+          structuredContent: { success: true, operation: "get_renderer_capabilities", result },
+        });
+      }
+      for (const [url, options] of fetch.mock.calls) {
+        expect(url).toEqual(new URL("https://renderer.example.test/api/v1/environment"));
+        expect(new Headers(options?.headers).get("Prefer")).toBe("operation-availability");
+      }
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+
   it("uses the shared state and cleanup tools through the render-key API", async () => {
     const origin = "https://renderer.example.test";
     const client = new RendererClient(origin, secret);

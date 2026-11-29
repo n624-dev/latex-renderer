@@ -10,6 +10,7 @@ import {
 } from "@latex-renderer/shared";
 import type {
   DocumentProbe,
+  JobPdfTarget,
   PdfInspectionInput,
   PdfCropRequest,
   RendererRelayDownloadTarget,
@@ -690,6 +691,15 @@ export class RemoteRenderService {
     return this.artifacts.comparePdfInspections(identity, before, after);
   }
 
+  requestPdfCropPair(
+    identity: RemoteMcpIdentity,
+    before: JobPdfTarget,
+    after: JobPdfTarget,
+    crop: PdfCropRequest,
+  ) {
+    return this.artifacts.requestPdfCropPair(identity, before, after, crop);
+  }
+
   previewPages(
     identity: RemoteMcpIdentity,
     jobId: string,
@@ -744,22 +754,12 @@ export class RemoteRenderService {
 
   async rendererCapabilities(identity: RemoteMcpIdentity, version: string) {
     requireScope(identity.scopes, "mcp:read");
-    const result = await rendererCapabilities(
+    return rendererCapabilities(
       this.environment,
       version,
       this.hasAttachmentImport(),
+      this.resourceLimits,
     );
-    const { maxZipEntries, maxExtractedBytes } = this.resourceLimits;
-    return {
-      capabilities: {
-        ...result.capabilities,
-        sourceLimits: {
-          ...result.capabilities.sourceLimits,
-          maxZipEntries,
-          maxExtractedBytes,
-        },
-      },
-    };
   }
 
   listAuthoringProfiles(identity: RemoteMcpIdentity) {

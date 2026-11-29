@@ -196,7 +196,30 @@ export function renderJobManifest(
       startedAt: row.started_at,
       finishedAt: row.completed_at,
     },
-    workerObservations: database.jobs.stageObservations(jobId),
+    workerObservations: database.jobs.stageObservations(jobId).map(
+      ({ telemetry, ...record }) => {
+        const phases = telemetry?.runtimePhaseSeconds;
+        return {
+          ...record,
+          // A null duration means no sample was observed for that phase.
+          runtimePhaseSeconds: {
+            setup: phases?.setup ?? null,
+            ...(record.stage === "pdf"
+              ? {
+                  compile: phases?.compile ?? null,
+                  pdfinfo: phases?.pdfinfo ?? null,
+                  preview: phases?.preview ?? null,
+                }
+              : {
+                  svg_capture: phases?.svg_capture ?? null,
+                  svg_export: phases?.svg_export ?? null,
+                }),
+          },
+          workCacheFallbackReason: telemetry?.workCacheFallbackReason ?? null,
+          containerSampleMissing: record.containerSample === null,
+        };
+      },
+    ),
     reproducibility,
     pdfSvgMatch: "not_checked" as const,
   };

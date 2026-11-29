@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   jobResponseSchema,
+  localMcpOperationAvailabilityPreference,
   projectPageSchema,
   projectDetailSchema,
   projectRevisionJobsPageSchema,
@@ -13,6 +14,7 @@ import {
   projectRevisionIdSchema,
   attachProjectRevisionResponseSchema,
   sourceRenderResponseSchema,
+  sourceLimitsSchema,
   sourceTicketResponseSchema,
   ticketResponseSchema,
   type JobResponse,
@@ -131,14 +133,7 @@ export class RendererClient {
       await response.body?.cancel();
       return undefined;
     }
-    const limits = z
-      .object({
-        maxUploadBytes: z.int().positive(),
-        maxExtractedBytes: z.int().positive(),
-        maxFileCount: z.int().positive(),
-        maxZipEntries: z.int().positive(),
-      })
-      .safeParse(await responseJson(response));
+    const limits = sourceLimitsSchema.safeParse(await responseJson(response));
     if (!limits.success)
       throw new AppError(
         "INVALID_RESPONSE",
@@ -405,9 +400,12 @@ export class RendererClient {
     const response = await fetch(url, {
       method: route.method,
       headers: noStoreRequestHeaders(
-        this.headers(
-          hasBody ? { "Content-Type": "application/json" } : undefined,
-        ),
+        this.headers({
+          ...(hasBody ? { "Content-Type": "application/json" } : {}),
+          ...(operation === "get_renderer_capabilities"
+            ? { Prefer: localMcpOperationAvailabilityPreference }
+            : {}),
+        }),
       ),
       cache: "no-store",
       redirect: "error",

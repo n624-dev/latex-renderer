@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "Ongeldige waarde: gevraagd OAuth-bereik",
   "Requested OAuth scope is not supported": "Niet ondersteund: Gevraagd OAuth-bereik.",
   "Retry Job was not created": "Niet aangemaakt: Herhaaltaak.",
+  "Review the backup retention preview and confirm the deletion list.": "Bekijk het voorbeeld van het bewaarbeleid voor back-ups en bevestig de lijst met te verwijderen back-ups.",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "De intrekking moet de levensduur van het ticket van 30 minuten en 5 minuten klokafwijking dekken",
   "Route not found": "Niet gevonden: route",
   "Saved Projects cannot be changed during maintenance": "Wijzigingen zijn tijdens onderhoud geblokkeerd: opgeslagen projecten.",

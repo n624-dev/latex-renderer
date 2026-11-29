@@ -32,6 +32,7 @@ import type {
 } from "@latex-renderer/contracts";
 import {
   JobStatusSchema,
+  maxLocalPreviewDownloadPages,
   structuredErrorsSchema,
   type StructuredErrors,
 } from "@latex-renderer/contracts";
@@ -664,7 +665,7 @@ export async function downloadJobArtifacts(
   const access = artifactTicketAccess(client, settled, options);
   if (options.previewPages !== undefined) {
     if (
-      options.previewPages.length > 100 ||
+      options.previewPages.length > maxLocalPreviewDownloadPages ||
       options.previewPages.some(
         (page) =>
           !Number.isSafeInteger(page) ||

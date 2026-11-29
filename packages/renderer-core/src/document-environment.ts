@@ -12,7 +12,7 @@ import {
   type ProjectActor,
   type RendererDatabase,
 } from "@latex-renderer/database";
-import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
+import { AppError, nowIso, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
 import {
   documentProbeEvidence,
   DocumentRequirementInventory,
@@ -27,10 +27,19 @@ export async function rendererCapabilities(
   environment: RendererEnvironment,
   serverVersion: string,
   attachmentImport: boolean,
+  zipLimits?: Pick<ResourceLimits, "maxZipEntries" | "maxExtractedBytes">,
 ) {
+  const capabilities = await environment.verifiedCapabilities();
   return {
     capabilities: {
-      ...(await environment.verifiedCapabilities()),
+      ...capabilities,
+      sourceLimits: {
+        ...capabilities.sourceLimits,
+        ...(zipLimits && {
+          maxZipEntries: zipLimits.maxZipEntries,
+          maxExtractedBytes: zipLimits.maxExtractedBytes,
+        }),
+      },
       serverVersion,
       contractVersion: 2 as const,
       attachmentImport,
@@ -195,7 +204,7 @@ export class RendererDocumentEnvironment {
         nowIso(),
       ),
     );
-    const evidence = documentProbeEvidence(result);
+    const evidence = documentProbeEvidence(result, probe);
     return {
       probeId: result.id,
       requestFingerprint: result.fingerprint,
@@ -204,9 +213,11 @@ export class RendererDocumentEnvironment {
       scope: "isolated_synthetic_document" as const,
       state: result.status,
       code:
-        evidence.outcome === "load_failed"
-          ? "DOCUMENT_PROBE_DID_NOT_COMPILE"
-          : result.result_code,
+        evidence.outcome === "compiled"
+          ? "DOCUMENT_PROBE_COMPILED"
+          : evidence.outcome === "load_failed"
+            ? "DOCUMENT_PROBE_DID_NOT_COMPILE"
+            : result.result_code,
       evidence,
       expiresAt: result.expires_at,
     };

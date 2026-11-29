@@ -419,6 +419,7 @@
   "retentionProtectedOverGenerations": "Geschützte Sicherungen überschreiten die maximale Anzahl an Generationen.",
   "retentionProtection": "Die neueste Sicherung und die neueste Sicherung mit geprüfter Wiederherstellung sind geschützt.",
   "retentionReasonRequired": "Geben Sie einen Grund für die Änderung der Aufbewahrungsgrenzen an.",
+  "retentionReview": "Prüfen Sie die Vorschau zur Aufbewahrung von Sicherungen und bestätigen Sie die Löschliste.",
   "retentionSaveAndPrune": "Grenzwerte speichern und jetzt bereinigen",
   "retentionSavedPruneFailed": "Die Aufbewahrungsgrenzen wurden gespeichert. Die sofortige Bereinigung ist fehlgeschlagen.",
   "retentionSavedPruneSucceeded": "Die Aufbewahrungsgrenzen wurden gespeichert und die Bereinigung ist abgeschlossen.",

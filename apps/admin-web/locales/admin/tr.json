@@ -419,6 +419,7 @@
   "retentionProtectedOverGenerations": "Korunan yedekler nesil sınırını aşıyor.",
   "retentionProtection": "En yeni yedek ve geri yüklemesi doğrulanmış en yeni yedek korunur.",
   "retentionReasonRequired": "Saklama sınırlarını değiştirme nedenini girin.",
+  "retentionReview": "Yedek saklama önizlemesini inceleyin ve silinecek yedeklerin listesini onaylayın.",
   "retentionSaveAndPrune": "Sınırları kaydet ve hemen temizle",
   "retentionSavedPruneFailed": "Saklama sınırları kaydedildi. Anında temizleme başarısız oldu.",
   "retentionSavedPruneSucceeded": "Saklama sınırları kaydedildi ve temizleme tamamlandı.",

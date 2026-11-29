@@ -25,6 +25,7 @@ import {
   type ArtifactPaths,
 } from "@latex-renderer/client-core";
 import {
+  maxLocalPreviewDownloadPages,
   jobStatuses,
   projectPageSchema,
   projectDetailSchema,
@@ -105,7 +106,7 @@ export const downloadArtifactsInputSchema = z
   .object({
     jobId: mcpJobIdSchema,
     outputDirectory: z.string().min(1).default(".render"),
-    previewPages: z.array(z.number().int().min(1).max(100)).max(100).optional(),
+    previewPages: z.array(z.number().int().min(1).max(100)).max(maxLocalPreviewDownloadPages).optional(),
   })
   .strict();
 export const downloadRevisionSourceInputSchema = z.strictObject({

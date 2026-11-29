@@ -34,6 +34,7 @@ import {
   readApiKeyReceipt,
   type ResourceLimits,
 } from "@latex-renderer/shared";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { adminApiBaseUrl } from "./base-url.js";
 import { openAdminMenu } from "./menu.js";
 import {
@@ -710,15 +711,22 @@ retention
   .description(humanText("confirmBackupRetention"))
   .configureHelp({ showGlobalOptions: true })
   .requiredOption("--reason <reason>", humanText("reasonRecordedInTheAuditLog"))
+  .option("--preview-token <token>")
   .requiredOption("--yes")
   .action(async (_options: unknown, command: Command) => {
     const options = command.optsWithGlobals<
-      BackupRetentionOptions & { reason: string }
+      BackupRetentionOptions & { reason: string; previewToken?: string }
     >();
-    const result = await request("POST", "/backups/retention", {
-      ...parseBackupRetentionLimits(options),
-      reason: options.reason,
-    });
+    const result = await request(
+      "POST",
+      "/backups/retention",
+      {
+        ...parseBackupRetentionLimits(options),
+        reason: options.reason,
+        previewToken: options.previewToken,
+      },
+      { "Accept-Language": terminalDisplayLocale(process.env) },
+    );
     print(result);
     if (asRecord(asRecord(result).prune).status === "failed")
       throw new AppError(

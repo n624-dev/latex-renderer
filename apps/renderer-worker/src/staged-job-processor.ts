@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { RendererDatabase, WorkerJobRow } from "@latex-renderer/database";
+import type { RendererStageTelemetry } from "@latex-renderer/contracts";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import {
   syncArtifactTree,
@@ -210,6 +211,7 @@ export async function processStagedJob(
               generation,
               rendererMs,
               containerSample: execution.observation,
+              telemetry: execution.telemetry,
             });
             if (
               db.worker.transitionOwned(
@@ -312,6 +314,7 @@ export async function processStagedJob(
           validationMs: Math.round(publicationBegan - validationBegan),
           publicationMs: Math.round(performance.now() - publicationBegan),
           containerSample: execution.observation,
+          telemetry: execution.telemetry,
         });
         if (
           db.worker.transitionOwned(
@@ -409,6 +412,7 @@ export async function processStagedJob(
     let result: ReturnType<typeof classifyRenderResult>, exitCode: number;
     let rendererMs: number | null = null;
     let containerSample: ContainerObservation | undefined;
+    let telemetry: RendererStageTelemetry | undefined;
     try {
       const renderBegan = performance.now();
       const execution = await runRendererStage(
@@ -422,6 +426,7 @@ export async function processStagedJob(
       );
       rendererMs = Math.round(performance.now() - renderBegan);
       containerSample = execution.observation;
+      telemetry = execution.telemetry;
       exitCode = execution.exitCode;
       result = classifyRenderResult(
         exitCode,
@@ -594,6 +599,7 @@ export async function processStagedJob(
         generation,
         rendererMs,
         containerSample,
+        telemetry,
       });
       if (
         db.worker.transitionOwned(

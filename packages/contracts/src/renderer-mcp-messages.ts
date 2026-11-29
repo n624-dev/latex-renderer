@@ -7,6 +7,9 @@ export const rendererMcpEnglishMessages = {
   revisionCleanupRemoved:
     "Removed revision references: {revisions}. Estimated Source bytes eligible for later cleanup: {bytes}.",
   revisionCleanupResultUnavailable: "No cleanup confirmation result is available.",
+  probeDocumentRequirements:
+    "Queue a small synthetic document in the selected engine and repeat the same input for results. No Project, source upload, or render history is created. For fontFaces, supply exact PostScript names such as LMRoman10-Bold and optional characters. LuaLaTeX checks each face and renders isolated code points. Shaping, variation sequences, and face checks on other engines are unchecked.",
+  probeFontFaceOutcome: "Font face {name} ({outcome}).",
   appendASourceZipChunk: "Append a Source ZIP chunk",
   appendOneSequentialBase64ChunkOf:
     "Append one sequential base64 chunk of at most 512 KiB to an active owner-scoped upload.",
@@ -29,6 +32,10 @@ export const rendererMcpEnglishMessages = {
   compareSavedRevisionFileDescription:
     "Compare one path in two saved revisions of the same Project. Use list_project_revision_files to find paths. Text diff inputs are limited to 1 MiB per revision. Binary files are marked. Continue with nextOffset in UTF-16 code units until null.",
   completeCompileLog: "Complete compile log",
+  comparePdfCrops:
+    "Pass compareTo with a second Job and PDF SHA-256 to crop the same physical page number and normalized rectangle on both PDFs. Content alignment is unknown. The second crop status is in comparison. Images appear in primary then comparison order, skipping sides without a crop.",
+  comparisonPdfCropStatus:
+    "Comparison PDF crop: {state}. Job {jobId}, PDF SHA-256 {pdfSha256}.",
   copyAnExactSavedRevisionRemove:
     "Copy an exact saved revision, remove one file and atomically attach the new immutable Source and Project revision.",
   copyAnExactSavedRevisionReplace:

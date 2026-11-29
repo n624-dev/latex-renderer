@@ -817,8 +817,12 @@ paths:
   /api/v1/environment:
     get:
       summary: Read Renderer capabilities
-      description: Requires the render:create scope.
+      description: Runtime details and limits require render:create. With the operation-availability preference, any active render key can read its Local MCP operation report.
       security: [{ renderApiKey: [] }]
+      parameters:
+        - in: header
+          name: Prefer
+          schema: { type: string, enum: [operation-availability] }
       responses:
         "200": { description: Successful operation }
         "403": { $ref: "#/components/responses/Error" }

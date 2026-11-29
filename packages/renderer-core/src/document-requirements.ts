@@ -1,5 +1,11 @@
 import { open } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  documentProbeCharacters,
+  documentProbeFontReportPrefix,
+  type DocumentProbe,
+  type DocumentProbeFontResult,
+} from "@latex-renderer/contracts";
 import type { DocumentProbeRow } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 
@@ -115,9 +121,7 @@ export class DocumentRequirementInventory {
         ...requirement,
         canonicalName: candidates[0]?.name,
         state: matchingFace ? "installed" : "missing_glyphs",
-        missingCodePoints: missing.map(
-          (point) => `U+${point.toString(16).toUpperCase().padStart(4, "0")}`,
-        ),
+        missingCodePoints: missing.map(formatCodePoint),
         loadable: "not_checked",
         mathSupport: requirement.math === true ? "not_checked" : null,
         evidence: "fontconfig_face_and_charset",
@@ -212,11 +216,61 @@ export function requirementsFingerprint(input: unknown) {
   return sha256Hex(JSON.stringify(input));
 }
 
+function formatCodePoint(point: number) {
+  return `U+${point.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
 export function documentProbeEvidence(
   result: Pick<DocumentProbeRow, "status" | "result_code">,
+  input: DocumentProbe,
+) {
+  const encoded = result.result_code?.startsWith(documentProbeFontReportPrefix)
+    ? result.result_code.slice(documentProbeFontReportPrefix.length).split(",")
+    : undefined;
+  const evidence = syntheticDocumentEvidence(
+    result.status,
+    encoded ? "DOCUMENT_PROBE_COMPILED" : result.result_code,
+  );
+  if (!input.fontFaces) return evidence;
+  const fontFaces = input.fontFaces.map(
+    ({ postScriptName, characters }, index): DocumentProbeFontResult => {
+      const points = documentProbeCharacters(characters);
+      const report =
+        input.engine === "lualatex" ? (encoded?.[index] ?? "") : "";
+      let load: DocumentProbeFontResult["load"] = "not_checked";
+      if (input.engine === "lualatex" && evidence.outcome === "timeout")
+        load = "timeout";
+      else if (report === "F") load = "load_failed";
+      else if (/^L[GMU]*$/.test(report) && report.length === points.length + 1)
+        load = "loaded";
+      return {
+        postScriptName,
+        load,
+        glyphs: points.map(({ point, isolated }, glyph) => {
+          const marker =
+            load === "loaded" && isolated ? report[glyph + 1] : "U";
+          return {
+            codePoint: formatCodePoint(point),
+            outcome:
+              marker === "G"
+                ? "rendered"
+                : marker === "M"
+                  ? "missing_glyph"
+                  : "not_checked",
+          };
+        }),
+      };
+    },
+  );
+  return { ...evidence, fontFaces };
+}
+
+function syntheticDocumentEvidence(
+  status: DocumentProbeRow["status"],
+  code: string | null,
 ) {
   const version = 1 as const;
-  switch (result.result_code) {
+  switch (code) {
     case "DOCUMENT_PROBE_COMPILED":
       return { version, outcome: "compiled" } as const;
     case "DOCUMENT_PROBE_LOAD_FAILED":
@@ -227,7 +281,7 @@ export function documentProbeEvidence(
       return {
         version,
         outcome: "not_checked",
-        reason: result.result_code ?? result.status,
+        reason: code ?? status,
       } as const;
   }
 }
