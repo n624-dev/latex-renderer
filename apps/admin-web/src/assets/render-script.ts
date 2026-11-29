@@ -1,4 +1,4 @@
-import type { AdminMessage } from "../admin-messages.js";
+import type { AdminRenderMessage } from "./admin-render-messages.js";
 import type { JobResponse, JobRetryResponse } from "@latex-renderer/contracts";
 import {
   DEFAULT_RESOURCE_LIMITS,
@@ -1126,7 +1126,7 @@ function jobStatusLabel(status: string): string {
 
 export function installRenderWorkflow(
   csrfToken: string,
-  message: (key: AdminMessage) => string,
+  message: (key: AdminRenderMessage) => string,
 ): void {
   const form = document.querySelector<HTMLFormElement>("#render-preflight"),
     input = document.querySelector<HTMLInputElement>("#project-files"),

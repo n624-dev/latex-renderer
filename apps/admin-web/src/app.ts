@@ -15,6 +15,7 @@ import {
 } from "./assets/admin-script.js";
 import { localizedAppScript } from "./assets/localized-app-script.js";
 import { readBrowserAsset } from "./browser-assets.js";
+import { adminBrowserPages, adminPageRoutes, appBrowserPages } from "./browser-pages.js";
 import { styles } from "./assets/styles.js";
 import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
 import { editorAsset, readEditorAssetVersion } from "./editor-assets.js";
@@ -170,6 +171,7 @@ export function createWebApp(
         resolveDisplayLocale({
           selected: c.req.query("locale") ?? "ja",
         }),
+        adminBrowserPages.find((page) => page === c.req.query("page")),
       ),
     );
   });
@@ -192,7 +194,7 @@ export function createWebApp(
   app.get("/app/assets/app.js", (c) => {
     const locale = resolveDisplayLocale({ selected: c.req.query("locale") });
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return c.body(localizedAppScript(locale));
+    return c.body(localizedAppScript(locale, appBrowserPages.find((page) => page === c.req.query("page"))));
   });
   app.get("/app/assets/site.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");
@@ -418,18 +420,6 @@ export function createWebApp(
     c.redirect(`/downloads/client/${distribution.archiveName}`, 308),
   );
 
-  const pages: Record<string, string> = {
-    "/admin/": "dashboard",
-    "/admin/users/": "users",
-    "/admin/service-accounts/": "accounts",
-    "/admin/api-keys/": "keys",
-    "/admin/jobs/": "jobs",
-    "/admin/sources/": "sources",
-    "/admin/tex-environment/": "tex",
-    "/admin/updates/": "updates",
-    "/admin/system/": "system",
-    "/admin/audit-logs/": "audit",
-  };
   app.get("/admin", (c) => c.redirect("/admin/", 308));
   app.get("/admin/tex-environment", (c) =>
     c.redirect("/admin/tex-environment/", 308),
@@ -441,7 +431,7 @@ export function createWebApp(
     c.redirect("/admin/render/" + new URL(c.req.url).search, 308),
   );
   app.get("/admin/render/", (c) => c.html(adminRenderPage(pageLocale(c))));
-  for (const [path, page] of Object.entries(pages))
+  for (const [path, page] of Object.entries(adminPageRoutes))
     app.get(path, (c) => c.html(adminPage(page, pageLocale(c))));
 
   app.get("/app", (c) => c.redirect("/app/", 308));

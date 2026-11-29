@@ -13,10 +13,10 @@ import {
 } from "../../apps/admin-web/src/templates-admin.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
+import { adminBrowserPages } from "../../apps/admin-web/src/browser-pages.js";
 import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.mjs";
 import { resolveRuntimeSetting } from "../../packages/server-setup-core/src/runtime-settings.mjs";
 
-const script = localizedAdminScript("ja");
 const messages = adminLabels("ja");
 const origin = "https://renderer.invalid";
 const userId = `user_${"a".repeat(32)}`;
@@ -381,7 +381,7 @@ async function fixture(
     if (url.pathname === "/admin/assets/admin.js") {
       await route.fulfill({
         contentType: "text/javascript",
-        body: script,
+        body: localizedAdminScript("ja", adminBrowserPages.find((page) => page === url.searchParams.get("page"))),
       });
       return;
     }

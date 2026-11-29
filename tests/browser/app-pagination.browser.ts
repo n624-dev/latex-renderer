@@ -18,7 +18,6 @@ import {
 } from "../../apps/admin-web/src/templates-app.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 
-const appScript = localizedAppScript("ja");
 const origin = "http://127.0.0.1:43128";
 const projectId = `project_${"a".repeat(32)}`;
 type Kind = "jobs" | "projects" | "revisions" | "revisionJobs";
@@ -160,7 +159,10 @@ async function fixture(kind: Kind) {
       return;
     }
     if (url.pathname === "/app/assets/app.js") {
-      await route.fulfill({ contentType: "text/javascript", body: appScript });
+      await route.fulfill({
+        contentType: "text/javascript",
+        body: localizedAppScript("ja", kind === "jobs" ? "history" : "projects"),
+      });
       return;
     }
     if (url.pathname === "/app/assets/styles.css") {

@@ -1,11 +1,9 @@
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
-import {
-  DEFAULT_RESOURCE_LIMITS,
-  type ResourceLimits,
-} from "@latex-renderer/shared/resource-limits";
+import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import type { AppMessage } from "../app-messages.js";
 import { english } from "../app-english.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
+import type { AppBrowserPage } from "../browser-pages.js";
 import {
   formatBytes,
   inspectZipCandidates,
@@ -25,27 +23,34 @@ type Fetcher = (
 ) => Promise<Response>;
 type Job = ReturnType<typeof parseJobStatus>;
 let csrfToken = "";
+// esbuild substitutes a view name for the page-specific entries.
+declare const __APP_BROWSER_PAGE__: AppBrowserPage | "all" | undefined;
+
 export interface AppBrowserConfig {
-  messages: Readonly<Record<AppMessage, string>>;
-  jobActions: Readonly<{
+  messages: Readonly<Partial<Record<AppMessage, string>>>;
+  jobDetails?: string;
+  jobActions?: Readonly<{
     cancel: string;
     cancelConfirmation: string;
     canceled: string;
     delete: string;
     deleteConfirmation: string;
-    details: string;
     retry: string;
   }>;
 }
 
-let appMessages: AppBrowserConfig["messages"] = english;
-let jobActionLabels: AppBrowserConfig["jobActions"];
+// Each served entry receives its locale before it starts. Direct module callers
+// can also use individual helpers with their English defaults.
+let appMessages: AppBrowserConfig["messages"] =
+  typeof __APP_BROWSER_PAGE__ === "undefined" ? english : {};
 
 function appMessage(
   key: AppMessage,
   values: Readonly<Record<string, string | number>> = {},
 ): string {
-  return appMessages[key].replaceAll(
+  const template = appMessages[key];
+  if (template === undefined) throw new Error(`Missing App message ${key}`);
+  return template.replaceAll(
     /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
     (match, name: string) =>
       Object.hasOwn(values, name) ? String(values[name]) : match,
@@ -799,7 +804,8 @@ async function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
 
 function installRender(
   fetcher: Fetcher,
-  limits: Readonly<ResourceLimits> = DEFAULT_RESOURCE_LIMITS,
+  limits: Readonly<ResourceLimits>,
+  jobDetails: string,
 ) {
   const form = document.querySelector<HTMLFormElement>("#app-render-form"),
     input = document.querySelector<HTMLInputElement>("#app-files"),
@@ -1101,7 +1107,7 @@ function installRender(
         const detail = document.createElement("a");
         detail.className = "button secondary";
         detail.href = detailPath;
-        detail.textContent = jobActionLabels.details;
+        detail.textContent = jobDetails;
         actions.append(detail);
         container.after(actions);
         history.replaceState(null, "", detailPath);
@@ -1133,7 +1139,10 @@ function installRender(
   void loadJobs(fetcher, recent, 5).catch(showError);
 }
 
-function installJob(fetcher: Fetcher) {
+function installJob(
+  fetcher: Fetcher,
+  jobActionLabels: NonNullable<AppBrowserConfig["jobActions"]>,
+) {
   const container = document.querySelector<HTMLElement>("#app-job-detail"),
     match = /^\/app\/jobs\/(job_[a-f0-9]{32})\/$/.exec(location.pathname);
   const id = match?.[1];
@@ -1615,7 +1624,6 @@ export function installApp(
   fetcher: Fetcher = globalThis.fetch.bind(globalThis),
 ): Promise<void> {
   appMessages = config.messages;
-  jobActionLabels = config.jobActions;
   csrfToken = "";
   const startup = establishSession(fetcher)
     .then(async (authenticated) => {
@@ -1631,16 +1639,42 @@ export function installApp(
       );
       if (selected === false) return;
       const page = document.body.dataset.appPage;
-      if (page === "render")
-        installRender(fetcher, readSourceLimits(authenticated.sourceLimits));
-      if (page === "history") {
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "render") &&
+        page === "render"
+      ) {
+        if (config.jobDetails === undefined)
+          throw new Error("Missing job details message");
+        installRender(fetcher, readSourceLimits(authenticated.sourceLimits), config.jobDetails);
+      }
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "history") &&
+        page === "history"
+      ) {
         const history = document.querySelector<HTMLElement>("#app-history");
         if (history) void loadJobs(fetcher, history).catch(showError);
-        installJob(fetcher);
+        if (!config.jobActions) throw new Error("Missing job action messages");
+        installJob(fetcher, config.jobActions);
       }
-      if (page === "projects") installProjects(fetcher);
-      if (page === "environment") installEnvironment(fetcher);
-      if (page === "editor") {
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "projects") &&
+        page === "projects"
+      )
+        installProjects(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "environment") &&
+        page === "environment"
+      )
+        installEnvironment(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "editor") &&
+        page === "editor"
+      ) {
         const path =
           document.getElementById("app-editor-script")?.dataset
             .editorEntrypoint ?? "/app/assets/editor.js";

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { createWebApp } from "../apps/admin-web/src/app.js";
+import { appCatalog } from "../apps/admin-web/src/app-messages.js";
+import { adminRenderMessageKeys } from "../apps/admin-web/src/assets/admin-render-messages.js";
+import { adminPageRoutes } from "../apps/admin-web/src/browser-pages.js";
+import { displayLocales } from "../packages/shared/src/locale.js";
 const bytes = new TextEncoder().encode("test"),
   dist = {
     version: "0.2.0",
@@ -181,12 +186,62 @@ describe("unified web", () => {
     const app = createWebApp(dist);
     const page = await app.request("/admin/");
     const html = await page.text();
-    expect(html).toContain('src="/admin/assets/admin.js?locale=en"');
+    expect(html).toContain('src="/admin/assets/admin.js?locale=en&amp;page=dashboard"');
     expect(html).toContain('data-cfasync="false"');
     expect((await app.request("/admin/assets/admin.js")).status).toBe(200);
     expect((await app.request("/admin/assets/site.js")).status).toBe(200);
     expect((await app.request("/admin/assets/styles.css")).status).toBe(200);
     expect((await app.request("/assets/admin.js")).status).toBe(404);
+  });
+  it.each(displayLocales)("serves only the %s message subset for each view", async (locale) => {
+    const app = createWebApp(dist);
+    const pages = [
+      ...Object.entries(adminPageRoutes),
+      ["/admin/render/", "admin-render"],
+      ["/app/", "render"],
+      ["/app/history/", "history"],
+      [`/app/jobs/job_${"a".repeat(32)}/`, "history"],
+      ["/app/projects/", "projects"],
+      [`/app/projects/project_${"a".repeat(32)}/edit/`, "editor"],
+      ["/app/environment/", "environment"],
+    ] as const;
+    for (const [path, view] of pages) {
+      const page = await app.request(`${path}?locale=${locale}`);
+      const html = await page.text();
+      const source = html.match(/<script[^>]* type="module" src="([^"]+)"/)?.[1];
+      if (!source) throw new Error(`Missing controller for ${path}`);
+      expect(html).toContain(`<html lang="${locale}">`);
+      expect(html).not.toMatch(/<script\b[^>]*>(?!<\/script>)/);
+      expect(page.headers.get("content-security-policy")).toMatch(/script-src 'self'(?:;|$)/);
+      const url = new URL(source.replaceAll("&amp;", "&"), "https://renderer.example");
+      expect(url.searchParams.get("page")).toBe(view === "admin-render" ? null : view);
+      const response = await app.request(url);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      const script = await response.text();
+      const json = /\.install(?:Admin(?:Render)?|App)\(([^\n]*)\);\n\}\)\(\);\n$/.exec(script)?.[1];
+      if (!json) throw new Error(`Missing controller data for ${path}`);
+      const config = JSON.parse(json) as Record<string, unknown>;
+      const isApp = path.startsWith("/app/");
+      const labels = isApp ? config.messages as Record<string, unknown> : config;
+      const catalog: Readonly<Record<string, string>> = isApp ? appCatalog(locale) : adminCatalog(locale);
+      const keys = Object.keys(labels);
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.length).toBeLessThan(Object.keys(catalog).length);
+      expect(labels).toEqual(Object.fromEntries(keys.map((key) => [key, catalog[key]])));
+      if (view === "admin-render") expect(keys).toEqual(adminRenderMessageKeys);
+      if (isApp && locale !== "en") expect(script).not.toContain(appCatalog("en").theServerReturnedHttpStatus);
+    }
+  });
+  it("uses English for an unsupported locale in the view script", async () => {
+    const app = createWebApp(dist);
+    for (const path of ["/admin/assets/admin.js?page=dashboard", "/admin/assets/render.js", "/app/assets/app.js?page=render"]) {
+      const url = new URL(path, "https://renderer.example");
+      url.searchParams.set("locale", "ar");
+      const response = await app.request(url);
+      url.searchParams.set("locale", "en");
+      expect(await response.text()).toBe(await (await app.request(url)).text());
+    }
   });
   it("prevents Cloudflare HTML rewrites and permits admin blob previews", async () => {
     const response = await createWebApp(dist).request("/admin/");

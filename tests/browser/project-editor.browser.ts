@@ -18,7 +18,7 @@ const jobId = `job_${"1".repeat(32)}`;
 const failedJobId = `job_${"2".repeat(32)}`;
 const editorPath = `/app/projects/${projectId}/edit/`;
 const draftPath = `/app/api/v1/projects/${projectId}/draft`;
-const appScript = localizedAppScript("ja");
+const appScript = localizedAppScript("ja", "editor");
 let browser: Browser | undefined;
 
 beforeAll(async () => {
@@ -220,7 +220,9 @@ describe("Project editor", () => {
           return route.fulfill({ status: 404 });
         if (path === "/app/assets/app.js")
           return route.fulfill({
-            body: appScript,
+            body: url.searchParams.get("page") === "projects"
+              ? localizedAppScript("ja", "projects")
+              : appScript,
             contentType: "text/javascript",
           });
         if (path === "/auth/session") return json({ csrfToken: "fixture" });

@@ -22,7 +22,13 @@ const baselines = {
   serverSetup: "4e8b5a3faa5e1a2e5589ac2804c19a5097efa938",
 };
 const webAssets = [
-  ["admin", "/admin/assets/admin.js", "admin-script", "adminScript", true],
+  [
+    "admin",
+    "/admin/assets/admin.js?page=dashboard",
+    "admin-script",
+    "adminScript",
+    true,
+  ],
   [
     "admin-render",
     "/admin/assets/render.js",
@@ -30,7 +36,13 @@ const webAssets = [
     "renderScript",
     true,
   ],
-  ["app", "/app/assets/app.js?locale=ja", "app-script", "appScript", true],
+  [
+    "app",
+    "/app/assets/app.js?locale=ja&page=render",
+    "app-script",
+    "appScript",
+    true,
+  ],
   ["login", "/assets/login.js", "login-script", "loginScript", true],
   ["site", "/assets/site.js", "site-script", "siteScript", false],
 ];
