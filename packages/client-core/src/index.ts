@@ -521,7 +521,7 @@ export function acceptedJobRecovery(error: unknown) {
 
 export function renderFailureRecovery(error: unknown) {
   const accepted = acceptedJobRecovery(error);
-  const { admissionUncertain, idempotencyKey, sourceId } =
+  const { admissionUncertain, idempotencyKey, sourceId, retryOfJobId } =
     (error instanceof AppError ? error.details : undefined) ?? {};
   if (
     admissionUncertain !== true ||
@@ -536,6 +536,10 @@ export function renderFailureRecovery(error: unknown) {
     ...(typeof sourceId === "string" && /^source_[a-f0-9]{32}$/.test(sourceId)
       ? { sourceId }
       : {}),
+    ...(typeof retryOfJobId === "string" &&
+    /^job_[a-f0-9]{32}$/.test(retryOfJobId)
+      ? { retryOfJobId }
+      : {}),
   };
 }
 
@@ -543,11 +547,14 @@ export function renderRecoveryMessage(recovery?: {
   admissionUncertain?: true | undefined;
   idempotencyKey?: string | undefined;
   sourceId?: string | undefined;
+  retryOfJobId?: string | undefined;
   jobId?: string | undefined;
 }) {
-  const { admissionUncertain, idempotencyKey, sourceId, jobId } =
+  const { admissionUncertain, idempotencyKey, sourceId, retryOfJobId, jobId } =
     recovery ?? {};
   if (admissionUncertain && idempotencyKey) {
+    if (retryOfJobId)
+      return `Job admission is uncertain. Replay jobs retry ${retryOfJobId} --idempotency-key ${idempotencyKey} within 24 hours of submission.`;
     const check = jobId ? `Check Job ${jobId}` : "Check by Job ID if known";
     const source = sourceId ? ` for Source ${sourceId}` : "";
     return `Job admission is uncertain. ${check}, or replay the same render request${source} with idempotency key ${idempotencyKey} within 24 hours of submission.`;
@@ -727,6 +734,26 @@ export async function downloadJobArtifacts(
   return { job, outputDirectory: output, artifacts };
 }
 
+export async function retryJob(
+  client: {
+    retryJob(
+      jobId: string,
+      idempotencyKey: string,
+      options: { signal: AbortSignal | undefined },
+    ): Promise<{
+      jobId: string;
+      retryOfJobId: string;
+      status: JobResponse["status"];
+    }>;
+  },
+  retryOfJobId: string,
+  { idempotencyKey = randomUUID(), signal }: RenderSubmissionOptions = {},
+) {
+  return submitRenderAdmission({ idempotencyKey, retryOfJobId }, signal, () =>
+    client.retryJob(retryOfJobId, idempotencyKey, { signal }),
+  );
+}
+
 export async function retrySvgJob(
   client: ClientTransport,
   jobId: string,
@@ -887,24 +914,29 @@ async function startSourceJob(
     signal,
   }: RenderSubmissionOptions,
 ): Promise<SourceRenderResponse> {
+  return submitRenderAdmission({ idempotencyKey, sourceId }, signal, () =>
+    client.createSourceJob(sourceId, entrypoint, idempotencyKey, outputs, engine, {
+      signal,
+    }),
+  );
+}
+
+async function submitRenderAdmission<T>(
+  recovery:
+    | { idempotencyKey: string; sourceId: string }
+    | { idempotencyKey: string; retryOfJobId: string },
+  signal: AbortSignal | undefined,
+  submit: () => Promise<T>,
+): Promise<T> {
   signal?.throwIfAborted();
-  if (!renderIdempotencyKeyPattern.test(idempotencyKey))
+  if (!renderIdempotencyKeyPattern.test(recovery.idempotencyKey))
     throw new AppError(
       "INVALID_IDEMPOTENCY_KEY",
       "Invalid render idempotency key",
       400,
     );
   try {
-    return await abortable(signal, () =>
-      client.createSourceJob(
-        sourceId,
-        entrypoint,
-        idempotencyKey,
-        outputs,
-        engine,
-        { signal },
-      ),
-    );
+    return await abortable(signal, submit);
   } catch (error) {
     const cause =
       renderAbortReason(signal) ??
@@ -926,8 +958,7 @@ async function startSourceJob(
         ...cause?.details,
         ...accepted,
         admissionUncertain: true,
-        idempotencyKey,
-        sourceId,
+        ...recovery,
       },
     );
   }

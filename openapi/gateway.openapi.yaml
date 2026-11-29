@@ -1080,7 +1080,7 @@ paths:
   /api/v1/job-tickets/{jobId}/retry:
     post:
       summary: Retry a terminal Job with its reusable Source
-      description: Requires the render:create scope and Job ownership.
+      description: Requires the render:create scope and the Job's active render key or a rotated successor. Queues a new Job with the original Source, entrypoint, engine and outputs. Reusing the same idempotency key and original Job ID within 24 hours returns the existing retry Job.
       security: [{ renderApiKey: [] }]
       parameters:
         - {
@@ -1099,9 +1099,14 @@ paths:
               properties:
                 idempotencyKey: { type: string, minLength: 16, maxLength: 200 }
       responses:
-        "200": { description: Successful operation }
+        "200": { description: The queued or replayed Job summary under job }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/diagnostics:
     get:
       summary: Read a page of render diagnostics
