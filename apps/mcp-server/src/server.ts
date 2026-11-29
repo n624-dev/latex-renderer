@@ -27,6 +27,7 @@ import {
   mcpFailure,
   renderProjectInputSchema,
   renderProjectOutputSchema,
+  renderIdempotencyKeySchema,
   uploadSourceInputSchema,
   uploadSourceOutputSchema,
   projectIdInputSchema,
@@ -95,7 +96,10 @@ export function createLatexRendererMcpServer(
         openWorldHint: false,
       },
     },
-    async ({ sourceId, entrypoint, outputs, engine }, { mcpReq: { signal } }) =>
+    async (
+      { sourceId, entrypoint, outputs, engine, idempotencyKey },
+      { mcpReq: { signal } },
+    ) =>
       runTool("create_render_job", () =>
         operations.createRenderJob(
           sourceId,
@@ -103,6 +107,7 @@ export function createLatexRendererMcpServer(
           outputs,
           engine,
           signal,
+          idempotencyKey,
         ),
       ),
   );
@@ -122,7 +127,7 @@ export function createLatexRendererMcpServer(
       },
     },
     async (
-      { directory, entrypoint, outputs, engine },
+      { directory, entrypoint, outputs, engine, idempotencyKey },
       { mcpReq: { signal } },
     ) =>
       runTool("render_project", () =>
@@ -132,6 +137,7 @@ export function createLatexRendererMcpServer(
           outputs,
           engine,
           signal,
+          idempotencyKey,
         ),
       ),
   );
@@ -586,13 +592,16 @@ function registerProjectTools(
     {
       title: mcpText(locale, "renderProjectRevision"),
       description: mcpText(locale, "queueAJobForAnExact"),
-      inputSchema: projectIdInputSchema.extend({ revisionId }),
+      inputSchema: projectIdInputSchema.extend({
+        revisionId,
+        idempotencyKey: renderIdempotencyKeySchema,
+      }),
       outputSchema: renderProjectRevisionOutputSchema,
       annotations: mutate,
     },
-    ({ projectId, revisionId: id }) =>
+    ({ projectId, revisionId: id, idempotencyKey }) =>
       runTool("render_project_revision", () =>
-        operations.renderProjectRevision(projectId, id),
+        operations.renderProjectRevision(projectId, id, idempotencyKey),
       ),
   );
 }

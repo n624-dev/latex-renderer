@@ -67,12 +67,20 @@ export const MCP_TOOL_NAMES = [
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 
 export const mcpJobIdSchema = z.string().regex(/^job_[a-f0-9]{32}$/);
+export const renderIdempotencyKeySchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/)
+  .optional()
+  .describe(
+    "After a lost reply, reuse the key with the same inputs within 24 hours of submission. Use a new key for a new Job.",
+  );
 export const renderProjectInputSchema = z
   .object({
     directory: z.string().min(1),
     entrypoint: z.string().min(1).default("main.tex"),
     outputs: renderOutputsSchema.optional(),
     engine: renderEngineSchema.optional(),
+    idempotencyKey: renderIdempotencyKeySchema,
   })
   .strict();
 export const uploadSourceInputSchema = z
@@ -84,6 +92,7 @@ export const createRenderJobInputSchema = z
     entrypoint: z.string().min(1).default("main.tex"),
     outputs: renderOutputsSchema.optional(),
     engine: renderEngineSchema.optional(),
+    idempotencyKey: renderIdempotencyKeySchema,
   })
   .strict();
 export const jobInputSchema = z.object({ jobId: mcpJobIdSchema }).strict();
@@ -393,6 +402,7 @@ export interface McpOperations {
     outputs?: RenderOutput[],
     engine?: RenderEngine,
     signal?: AbortSignal,
+    idempotencyKey?: string,
   ): Promise<CreateRenderJobOutput>;
   renderProject(
     directory: string,
@@ -400,6 +410,7 @@ export interface McpOperations {
     outputs?: RenderOutput[],
     engine?: RenderEngine,
     signal?: AbortSignal,
+    idempotencyKey?: string,
   ): Promise<RenderProjectOutput>;
   getRenderStatus(jobId: string, signal?: AbortSignal): Promise<GetRenderStatusOutput>;
   downloadRenderArtifacts(
@@ -442,6 +453,7 @@ export interface McpOperations {
   renderProjectRevision(
     projectId: string,
     revisionId: string,
+    idempotencyKey?: string,
   ): Promise<RenderProjectRevisionOutput>;
 }
 
@@ -473,22 +485,44 @@ export function createMcpOperations(
         },
       };
     }, { signal: requestSignal }),
-    createRenderJob: (sourceId, entrypoint, outputs, engine, requestSignal) =>
-      withClientOperationDeadline(async (signal) => ({
-      success: true,
-      operation: "create_render_job",
-      result: {
-        job: summarizeJob(
-          await createSourceRenderJob(
-            await client(),
-            sourceId,
-            entrypoint,
-            { ...(outputs === undefined ? {} : { outputs }), engine, signal },
-          ),
-        ),
-      },
-    }), { signal: requestSignal }),
-    renderProject: (directory, entrypoint, outputs, engine, requestSignal) =>
+    createRenderJob: (
+      sourceId,
+      entrypoint,
+      outputs,
+      engine,
+      requestSignal,
+      idempotencyKey,
+    ) =>
+      withClientOperationDeadline(
+        async (signal) => ({
+          success: true,
+          operation: "create_render_job",
+          result: {
+            job: summarizeJob(
+              await createSourceRenderJob(
+                await client(),
+                sourceId,
+                entrypoint,
+                {
+                  ...(outputs === undefined ? {} : { outputs }),
+                  engine,
+                  signal,
+                  idempotencyKey,
+                },
+              ),
+            ),
+          },
+        }),
+        { signal: requestSignal },
+      ),
+    renderProject: (
+      directory,
+      entrypoint,
+      outputs,
+      engine,
+      requestSignal,
+      idempotencyKey,
+    ) =>
       withClientOperationDeadline(async (signal) => {
       const localDirectory = await resolveAllowedMcpPath(
         directory,
@@ -498,6 +532,7 @@ export function createMcpOperations(
       let recovery: { jobId: string; lastStatus: string | null } | undefined;
       const rendered = await renderProject(await client(), localDirectory, {
         entrypoint,
+        idempotencyKey,
         signal,
         ...(outputs === undefined ? {} : { outputs }),
         engine,
@@ -677,12 +712,16 @@ export function createMcpOperations(
       operation: "attach_project_revision",
       result: { revision: await (await client()).attachProjectRevision(input) },
     }),
-    renderProjectRevision: async (projectId, revisionId) => {
+    renderProjectRevision: async (
+      projectId,
+      revisionId,
+      idempotencyKey = randomUUID(),
+    ) => {
       const api = await client(),
         ticket = await api.renderProjectRevision(
           projectId,
           revisionId,
-          randomUUID(),
+          idempotencyKey,
         ),
         job = await readAcceptedJob(api, ticket);
       return {

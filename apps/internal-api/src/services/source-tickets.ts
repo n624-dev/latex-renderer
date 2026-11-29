@@ -13,19 +13,22 @@ export class SourceTicketsService {
 
   async create(
     actor: AuthenticatedServiceAccount,
-    input: { size: number; sha256: string },
+    input: { size: number; sha256: string; forRender?: boolean | undefined },
     idempotencyKey: string,
   ) {
     assertSourceWritable(this.deps.database);
+    const operation = input.forRender
+      ? "source.create_for_render"
+      : "source.create";
     const requestHash = createHash("sha256")
-        .update(JSON.stringify(input))
+        .update(JSON.stringify({ size: input.size, sha256: input.sha256 }))
         .digest("hex"),
       keyHash = createHash("sha256").update(idempotencyKey).digest("hex"),
       now = nowIso();
     const existing = this.deps.database.security.idempotency(
       "service_account",
       actor.serviceAccountId,
-      "source.create",
+      operation,
       keyHash,
       now,
     );
@@ -75,7 +78,7 @@ export class SourceTicketsService {
           this.deps.database.security.insertIdempotency({
             actorType: "service_account",
             actorId: actor.serviceAccountId,
-            operation: "source.create",
+            operation,
             keyHash,
             requestHash,
             resourceId: ready.id,
@@ -88,7 +91,7 @@ export class SourceTicketsService {
         const raced = this.deps.database.security.idempotency(
           "service_account",
           actor.serviceAccountId,
-          "source.create",
+          operation,
           keyHash,
           nowIso(),
         );
@@ -145,7 +148,7 @@ export class SourceTicketsService {
         this.deps.database.security.insertIdempotency({
           actorType: "service_account",
           actorId: actor.serviceAccountId,
-          operation: "source.create",
+          operation,
           keyHash,
           requestHash,
           resourceId: sourceId,
@@ -167,7 +170,7 @@ export class SourceTicketsService {
       const raced = this.deps.database.security.idempotency(
         "service_account",
         actor.serviceAccountId,
-        "source.create",
+        operation,
         keyHash,
         nowIso(),
       );

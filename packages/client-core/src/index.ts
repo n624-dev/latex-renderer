@@ -84,7 +84,7 @@ export interface ClientTransport {
     size: number,
     sha256: string,
     idempotencyKey: string,
-    options?: { signal?: AbortSignal | undefined },
+    options?: { signal?: AbortSignal | undefined; forRender?: boolean },
   ): Promise<SourceTicketResponse>;
   uploadSource(
     ticket: SourceTicketResponse,
@@ -178,7 +178,12 @@ export interface UploadedSource {
   files: number;
 }
 
-export interface RenderOptions extends ClientCoreOptions {
+interface RenderSubmissionOptions extends ClientCoreOptions {
+  /** Reuse with the same render inputs after a lost Job submission reply. */
+  idempotencyKey?: string | undefined;
+}
+
+export interface RenderOptions extends RenderSubmissionOptions {
   entrypoint?: string;
   outputDirectory?: string;
   pollIntervalMs?: number;
@@ -216,14 +221,13 @@ export async function renderProject(
       zipPath,
       prepared.source,
       options,
+      { forRender: options.idempotencyKey !== undefined },
     );
     const ticket = await startSourceJob(
       client,
       source.sourceId,
       entrypoint,
-      options.outputs,
-      options.engine,
-      options.signal,
+      options,
     );
     const outputDirectory =
       requestedOutput ?? resolve(join(prepared.outputRoot, ".render"));
@@ -287,14 +291,10 @@ export async function compileProjectPdf(
     const engine =
       options.engine ?? (await resolveLocalTexEngine(root, zip, entrypoint));
     const source = await reserveAndUploadSource(client, zip, archive, options);
-    const ticket = await startSourceJob(
-      client,
-      source.sourceId,
-      entrypoint,
-      undefined,
+    const ticket = await startSourceJob(client, source.sourceId, entrypoint, {
       engine,
-      options.signal,
-    );
+      signal: options.signal,
+    });
     jobId = ticket.jobId;
     options.onEvent?.({ type: "job.queued", jobId: ticket.jobId });
     const settled = await pollUntilTerminal(client, ticket, options);
@@ -423,7 +423,6 @@ export async function uploadProjectSource(
       zipPath,
       prepared.source,
       options,
-      options.idempotencyKey,
     );
   } finally {
     await rm(temporary, { recursive: true, force: true });
@@ -441,15 +440,13 @@ export async function createSourceRenderJob(
   client: ClientTransport,
   sourceId: string,
   entrypoint = "main.tex",
-  options: ClientCoreOptions = {},
+  options: RenderSubmissionOptions = {},
 ): Promise<JobResponse> {
   const ticket = await startSourceJob(
     client,
     sourceId,
     validateEntrypointPath(entrypoint),
-    options.outputs,
-    options.engine,
-    options.signal,
+    options,
   );
   options.onEvent?.({ type: "job.queued", jobId: ticket.jobId });
   return readAcceptedJob(client, ticket, options.signal);
@@ -488,14 +485,7 @@ export async function renderSource(
   options: RenderOptions = {},
 ): Promise<RenderProjectResult> {
   const entrypoint = validateEntrypointPath(options.entrypoint ?? "main.tex"),
-    ticket = await startSourceJob(
-      client,
-      sourceId,
-      entrypoint,
-      options.outputs,
-      options.engine,
-      options.signal,
-    );
+    ticket = await startSourceJob(client, sourceId, entrypoint, options);
   const completed = await completeAcceptedRender(
     client,
     ticket,
@@ -674,10 +664,17 @@ export async function retrySvgJob(
       501,
     );
   options.signal?.throwIfAborted();
-  const ticket = await client.retrySvgJob(jobId, randomUUID(), {
-    signal: options.signal,
-  });
-  return completeAcceptedRender(client, ticket, resolve(outputDirectory), options);
+  const ticket = await client.retrySvgJob(
+    jobId,
+    options.idempotencyKey ?? randomUUID(),
+    { signal: options.signal },
+  );
+  return completeAcceptedRender(
+    client,
+    ticket,
+    resolve(outputDirectory),
+    options,
+  );
 }
 
 async function prepareInputArchive(
@@ -758,15 +755,15 @@ async function reserveAndUploadSource(
   client: Pick<ClientTransport, "createSource" | "uploadSource">,
   zipPath: string,
   source: { size: number; sha256: string; files: number },
-  options: ClientCoreOptions,
-  idempotencyKey: string = randomUUID(),
+  options: RenderSubmissionOptions,
+  { forRender }: { forRender?: boolean } = {},
 ): Promise<UploadedSource> {
   options.signal?.throwIfAborted();
   const ticket = await client.createSource(
     source.size,
     source.sha256,
-    idempotencyKey,
-    { signal: options.signal },
+    options.idempotencyKey ?? randomUUID(),
+    { signal: options.signal, ...(forRender ? { forRender } : {}) },
   );
   if (ticket.uploadRequired)
     await client.uploadSource(ticket, zipPath, source.size, {
@@ -788,15 +785,18 @@ function startSourceJob(
   client: ClientTransport,
   sourceId: string,
   entrypoint: string,
-  outputs: readonly RenderOutput[] = ["pdf"],
-  engine?: RenderEngine,
-  signal?: AbortSignal,
+  {
+    idempotencyKey = randomUUID(),
+    outputs = ["pdf"],
+    engine,
+    signal,
+  }: RenderSubmissionOptions,
 ): Promise<SourceRenderResponse> {
   signal?.throwIfAborted();
   return client.createSourceJob(
     sourceId,
     entrypoint,
-    randomUUID(),
+    idempotencyKey,
     outputs,
     engine,
     { signal },

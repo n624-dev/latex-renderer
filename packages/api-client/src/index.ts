@@ -151,7 +151,7 @@ export class RendererClient {
     size: number,
     sha256: string,
     idempotencyKey: string,
-    options?: RendererRequestOptions,
+    options?: RendererRequestOptions & { forRender?: boolean },
   ): Promise<SourceTicketResponse> {
     const response = await fetch(
       new URL(`${PUBLIC_API_PREFIX}/source-tickets`, this.#baseUrl),
@@ -161,7 +161,7 @@ export class RendererClient {
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey,
         }),
-        body: JSON.stringify({ size, sha256 }),
+        body: JSON.stringify({ size, sha256, forRender: options?.forRender }),
         redirect: "error",
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
       },

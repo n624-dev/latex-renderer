@@ -6,7 +6,6 @@ import {
   renderEngineSchema,
   renderOutputsSchema,
   sourceRenderTicketRequestSchema,
-  createSourceTicketRequestSchema,
   type JobRetryResponse,
 } from "@latex-renderer/contracts";
 import { requireActor } from "../auth/actor.js";
@@ -79,7 +78,7 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
         400,
       );
     const input = parse(
-        createSourceTicketRequestSchema(deps.maxUploadBytes).extend({
+        createLegacyRenderTicketRequestSchema(deps.maxUploadBytes).extend({
           apiKeyId: z.string().min(1).max(128),
         }),
         await readJson(c),

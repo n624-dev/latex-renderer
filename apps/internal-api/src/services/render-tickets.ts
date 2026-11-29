@@ -248,6 +248,45 @@ export class RenderTicketsService {
       },
     };
   }
+  replaySource(
+    actor: AuthenticatedServiceAccount,
+    input: { size: number; sha256: string },
+    idempotencyKey: string,
+  ) {
+    const existing = this.deps.database.security.idempotency(
+      "service_account",
+      actor.serviceAccountId,
+      "render.create",
+      createHash("sha256").update(idempotencyKey).digest("hex"),
+      nowIso(),
+    );
+    if (existing === undefined) return undefined;
+    if (existing.resource_id === null)
+      throw new AppError(
+        "IDEMPOTENCY_INCOMPLETE",
+        "Original request is still incomplete",
+        409,
+      );
+    const job = this.requireOwnedJob(actor, existing.resource_id);
+    if (
+      job.source_id === null ||
+      job.source_size !== input.size ||
+      job.source_sha256 !== input.sha256
+    )
+      throw new AppError(
+        "IDEMPOTENCY_CONFLICT",
+        "Idempotency-Key was reused with a different request",
+        409,
+      );
+    // The job pins the source ID for its full replay window, even after the
+    // source reservation key expires or the source is no longer reusable.
+    return {
+      sourceId: job.source_id,
+      uploadRequired: false,
+      expiresAt: existing.expires_at,
+    };
+  }
+
   private async createFromSource(
     actor: AuthenticatedServiceAccount,
     input: {

@@ -94,9 +94,12 @@ export function createRenderTicketRequestSchema(
 export const renderTicketRequestSchema = createRenderTicketRequestSchema();
 export type RenderTicketRequest = z.infer<typeof renderTicketRequestSchema>;
 
-export const sourceTicketRequestSchema = legacyRenderTicketRequestSchema;
-export const createSourceTicketRequestSchema =
-  createLegacyRenderTicketRequestSchema;
+export function createSourceTicketRequestSchema(maxUploadBytes?: number) {
+  return createLegacyRenderTicketRequestSchema(maxUploadBytes).extend({
+    forRender: z.boolean().optional(),
+  });
+}
+export const sourceTicketRequestSchema = createSourceTicketRequestSchema();
 export type SourceTicketRequest = z.infer<typeof sourceTicketRequestSchema>;
 export const sourceTicketResponseSchema = z.object({
   sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),

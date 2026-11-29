@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   closeSync,
   mkdtempSync,
@@ -12,9 +12,14 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { clientConnections } from "../packages/setup-core/src/index.js";
 import { PUBLIC_ORIGIN } from "../packages/shared/src/index.js";
+import {
+  pipelineDocument,
+  sourcePipelineFixture,
+} from "./helpers/source-pipeline.js";
 
 const environmentCredential = {
   configured: true,
@@ -24,6 +29,104 @@ const environmentCredential = {
 };
 
 describe("CLI structured output", () => {
+  it.each(["render", "projects.render"])(
+    "recovers the original %s Job when the POST reply is lost",
+    async (command) => {
+      const idempotencyKey = "cli-lost-render-reply";
+      const statuses: number[] = [];
+      const f = await sourcePipelineFixture(
+        {},
+        {
+          dropGatewayReply(request, status) {
+            if (request.headers.get("Idempotency-Key") !== idempotencyKey)
+              return false;
+            statuses.push(status);
+            return statuses.length === 1;
+          },
+        },
+      );
+      try {
+        const source = await f.renders.createSource(
+          { userId: "pipeline_user", scopes: ["mcp:render"] },
+          [{ path: "main.tex", text: pipelineDocument() }],
+        );
+        let args: string[];
+        if (command === "render") {
+          args = [
+            "render",
+            "--source",
+            source.id,
+            "--output",
+            join(f.root, "output"),
+          ];
+        } else {
+          const project = await f.client.createProject("CLI replay");
+          const revision = await f.client.attachProjectRevision({
+            projectId: project.id,
+            sourceId: source.id,
+            entrypoint: "main.tex",
+            displayName: "Replay",
+            originalFilename: "replay.zip",
+          });
+          args = ["projects", "render", project.id, revision.id];
+        }
+        const submit = (...extra: string[]) =>
+          promisify(execFile)(
+            process.execPath,
+            [
+              "--import",
+              "tsx",
+              "apps/cli/src/index.ts",
+              ...args,
+              "--json",
+              "--idempotency-key",
+              idempotencyKey,
+              ...extra,
+            ],
+            {
+              cwd: new URL("..", import.meta.url),
+              timeout: 15_000,
+              env: {
+                ...process.env,
+                LATEX_RENDER_RENDERER_URL: undefined,
+                LATEX_RENDER_GATEWAY_URL: undefined,
+                LATEX_RENDER_PROFILE: undefined,
+                LATEX_RENDER_BASE_URL: f.origin,
+                LATEX_RENDER_API_KEY: f.token,
+              },
+            },
+          );
+        await expect(submit()).rejects.toMatchObject({
+          code: 1,
+          stdout: expect.stringContaining(
+            '"message":"fetch failed"',
+          ) as unknown,
+        });
+        const jobs = f.database.raw.prepare("SELECT id FROM jobs");
+        const accepted = jobs.get();
+        expect(accepted?.id).toMatch(/^job_/);
+        if (command === "render") await f.runNext();
+        const replay = await submit();
+        expect(JSON.parse(replay.stdout) as unknown).toMatchObject({
+          success: true,
+          command,
+          result:
+            command === "render" ? { job: accepted } : { jobId: accepted?.id },
+        });
+        await expect(submit("--svg")).rejects.toMatchObject({
+          code: 1,
+          stdout: expect.stringContaining(
+            '"code":"IDEMPOTENCY_CONFLICT"',
+          ) as unknown,
+        });
+        expect(statuses).toEqual([201, 200, 409]);
+        expect(jobs.all()).toEqual([accepted]);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
   it.each([
     ["render", "/missing-project", "--json"],
     ["--json", "render", "--output", "/output-value", "/missing-project"],

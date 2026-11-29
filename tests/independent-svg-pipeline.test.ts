@@ -7,6 +7,7 @@ import { recoverStaleLeases } from "../apps/renderer-worker/src/recovery.js";
 import {
   downloadJobArtifacts,
   renderSource,
+  retrySvgJob,
 } from "../packages/client-core/src/index.js";
 import {
   pipelineDocument,
@@ -436,7 +437,22 @@ describe.skipIf(realPipelineImage !== undefined)(
       }
     });
     it("authenticates and deduplicates SVG retries through the existing public ticket route", async () => {
-      const f = await sourcePipelineFixture();
+      const key = randomUUID(),
+        statuses: number[] = [];
+      const f = await sourcePipelineFixture(
+        {},
+        {
+          dropGatewayReply(request, status) {
+            if (
+              request.headers.get("Idempotency-Key") !== key ||
+              status === 404
+            )
+              return false;
+            statuses.push(status);
+            return statuses.length === 1;
+          },
+        },
+      );
       try {
         const source = await f.renders.createSource(identity, [
           { path: "main.tex", text: pipelineDocument() },
@@ -449,21 +465,22 @@ describe.skipIf(realPipelineImage !== undefined)(
         );
         f.failNextSvg(79);
         await f.runNext();
-        const initial = await f.client.job(ticket.jobId, ticket.jobTicket),
-          key = randomUUID();
+        const initial = await f.client.job(ticket.jobId, ticket.jobTicket);
         await expect(
           f.outsider.retrySvgJob(ticket.jobId, key),
         ).rejects.toMatchObject({ code: "JOB_NOT_FOUND" });
-        const retry = await f.client.retrySvgJob(ticket.jobId, key);
-        await f.client.retrySvgJob(ticket.jobId, key);
-        expect(
-          (await f.client.job(ticket.jobId, retry.jobTicket)).stages?.svg
-            .attempt,
-        ).toBe(2);
-        await f.runNext();
-        const completed = await f.client.job(ticket.jobId, retry.jobTicket);
+        const retry = () =>
+          retrySvgJob(f.client, ticket.jobId, join(f.root, "svg-retry"), {
+            idempotencyKey: key,
+            sleep: f.runNext,
+          });
+        await expect(retry()).rejects.toThrow("fetch failed");
+        const { job: completed } = await retry();
+        expect(completed.id).toBe(ticket.jobId);
         expect(completed.status).toBe("succeeded");
+        expect(completed.stages?.svg.attempt).toBe(2);
         expect(completed.stages?.pdf.sha256).toBe(initial.stages?.pdf.sha256);
+        expect(statuses).toEqual([202, 200]);
       } finally {
         await f.close();
       }
