@@ -14,10 +14,10 @@ export const sourceArchiveFiles = [
   },
   {
     path: sourceArchiveEntrypoint,
-    // Vary repeated text so the compressed bytes depend on the DEFLATE level.
+    // Cross multiple compression blocks with repeated, varying text.
     bytes: Buffer.from(
       Array.from(
-        { length: 256 },
+        { length: 8192 },
         (_, index) => `% 日本語 ${index % 41} ${index % 13} ${index % 7}\n`,
       ).join(""),
     ),
@@ -35,6 +35,9 @@ export const sourceArchiveFiles = [
  *   compression: number,
  *   dosDate: number,
  *   dosTime: number,
+ *   crc32: number,
+ *   compressedSize: number,
+ *   uncompressedSize: number,
  * }} SourceZipHeader
  * @typedef {{
  *   path: string,
@@ -76,7 +79,7 @@ export async function readSourceZipEntries(bytes) {
 }
 
 /**
- * @param {{ generalPurposeBitFlag: number, compressionMethod: number, lastModFileDate: number, lastModFileTime: number }} header
+ * @param {{ generalPurposeBitFlag: number, compressionMethod: number, lastModFileDate: number, lastModFileTime: number, crc32: number, compressedSize: number, uncompressedSize: number }} header
  * @param {Buffer} name
  * @returns {SourceZipHeader}
  */
@@ -88,5 +91,8 @@ function sourceZipHeader(header, name) {
     compression: header.compressionMethod,
     dosDate: header.lastModFileDate,
     dosTime: header.lastModFileTime,
+    crc32: header.crc32,
+    compressedSize: header.compressedSize,
+    uncompressedSize: header.uncompressedSize,
   };
 }

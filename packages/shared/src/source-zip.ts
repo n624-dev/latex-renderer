@@ -1,0 +1,184 @@
+import { ZipDeflate, ZipPassThrough } from "fflate/browser";
+
+const zip64 = 0xffffffff;
+const encoder = new TextEncoder();
+const empty = new Uint8Array();
+const sourceTimestamp = Uint8Array.of(0x55, 0x54, 5, 0, 3, 0, 0, 0, 0);
+
+export function zipPath(path: string): Uint8Array {
+  return encoder.encode(path.replaceAll("\\", "/"));
+}
+
+export function sortZipFiles<T>(
+  files: readonly T[],
+  path: (file: T) => string,
+) {
+  return files
+    .map((file) => ({ file, name: zipPath(path(file)) }))
+    .sort((a, b) => {
+      const length = Math.min(a.name.length, b.name.length);
+      for (let i = 0; i < length; i++) {
+        const difference = (a.name[i] ?? 0) - (b.name[i] ?? 0);
+        if (difference !== 0) return difference;
+      }
+      return a.name.length - b.name.length;
+    });
+}
+
+// A fixed chunk sequence makes compression independent of how bytes arrive.
+class ZipMember {
+  readonly chunks: Uint8Array[] = [];
+  compressedSize = 0;
+  readonly stream: ZipDeflate | ZipPassThrough;
+  private readonly block: Uint8Array;
+  private buffered = 0;
+
+  constructor(compress: boolean, maximum: number, tooLarge: () => Error) {
+    this.stream = compress
+      ? new ZipDeflate("", { level: 6 })
+      : new ZipPassThrough("");
+    this.block = new Uint8Array(compress ? 64 * 1024 : 0);
+    this.stream.ondata = (error, chunk) => {
+      if (error) throw error;
+      this.compressedSize += chunk.length;
+      if (this.compressedSize > maximum) throw tooLarge();
+      if (chunk.length > 0) this.chunks.push(chunk);
+    };
+  }
+
+  push(bytes: Uint8Array): void {
+    if (this.block.length === 0) {
+      this.stream.push(bytes);
+      return;
+    }
+    for (let offset = 0; offset < bytes.length;) {
+      const count = Math.min(
+        this.block.length - this.buffered,
+        bytes.length - offset,
+      );
+      this.block.set(bytes.subarray(offset, offset + count), this.buffered);
+      this.buffered += count;
+      offset += count;
+      if (this.buffered === this.block.length) {
+        this.stream.push(this.block);
+        this.buffered = 0;
+      }
+    }
+  }
+
+  finish(): void {
+    this.stream.push(this.block.subarray(0, this.buffered), true);
+  }
+}
+
+/** Writes local records immediately and retains only the central directory. */
+export class SourceZipWriter {
+  private readonly central: Uint8Array[] = [];
+  private offset = 0;
+  private directorySize = 0;
+
+  constructor(
+    private readonly maximum: number,
+    private readonly tooLarge: () => Error,
+  ) {}
+
+  member(compress = true): ZipMember {
+    return new ZipMember(
+      compress,
+      this.maximum - this.offset - this.directorySize,
+      this.tooLarge,
+    );
+  }
+
+  add(name: Uint8Array, member: ZipMember): Uint8Array[] {
+    member.finish();
+    const { size, crc, compression } = member.stream;
+    const { compressedSize } = member;
+    const largeSizes = size >= zip64 || compressedSize >= zip64;
+    const largeOffset = this.offset >= zip64;
+    const timestamp = compression === 0 ? empty : sourceTimestamp;
+    const localExtra = largeSizes ? zip64Extra([size, compressedSize]) : empty;
+    const centralValues = largeSizes ? [size, compressedSize] : [];
+    if (largeOffset) centralValues.push(this.offset);
+    const centralExtra =
+      centralValues.length > 0 ? zip64Extra(centralValues) : empty;
+    const local = new Uint8Array(30 + name.length + localExtra.length);
+    const header = new DataView(local.buffer);
+    header.setUint32(0, 0x04034b50, true);
+    header.setUint16(4, largeSizes || largeOffset ? 45 : 20, true);
+    header.setUint16(6, 0x0800, true);
+    header.setUint16(8, compression, true);
+    header.setUint16(12, compression === 0 ? 0 : 0x0021, true); // 1980-01-01
+    header.setUint32(14, crc, true);
+    header.setUint32(18, largeSizes ? zip64 : compressedSize, true);
+    header.setUint32(22, largeSizes ? zip64 : size, true);
+    header.setUint16(26, name.length, true);
+    header.setUint16(28, localExtra.length, true);
+    local.set(name, 30);
+    local.set(localExtra, 30 + name.length);
+
+    const record = new Uint8Array(
+      46 + name.length + timestamp.length + centralExtra.length,
+    );
+    const directory = new DataView(record.buffer);
+    directory.setUint32(0, 0x02014b50, true);
+    directory.setUint16(4, compression === 0 ? 20 : 0x033f, true); // Unix, ZIP 6.3
+    record.set(local.subarray(4, 28), 6);
+    directory.setUint16(30, timestamp.length + centralExtra.length, true);
+    directory.setUint32(38, compression === 0 ? 0 : 0o600 << 16, true);
+    directory.setUint32(42, largeOffset ? zip64 : this.offset, true);
+    record.set(name, 46);
+    record.set(timestamp, 46 + name.length);
+    record.set(centralExtra, 46 + name.length + timestamp.length);
+    this.central.push(record);
+    this.directorySize += record.length;
+    this.offset += local.length + compressedSize;
+    this.checkSize(22);
+    return [local, ...member.chunks];
+  }
+
+  finish(): Uint8Array[] {
+    const count = this.central.length;
+    const extended =
+      count >= 0xffff || this.offset >= zip64 || this.directorySize >= zip64;
+    const end = new Uint8Array(extended ? 98 : 22);
+    this.checkSize(end.length);
+    const view = new DataView(end.buffer);
+    const eocd = extended ? 76 : 0;
+    if (extended) {
+      view.setUint32(0, 0x06064b50, true);
+      view.setBigUint64(4, 44n, true);
+      view.setUint16(12, 0x033f, true);
+      view.setUint16(14, 45, true);
+      view.setBigUint64(24, BigInt(count), true);
+      view.setBigUint64(32, BigInt(count), true);
+      view.setBigUint64(40, BigInt(this.directorySize), true);
+      view.setBigUint64(48, BigInt(this.offset), true);
+      view.setUint32(56, 0x07064b50, true);
+      view.setBigUint64(64, BigInt(this.offset + this.directorySize), true);
+      view.setUint32(72, 1, true);
+    }
+    view.setUint32(eocd, 0x06054b50, true);
+    view.setUint16(eocd + 8, Math.min(count, 0xffff), true);
+    view.setUint16(eocd + 10, Math.min(count, 0xffff), true);
+    view.setUint32(eocd + 12, Math.min(this.directorySize, zip64), true);
+    view.setUint32(eocd + 16, Math.min(this.offset, zip64), true);
+    return [...this.central, end];
+  }
+
+  private checkSize(remaining: number): void {
+    if (this.offset + this.directorySize + remaining > this.maximum)
+      throw this.tooLarge();
+  }
+}
+
+function zip64Extra(values: readonly number[]): Uint8Array {
+  const extra = new Uint8Array(4 + values.length * 8);
+  const view = new DataView(extra.buffer);
+  view.setUint16(0, 1, true);
+  view.setUint16(2, extra.length - 4, true);
+  values.forEach((value, index) =>
+    view.setBigUint64(4 + index * 8, BigInt(value), true),
+  );
+  return extra;
+}
