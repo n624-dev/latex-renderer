@@ -214,31 +214,91 @@ describe("compile log parser", () => {
     ]);
   });
 
-  // The parser currently flattens warnings from all latexmk passes.
-  it.fails(
-    "distinguishes resolved first-pass warnings from warnings in the final pass",
-    () => {
-      const result = parseCompileLog(
-        [
-          "Run number 1 of rule 'lualatex'",
-          "LaTeX Warning: Reference `eq:later' on page 1 undefined on input line 10.",
-          "Run number 2 of rule 'lualatex'",
-          "LaTeX Warning: Reference `eq:missing' on page 1 undefined on input line 15.",
-        ].join("\n"),
-        0,
-      );
-      expect(result.warnings).toEqual([
-        {
-          type: "latex-warning",
-          file: null,
-          line: 15,
-          logLine: 4,
-          message:
-            "LaTeX Warning: Reference `eq:missing' on page 1 undefined on input line 15.",
-        },
-      ]);
-    },
-  );
+  it("distinguishes resolved first-pass warnings from warnings in the final pass", () => {
+    const resolved =
+      "LaTeX Warning: Reference `eq:later' on page 1 undefined on input line 10.";
+    const persistent =
+      "LaTeX Warning: Reference `eq:missing' on page 1 undefined on input line 15.";
+    const result = parseCompileLog(
+      [
+        "Run number 1 of rule 'lualatex'",
+        resolved,
+        persistent,
+        "Run number 2 of rule 'lualatex'",
+        persistent,
+      ].join("\n"),
+      0,
+    );
+    expect(result.warnings).toMatchObject([
+      {
+        message: resolved,
+        line: 10,
+        logLine: 2,
+        texPass: { number: 1, isFinal: false },
+      },
+      {
+        message: persistent,
+        line: 15,
+        logLine: 3,
+        texPass: { number: 1, isFinal: false },
+      },
+      {
+        message: persistent,
+        line: 15,
+        logLine: 5,
+        texPass: { number: 2, isFinal: true },
+      },
+    ]);
+  });
+
+  it("tracks a final TeX pass even after the warning cap is reached", () => {
+    const result = parseCompileLog(
+      [
+        "Run number 1 of rule 'pdflatex'",
+        ...Array<string>(500).fill("LaTeX Warning: undefined reference"),
+        "Run number 2 of rule 'pdflatex'",
+        "Output written on main.pdf (1 page).",
+      ].join("\n"),
+      0,
+    );
+    expect(result.warnings).toHaveLength(500);
+    expect(result.warnings.at(-1)?.texPass).toEqual({
+      number: 1,
+      isFinal: false,
+    });
+    expect(result.coverage?.warningsOmitted).toBe(0);
+  });
+
+  it("keeps auxiliary tools and separate renderer invocations outside the TeX pass sequence", () => {
+    const result = parseCompileLog(
+      [
+        "Run number 1 of rule 'latex'",
+        "LaTeX Warning: Undefined citations.",
+        "Run number 1 of rule 'bibtex main'",
+        "Warning--empty publisher in Example",
+        "Package bibliography Warning: Auxiliary tool output.",
+        "Run number 2 of rule 'latex'",
+        "LaTeX Warning: Unused global option.",
+        "Latexmk: applying rule 'dvipdf'...",
+        "dvipdfmx:warning: Font conversion warning",
+        "RENDERER_METRIC stage=compile elapsed_seconds=1",
+        "Latexmk: Run number 1 of rule 'xelatex'",
+        "Latexmk: Running 'xelatex main.tex'",
+        "/work/input/main.tex:10: Undefined control sequence.",
+      ].join("\r\n"),
+      1,
+    );
+    expect(result.warnings.map((item) => item.texPass)).toEqual([
+      { number: 1, isFinal: false },
+      undefined,
+      undefined,
+      { number: 2, isFinal: true },
+      undefined,
+    ]);
+    expect(result.errors).toMatchObject([
+      { file: "main.tex", line: 10, texPass: { number: 1, isFinal: true } },
+    ]);
+  });
 
   it("keeps the first affected line of overfull and underfull warnings", () => {
     const result = parseCompileLog(

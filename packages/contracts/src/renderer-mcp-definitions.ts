@@ -11,6 +11,7 @@ import {
   renderEngineSchema,
   renderReproducibilitySchema,
   diagnosticCoverageSchema,
+  texPassSchema,
   pdfCropRequestSchema,
   pdfSyncQuerySchema,
   pdfSheetQuerySchema,
@@ -1036,6 +1037,7 @@ function rendererMcpRenderToolDefinitions(
                       logLine: z.number().int().positive().optional(),
                       messageTruncated: z.boolean().optional(),
                       tool: z.string().optional(),
+                      texPass: texPassSchema.optional(),
                     })
                     .strict(),
                 ),

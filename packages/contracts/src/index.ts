@@ -576,10 +576,19 @@ export const maintenanceModeSchema = z.enum([
 ]);
 export type MaintenanceMode = z.infer<typeof maintenanceModeSchema>;
 
+export const texPassSchema = z.strictObject({
+  number: z.number().int().positive().describe("TeX run number from latexmk."),
+  isFinal: z
+    .boolean()
+    .describe("This was the last TeX pass observed in its latexmk invocation."),
+});
+export type TexPass = z.infer<typeof texPassSchema>;
+
 const logDiagnosticLocation = {
   logLine: z.number().int().positive().optional(),
   messageTruncated: z.boolean().optional(),
   tool: z.string().optional(),
+  texPass: texPassSchema.optional(),
 };
 
 export const diagnosticCoverageSchema = z.object({

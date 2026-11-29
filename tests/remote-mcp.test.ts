@@ -23,6 +23,7 @@ import guideFiles from "../packages/contracts/src/authoring-guide-files.json" wi
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
+import { generateMetadata } from "../apps/renderer-worker/src/metadata.js";
 import { processPdfInspection } from "../apps/renderer-worker/src/pdf-inspection.js";
 import * as rendererStage from "../apps/renderer-worker/src/renderer-stage.js";
 import {
@@ -4363,6 +4364,10 @@ describe("Remote MCP HTTP server", () => {
     expect(diagnosticText?.text).toContain(
       "main.tex:164: Paragraph ended before \\tikz@picture was complete.",
     );
+    expect(diagnosticText?.text).not.toContain("TeX pass=");
+    expect(JSON.stringify(response.result.structuredContent)).not.toContain(
+      '"texPass"',
+    );
     expect(JSON.stringify(response.result.content)).not.toContain(
       "sensitive preamble line 1\\n",
     );
@@ -4379,6 +4384,51 @@ describe("Remote MCP HTTP server", () => {
     );
     expect(log.result.contents?.[0]?.text).not.toContain("\u001b");
     expect(log.result.contents?.[0]?.text).not.toContain("\r");
+  });
+
+  it("exposes earlier and final TeX warnings in structured diagnostics and text", async () => {
+    const fixture = await createFixture();
+    const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
+    const log = Buffer.from(
+      [
+        "Run number 1 of rule 'lualatex'",
+        "LaTeX Warning: Reference `resolved' undefined on input line 10.",
+        "Run number 2 of rule 'lualatex'",
+        "LaTeX Warning: Reference `unresolved' undefined on input line 15.",
+        "Run number 1 of rule 'biber main'",
+        "WARN - Duplicate entry key: 'foo' in file 'refs.bib'",
+      ].join("\n"),
+    );
+    const output = join(fixture.storage, "jobs", jobId, "output");
+    await seedRemoteArtifact(fixture, jobId, "log", "compile.log", log);
+    await generateMetadata(output, 0, log.byteLength);
+    await seedRemoteArtifact(
+      fixture,
+      jobId,
+      "errors",
+      "errors.json",
+      await readFile(join(output, "errors.json")),
+    );
+    const response = await callTool(
+      fixture.app,
+      issueAccessToken(fixture.oauth),
+      5,
+      "get_render_diagnostics",
+      { jobId },
+    );
+    expect(structuredResult(response).diagnostics).toMatchObject({
+      diagnostics: [
+        { logLine: 2, texPass: { number: 1, isFinal: false } },
+        { logLine: 4, texPass: { number: 2, isFinal: true } },
+        { logLine: 6, tool: "biber" },
+      ],
+    });
+    expect(contentText(response)).toMatch(
+      /TeX pass=1 \(earlier\).*Reference `resolved'/,
+    );
+    expect(contentText(response)).toMatch(
+      /TeX pass=2 \(final\).*Reference `unresolved'/,
+    );
   });
 
   it("returns direct preview image content and owner-scoped PDF resources", async () => {
