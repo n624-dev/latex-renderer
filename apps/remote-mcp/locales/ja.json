@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "ChatGPTの添付ファイルをLaTeXの入力として取り込む",
+  "importSourceAttachmentDescription": "添付ZIPが1個の場合は file、複数の個別ファイルの場合は files を使います。配置先を変える場合は paths に同じ順序で指定します。省略すると元のファイル名が使われます。.tex ファイルが複数ある場合は entrypoint を指定します。入力IDと選択した entrypoint を create_render に渡します。リンクの期限が切れた場合は、同じファイルを再添付し、同じ idempotencyKey で再試行します。",
+  "sourceAttachmentInput": "ZIPを1個、または複数の個別ファイルを指定してください。",
+  "sourceAttachmentPaths": "元の名前がない場合や配置先を変更する場合は、添付ファイルごとに入力内のパスを指定してください。",
+  "sourceAttachmentEntrypoint": "添付した .tex ファイルの中からエントリーポイントを選択してください。",
   "appendASourceZipChunk": "入力ZIPのチャンクを追加",
   "appendOneSequentialBase64ChunkOf": "進行中の所有者専用アップロードに、最大512 KiBのbase64チャンクを順番に1つ追加します。",
   "attachAnOwnedReadyImmutableSource": "所有する準備済みの不変ソースを保存済みプロジェクトに関連付けます。ジョブはキューに追加されません。",

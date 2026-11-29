@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "Importér ChatGPT-vedhæftninger som en LaTeX-kilde",
+  "importSourceAttachmentDescription": "Importér én vedhæftet ZIP med file eller flere enkeltfiler med files. De oprindelige navne bruges som stier, medmindre du angiver paths i samme rækkefølge. Angiv .tex-startfilen med entrypoint, hvis der er flere .tex-filer. Send kilde-id og valgt entrypoint til create_render. Hvis et link udløber, skal du vedhæfte de samme filer igen og bruge samme idempotencyKey.",
+  "sourceAttachmentInput": "Angiv én ZIP eller en liste over enkeltfiler.",
+  "sourceAttachmentPaths": "Angiv én kildesti pr. vedhæftning, hvis et navn mangler, eller du vil vælge stierne.",
+  "sourceAttachmentEntrypoint": "Vælg en af de vedhæftede .tex-filer som startfil.",
   "appendASourceZipChunk": "Tilføj en blok til kilde-ZIP",
   "appendOneSequentialBase64ChunkOf": "Tilføjer i rækkefølge én base64-blok på højst 512 KiB til en aktiv upload begrænset til ejeren.",
   "attachAnOwnedReadyImmutableSource": "Tilknytter ejerens klargjorte uforanderlige kilde til et gemt projekt uden at sætte et job i kø.",

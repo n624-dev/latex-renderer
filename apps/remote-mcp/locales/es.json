@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "Importar adjuntos de ChatGPT como fuente LaTeX",
+  "importSourceAttachmentDescription": "Importa un ZIP adjunto con file o varios archivos sueltos con files. Se usan los nombres originales como rutas salvo que indiques paths en el mismo orden. Indica entrypoint si hay más de un archivo .tex. Pasa el ID de la fuente y el entrypoint elegido a create_render. Si caduca un enlace, vuelve a adjuntar los mismos archivos y usa la misma clave idempotencyKey.",
+  "sourceAttachmentInput": "Proporciona un ZIP o una lista de archivos sueltos.",
+  "sourceAttachmentPaths": "Indica una ruta por adjunto si falta algún nombre original o si deseas elegir las rutas.",
+  "sourceAttachmentEntrypoint": "Elige uno de los archivos .tex adjuntos como punto de entrada.",
   "appendASourceZipChunk": "Añadir un bloque al ZIP de entrada",
   "appendOneSequentialBase64ChunkOf": "Añade en secuencia un bloque base64 de hasta 512 KiB a una subida activa del propietario.",
   "attachAnOwnedReadyImmutableSource": "Vincula un origen inmutable, listo y del propietario a un proyecto guardado sin poner un trabajo en cola.",

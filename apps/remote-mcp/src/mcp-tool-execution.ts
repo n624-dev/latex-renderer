@@ -18,6 +18,7 @@ import {
   safeError,
 } from "@latex-renderer/shared";
 import type { z } from "zod";
+import { mcpText } from "./mcp-messages.js";
 import {
   asRecord,
   boundedText,
@@ -33,6 +34,12 @@ import {
 export type LocalizedMcpIdentity = RemoteMcpIdentity & {
   locale: DisplayLocale;
 };
+
+const attachmentErrorMessages = new Map<string, Parameters<typeof mcpText>[1]>([
+  ["SOURCE_ATTACHMENT_PATHS", "sourceAttachmentPaths"],
+  ["SOURCE_ATTACHMENT_ENTRYPOINT", "sourceAttachmentEntrypoint"],
+  ["SOURCE_ATTACHMENT_ZIP", "sourceAttachmentInput"],
+]);
 
 export async function execute(
   operation: RemoteToolOperation,
@@ -113,9 +120,11 @@ function toolFailure(
   error: unknown,
 ) {
   const safe = safeError(error),
+    message = attachmentErrorMessages.get(safe.code),
     details = error instanceof AppError ? error.details : undefined,
     structuredError = {
       ...safe,
+      ...(message ? { message: mcpText(identity.locale, message) } : {}),
       ...(typeof details?.retryAfterSeconds === "number"
         ? { retryAfterSeconds: details.retryAfterSeconds }
         : {}),

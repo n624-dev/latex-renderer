@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "Importuj załączniki ChatGPT jako źródło LaTeX",
+  "importSourceAttachmentDescription": "Zaimportuj jeden załącznik ZIP przez file lub kilka osobnych plików przez files. Oryginalne nazwy służą jako ścieżki, chyba że podasz paths w tej samej kolejności. Jeśli jest kilka plików .tex, podaj entrypoint. Przekaż identyfikator źródła i wybrany entrypoint do create_render. Jeśli link wygaśnie, załącz te same pliki ponownie i użyj tego samego klucza idempotencyKey.",
+  "sourceAttachmentInput": "Podaj jeden ZIP lub listę osobnych plików.",
+  "sourceAttachmentPaths": "Podaj po jednej ścieżce dla każdego załącznika, jeśli brakuje oryginalnej nazwy lub chcesz ustawić ścieżki.",
+  "sourceAttachmentEntrypoint": "Wybierz jeden z załączonych plików .tex jako punkt wejścia.",
   "appendASourceZipChunk": "Dodaj fragment źródłowego ZIP",
   "appendOneSequentialBase64ChunkOf": "Dodaje kolejno jeden fragment base64 do 512 KiB do aktywnego przesyłania właściciela.",
   "attachAnOwnedReadyImmutableSource": "Dołącza gotowe, niezmienne źródło właściciela do zapisanego projektu bez kolejkowania zadania.",

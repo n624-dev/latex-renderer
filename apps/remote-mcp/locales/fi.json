@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "Tuo ChatGPT-liitteet LaTeX-lähteeksi",
+  "importSourceAttachmentDescription": "Tuo yksi ZIP-liite kentässä file tai useita erillisiä tiedostoja kentässä files. Alkuperäiset nimet toimivat polkuina, ellet anna paths-arvoja samassa järjestyksessä. Määritä entrypoint, jos .tex-tiedostoja on useita. Anna lähteen tunnus ja valittu entrypoint toiminnolle create_render. Jos linkki vanhenee, liitä samat tiedostot uudelleen ja käytä samaa idempotencyKey-avainta.",
+  "sourceAttachmentInput": "Anna yksi ZIP tai luettelo erillisistä tiedostoista.",
+  "sourceAttachmentPaths": "Anna kullekin liitteelle polku, jos alkuperäinen nimi puuttuu tai haluat määrittää polut.",
+  "sourceAttachmentEntrypoint": "Valitse aloitustiedostoksi yksi liitetyistä .tex-tiedostoista.",
   "appendASourceZipChunk": "Lisää lähde-ZIPin lohko",
   "appendOneSequentialBase64ChunkOf": "Lisää järjestyksessä yhden enintään 512 KiB:n base64-lohkon omistajalle rajattuun aktiiviseen lähetykseen.",
   "attachAnOwnedReadyImmutableSource": "Liittää omistajan valmiin muuttumattoman lähteen tallennettuun projektiin lisäämättä työtä jonoon.",

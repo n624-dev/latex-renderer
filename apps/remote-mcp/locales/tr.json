@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "ChatGPT eklerini LaTeX kaynağı olarak içe aktar",
+  "importSourceAttachmentDescription": "file ile tek bir ZIP eki veya files ile birden çok ayrı dosya içe aktarın. Aynı sırayla paths belirtmezseniz özgün adlar yol olarak kullanılır. Birden çok .tex dosyası varsa entrypoint belirtin. Kaynak kimliğini ve seçilen entrypoint değerini create_render aracına verin. Bir bağlantının süresi dolarsa aynı dosyaları tekrar ekleyip aynı idempotencyKey ile yeniden deneyin.",
+  "sourceAttachmentInput": "Bir ZIP veya ayrı dosyaların listesini girin.",
+  "sourceAttachmentPaths": "Özgün adlardan biri eksikse veya yolları ayarlamak istiyorsanız her ek için bir kaynak yolu belirtin.",
+  "sourceAttachmentEntrypoint": "Eklenen .tex dosyalarından birini giriş noktası olarak seçin.",
   "appendASourceZipChunk": "Kaynak ZIP parçası ekle",
   "appendOneSequentialBase64ChunkOf": "Sahiple sınırlı etkin yüklemeye sırayla en fazla 512 KiB’lık tek bir base64 parçası ekler.",
   "attachAnOwnedReadyImmutableSource": "Sahibe ait hazır, değişmez kaynağı iş kuyruğa almadan kayıtlı projeye iliştirir.",

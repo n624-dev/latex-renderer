@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "Importovat přílohy ChatGPT jako zdroj LaTeXu",
+  "importSourceAttachmentDescription": "Nahrajte jeden přiložený ZIP do file nebo několik samostatných souborů do files. Jejich původní názvy slouží jako cesty, pokud nezadáte paths ve stejném pořadí. Pokud je souborů .tex více, určete entrypoint. Předejte ID zdroje a vybraný entrypoint do create_render. Pokud platnost odkazu vyprší, přiložte stejné soubory znovu a použijte stejný idempotencyKey.",
+  "sourceAttachmentInput": "Zadejte jeden ZIP nebo seznam samostatných souborů.",
+  "sourceAttachmentPaths": "Pokud některý původní název chybí nebo chcete nastavit cesty, zadejte jednu cestu pro každou přílohu.",
+  "sourceAttachmentEntrypoint": "Vyberte jeden z přiložených souborů .tex jako vstupní bod.",
   "appendASourceZipChunk": "Přidat blok zdrojového ZIPu",
   "appendOneSequentialBase64ChunkOf": "Připojí v pořadí jeden blok base64 do 512 KiB k aktivnímu nahrávání vlastníka.",
   "attachAnOwnedReadyImmutableSource": "Připojí připravený neměnný zdroj vlastníka k uloženému projektu bez zařazení úlohy do fronty.",

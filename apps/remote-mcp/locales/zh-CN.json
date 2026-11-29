@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "将 ChatGPT 附件导入为 LaTeX 源文件",
+  "importSourceAttachmentDescription": "用 file 导入一个 ZIP 附件，或用 files 导入多个独立文件。默认将原文件名用作路径，也可按相同顺序提供 paths。有多个 .tex 文件时，请指定 entrypoint。将源文件 ID 和选定的 entrypoint 传给 create_render。如果链接过期，请重新附上相同文件，并使用同一个 idempotencyKey 重试。",
+  "sourceAttachmentInput": "请提供一个 ZIP 或一组独立文件。",
+  "sourceAttachmentPaths": "如果缺少原文件名或需要设置路径，请为每个附件指定一个源文件路径。",
+  "sourceAttachmentEntrypoint": "请选择一个已附加的 .tex 文件作为入口。",
   "appendASourceZipChunk": "追加输入 ZIP 分块",
   "appendOneSequentialBase64ChunkOf": "向当前所有者的活动上传依次追加一个最大 512 KiB 的 base64 分块。",
   "attachAnOwnedReadyImmutableSource": "将自有的已就绪不可变源关联到已保存的项目，不排队创建作业。",

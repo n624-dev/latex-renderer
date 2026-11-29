@@ -34,7 +34,10 @@ import {
 } from "@latex-renderer/renderer-core";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { RemoteArtifacts, type RemoteArtifactContent } from "./artifacts.js";
-import { RemoteAttachments } from "./attachments.js";
+import {
+  RemoteAttachments,
+  type SourceAttachmentInput,
+} from "./attachments.js";
 import { RemoteJobs, type RenderInput } from "./jobs.js";
 import {
   auditToolCall,
@@ -261,12 +264,12 @@ export class RemoteRenderService {
 
   importSourceAttachment(
     identity: RemoteMcpIdentity,
-    attachment: { download_url: string; file_id: string },
+    input: SourceAttachmentInput,
     idempotencyKey: string,
   ) {
     return this.attachments.importSourceAttachment(
       identity,
-      attachment,
+      input,
       idempotencyKey,
     );
   }

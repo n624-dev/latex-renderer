@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "ChatGPT-bijlagen importeren als LaTeX-bron",
+  "importSourceAttachmentDescription": "Importeer één ZIP-bijlage met file of meerdere losse bestanden met files. De originele namen dienen als paden, tenzij je paths in dezelfde volgorde opgeeft. Geef entrypoint op bij meerdere .tex-bestanden. Geef de bron-ID en het gekozen entrypoint door aan create_render. Als een link verloopt, voeg dan dezelfde bestanden opnieuw toe en gebruik dezelfde idempotencyKey.",
+  "sourceAttachmentInput": "Geef één ZIP of een lijst losse bestanden op.",
+  "sourceAttachmentPaths": "Geef per bijlage een pad op als een originele naam ontbreekt of je de paden wilt bepalen.",
+  "sourceAttachmentEntrypoint": "Kies een van de bijgevoegde .tex-bestanden als startbestand.",
   "appendASourceZipChunk": "Blok aan bron-ZIP toevoegen",
   "appendOneSequentialBase64ChunkOf": "Voegt op volgorde één base64-blok van hoogstens 512 KiB toe aan een actieve upload van de eigenaar.",
   "attachAnOwnedReadyImmutableSource": "Koppelt een eigen, gereedstaande onveranderlijke bron aan een opgeslagen project zonder een taak in te plannen.",

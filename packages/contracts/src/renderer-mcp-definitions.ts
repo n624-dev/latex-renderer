@@ -133,6 +133,8 @@ const sourceFileSchema = constrainInput(
   z.xor([z.object({ text: specified }), z.object({ base64: specified })]),
   "Specify exactly one of text or base64",
 );
+const looseAttachments = z.array(chatGptFile).min(2).max(100);
+const loosePaths = z.array(sourceFileSchema.shape.path).min(2).max(100);
 const jobSchema = z
   .object({
     id: jobId,
@@ -494,24 +496,44 @@ function rendererMcpRenderToolDefinitions(
     import_source_attachment: {
       _meta: {
         ...oauthToolMeta("import_source_attachment"),
-        "openai/fileParams": ["file"],
+        "openai/fileParams": ["file", "files"],
       },
-      title: "Import a supplied TeX ZIP attachment",
-      description:
-        "Import a ZIP the user attached in ChatGPT. After import, pass the returned Source ID to create_render. If the attachment URL expires, attach the same ZIP again and retry with the same idempotency key.",
-      inputSchema: z
-        .object({
-          idempotencyKey: idempotencyKey
-            .unwrap()
-            .describe(
-              "Reuse this key for the exact same ZIP bytes, including after a lost reply or URL reissue. Keys are scoped per user and operation for 24 hours.",
-            ),
-          file: chatGptFile,
-        })
-        .strict(),
+      title: translate("importSourceAttachment"),
+      description: translate("importSourceAttachmentDescription"),
+      inputSchema: constrainInput(
+        z.strictObject({
+          idempotencyKey: idempotencyKey.unwrap(),
+          file: chatGptFile.optional(),
+          files: looseAttachments.optional(),
+          paths: loosePaths.optional(),
+          entrypoint: sourceFileSchema.shape.path.optional(),
+        }),
+        z.xor([
+          z.object({
+            file: specified,
+            files: omitted,
+            paths: omitted,
+            entrypoint: omitted,
+          }),
+          z.object({ file: omitted, files: specified }),
+        ]),
+        translate("sourceAttachmentInput"),
+      ),
       outputSchema: operationOutput(
         "import_source_attachment",
-        z.object({ source: sourceSchema }).strict(),
+        z.strictObject({
+          source: sourceSchema,
+          entrypoint: z.string().optional(),
+          receipts: z
+            .array(
+              z.strictObject({
+                originalName: z.string().nullable(),
+                path: z.string(),
+                sha256: z.string().regex(/^[a-f0-9]{64}$/),
+              }),
+            )
+            .optional(),
+        }),
       ),
       annotations: {
         readOnlyHint: false,

@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "Importera ChatGPT-bilagor som en LaTeX-källa",
+  "importSourceAttachmentDescription": "Importera en bifogad ZIP med file eller flera enskilda filer med files. Ursprungliga namn används som sökvägar om du inte anger paths i samma ordning. Ange entrypoint om det finns flera .tex-filer. Skicka käll-ID och vald entrypoint till create_render. Om en länk upphör att gälla, bifoga samma filer på nytt och använd samma idempotencyKey.",
+  "sourceAttachmentInput": "Ange en ZIP eller en lista med enskilda filer.",
+  "sourceAttachmentPaths": "Ange en sökväg per bilaga om ett ursprungligt namn saknas eller om du vill välja sökvägarna.",
+  "sourceAttachmentEntrypoint": "Välj en av de bifogade .tex-filerna som startfil.",
   "appendASourceZipChunk": "Lägg till ett block i käll-ZIP",
   "appendOneSequentialBase64ChunkOf": "Lägger i ordning till ett base64-block på högst 512 KiB i en aktiv uppladdning som är begränsad till ägaren.",
   "attachAnOwnedReadyImmutableSource": "Kopplar ägarens klara oföränderliga källa till ett sparat projekt utan att köa ett jobb.",

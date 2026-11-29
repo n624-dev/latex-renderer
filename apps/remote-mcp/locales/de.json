@@ -1,4 +1,9 @@
 {
+  "importSourceAttachment": "ChatGPT-Anhänge als LaTeX-Quelle importieren",
+  "importSourceAttachmentDescription": "Importiere einen ZIP-Anhang über file oder mehrere Einzeldateien über files. Ihre Originalnamen dienen als Pfade, sofern du keine paths in derselben Reihenfolge angibst. Bei mehreren .tex-Dateien gib entrypoint an. Übergib die Quell-ID und den gewählten entrypoint an create_render. Wenn ein Link abläuft, hänge dieselben Dateien erneut an und verwende denselben idempotencyKey.",
+  "sourceAttachmentInput": "Gib eine ZIP-Datei oder eine Liste von Einzeldateien an.",
+  "sourceAttachmentPaths": "Gib pro Anhang einen Quellpfad an, wenn ein Originalname fehlt oder du die Pfade festlegen möchtest.",
+  "sourceAttachmentEntrypoint": "Wähle eine angehängte .tex-Datei als Einstiegspunkt.",
   "appendASourceZipChunk": "Quell-ZIP um einen Block ergänzen",
   "appendOneSequentialBase64ChunkOf": "Fügt einem aktiven Upload des Eigentümers der Reihe nach einen Base64-Block von höchstens 512 KiB hinzu.",
   "attachAnOwnedReadyImmutableSource": "Verknüpft eine eigene, bereite, unveränderliche Quelle mit einem gespeicherten Projekt, ohne einen Job einzureihen.",
