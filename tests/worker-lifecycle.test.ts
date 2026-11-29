@@ -20,6 +20,7 @@ import { runWorker } from "../apps/renderer-worker/src/worker.js";
 import { replaceHostRuntimeLink } from "../deploy/scripts/host-runtime-generation.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
 import { tryAcquireHostRuntimeActivation } from "../deploy/scripts/refresh-host-runtime.mjs";
+import { workerHasDemand } from "../deploy/scripts/worker-demand.mjs";
 import {
   MIB,
   memoryProfileKey,
@@ -29,6 +30,7 @@ import {
 
 const databases: RendererDatabase[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   for (const db of databases.splice(0)) db.close();
 });
@@ -88,6 +90,156 @@ function fixture(databasePath = ":memory:") {
     abort: new AbortController(),
   };
 }
+
+function schedulingFixture() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const start = Date.now();
+  const at = (offsetMs = Date.now() - start) =>
+    new Date(start + offsetMs).toISOString();
+  const f = fixture();
+  const { database, config } = f;
+  f.claimed.mockRestore();
+  vi.spyOn(sourceTrees, "collectSourceTrees").mockResolvedValue();
+
+  const userId = "owner";
+  database.users.insertInvitation({
+    id: userId,
+    displayName: "Owner",
+    role: "user",
+    createdBy: "test",
+    timestamp: at(),
+  });
+  const web = database.webPrincipals.ensure(userId);
+  const insert = database.raw.prepare(`INSERT INTO jobs
+    (id,user_id,service_account_id,api_key_id,status,renderer_version,
+     source_size,source_sha256,created_at,updated_at,queued_at,completed_at)
+    VALUES (?,?,?,?,?,'test',1,?,?,?,?,?)`);
+  const insertJob = (
+    id: string,
+    status: "queued" | "succeeded",
+    timestamp: string,
+  ) =>
+    insert.run(
+      id,
+      userId,
+      web.service_account_id,
+      web.api_key_id,
+      status,
+      job.source_sha256,
+      timestamp,
+      timestamp,
+      timestamp,
+      status === "succeeded" ? timestamp : null,
+    );
+  const publishedId = "job_published";
+  insertJob(publishedId, "succeeded", at(-60_000));
+  const pdf = {
+    id: "artifact_pdf",
+    job_id: publishedId,
+    type: "pdf",
+    relative_path: "result.pdf",
+    storage_generation: 1,
+    size: 1,
+    sha256: "b".repeat(64),
+    created_at: at(-60_000),
+  };
+  database.artifacts.insert(pdf);
+  database.previews.register({
+    job_id: publishedId,
+    pdf_artifact_id: pdf.id,
+    pdf_sha256: pdf.sha256,
+    page_count: 2,
+    runtime_image: config.image,
+    created_at: at(-60_000),
+  });
+
+  let renderSequence = 0;
+  let inspectionLine = 0;
+  const enqueue = {
+    render: () => insertJob(`job_queued_${++renderSequence}`, "queued", at()),
+    inspection: () =>
+      database.pdfInspections.request(pdf, at(120_000), at(), {
+        direction: "source_to_pdf",
+        path: "main.tex",
+        line: ++inspectionLine,
+      }),
+    preview: (timestamp = at()) =>
+      database.previews.request(publishedId, 2, timestamp),
+    probe: (timestamp = at()) =>
+      database.documentProbes.request(
+        userId,
+        config.image,
+        documentProbeSchema.parse({ engine: "lualatex" }),
+        timestamp,
+      ),
+  };
+  const advance = (durationMs: number) =>
+    vi.setSystemTime(Date.now() + durationMs);
+  const dispatched: [keyof typeof enqueue, number][] = [];
+  const record = (kind: keyof typeof enqueue) => {
+    dispatched.push([kind, Date.now() - start]);
+  };
+  const finishRender = (request: WorkerJobRow) => {
+    expect(
+      database.worker.transitionOwned(
+        request.id,
+        config.workerId,
+        request.lease_generation,
+        ["validating"],
+        "succeeded",
+        at(),
+        { completed_at: at(), lease_owner: null, lease_expires_at: null },
+      ),
+    ).toBe(1);
+  };
+  f.processed.mockImplementation((_db, _config, request) => {
+    record("render");
+    finishRender(request);
+    return Promise.resolve();
+  });
+  const inspection = vi.spyOn(inspections, "processPdfInspection");
+  inspection.mockImplementation((_db, _config, request) => {
+    record("inspection");
+    expect(
+      database.pdfInspections.finish(request.id, config.workerId, {
+        json: "{}",
+      }),
+    ).toBe(true);
+    return Promise.resolve();
+  });
+  vi.spyOn(previews, "processPreview").mockImplementation(
+    (_db, _config, request) => {
+      record("preview");
+      expect(database.previews.finish(request, config.workerId, at())).toBe(
+        true,
+      );
+      return Promise.resolve();
+    },
+  );
+  vi.spyOn(inspections, "processDocumentProbe").mockImplementation(
+    (_db, _config, request) => {
+      record("probe");
+      database.documentProbes.finish(
+        request.id,
+        config.workerId,
+        "DOCUMENT_PROBE_COMPILED",
+        "ready",
+      );
+      return Promise.resolve();
+    },
+  );
+  return {
+    ...f,
+    enqueue,
+    advance,
+    at,
+    dispatched,
+    record,
+    finishRender,
+    inspection,
+  };
+}
+
 describe("worker stop and orphan-recovery lifecycle", () => {
   it("defers activation while a Worker claim holds the admission lock", async () => {
     const root = await mkdtemp(join(tmpdir(), "worker-toolchain-"));
@@ -232,148 +384,136 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     },
   );
 
-  it("gives aged probes, previews, and inspections a turn while renders remain queued", async () => {
-    const f = fixture();
-    const { database, config } = f;
-    const timestamp = new Date().toISOString();
-    const ago = (seconds: number) =>
-      new Date(Date.parse(timestamp) - seconds * 1000).toISOString();
-    const userId = "owner";
-    database.users.insertInvitation({
-      id: userId,
-      displayName: "Owner",
-      role: "user",
-      createdBy: "test",
-      timestamp,
-    });
-    const web = database.webPrincipals.ensure(userId);
-    const insertJob = database.raw.prepare(`INSERT INTO jobs
-      (id,user_id,service_account_id,api_key_id,status,renderer_version,
-       source_size,source_sha256,created_at,updated_at,queued_at,completed_at)
-      VALUES (?,?,?,?,?,'test',1,?,?,?,?,?)`);
-    insertJob.run(
-      job.id,
-      userId,
-      web.service_account_id,
-      web.api_key_id,
-      "queued",
-      job.source_sha256,
-      timestamp,
-      timestamp,
-      timestamp,
-      null,
-    );
-    const publishedId = `job_${"b".repeat(32)}`;
-    insertJob.run(
-      publishedId,
-      userId,
-      web.service_account_id,
-      web.api_key_id,
-      "succeeded",
-      job.source_sha256,
-      ago(90),
-      ago(90),
-      ago(90),
-      ago(90),
-    );
-    const pdf = {
-      id: "artifact_pdf",
-      job_id: publishedId,
-      type: "pdf",
-      relative_path: "result.pdf",
-      storage_generation: 1,
-      size: 1,
-      sha256: "b".repeat(64),
-      created_at: ago(90),
-    };
-    database.artifacts.insert(pdf);
-    database.previews.register({
-      job_id: publishedId,
-      pdf_artifact_id: pdf.id,
-      pdf_sha256: pdf.sha256,
-      page_count: 2,
-      runtime_image: config.image,
-      created_at: ago(90),
-    });
-    const probe = database.documentProbes.request(
-      userId,
-      config.image,
-      documentProbeSchema.parse({ engine: "lualatex" }),
-      ago(80),
-    );
-    database.previews.request(publishedId, 2, ago(70));
-    const expiration = new Date(Date.parse(timestamp) + 60_000).toISOString();
-    const olderInspection = database.pdfInspections.request(
-      pdf,
-      expiration,
-      ago(60),
-    );
-    const newerInspection = database.pdfInspections.request(
-      pdf,
-      expiration,
-      ago(50),
-      {
-        direction: "source_to_pdf",
-        path: "main.tex",
-        line: 1,
-      },
-    );
+  it.each(["succeeds", "fails"])(
+    "promotes the oldest auxiliary work at 30 seconds while renders and inspections keep arriving and each render %s",
+    async (outcome) => {
+      const f = schedulingFixture();
+      const { database, config, enqueue, advance, at, dispatched } = f;
+      enqueue.render();
+      enqueue.render();
+      const firstInspection = enqueue.inspection();
+      enqueue.preview(at(-1));
+      enqueue.probe(at(-2));
+      let renders = 0;
+      f.processed.mockImplementation((_db, _config, request) => {
+        f.record("render");
+        renders++;
+        advance([29_997, 1][renders - 1] ?? 1_000);
+        enqueue.render();
+        enqueue.inspection();
+        if (renders === 5) f.abort.abort();
+        if (outcome === "fails")
+          return Promise.reject(new Error("fixture render failure"));
+        f.finishRender(request);
+        return Promise.resolve();
+      });
+      f.failed.mockImplementation(
+        (_db, _config, request, message, code, status) => {
+          expect(
+            database.worker.finishFailure(
+              request.id,
+              status,
+              code,
+              message,
+              at(),
+              0,
+              config.workerId,
+              request.lease_generation,
+            ),
+          ).toBe(1);
+          return Promise.resolve();
+        },
+      );
+      f.inspection.mockImplementation((_db, _config, request) => {
+        f.record("inspection");
+        expect(request.id).toBe(firstInspection.id);
+        expect(
+          database.pdfInspections.finish(request.id, config.workerId, {
+            json: "{}",
+          }),
+        ).toBe(true);
+        f.abort.abort();
+        return Promise.resolve();
+      });
 
-    const dispatched: string[] = [];
-    f.processed.mockImplementation(() => {
-      dispatched.push("render");
-      expect(database.worker.nextQueued()?.id).toBe(job.id);
-      if (f.processed.mock.calls.length === 4) f.abort.abort();
-      return Promise.resolve();
-    });
-    vi.spyOn(inspections, "processDocumentProbe").mockImplementation(
-      (_db, _config, request) => {
-        dispatched.push(request.id);
-        database.documentProbes.finish(
-          request.id,
-          config.workerId,
-          "DOCUMENT_PROBE_COMPILED",
-          "ready",
-        );
-        return Promise.resolve();
-      },
-    );
-    vi.spyOn(previews, "processPreview").mockImplementation(
-      (_db, _config, request) => {
-        dispatched.push(`preview:${request.job_id}:${request.page}`);
-        database.raw
-          .prepare(
-            "UPDATE job_preview_requests SET status='succeeded' WHERE sequence=?",
-          )
-          .run(request.sequence);
-        return Promise.resolve();
-      },
-    );
-    vi.spyOn(inspections, "processPdfInspection").mockImplementation(
-      (_db, _config, request) => {
-        dispatched.push(request.id);
-        database.raw
-          .prepare("UPDATE pdf_inspections SET status='ready' WHERE id=?")
-          .run(request.id);
-        return Promise.resolve();
-      },
-    );
+      await runWorker(database, config, f.abort.signal, {
+        idleDelay: () =>
+          Promise.reject(new Error("Worker went idle with claimable work")),
+      });
 
-    await runWorker(database, config, f.abort.signal);
+      expect(dispatched).toEqual([
+        ["render", 0],
+        ["render", 29_997],
+        ["probe", 29_998],
+        ["render", 29_998],
+        ["preview", 30_998],
+        ["inspection", 30_998],
+      ]);
+      expect(f.failed).toHaveBeenCalledTimes(outcome === "fails" ? 3 : 0);
+      expect(database.worker.queueStatus(at())).toEqual({
+        render: { depth: 2, oldestWaitMs: 1_000 },
+        pdfInspection: { depth: 3, oldestWaitMs: 1_001 },
+        preview: { depth: 0, oldestWaitMs: null },
+        documentProbe: { depth: 0, oldestWaitMs: null },
+      });
+    },
+  );
+
+  it("promotes already-aged work on startup and then prefers a render over younger work", async () => {
+    const { database, config, enqueue, at, dispatched, abort } =
+      schedulingFixture();
+    enqueue.render();
+    enqueue.preview(at(-30_000));
+    enqueue.probe(at(-29_999));
+
+    await runWorker(database, config, abort.signal, {
+      idleDelay: () => {
+        abort.abort();
+        return Promise.resolve();
+      },
+    });
 
     expect(dispatched).toEqual([
-      "render",
-      probe.id,
-      "render",
-      `preview:${publishedId}:2`,
-      "render",
-      olderInspection.id,
-      "render",
+      ["preview", 0],
+      ["render", 0],
+      ["probe", 0],
     ]);
-    expect(database.pdfInspections.get(newerInspection.id)?.status).toBe(
-      "queued",
-    );
   });
+
+  it.each(["render", "inspection", "preview", "probe"] as const)(
+    "exits with empty queues and handles a fresh %s on demand",
+    async (kind) => {
+      const f = schedulingFixture();
+      const { database, config, enqueue, advance, dispatched } = f;
+      const isolation = vi.mocked(docker.assertDockerIsolation);
+      const idle = {
+        timeoutMs: 30_000,
+        now: Date.now,
+        initialMaintenance: true,
+      };
+      const idleDelay = vi.fn(() => {
+        if (idleDelay.mock.calls.length > 1)
+          throw new Error("Worker missed its idle deadline");
+        advance(idle.timeoutMs);
+        return Promise.resolve();
+      });
+
+      expect(workerHasDemand(database.raw)).toBe(false);
+      await runWorker(database, config, f.abort.signal, { idle, idleDelay });
+      expect(idleDelay).not.toHaveBeenCalled();
+      expect(isolation).not.toHaveBeenCalled();
+
+      enqueue[kind]();
+      expect(workerHasDemand(database.raw)).toBe(true);
+      await runWorker(database, config, f.abort.signal, { idle, idleDelay });
+
+      expect(dispatched).toEqual([[kind, 0]]);
+      expect(workerHasDemand(database.raw)).toBe(false);
+      expect(isolation).toHaveBeenCalledOnce();
+      expect(idleDelay).toHaveBeenCalledOnce();
+      expect(f.stopped).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("exits only after the full empty-queue deadline and successful maintenance", async () => {
     const f = fixture();

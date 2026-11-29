@@ -148,8 +148,7 @@ export async function runWorker(
     previousAdmission = "";
   let resources = readHostResources();
   let admissionAfter: { queued_at: string; id: string } | undefined;
-  let preferAuxiliary = false,
-    nextPreviewRecovery = 0;
+  let nextPreviewRecovery = 0;
   let nextSourceTreeCollection = 0;
   try {
     while (!isShuttingDown()) {
@@ -308,24 +307,24 @@ export async function runWorker(
         workerHasDemand(database.raw, { includeMaintenance: false })
           ? await withHostRuntimeAdmission(config.hostRuntimeRoot, () => {
               if (isShuttingDown()) return;
-              const auxiliary =
-                !renderReady || preferAuxiliary
-                  ? claimAuxiliaryWork(database, config, {
-                      renderReady,
-                      allowPreview:
-                        config.minimumAvailableMemoryBytes === undefined ||
-                        assessHostResources(
-                          readHostResources(),
-                          384 * 1024 * 1024,
-                        ) === "ready",
-                      allowProbe:
-                        config.minimumAvailableMemoryBytes === undefined ||
-                        assessHostResources(
-                          readHostResources(),
-                          config.minimumAvailableMemoryBytes,
-                        ) === "ready",
-                    })
-                  : undefined;
+              const minimum = config.minimumAvailableMemoryBytes;
+              let allowPreview = true,
+                allowProbe = true;
+              if (minimum !== undefined) {
+                const auxiliaryResources = readHostResources();
+                allowPreview =
+                  assessHostResources(auxiliaryResources, 384 * 1024 * 1024) ===
+                  "ready";
+                allowProbe =
+                  assessHostResources(auxiliaryResources, minimum) === "ready";
+              }
+              // Re-evaluate ageing at every free slot, including after an
+              // auxiliary claim and when starting with an existing backlog.
+              const auxiliary = claimAuxiliaryWork(database, config, {
+                renderReady,
+                allowPreview,
+                allowProbe,
+              });
               if (auxiliary) return { auxiliary };
               if (admission !== "ready") return;
               return {
@@ -340,7 +339,6 @@ export async function runWorker(
           : undefined;
       const { auxiliary, job } = work ?? {};
       if (auxiliary) {
-        preferAuxiliary = false;
         try {
           switch (auxiliary.kind) {
             case "inspection":
@@ -418,7 +416,6 @@ export async function runWorker(
           additionalSwapLimitBytes: config.maximumSwapBytes ?? 0,
           result: terminal?.status ?? "unknown",
         });
-        preferAuxiliary = true;
       } catch (error) {
         if (error instanceof RendererCleanupDeferred) {
           awaitingRecovery.add(job.id);
