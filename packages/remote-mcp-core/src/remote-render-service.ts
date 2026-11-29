@@ -1,0 +1,810 @@
+import type {
+  RendererDatabase,
+  RenderRegistrationLimits,
+  RenderStorageLimits,
+} from "@latex-renderer/database";
+import {
+  DEFAULT_RESOURCE_LIMITS,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
+import type {
+  DocumentProbe,
+  PdfInspectionInput,
+  PdfCropRequest,
+  RendererRelayDownloadTarget,
+  ProjectDocumentCondition,
+  ProjectReviewCheck,
+  RenderEngine,
+  RenderReproducibility,
+} from "@latex-renderer/contracts";
+import {
+  RendererEnvironment,
+  RendererDocumentEnvironment,
+  rendererCapabilities,
+  type DocumentRequirement,
+  type RenderJobSummary as RemoteJobSummary,
+  inlineArtifactLimit,
+  type EnvironmentSearch as RemoteEnvironmentSearch,
+  type RendererCapabilities as RemoteRendererCapabilities,
+  RendererDrafts,
+  RendererSavedSources,
+  type DraftChangeBatch,
+  RendererSourceStore,
+} from "@latex-renderer/renderer-core";
+import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
+import { RemoteArtifacts, type RemoteArtifactContent } from "./artifacts.js";
+import { RemoteAttachments } from "./attachments.js";
+import { RemoteJobs, type RenderInput } from "./jobs.js";
+import {
+  auditToolCall,
+  enforceRateLimit,
+  projectActor,
+} from "./operation-policy.js";
+import { RemoteProjects } from "./projects.js";
+import {
+  RemoteSourceIngest,
+  type RemoteSourceFileInput,
+  type RemoteSourceSummary,
+} from "./source-ingest.js";
+import { RemoteSourceRevisions } from "./source-revisions.js";
+import {
+  RemoteSourceUploads,
+  type RemoteSourceUpload,
+} from "./source-upload.js";
+
+export class RemoteRenderService {
+  private readonly maxInlineArtifactBytes: number;
+  private readonly environment: RendererEnvironment;
+  private readonly documents: RendererDocumentEnvironment;
+  private readonly sources: RemoteSourceIngest;
+  private readonly uploads: RemoteSourceUploads;
+  private readonly revisions: RemoteSourceRevisions;
+  private readonly attachments: RemoteAttachments;
+  private readonly projects: RemoteProjects;
+  private readonly jobs: RemoteJobs;
+  private readonly artifacts: RemoteArtifacts;
+  readonly draftFiles: RendererDrafts;
+
+  constructor(
+    private readonly database: RendererDatabase,
+    storageRoot: string,
+    rendererVersion: string,
+    publicOrigin: string,
+    maxQueueLength = 100,
+    maxUserStorageBytes = 1024 * 1024 * 1024,
+    environmentRoot = "/var/lib/latex-renderer/environment",
+    private readonly resourceLimits: Readonly<ResourceLimits> = DEFAULT_RESOURCE_LIMITS,
+    maxOutputBytes = 200 * 1024 * 1024,
+    artifactRetentionHours = 24,
+    storageAdmission: Omit<RenderStorageLimits, "storageRoot"> = {},
+  ) {
+    const registrationLimits: RenderRegistrationLimits = {
+      ...storageAdmission,
+      maxQueueLength,
+      maxUserStorageBytes,
+      maxOutputBytes,
+      rendererVersion,
+      storageRoot,
+    };
+    this.maxInlineArtifactBytes = inlineArtifactLimit(maxOutputBytes);
+    const sourceStore = new RendererSourceStore(
+      database,
+      storageRoot,
+      resourceLimits,
+      maxUserStorageBytes,
+    );
+    const savedSources = new RendererSavedSources(database, sourceStore);
+    this.draftFiles = new RendererDrafts(database, sourceStore);
+    this.sources = new RemoteSourceIngest(
+      database,
+      storageRoot,
+      sourceStore,
+      resourceLimits,
+    );
+    this.uploads = new RemoteSourceUploads(
+      database,
+      storageRoot,
+      sourceStore,
+      resourceLimits,
+    );
+    this.revisions = new RemoteSourceRevisions(
+      database,
+      storageRoot,
+      sourceStore,
+      resourceLimits,
+    );
+    this.attachments = new RemoteAttachments(
+      database,
+      storageRoot,
+      sourceStore,
+      resourceLimits,
+    );
+    this.projects = new RemoteProjects(
+      database,
+      this.draftFiles,
+      savedSources,
+      maxUserStorageBytes,
+      artifactRetentionHours,
+    );
+    this.jobs = new RemoteJobs(
+      database,
+      sourceStore,
+      this.sources,
+      registrationLimits,
+      resourceLimits,
+      artifactRetentionHours,
+      publicOrigin,
+    );
+    this.artifacts = new RemoteArtifacts(
+      database,
+      storageRoot,
+      sourceStore,
+      savedSources,
+      publicOrigin,
+      artifactRetentionHours,
+      this.maxInlineArtifactBytes,
+    );
+    this.environment = new RendererEnvironment(
+      environmentRoot,
+      rendererVersion,
+      resourceLimits,
+      this.maxInlineArtifactBytes,
+    );
+    this.documents = new RendererDocumentEnvironment(
+      database,
+      environmentRoot,
+      rendererVersion,
+      this.environment,
+      () => savedSources,
+    );
+  }
+
+  get maxInlineResourceBytes(): number {
+    return this.maxInlineArtifactBytes;
+  }
+
+  get maxSourceUploadBytes(): number {
+    return this.resourceLimits.maxUploadBytes;
+  }
+
+  createSourceRef(userId: string, sourceId: string) {
+    return this.sources.createSourceRef(userId, sourceId);
+  }
+
+  createSourceReference(
+    identity: RemoteMcpIdentity,
+    sourceId: string,
+  ): { sourceRef: string; expiresAt: string } {
+    return this.sources.createSourceReference(identity, sourceId);
+  }
+
+  createSource(
+    identity: RemoteMcpIdentity,
+    files: readonly RemoteSourceFileInput[],
+  ): Promise<RemoteSourceSummary> {
+    return this.sources.createSource(identity, files);
+  }
+
+  beginSourceUpload(
+    identity: RemoteMcpIdentity,
+    expectedBytes: number,
+    sha256: string,
+  ): Promise<RemoteSourceUpload> {
+    return this.uploads.beginSourceUpload(identity, expectedBytes, sha256);
+  }
+
+  sourceUploadStatus(identity: RemoteMcpIdentity, uploadId: string) {
+    return this.uploads.sourceUploadStatus(identity, uploadId);
+  }
+
+  uploadSourceChunk(
+    identity: RemoteMcpIdentity,
+    uploadId: string,
+    offset: number,
+    base64: string,
+  ): Promise<RemoteSourceUpload> {
+    return this.uploads.uploadSourceChunk(identity, uploadId, offset, base64);
+  }
+
+  finalizeSourceUpload(
+    identity: RemoteMcpIdentity,
+    uploadId: string,
+  ): Promise<RemoteSourceSummary> {
+    return this.uploads.finalizeSourceUpload(identity, uploadId);
+  }
+
+  updateSourceFile(
+    identity: RemoteMcpIdentity,
+    sourceId: string,
+    file: RemoteSourceFileInput,
+  ): Promise<RemoteSourceSummary> {
+    return this.revisions.updateSourceFile(identity, sourceId, file);
+  }
+
+  deleteSourceFile(
+    identity: RemoteMcpIdentity,
+    sourceId: string,
+    filePath: string,
+  ): Promise<RemoteSourceSummary> {
+    return this.revisions.deleteSourceFile(identity, sourceId, filePath);
+  }
+
+  updateProjectFile(
+    identity: RemoteMcpIdentity,
+    input: {
+      projectId: string;
+      revisionId: string;
+      file: RemoteSourceFileInput;
+    },
+  ) {
+    return this.revisions.updateProjectFile(identity, input);
+  }
+
+  deleteProjectFile(
+    identity: RemoteMcpIdentity,
+    input: {
+      projectId: string;
+      revisionId: string;
+      path: string;
+    },
+  ) {
+    return this.revisions.deleteProjectFile(identity, input);
+  }
+
+  hasAttachmentImport(): boolean {
+    return this.attachments.hasAttachmentImport();
+  }
+
+  canVerifyAttachmentOrigin(identity: RemoteMcpIdentity): boolean {
+    return this.attachments.canVerifyAttachmentOrigin(identity);
+  }
+
+  verifyAttachmentOrigin(identity: RemoteMcpIdentity, downloadUrl: string) {
+    return this.attachments.verifyAttachmentOrigin(identity, downloadUrl);
+  }
+
+  importSourceAttachment(
+    identity: RemoteMcpIdentity,
+    attachment: { download_url: string; file_id: string },
+    idempotencyKey: string,
+  ) {
+    return this.attachments.importSourceAttachment(
+      identity,
+      attachment,
+      idempotencyKey,
+    );
+  }
+
+  requestAttachedPdfInspection(
+    identity: RemoteMcpIdentity,
+    attachment: { download_url: string; file_id: string },
+    idempotencyKey: string,
+  ) {
+    return this.attachments.requestAttachedPdfInspection(
+      identity,
+      attachment,
+      idempotencyKey,
+    );
+  }
+
+  attachedPdfInspection(
+    identity: RemoteMcpIdentity,
+    uploadId: string,
+    sha256: string,
+    crop?: PdfCropRequest,
+  ) {
+    return this.attachments.attachedPdfInspection(
+      identity,
+      uploadId,
+      sha256,
+      crop,
+    );
+  }
+
+  projectStorageUsage(identity: RemoteMcpIdentity, projectId: string) {
+    return this.projects.projectStorageUsage(identity, projectId);
+  }
+
+  protectSavedRevision(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionId: string,
+    value: boolean,
+  ) {
+    return this.projects.protectSavedRevision(
+      identity,
+      projectId,
+      revisionId,
+      value,
+    );
+  }
+
+  planRevisionCleanup(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionIds: string[],
+  ) {
+    return this.projects.planRevisionCleanup(identity, projectId, revisionIds);
+  }
+
+  applyRevisionCleanup(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionIds: string[],
+    planHash: string,
+  ) {
+    return this.projects.applyRevisionCleanup(
+      identity,
+      projectId,
+      revisionIds,
+      planHash,
+    );
+  }
+
+  projectDocumentState(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    conditionsVersion?: number,
+    history?: { revisionId: string; offset?: number | undefined },
+  ) {
+    return this.projects.projectDocumentState(
+      identity,
+      projectId,
+      conditionsVersion,
+      history,
+    );
+  }
+
+  updateProjectDocumentConditions(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    expectedVersion: number,
+    entries: ProjectDocumentCondition[],
+  ) {
+    return this.projects.updateProjectDocumentConditions(
+      identity,
+      projectId,
+      expectedVersion,
+      entries,
+    );
+  }
+
+  adoptProjectRevision(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionId: string | null,
+    expectedRevisionId: string | null,
+  ) {
+    return this.projects.adoptProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+      expectedRevisionId,
+    );
+  }
+
+  recordProjectPdfReview(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    input: {
+      revisionId: string;
+      jobId: string;
+      pdfSha256: string;
+      conditionsVersion: number | null;
+      checks: ProjectReviewCheck[];
+      guideVersion: string | null;
+    },
+  ) {
+    return this.projects.recordProjectPdfReview(identity, projectId, input);
+  }
+
+  projectPdfReviews(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    offset?: number,
+  ) {
+    return this.projects.projectPdfReviews(identity, projectId, offset);
+  }
+
+  getSharedDraft(identity: RemoteMcpIdentity, projectId: string) {
+    return this.projects.getSharedDraft(identity, projectId);
+  }
+
+  startSharedDraft(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionId?: string,
+    replaceVersion?: number,
+  ) {
+    return this.projects.startSharedDraft(
+      identity,
+      projectId,
+      revisionId,
+      replaceVersion,
+    );
+  }
+
+  getSharedDraftText(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    version: number,
+    path: string,
+    offset = 0,
+  ) {
+    return this.projects.getSharedDraftText(
+      identity,
+      projectId,
+      version,
+      path,
+      offset,
+    );
+  }
+
+  applyProjectChanges(identity: RemoteMcpIdentity, input: DraftChangeBatch) {
+    return this.projects.applyProjectChanges(identity, input);
+  }
+
+  persistSharedDraft(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    version: number,
+    displayName: string,
+    description?: string,
+  ) {
+    return this.projects.persistSharedDraft(
+      identity,
+      projectId,
+      version,
+      displayName,
+      description,
+    );
+  }
+
+  listProjects(
+    identity: RemoteMcpIdentity,
+    options: { cursor?: string | undefined; limit?: number | undefined } = {},
+  ) {
+    return this.projects.listProjects(identity, options);
+  }
+
+  getProject(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    options: { cursor?: string | undefined; limit?: number | undefined } = {},
+  ) {
+    return this.projects.getProject(identity, projectId, options);
+  }
+
+  listProjectRevisionFiles(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionId: string,
+    offset = 0,
+    limit = 25,
+  ) {
+    return this.projects.listProjectRevisionFiles(
+      identity,
+      projectId,
+      revisionId,
+      offset,
+      limit,
+    );
+  }
+
+  getProjectRevisionFile(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionId: string,
+    path: string,
+    offset = 0,
+  ) {
+    return this.projects.getProjectRevisionFile(
+      identity,
+      projectId,
+      revisionId,
+      path,
+      offset,
+    );
+  }
+
+  projectRevisionJobs(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionId: string,
+    options: { cursor?: string | undefined; limit?: number | undefined } = {},
+  ) {
+    return this.projects.projectRevisionJobs(
+      identity,
+      projectId,
+      revisionId,
+      options,
+    );
+  }
+
+  createProject(identity: RemoteMcpIdentity, displayName: string) {
+    return this.projects.createProject(identity, displayName);
+  }
+
+  renameProject(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    displayName: string,
+  ) {
+    return this.projects.renameProject(identity, projectId, displayName);
+  }
+
+  deleteProject(identity: RemoteMcpIdentity, projectId: string) {
+    return this.projects.deleteProject(identity, projectId);
+  }
+
+  attachProjectRevision(
+    identity: RemoteMcpIdentity,
+    input: {
+      projectId: string;
+      sourceId: string;
+      entrypoint: string;
+      displayName: string;
+      originalFilename: string;
+      outputs: Array<"pdf" | "svg">;
+      engine?: RenderEngine | undefined;
+    },
+  ) {
+    return this.projects.attachProjectRevision(identity, input);
+  }
+
+  renderProjectRevision(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionId: string,
+    outputs?: Array<"pdf" | "svg">,
+    idempotencyKey?: string,
+    reproducibility?: RenderReproducibility,
+  ) {
+    return this.jobs.renderProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+      outputs,
+      idempotencyKey,
+      reproducibility,
+    );
+  }
+
+  createRender(
+    identity: RemoteMcpIdentity,
+    input: RenderInput,
+    idempotencyKey?: string,
+  ): Promise<RemoteJobSummary> {
+    return this.jobs.createRender(identity, input, idempotencyKey);
+  }
+
+  retryRender(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    idempotencyKey?: string,
+  ): RemoteJobSummary {
+    return this.jobs.retryRender(identity, jobId, idempotencyKey);
+  }
+
+  retrySvgRender(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    idempotencyKey: string,
+  ): RemoteJobSummary {
+    return this.jobs.retrySvgRender(identity, jobId, idempotencyKey);
+  }
+
+  queueSharedDraftPreview(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    version: number,
+  ) {
+    return this.jobs.queueSharedDraftPreview(identity, projectId, version);
+  }
+
+  job(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {
+    return this.jobs.job(identity, jobId);
+  }
+
+  cancel(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {
+    return this.jobs.cancel(identity, jobId);
+  }
+
+  delete(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+  ): { jobId: string; accepted: true } {
+    return this.jobs.delete(identity, jobId);
+  }
+
+  renderManifest(identity: RemoteMcpIdentity, jobId: string) {
+    return this.artifacts.renderManifest(identity, jobId);
+  }
+
+  diagnostics(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    stage?: "pdf" | "svg",
+    offset?: number,
+    limit?: number,
+  ) {
+    return this.artifacts.diagnostics(identity, jobId, stage, offset, limit);
+  }
+
+  readRenderLog(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    stage: "pdf" | "svg",
+    startByte?: number,
+    startLine?: number,
+    sha256?: string,
+  ) {
+    return this.artifacts.readRenderLog(
+      identity,
+      jobId,
+      stage,
+      startByte,
+      startLine,
+      sha256,
+    );
+  }
+
+  pdfInspection(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    sha256: string,
+    request = false,
+    params?: PdfInspectionInput,
+  ) {
+    return this.artifacts.pdfInspection(
+      identity,
+      jobId,
+      sha256,
+      request,
+      params,
+    );
+  }
+
+  comparePdfInspections(
+    identity: RemoteMcpIdentity,
+    before: { jobId: string; pdfSha256: string },
+    after: { jobId: string; pdfSha256: string },
+  ) {
+    return this.artifacts.comparePdfInspections(identity, before, after);
+  }
+
+  previewPages(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    pdfSha256: string,
+    requested: number[],
+  ) {
+    return this.artifacts.previewPages(identity, jobId, pdfSha256, requested);
+  }
+
+  artifact(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    relativePath: string,
+  ): Promise<RemoteArtifactContent> {
+    return this.artifacts.artifact(identity, jobId, relativePath);
+  }
+
+  relayDownload(
+    identity: RemoteMcpIdentity,
+    target: RendererRelayDownloadTarget,
+    offset: number,
+    limit: number,
+  ) {
+    return this.artifacts.relayDownload(identity, target, offset, limit);
+  }
+
+  projectDelivery(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    revisionId: string,
+    jobId?: string,
+  ) {
+    return this.artifacts.projectDelivery(
+      identity,
+      projectId,
+      revisionId,
+      jobId,
+    );
+  }
+
+  capabilities(identity: RemoteMcpIdentity): RemoteRendererCapabilities {
+    requireScope(identity.scopes, "mcp:read");
+    return this.environment.capabilities();
+  }
+
+  verifiedCapabilities(
+    identity: RemoteMcpIdentity,
+  ): Promise<RemoteRendererCapabilities> {
+    requireScope(identity.scopes, "mcp:read");
+    return this.environment.verifiedCapabilities();
+  }
+
+  rendererCapabilities(identity: RemoteMcpIdentity, version: string) {
+    requireScope(identity.scopes, "mcp:read");
+    return rendererCapabilities(
+      this.environment,
+      version,
+      this.hasAttachmentImport(),
+    );
+  }
+
+  listAuthoringProfiles(identity: RemoteMcpIdentity) {
+    requireScope(identity.scopes, "mcp:read");
+    return this.documents.listAuthoringProfiles();
+  }
+
+  async documentRequirements(
+    identity: RemoteMcpIdentity,
+    engine: RenderEngine,
+    requirements: readonly DocumentRequirement[],
+    revision?: Parameters<
+      RendererDocumentEnvironment["documentRequirements"]
+    >[3],
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return this.documents.documentRequirements(
+      projectActor(identity),
+      engine,
+      requirements,
+      revision,
+    );
+  }
+
+  documentProbe(identity: RemoteMcpIdentity, input: DocumentProbe) {
+    requireScope(identity.scopes, "mcp:render");
+    return this.documents.documentProbe(identity.userId, input);
+  }
+
+  async checkPackages(
+    identity: RemoteMcpIdentity,
+    names: readonly string[],
+  ): Promise<Array<{ name: string; available: boolean }>> {
+    requireScope(identity.scopes, "mcp:read");
+    return this.environment.checkPackages(names);
+  }
+
+  async searchPackages(
+    identity: RemoteMcpIdentity,
+    query: string,
+    cursor = 0,
+  ): Promise<RemoteEnvironmentSearch> {
+    requireScope(identity.scopes, "mcp:read");
+    return this.environment.searchPackages(query, cursor);
+  }
+
+  async checkFonts(
+    identity: RemoteMcpIdentity,
+    names: readonly string[],
+  ): Promise<Array<{ name: string; available: boolean }>> {
+    requireScope(identity.scopes, "mcp:read");
+    return this.environment.checkFonts(names);
+  }
+
+  async searchFonts(
+    identity: RemoteMcpIdentity,
+    query: string,
+    cursor = 0,
+  ): Promise<RemoteEnvironmentSearch> {
+    requireScope(identity.scopes, "mcp:read");
+    return this.environment.searchFonts(query, cursor);
+  }
+
+  enforceRateLimit(userId: string, toolName: string, limit: number): void {
+    enforceRateLimit(this.database, userId, toolName, limit);
+  }
+
+  auditToolCall(
+    identity: RemoteMcpIdentity,
+    toolName: string,
+    result: "success" | "failure",
+    metadata: Readonly<Record<string, unknown>> = {},
+  ): void {
+    auditToolCall(this.database, identity, toolName, result, metadata);
+  }
+}
