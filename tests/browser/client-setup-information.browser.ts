@@ -1,8 +1,8 @@
-import type { Browser } from "playwright";
+import type { Browser, Request } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import {
-  setupHtml,
+  clientSetupHtml,
   setupCss,
   setupJavaScript,
 } from "../../packages/setup-web/src/assets.js";
@@ -15,9 +15,14 @@ afterAll(async () => {
   await browser?.close();
 });
 
-it.each([390, 768, 1200])(
-  "shows human diagnostics with optional raw data at %ipx",
-  async (width) => {
+it.each([
+  { width: 390, packageManager: undefined },
+  { width: 768, packageManager: undefined },
+  { width: 1200, packageManager: undefined },
+  { width: 768, packageManager: "apt" as const },
+])(
+  "shows diagnostics at $width px with package manager $packageManager",
+  async ({ width, packageManager }) => {
     if (!browser) throw new Error("Browser not started");
     const page = await newTestPage(browser, {
       viewport: { width, height: 844 },
@@ -25,6 +30,10 @@ it.each([390, 768, 1200])(
     // Exercise the shipped UI without building unrelated client workspaces or
     // contacting a renderer. HTTP authentication boundaries have separate tests.
     const origin = "https://renderer.invalid";
+    const requests = new Map<string, Request>();
+    page.on("request", (request) => {
+      requests.set(new URL(request.url()).pathname, request);
+    });
     await page.route("**/*", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/assets/setup.css") {
@@ -39,7 +48,10 @@ it.each([390, 768, 1200])(
         return;
       }
       if (path === "/") {
-        await route.fulfill({ contentType: "text/html", body: setupHtml });
+        await route.fulfill({
+          contentType: "text/html",
+          body: clientSetupHtml(packageManager),
+        });
         return;
       }
       const results: Record<string, unknown> = {
@@ -47,7 +59,12 @@ it.each([390, 768, 1200])(
           sessionToken: "fixture-session",
           csrfToken: "fixture-csrf",
         },
-        "/api/status": { status: "healthy" },
+        "/api/status": {
+          status: "healthy",
+          ...(packageManager === "apt"
+            ? {}
+            : { state: { skillTarget: "codex", mcpTarget: "none" } }),
+        },
         "/api/doctor": {
           status: "degraded",
           checks: [
@@ -82,6 +99,23 @@ it.each([390, 768, 1200])(
           .querySelector("#status-summary")
           ?.textContent.includes("要確認"),
       );
+      expect(page.url()).toBe(`${origin}/`);
+      const bootstrap = requests.get("/api/session");
+      expect(bootstrap?.method()).toBe("POST");
+      expect(bootstrap?.postData()).toBe(
+        '{"bootstrapToken":"fixture-bootstrap"}',
+      );
+      expect(bootstrap?.headers()).not.toHaveProperty("authorization");
+      if (packageManager === "apt") {
+        expect(
+          await page
+            .locator("#skill-target, #mcp-target, #repair, #update")
+            .count(),
+        ).toBe(0);
+      } else {
+        expect(await page.locator("#skill-target").inputValue()).toBe("codex");
+        expect(await page.locator("#mcp-target").inputValue()).toBe("none");
+      }
       expect(await page.locator("#status").isVisible()).toBe(false);
       expect(await page.locator("#status-summary").textContent()).toContain(
         "認証情報: 注意",
@@ -96,6 +130,12 @@ it.each([390, 768, 1200])(
           .querySelector("#result-summary")
           ?.textContent.includes("Fixture failure"),
       );
+      const sample = requests.get("/api/sample-render");
+      expect(sample?.method()).toBe("POST");
+      expect(sample?.headers()).toMatchObject({
+        authorization: "Bearer fixture-session",
+        "x-csrf-token": "fixture-csrf",
+      });
       expect(await page.locator("#result-summary").textContent()).toContain(
         "失敗",
       );

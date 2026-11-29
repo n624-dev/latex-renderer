@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import type { PreviewRecovery } from "@latex-renderer/contracts";
-import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
+import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
+import { createWebApp } from "../../apps/admin-web/src/app.js";
+import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createServer, type Server } from "node:http";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
@@ -10,10 +11,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import yazl from "yazl";
 import { zipSingleTex } from "../../apps/admin-web/src/assets/render-script.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
-import {
-  appJobPage,
-  appRenderPage,
-} from "../../apps/admin-web/src/templates-app.js";
 
 // Real browser, real File/crypto/fetch/DOM, shipped HTML/CSS/script. The API
 // boundary is simulated; this does not claim to run TeX or production auth.
@@ -23,7 +20,11 @@ const previewPng = Buffer.from(
   "base64",
 );
 const previewSha = createHash("sha256").update(previewPng).digest("hex");
-const appScript = localizedAppScript("ja");
+const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
+const ownedJobId = `job_${"a".repeat(32)}`;
+const retryJobId = `job_${"b".repeat(32)}`;
+const ownedJobPath = `/app/jobs/${ownedJobId}/`;
+const ownedJobApi = `/app/api/v1/jobs/${ownedJobId}`;
 let browser: Browser | undefined;
 const pages: Page[] = [];
 const uploadServers: Server[] = [];
@@ -85,6 +86,13 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
     previewPending: 0,
     previewCalls: [] as number[],
     previewDigestMismatch: false,
+    ownedJobs: new Map<string, string>(),
+    jobMutations: [] as Array<{
+      path: string;
+      method: string;
+      csrfToken: string | undefined;
+      idempotencyKey: string | undefined;
+    }>,
   };
   // WebKit's interception protocol does not expose Blob request bytes through
   // postDataBuffer(). Receive real network bytes instead, in both engines;
@@ -149,16 +157,15 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
       await route.abort();
       return;
     }
-    if (path === "/app/") {
-      await route.fulfill({ contentType: "text/html", body: appRenderPage() });
-      return;
-    }
-    if (/^\/app\/jobs\/job_[a-f0-9]{32}\/$/.test(path)) {
-      await route.fulfill({ contentType: "text/html", body: appJobPage() });
-      return;
-    }
-    if (path === "/app/assets/app.js") {
-      await route.fulfill({ contentType: "text/javascript", body: appScript });
+    if (request.isNavigationRequest() || path === "/app/assets/app.js") {
+      const response = await web.request(request.url(), {
+        headers: { "Accept-Language": "ja" },
+      });
+      await route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      });
       return;
     }
     if (path === "/app/assets/styles.css") {
@@ -199,10 +206,47 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
       await json({ items: [], hasMore: false });
       return;
     }
+    if (
+      request.method() !== "GET" &&
+      [ownedJobApi, `${ownedJobApi}/cancel`, `${ownedJobApi}/retry`].includes(
+        path,
+      )
+    ) {
+      state.jobMutations.push({
+        path,
+        method: request.method(),
+        csrfToken: request.headers()["x-csrf-token"],
+        idempotencyKey: request.headers()["idempotency-key"],
+      });
+      if (path === `${ownedJobApi}/cancel`) {
+        state.ownedJobs.set(ownedJobId, "canceled");
+        await json(
+          { id: ownedJobId, cancelRequestedAt: new Date().toISOString() },
+          202,
+        );
+      } else if (path === `${ownedJobApi}/retry`) {
+        state.ownedJobs.set(retryJobId, "queued");
+        await json(
+          {
+            jobId: retryJobId,
+            jobTicket: "test-job-ticket-1234567890",
+            expiresAt,
+            retryOfJobId: ownedJobId,
+          },
+          202,
+        );
+      } else {
+        state.ownedJobs.set(ownedJobId, "deleting");
+        await route.fulfill({ status: 204 });
+      }
+      return;
+    }
     if (/^\/app\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(path)) {
       await json({
         entrypoint: "main.tex",
-        status: state.complete ? "succeeded" : "running",
+        status:
+          state.ownedJobs.get(path.split("/").at(-1) ?? "") ??
+          (state.complete ? "succeeded" : "running"),
       });
       return;
     }
@@ -322,13 +366,15 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
       if (state.complete) state.active.delete(id);
       await json({
         id,
-        status: state.svgFailed
-          ? "failed"
-          : state.resourceWait
-            ? "queued"
-            : state.complete
-              ? "succeeded"
-              : "running",
+        status:
+          state.ownedJobs.get(id) ??
+          (state.svgFailed
+            ? "failed"
+            : state.resourceWait
+              ? "queued"
+              : state.complete
+                ? "succeeded"
+                : "running"),
         errorCode: state.resourceWait ? "HOST_RESOURCE_WAIT" : null,
         errorMessage: state.resourceWait
           ? "空きメモリ不足。利用可能: 700MiB、開始条件: 704MiB。待機だけではJobを失敗にしません。"
@@ -493,6 +539,122 @@ async function releaseRead(page: Page, name: string, fail = false) {
     { name, fail },
   );
 }
+
+describe("Owned Job detail actions in the selected browser", () => {
+  async function openJob(status: "queued" | "failed" | "succeeded") {
+    const result = await fixture();
+    const { page, state } = result;
+    state.ownedJobs.set(ownedJobId, status);
+    const url = new URL(ownedJobPath, page.url()).href;
+    await page.goto(url);
+    const detail = page.locator("#app-job-detail");
+    await detail.getByRole("heading", { name: "main.tex" }).waitFor();
+    expect(await page.locator("#admin-link").isVisible()).toBe(false);
+    return { ...result, url, detail };
+  }
+
+  async function dismissConfirmation(page: Page, button: Locator) {
+    let type: string | undefined;
+    page.once("dialog", (dialog) => {
+      type = dialog.type();
+      return dialog.dismiss();
+    });
+    await button.click();
+    expect(type).toBe("confirm");
+  }
+
+  it("confirms cancellation of a queued Job and renders the canceled status", async () => {
+    const { page, state, errors, url, detail } = await openJob("queued");
+    const cancel = page.getByRole("button", {
+      name: "ジョブを中止",
+      exact: true,
+    });
+    expect(await detail.getByText("待機中", { exact: true }).isVisible()).toBe(
+      true,
+    );
+    expect(
+      await page
+        .getByRole("button", { name: "ジョブを削除", exact: true })
+        .count(),
+    ).toBe(0);
+    expect(
+      await page.getByRole("button", { name: "再実行", exact: true }).count(),
+    ).toBe(0);
+
+    await dismissConfirmation(page, cancel);
+    expect(state.jobMutations).toEqual([]);
+    expect(page.url()).toBe(url);
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await cancel.click();
+    await page
+      .getByRole("status")
+      .filter({ hasText: "中止を要求しました。" })
+      .waitFor();
+    await detail.getByText("中止", { exact: true }).waitFor();
+    expect(await cancel.count()).toBe(0);
+    expect(state.jobMutations).toEqual([
+      {
+        path: `${ownedJobApi}/cancel`,
+        method: "POST",
+        csrfToken: "test-csrf",
+        idempotencyKey: undefined,
+      },
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  it("confirms deletion of a completed Job and returns to conversion history", async () => {
+    const { page, state, errors, url } = await openJob("succeeded");
+    const remove = page.getByRole("button", {
+      name: "ジョブを削除",
+      exact: true,
+    });
+    await dismissConfirmation(page, remove);
+    expect(state.jobMutations).toEqual([]);
+    expect(page.url()).toBe(url);
+
+    page.once("dialog", (dialog) => dialog.accept());
+    const [navigation] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.request().isNavigationRequest(),
+      ),
+      remove.click(),
+    ]);
+    expect(navigation.url()).toBe(new URL("/app/history/", url).href);
+    expect(navigation.status()).toBe(200);
+    await page.getByRole("heading", { name: "変換履歴" }).waitFor();
+    expect(state.jobMutations).toEqual([
+      {
+        path: ownedJobApi,
+        method: "DELETE",
+        csrfToken: "test-csrf",
+        idempotencyKey: undefined,
+      },
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  it("retries the whole failed Job and opens the new Job detail", async () => {
+    const { page, state, errors, url, detail } = await openJob("failed");
+    expect(
+      await detail.getByText("変換失敗", { exact: true }).isVisible(),
+    ).toBe(true);
+    expect(
+      await page
+        .getByRole("button", { name: "ジョブを中止", exact: true })
+        .count(),
+    ).toBe(0);
+    await page.getByRole("button", { name: "再実行", exact: true }).click();
+    await page.waitForURL(new URL(`/app/jobs/${retryJobId}/`, url).href);
+    await detail.getByText("待機中", { exact: true }).waitFor();
+    expect(state.jobMutations).toMatchObject([
+      { path: `${ownedJobApi}/retry`, method: "POST", csrfToken: "test-csrf" },
+    ]);
+    expect(state.jobMutations[0]?.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
+    expect(errors).toEqual([]);
+  });
+});
 
 describe("App render in the selected browser", () => {
   it.each(["tex", "zip"])(

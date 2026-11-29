@@ -113,6 +113,7 @@ export class RemoteRenderService {
       storageRoot,
       sourceStore,
       resourceLimits,
+      maxUserStorageBytes,
     );
     this.revisions = new RemoteSourceRevisions(
       database,

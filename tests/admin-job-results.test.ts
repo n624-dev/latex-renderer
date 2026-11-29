@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import {
@@ -10,6 +14,7 @@ import {
 } from "@latex-renderer/database";
 import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
@@ -25,6 +30,73 @@ afterEach(async () => {
 });
 
 describe("administrator Job results and Sources", () => {
+  it("matches the Admin Jobs OpenAPI request, response, status and auth contracts", async () => {
+    const fixture = await setup();
+    const check = jobSourceContract(fixture);
+    const sourceId = `source_${"a".repeat(32)}`;
+    seedSource(fixture.database, sourceId, new Date().toISOString(), [
+      "main.tex",
+    ]);
+    const apiKeyId = "key_web";
+    const upload = { apiKeyId, size: 100, sha256: "b".repeat(64) };
+    const render = { apiKeyId, sourceId, engine: "xelatex" };
+
+    await check("post /jobs/render-tickets", 201, upload);
+    await check("post /jobs/render-tickets", 400, {
+      ...render,
+      outputs: ["svg"],
+    });
+    const created = await check("post /jobs/render-tickets", 201, render);
+    const { jobId } = created as { jobId: string };
+    await check("post /jobs/render-tickets", 200, render);
+    await check("post /jobs/source-tickets", 201, upload);
+    await check("post /jobs/source-tickets", 200, {
+      ...upload,
+      sha256: "1".repeat(64),
+    });
+    await check("post /jobs/source-refs", 201, { apiKeyId, sourceId });
+    await check("get /jobs", 200);
+    await check("get /jobs/render-targets", 200);
+    await check("get /jobs/{id}", 200, jobId);
+    await check("post /jobs/{id}/access-ticket", 200, jobId);
+    await check("get /jobs/{id}/artifacts/{path}", 404, jobId);
+    await check("get /jobs/{id}/archive", 404, jobId);
+    await check("get /jobs/{id}/previews/{name}", 404, jobId);
+    await check("post /jobs/{id}/retry-svg", 409, jobId);
+    await check("post /jobs/{id}/cancel", 202, jobId);
+    fixture.database.raw
+      .prepare("UPDATE jobs SET status='failed' WHERE id=?")
+      .run(jobId);
+    await check("post /jobs/{id}/retry", 202, jobId);
+    await check("post /jobs/{id}/retry", 200, jobId);
+    await check("delete /jobs/{id}", 202, jobId);
+    await check("post /jobs/bulk-delete", 202, { ids: [jobId] });
+  });
+
+  it("matches the Admin Sources OpenAPI request, response, status and auth contracts", async () => {
+    const fixture = await setup();
+    const check = jobSourceContract(fixture);
+    const id = `source_${"a".repeat(32)}`;
+    const removable = `source_${"c".repeat(32)}`;
+    for (const sourceId of [id, removable])
+      seedSource(fixture.database, sourceId, new Date().toISOString(), [
+        "main.tex",
+      ]);
+    const body = { apiKeyId: "key_web" };
+
+    await check("post /sources/{id}/render", 201, id, body);
+    await check("post /sources/{id}/render", 200, id, body);
+    await check("post /sources/{id}/render", 400, id, {
+      ...body,
+      entrypoint: "",
+    });
+    await check("post /sources/{id}/source-ref", 201, id, body);
+    await check("get /sources", 200);
+    await check("get /sources/{id}", 200, id);
+    await check("delete /sources/{id}", 409, id);
+    await check("delete /sources/{id}", 202, removable);
+  });
+
   it("exposes first-page recovery through Web Job detail only while the PDF is retained", async () => {
     const { database, app, headers } = await setup();
     const id = `job_${"a".repeat(32)}`,
@@ -1010,6 +1082,131 @@ async function setup(readFreeStorageBytes?: () => number) {
     tickets,
     apiKeys,
     headers: { "Cf-Access-Jwt-Assertion": "test" },
+  };
+}
+
+type OpenApiResponse = {
+  $ref?: string;
+  content?: { "application/json"?: { schema: object } };
+};
+type OpenApiOperation = {
+  security?: object[];
+  description: string;
+  parameters?: { $ref?: string }[];
+  requestBody?: OpenApiResponse & { required: boolean };
+  responses: Record<string, OpenApiResponse>;
+};
+
+function jobSourceContract(fixture: Awaited<ReturnType<typeof setup>>) {
+  const { app, apiKeys, headers } = fixture;
+  const require = createRequire(
+    new URL("../apps/admin-web/package.json", import.meta.url),
+  );
+  const matter = require("gray-matter") as (text: string) => {
+    data: {
+      security: object[];
+      paths: Record<string, Record<string, OpenApiOperation>>;
+      components: {
+        parameters: Record<string, { required?: boolean }>;
+        responses: Record<string, OpenApiResponse>;
+      };
+    };
+  };
+  const doc = matter(`---
+${readFileSync("openapi/admin.openapi.yaml", "utf8")}---
+`).data;
+  const ajv = new Ajv2020({ strict: false });
+  addFormats.default(ajv);
+  expect(doc.security).toEqual([{ browserSession: [] }, { adminKey: [] }]);
+  expect(doc.components.parameters.BrowserCsrf?.required).not.toBe(true);
+  expect(doc.components.parameters.JobIdempotencyKey?.required).toBe(true);
+  const { apiKey } = new AdminApiKeysService(fixture).create(
+    { type: "user", id: "user_owner", userId: "user_owner", role: "owner" },
+    "sa_web",
+    { name: "Contract test", scopes: ["admin:jobs:read", "admin:jobs:write"] },
+  );
+  const authenticate = vi.spyOn(apiKeys, "authenticate");
+
+  return async (
+    operation: string,
+    status: number,
+    target?: string | object,
+    input?: object,
+  ) => {
+    const [method = "", path = ""] = operation.split(" ");
+    const op = doc.paths[path]?.[method];
+    if (!op) throw new Error(`Missing OpenAPI operation ${operation}`);
+    const body = typeof target === "string" ? input : target;
+    const json = body === undefined ? undefined : JSON.stringify(body);
+    const route = path
+      .replace("{id}", typeof target === "string" ? target : "missing")
+      .replace("{path}", "result.pdf")
+      .replace("{name}", "page-1.png");
+    const send = (credentials: Record<string, string>) =>
+      app.request(`/admin/api/v1${route}`, {
+        method: method.toUpperCase(),
+        headers: {
+          ...credentials,
+          ...(json && { "Content-Type": "application/json" }),
+        },
+        body: json ?? null,
+      });
+    const hasHeader = (name: string) =>
+      op.parameters?.some(
+        ({ $ref }) => $ref === `#/components/parameters/${name}`,
+      ) ?? false;
+    const validate = (
+      schema: object | undefined,
+      value: unknown,
+      valid: boolean,
+    ) => {
+      const matches = ajv.validate(
+        { components: doc.components, allOf: [schema] },
+        value,
+      );
+      expect(matches, `${operation}: ${ajv.errorsText()}`).toBe(valid);
+    };
+    expect(op.security ?? doc.security, operation).toEqual(doc.security);
+    expect((await send({})).status, operation).toBe(401);
+    const csrf = hasHeader("BrowserCsrf");
+    expect(csrf, operation).toBe(method !== "get");
+    if (csrf) expect((await send(headers)).status, operation).toBe(403);
+    if (body !== undefined) {
+      expect(op.requestBody?.required, operation).toBe(true);
+      validate(
+        op.requestBody?.content?.["application/json"]?.schema,
+        body,
+        status !== 400,
+      );
+    }
+    authenticate.mockClear();
+    const credentials: Record<string, string> = {
+      Authorization: `Bearer ${apiKey}`,
+    };
+    if (hasHeader("JobIdempotencyKey")) {
+      // Same request, same key: a deterministic, non-secret value.
+      credentials["Idempotency-Key"] = `contract-${Buffer.from(
+        path + (json ?? ""),
+      ).toString("base64url")}`.slice(0, 200);
+    }
+    const response = await send(credentials);
+    const scopes = authenticate.mock.calls.map(([, scope]) => scope);
+    expect(scopes, operation).toEqual(op.description.match(/admin:jobs:\w+/g));
+    expect(response.status, operation).toBe(status);
+    const documented = op.responses[status];
+    expect(documented, operation).toBeDefined();
+    const content = documented?.$ref
+      ? doc.components.responses[documented.$ref.split("/")[3] ?? ""]?.content
+      : documented?.content;
+    if (!response.ok) return;
+    if (method === "delete") {
+      expect(content, operation).toBeUndefined();
+      expect(await response.text(), operation).toBe("");
+      return;
+    }
+    const result: unknown = await response.json();
+    validate(content?.["application/json"]?.schema, result, true);
+    return result;
   };
 }
 

@@ -42,45 +42,8 @@ export function assertSupportedDatabaseVersion(db: DatabaseSync): void {
     );
 }
 
-const usersAccessSubjectV2Sql = `
-DROP INDEX IF EXISTS idx_users_access_subject_unique;
-CREATE TABLE users_v2 (
-  id TEXT PRIMARY KEY,
-  access_subject TEXT,
-  access_subject_linked_at TEXT,
-  access_subject_generation INTEGER NOT NULL DEFAULT 0 CHECK(access_subject_generation >= 0),
-  email TEXT NOT NULL COLLATE NOCASE UNIQUE,
-  display_name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('owner','admin','user')),
-  status TEXT NOT NULL CHECK(status IN ('active','disabled')) DEFAULT 'active',
-  security_version INTEGER NOT NULL DEFAULT 1 CHECK(security_version > 0),
-  created_by TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  last_login_at TEXT
-);
-INSERT INTO users_v2 (
-  id, access_subject, access_subject_linked_at, access_subject_generation,
-  email, display_name, role, status, security_version, created_by,
-  created_at, updated_at, last_login_at
-)
-SELECT
-  id, access_subject,
-  CASE WHEN access_subject IS NULL THEN NULL ELSE COALESCE(last_login_at, created_at) END,
-  CASE WHEN access_subject IS NULL THEN 0 ELSE 1 END,
-  email, display_name, role, status, security_version, created_by,
-  created_at, updated_at, last_login_at
-FROM users;
-DROP TABLE users;
-ALTER TABLE users_v2 RENAME TO users;
-CREATE UNIQUE INDEX idx_users_access_subject_unique
-  ON users(access_subject) WHERE access_subject IS NOT NULL;
-INSERT INTO schema_migrations(version, applied_at)
-VALUES (2, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
-`;
-
 export function applyDatabaseMigrations(db: DatabaseSync): void {
-  applyUsersAccessSubjectV2(db);
+  applyNumberedMigrations(db, 2, 2);
   applySourcesV3(db);
   applyRemoteMcpV4(db);
   applyWebAppProjectsV5(db);
@@ -112,10 +75,13 @@ function applyNumberedMigrations(
   start: number,
   end: number,
 ): void {
-  const requiresForeignKeysDisabled = start === 23;
+  // These migrations rebuild tables referenced by other tables.
+  const requiresForeignKeysDisabled = start === 2 || start === 23;
   if (requiresForeignKeysDisabled) db.exec("PRAGMA foreign_keys=OFF");
+  let began = false;
   try {
     db.exec("BEGIN IMMEDIATE");
+    began = true;
     assertSupportedDatabaseVersion(db);
     const applied = db.prepare(
       "SELECT 1 FROM schema_migrations WHERE version=?",
@@ -149,17 +115,23 @@ function applyNumberedMigrations(
         throw new Error(
           `Database migration ${version} did not record its version`,
         );
-      if (
-        requiresForeignKeysDisabled &&
-        db.prepare("PRAGMA foreign_key_check").get()
-      )
-        throw new Error(
-          `Database migration ${version} produced an invalid foreign key`,
-        );
+      if (requiresForeignKeysDisabled) {
+        const foreignKeyCheck = db.prepare("PRAGMA foreign_key_check");
+        if (foreignKeyCheck.get()) {
+          // Keep the violation count reported by historical migration 002.
+          if (version === 2)
+            throw new Error(
+              `Database migration 2 introduced ${foreignKeyCheck.all().length} foreign-key violation(s)`,
+            );
+          throw new Error(
+            `Database migration ${version} produced an invalid foreign key`,
+          );
+        }
+      }
     }
     db.exec("COMMIT");
   } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
+    if (began && db.isTransaction) db.exec("ROLLBACK");
     throw error;
   } finally {
     if (requiresForeignKeysDisabled) db.exec("PRAGMA foreign_keys=ON");
@@ -211,34 +183,6 @@ VALUES ('source_orphan_retention_minutes','60','migration',strftime('%Y-%m-%dT%H
 INSERT INTO schema_migrations(version, applied_at)
 VALUES (3, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 `;
-
-function applyUsersAccessSubjectV2(db: DatabaseSync): void {
-  db.exec("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE");
-  try {
-    const applied =
-      db.prepare("SELECT 1 FROM schema_migrations WHERE version=2").get() !==
-      undefined;
-    if (!applied) {
-      db.exec(usersAccessSubjectV2Sql);
-      const violations = db.prepare("PRAGMA foreign_key_check").all();
-      if (violations.length !== 0) {
-        throw new Error(
-          `Database migration 2 introduced ${violations.length} foreign-key violation(s)`,
-        );
-      }
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {
-      // Preserve the migration error if SQLite already rolled back the transaction.
-    }
-    throw error;
-  } finally {
-    db.exec("PRAGMA foreign_keys=ON");
-  }
-}
 
 function applySourcesV3(db: DatabaseSync): void {
   db.exec("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE");

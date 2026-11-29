@@ -217,6 +217,8 @@
   "filter": "Filtra",
   "filters": "Filtri",
   "finished": "Fine",
+  "firstPagePreviewFailed": "Non è stato possibile generare l’anteprima della prima pagina.",
+  "firstPagePreviewMissing": "L’anteprima della prima pagina non è disponibile.",
   "fonts": "Caratteri",
   "generalPurposeCli": "CLI generica",
   "getSvgLog": "Recupera log SVG",

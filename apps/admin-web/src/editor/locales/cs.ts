@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "Obnovit neuložené úpravy",
+    discardUnsaved: "Zahodit neuložené úpravy",
     reviewConflict: "Zkontrolovat konflikt úprav",
     saveUnsavedCopy: "Uložit kopii",
     currentServerFile: "Verze na serveru",

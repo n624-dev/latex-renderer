@@ -217,6 +217,8 @@
   "filter": "筛选",
   "filters": "筛选条件",
   "finished": "完成时间",
+  "firstPagePreviewFailed": "无法生成第一页的预览。",
+  "firstPagePreviewMissing": "第一页的预览不可用。",
   "fonts": "字体",
   "generalPurposeCli": "通用 CLI",
   "getSvgLog": "获取 SVG 日志",

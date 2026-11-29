@@ -1,13 +1,19 @@
 import { readFileSync } from "node:fs";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { clientSetupMessages } from "./messages.js";
-import { setupDiagnosticCatalog, type ClientPackageManager } from "@latex-renderer/setup-core";
+import {
+  setupDiagnosticCatalog,
+  type ClientPackageManager,
+} from "@latex-renderer/setup-core";
 
 export const setupHtml = clientSetupHtml();
 
 function escapeSetupHtml(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 export function clientSetupHtml(
@@ -16,7 +22,12 @@ export function clientSetupHtml(
 ): string {
   const catalog = clientSetupMessages(locale);
   const t = (key: keyof typeof catalog) => catalog[key];
-  const copy = escapeSetupHtml(JSON.stringify({ messages: catalog, diagnostics: setupDiagnosticCatalog(locale) }));
+  const copy = escapeSetupHtml(
+    JSON.stringify({
+      messages: catalog,
+      diagnostics: setupDiagnosticCatalog(locale),
+    }),
+  );
   return `<!doctype html>
 <html lang="${locale}">
 <head>
@@ -117,6 +128,10 @@ button { min-width:44px; min-height:44px; font:inherit; font-weight:700; }
 
 declare const __latexRendererSetupBrowserScript: string | undefined;
 
-export const setupJavaScript = typeof __latexRendererSetupBrowserScript === "string"
-  ? __latexRendererSetupBrowserScript
-  : readFileSync(new URL("./setup-browser.js", import.meta.url), "utf8");
+export const setupJavaScript =
+  typeof __latexRendererSetupBrowserScript === "string"
+    ? __latexRendererSetupBrowserScript
+    : readFileSync(
+        new URL("../dist/browser-assets/setup.js", import.meta.url),
+        "utf8",
+      );
