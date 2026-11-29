@@ -201,9 +201,10 @@ export function createDownloads(options: {
                 release();
                 controller.close();
               }
-            } catch (error) {
+            } catch {
               release();
-              controller.error(error);
+              // The HTTP adapter logs stream errors. Upstream details can contain payloads.
+              controller.error(new Error("Renderer download failed"));
             }
           },
           cancel() {
