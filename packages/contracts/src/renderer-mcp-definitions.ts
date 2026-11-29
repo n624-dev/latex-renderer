@@ -6,6 +6,7 @@ import {
   projectRevisionIdSchema,
   projectRevisionJobsPageSchema,
   projectDocumentConditionsSchema,
+  projectRevisionChangeSchema,
   projectReviewChecksSchema,
   renderEngineSchema,
   renderReproducibilitySchema,
@@ -1129,6 +1130,7 @@ function rendererMcpRenderToolDefinitions(
                     "pending",
                     "busy",
                     "failed",
+                    "expired",
                     "unavailable",
                   ]),
                   sha256: z.string().nullable(),
@@ -1707,6 +1709,12 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
             .object({
               revisionId,
               offset: z.number().int().nonnegative().optional(),
+              includeDirectEdits: z
+                .boolean()
+                .optional()
+                .describe(
+                  "Include direct file edits alongside Draft saves. Defaults to Draft saves only.",
+                ),
             })
             .strict()
             .optional(),
@@ -1727,7 +1735,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                     .object({
                       id: z.string(),
                       parentRevisionId: revisionId.nullable(),
-                      draftVersion: version,
+                      draftVersion: version.nullable(),
                       conditionsVersion: version.nullable(),
                       description: z.string(),
                       createdAt: z.string(),
@@ -2055,7 +2063,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           projectId,
           version: draftVersion,
           displayName,
-          description: z.string().trim().max(1000).optional(),
+          ...projectRevisionChangeSchema.shape,
         })
         .strict(),
       outputSchema: operationOutput(
@@ -2204,7 +2212,13 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       title: translate("editSavedProjectFile"),
       description: translate("copyAnExactSavedRevisionReplace"),
       inputSchema: z
-        .object({ projectId, revisionId, file: sourceFileSchema })
+        .object({
+          projectId,
+          revisionId,
+          file: sourceFileSchema,
+          ...projectRevisionChangeSchema.shape,
+          idempotencyKey,
+        })
         .strict(),
       outputSchema: operationOutput(
         "update_project_file",
@@ -2222,7 +2236,13 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       title: translate("removeSavedProjectFile"),
       description: translate("copyAnExactSavedRevisionRemove"),
       inputSchema: z
-        .object({ projectId, revisionId, path: z.string().min(1).max(2048) })
+        .object({
+          projectId,
+          revisionId,
+          path: z.string().min(1).max(2048),
+          ...projectRevisionChangeSchema.shape,
+          idempotencyKey,
+        })
         .strict(),
       outputSchema: operationOutput(
         "delete_project_file",

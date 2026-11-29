@@ -36,6 +36,11 @@ describe("scheduled cleanup", () => {
     try {
       seedLegacyDeletedProjects(db);
       db.migrate();
+      expect(
+        db.raw
+          .prepare("SELECT MAX(version) AS version FROM schema_migrations")
+          .get(),
+      ).toEqual({ version: 34 });
 
       // New deletions complete the same scrub immediately.
       const projects = new ProjectOperations(db);
@@ -83,10 +88,12 @@ describe("scheduled cleanup", () => {
             "SELECT * FROM project_document_conditions WHERE project_id='legacy' ORDER BY version",
           )
           .all();
-      const change = () =>
+      const changes = () =>
         db.raw
-          .prepare("SELECT * FROM project_revision_changes WHERE id='change'")
-          .get();
+          .prepare(
+            "SELECT * FROM project_revision_changes WHERE project_id='legacy' ORDER BY id",
+          )
+          .all();
       const review = () =>
         db.raw
           .prepare("SELECT * FROM project_pdf_reviews WHERE id='review'")
@@ -108,10 +115,11 @@ describe("scheduled cleanup", () => {
       ];
       const before = retainedHistory();
       const legacyConditions = conditions();
-      const legacyChange = change();
+      const legacyChanges = changes();
       const legacyReview = review();
       expect(backlog()).toEqual({ count: 101 });
       expect(legacyConditions).toHaveLength(3);
+      expect(legacyChanges).toHaveLength(2);
 
       // Fail after both redactions to check that they roll back with progress.
       db.raw.exec(`
@@ -126,7 +134,7 @@ describe("scheduled cleanup", () => {
       });
       expect(backlog()).toEqual({ count: 2 });
       expect(conditions()).toEqual(legacyConditions);
-      expect(change()).toEqual(legacyChange);
+      expect(changes()).toEqual(legacyChanges);
       expect(review()).toEqual(legacyReview);
 
       db.raw.exec("DROP TRIGGER interrupt_project_scrub");
@@ -141,7 +149,9 @@ describe("scheduled cleanup", () => {
           .get(),
       ).toEqual({ count: 3 });
       expect(conditions()).toEqual(legacyConditions.slice(0, 2));
-      expect(change()).toEqual({ ...legacyChange, description: "" });
+      expect(changes()).toEqual(
+        legacyChanges.map((change) => ({ ...change, description: "" })),
+      );
       expect(review()).toEqual({
         ...legacyReview,
         review_json: JSON.stringify({
@@ -1185,9 +1195,9 @@ describe("scheduled cleanup", () => {
 
 function seedLegacyDeletedProjects(db: RendererDatabase) {
   const migrations = new URL("../deploy/migrations/", import.meta.url);
-  // Schema 29 predates the scrub in ProjectOperations.delete.
+  // Schema 33 supports direct revision changes and predates the scrub.
   for (const name of readdirSync(migrations)
-    .filter((name) => /^0(?:0[1-9]|[12][0-9])_.*\.sql$/.test(name))
+    .filter((name) => /^0(?:0[1-9]|[12][0-9]|3[0-3])_.*\.sql$/.test(name))
     .sort()) {
     db.raw.exec(readFileSync(new URL(name, migrations), "utf8"));
   }
@@ -1223,7 +1233,9 @@ function seedLegacyDeletedProjects(db: RendererDatabase) {
     FROM web_principals WHERE user_id='legacy-owner';
     INSERT INTO project_adopted_revisions VALUES ('legacy','revision','${old}');
     INSERT INTO project_protected_revisions VALUES ('legacy','parent');
-    INSERT INTO project_revision_changes VALUES ('change','legacy','revision','parent',1,2,'Private description','${old}');
+    INSERT INTO project_revision_changes
+    VALUES ('change','legacy','revision','parent',1,1,'Private Draft description','${old}'),
+           ('direct-change','legacy','revision','parent',NULL,2,'Private direct edit description','${old}');
     INSERT INTO project_pdf_reviews VALUES (
       'review','legacy','revision','reviewed-job','${"b".repeat(64)}','sha256:test',1,
       '{"checks":[{"type":"visual","status":"passed","pages":[1],"note":"Private note"},{"type":"machine","status":"not_checked"}],"guideVersion":"v1"}',

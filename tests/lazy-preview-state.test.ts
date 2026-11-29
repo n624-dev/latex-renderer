@@ -100,6 +100,7 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
         details: { previewErrorCode: "INSUFFICIENT_STORAGE", retryable: true },
       };
       await expect(pending).rejects.toMatchObject(failure);
+      await expect(pending).rejects.toHaveProperty("details", failure.details);
       await expect(
         waitForPreview(f.database, f.job.id, 2),
       ).rejects.toMatchObject(failure);
@@ -142,6 +143,7 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
           expect(result.reason as unknown).toMatchObject({
             code: "PREVIEW_PENDING",
             status: 503,
+            details: { retryAfterSeconds: 2 },
           });
       }
       expect(f.database.jobs.get(f.job.id)?.completed_at).toBe(original);
@@ -149,6 +151,37 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
       expect(f.database.previews.claim("worker", now)?.page).toBe(2);
       expect(f.database.previews.claim("worker", now)).toBeUndefined();
     } finally {
+      await f.close();
+    }
+  });
+  it("reports busy when the wait limit is reached", async () => {
+    const f = await fixture();
+    const controller = new AbortController();
+    const waiters = Promise.allSettled(
+      Array.from({ length: 32 }, () =>
+        waitForPreview(
+          f.database,
+          f.job.id,
+          2,
+          {},
+          {
+            signal: controller.signal,
+          },
+        ),
+      ),
+    );
+    try {
+      await expect(
+        waitForPreview(f.database, f.job.id, 3),
+      ).rejects.toMatchObject({
+        code: "PREVIEW_BUSY",
+        status: 503,
+        details: { retryAfterSeconds: 2 },
+      });
+      expect(f.database.previews.get(f.job.id, 3)).toBeUndefined();
+    } finally {
+      controller.abort();
+      await waiters;
       await f.close();
     }
   });
@@ -162,7 +195,7 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
       await f.close();
     }
   });
-  it.each(["changed-pdf", "deleting", "expired"])(
+  it.each(["changed-pdf", "deleting", "missing-pdf"])(
     "does not queue from a %s document",
     async (state) => {
       const f = await fixture();
@@ -173,20 +206,82 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
             .run("0".repeat(64), f.pdf.id);
         if (state === "deleting")
           f.database.jobs.markDeleting(f.job.id, new Date().toISOString());
-        if (state === "expired")
+        if (state === "missing-pdf") {
           f.database.raw
-            .prepare(
-              "UPDATE jobs SET completed_at='2000-01-01T00:00:00.000Z' WHERE id=?",
-            )
-            .run(f.job.id);
+            .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+            .run("2000-01-01T00:00:00.000Z", f.job.id);
+          f.database.raw
+            .prepare("DELETE FROM artifacts WHERE id=?")
+            .run(f.pdf.id);
+        }
         await expect(
           waitForPreview(f.database, f.job.id, 2),
-        ).rejects.toMatchObject({ status: 404 });
+        ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND", status: 404 });
+        expect(f.database.previews.get(f.job.id, 2)).toBeUndefined();
       } finally {
         await f.close();
       }
     },
   );
+  it("reports expiry at the retention cutoff for generated and ungenerated pages", async () => {
+    const f = await fixture();
+    try {
+      const completedAt = f.database.jobs.get(f.job.id)?.completed_at;
+      if (!completedAt) throw new Error("Missing fixture completion time");
+      const policy = {
+        retentionHours: 1,
+        now: Date.parse(completedAt) + 3_600_000,
+      };
+      for (const page of [1, 2]) {
+        const request = waitForPreview(f.database, f.job.id, page, policy);
+        await expect(request).rejects.toMatchObject({
+          code: "PREVIEW_EXPIRED",
+          status: 410,
+        });
+        await expect(request).rejects.toHaveProperty("details", {
+          retryable: false,
+        });
+        expect(f.database.previews.get(f.job.id, page)).toBeUndefined();
+      }
+      f.database.raw
+        .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+        .run("2000-01-01T00:00:00.000Z", f.job.id);
+      expect(() =>
+        f.renders.previewPages(
+          { userId: "pipeline_other", scopes: ["mcp:read"] },
+          f.job.id,
+          f.pdf.sha256,
+          [2],
+        ),
+      ).toThrow(
+        expect.objectContaining({ code: "JOB_NOT_FOUND", status: 404 }),
+      );
+    } finally {
+      await f.close();
+    }
+  });
+  it("reports expiry when retention ends during a wait", async () => {
+    const f = await fixture();
+    try {
+      const pending = waitForPreview(
+        f.database,
+        f.job.id,
+        2,
+        {},
+        { timeoutMs: 100 },
+      );
+      expect(f.database.previews.get(f.job.id, 2)?.status).toBe("queued");
+      f.database.raw
+        .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+        .run("2000-01-01T00:00:00.000Z", f.job.id);
+      await expect(pending).rejects.toMatchObject({
+        code: "PREVIEW_EXPIRED",
+        status: 410,
+      });
+    } finally {
+      await f.close();
+    }
+  });
   it("accepts only bounded sandbox PDF page metadata and the first verified PNG", async () => {
     const f = await fixture(false);
     try {

@@ -9,7 +9,10 @@ export type { DocumentProbeRow } from "./repositories/document-probes.js";
 import { DocumentProbesRepository } from "./repositories/document-probes.js";
 import { PdfInspectionsRepository } from "./repositories/pdf-inspections.js";
 export { ProjectStorage } from "./project-storage.js";
-export { ProjectDocumentState } from "./project-document-state.js";
+export {
+  ProjectDocumentState,
+  type RevisionHistoryRequest,
+} from "./project-document-state.js";
 export { canRenderDraftPreview, jobTicketCredential } from "./job-credentials.js";
 export * from "./runtime-settings.js";
 export {
