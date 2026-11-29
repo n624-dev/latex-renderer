@@ -1,3 +1,4 @@
+import { readApiKeyReceipt } from "@latex-renderer/shared/api-key-receipt";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import { synchronizeDisplayLocale } from "../../browser-locale.js";
@@ -64,6 +65,7 @@ export function installAdmin(catalog: AdminCatalog): void {
   async function request(
     path: string,
     options: RequestInit = {},
+    receiptGuidance?: string,
   ): Promise<unknown> {
     const method = options.method ?? "GET";
     const headers = new Headers(options.headers);
@@ -74,13 +76,19 @@ export function installAdmin(catalog: AdminCatalog): void {
         throw new Error(adminMessage("reloadThePageToRefreshYour"));
       headers.set("X-CSRF-Token", csrfToken);
     }
-    const response = await fetch("/admin/api/v1" + path, {
+    const pending = fetch("/admin/api/v1" + path, {
       credentials: "same-origin",
       cache: "no-store",
       ...options,
       method,
       headers,
     });
+    return receiptGuidance === undefined
+      ? readResponse(await pending)
+      : readApiKeyReceipt(pending, readResponse, receiptGuidance);
+  }
+
+  async function readResponse(response: Response): Promise<unknown> {
     const text = await response.text();
     let value: unknown = null;
     if (text) {
