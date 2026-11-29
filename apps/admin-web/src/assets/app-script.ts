@@ -34,6 +34,7 @@ export interface AppBrowserConfig {
     canceled: string;
     delete: string;
     deleteConfirmation: string;
+    details: string;
     retry: string;
   }>;
 }
@@ -980,12 +981,14 @@ function installRender(
     results.hidden = false;
     items.replaceChildren();
     const cards = selected.map((task) => {
+      const card = document.createElement("div");
+      card.className = "render-result-card";
       const container = document.createElement("div");
-      container.className = "render-result-card";
       container.textContent = appMessage("taskWaitingToStart", {
         task: task.label,
       });
-      items.append(container);
+      card.append(container);
+      items.append(card);
       return { task, container };
     });
     // Every entrypoint from a ZIP retains the same immutable byte array.
@@ -1048,7 +1051,16 @@ function installRender(
             },
           ),
         );
-        history.replaceState(null, "", `/app/jobs/${ticket.jobId}/`);
+        const detailPath = `/app/jobs/${encodeURIComponent(ticket.jobId)}/`;
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        const detail = document.createElement("a");
+        detail.className = "button secondary";
+        detail.href = detailPath;
+        detail.textContent = jobActionLabels.details;
+        actions.append(detail);
+        container.after(actions);
+        history.replaceState(null, "", detailPath);
         if (
           !(await followJob(
             fetcher,
