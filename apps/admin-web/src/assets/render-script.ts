@@ -1,5 +1,5 @@
 import type { AdminMessage } from "../admin-messages.js";
-import type { JobRetryResponse } from "@latex-renderer/contracts";
+import type { JobResponse, JobRetryResponse } from "@latex-renderer/contracts";
 import {
   DEFAULT_RESOURCE_LIMITS,
   type ResourceLimits,
@@ -111,6 +111,7 @@ export interface BrowserJobStatus {
   artifacts: BrowserJobArtifact[];
   previews: BrowserJobArtifact[];
   previewPageCount?: number;
+  previewRecovery?: NonNullable<JobResponse["previewRecovery"]>;
   engine?: string;
   runtimeDigest?: string;
   previousRuntimeDigest?: string;
@@ -461,6 +462,34 @@ export function parseJobStatus(
       record.previewPageCount > 100)
   )
     throw new Error("プレビューページ数が不正です。");
+  let previewRecovery: BrowserJobStatus["previewRecovery"];
+  if (record.previewRecovery !== undefined) {
+    if (
+      typeof record.previewRecovery !== "object" ||
+      record.previewRecovery === null
+    )
+      throw new Error("プレビュー再試行の形式が不正です。");
+    const { page, state, errorCode, retryable, retryUrl } =
+      record.previewRecovery as Record<string, unknown>;
+    const expectedRetryUrl = retryable
+      ? `/api/v1/jobs/${expectedJobId}/previews/page-1.png`
+      : null;
+    if (
+      page !== 1 ||
+      (state !== "missing" && state !== "failed") ||
+      (errorCode !== null && typeof errorCode !== "string") ||
+      typeof retryable !== "boolean" ||
+      retryUrl !== expectedRetryUrl
+    )
+      throw new Error("プレビュー再試行の形式が不正です。");
+    previewRecovery = {
+      page,
+      state,
+      errorCode,
+      retryable,
+      retryUrl: expectedRetryUrl,
+    };
+  }
   let stages: BrowserJobStatus["stages"];
   if (record.stages !== undefined) {
     const value = record.stages;
@@ -520,6 +549,7 @@ export function parseJobStatus(
     ...(record.previewPageCount === undefined
       ? {}
       : { previewPageCount: record.previewPageCount }),
+    ...(previewRecovery && { previewRecovery }),
     ...(stages === undefined ? {} : { stages }),
     ...(typeof record.engine === "string" ? { engine: record.engine } : {}),
     ...(typeof record.runtimeDigest === "string" &&

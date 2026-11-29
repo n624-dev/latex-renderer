@@ -52,6 +52,7 @@ describe("MCP core", () => {
   it.each([
     { count: undefined, generated: 0 },
     { count: 0, generated: 0 },
+    { count: 1, generated: 0 },
     { count: 12, generated: 1 },
     { count: 12, generated: 12 },
   ])(
@@ -78,6 +79,15 @@ describe("MCP core", () => {
           downloadUrl: `/api/v1/jobs/${id}/previews/page-${i + 1}.png`,
         })),
         ...(count === undefined ? {} : { previewPageCount: count }),
+        ...(count === 1 && {
+          previewRecovery: {
+            page: 1,
+            state: "missing",
+            errorCode: null,
+            retryable: true,
+            retryUrl: `/api/v1/jobs/${id}/previews/page-1.png`,
+          },
+        }),
       };
       class FixtureClient extends RendererClient {
         override renewJobTicket() {
@@ -99,6 +109,17 @@ describe("MCP core", () => {
       const output = await operations.getRenderStatus(id);
       expect(output.result?.job.previewPageCount).toBe(count);
       expect(output.result?.job.previews).toHaveLength(generated);
+      expect(output.result?.job.previewRecovery).toEqual(
+        count === 1
+          ? {
+              page: 1,
+              state: "missing",
+              errorCode: null,
+              retryable: true,
+              retryTool: "download_render_artifacts",
+            }
+          : undefined,
+      );
       expect(assertValidMcpOutput(output)).toEqual(output);
     },
   );
