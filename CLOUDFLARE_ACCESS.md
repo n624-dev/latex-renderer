@@ -101,6 +101,11 @@ The remotely managed Tunnel is the production source of truth. Start from `deplo
 9. `/api/*` → Renderer API, port 3100
 10. hostname catch-all → Web, port 3101
 
-Tunnel and Standalone Nginx share the rules for OAuth discovery, MCP, and loopback relay paths. Public Cloudflare Gateway Worker routes intercept the documented reservation routes before the Tunnel. Standalone handles those routes in Nginx and forwards them to its local Gateway. Use `/admin/api/v1/` for requests through either ingress.
+Tunnel and Standalone Nginx share the rules for OAuth discovery, MCP, and loopback relay paths. Public Cloudflare Gateway Worker routes intercept the documented reservation routes before the Tunnel. Standalone handles those routes in Nginx and forwards them to its local Gateway.
+
+Use `/admin/api/v1` for Admin API clients on either ingress. Standalone also
+serves `/admin/v1` as a compatibility alias. On Cloudflare, neither Worker
+matches `/admin/v1`, so the Tunnel sends those requests to Web under the
+`/admin/*` rule. The alias is unavailable as an Admin API route on Cloudflare.
 
 Run `deploy/scripts/validate-unified-routing.sh` against a local copy before applying equivalent remote rules. Actual dashboard/API configuration is a deployment operation and is not changed merely by merging this repository.
