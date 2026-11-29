@@ -74,6 +74,12 @@ function renderTexOperation(operation: TexOperation | null,reconnecting=false){c
 async function texEnvironment(){
   const signal=beginManagerWatch();
   const aborted=()=>signal.aborted;
+  let watchSignal = signal;
+  const watchNewOperation = (operation: TexOperation | null) => {
+    if (!operation?.id || watchSignal.aborted) return;
+    watchSignal = beginManagerWatch();
+    startTexOperation(operation, watchSignal);
+  };
   const responses=await Promise.all([
     request('/tex-environment/state',{signal}) as Promise<TexState>,
     request('/tex-environment/images',{signal}) as Promise<TexImages>,
@@ -101,15 +107,50 @@ async function texEnvironment(){
   const countryForm=requireElement<HTMLFormElement>(document,'#tex-country-form');
   countryForm.onsubmit=adminAction(async (e: SubmitEvent)=>{e.preventDefault();const raw=formText(new FormData(countryForm),'country','').trim().toUpperCase();if(!/^[A-Z]{2}$/.test(raw)){err.textContent=adminMessage("enterATwoLetterIsoCountry");return}await request('/tex-environment/country',{method:'POST',...jsonBody({country:raw})});ok.textContent=adminMessage("countryPreferenceSaved");await texEnvironment()});
   requireElement<HTMLButtonElement>(document,'#tex-country-clear').onclick=adminAction(async()=>{await request('/tex-environment/country',{method:'POST',...jsonBody({country:null})});ok.textContent=adminMessage("countryOverrideRemoved");await texEnvironment()});
-  requireElement<HTMLButtonElement>(document,'#tex-apply').onclick=()=>{try{const input=collectTexApply();const languageText=input.languages.length?input.languages.join(', '):adminMessage("none");confirmDialog({title:adminMessage("changeTexEnvironment"),description:adminMessage("buildAndVerifyTheEnvironmentUsing"),summary:("<dl class=\"details\"><dt>"+esc(adminMessage("version"))+"</dt><dd>")+esc(texSelectorDisplay(input.selector))+("</dd><dt>"+esc(adminMessage("language"))+"</dt><dd>")+esc(languageText)+("</dd><dt>"+esc(adminMessage("automaticUpdatesToTheLatestVersion"))+"</dt><dd>")+(input.autoUpdate?adminMessage("enabled"):adminMessage("disabled"))+("</dd><dt>"+esc(adminMessage("buildImagesForUnpublishedDates"))+"</dt><dd>")+(input.rebuildIfMissing?adminMessage("allow"):adminMessage("doNotAllow"))+'</dd></dl>',reason:true,submitLabel:adminMessage("fetchVerifyAndApply"),successMessage:adminMessage("texEnvironmentOperationStarted"),reload:false,onSubmit:f=>request('/tex-environment/apply',{method:'POST',...jsonBody({...input,reason:formText(f,'reason').trim()})}) as Promise<TexOperation>,afterSuccess:startTexOperation})}catch(e){err.textContent=e instanceof Error?e.message:String(e)}};
+  requireElement<HTMLButtonElement>(document,'#tex-apply').onclick=()=>{try{const input=collectTexApply();const languageText=input.languages.length?input.languages.join(', '):adminMessage("none");confirmDialog({title:adminMessage("changeTexEnvironment"),description:adminMessage("buildAndVerifyTheEnvironmentUsing"),summary:("<dl class=\"details\"><dt>"+esc(adminMessage("version"))+"</dt><dd>")+esc(texSelectorDisplay(input.selector))+("</dd><dt>"+esc(adminMessage("language"))+"</dt><dd>")+esc(languageText)+("</dd><dt>"+esc(adminMessage("automaticUpdatesToTheLatestVersion"))+"</dt><dd>")+(input.autoUpdate?adminMessage("enabled"):adminMessage("disabled"))+("</dd><dt>"+esc(adminMessage("buildImagesForUnpublishedDates"))+"</dt><dd>")+(input.rebuildIfMissing?adminMessage("allow"):adminMessage("doNotAllow"))+'</dd></dl>',reason:true,submitLabel:adminMessage("fetchVerifyAndApply"),successMessage:adminMessage("texEnvironmentOperationStarted"),reload:false,onSubmit:f=>request('/tex-environment/apply',{method:'POST',...jsonBody({...input,reason:formText(f,'reason').trim()})}) as Promise<TexOperation>,afterSuccess:watchNewOperation})}catch(e){err.textContent=e instanceof Error?e.message:String(e)}};
   for(const [id,path,title,danger,description] of [
     ['tex-refresh-latest','refresh',adminMessage("checkForTheLatestVersion"),false,adminMessage("fetchAndVerifyTheLatestVersion")],
     ['tex-rollback','rollback',adminMessage("restoreThePreviousWorkingEnvironment"),true,adminMessage("switchToThePreviousWorkingEnvironment")],
     ['tex-revalidate','revalidate',adminMessage("verifyTheCurrentEnvironmentAgain"),false,adminMessage("runVerificationInTheCurrentEnvironment")],
     ['tex-cleanup','cleanup',adminMessage("cleanUpUnusedImages"),false,adminMessage("removeUnusedLocalImagesWhileProtecting")]
-  ] as const){const button=document.querySelector<HTMLButtonElement>('#'+id);if(!button)continue;button.onclick=()=>confirmDialog({title,reason:true,summary:'<p>'+esc(description)+'</p>',submitLabel:title,danger,successMessage:adminMessage("operationStarted"),reload:false,onSubmit:f=>request('/tex-environment/'+path,{method:'POST',...jsonBody({reason:formText(f,'reason').trim()})}) as Promise<TexOperation>,afterSuccess:startTexOperation})}
-  const inventoryForm=requireElement<HTMLFormElement>(document,'#tex-inventory-form');
-  inventoryForm.onsubmit=adminAction(async (e: SubmitEvent)=>{e.preventDefault();const f=new FormData(inventoryForm),kind=formText(f,'kind'),query=formText(f,'query','').trim(),data=await request('/tex-environment/inventory/'+kind+(query?'?q='+encodeURIComponent(query):'')) as TexInventory,target=requireElement<HTMLElement>(document,'#tex-inventory-result'),summary=document.createElement('p'),pre=document.createElement('pre');summary.className='muted';summary.textContent=adminMessage("itemCount",{count:new Intl.NumberFormat(document.documentElement.lang).format(data.total)})+(data.truncated?adminMessage("showingTheFirst500Entries"):'');pre.textContent=data.items.join('\n');target.replaceChildren(summary,pre)});
+  ] as const){const button=document.querySelector<HTMLButtonElement>('#'+id);if(!button)continue;button.onclick=()=>confirmDialog({title,reason:true,summary:'<p>'+esc(description)+'</p>',submitLabel:title,danger,successMessage:adminMessage("operationStarted"),reload:false,onSubmit:f=>request('/tex-environment/'+path,{method:'POST',...jsonBody({reason:formText(f,'reason').trim()})}) as Promise<TexOperation>,afterSuccess:watchNewOperation})}
+  const inventoryForm = requireElement<HTMLFormElement>(
+    out,
+    "#tex-inventory-form",
+  );
+  const inventoryResult = requireElement<HTMLElement>(
+    out,
+    "#tex-inventory-result",
+  );
+  inventoryForm.onsubmit = adminAction(async () => {
+    if (watchSignal.aborted) return;
+    const signal = watchSignal;
+    const form = new FormData(inventoryForm);
+    const kind = formText(form, "kind");
+    const query = formText(form, "query", "").trim();
+    const data = await (
+      request(
+        "/tex-environment/inventory/" +
+          kind +
+          (query ? "?q=" + encodeURIComponent(query) : ""),
+        { signal },
+      ) as Promise<TexInventory>
+    ).catch((error: unknown) => {
+      if (!signal.aborted) throw error;
+    });
+    if (signal.aborted || data === undefined) return;
+    const summary = document.createElement("p");
+    summary.className = "muted";
+    summary.textContent =
+      adminMessage("itemCount", {
+        count: new Intl.NumberFormat(document.documentElement.lang).format(
+          data.total,
+        ),
+      }) + (data.truncated ? adminMessage("showingTheFirst500Entries") : "");
+    const pre = document.createElement("pre");
+    pre.textContent = data.items.join("\n");
+    inventoryResult.replaceChildren(summary, pre);
+  });
   const operationId=state.activeOperationId||state.lastOperationId;
   if(operationId){
     const operation=await (request('/tex-environment/operations/'+encodeURIComponent(operationId),{signal}) as Promise<TexOperation>)
@@ -121,11 +162,11 @@ async function texEnvironment(){
 }
 function collectTexApply(){const mode=requireElement<HTMLSelectElement>(document,'#tex-image-mode').value,raw=requireElement<HTMLInputElement>(document,'#tex-image-value').value.trim();let selector: TexSelector;if(mode==='latest')selector={mode:'latest',value:null};else if(mode==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(raw))selector={mode,value:raw};else if(mode==='weekly'&&/^\d{4}-W\d{2}$/.test(raw))selector={mode,value:raw};else if(mode==='digest'&&/^sha256:[a-f0-9]{64}$/.test(raw))selector={mode,value:raw};else throw new Error(adminMessage("invalidImageSelector"));return{selector,languages:[...document.querySelectorAll<HTMLInputElement>('input[name="tex-language"]:checked')].map(x=>x.value),autoUpdate:selector.mode==='latest'&&requireElement<HTMLInputElement>(document,'#tex-auto-update').checked,rebuildIfMissing:requireElement<HTMLInputElement>(document,'#tex-rebuild-missing').checked}}
 function texOperationPending(operation: TexOperation){return operation.status==='running'}
-function startTexOperation(operation: TexOperation | null,signal?: AbortSignal) {
+function startTexOperation(operation: TexOperation,signal: AbortSignal) {
   const target=document.querySelector('#tex-operation');
-  if(!operation?.id||!target)return;
+  if(!operation.id||!target)return;
   void adminAction(()=>watchManagerOperation(operation,{
-    signal:signal||beginManagerWatch(),endpoint:'/tex-environment/operations/',target,
+    signal,endpoint:'/tex-environment/operations/',target,
     pending:texOperationPending,render:renderTexOperation,
     reconnectMessage:adminMessage("couldNotReconnectToTheAdmin"),
     maxFailures:40,
