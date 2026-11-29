@@ -17,9 +17,14 @@ export function updaterStatus(options?: {
   slots?: UpdaterSlots;
   runningRoot?: string;
 }): Promise<UpdaterStatus>;
+export function applicationOutcome(operation: {
+  status: string;
+  interrupted?: boolean;
+}): string;
 export function updateOutcome(
   operation: {
     status: string;
+    interrupted?: boolean;
     type: string;
     finishedAt?: string | null;
     expectedUpdater?: UpdaterIdentity | null;

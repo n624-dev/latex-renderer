@@ -56,6 +56,7 @@ export const english = {
   appUpdateScope:
     "{scope}: View application update status or request update operations. Only owners can change update policy, refresh, apply or roll back. The reason is always recorded.",
   applicationUpdate: "Application update",
+  applicationUpdateInterrupted: "Application update interrupted",
   applicationUpdateOperationFailed: "Application update: operation failed",
   applicationUpdateOperationStarted: "Application update: operation started",
   applicationUpdatePolicySaved: "Application update policy saved.",
