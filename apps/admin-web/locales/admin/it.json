@@ -45,6 +45,7 @@
   "apiKeys": "Chiavi API",
   "appUpdateScope": "{scope}: consulta lo stato degli aggiornamenti o richiedi operazioni. Solo i proprietari possono cambiare la politica, aggiornare i dati, applicare aggiornamenti o ripristinare versioni. Il motivo viene sempre registrato.",
   "applicationUpdate": "Aggiornamento dell’applicazione",
+  "applicationUpdateInterrupted": "Aggiornamento dell’applicazione interrotto",
   "applicationUpdateOperationFailed": "Aggiornamento dell’applicazione: operazione non riuscita.",
   "applicationUpdateOperationStarted": "Aggiornamento dell’applicazione: operazione avviata.",
   "applicationUpdatePolicySaved": "Criteri di aggiornamento dell’applicazione salvati.",
