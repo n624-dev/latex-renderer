@@ -33,6 +33,7 @@ import {
   renderEngineSchema,
   renderOutputsSchema,
   jobStagesSchema,
+  previewRecoverySchema,
   type JobArtifact,
   type JobResponse,
   type RenderOutput,
@@ -163,6 +164,9 @@ const jobSchema = z
     artifacts: z.array(artifactSchema),
     previews: z.array(artifactSchema),
     previewPageCount: z.number().int().nonnegative().optional(),
+    previewRecovery: previewRecoverySchema
+      .extend({ retryTool: z.literal("download_render_artifacts").nullable() })
+      .optional(),
     sourceId: z.string().nullable().optional(),
     entrypoint: z.string().optional(),
     engine: renderEngineSchema.optional(),
@@ -758,6 +762,7 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
 }
 
 function summarizeJob(job: JobResponse): z.infer<typeof jobSchema> {
+  const recovery = job.previewRecovery;
   return {
     id: job.id,
     status: job.status,
@@ -774,6 +779,12 @@ function summarizeJob(job: JobResponse): z.infer<typeof jobSchema> {
     ...(job.previewPageCount === undefined
       ? {}
       : { previewPageCount: job.previewPageCount }),
+    ...(recovery && {
+      previewRecovery: {
+        ...previewRecoverySchema.parse(recovery),
+        retryTool: recovery.retryable ? "download_render_artifacts" : null,
+      },
+    }),
     ...(job.sourceId === undefined ? {} : { sourceId: job.sourceId }),
     ...(job.entrypoint === undefined ? {} : { entrypoint: job.entrypoint }),
     ...(job.engine === undefined ? {} : { engine: job.engine }),

@@ -121,11 +121,10 @@ export class AdminJobsService {
             : null,
       };
     };
-    const previewDocument = this.deps.database.previews.verifiedPdf(id, {
-      retentionHours: this.deps.artifactRetentionHours ?? 24,
-    })
-      ? this.deps.database.previews.document(id)
-      : undefined;
+    const { document: previewDocument, recovery } =
+      this.deps.database.previews.resultMetadata(id, {
+        retentionHours: this.deps.artifactRetentionHours ?? 24,
+      });
     return {
       id: row.id,
       user_id: row.user_id,
@@ -168,6 +167,14 @@ export class AdminJobsService {
       ...(previewDocument
         ? { preview_page_count: previewDocument.page_count }
         : {}),
+      ...(recovery && {
+        preview_recovery: {
+          ...recovery,
+          retryUrl: recovery.retryable
+            ? `/admin/api/v1/jobs/${encodeURIComponent(id)}/previews/page-${recovery.page}.png`
+            : null,
+        },
+      }),
     };
   }
 
