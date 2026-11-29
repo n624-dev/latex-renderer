@@ -13,7 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { describe, expect, it } from "vitest";
-import { clientConnections } from "../packages/setup-core/src/index.js";
+import {
+  clientConnections,
+  type SetupStatus,
+} from "../packages/setup-core/src/index.js";
 import { PUBLIC_ORIGIN } from "../packages/shared/src/index.js";
 
 const environmentCredential = {
@@ -209,6 +212,80 @@ describe("CLI structured output", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform === "win32").each([
+    { command: "setup.status", args: ["setup", "status"] },
+    { command: "doctor", args: ["doctor"] },
+  ])(
+    "reports the explicit connection in $command",
+    async ({ command, args }) => {
+      const home = await mkdtemp(join(tmpdir(), "latex-cli-setup-profile-"));
+      const env = {
+        HOME: home,
+        XDG_CONFIG_HOME: home,
+        LATEX_RENDER_INSTALL_DIRECTORY: join(home, "missing"),
+        LATEX_RENDER_BIN_DIRECTORY: join(home, "bin"),
+        LATEX_RENDER_API_KEY: undefined,
+      };
+      const key = `lrk_${"a".repeat(32)}_${"B".repeat(43)}`;
+      const origin = "https://work.example";
+      const message = `Renderer connection: work · ${origin}`;
+      try {
+        const connections = clientConnections({ home, env });
+        await connections.save("standard", PUBLIC_ORIGIN, key);
+        await connections.save("work", origin, key);
+
+        const human = run([...args, "--profile", "work"], undefined, env);
+        expect(human.status).toBe(2);
+        expect(human.stdout).toContain(message);
+        expect(human.stdout).not.toContain(key);
+
+        const overrides = {
+          ...env,
+          LATEX_RENDER_PROFILE: "standard",
+          LATEX_RENDER_BASE_URL: "https://override.example",
+          LATEX_RENDER_API_KEY: "environment-test-key",
+        };
+        const report = run(
+          ["--profile", "work", ...args, "--json"],
+          undefined,
+          overrides,
+        );
+        expect(report.status).toBe(2);
+        expect(report.stderr).toBe("");
+        expect(report.stdout).not.toContain(key);
+        expect(report.stdout).not.toContain(overrides.LATEX_RENDER_API_KEY);
+        const output = JSON.parse(report.stdout) as { result: SetupStatus };
+        expect(output).toMatchObject({
+          success: true,
+          command,
+          result: { status: "not_installed" },
+        });
+        expect(output.result.checks).toContainEqual({
+          id: "credential",
+          status: "pass",
+          message,
+        });
+
+        const missing = run(
+          ["--profile", "missing", ...args, "--json"],
+          undefined,
+          overrides,
+        );
+        expect(missing.status).toBe(2);
+        const missingOutput = JSON.parse(missing.stdout) as {
+          result: SetupStatus;
+        };
+        expect(missingOutput.result.checks).toContainEqual({
+          id: "credential",
+          status: "fail",
+          message: "No renderer connection named missing",
+        });
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.skipIf(process.platform === "win32")(
     "selects, replaces and removes a saved connection with CLI commands",
