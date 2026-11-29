@@ -138,6 +138,7 @@ export async function proxyGatewayJson(input: {
   const upstreamUrl = new URL(input.upstreamPath, "http://internal-api.local");
   if (
     upstreamUrl.pathname === "/internal/v1/environment" ||
+    upstreamUrl.pathname === "/internal/v1/pdf-inspections/compare" ||
     /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/manifest$/.test(upstreamUrl.pathname)
   ) {
     const prefer = input.request.headers.get("Prefer");

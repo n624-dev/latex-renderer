@@ -42,6 +42,7 @@ render() {
     --pids-limit 128 --memory 1g --memory-swap 1g --cpus 1.5 \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m \
     --env LATEX_ENGINE=lualatex --env LATEX_OUTPUTS=pdf \
+    --env LATEX_RENDER_TELEMETRY=1 \
     --env LATEX_RENDER_STAGE=pdf --env LATEX_FIRST_PREVIEW=deferred \
     --env SOURCE_DATE_EPOCH=1714998840 --env FORCE_SOURCE_DATE=1 --env TZ=UTC \
     --mount "type=bind,src=$root/input,dst=/work/input,readonly" "$@" \
@@ -74,6 +75,9 @@ render() {
 }
 
 render cold
+tab=$(printf '\t')
+grep -Eq "^RENDERER_RESOURCE${tab}runtime${tab}/opt/texlive/2026/texmf-dist/tex/latex/base/article[.]cls${tab}latex${tab}[0-9]+$" "$root/cold.log"
+grep -Eq "^RENDERER_RESOURCES_END truncated=[01]$" "$root/cold.log"
 for extension in aux toc out bbl fdb_latexmk; do
   if [ -s "$root/cold/main.$extension" ]; then
     cp "$root/cold/main.$extension" "$root/seed/"

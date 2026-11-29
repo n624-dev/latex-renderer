@@ -102,6 +102,60 @@ renderer_oom_start=$(awk '$1=="oom_kill" {print $2}' /sys/fs/cgroup/memory.event
 emit_observation() {
   if [ "${LATEX_RENDER_TELEMETRY:-0}" = 1 ]; then printf "$@"; fi
 }
+# Recorder lines are evidence of reads from the final TeX pass. Match only
+# exact paths in the immutable inventory, and keep this off the public log.
+observe_resources() {
+  [ "${LATEX_RENDER_TELEMETRY:-0}" = 1 ] || return 0
+  recorder=$1
+  [ -f "$recorder" ] && [ ! -L "$recorder" ] && [ -s "$recorder" ] || return 0
+  [ -s /opt/renderer/resource-inventory.tsv ] || return 0
+  bytes=$(stat -c %s -- "$recorder") || return 0
+  clipped=0
+  if [ "$bytes" -gt 262144 ]; then clipped=1; fi
+  head -c 262144 -- "$recorder" | LC_ALL=C awk -F '\t' -v clipped="$clipped" '
+    FILENAME == "-" {
+      # Delay processing one line so a partial line at the cap is ignored.
+      if (NR > 1) observe(line)
+      line = $0
+      next
+    }
+    # Finish collecting paths before the first inventory record is processed.
+    FNR == 1 && !clipped { observe(line) }
+    $1 in paths {
+      owner = $2 "\t" $3
+      if ($1 in owners && owners[$1] != owner) ambiguous[$1] = 1
+      owners[$1] = owner
+    }
+    function observe(line,   path, scope) {
+      if (line ~ /^PWD /) { cwd = substr(line, 5); return }
+      if (line !~ /^INPUT /) return
+      path = substr(line, 7)
+      if (path ~ /^\/(opt\/(texlive|renderer)|usr\/share\/(fonts|texmf|texlive|poppler)|etc\/(fonts|texmf)|var\/lib\/texmf)\//) {
+        scope = "runtime"
+      } else if (path ~ /^\/work\/input\//) {
+        path = substr(path, 13)
+        scope = "source"
+      } else if (cwd == "/work/input" && path !~ /^\//) {
+        sub(/^\.\//, "", path)
+        scope = "source"
+      } else return
+      if (path == "" || path ~ /[[:cntrl:]\\]/ || path ~ /(^|\/)\.\.?($|\/)/ || path ~ /\/\//) return
+      if (path in paths) return
+      if (length(path) > 240 || count == 96) { limited = 1; return }
+      paths[path] = scope
+      order[++count] = path
+    }
+    END {
+      if (cwd == "") exit
+      for (i = 1; i <= count; i++) {
+        path = order[i]
+        fields = (!ambiguous[path] && (path in owners)) ? "\t" owners[path] : ""
+        printf "RENDERER_RESOURCE\t%s\t%s%s\n", paths[path], path, fields
+      }
+      printf "RENDERER_RESOURCES_END truncated=%d\n", (clipped || limited)
+    }
+  ' - /opt/renderer/resource-inventory.tsv || true
+}
 record_stage() {
   renderer_now=$(date +%s)
   renderer_peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || printf unknown)
@@ -247,6 +301,7 @@ if [ "$compile_status" -ne 0 ]; then
   fi
   exit "$compile_status"
 fi
+observe_resources "/work/output/${output_name%.pdf}.fls"
 
 if [ ! -f "/work/output/$output_name" ]; then
   printf '%s\n' 'renderer: entrypoint PDF was not produced' >> "$renderer_log"
@@ -373,6 +428,7 @@ if [ "$svg_requested" = true ]; then
     >> "$renderer_log" 2>&1
   capture_status=$?
   set -e
+  if [ "$render_stage" = svg ]; then observe_resources "$capture/objects.fls"; fi
   if [ "$capture_status" -eq 124 ] || [ "$capture_status" -eq 137 ]; then
     printf '%s\n' 'renderer: SVG capture timed out' >> "$renderer_log"
     exit 83

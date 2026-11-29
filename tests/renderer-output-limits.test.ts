@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   directorySize,
@@ -8,7 +10,10 @@ import {
   validateArtifacts,
 } from "../apps/renderer-worker/src/artifact-validator.js";
 import type { WorkerConfig } from "../apps/renderer-worker/src/config.js";
-import { generateMetadata } from "../apps/renderer-worker/src/metadata.js";
+import {
+  generateMetadata,
+  observeRendererTelemetry,
+} from "../apps/renderer-worker/src/metadata.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -90,6 +95,74 @@ describe("renderer output resource limits", () => {
     await expect(generateMetadata(root, 1, 10)).rejects.toThrow(
       "Renderer metadata input exceeds limit",
     );
+  });
+
+  it("matches exact recorder paths to the immutable inventory and reports bounds", async () => {
+    const root = await temporaryRoot();
+    const script = await readFile(new URL("../renderer/compile.sh", import.meta.url), "utf8");
+    const observer = script.slice(
+      script.indexOf("observe_resources() {"),
+      script.indexOf("record_stage() {"),
+    ).replaceAll("/opt/renderer/resource-inventory.tsv", '"$2"');
+    const recorder = join(root, "main.fls");
+    const inventory = join(root, "inventory.tsv");
+    const installed = "/opt/texlive/2026/texmf-dist/tex/latex/base/article.cls";
+    const ambiguous = "/opt/texlive/2026/texmf-dist/tex/latex/two.sty";
+    const unknown = "/usr/share/fonts/runtime-font.otf";
+    await writeFile(inventory, [
+      `${installed}\tlatex\t12345`,
+      `${ambiguous}\tone\t1`,
+      `${ambiguous}\ttwo\t2`,
+    ].join("\n") + "\n");
+    const read = async (lines: string[]) => {
+      await writeFile(recorder, lines.join("\n") + "\n");
+      const stdout = execFileSync("sh", ["-euc", `
+        LATEX_RENDER_TELEMETRY=1
+        ${observer}
+        observe_resources "$1" "$2"
+      `, "test", recorder, inventory]);
+      const stream = Readable.from([stdout]);
+      const telemetry = observeRendererTelemetry(stream);
+      await new Promise<void>((resolve) => stream.once("end", resolve));
+      return telemetry().recorderResources;
+    };
+    const records = [
+      "PWD /work/input",
+      "INPUT ./chapters/日本語 file.tex",
+      "INPUT /work/input/chapters/日本語 file.tex",
+      "INPUT /work/output/main.aux",
+      "INPUT ../secret",
+      "INPUT /opt/texlive/../secret",
+      "OUTPUT /work/input/not-an-input",
+      `INPUT ${ambiguous}`,
+      `INPUT ${unknown}`,
+      `INPUT ${installed}`, // last line, also the first inventory entry
+    ];
+    expect(await read(records)).toEqual({
+      evidence: "tex_recorder_final_pass",
+      truncated: false,
+      items: [
+        { scope: "source", path: "chapters/日本語 file.tex", state: "read", inventory: null },
+        ...[ambiguous, unknown].map((path) => ({
+          scope: "runtime", path, state: "read", inventory: { state: "unknown" },
+        })),
+        {
+          scope: "runtime",
+          path: installed,
+          state: "read",
+          inventory: { state: "installed", packageId: "latex", texLiveRevision: "12345" },
+        },
+      ],
+    });
+    expect(await read(["OUTPUT /work/output/main.aux"])).toBeUndefined();
+    const countBound = await read([
+      ...records,
+      ...Array.from({ length: 100 }, (_, i) => `INPUT /work/input/data-${i}`),
+    ]);
+    expect(countBound?.items).toHaveLength(96);
+    expect(countBound?.truncated).toBe(true);
+    const byteBound = await read([...records, "OUTPUT " + "x".repeat(262_144)]);
+    expect(byteBound).toMatchObject({ truncated: true, items: countBound?.items.slice(0, 4) });
   });
 
   it.each([

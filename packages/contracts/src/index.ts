@@ -130,11 +130,29 @@ export const rendererContainerLimitsSchema = z.strictObject({
   cpus: z.number().positive(),
   pids: z.int().positive(),
 });
+export const recorderResourcesSchema = z.strictObject({
+  evidence: z.literal("tex_recorder_final_pass"),
+  truncated: z.boolean(),
+  items: z.array(z.strictObject({
+    scope: z.enum(["source", "runtime"]),
+    path: z.string().min(1).max(240),
+    state: z.literal("read"),
+    inventory: z.discriminatedUnion("state", [
+      z.strictObject({
+        state: z.literal("installed"),
+        packageId: z.string().regex(/^[A-Za-z0-9._+-]{1,100}$/),
+        texLiveRevision: z.string().regex(/^\d{1,16}$/),
+      }),
+      z.strictObject({ state: z.literal("unknown") }),
+    ]).nullable(),
+  })).max(96),
+});
 export type RendererStageTelemetry = {
   runtimePhaseSeconds: z.infer<typeof runtimePhaseSecondsSchema>;
   runtimeBoundarySamples?: z.infer<typeof runtimeBoundarySamplesSchema>;
   workCacheFallbackReason?: z.infer<typeof workCacheFallbackReasonSchema>;
   containerLimits?: z.infer<typeof rendererContainerLimitsSchema>;
+  recorderResources?: z.infer<typeof recorderResourcesSchema>;
 };
 export const sourceRenderTicketRequestSchema = z
   .object({
