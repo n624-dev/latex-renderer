@@ -190,6 +190,21 @@ components:
           minimum: 1
           maximum: 100
           description: Total pages for a PDF supporting on-demand PNG generation
+        previewRecovery:
+          type: object
+          description: State of an unavailable first-page PNG for a retained PDF with on-demand preview support. Omitted when no recovery state applies.
+          required: [page, state, errorCode, retryable, retryUrl]
+          properties:
+            page: { type: integer, const: 1 }
+            state: { type: string, enum: [missing, failed] }
+            errorCode: { type: [string, "null"] }
+            retryable:
+              type: boolean
+              description: Whether the page can be requested again, subject to the preview queue and retry cooldown.
+            retryUrl:
+              type: [string, "null"]
+              pattern: "^/api/v1/jobs/"
+              description: GET this URL with a download-scoped Job ticket to request the page again.
     JobArtifact:
       type: object
       required: [type, relativePath, size, sha256, createdAt, downloadUrl]

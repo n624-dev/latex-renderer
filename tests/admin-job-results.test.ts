@@ -25,6 +25,81 @@ afterEach(async () => {
 });
 
 describe("administrator Job results and Sources", () => {
+  it("exposes first-page recovery through Web Job detail only while the PDF is retained", async () => {
+    const { database, app, headers } = await setup();
+    const id = `job_${"a".repeat(32)}`,
+      now = new Date().toISOString();
+    database.raw
+      .prepare(
+        `INSERT INTO jobs
+      (id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at,completed_at)
+      VALUES (?,'user_owner','sa_web','key_web','succeeded','test',100,?,?,?,?)`,
+      )
+      .run(id, "a".repeat(64), now, now, now);
+    database.artifacts.insert({
+      id: "artifact_pdf",
+      job_id: id,
+      type: "pdf",
+      relative_path: "result.pdf",
+      size: 100,
+      sha256: "b".repeat(64),
+      created_at: now,
+    });
+    database.previews.register({
+      job_id: id,
+      pdf_artifact_id: "artifact_pdf",
+      pdf_sha256: "b".repeat(64),
+      page_count: 1,
+      runtime_image: "test",
+      created_at: now,
+    });
+    const appJob = () => app.request(`/app/api/v1/jobs/${id}`, { headers });
+    const retryUrl = `/app/api/v1/jobs/${id}/previews/page-1.png`;
+    expect(await (await appJob()).json()).toMatchObject({
+      status: "succeeded",
+      previewRecovery: {
+        page: 1,
+        state: "missing",
+        errorCode: null,
+        retryable: true,
+        retryUrl,
+      },
+    });
+    const adminJob = await app.request(`/admin/api/v1/jobs/${id}`, { headers });
+    expect(await adminJob.json()).toMatchObject({
+      status: "succeeded",
+      preview_recovery: {
+        state: "missing",
+        retryUrl: `/admin/api/v1/jobs/${id}/previews/page-1.png`,
+      },
+    });
+
+    database.transaction(() => database.previews.request(id, 1, now));
+    expect(await (await appJob()).json()).not.toHaveProperty("previewRecovery");
+    database.raw
+      .prepare(
+        `UPDATE job_preview_requests
+      SET status='failed',attempt=3,error_code='PREVIEW_CONVERSION_FAILED' WHERE job_id=?`,
+      )
+      .run(id);
+    expect(await (await appJob()).json()).toMatchObject({
+      status: "succeeded",
+      previewRecovery: {
+        page: 1,
+        state: "failed",
+        errorCode: "PREVIEW_CONVERSION_FAILED",
+        retryable: false,
+        retryUrl: null,
+      },
+    });
+    database.raw
+      .prepare(
+        "UPDATE jobs SET completed_at='2000-01-01T00:00:00.000Z' WHERE id=?",
+      )
+      .run(id);
+    expect(await (await appJob()).json()).not.toHaveProperty("previewRecovery");
+  });
+
   it("hides internal smoke resources before pagination and blocks direct user/Admin access", async () => {
     const { database, app, headers } = await setup(),
       timestamp = new Date().toISOString(),
