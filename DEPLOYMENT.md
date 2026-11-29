@@ -246,6 +246,19 @@ sudo env \
 shred -u "$password_file"
 ```
 
+### Admin API routing
+
+Use `/admin/api/v1` for Admin API clients on both Standalone and Cloudflare.
+
+| Request prefix  | Standalone upstream | Cloudflare upstream |
+| --------------- | ------------------- | ------------------- |
+| `/admin/api/v1` | Admin API           | Admin API           |
+| `/admin/v1`     | Admin API           | Web                 |
+
+Standalone serves `/admin/v1` as a compatibility alias. With the Cloudflare
+routes supplied by this repository, neither Worker claims that path and the
+Tunnel sends it to Web. See the [Cloudflare routing rules](CLOUDFLARE_ACCESS.md#tunnel-order).
+
 ### Changing `AUTH_MODE` without locking out the instance
 
 An existing owner is never relinked by email and `bootstrap-owner.sh` never
