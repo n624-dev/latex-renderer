@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Porovnat soubor v uložených revizích projektu",
   "compareSavedRevisionFileDescription": "Porovná jednu cestu ve dvou uložených revizích téhož projektu. Cesty najdete pomocí list_project_revision_files. Vstupní text je omezen na 1 MiB na revizi. Binární soubory jsou označeny. Pokračujte s nextOffset v jednotkách UTF-16 až do hodnoty null.",
   "completeCompileLog": "úplný protokol kompilace",
-  "comparePdfCrops": "V parametru compareTo zadejte druhou úlohu a SHA-256 jejího PDF. U obou PDF se použije stejné číslo fyzické stránky a stejný normalizovaný obdélník. Shoda obsahu není známá. Stav druhého výřezu je v poli comparison. Obrázky jsou v pořadí primární PDF, srovnávací PDF. Chybějící výřezy se vynechají.",
+  "comparePdfCrops": "Pomocí compareTo vyřízněte stejnou oblast na stejné stránce PDF druhé úlohy.",
   "comparisonPdfCropStatus": "Srovnávací výřez PDF: {state}. Úloha {jobId}, SHA-256 PDF {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Zkopíruje přesně určenou uloženou revizi. Odstraní jeden soubor. Atomicky připojí nový neměnný zdroj a revizi projektu.",
   "copyAnExactSavedRevisionReplace": "Zkopíruje přesně určenou uloženou revizi. Nahradí jeden soubor. Atomicky připojí nový neměnný zdroj a revizi projektu.",

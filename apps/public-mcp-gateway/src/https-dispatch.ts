@@ -11,12 +11,13 @@ import {
   type RendererRelayDownloadRequest,
 } from "@latex-renderer/contracts";
 import { verifySignature } from "./agent-enrollment-proof.js";
-import type { ConnectionStore } from "./connections.js";
+import type { ConnectionStore, ConnectionTransport } from "./connections.js";
 import {
   HttpsCredentialKeys,
   type HttpsCredentials,
 } from "./https-credential-keys.js";
 import {
+  HttpsAcceptanceExpired,
   HttpsResponseError,
   requestHttpsJson,
   type HttpsJsonClient,
@@ -66,9 +67,11 @@ export function createHttpsDispatch(options: {
   timeoutMs: number;
   request?: HttpsJsonClient;
   clock?: () => number;
+  monotonicClock?: () => number;
 }) {
   const request = options.request ?? requestHttpsJson;
   const clock = options.clock ?? Date.now;
+  const monotonicClock = options.monotonicClock ?? (() => performance.now());
   type CredentialSnapshot = { credentials: HttpsCredentials; generation: number };
   const refreshes = new Map<string, Promise<CredentialSnapshot>>();
 
@@ -163,8 +166,13 @@ export function createHttpsDispatch(options: {
       if (transport.endpoint.kind !== "https")
         throw new DispatchFailure("invalid_operation");
       const connection = connectionFor(transport.endpoint.mcpUrl);
-      const acceptBefore = clock() + options.timeoutMs;
-      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
+      const expiresAt = monotonicClock() + options.timeoutMs;
+      const acceptance = {
+        before: clock() + options.timeoutMs,
+        remainingMs: () => Math.ceil(expiresAt - monotonicClock()),
+      };
+      const timeout = AbortSignal.timeout(options.timeoutMs);
+      const requestSignal = AbortSignal.any([signal, timeout]);
       let accessToken: string;
       try {
         requestSignal.throwIfAborted();
@@ -173,15 +181,18 @@ export function createHttpsDispatch(options: {
         accessToken = credentials.accessToken;
       } catch (error) {
         if (error instanceof DispatchFailure) throw error;
+        if (timeout.aborted) throw new DispatchFailure("operation_expired");
         throw new DispatchFailure("connection_offline");
       }
-      const call = (bearer: string) =>
-        request({
+      const call = async (bearer: string) => {
+        if (acceptance.remainingMs() <= 0)
+          throw new DispatchFailure("operation_expired");
+        const result = await request({
           url: new URL(rendererRelayOperationPath, connection.issuer),
           trustedOrigin: connection.issuer,
           bearer,
           maxResponseBytes: options.maxResponseBytes,
-          acceptBefore,
+          acceptance,
           signal: requestSignal,
           body: {
             contentType: "application/json",
@@ -194,10 +205,13 @@ export function createHttpsDispatch(options: {
             }),
           },
         }).catch((error: unknown) => {
-          if (error instanceof HttpsResponseError && error.relayAcceptanceExpired)
+          if (error instanceof HttpsAcceptanceExpired)
             throw new DispatchFailure("operation_expired");
           throw error;
         });
+        recordHttpsContact(options.store, transport.id, clock());
+        return result;
+      };
       try {
         return await call(accessToken);
       } catch (error) {
@@ -222,23 +236,30 @@ export function createHttpsDispatch(options: {
     },
     async download(
       authorizationId: string,
-      mcpUrl: string,
+      transport: ConnectionTransport,
       input: RendererRelayDownloadRequest,
       signal: AbortSignal,
     ) {
-      const connection = connectionFor(mcpUrl);
+      if (transport.endpoint.kind !== "https")
+        throw new DispatchFailure("invalid_operation");
+      const connection = connectionFor(transport.endpoint.mcpUrl);
       const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
       requestSignal.throwIfAborted();
       const { credentials } = await credentialsFor(authorizationId, connection, input.grant);
       requestSignal.throwIfAborted();
-      const call = (bearer: string) => request({
-        url: new URL(rendererRelayDownloadPath, connection.issuer),
-        trustedOrigin: connection.issuer,
-        bearer,
-        maxResponseBytes: options.maxResponseBytes,
-        signal: requestSignal,
-        body: { contentType: "application/json", text: JSON.stringify(input) },
-      });
+      const call = async (bearer: string) => {
+        const result = await request({
+          url: new URL(rendererRelayDownloadPath, connection.issuer),
+          trustedOrigin: connection.issuer,
+          bearer,
+          maxResponseBytes: options.maxResponseBytes,
+          signal: requestSignal,
+          body: { contentType: "application/json", text: JSON.stringify(input) },
+        });
+        if (input.limit === 0)
+          recordHttpsContact(options.store, transport.id, clock());
+        return result;
+      };
       try {
         return await call(credentials.accessToken);
       } catch (error) {
@@ -260,6 +281,15 @@ export function createHttpsDispatch(options: {
       });
     },
   };
+}
+
+export function recordHttpsContact(store: ConnectionStore, transportId: string, now: number): void {
+  try {
+    store.recordHttpsContact(transportId, now);
+  } catch {
+    // A status write must not change the result of an accepted operation.
+    console.error(JSON.stringify({ event: "public_mcp_gateway.https_contact_write_failed" }));
+  }
 }
 
 function connectionFor(resource: string): RendererHttpsConnection {

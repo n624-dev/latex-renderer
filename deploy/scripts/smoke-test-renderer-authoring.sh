@@ -11,6 +11,7 @@ esac
 case "$mode" in
   templates) samples='japanese-math japanese-report tikz-figure' ;;
   tagged-ja) samples='japanese-tagged' ;;
+  tagged-ja-semantics) samples='japanese-tagged-semantics' ;;
   date-profile) samples='date-a date-b' ;;
   *) printf '%s\n' 'Unknown authoring fixture set' >&2; exit 64 ;;
 esac
@@ -40,7 +41,7 @@ TEX
         --env TZ=UTC --env "EXPECTED_DATE_TEXT=$expected"
       ;;
     *)
-      cp "$repo_root/integrations/latex-renderer/assets/$sample.tex" "$root/input/main.tex"
+      cp "$repo_root/integrations/latex-renderer/skills/latex-renderer/assets/$sample.tex" "$root/input/main.tex"
       ;;
   esac
   output="$root/$sample"
@@ -78,6 +79,17 @@ TEX
         pdfinfo /work/output/result.pdf > /tmp/smoke-info
         grep -E "^Tagged: +yes$" /tmp/smoke-info
       fi
+      if [ "$SAMPLE" = japanese-tagged-semantics ]; then
+        grep -F "観測方法" /tmp/smoke-text
+        pdftotext -layout -enc UTF-8 /work/output/result.pdf /tmp/smoke-layout
+        [ "$(grep -c "開始.*終了" /tmp/smoke-layout)" -ge 2 ]
+        pdfinfo /work/output/result.pdf | grep -E "^Tagged: +yes$"
+        qpdf --json=2 --json-stream-data=none --json-key=qpdf /work/output/result.pdf > /tmp/smoke-structure
+        for role in H1 L Figure Table TH Formula math mfrac msub msup mtable; do
+          grep -q "\"/S\": \"/$role\"" /tmp/smoke-structure
+        done
+        grep -Eq "\"/S\": \"/(msubsup|munderover)\"" /tmp/smoke-structure
+      fi
     ' > "$root/$sample.log" 2>&1 || {
       cat "$root/$sample.log" >&2
       if [ -r "$output/compile.log" ]; then tail -100 "$output/compile.log" >&2; fi
@@ -87,6 +99,6 @@ TEX
   printf 'Authoring fixture %s passed with %s.\n' "$sample" "$image" >&2
 done
 if [ "$mode" = tagged-ja ]; then
-  fixture_sha=$(sha256sum "$repo_root/integrations/latex-renderer/assets/japanese-tagged.tex" | cut -d ' ' -f 1)
+  fixture_sha=$(sha256sum "$repo_root/integrations/latex-renderer/skills/latex-renderer/assets/japanese-tagged.tex" | cut -d ' ' -f 1)
   printf '{"schemaVersion":1,"runtimeImage":"%s","fixtureSha256":"%s","profile":"tagged-ja-v1","machineChecks":["pdf-structure","tagged","japanese-text"],"readingOrder":"not_checked","pdfUa":"not_checked"}\n' "$image" "$fixture_sha"
 fi

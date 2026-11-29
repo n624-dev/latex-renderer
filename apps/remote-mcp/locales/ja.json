@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "プロジェクトの保存版間でファイルを比較",
   "compareSavedRevisionFileDescription": "同じプロジェクトの2つの保存版で、1つのパスを比較します。パスは list_project_revision_files で確認できます。テキストの比較は各保存版で1 MiBまでです。バイナリファイルはその旨を表示します。UTF-16コード単位の nextOffset が null になるまで続けてください。",
   "completeCompileLog": "完全なコンパイルログ",
-  "comparePdfCrops": "compareTo に比較先のジョブと PDF の SHA-256 を指定すると、両方の PDF で同じ物理ページ番号と正規化矩形を切り出します。内容の対応関係は不明です。比較先の状態は comparison に入ります。画像は元の PDF、比較先の PDF の順で、取得できない切り出し画像は省略されます。",
+  "comparePdfCrops": "compareTo で、別のジョブの PDF から同じページの同じ範囲を切り出します。",
   "comparisonPdfCropStatus": "比較先の PDF の切り出し状態: {state}。ジョブ {jobId}、PDF の SHA-256 {pdfSha256}。",
   "copyAnExactSavedRevisionRemove": "指定した保存済みリビジョンをそのままコピーします。ファイルを1個削除します。新しい不変のソースとプロジェクトリビジョンを不可分の操作で関連付けます。",
   "copyAnExactSavedRevisionReplace": "指定した保存済みリビジョンをそのままコピーします。ファイルを1個置換します。新しい不変のソースとプロジェクトリビジョンを不可分の操作で関連付けます。",

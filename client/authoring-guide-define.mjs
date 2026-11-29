@@ -12,7 +12,7 @@ export async function authoringGuideDefine(repository) {
   const topics = await Promise.all(
     Object.entries(files).map(async ([topic, path]) => {
       const body = await readFile(
-        join(repository, "integrations/latex-renderer", path),
+        join(repository, "integrations/latex-renderer/skills/latex-renderer", path),
         "utf8",
       );
       if (Buffer.byteLength(body) > 8192)

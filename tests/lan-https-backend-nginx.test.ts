@@ -149,15 +149,16 @@ describe("loopback backend behind LAN TLS bridge", () => {
         const path = join(root, "nginx.conf");
         writeFileSync(
           path,
-          `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${generated} }`,
+          `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; fastcgi_temp_path ${root}/fastcgi; uwsgi_temp_path ${root}/uwsgi; scgi_temp_path ${root}/scgi; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${generated} }`,
         );
-        const check = spawnSync("nginx", ["-t", "-p", root, "-c", path], {
+        const nginxArgs = ["-e", "stderr", "-p", root, "-c", path];
+        const check = spawnSync("nginx", ["-t", ...nginxArgs], {
           encoding: "utf8",
           timeout: 5000,
         });
         expect(check.stderr).not.toMatch(/\[emerg\]/);
         expect(check.status).toBe(0);
-        child = spawn("nginx", ["-p", root, "-c", path], { stdio: "ignore" });
+        child = spawn("nginx", nginxArgs, { stdio: "ignore" });
         let ready = false;
         for (let i = 0; i < 40; i++) {
           try {

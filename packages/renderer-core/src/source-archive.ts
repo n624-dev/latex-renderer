@@ -6,23 +6,15 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { AppError } from "@latex-renderer/shared";
 import {
-  SourceZipWriter,
-  sortZipFiles,
-} from "@latex-renderer/shared/source-zip";
+  sourceZipChunks,
+  type SourceZipFile,
+} from "@latex-renderer/shared/source-zip-node";
 import {
   validateSourceFilePath,
   type ZipLimits,
 } from "@latex-renderer/zip-validation";
 
 export type SourceZipLimits = ZipLimits & { maxArchiveBytes: number };
-
-type SourceFile = {
-  path: string;
-  bytes?: Buffer | undefined;
-  absolutePath?: string | undefined;
-  size?: number | undefined;
-  stream?: AsyncIterable<Uint8Array> | Iterable<Uint8Array> | undefined;
-};
 
 export async function sha256File(path: string): Promise<string> {
   const hash = createHash("sha256");
@@ -32,17 +24,17 @@ export async function sha256File(path: string): Promise<string> {
 }
 
 export async function zipFiles(
-  files: readonly SourceFile[],
+  files: readonly SourceZipFile[],
   limits: SourceZipLimits,
 ): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
-  for await (const chunk of sourceZipChunks(files, limits)) chunks.push(chunk);
+  for await (const chunk of checkedZipChunks(files, limits)) chunks.push(chunk);
   return Buffer.concat(chunks);
 }
 
 /** Build a revision ZIP on disk, bounded by configured archive limits. */
 export async function writeZipFiles(
-  files: readonly SourceFile[],
+  files: readonly SourceZipFile[],
   destination: string,
   limits: SourceZipLimits,
   signal?: AbortSignal,
@@ -50,7 +42,7 @@ export async function writeZipFiles(
   const handle = await open(destination, "wx", 0o660);
   try {
     await pipeline(
-      Readable.from(sourceZipChunks(files, limits)),
+      Readable.from(checkedZipChunks(files, limits, signal)),
       handle.createWriteStream(),
       { signal },
     );
@@ -84,9 +76,10 @@ export function boundedArchiveStream(maximum: number) {
   });
 }
 
-async function* sourceZipChunks(
-  files: readonly SourceFile[],
+function checkedZipChunks(
+  files: readonly SourceZipFile[],
   limits: SourceZipLimits,
+  signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
   if (files.length > Math.min(limits.maxFiles, limits.maxEntries))
     throw new AppError(
@@ -113,71 +106,12 @@ async function* sourceZipChunks(
     if (totalBytes > limits.maxExtractedBytes)
       throw new AppError("ZIP_BOMB", "Source content exceeds limit", 422);
   }
-  const writer = new SourceZipWriter(limits.maxArchiveBytes, () =>
-    archiveTooLarge(limits.maxArchiveBytes),
+  return sourceZipChunks(
+    files,
+    limits.maxArchiveBytes,
+    () => archiveTooLarge(limits.maxArchiveBytes),
+    signal,
   );
-  for (const { file, name } of sortZipFiles(files, (file) => file.path)) {
-    const path = file.path.replaceAll("\\", "/");
-    if (
-      name.length === 0 ||
-      name.length > 0xffff ||
-      /^[a-z]:|^\/|\/$/i.test(path) ||
-      path.split("/").includes("..")
-    )
-      throw new AppError(
-        "INVALID_SOURCE_PATH",
-        "Source path must name a file",
-        422,
-      );
-    const member = writer.member();
-    if (file.bytes !== undefined) member.push(file.bytes);
-    else {
-      const size = file.size ?? 0;
-      const input =
-        file.stream ??
-        (file.absolutePath === undefined
-          ? undefined
-          : size === 0
-            ? []
-            : (createReadStream(file.absolutePath, {
-                end: size - 1,
-              }) as AsyncIterable<Buffer>));
-      if (input === undefined)
-        throw new Error(`Source file has no readable content: ${file.path}`);
-      let received = 0;
-      for await (const chunk of input) {
-        received += chunk.byteLength;
-        if (received > size) throw sourceChanged();
-        member.push(chunk);
-      }
-      if (received !== size) throw sourceChanged();
-    }
-    yield* writer.add(name, member);
-  }
-  await assertZipInputsUnchanged(files);
-  yield* writer.finish();
-}
-
-function sourceChanged(): AppError {
-  return new AppError(
-    "SOURCE_FILE_CHANGED",
-    "Source changed while its revision was being archived",
-    409,
-  );
-}
-
-async function assertZipInputsUnchanged(
-  files: readonly {
-    absolutePath?: string | undefined;
-    size?: number | undefined;
-  }[],
-): Promise<void> {
-  for (const file of files) {
-    if (file.absolutePath === undefined) continue;
-    const metadata = await stat(file.absolutePath);
-    if (!metadata.isFile() || metadata.size !== file.size)
-      throw sourceChanged();
-  }
 }
 
 export async function readDirectoryFiles(

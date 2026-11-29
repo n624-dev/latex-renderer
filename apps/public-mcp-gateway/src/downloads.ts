@@ -19,6 +19,11 @@ export const downloadLinkLifetimeMs = 10 * 60_000;
 const chunkBytes = 512 * 1024;
 const prefix = "/downloads/";
 
+export function downloadMimeType(target: RendererRelayDownloadTarget) {
+  if (target.kind === "source") return "application/zip";
+  return target.path === "result.pdf" ? "application/pdf" : "image/png";
+}
+
 export function createDownloads(options: {
   origin: string;
   references: RelayReferences;
@@ -128,16 +133,10 @@ export function createDownloads(options: {
       if (isRecord(result) && typeof result.relayStatus === "number")
         throw new HttpsResponseError(result.relayStatus);
       const chunk = rendererRelayDownloadChunkSchema.parse(result);
-      const expectedType =
-        target.kind === "source"
-          ? "application/zip"
-          : target.path === "result.pdf"
-            ? "application/pdf"
-            : "image/png";
       if (
         chunk.sha256 !== target.sha256 ||
         chunk.offset !== offset ||
-        chunk.mimeType !== expectedType ||
+        chunk.mimeType !== downloadMimeType(target) ||
         chunk.size > options.maxBytes
       )
         throw new Error("Renderer download did not match its reference");

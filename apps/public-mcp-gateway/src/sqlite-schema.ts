@@ -1,4 +1,4 @@
-export const connectionSchemaVersion = 3;
+export const connectionSchemaVersion = 4;
 // SQLite application_id identifies the file independently of schema version.
 export const connectionApplicationId = 0x4c524d43;
 
@@ -24,6 +24,10 @@ export const connectionRetentionSchema = `
   CREATE INDEX authorizations_oauth_client_idx ON authorizations (oauth_client_id);
   CREATE INDEX authorizations_expiry_idx ON authorizations (expires_at);
   CREATE INDEX oauth_consents_client_idx ON oauth_consents (client_id);
+`;
+
+export const httpsContactSchema = `
+  ALTER TABLE transports ADD COLUMN last_contact_at INTEGER;
 `;
 
 export const connectionSchema = `

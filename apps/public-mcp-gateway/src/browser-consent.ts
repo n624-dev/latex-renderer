@@ -21,7 +21,7 @@ import {
   type HttpsCredentials,
 } from "./https-credential-keys.js";
 import type { HttpsJsonClient } from "./https-json.js";
-import { verifyHttpsRenderer } from "./https-dispatch.js";
+import { recordHttpsContact, verifyHttpsRenderer } from "./https-dispatch.js";
 import type { RelayReferences } from "./relay-references.js";
 
 interface PendingFlow {
@@ -37,6 +37,7 @@ interface PendingFlow {
         attempt: RendererAuthorizationAttempt;
         credentials: HttpsCredentials;
         identity: Awaited<ReturnType<typeof verifyHttpsRenderer>>;
+        contactedAt: number;
       };
 }
 
@@ -220,7 +221,7 @@ export function createBrowserConsent(options: {
     }
     if (entry.view.kind !== "review-https")
       return page("Connection request expired", "", 400);
-    const { attempt, identity, credentials } = entry.view;
+    const { attempt, identity, credentials, contactedAt } = entry.view;
     const scopes = credentials.scopes.filter(
       (scope) => scope !== "mcp:cancel" || fields.get("allow_cancel") === "1",
     );
@@ -272,6 +273,7 @@ export function createBrowserConsent(options: {
       options.store.revokeAuthorization(authorization.id, now);
       throw error;
     }
+    recordHttpsContact(options.store, transport.id, contactedAt);
     pending.delete(entry.session.id);
     return managedRedirect(location, authorization);
   }
@@ -417,7 +419,7 @@ export function createBrowserConsent(options: {
       entry.view.kind !== "review-https"
     )
       return page("Connection request expired", "", 400);
-    const { attempt, identity, credentials } = entry.view;
+    const { attempt, identity, credentials, contactedAt } = entry.view;
     const renewed = options.store.reauthenticateHttps(
       {
         id: authorization.id,
@@ -430,6 +432,8 @@ export function createBrowserConsent(options: {
       },
       tokens.clock(),
     );
+    if (renewed)
+      recordHttpsContact(options.store, authorization.transportId, contactedAt);
     pending.delete(entry.session.id);
     return renewed
       ? redirect(`${tokens.issuer}/oauth/connection`)
@@ -506,7 +510,7 @@ export function createBrowserConsent(options: {
             409,
           );
         }
-        entry.view = { kind: "review-https", attempt, credentials, identity };
+        entry.view = { kind: "review-https", attempt, credentials, identity, contactedAt: tokens.clock() };
         return entry.purpose === "connect"
           ? show(entry)
           : page(
@@ -553,8 +557,16 @@ export function createBrowserConsent(options: {
                   ? "Connected"
                   : "Offline"
                 : "Authorized";
+        const contact = transport.lastContactAt === null
+          ? null
+          : new Date(transport.lastContactAt).toISOString();
+        const lastContact = transport.endpoint.kind === "https"
+          ? `<br>Last successful contact ${contact
+            ? `<time datetime="${contact}">${contact.slice(0, 19).replace("T", " ")} UTC</time>`
+            : "unavailable"}`
+          : "";
         return [
-          `<form method="post"><p><strong>${escape(label)}</strong><br>${escape(status)} · ${transport.endpoint.kind === "https" ? "HTTPS" : "Agent"}<br>${escape(authorization.scopes.join(", "))}</p><input name="id" type="hidden" value="${authorization.id}">${reauthenticationAvailable(authorization) ? '<button name="action" value="reauthenticate">Sign in again</button>' : ""}${authorization.revokedAt === null && !expired ? '<button name="action" value="disconnect">Disconnect</button>' : '<button name="action" value="forget">Forget connection</button>'}</form>`,
+          `<form method="post"><p><strong>${escape(label)}</strong><br>${escape(status)} · ${transport.endpoint.kind === "https" ? "HTTPS" : "Agent"}<br>${escape(authorization.scopes.join(", "))}${lastContact}</p><input name="id" type="hidden" value="${authorization.id}">${reauthenticationAvailable(authorization) ? '<button name="action" value="reauthenticate">Sign in again</button>' : ""}${authorization.revokedAt === null && !expired ? '<button name="action" value="disconnect">Disconnect</button>' : '<button name="action" value="forget">Forget connection</button>'}</form>`,
         ];
       });
       return page(

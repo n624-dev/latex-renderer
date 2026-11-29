@@ -1,0 +1,80 @@
+import type { RequestOptions } from "node:https";
+import { EventEmitter } from "node:events";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  rendererRelayAcceptBeforeHeader,
+  rendererRelayAcceptBudgetHeader,
+  rendererRelayOperationPath,
+} from "../packages/contracts/src/renderer-relay.js";
+import {
+  HttpsAcceptanceExpired,
+  requestHttpsJson,
+} from "../apps/public-mcp-gateway/src/https-json.js";
+
+type Reply = {
+  statusCode: number;
+  headers: Record<string, string>;
+  destroy: () => void;
+};
+
+const upstream = vi.hoisted(() => ({
+  pin: vi.fn<() => Promise<RequestOptions>>(),
+  request: vi.fn<(options: RequestOptions, reply: (value: Reply) => void) => EventEmitter>(),
+}));
+vi.mock("@latex-renderer/shared/public-https", () => ({ pinPublicHttps: upstream.pin }));
+vi.mock("node:https", () => ({ request: upstream.request }));
+
+const origin = "https://renderer.example.com";
+const deadline = 100_000;
+
+beforeEach(() => {
+  upstream.pin.mockReset();
+  upstream.request.mockReset();
+});
+
+describe("HTTPS acceptance header exchange", () => {
+  it.each([true, false])("classifies an upstream 412 as confirmed expiry only when it echoes the deadline (%s)", async (matches) => {
+    let budget = 60_000;
+    upstream.pin.mockImplementation(() => {
+      budget -= 2_000;
+      return Promise.resolve({ hostname: "93.184.215.14" });
+    });
+    upstream.request.mockImplementation((_, reply) => {
+      reply({
+        statusCode: 412,
+        headers: { [rendererRelayAcceptBeforeHeader.toLowerCase()]: String(matches ? deadline : deadline - 1) },
+        destroy: vi.fn(),
+      });
+      return Object.assign(new EventEmitter(), { end: vi.fn() });
+    });
+    const result = requestHttpsJson({
+      url: new URL(rendererRelayOperationPath, origin),
+      trustedOrigin: origin,
+      signal: new AbortController().signal,
+      maxResponseBytes: 1024,
+      acceptance: { before: deadline, remainingMs: () => budget },
+    });
+    if (matches) await expect(result).rejects.toBeInstanceOf(HttpsAcceptanceExpired);
+    else await expect(result).rejects.toMatchObject({ status: 412 });
+    expect(upstream.request.mock.calls[0]?.[0].headers).toMatchObject({
+      [rendererRelayAcceptBeforeHeader]: String(deadline),
+      [rendererRelayAcceptBudgetHeader]: "58000",
+    });
+  });
+
+  it("does not open an HTTPS request if the budget runs out during DNS lookup", async () => {
+    let budget = 100;
+    upstream.pin.mockImplementation(() => {
+      budget = 0;
+      return Promise.resolve({ hostname: "93.184.215.14" });
+    });
+    await expect(requestHttpsJson({
+      url: new URL(rendererRelayOperationPath, origin),
+      trustedOrigin: origin,
+      signal: new AbortController().signal,
+      maxResponseBytes: 1024,
+      acceptance: { before: deadline, remainingMs: () => budget },
+    })).rejects.toBeInstanceOf(HttpsAcceptanceExpired);
+    expect(upstream.request).not.toHaveBeenCalled();
+  });
+});

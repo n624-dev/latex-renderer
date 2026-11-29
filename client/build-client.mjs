@@ -70,6 +70,10 @@ const workspaceAliases = {
     "packages/setup-web/src/index.ts",
   ),
   "@latex-renderer/shared": join(repository, "packages/shared/src/index.ts"),
+  "@latex-renderer/shared/source-zip-node": join(
+    repository,
+    "packages/shared/src/source-zip-node.ts",
+  ),
   "@latex-renderer/shared/locale": join(
     repository,
     "packages/shared/src/locale.ts",
@@ -151,7 +155,7 @@ await Promise.all([
   cp(join(repository, "client/README.md"), join(payloadRoot, "README.md")),
   cp(join(repository, "LICENSE"), join(payloadRoot, "LICENSE")),
   cp(
-    join(repository, "integrations/latex-renderer"),
+    join(repository, "integrations/latex-renderer/skills/latex-renderer"),
     join(payloadRoot, "skill"),
     { recursive: true },
   ),

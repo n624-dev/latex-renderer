@@ -31,7 +31,7 @@
   "compareSavedRevisionFile": "Kaydedilmiş proje revizyonlarında bir dosyayı karşılaştır",
   "compareSavedRevisionFileDescription": "Aynı projenin kaydedilmiş iki revizyonunda bir yolu karşılaştırır. Yolları bulmak için list_project_revision_files kullanın. Metin girdisi revizyon başına 1 MiB ile sınırlıdır. İkili dosyalar işaretlenir. nextOffset değeri null olana kadar UTF-16 kod birimleriyle devam edin.",
   "completeCompileLog": "tam derleme günlüğü",
-  "comparePdfCrops": "compareTo alanında ikinci işi ve PDF dosyasının SHA-256 özetini belirtin. Her iki PDF’de aynı fiziksel sayfa numarası ve aynı normalleştirilmiş dikdörtgen kullanılır. İçeriğin eşleşip eşleşmediği bilinmez. İkinci kırpmanın durumu comparison alanındadır. Önce birincil görüntü, ardından karşılaştırma görüntüsü gelir. Kullanılamayan kırpmalar atlanır.",
+  "comparePdfCrops": "Başka bir işin PDF dosyasında aynı sayfanın aynı bölgesini kırpmak için compareTo kullanın.",
   "comparisonPdfCropStatus": "Karşılaştırma PDF’sinin kırpma durumu: {state}. İş {jobId}, PDF SHA-256 {pdfSha256}.",
   "copyAnExactSavedRevisionRemove": "Kaydedilmiş belirtilen revizyonu birebir kopyalar. Bir dosyayı kaldırır. Yeni değişmez kaynağı ve proje revizyonunu atomik olarak iliştirir.",
   "copyAnExactSavedRevisionReplace": "Kaydedilmiş belirtilen revizyonu birebir kopyalar. Bir dosyayı değiştirir. Yeni değişmez kaynağı ve proje revizyonunu atomik olarak iliştirir.",

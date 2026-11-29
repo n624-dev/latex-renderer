@@ -140,7 +140,7 @@ export function createGateway(options: {
       transport.endpoint.kind === "https"
         ? https.download(
             authorization.id,
-            transport.endpoint.mcpUrl,
+            transport,
             input,
             signal,
           )
@@ -153,6 +153,7 @@ export function createGateway(options: {
     references,
     maxRequestBytes: limits.maxBodyBytes,
     maxSourceBytes: limits.maxSourceBytes,
+    maxDownloadBytes: limits.maxDownloadBytes,
     transport: (id) => store.transport(id),
     download: downloads.link,
   });

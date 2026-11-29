@@ -35,6 +35,9 @@ Health endpoints are loopback `/health`; Renderer API also has `/ready`, which c
 
 Use `journalctl -u UNIT --since ... -o cat` and filter structured event names. Emergency containment is described in [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
 
+See [storage durability](docs/storage-durability.md) for publication failures,
+Runtime activation recovery, and the host barrier benchmark.
+
 ## Server Node.js and Corepack updates
 
 To update the managed Node.js and Corepack copy on the server, use the configured

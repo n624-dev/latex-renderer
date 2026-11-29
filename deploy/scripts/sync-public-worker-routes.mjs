@@ -3,6 +3,8 @@ import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, URL, URLSearchParams } from "node:url";
 
+import { publicWebWorkerPaths } from "../../packages/server-setup-core/src/public-routing.mjs";
+
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const apiBase = "https://api.cloudflare.com/client/v4";
 
@@ -27,17 +29,7 @@ export function hostnameFromOrigin(origin) {
 }
 
 export function desiredPublicWorkerPatterns(hostname) {
-  return [
-    `${hostname}/`,
-    `${hostname}/docs`,
-    `${hostname}/docs/*`,
-    `${hostname}/downloads`,
-    `${hostname}/downloads/*`,
-    `${hostname}/assets/*`,
-    `${hostname}/openapi/*`,
-    `${hostname}/client`,
-    `${hostname}/client/*`,
-  ];
+  return publicWebWorkerPaths.map((path) => `${hostname}${path}`);
 }
 
 export function planPublicWorkerRoutes(

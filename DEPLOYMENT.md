@@ -120,6 +120,8 @@ directory, with the same read access as `engines.json`. The Remote MCP only
 advertises the profile when the evidence matches its Runtime and bundled
 fixture. The fixture checks tagged structure and Japanese text extraction.
 Reading order and PDF/UA conformance require separate checks.
+Run the advanced regression separately on the same image with
+`sh deploy/scripts/smoke-test-renderer-authoring.sh "$runtime_image_id" tagged-ja-semantics`.
 
 With LuaLaTeX, the `date-profile` fixture checks the visible PDF dates and
 times for two distinct epochs. Use it when validating the Runtime used by
@@ -162,6 +164,10 @@ docker build -t latex-renderer:2026 renderer
 Migrations through Migration 016 are required by the v1.3 authentication, lease-fencing, cleanup, admission, upload, pagination, Project-output, and durable API-key invariants. Before applying them, enter maintenance mode, drain active work, stop every database writer, and take the WAL-consistent encrypted backup required by [MIGRATIONS.md](MIGRATIONS.md). Older releases cannot safely enforce the post-migration invariants, so rollback requires restoring that backup. Releases remain immutable under `/opt/latex-renderer/releases/<release-id>` with `/opt/latex-renderer/current` pointing to the active release.
 
 ## Host services
+
+Provision persistent host storage for the SQLite database, renderer storage,
+and Runtime activation files. See [storage durability](docs/storage-durability.md)
+for the filesystem baseline, mount checks, and publication guarantees.
 
 Install the units in `deploy/systemd/` and enable:
 
@@ -260,7 +266,7 @@ Use `/admin/api/v1` for Admin API clients on both Standalone and Cloudflare.
 Standalone serves `/admin/v1` as a deprecated compatibility alias and returns
 the `Deprecation` response header on that prefix. With the Cloudflare routes
 supplied by this repository, the Tunnel sends that prefix to Web. See the
-[Cloudflare routing rules](CLOUDFLARE_ACCESS.md#tunnel-order).
+[public routing contract](docs/public-routing.md) for both deployments.
 
 ### Changing `AUTH_MODE` without locking out the instance
 

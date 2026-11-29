@@ -2,7 +2,9 @@ import { open } from "node:fs/promises";
 import { join } from "node:path";
 import {
   documentProbeSchema,
+  taggedJapaneseProfile,
   taggedJapaneseProfileId,
+  type AuthoringProfile,
   type DocumentProbe,
   type RenderEngine,
 } from "@latex-renderer/contracts";
@@ -58,16 +60,13 @@ export class RendererDocumentEnvironment {
   ) {}
 
   async listAuthoringProfiles() {
-    return {
-      profiles: [
-        await this.taggedJapaneseProfile(
-          sha256Hex((await getAuthoringGuide("japanese-tagged")).body),
-        ),
-      ],
-    };
+    return { profiles: [await this.taggedJapaneseProfile()] };
   }
 
-  private async taggedJapaneseProfile(fixtureSha256: string) {
+  private async taggedJapaneseProfile() {
+    const fixtureSha256 = sha256Hex(
+      (await getAuthoringGuide("japanese-tagged")).body,
+    );
     const runtimeDigest = this.environment.capabilities().runtimeDigest;
     let verified = false;
     if (runtimeDigest !== null) {
@@ -107,11 +106,9 @@ export class RendererDocumentEnvironment {
       }
     }
     return {
-      id: taggedJapaneseProfileId,
+      ...taggedJapaneseProfile,
       runtimeDigest,
       fixtureSha256,
-      engine: "lualatex" as const,
-      documentClass: "article",
       state: verified
         ? ("verified_tagged_fixture" as const)
         : ("not_checked" as const),
@@ -131,6 +128,7 @@ export class RendererDocumentEnvironment {
       revisionId: string;
       inspectEntrypoint?: boolean | undefined;
     },
+    authoringProfile?: AuthoringProfile,
   ) {
     const saved =
       revision === undefined
@@ -140,8 +138,13 @@ export class RendererDocumentEnvironment {
             revision.projectId,
             revision.revisionId,
           );
+    const profile =
+      authoringProfile ??
+      this.database.projects.authoringProfile(
+        saved?.revision.revisionId ?? null,
+      );
     const entrypoint =
-      saved && revision?.inspectEntrypoint
+      saved && (revision?.inspectEntrypoint || profile)
         ? await this.savedSources().getProjectRevisionFile(
             actor,
             saved.revision.projectId,
@@ -164,6 +167,18 @@ export class RendererDocumentEnvironment {
         this.environmentRoot,
         this.rendererVersion,
       )).check(requirements);
+    const profileAssessment =
+      profile &&
+      (await this.assessProfile(
+        engine,
+        [...requirements, ...(sourceCandidates?.items ?? [])],
+        saved &&
+          entrypoint?.nextOffset === null &&
+          this.database.sources.paths(saved.source).length === 1
+          ? entrypoint.sha256
+          : undefined,
+        saved?.engine,
+      ));
     return {
       version: 1 as const,
       runtimeDigest: capabilities.runtimeDigest,
@@ -179,10 +194,64 @@ export class RendererDocumentEnvironment {
         requirements,
         saved: saved?.revision ?? null,
         inspectEntrypoint: revision?.inspectEntrypoint === true,
+        ...(profile && { authoringProfile: profile }),
       }),
       revision: saved?.revision ?? null,
-      sourceCandidates,
+      sourceCandidates: revision?.inspectEntrypoint ? sourceCandidates : null,
+      ...(profileAssessment && { profileAssessment }),
       items: inventory.items,
+    };
+  }
+
+  private async assessProfile(
+    engine: RenderEngine,
+    requirements: readonly DocumentRequirement[],
+    entrypointSha256: string | undefined,
+    savedEngine: RenderEngine | undefined,
+  ) {
+    const profile = await this.taggedJapaneseProfile();
+    const incompatible = new Set<string>();
+    if (
+      engine !== taggedJapaneseProfile.engine ||
+      (savedEngine && savedEngine !== engine)
+    )
+      incompatible.add(
+        "The profile requires LuaLaTeX for both the check and the saved revision.",
+      );
+    for (const item of requirements) {
+      if (
+        item.kind === "class" &&
+        item.name !== taggedJapaneseProfile.documentClass
+      )
+        incompatible.add(
+          `Class ${item.name} is outside the profile. Review layout and content before changing classes.`,
+        );
+    }
+    const reasons = new Set(incompatible);
+    for (const item of requirements) {
+      if (
+        item.kind === "package" &&
+        !taggedJapaneseProfile.packages.some((name) => name === item.name)
+      )
+        reasons.add(
+          `Package ${item.name} is outside the tested fixture. Review its effect before replacing it.`,
+        );
+    }
+    if (profile.state !== "verified_tagged_fixture")
+      reasons.add("Matching Runtime fixture evidence is unavailable.");
+    if (entrypointSha256 !== profile.fixtureSha256)
+      reasons.add(
+        "Compatibility evidence covers the exact single-file fixture.",
+      );
+    return {
+      id: taggedJapaneseProfileId,
+      state: incompatible.size
+        ? ("unsupported" as const)
+        : reasons.size
+          ? ("not_checked" as const)
+          : ("fixture_match" as const),
+      reasons: [...reasons],
+      ordinaryPdf: "not_checked" as const,
     };
   }
 

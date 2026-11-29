@@ -1590,6 +1590,262 @@ describe("public gateway wire", () => {
     }
   });
 
+  it.each(["https", "agent"] as const)(
+    "delivers native files through the %s relay when the modern call opts in",
+    async (kind) => {
+      const store = new SqliteConnectionStore(":memory:");
+      try {
+        const { auth } = authorization(store, kind);
+        const tokens = new GatewayOAuthTokens(
+          origin,
+          store.oauth,
+          key,
+          300_000,
+        );
+        const token = publicGatewayBearer(tokens, auth);
+        const references = new RelayReferences(key);
+        let now = Date.now();
+        const downloads = createDownloads({
+          origin,
+          references,
+          store,
+          capacity: 2,
+          maxBytes: 1024,
+          clock: () => now,
+          pull: async (owner, transport, { offset, limit }) => {
+            expect(owner.id).toBe(auth.id);
+            expect(transport.endpoint.kind).toBe(kind);
+            return Promise.resolve({
+              sha256: target.sha256,
+              mimeType: "application/pdf",
+              size: pdf.length,
+              offset,
+              data: pdf.subarray(offset, offset + limit).toString("base64"),
+            });
+          },
+        });
+        const preview = {
+          relativePath: "previews/page-1.png",
+          sha256: "c".repeat(64),
+          mimeType: "image/png",
+          size: 44,
+        };
+        const sourceZip = {
+          sha256: "d".repeat(64),
+          mimeType: "application/zip",
+          size: 40,
+        };
+        const projectId = `project_${"a".repeat(32)}`;
+        const revisionId = `revision_${"b".repeat(32)}`;
+        const forward: DispatchTransport = async ({ operation }) =>
+          Promise.resolve({
+            result: {
+              structuredContent: {
+                success: true,
+                result:
+                  operation.method === "tools/call" &&
+                  operation.name === "get_project_revision_downloads"
+                    ? { projectId, revisionId, sourceZip }
+                    : {
+                        job: {
+                          id: jobId,
+                          webResultUrl: "https://private.example.com/pdf",
+                          artifacts: [
+                            ...Array.from({ length: 11 }, (_, index) => ({
+                              ...preview,
+                              relativePath: `previews/page-${index + 1}.png`,
+                            })),
+                            {
+                              relativePath: target.path,
+                              sha256: target.sha256,
+                              mimeType: "application/pdf",
+                              size: pdf.length,
+                            },
+                          ],
+                        },
+                      },
+              },
+            },
+          });
+        const mcp = createPublicMcp({
+          version: "test",
+          tokens,
+          references,
+          dispatch: new RendererDispatch(
+            store,
+            { https: forward, agent: forward },
+            2,
+          ),
+          maxRequestBytes: 1024 * 1024,
+          maxSourceBytes: 1024,
+          maxDownloadBytes: 1024,
+          transport: (id) => store.transport(id),
+          download: downloads.link,
+        });
+        const revision = "2026-07-28";
+        const files = "io.modelcontextprotocol/files";
+        const params = {
+          name: "get_render_artifacts",
+          arguments: { jobId: references.seal(auth, "object", jobId) },
+        };
+        async function modern<T>(
+          method: string,
+          params: object,
+          extension?: object,
+        ) {
+          const response = await mcp(
+            new Request(`${origin}/mcp`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+                Accept: "application/json, text/event-stream",
+                "Mcp-Protocol-Version": revision,
+                "Mcp-Method": method,
+                ...("name" in params && typeof params.name === "string"
+                  ? { "Mcp-Name": params.name }
+                  : {}),
+              },
+              body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method,
+                params: {
+                  ...params,
+                  _meta: {
+                    "io.modelcontextprotocol/protocolVersion": revision,
+                    "io.modelcontextprotocol/clientInfo": {
+                      name: "hosted-test",
+                      version: "1",
+                    },
+                    "io.modelcontextprotocol/clientCapabilities": extension
+                      ? { extensions: { [files]: extension } }
+                      : {},
+                  },
+                },
+              }),
+            }),
+          );
+          const body = await response?.text();
+          expect(response?.status, body).toBe(200);
+          return JSON.parse(body ?? "null") as T;
+        }
+        expect(await modern("server/discover", {})).toMatchObject({
+          result: {
+            supportedVersions: [revision],
+            capabilities: { extensions: { [files]: {} } },
+          },
+        });
+        type NativeReply = ToolReply & {
+          result: { _meta: Record<string, { downloads: { url: string }[] }> };
+        };
+        function firstNativeUrl(reply: NativeReply) {
+          const url = reply.result._meta[files]?.downloads[0]?.url;
+          if (!url) throw new Error("Missing native download target");
+          return url;
+        }
+        const native = await modern<NativeReply>("tools/call", params, {
+          download: {},
+        });
+        expect(native).toMatchObject({ result: { resultType: "complete" } });
+        const filesOffered = native.result._meta[files]?.downloads ?? [];
+        expect(filesOffered).toHaveLength(10);
+        expect(filesOffered.slice(0, 2)).toMatchObject([
+          {
+            name: "result.pdf",
+            mimeType: "application/pdf",
+            size: pdf.length,
+            digest: {
+              algorithm: "sha-256",
+              value: createHash("sha256").update(pdf).digest("base64url"),
+            },
+            credentials: "omit",
+          },
+          { name: "page-1.png", mimeType: "image/png", size: 44 },
+        ]);
+        const url = firstNativeUrl(native);
+        expect(new URL(url).origin).toBe(origin);
+        expect(JSON.stringify(native.result.structuredContent)).not.toContain(
+          "/downloads/",
+        );
+        expect(JSON.stringify(native)).not.toContain("private.example.com");
+        const partial = await downloads.handle(
+          new Request(url, { headers: { Range: "bytes=0-3" } }),
+        );
+        expect(partial?.status).toBe(206);
+        expect(await partial?.text()).toBe("%PDF");
+        expect(await (await downloads.handle(new Request(url)))?.text()).toBe(
+          pdf.toString(),
+        );
+
+        expect(
+          await modern(
+            "tools/call",
+            {
+              name: "get_project_revision_downloads",
+              arguments: {
+                projectId: references.seal(auth, "object", projectId),
+                revisionId: references.seal(auth, "object", revisionId),
+              },
+            },
+            { download: {} },
+          ),
+        ).toMatchObject({
+          result: {
+            _meta: {
+              [files]: {
+                downloads: [
+                  { name: "source.zip", mimeType: "application/zip", size: 40 },
+                ],
+              },
+            },
+          },
+        });
+        const legacy = await publicRequest<ToolReply>(
+          mcp,
+          token,
+          "tools/call",
+          params,
+        );
+        expect(JSON.stringify(legacy)).toContain("/downloads/");
+        expect(JSON.stringify(legacy)).not.toContain(files);
+        for (const extension of [
+          undefined,
+          { download: {}, revision: "unknown" },
+          { upload: {} },
+        ]) {
+          const fallback = await modern<ToolReply>(
+            "tools/call",
+            params,
+            extension,
+          );
+          expect(JSON.stringify(fallback)).toContain("/downloads/");
+          expect(JSON.stringify(fallback)).not.toContain(files);
+          expect(fallback.result.content.at(-1)?.text).toContain(
+            "No native file was sent",
+          );
+        }
+
+        now += 600_000;
+        expect((await downloads.handle(new Request(url)))?.status).toBe(410);
+        const renewed = await modern<NativeReply>("tools/call", params, {
+          download: {},
+        });
+        const renewedUrl = firstNativeUrl(renewed);
+        expect(
+          (await downloads.handle(new Request(renewedUrl, { method: "HEAD" })))
+            ?.status,
+        ).toBe(200);
+        store.revokeAuthorization(auth.id, now);
+        expect((await downloads.handle(new Request(renewedUrl)))?.status).toBe(
+          404,
+        );
+      } finally {
+        store.close();
+      }
+    },
+  );
+
   it("authenticates both real socket channels and keeps control available after file disconnect", async () => {
     const server = createServer();
     server.listen(0, "127.0.0.1");

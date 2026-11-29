@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { humanText, humanDiagnostic } from "./messages.js";
+import { humanText } from "./messages.js";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { createWriteStream } from "node:fs";
@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
+import { addAbortSignal, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Command } from "commander";
 import { RendererClient } from "@latex-renderer/api-client";
@@ -36,6 +36,12 @@ import {
 } from "@latex-renderer/shared";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { adminApiBaseUrl } from "./base-url.js";
+import {
+  AdminHttpError,
+  record as asRecord,
+  reportAdminError,
+} from "./diagnostics.js";
+import { configureAdminHelp } from "./help.js";
 import { openAdminMenu } from "./menu.js";
 import {
   pollUpdateOperation,
@@ -55,10 +61,20 @@ const credentialPath =
         "admin-credential",
       );
 
+const REQUEST_TIMEOUT_MS = 30_000;
+const TRANSFER_TIMEOUT_MS = 30 * 60_000;
+
 const program = new Command()
   .name("latex-render-admin")
   .version(CLIENT_VERSION)
-  .option("--json", "write the result as JSON");
+  .option("--json", "write results as JSON and diagnostics as JSON lines")
+  .exitOverride()
+  .configureOutput({
+    outputError: () => {}, // Report parser errors without echoing argv.
+    writeErr: (text) => {
+      if (!jsonOutput()) process.stderr.write(text);
+    },
+  });
 program
   .command("auth")
   .command("login")
@@ -68,7 +84,8 @@ program
     if (!/^lra_[a-f0-9]{32}_[A-Za-z0-9_-]{43}$/.test(key))
       throw new AppError("INVALID_KEY", "Input is not an admin API key", 400);
     await saveKey(key);
-    process.stdout.write(humanText("adminCredentialStored") + "\n");
+    if (jsonOutput()) print({ stored: true });
+    else process.stdout.write(humanText("adminCredentialStored") + "\n");
   });
 
 const users = program.command("users");
@@ -403,7 +420,7 @@ keys
           `/service-accounts/${encodeURIComponent(o.serviceAccount)}/api-keys`,
           { name: o.name, scopes: o.scope },
           "created",
-          `Match the key name ${JSON.stringify(o.name)}, service account ${JSON.stringify(o.serviceAccount)}, and creation time.`,
+          "Match the key name, service account, and creation time.",
         ),
       ),
   );
@@ -424,7 +441,7 @@ keys
         `/api-keys/${encodeURIComponent(id)}/rotate`,
         {},
         "rotated",
-        `Match the audit metadata field replaces to the original key ID ${JSON.stringify(id)}. Use the entry's target ID for the new key.`,
+        "Match the audit metadata field replaces to the original key ID. Use the entry's target ID for the new key.",
       ),
     ),
   );
@@ -522,7 +539,7 @@ sources
               ),
             );
           },
-          async uploadSource(ticket, zipPath, size) {
+          async uploadSource(ticket, zipPath, size, options) {
             if (ticket.uploadUrl !== undefined) {
               const url = credentialUrl(ticket.uploadUrl);
               if (
@@ -536,11 +553,20 @@ sources
                   502,
                 );
             }
-            await renderer.uploadSource(ticket, zipPath, size);
+            await renderer
+              .uploadSource(ticket, zipPath, size, options)
+              .catch((error: unknown) => {
+                const status = error instanceof AppError ? error.status : 503;
+                const code =
+                  error instanceof AppError
+                    ? error.code
+                    : "SOURCE_UPLOAD_FAILED";
+                throw new AdminHttpError(status, { error: { code } });
+              });
           },
         },
         path,
-        { idempotencyKey },
+        { idempotencyKey, signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) },
       );
       let jobId: string | undefined;
       try {
@@ -622,7 +648,7 @@ const systemConfig = system.command("config").action(async () => {
     print(response);
     return;
   }
-  if (program.opts<{ json?: boolean }>().json) {
+  if (jsonOutput()) {
     print({
       ...config,
       effective: effective.map((entry) => ({
@@ -986,13 +1012,13 @@ update
     ),
   );
 
+configureAdminHelp(program);
 let terminalSecret: string | undefined;
-await run().catch((error: unknown) => {
-  process.stderr.write(
-    `latex-render-admin: ${error instanceof Error ? humanDiagnostic(error.message) : humanDiagnostic("Unknown error")}\n`,
-  );
-  process.exitCode = 1;
-});
+await run().catch((error: unknown) => reportAdminError(error, jsonOutput()));
+
+function jsonOutput(): boolean {
+  return program.opts<{ json?: boolean }>().json === true;
+}
 
 async function run(): Promise<void> {
   if (
@@ -1080,26 +1106,71 @@ async function request(
   path: string,
   body?: unknown,
   extraHeaders: Readonly<Record<string, string>> = {},
-  signal?: AbortSignal,
+  signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   receiptGuidance?: string,
 ): Promise<unknown> {
-  const pending = fetch(
-    ...(await prepareAdminRequest(method, path, body, extraHeaders, signal)),
+  const pending = fetchAdmin(
+    await prepareAdminRequest(method, path, body, extraHeaders, signal),
+    signal,
   );
+  const read = (response: Response) =>
+    readAdminResponse(response).catch((error: unknown) => {
+      if (signal.aborted) throw requestTimeout();
+      if (error instanceof TypeError)
+        throw new AppError(
+          "ADMIN_CONNECTION_FAILED",
+          "The Admin API response was interrupted. Check operation state before retrying a write.",
+          503,
+        );
+      throw error;
+    });
   return receiptGuidance === undefined
-    ? readAdminResponse(await pending)
-    : readApiKeyReceipt(pending, readAdminResponse, receiptGuidance);
+    ? read(await pending)
+    : readApiKeyReceipt(pending, read, receiptGuidance);
+}
+
+function fetchAdmin(
+  args: [URL, RequestInit],
+  signal: AbortSignal,
+): Promise<Response> {
+  return fetch(...args).catch(() => {
+    if (signal.aborted) throw requestTimeout();
+    throw new AppError(
+      "ADMIN_CONNECTION_FAILED",
+      "Could not reach the Admin API. Check connectivity and operation state before retrying a write.",
+      503,
+    );
+  });
+}
+
+function requestTimeout(): AppError {
+  return new AppError(
+    "ADMIN_REQUEST_TIMEOUT",
+    "The request timed out. Check operation state before retrying a write.",
+    504,
+  );
 }
 
 async function readAdminResponse(response: Response): Promise<unknown> {
-  const value: unknown = await response.json().catch(() => null);
-  if (!response.ok)
+  if (!response.ok) throw await readAdminHttpError(response);
+  const body = await response.text();
+  if (body === "") return null;
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
     throw new AppError(
-      "ADMIN_HTTP_ERROR",
-      JSON.stringify(value),
-      response.status,
+      "INVALID_ADMIN_RESPONSE",
+      "The Admin API returned invalid JSON. Check the configured origin and operation state.",
+      502,
     );
-  return value;
+  }
+}
+
+async function readAdminHttpError(response: Response): Promise<AdminHttpError> {
+  return new AdminHttpError(
+    response.status,
+    await response.json().catch(() => null),
+  );
 }
 
 function issueApiKey(
@@ -1188,24 +1259,13 @@ async function download(path: string, destination: string): Promise<void> {
   const temporary = await mkdtemp(
     join(dirname(destination), ".latex-renderer-download-"),
   );
+  const signal = AbortSignal.timeout(TRANSFER_TIMEOUT_MS);
   try {
-    const response = await fetch(
-      ...(await prepareAdminRequest(
-        "GET",
-        path,
-        undefined,
-        {},
-        AbortSignal.timeout(30 * 60_000),
-      )),
+    const response = await fetchAdmin(
+      await prepareAdminRequest("GET", path, undefined, {}, signal),
+      signal,
     );
-    if (!response.ok) {
-      const value: unknown = await response.json().catch(() => null);
-      throw new AppError(
-        "ADMIN_HTTP_ERROR",
-        JSON.stringify(value),
-        response.status,
-      );
-    }
+    if (!response.ok) throw await readAdminHttpError(response);
     if (response.body === null)
       throw new AppError(
         "DOWNLOAD_EMPTY",
@@ -1218,88 +1278,164 @@ async function download(path: string, destination: string): Promise<void> {
         response.body as import("node:stream/web").ReadableStream<Uint8Array>,
       ),
       createWriteStream(staged, { flags: "wx", mode: 0o600 }),
+      { signal },
     );
     await link(staged, destination);
+  } catch (error) {
+    if (signal.aborted) throw requestTimeout();
+    throw error;
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
 }
 
+function operationError(
+  kind: "tex" | "update",
+  reason: "FAILED" | "UNCONFIRMED",
+  id?: string,
+): AppError {
+  const lookup = id ? `${kind} operation ${id}` : `${kind} status`;
+  return new AppError(
+    `${kind.toUpperCase()}_OPERATION_${reason}`,
+    reason === "FAILED"
+      ? `Operation failed. Check: ${lookup}`
+      : `Operation result is unconfirmed. Check ${lookup} before resubmitting.`,
+    reason === "FAILED" ? 500 : 503,
+    id === undefined ? undefined : { operationId: id },
+  );
+}
+
+function startOperation(kind: "tex" | "update", path: string, body: unknown) {
+  return request("POST", path, body).catch((error: unknown) => {
+    if (
+      error instanceof AppError &&
+      ([
+        "ADMIN_CONNECTION_FAILED",
+        "ADMIN_REQUEST_TIMEOUT",
+        "INVALID_ADMIN_RESPONSE",
+      ].includes(error.code) ||
+        (error instanceof AdminHttpError &&
+          error.code === "ADMIN_HTTP_ERROR" &&
+          (error.status === 408 || error.status >= 500)))
+    )
+      throw operationError(kind, "UNCONFIRMED");
+    throw error;
+  });
+}
+
+function operationProgress(
+  kind: "tex" | "update",
+  operationId: string,
+  status?: string,
+): void {
+  if (jsonOutput()) {
+    process.stderr.write(
+      `${JSON.stringify({ progress: { operation: kind, operationId, status } })}\n`,
+    );
+    return;
+  }
+  if (kind === "tex" && status === "reconnecting") {
+    process.stderr.write(
+      humanText("texEnvironmentReconnectingToAdminApi") + "\n",
+    );
+    return;
+  }
+  const label = kind === "tex" ? "TeX environment" : "Application update";
+  process.stderr.write(
+    status === undefined
+      ? `${label} operation: ${operationId}\n`
+      : `${label}: ${status}\n`,
+  );
+}
+
 async function runTexMutation(path: string, body: unknown): Promise<void> {
-  const final = await waitTexOperation(await request("POST", path, body));
+  const final = await waitTexOperation(await startOperation("tex", path, body));
   print(final);
   const value = asRecord(final);
-  if (value.status === "failed")
-    throw new AppError(
-      "TEX_OPERATION_FAILED",
-      typeof value.error === "string"
-        ? value.error
-        : "TeX environment operation failed",
-      500,
-    );
+  if (value.status === "failed" && typeof value.id === "string")
+    throw operationError("tex", "FAILED", value.id);
 }
 
 async function waitTexOperation(initial: unknown): Promise<unknown> {
-  const value = asRecord(initial);
-  if (typeof value.id !== "string") return initial;
-  const id = value.id;
+  const { id } = asRecord(initial);
+  if (typeof id !== "string" || !/^imgop_[A-Za-z0-9_-]{1,100}$/.test(id))
+    throw operationError("tex", "UNCONFIRMED");
+  operationProgress("tex", id);
+  const deadline = performance.now() + 90 * 60_000;
   let lastStatus = "";
   let failures = 0;
-  for (;;) {
+  while (performance.now() < deadline) {
     let current: unknown;
     try {
       current = await request(
         "GET",
         `/tex-environment/operations/${encodeURIComponent(id)}`,
+        undefined,
+        {},
+        AbortSignal.timeout(
+          Math.max(
+            1,
+            Math.min(
+              REQUEST_TIMEOUT_MS,
+              Math.floor(deadline - performance.now()),
+            ),
+          ),
+        ),
       );
       failures = 0;
     } catch (error) {
-      failures += 1;
-      if (failures >= 60) throw error;
+      if (
+        ++failures >= 60 ||
+        (error instanceof AdminHttpError &&
+          [401, 403, 404].includes(error.status))
+      )
+        throw operationError("tex", "UNCONFIRMED", id);
       if (lastStatus !== "reconnecting") {
-        process.stderr.write(
-          humanText("texEnvironmentReconnectingToAdminApi") + "\n",
-        );
+        operationProgress("tex", id, "reconnecting");
         lastStatus = "reconnecting";
       }
       await sleep(1_000);
       continue;
     }
     const record = asRecord(current);
+    if (record.id !== id) throw operationError("tex", "UNCONFIRMED", id);
     const status =
-      typeof record.status === "string" ? record.status : "unknown";
+      record.status === "running" ||
+      record.status === "succeeded" ||
+      record.status === "failed"
+        ? record.status
+        : "unknown";
     if (status !== lastStatus) {
-      process.stderr.write(`TeX environment: ${status}\n`);
+      operationProgress("tex", id, status);
       lastStatus = status;
     }
     if (status === "succeeded" || status === "failed") return current;
     await sleep(1_500);
   }
+  throw operationError("tex", "UNCONFIRMED", id);
 }
 
 async function runUpdateMutation(path: string, body: unknown): Promise<void> {
-  const final = await waitUpdateOperation(await request("POST", path, body));
+  const final = await waitUpdateOperation(
+    await startOperation("update", path, body),
+  );
   print(final);
   const value = asRecord(final);
-  if (value.status === "unconfirmed")
-    throw new AppError(
-      "UPDATE_OPERATION_UNCONFIRMED",
-      typeof value.error === "string"
-        ? value.error
-        : "Update result is unconfirmed",
-      503,
-    );
-  if (value.status === "failed")
-    throw new AppError(
-      "UPDATE_OPERATION_FAILED",
-      typeof value.error === "string"
-        ? value.error
-        : "Application update failed",
-      500,
+  if (
+    (value.status === "unconfirmed" || value.status === "failed") &&
+    typeof value.id === "string"
+  )
+    throw operationError(
+      "update",
+      value.status === "failed" ? "FAILED" : "UNCONFIRMED",
+      value.id,
     );
 }
 
 async function waitUpdateOperation(initial: unknown): Promise<unknown> {
+  const { id } = asRecord(initial);
+  if (typeof id !== "string" || !/^updop_[A-Za-z0-9_]{1,100}$/.test(id))
+    throw operationError("update", "UNCONFIRMED");
   try {
     return await pollUpdateOperation(initial, {
       read: (id, timeoutMs) =>
@@ -1312,23 +1448,20 @@ async function waitUpdateOperation(initial: unknown): Promise<unknown> {
         ),
       sleep,
       now: () => performance.now(),
-      onOperation: (id) =>
-        process.stderr.write(`Application update operation: ${id}\n`),
-      onStatus: (status) =>
-        process.stderr.write(`Application update: ${status}\n`),
+      onOperation: (id) => operationProgress("update", id),
+      onStatus: (status) => operationProgress("update", id, status),
     });
   } catch (error) {
     if (error instanceof UpdateOperationUnconfirmedError)
-      throw new AppError("UPDATE_OPERATION_UNCONFIRMED", error.message, 503);
+      throw operationError(
+        "update",
+        "UNCONFIRMED",
+        error.operationId ?? undefined,
+      );
     throw error;
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : {};
-}
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -1352,7 +1485,11 @@ async function saveKey(key: string): Promise<void> {
     spawnSync(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-Command", script],
-      { input: key, env: { ...process.env, LR_PATH: credentialPath } },
+      {
+        input: key,
+        timeout: REQUEST_TIMEOUT_MS,
+        env: { ...process.env, LR_PATH: credentialPath },
+      },
     ).status !== 0
   )
     throw new AppError("CREDENTIAL_FAILED", "DPAPI storage failed");
@@ -1360,8 +1497,18 @@ async function saveKey(key: string): Promise<void> {
 async function loadKey(): Promise<string> {
   if (process.env.LATEX_RENDER_ADMIN_API_KEY)
     return process.env.LATEX_RENDER_ADMIN_API_KEY;
+  const missing = () =>
+    new AppError(
+      "CREDENTIAL_MISSING",
+      "No Admin API credential is available. Use auth login --api-key-stdin.",
+      401,
+    );
   if (process.platform !== "win32") {
-    const info = await lstat(credentialPath);
+    const info = await lstat(credentialPath).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        throw missing();
+      throw error;
+    });
     if (
       !info.isFile() ||
       (info.mode & 0o077) !== 0 ||
@@ -1372,16 +1519,21 @@ async function loadKey(): Promise<string> {
         "Admin credential must be a regular file owned by the current user with mode 0600",
         401,
       );
-    return (await readFile(credentialPath, "utf8")).trim();
+    const key = (await readFile(credentialPath, "utf8")).trim();
+    if (!key) throw missing();
+    return key;
   }
   const script = `$e=[IO.File]::ReadAllBytes($env:LR_PATH);$b=[Security.Cryptography.ProtectedData]::Unprotect($e,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);[Console]::Out.Write([Text.Encoding]::UTF8.GetString($b))`;
   const result = spawnSync(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-Command", script],
-    { encoding: "utf8", env: { ...process.env, LR_PATH: credentialPath } },
+    {
+      encoding: "utf8",
+      timeout: REQUEST_TIMEOUT_MS,
+      env: { ...process.env, LR_PATH: credentialPath },
+    },
   );
-  if (result.status !== 0)
-    throw new AppError("CREDENTIAL_MISSING", "Admin credential missing", 401);
+  if (result.status !== 0 || !result.stdout.trim()) throw missing();
   return result.stdout;
 }
 async function readStdin(): Promise<string> {
@@ -1390,10 +1542,22 @@ async function readStdin(): Promise<string> {
     terminalSecret = undefined;
     return boundedCredential(value);
   }
+  const guidance =
+    "Supply the credential by redirecting stdin, then close the stream.";
+  if (process.stdin.isTTY) throw new AppError("INPUT_REQUIRED", guidance, 400);
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let value = "";
   process.stdin.setEncoding("utf8");
-  for await (const chunk of process.stdin)
-    value = boundedCredential(value + String(chunk));
+  addAbortSignal(signal, process.stdin);
+  try {
+    for await (const chunk of process.stdin)
+      value = boundedCredential(value + String(chunk));
+  } catch (error) {
+    if (signal.aborted) throw new AppError("INPUT_TIMEOUT", guidance, 400);
+    throw error;
+  }
+  if (value === "" || value === "\n" || value === "\r\n")
+    throw new AppError("INPUT_REQUIRED", guidance, 400);
   return value;
 }
 
