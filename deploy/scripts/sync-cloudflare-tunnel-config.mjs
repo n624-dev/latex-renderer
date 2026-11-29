@@ -2,7 +2,12 @@
 import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, URL } from "node:url";
-import { mcpIngress } from "../../packages/server-setup-core/src/mcp-ingress.mjs";
+import {
+  originIngress,
+  passiveHealthSocket,
+  publicHealthPaths,
+  publicUpstreams,
+} from "../../packages/server-setup-core/src/public-routing.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -27,53 +32,22 @@ export function hostnameFromOrigin(origin) {
 }
 
 export function desiredLatexRoutes(hostname, { passiveHealth = false } = {}) {
-  return [
-    ...(passiveHealth
-      ? [
-          {
-            hostname,
-            path: "^/(health(/rendering|/status)?|api/v1/health)$",
-            service: "unix:/run/latex-renderer-status/status.sock",
-          },
-        ]
-      : []),
-    ...mcpIngress.map(({ pattern, route }) => ({
+  const routes = originIngress
+    .filter(({ tunnel }) => tunnel !== undefined)
+    .map(({ tunnel, pattern, subtree }) => ({
       hostname,
-      path: pattern,
-      service: route === "deny" ? "http_status:404" : "http://127.0.0.1:3104",
-    })),
-    {
+      ...(pattern ? { path: pattern } : subtree ? { path: `^${subtree}(/.*)?$` } : {}),
+      service: tunnel === "deny" ? "http_status:404" : publicUpstreams[tunnel],
+    }));
+  if (passiveHealth) {
+    const { api, web, webSuffixes } = publicHealthPaths;
+    routes.unshift({
       hostname,
-      path: "^/auth(/.*)?$",
-      service: "http://127.0.0.1:3102",
-    },
-    {
-      hostname,
-      path: "^/admin/api(/.*)?$",
-      service: "http://127.0.0.1:3102",
-    },
-    {
-      hostname,
-      path: "^/admin(/.*)?$",
-      service: "http://127.0.0.1:3101",
-    },
-    {
-      hostname,
-      path: "^/app/api(/.*)?$",
-      service: "http://127.0.0.1:3102",
-    },
-    {
-      hostname,
-      path: "^/app(/.*)?$",
-      service: "http://127.0.0.1:3101",
-    },
-    {
-      hostname,
-      path: "^/api(/.*)?$",
-      service: "http://127.0.0.1:3100",
-    },
-    { hostname, service: "http://127.0.0.1:3101" },
-  ];
+      path: `^/(${web.slice(1)}(${webSuffixes.join("|")})?|${api.slice(1)})$`,
+      service: `unix:${passiveHealthSocket}`,
+    });
+  }
+  return routes;
 }
 
 export function reconcileLatexRoutes(

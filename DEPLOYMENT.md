@@ -260,7 +260,7 @@ Use `/admin/api/v1` for Admin API clients on both Standalone and Cloudflare.
 Standalone serves `/admin/v1` as a deprecated compatibility alias and returns
 the `Deprecation` response header on that prefix. With the Cloudflare routes
 supplied by this repository, the Tunnel sends that prefix to Web. See the
-[Cloudflare routing rules](CLOUDFLARE_ACCESS.md#tunnel-order).
+[public routing contract](docs/public-routing.md) for both deployments.
 
 ### Changing `AUTH_MODE` without locking out the instance
 

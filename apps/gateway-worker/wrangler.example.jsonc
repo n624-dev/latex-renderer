@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "routes": [
+    // BEGIN GENERATED GATEWAY ROUTES
     {
       "pattern": "latex.example.com/api/v1/health",
       "zone_name": "example.com",
@@ -42,6 +43,7 @@
       "pattern": "latex.example.com/api/v1/projects/*",
       "zone_name": "example.com",
     },
+    // END GENERATED GATEWAY ROUTES
   ],
   "vpc_services": [
     {

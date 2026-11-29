@@ -1,0 +1,57 @@
+import {
+  gatewayIngressPaths,
+  originIngress,
+  publicHealthPaths,
+  publicUpstreams,
+} from "./public-routing.mjs";
+import {
+  publicHealthNginx,
+  publicStaticNginx,
+} from "./public-static-nginx.mjs";
+
+const rateLimits = {
+  gateway: "limit_req zone=latex_renderer_api burst=20 nodelay; ",
+  login: "limit_req zone=latex_renderer_login burst=5 nodelay; ",
+};
+
+export function renderPublicLocations() {
+  const gatewayPaths = gatewayIngressPaths
+    .filter((path) => path !== publicHealthPaths.api)
+    .map((path) =>
+      path.endsWith("*") ? `^~ ${path.slice(0, -1)}` : `= ${path}`,
+    );
+  const locations = gatewayPaths.map((location) =>
+    proxyLocation(location, "gateway", rateLimits.gateway),
+  );
+
+  for (const rule of originIngress) {
+    if (rule.standaloneChildrenOnly) {
+      locations.push(proxyLocation(`^~ ${rule.subtree}/`, rule.standalone));
+    } else if (rule.standalone === "deny") {
+      locations.push(`  location ~ ${rule.pattern} { return 404; }`);
+    } else if (rule.exact) {
+      locations.push(
+        proxyLocation(
+          `= ${rule.exact}`,
+          rule.standalone,
+          rateLimits[rule.rateLimit],
+        ),
+      );
+    } else if (rule.standalone && rule.pattern) {
+      locations.push(proxyLocation(`~ ${rule.pattern}`, rule.standalone));
+    } else if (rule.standalone && rule.subtree) {
+      locations.push(proxyLocation(`~ ^${rule.subtree}(/|$)`, rule.standalone));
+    } else if (rule.standalone) {
+      locations.push(
+        publicHealthNginx,
+        publicStaticNginx,
+        proxyLocation("/", rule.standalone),
+      );
+    }
+  }
+  return locations.join("\n");
+}
+
+function proxyLocation(location, upstream, directives = "") {
+  return `  location ${location} { ${directives}proxy_pass ${publicUpstreams[upstream]}; }`;
+}
