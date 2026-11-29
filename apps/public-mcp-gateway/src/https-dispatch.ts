@@ -69,22 +69,25 @@ export function createHttpsDispatch(options: {
 }) {
   const request = options.request ?? requestHttpsJson;
   const clock = options.clock ?? Date.now;
-  const refreshes = new Map<string, Promise<HttpsCredentials>>();
+  type CredentialSnapshot = { credentials: HttpsCredentials; generation: number };
+  const refreshes = new Map<string, Promise<CredentialSnapshot>>();
 
   async function credentialsFor(
     id: string,
     connection: RendererHttpsConnection,
+    localGrantId?: string,
     rejectedAccessToken?: string,
-  ): Promise<HttpsCredentials> {
-    const stored = options.store.httpsCredentials(id, clock());
+  ): Promise<CredentialSnapshot> {
+    const stored = options.store.httpsCredentials(id, clock(), localGrantId);
     if (!stored) throw new DispatchFailure("reauthentication_required");
     const credentials = options.keys.open(id, stored.envelope);
     if (
       credentials.expiresAt > clock() &&
       credentials.accessToken !== rejectedAccessToken
     )
-      return credentials;
-    const previous = refreshes.get(id);
+      return { credentials, generation: stored.generation };
+    const refreshKey = `${id}:${stored.generation}`;
+    const previous = refreshes.get(refreshKey);
     if (previous) return previous;
     const refreshed = (async () => {
       try {
@@ -109,7 +112,7 @@ export function createHttpsDispatch(options: {
           )
         )
           throw new DispatchFailure("connection_revoked");
-        return renewed;
+        return { credentials: renewed, generation: stored.generation + 1 };
       } catch (error) {
         if (
           (error instanceof HttpsResponseError &&
@@ -117,34 +120,35 @@ export function createHttpsDispatch(options: {
           (error instanceof DispatchFailure &&
             error.code === "reauthentication_required")
         ) {
-          options.store.requireReauthentication(id);
+          options.store.requireReauthentication(id, stored.generation);
           throw new DispatchFailure("reauthentication_required");
         }
         throw error;
       }
-    })().finally(() => refreshes.delete(id));
-    refreshes.set(id, refreshed);
+    })().finally(() => refreshes.delete(refreshKey));
+    refreshes.set(refreshKey, refreshed);
     return refreshed;
   }
 
   async function retryReadAfterUnauthorized(
     id: string,
     connection: RendererHttpsConnection,
-    credentials: HttpsCredentials,
+    localGrantId: string,
+    rejectedAccessToken: string,
     call: (accessToken: string) => Promise<unknown>,
     readOnly: boolean,
     signal: AbortSignal,
   ) {
     signal.throwIfAborted();
-    const renewed = await credentialsFor(id, connection, credentials.accessToken);
+    const renewed = await credentialsFor(id, connection, localGrantId, rejectedAccessToken);
     if (!readOnly) throw new DispatchFailure("outcome_unknown");
     signal.throwIfAborted();
     try {
-      return await call(renewed.accessToken);
+      return await call(renewed.credentials.accessToken);
     } catch (error) {
       if (!(error instanceof HttpsResponseError) || error.status !== 401)
         throw error;
-      options.store.requireReauthentication(id);
+      options.store.requireReauthentication(id, renewed.generation);
       throw new DispatchFailure("reauthentication_required");
     }
   }
@@ -159,20 +163,25 @@ export function createHttpsDispatch(options: {
       if (transport.endpoint.kind !== "https")
         throw new DispatchFailure("invalid_operation");
       const connection = connectionFor(transport.endpoint.mcpUrl);
-      let credentials: HttpsCredentials;
+      const acceptBefore = clock() + options.timeoutMs;
+      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
+      let accessToken: string;
       try {
-        credentials = await credentialsFor(authorization.id, connection);
+        requestSignal.throwIfAborted();
+        const { credentials } = await credentialsFor(authorization.id, connection, authorization.localGrantId);
+        requestSignal.throwIfAborted();
+        accessToken = credentials.accessToken;
       } catch (error) {
         if (error instanceof DispatchFailure) throw error;
         throw new DispatchFailure("connection_offline");
       }
-      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
       const call = (bearer: string) =>
         request({
           url: new URL(rendererRelayOperationPath, connection.issuer),
           trustedOrigin: connection.issuer,
           bearer,
           maxResponseBytes: options.maxResponseBytes,
+          acceptBefore,
           signal: requestSignal,
           body: {
             contentType: "application/json",
@@ -184,9 +193,13 @@ export function createHttpsDispatch(options: {
               operation,
             }),
           },
+        }).catch((error: unknown) => {
+          if (error instanceof HttpsResponseError && error.relayAcceptanceExpired)
+            throw new DispatchFailure("operation_expired");
+          throw error;
         });
       try {
-        return await call(credentials.accessToken);
+        return await call(accessToken);
       } catch (error) {
         if (error instanceof HttpsResponseError && error.status === 404)
           throw new DispatchFailure("renderer_upgrade_required");
@@ -197,7 +210,8 @@ export function createHttpsDispatch(options: {
           return retryReadAfterUnauthorized(
             authorization.id,
             connection,
-            credentials,
+            authorization.localGrantId,
+            accessToken,
             call,
             operation.method === "resources/read" || (tool ? rendererMcpToolPolicies[tool].replay === "read" : false),
             requestSignal,
@@ -213,8 +227,10 @@ export function createHttpsDispatch(options: {
       signal: AbortSignal,
     ) {
       const connection = connectionFor(mcpUrl);
-      const credentials = await credentialsFor(authorizationId, connection);
       const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
+      requestSignal.throwIfAborted();
+      const { credentials } = await credentialsFor(authorizationId, connection, input.grant);
+      requestSignal.throwIfAborted();
       const call = (bearer: string) => request({
         url: new URL(rendererRelayDownloadPath, connection.issuer),
         trustedOrigin: connection.issuer,
@@ -228,12 +244,12 @@ export function createHttpsDispatch(options: {
       } catch (error) {
         if (!(error instanceof HttpsResponseError) || error.status !== 401)
           throw error;
-        return retryReadAfterUnauthorized(authorizationId, connection, credentials, call, true, requestSignal);
+        return retryReadAfterUnauthorized(authorizationId, connection, input.grant, credentials.accessToken, call, true, requestSignal);
       }
     },
     async revoke(authorizationId: string, mcpUrl: string) {
       const connection = connectionFor(mcpUrl);
-      const credentials = await credentialsFor(authorizationId, connection);
+      const { credentials } = await credentialsFor(authorizationId, connection);
       await request({
         url: new URL(rendererRelayRevokePath, connection.issuer),
         trustedOrigin: connection.issuer,

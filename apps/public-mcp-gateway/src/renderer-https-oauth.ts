@@ -173,7 +173,7 @@ export class RendererHttpsOAuth {
     const message = await this.request({
       url: new URL(this.connection.resource),
       trustedOrigin: this.connection.issuer,
-      maxResponseBytes: this.maxResponseBytes,
+      maxResponseBytes: Math.min(this.maxResponseBytes, 16_384),
       accept: "application/json, text/event-stream",
       bearer: accessToken,
       signal,

@@ -93,7 +93,19 @@ export interface ConnectionStore {
     localProfileId: string,
     now: number,
   ): boolean;
-  requireReauthentication(id: string): boolean;
+  requireReauthentication(id: string, expectedHttpsGeneration?: number): boolean;
+  reauthenticateHttps(
+    input: {
+      id: string;
+      mcpUrl: string;
+      instance: InstanceIdentity;
+      localProfileId: string;
+      localGrantId: string;
+      scopes: readonly RendererMcpScope[];
+      envelope: string;
+    },
+    now: number,
+  ): boolean;
   revokeAuthorization(id: string, now: number): boolean;
   disconnect(id: string, now: number, forget: boolean): boolean;
   pendingAgentRevocations(transportId: string, now: number): string[];
@@ -107,6 +119,7 @@ export interface ConnectionStore {
   httpsCredentials(
     id: string,
     now: number,
+    localGrantId?: string,
   ): { envelope: string; generation: number } | undefined;
   replaceHttpsCredentials(
     id: string,

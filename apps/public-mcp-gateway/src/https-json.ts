@@ -1,4 +1,5 @@
 import { request as httpsRequest } from "node:https";
+import { rendererRelayAcceptBeforeHeader } from "@latex-renderer/contracts";
 import { pinPublicHttps } from "@latex-renderer/shared/public-https";
 
 export interface HttpsJsonRequest {
@@ -8,6 +9,7 @@ export interface HttpsJsonRequest {
   maxResponseBytes: number;
   accept?: string;
   protocolVersion?: string;
+  acceptBefore?: number;
   body?: { contentType: string; text: string };
   bearer?: string;
 }
@@ -15,7 +17,10 @@ export interface HttpsJsonRequest {
 export type HttpsJsonClient = (options: HttpsJsonRequest) => Promise<unknown>;
 
 export class HttpsResponseError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly relayAcceptanceExpired = false,
+  ) {
     super("The upstream HTTPS endpoint rejected the request");
   }
 }
@@ -40,6 +45,9 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             Host: url.host,
             Accept: options.accept ?? "application/json",
             "Accept-Encoding": "identity",
+            ...(options.acceptBefore === undefined
+              ? {}
+              : { [rendererRelayAcceptBeforeHeader]: String(options.acceptBefore) }),
             ...(options.protocolVersion === undefined
               ? {}
               : {
@@ -63,14 +71,21 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             ?.split(";")[0]
             ?.trim()
             .toLowerCase();
+          const mcpEventStream =
+            options.protocolVersion !== undefined && type === "text/event-stream";
           // Redirects must never carry credentials to a different endpoint.
           if (status < 200 || status > 299) {
+            const acceptBefore = options.acceptBefore;
+            const relayAcceptanceExpired =
+              status === 412 &&
+              acceptBefore !== undefined &&
+              response.headers[rendererRelayAcceptBeforeHeader.toLowerCase()] === String(acceptBefore);
             response.destroy();
-            reject(new HttpsResponseError(status));
+            reject(new HttpsResponseError(status, relayAcceptanceExpired));
             return;
           }
           if (
-            type !== "application/json" ||
+            (type !== "application/json" && !mcpEventStream) ||
             (response.headers["content-encoding"] ?? "identity") !==
               "identity" ||
             Number(response.headers["content-length"] ?? 0) > maxResponseBytes
@@ -93,10 +108,11 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
           response.once("error", reject);
           response.once("end", () => {
             try {
+              const text = Buffer.concat(chunks, size).toString("utf8");
               resolve(
-                JSON.parse(
-                  Buffer.concat(chunks, size).toString("utf8"),
-                ) as unknown,
+                mcpEventStream
+                  ? parseMcpEventStream(text)
+                  : (JSON.parse(text) as unknown),
               );
             } catch {
               reject(new Error("Malformed upstream JSON response"));
@@ -114,3 +130,20 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
     throw new Error("Could not read the upstream HTTPS endpoint");
   }
 };
+
+/** The stateless profile call produces one JSON-RPC reply. */
+export function parseMcpEventStream(text: string): unknown {
+  const messages = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n\n")
+    .map((event) =>
+      event.split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).replace(/^ /, ""))
+        .join("\n"),
+    )
+    .filter(Boolean);
+  if (messages.length !== 1)
+    throw new Error("Expected one upstream MCP reply");
+  return JSON.parse(messages[0] ?? "") as unknown;
+}

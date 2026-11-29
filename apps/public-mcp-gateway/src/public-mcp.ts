@@ -216,6 +216,18 @@ export function createPublicMcp(options: {
             };
             return result;
           }
+          if (
+            code === "reauthentication_required" &&
+            options.transport(authorization.transportId)?.endpoint.kind === "https"
+          ) {
+            return {
+              ...failure(code),
+              content: [{
+                type: "text",
+                text: `Sign in again to this Renderer from ${options.tokens.issuer}/oauth/connection in the browser that approved it.`,
+              }],
+            };
+          }
           return failure(code);
         }
       });

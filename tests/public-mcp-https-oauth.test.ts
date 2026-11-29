@@ -99,6 +99,18 @@ function dispatchFixture(request: HttpsJsonClient, clock: () => number) {
 }
 
 describe("downstream HTTPS OAuth", () => {
+  it("reports a confirmed rejection at the acceptance deadline without replaying the operation", async () => {
+    const request = vi.fn<HttpsJsonClient>()
+      .mockRejectedValueOnce(new HttpsResponseError(412, true));
+    using fixture = dispatchFixture(request, () => 1000);
+    await expect(fixture.call("create_project")).rejects.toMatchObject({
+      code: "operation_expired",
+    });
+    expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      acceptBefore: 3000,
+    }));
+  });
+
   it.each([true, false])(
     "refreshes after a stale access token and only repeats reads (%s)",
     async (readOnly) => {

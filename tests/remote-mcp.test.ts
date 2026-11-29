@@ -22,6 +22,7 @@ import { readZipTextFiles } from "./fixtures/zip-text-files.mjs";
 import guideFiles from "../packages/contracts/src/authoring-guide-files.json" with { type: "json" };
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { parseMcpEventStream } from "../apps/public-mcp-gateway/src/https-json.js";
 import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
 import { generateMetadata } from "../apps/renderer-worker/src/metadata.js";
 import { processPdfInspection } from "../apps/renderer-worker/src/pdf-inspection.js";
@@ -31,6 +32,7 @@ import {
   rendererMcpToolPolicies,
 } from "../packages/contracts/src/renderer-mcp.js";
 import {
+  rendererRelayAcceptBeforeHeader,
   rendererRelayAgentDownloadPath,
   rendererRelayAgentOperationPath,
   rendererRelayAgentRevokePath,
@@ -2986,18 +2988,37 @@ describe("Remote MCP HTTP server", () => {
     const localRelay = createLocalRelay(dependencies, { grants: relayGrants.grants, secret, instanceId: keys.instanceId, agentOrigin: "http://127.0.0.1:3111" });
     const app = createRemoteMcpApp({ ...dependencies, localRelay: localRelay.handle });
     const token = issueAccessToken(f.oauth, "user_test", "mcp:read mcp:render");
-    const post = (path: string, input: unknown) => app.request(path, {
-      method: "POST", headers: { Host: new URL(ORIGIN).host, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    const post = (path: string, input: unknown, headers: Record<string, string> = {}) => app.request(path, {
+      method: "POST", headers: { Host: new URL(ORIGIN).host, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(input),
     });
     const proofResponse = await post(rendererRelayPublicIdentityPath, { nonce: "A".repeat(43) });
     expect(proofResponse.status).toBe(200);
-    const proof = await proofResponse.json() as { grant: string };
+    const proof = await proofResponse.json() as { grant: string; profile: string };
+    const profile = await post("/mcp", {
+      jsonrpc: "2.0", id: "profile", method: "tools/call",
+      params: { name: "get_profile", arguments: {} },
+    }, {
+      Accept: "application/json, text/event-stream",
+      "Mcp-Method": "tools/call",
+      "MCP-Protocol-Version": "2025-11-25",
+    });
+    expect(profile.headers.get("Content-Type")).toMatch(/^text\/event-stream/);
+    expect(parseMcpEventStream(await profile.text())).toMatchObject({
+      id: "profile", result: { structuredContent: { id: proof.profile } },
+    });
     const binding = { version: rendererRelayVersion, instanceId: keys.instanceId, grant: proof.grant };
     const scopes = ["mcp:read", "mcp:render"];
     const operation = { method: "tools/call", name: "get_authoring_guide", arguments: { topic: "remote" } };
     const badBinding = await post(rendererRelayOperationPath, { ...binding, grant: "wrong", scopes, operation });
     expect(badBinding.status).toBe(403);
+    const expired = await post(rendererRelayOperationPath, {
+      ...binding, scopes,
+      operation: { method: "tools/call", name: "create_render", arguments: { inlineSource: "Expired" } },
+    }, { [rendererRelayAcceptBeforeHeader]: "1" });
+    expect(expired.status).toBe(412);
+    expect(expired.headers.get(rendererRelayAcceptBeforeHeader)).toBe("1");
+    expect(f.database.jobs.countActive()).toBe(0);
     const guide = await post(rendererRelayOperationPath, { ...binding, scopes, operation });
     expect(guide.status).toBe(200);
     expect(await guide.json()).toMatchObject({ result: { structuredContent: { success: true, result: { topic: "remote" } } } });

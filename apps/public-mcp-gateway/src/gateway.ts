@@ -26,6 +26,8 @@ export interface GatewayLimits {
   concurrency: number;
   registrations: number;
   attempts: { perTransport: number; perInstance: number; total: number };
+  pairingLifetimeMs?: number;
+  downloadLinkLifetimeMs?: number;
   timeoutMs: number;
 }
 
@@ -62,6 +64,8 @@ export function createGateway(options: {
     store.agentPairing,
     secrets.pairing,
     limits.attempts,
+    Date.now,
+    limits.pairingLifetimeMs,
   );
   const agent = createGatewayAgentSockets({
     origin,
@@ -129,6 +133,9 @@ export function createGateway(options: {
     store,
     maxBytes: limits.maxDownloadBytes,
     capacity: limits.concurrency,
+    ...(limits.downloadLinkLifetimeMs === undefined
+      ? {}
+      : { lifetimeMs: limits.downloadLinkLifetimeMs }),
     pull: (authorization, transport, input, signal) =>
       transport.endpoint.kind === "https"
         ? https.download(
