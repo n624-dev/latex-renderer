@@ -15,6 +15,7 @@ export interface WorkerJobRow {
   engine: RenderEngine;
   outputs_json: string;
   lease_generation: number;
+  queueWaitMs?: number | null;
 }
 export interface WorkerSubjectState {
   user_status: string;
@@ -154,7 +155,7 @@ export class WorkerRepository {
       return undefined;
     const job = this.db
       .prepare(
-        `SELECT j.id,j.source_size,j.source_sha256,j.status,j.source_id,j.entrypoint,j.engine,j.outputs_json,j.lease_generation,s.storage_key AS source_storage_key
+        `SELECT j.id,j.source_size,j.source_sha256,j.status,j.source_id,j.entrypoint,j.engine,j.outputs_json,j.lease_generation,j.queued_at,s.storage_key AS source_storage_key
       FROM jobs j LEFT JOIN sources s ON s.id=j.source_id WHERE j.status='queued' AND ${queuedDraftCanStart} AND (? IS NULL OR j.queued_at<=?) AND (? IS NULL OR j.id=?) ORDER BY j.queued_at,j.id LIMIT 1`,
       )
       .get(
@@ -162,8 +163,11 @@ export class WorkerRepository {
         queuedBefore ?? null,
         expectedJobId ?? null,
         expectedJobId ?? null,
-      ) as WorkerJobRow | undefined;
+      ) as (WorkerJobRow & { queued_at: string | null }) | undefined;
     if (job === undefined) return undefined;
+    const { queued_at, ...claimed } = job;
+    const wait =
+      queued_at === null ? NaN : Date.parse(now) - Date.parse(queued_at);
     const changed = this.db
       .prepare(
         `UPDATE jobs SET status='validating',lease_owner=?,lease_expires_at=?,heartbeat_at=?,updated_at=?,lease_generation=lease_generation+1,error_code=NULL,error_message=NULL
@@ -171,7 +175,11 @@ export class WorkerRepository {
       )
       .run(workerId, leaseExpiresAt, now, now, job.id);
     return changed.changes === 1
-      ? { ...job, lease_generation: job.lease_generation + 1 }
+      ? {
+          ...claimed,
+          lease_generation: job.lease_generation + 1,
+          queueWaitMs: Number.isSafeInteger(wait) && wait >= 0 ? wait : null,
+        }
       : undefined;
   }
 

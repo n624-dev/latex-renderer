@@ -189,8 +189,24 @@ CoW非対応時の通常コピーは[Node.jsの定義](https://nodejs.org/docs/l
 
 - `RENDERER_METRIC` は工程の経過秒、コンテナの累積CPU・I/O・メモリ高水位、
   工程境界での一時容量を記録します。経過秒は1秒単位であり、一時容量は厳密な最大値ではありません。
+- `get_render_manifest` は、PDFとSVGそれぞれの直近の記録を世代付きで返します。
+  `queueWaitMs` はenqueueからWorkerのclaimまでの時間です。同じclaimで動くPDFとSVGには同じ値が記録されます。
+  `errorCode` は計測を記録した実行の終了分類です。SVG再試行を待機中の場合、直近の計測は前の `svgAttempt` に対応します。
+- `runtimeBoundarySamples` の時刻はUnix秒です。Workerは通常のTeX出力と異なるRuntimeの標準出力から工程境界のサンプルを受け取ります。
+  CPUはマイクロ秒、I/O・メモリ・一時容量はバイト、OOM killは件数です。
+  CPU・I/O・OOM killはコンテナ起動からの累積値で、メモリ高水位もコンテナ全体に対する値です。
+  anon・file・shmemはサンプル時点の値です。fileにはshmemが含まれます。
+  一時容量は `/tmp` と出力ディレクトリの割当済みブロック数から求めます。
+  工程の項目がなければ境界サンプル未受信、値がnullならカウンタ取得不能です。
+- `containerLimits` はWorkerが指定したメモリ・メモリとswapの合計・CPU・PID・`/tmp` の上限です。
+  `/tmp` の上限は出力ディレクトリには適用されません。 `containerSample` は別途Workerがホストから観測した最後のcgroupサンプルです。
 - `RENDERER_IO_BENCHMARK` はNode側のwall／CPU／カーネルI/Oブロック数と
   scan／format／hash／copyを記録します。最大RSSはそのプロセスの生存期間の高水位です。
 - 通常CIでは小規模Source3種と成果物fixtureを比較します。
   実際のTeX比較には上記の任意実行を使い、変更前後のcommit・architecture・日付を揃えます。
 - 生成物の全バイト照合は比較試験にも含めます。速さだけを理由にvalidationを省略しません。
+
+Renderer Imageのauthoring検証では、同じ不変Runtime・LuaLaTeX・UTC日時で
+固定seedの文書をcoldで2回、作業キャッシュを使ってwarmで1回組版します。
+抽出テキスト、qpdf検査と全ページのボックス・回転・アウトライン、
+同一Poppler版の150 DPIで描画した全ページのラスターを照合し、全項目が一致した場合に成功を記録します。

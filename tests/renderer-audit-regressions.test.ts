@@ -118,7 +118,8 @@ fs.writeFileSync(path.join(out, name + '.synctex.gz'), 'map');
 fs.writeFileSync(path.join(out, name + '.log'), 'TeX-owned log');
 if (name === 'objects') fs.writeFileSync(path.join(out, 'objects.meta'), 'capture metadata');
 console.log('renderer stdout');
-console.log('RENDERER_METRIC stage=compile elapsed_seconds=999');`,
+console.log('RENDERER_METRIC stage=compile elapsed_seconds=999');
+console.log('RENDERER_BOUNDARY stage=compile epoch_seconds=0 memory_peak_bytes=999');`,
         );
         await executable(
           join(bin, "pdfinfo"),
@@ -187,6 +188,11 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
           /^RENDERER_METRIC stage=pdfinfo elapsed_seconds=\d+$/m,
         );
         assert.doesNotMatch(stdout, /elapsed_seconds=999/);
+        assert.match(
+          stdout,
+          /^RENDERER_BOUNDARY stage=compile epoch_seconds=\d+ memory_peak_bytes=(?:\d+|unknown) oom_kill=/m,
+        );
+        assert.doesNotMatch(stdout, /epoch_seconds=0 memory_peak_bytes=999/);
         assert.equal(
           stdout.includes("stage=preview "),
           firstPreview !== "deferred",

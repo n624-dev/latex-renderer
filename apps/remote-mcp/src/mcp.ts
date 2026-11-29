@@ -356,7 +356,7 @@ export function createRemoteMcpHandler(
         definitions.get_render_manifest,
         ({ jobId: id }) =>
           execute("get_render_manifest", identity, renders, 45, () =>
-            Promise.resolve(renders.renderManifest(identity, id)),
+            renders.renderManifest(identity, id),
           ),
       );
       server.registerTool(

@@ -27,6 +27,16 @@ export class DocumentRequirementInventory {
     private readonly runtime: string,
   ) {}
 
+  async reference(runtimeDigest: string | null) {
+    const digest = /(?:^|@)(sha256:[a-f0-9]{64})$/.exec(this.runtime)?.[1];
+    if (!digest || digest !== runtimeDigest || !(await this.read())) return null;
+    return {
+      runtimeDigest: digest,
+      version: 1 as const,
+      scope: "installed" as const,
+    };
+  }
+
   async check(requirements: readonly DocumentRequirement[]) {
     const inventory = await this.read();
     if (requirements.length === 0)

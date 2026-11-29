@@ -346,6 +346,7 @@ export type RendererMcpTool = keyof typeof rendererMcpToolPolicies;
 
 export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";
 export const localMcpOperationAvailabilityPreference = "operation-availability";
+export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const maxPreviewPagesPerRequest = 8;
 export const maxPreviewSheetPages = 4;
 export const maxLocalPreviewDownloadPages = 100;

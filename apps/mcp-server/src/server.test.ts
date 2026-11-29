@@ -199,6 +199,25 @@ afterEach(async () => {
 });
 
 describe("local MCP v2", () => {
+  it("requests expanded manifest evidence without adding query parameters", async () => {
+    const renderer = new RendererClient("https://renderer.example.test", secret);
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
+      const url = typeof request === "string"
+        ? request
+        : request instanceof URL ? request.href : request.url;
+      expect(url).toMatch(/\/manifest$/);
+      expect(new Headers(init?.headers).get("Prefer")).toBe("render-manifest-evidence");
+      return Promise.resolve(Response.json({ schemaVersion: 1 }));
+    });
+    try {
+      await expect(renderer.runAuthoringOperation("get_render_manifest", {
+        jobId: `job_${"1".repeat(32)}`,
+      })).resolves.toEqual({ schemaVersion: 1 });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("requests connection capabilities and returns them through stdio", async () => {
     const client = new RendererClient("https://renderer.example.test", secret);
     const capabilities = {

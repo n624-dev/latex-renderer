@@ -9,6 +9,7 @@ import {
   type RendererDatabase,
 } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
+import type { DocumentRequirementInventory } from "./document-requirements.js";
 
 export interface RenderJobSummary {
   id: string;
@@ -143,6 +144,13 @@ export function renderJobManifest(
   row: JobRow,
   retentionHours: number,
   publicOrigin: string,
+  {
+    inventory = null,
+    extendedEvidence = true,
+  }: {
+    inventory?: Awaited<ReturnType<DocumentRequirementInventory["reference"]>>;
+    extendedEvidence?: boolean;
+  } = {},
 ) {
   const jobId = row.id;
   const summary = summarizeRenderJob(
@@ -152,6 +160,16 @@ export function renderJobManifest(
     publicOrigin,
   );
   const reproducibility = database.jobs.reproducibility(jobId) ?? null;
+  const checkpoint = extendedEvidence
+    ? database.outputStages.checkpoint(jobId)
+    : undefined;
+  const recordedPdf = extendedEvidence
+    ? database.artifacts.recordedPdf(jobId)
+    : undefined;
+  const downloadablePdf = summary.artifacts.find(
+    ({ relativePath }) => relativePath === "result.pdf",
+  );
+  const recordedPdfSha256 = checkpoint?.pdf_sha256 ?? recordedPdf?.sha256;
   const settingsFingerprint = sha256Hex(
     JSON.stringify([
       "render-settings-v1",
@@ -184,10 +202,41 @@ export function renderJobManifest(
     engine: row.engine,
     runtimeDigest: row.runtime_digest,
     outputs: summary.outputs,
-    pdfSha256:
-      summary.artifacts.find(
-        ({ relativePath }) => relativePath === "result.pdf",
-      )?.sha256 ?? null,
+    pdfSha256: downloadablePdf?.sha256 ?? null,
+    ...(extendedEvidence && {
+      errorCode: row.error_code,
+      runtimeInventory:
+        inventory?.runtimeDigest === row.runtime_digest ? inventory : null,
+      canonicalPdf: recordedPdfSha256
+        ? {
+            sha256: recordedPdfSha256,
+            generation:
+              checkpoint?.pdf_generation ?? recordedPdf?.storage_generation ?? null,
+            downloadable: downloadablePdf?.sha256 === recordedPdfSha256,
+          }
+        : null,
+      svgAssociation:
+        checkpoint?.svg_status === "succeeded" &&
+        checkpoint.svg_generation !== null &&
+        checkpoint.pdf_sha256 !== null
+          ? {
+              pdfSha256: checkpoint.pdf_sha256,
+              generation: checkpoint.svg_generation,
+              attempt: checkpoint.svg_attempt,
+              captureMethod: "separate_tex_run" as const,
+            }
+          : null,
+      reproducibilityPolicy:
+        reproducibility && row.engine === "lualatex"
+          ? {
+              version: 1 as const,
+              engine: "lualatex" as const,
+              timeZone: "UTC" as const,
+              dateMechanism: "SOURCE_DATE_EPOCH+FORCE_SOURCE_DATE" as const,
+              templateSeed: null,
+            }
+          : null,
+    }),
     artifacts: summary.artifacts,
     stages: summary.stages ?? null,
     recordedTiming: {
@@ -197,10 +246,22 @@ export function renderJobManifest(
       finishedAt: row.completed_at,
     },
     workerObservations: database.jobs.stageObservations(jobId).map(
-      ({ telemetry, ...record }) => {
+      ({ telemetry, queueWaitMs, svgAttempt, errorCode, ...record }) => {
         const phases = telemetry?.runtimePhaseSeconds;
         return {
           ...record,
+          ...(extendedEvidence && {
+            queueWaitMs,
+            ...(errorCode !== undefined && { errorCode }),
+            svgAttempt:
+              svgAttempt ??
+              (record.stage === "svg" &&
+              checkpoint?.svg_generation === record.generation
+                ? checkpoint.svg_attempt
+                : null),
+            runtimeBoundarySamples: telemetry?.runtimeBoundarySamples ?? {},
+            containerLimits: telemetry?.containerLimits ?? null,
+          }),
           // A null duration means no sample was observed for that phase.
           runtimePhaseSeconds: {
             setup: phases?.setup ?? null,
@@ -223,6 +284,23 @@ export function renderJobManifest(
     reproducibility,
     pdfSvgMatch: "not_checked" as const,
   };
+}
+
+export async function readRenderJobManifest(
+  database: RendererDatabase,
+  readJob: () => JobRow,
+  retentionHours: number,
+  publicOrigin: string,
+  inventory: DocumentRequirementInventory,
+) {
+  const reference = await inventory.reference(readJob().runtime_digest);
+  return renderJobManifest(
+    database,
+    readJob(),
+    retentionHours,
+    publicOrigin,
+    { inventory: reference },
+  );
 }
 
 export function artifactMimeType(type: string): string {

@@ -28,6 +28,31 @@ export function observeRendererTelemetry(stdout: Readable) {
           telemetry.runtimePhaseSeconds[phase.data] = seconds;
         continue;
       }
+      const boundary =
+        /^RENDERER_BOUNDARY stage=([a-z_]+) epoch_seconds=(\d+) memory_peak_bytes=(\d+|unknown) oom_kill=(\d+|unknown) cpu_usage_usec=(\d+|unknown) io_read_write_bytes=(\d+:\d+|unknown) sampled_temporary_bytes=(\d+|unknown) sampled_memory_anon_file_shmem_bytes=(\d+:\d+:\d+|unknown)$/.exec(
+          line,
+        );
+      if (boundary) {
+        const [, stage, epoch, peak, oom, cpu, io, temporary, parts] = boundary;
+        const phase = rendererPhaseSchema.safeParse(stage);
+        const sampledAtEpochSeconds = observedInteger(epoch);
+        if (!phase.success || sampledAtEpochSeconds === null) continue;
+        const [read, write] = io?.split(":") ?? [];
+        const [anon, file, shmem] = parts?.split(":") ?? [];
+        (telemetry.runtimeBoundarySamples ??= {})[phase.data] = {
+          sampledAtEpochSeconds,
+          memoryPeakBytes: observedInteger(peak),
+          oomKills: observedInteger(oom),
+          cpuUsageUs: observedInteger(cpu),
+          ioReadBytes: observedInteger(read),
+          ioWriteBytes: observedInteger(write),
+          temporaryAllocatedBytes: observedInteger(temporary),
+          memoryAnonBytes: observedInteger(anon),
+          memoryFileBytes: observedInteger(file),
+          memoryShmemBytes: observedInteger(shmem),
+        };
+        continue;
+      }
       const fallback = /^RENDERER_CACHE_FALLBACK reason=([a-z_]+)$/.exec(line);
       if (fallback) {
         const reason = workCacheFallbackReasonSchema.safeParse(fallback[1]);
@@ -36,6 +61,11 @@ export function observeRendererTelemetry(stdout: Readable) {
     }
     return telemetry;
   };
+}
+
+function observedInteger(value: string | undefined) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
 export async function generateMetadata(
