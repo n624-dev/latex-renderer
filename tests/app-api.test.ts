@@ -2,12 +2,22 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { buffer } from "node:stream/consumers";
+import yazl from "yazl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import {
   artifactStoragePath,
   ProjectOperations,
   type RendererDatabase,
 } from "@latex-renderer/database";
 import { assertion, createAppApiFixture, mutation } from "./helpers/app-api.js";
+import { TicketService } from "@latex-renderer/ticket";
+import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
+import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 
 const databases: RendererDatabase[] = [],
   roots: string[] = [];
@@ -525,10 +535,16 @@ describe("user Web application API", () => {
     expect(createdProject.status).toBe(201);
     const project = (await createdProject.json()) as { id: string };
 
-    // An empty but structurally valid ZIP is enough to exercise exact
-    // delivery. Upload validation is covered separately.
-    const archive = Buffer.alloc(22);
-    archive.writeUInt32LE(0x06054b50);
+    const sourceFiles = new Map([
+      ["chapters/report.tex", "\\input{chapters/本文.tex}"],
+      ["chapters/本文.tex", "再取り込みの原稿"],
+      ["data/table.csv", "x,y\n1,2\n"],
+    ]);
+    const zip = new yazl.ZipFile();
+    for (const [name, contents] of sourceFiles)
+      zip.addBuffer(Buffer.from(contents), name);
+    zip.end();
+    const archive = await buffer(zip.outputStream);
     const archiveSha = createHash("sha256").update(archive).digest("hex");
     const sourceResponse = await fixture.app.request(
       "/app/api/v1/source-tickets",
@@ -547,7 +563,7 @@ describe("user Web application API", () => {
          WHERE id=?`,
       )
       .run(
-        JSON.stringify(["chapters/report.tex"]),
+        JSON.stringify([...sourceFiles.keys()]),
         now,
         new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         source.sourceId,
@@ -704,8 +720,136 @@ describe("user Web application API", () => {
     expect(download.status).toBe(200);
     expect(download.headers.get("etag")).toBe(`"${archiveSha}"`);
     expect(Buffer.from(await download.arrayBuffer())).toEqual(archive);
+
+    const { app, database, root, tickets } = fixture;
+    const pdf = Buffer.from("%PDF-1.7\nsaved test PDF\n");
+    const pdfSha256 = createHash("sha256").update(pdf).digest("hex");
+    const artifact = {
+      id: "artifact_export",
+      job_id: rendered.jobId,
+      relative_path: "result.pdf",
+      type: "pdf",
+      storage_generation: 2,
+      size: pdf.length,
+      sha256: pdfSha256,
+      created_at: now,
+    };
+    const pdfPath = artifactStoragePath(root, artifact);
+    mkdirSync(dirname(pdfPath), { recursive: true });
+    writeFileSync(pdfPath, pdf);
+    database.artifacts.insert(artifact);
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(now, rendered.jobId);
+    const bundleUrl = downloadPath.replace(
+      /source\.zip$/,
+      `jobs/${rendered.jobId}/bundle.zip?pdfSha256=${pdfSha256}`,
+    );
+    const requestBundle = (path = bundleUrl) =>
+      app.request(path, { headers: assertion("user") });
+    expect((await app.request(bundleUrl)).status).toBe(401);
+    expect((await app.request(bundleUrl, { headers: assertion("other") })).status).toBe(404);
+    expect((await app.request(bundleUrl, { method: "HEAD", headers: assertion("user") })).status).toBe(405);
+    expect((await requestBundle(bundleUrl.replace(pdfSha256, "0".repeat(64)))).status).toBe(409);
+
+    const otherRevision = database.transaction(() =>
+      new ProjectOperations(database).attachRevisionInTransaction(
+        { type: "user", id: "user_one", userId: "user_one" },
+        {
+          sourceId: source.sourceId,
+          projectId: secondProject.id,
+          entrypoint: "chapters/report.tex",
+          displayName: "Other revision",
+          originalFilename: "source.zip",
+          outputs: ["pdf"],
+        },
+      ),
+    );
+    const wrongRevision = await requestBundle(
+      bundleUrl
+        .replace(project.id, secondProject.id)
+        .replace(rendered.revisionId, otherRevision.id),
+    );
+    expect(wrongRevision.status).toBe(409);
+    await expect(wrongRevision.json()).resolves.toMatchObject({ error: { code: "DELIVERY_TARGET_MISMATCH" } });
+
+    const withoutReport = await requestBundle();
+    expect((await bundleEntries(withoutReport)).has("quality-report.json")).toBe(false);
+    const report = { version: 2, checks: { "page-info": { text: "Pages: 1" } } };
+    database.pdfInspections.request(artifact, new Date(Date.now() + 60_000).toISOString(), now);
+    const inspection = database.pdfInspections.claim("worker", now);
+    if (!inspection) throw new Error("Inspection request was not claimed");
+    expect(database.pdfInspections.finish(inspection.id, "worker", {
+      json: JSON.stringify(report),
+    }, now)).toBe(true);
+    const bundle = await requestBundle();
+    expect(bundle.headers.get("content-type")).toBe("application/zip");
+    expect(bundle.headers.get("cache-control")).toContain("no-store");
+    const entries = await bundleEntries(bundle);
+    expect([...entries.keys()]).toEqual(["result.pdf", "source.zip", "production-manifest.json", "quality-report.json"]);
+    expect(entries.get("result.pdf")).toEqual(pdf);
+    const reportBytes = entries.get("quality-report.json");
+    const manifestBytes = entries.get("production-manifest.json");
+    const exportedSource = entries.get("source.zip");
+    if (!reportBytes || !manifestBytes || !exportedSource)
+      throw new Error("Bundle is missing an expected entry");
+    expect(JSON.parse(reportBytes.toString())).toEqual(report);
+    const manifest = JSON.parse(manifestBytes.toString()) as { entrypoint: string };
+    expect(manifest).toMatchObject({
+      jobId: rendered.jobId,
+      projectRevisionId: rendered.revisionId,
+      inputSha256: archiveSha,
+      pdfSha256,
+      entrypoint: "chapters/report.tex",
+      engine: "lualatex",
+    });
+    expect(exportedSource).toEqual(archive);
+
+    const reimport = await app.request("/app/api/v1/source-tickets", {
+      method: "POST",
+      headers: { ...mutation("other"), "Idempotency-Key": "reimport-exported-source" },
+      body: JSON.stringify({ size: exportedSource.length, sha256: archiveSha }),
+    });
+    expect(reimport.status).toBe(201);
+    const imported = (await reimport.json()) as { sourceId: string; uploadTicket: string };
+    const renderer = createRendererApp({
+      database, tickets, storageRoot: root,
+      minFreeStorageBytes: 1, maxUploadBytes: 1024 * 1024, artifactRetentionHours: 24,
+    });
+    const uploaded = await renderer.request(`/api/v1/sources/${imported.sourceId}/content`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${imported.uploadTicket}`,
+        "Content-Type": "application/zip",
+        "Content-Length": String(exportedSource.length),
+      },
+      body: Uint8Array.from(exportedSource),
+    });
+    expect(uploaded.status).toBe(204);
+    const importedRow = database.sources.get(imported.sourceId);
+    if (!importedRow) throw new Error("Reimported Source is missing");
+    expect(importedRow).toMatchObject({ status: "ready", sha256: archiveSha });
+    expect(database.sources.paths(importedRow)).toContain(manifest.entrypoint);
+    expect(await readZipTextFiles(join(root, importedRow.storage_key))).toEqual(sourceFiles);
+
+    const canceled = await requestBundle();
+    const leases = database.raw.prepare("SELECT COUNT(*) AS count FROM artifact_download_leases");
+    expect(leases.get()?.count).toBe(1);
+    await canceled.body?.cancel();
+    await vi.waitFor(() => expect(leases.get()?.count).toBe(0));
+    writeFileSync(pdfPath, Buffer.alloc(pdf.length));
+    expect((await requestBundle()).status).toBe(410);
+    writeFileSync(pdfPath, pdf);
+    database.raw
+      .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00Z", rendered.jobId);
+    expect((await requestBundle()).status).toBe(410);
+    database.raw
+      .prepare("UPDATE jobs SET status='queued',completed_at=NULL WHERE id=?")
+      .run(rendered.jobId);
+
     const corrupted = Buffer.from(archive);
-    corrupted[10] = 42;
+    corrupted[0] = 0;
     writeFileSync(savedZip, corrupted);
     const mismatched = await fixture.app.request(downloadPath, {
       headers: assertion("user"),
@@ -847,4 +991,97 @@ function setup(limits?: Parameters<typeof createAppApiFixture>[0]) {
   databases.push(fixture.database);
   roots.push(fixture.root);
   return fixture;
+function setup(
+  limits: Partial<import("@latex-renderer/shared").ResourceLimits> = {},
+) {
+  const database = new RendererDatabase(":memory:");
+  databases.push(database);
+  database.migrate();
+  const timestamp = new Date().toISOString();
+  for (const [id, subject, email] of [
+    ["user_one", "subject-user", "user@example.test"],
+    ["user_two", "subject-other", "other@example.test"],
+  ] as const)
+    database.raw
+      .prepare(
+        `INSERT INTO users
+         (id,access_subject,access_subject_linked_at,access_subject_generation,email,display_name,role,status,security_version,created_by,created_at,updated_at)
+         VALUES (?,?,?,1,?,?,'user','active',1,'test',?,?)`,
+      )
+      .run(id, subject, timestamp, email, id, timestamp, timestamp);
+  database.transaction(() => database.webPrincipals.ensureAll());
+  const root = mkdtempSync(join(tmpdir(), "latex-renderer-app-api-"));
+  roots.push(root);
+  const environmentRoot = join(root, "environment");
+  mkdirSync(environmentRoot);
+  writeFileSync(
+    join(environmentRoot, "packages.txt"),
+    "amsmath\ntabularray\ntikz\n",
+  );
+  writeFileSync(
+    join(environmentRoot, "fonts.txt"),
+    "Harano Aji Mincho\nLatin Modern Roman\n",
+  );
+  const tickets = new TicketService(
+      database,
+      "latex-renderer",
+      "latex-render",
+      { kid: "v1", secret: Buffer.alloc(32, 7) },
+      [],
+    ),
+    access = {
+      verify: (token: string) => {
+        const other = token === "other";
+        return Promise.resolve({
+          subject: other ? "subject-other" : "subject-user",
+          email: other ? "other@example.test" : "user@example.test",
+          payload: { sub: other ? "subject-other" : "subject-user" },
+        });
+      },
+    } as unknown as AccessJwtVerifier,
+    app = createAdminApp({
+      database,
+      apiKeys: new ApiKeyService(
+        database,
+        new Map([["v1", Buffer.alloc(32, 1)]]),
+        "v1",
+      ),
+      browserAuth: legacyTestBrowserAuth(database, access),
+      deploymentMode: "cloudflare",
+      publicOrigin: "https://latex.example.com",
+      allowedOrigins: new Set(),
+      writeEnabled: true,
+      storageRoot: root,
+      environmentRoot,
+      rendererVersion: "test",
+      ...limits,
+      maxOutputBytes: 1,
+      maxQueueLength: 20,
+      maxUserStorageBytes: 1024 * 1024,
+      minFreeStorageBytes: 1,
+      activeTicketKid: "v1",
+      verificationTicketKids: [],
+      renderTickets: {
+        tickets,
+        rendererPublicUrl: "https://latex.example.com",
+      },
+    });
+  return { app, database, tickets, root };
+}
+
+function assertion(token: string): Record<string, string> {
+  return { "Cf-Access-Jwt-Assertion": token };
+}
+
+async function bundleEntries(response: Response) {
+  expect(response.status).toBe(200);
+  return readZipBytes(Buffer.from(await response.arrayBuffer()));
+}
+
+function mutation(token: string): Record<string, string> {
+  return {
+    ...assertion(token),
+    "X-CSRF-Token": "1",
+    "Content-Type": "application/json",
+  };
 }

@@ -2358,7 +2358,8 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("get_project_revision_downloads"),
       title: "Get downloads for the exact saved revision",
       description:
-        "Get the owner-only login link for the exact saved TeX ZIP and optionally the matching Job PDF. A PDF resource URI is included only when it fits the MCP inline limit.",
+        "Get the owner-only login link for the exact saved TeX ZIP and optionally the matching Job PDF. A PDF resource URI is included only when it fits the MCP inline limit. " +
+        translate("revisionBundleDescription"),
       inputSchema: z
         .object({ projectId, revisionId, jobId: jobId.optional() })
         .strict(),
@@ -2399,6 +2400,10 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                     inlineMaxBytes: z.number().int().positive(),
                     manifestResourceUri: z.string(),
                     downloadUrl: z.url(),
+                    bundle: z.strictObject({
+                      downloadUrl: z.url(),
+                      qualityReportAvailable: z.boolean(),
+                    }).optional(),
                     resourceUri: z.string().nullable(),
                   })
                   .strict(),

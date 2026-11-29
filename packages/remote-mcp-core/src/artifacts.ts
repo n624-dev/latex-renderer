@@ -13,8 +13,10 @@ import {
 import {
   RendererArtifactReads,
   artifactMimeType,
+  assertRevisionJobMatch,
   compareJobPdfInspections,
   inspectJobPdf,
+  jobQualityReport,
   previewPage,
   renderArtifactExpiry,
   renderJobManifest,
@@ -335,18 +337,7 @@ export class RemoteArtifacts {
     };
     if (jobId === undefined) return { ...revision, sourceZip, pdf: null };
     const job = assertReadableJob(this.database, identity.userId, jobId);
-    if (
-      job.project_revision_id !== revisionId ||
-      job.source_id !== source.id ||
-      job.source_sha256 !== source.sha256 ||
-      job.entrypoint !== entrypoint ||
-      job.engine !== engine
-    )
-      throw new AppError(
-        "DELIVERY_TARGET_MISMATCH",
-        "The Job does not match the requested saved Source and revision",
-        409,
-      );
+    assertRevisionJobMatch(job, { id: revisionId, entrypoint, engine }, source);
     const pdf = this.database.artifacts.getDownloadable(jobId, "result.pdf", {
       retentionHours: this.artifactRetentionHours,
     });
@@ -386,6 +377,13 @@ export class RemoteArtifacts {
               inlineMaxBytes: this.maxInlineArtifactBytes,
               manifestResourceUri: `latex-renderer://jobs/${jobId}/manifest/${pdf.sha256}`,
               downloadUrl: url(`jobs/${jobId}/artifacts/result.pdf`),
+              bundle: {
+                downloadUrl: url(
+                  `projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdf.sha256}`,
+                ),
+                qualityReportAvailable:
+                  jobQualityReport(this.database, pdf) !== null,
+              },
               resourceUri:
                 pdf.size <= this.maxInlineArtifactBytes
                   ? resourceUri(jobId, "result.pdf")

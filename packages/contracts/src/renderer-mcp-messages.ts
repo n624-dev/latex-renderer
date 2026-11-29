@@ -10,6 +10,12 @@ export const rendererMcpEnglishMessages = {
   probeDocumentRequirements:
     "Queue a small synthetic document in the selected engine and repeat the same input for results. No Project, source upload, or render history is created. For fontFaces, supply exact PostScript names such as LMRoman10-Bold and optional characters. LuaLaTeX checks each face and renders isolated code points. Shaping, variation sequences, and face checks on other engines are unchecked.",
   probeFontFaceOutcome: "Font face {name} ({outcome}).",
+  revisionBundleDescription:
+    "Direct Remote MCP also provides a ZIP with the PDF, the saved Source ZIP, the production manifest and any completed quality report.",
+  revisionBundleLink:
+    "Export the revision as a ZIP (owner sign-in required): {value}",
+  revisionBundleReportUnavailable:
+    "A completed quality report is currently unavailable for this PDF.",
   appendASourceZipChunk: "Append a Source ZIP chunk",
   appendOneSequentialBase64ChunkOf:
     "Append one sequential base64 chunk of at most 512 KiB to an active owner-scoped upload.",
