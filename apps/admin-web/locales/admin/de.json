@@ -598,6 +598,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Bei automatischer Anwendung starten die Dienste nach Sicherung und Prüfung neu. Release Candidates (RC) werden nicht automatisch angewendet.",
   "worker": "Worker",
   "workerAction": "Worker: {action}",
+  "workerActivationWait": "Wartet auf Start",
+  "workerServiceFailed": "Dienst fehlgeschlagen",
   "workerStateChanged": "Worker-Status geändert.",
   "writes": "Schreibzugriff",
   "youAreDisablingYourOwnAccount": "Sie deaktivieren Ihr eigenes Konto.",

@@ -598,6 +598,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Ved automatisk opdatering genstartes tjenesterne efter sikkerhedskopiering og verificering. Udgivelseskandidater (RC) anvendes ikke automatisk.",
   "worker": "Arbejdsproces",
   "workerAction": "Arbejdsproces: {action}",
+  "workerActivationWait": "Afventer opstart",
+  "workerServiceFailed": "Tjenestefejl",
   "workerStateChanged": "Arbejdsprocessens status er ændret.",
   "writes": "Skrivning",
   "youAreDisablingYourOwnAccount": "Du deaktiverer din egen konto.",

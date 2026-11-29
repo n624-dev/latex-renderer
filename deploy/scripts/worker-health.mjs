@@ -97,11 +97,14 @@ export async function readPassiveWorkerHealth() {
               operational: value.rendering,
               state: value.worker,
             };
-            if (
-              value.worker === "unavailable" &&
-              ["activation_wait", "service_failed"].includes(value.workerReason)
-            )
-              health.reason = value.workerReason;
+            if (value.worker === "unavailable") {
+              const reason = ["activation_wait", "service_failed"].includes(
+                value.workerReason,
+              )
+                ? value.workerReason
+                : current.reason;
+              if (reason !== undefined) health.reason = reason;
+            }
             resolve(health);
           } catch {
             fallback();

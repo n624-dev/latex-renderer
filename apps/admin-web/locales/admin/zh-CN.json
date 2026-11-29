@@ -598,6 +598,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "启用自动更新后，服务会在备份和验证后重启。候选版本（RC）不会自动应用。",
   "worker": "工作进程",
   "workerAction": "工作进程：{action}",
+  "workerActivationWait": "等待启动",
+  "workerServiceFailed": "服务故障",
   "workerStateChanged": "工作进程状态已更改。",
   "writes": "写入",
   "youAreDisablingYourOwnAccount": "你将禁用自己的账户。",

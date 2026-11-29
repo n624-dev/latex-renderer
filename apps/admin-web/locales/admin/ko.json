@@ -598,6 +598,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "자동 적용을 선택하면 백업 및 검증 후 서비스가 다시 시작됩니다. 릴리스 후보(RC)는 자동 적용되지 않습니다.",
   "worker": "워커",
   "workerAction": "워커: {action}",
+  "workerActivationWait": "시작 대기 중",
+  "workerServiceFailed": "서비스 장애",
   "workerStateChanged": "워커 상태를 변경했습니다.",
   "writes": "쓰기",
   "youAreDisablingYourOwnAccount": "본인 계정을 비활성화합니다.",

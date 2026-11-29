@@ -598,6 +598,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Con l’applicazione automatica, i servizi si riavviano dopo il backup e la verifica. Le release candidate (RC) non vengono applicate automaticamente.",
   "worker": "Worker",
   "workerAction": "Worker: {action}",
+  "workerActivationWait": "In attesa di avvio",
+  "workerServiceFailed": "Errore del servizio",
   "workerStateChanged": "Stato del worker modificato.",
   "writes": "Scrittura",
   "youAreDisablingYourOwnAccount": "Stai per disattivare il tuo account.",

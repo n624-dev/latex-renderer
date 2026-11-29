@@ -3,7 +3,7 @@ export function writeWorkerHealth(
   value: { at: string; mode: string; stopping: boolean },
 ): void;
 export function isWorkerHeartbeatFresh(at: unknown, now?: number): boolean;
-interface WorkerHealth {
+export interface WorkerHealth {
   operational: boolean;
   state: string;
   reason?: "activation_wait" | "service_failed";

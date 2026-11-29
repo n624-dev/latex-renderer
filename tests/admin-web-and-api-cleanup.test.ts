@@ -11,7 +11,10 @@ import {
 } from "../packages/contracts/src/index.js";
 import { AppProjectsService } from "../apps/admin-api/src/services/app-projects.js";
 import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js";
-import { createAdminApp } from "../apps/admin-api/src/app.js";
+import {
+  createAdminApp,
+  type AdminDependencies,
+} from "../apps/admin-api/src/app.js";
 import { createWebApp } from "../apps/admin-web/src/app.js";
 import { localizedAdminScript } from "../apps/admin-web/src/assets/admin-script.js";
 import { adminSource as adminScript } from "./helpers/admin-ui-source.js";
@@ -501,6 +504,34 @@ describe("admin API cleanup", () => {
     }
   });
 
+  it.each(["activation_wait", "service_failed", undefined] as const)(
+    "reports Worker reason %s in admin status and keeps rendering health at 503",
+    async (reason) => {
+      const { app } = adminApp(undefined, () => ({
+        operational: false,
+        state: "unavailable",
+        ...(reason && { reason }),
+      }));
+      const status = await app.request("/admin/v1/system/status", {
+        headers: { "Cf-Access-Jwt-Assertion": "test" },
+      });
+      expect(status.status).toBe(200);
+      const { rendering } = (await status.json()) as {
+        rendering: { operational: boolean; state: string; reason?: string };
+      };
+      expect(rendering).toMatchObject({
+        operational: false,
+        state: "unavailable",
+      });
+      if (reason === undefined) expect(rendering).not.toHaveProperty("reason");
+      else expect(rendering.reason).toBe(reason);
+
+      const health = await app.request("/health/rendering");
+      expect(health.status).toBe(503);
+      await expect(health.json()).resolves.toEqual({ operational: false });
+    },
+  );
+
   it("pages audit logs and enforces ticket-key rotation safety", async () => {
     const { app, database } = adminApp(),
       headers = {
@@ -750,7 +781,10 @@ describe("public and administrative Web", () => {
   });
 });
 
-function adminApp(storageRoot = "/nonexistent") {
+function adminApp(
+  storageRoot = "/nonexistent",
+  workerStatus?: AdminDependencies["workerStatus"],
+) {
   const database = new RendererDatabase(":memory:");
   databases.push(database);
   database.migrate();
@@ -801,6 +835,7 @@ function adminApp(storageRoot = "/nonexistent") {
   );
   const app = createAdminApp({
     database,
+    ...(workerStatus && { workerStatus }),
     apiKeys,
     renderTickets: { tickets, rendererPublicUrl: "https://latex.example.com" },
     browserAuth: legacyTestBrowserAuth(database, access),

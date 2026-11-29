@@ -116,6 +116,7 @@ export class AdminSystemService {
     return {
       operational: (status?.operational ?? fresh) && mode === "running",
       state: status?.state ?? (fresh ? mode : "unavailable"),
+      ...(status?.reason && { reason: status.reason }),
       mode,
       fresh,
       lastHeartbeatAt: heartbeat?.at ?? null,
