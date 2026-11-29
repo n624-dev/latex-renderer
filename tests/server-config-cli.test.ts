@@ -219,19 +219,23 @@ describe("shared typed setup settings", () => {
   });
 
   it.each([
-    ["password", "success"],
-    ["password", "different password"],
-    ["oidc", "success"],
-    ["oidc", "different subject"],
-    ["oidc", "unrevoked session"],
-    ["oidc", "stdout only"],
+    ["password", "success", 32],
+    ["password", "success", 64],
+    ["password", "short pepper", 31],
+    ["password", "different password", 32],
+    ["oidc", "success", 32],
+    ["oidc", "different subject", 32],
+    ["oidc", "unrevoked session", 32],
+    ["oidc", "stdout only", 32],
   ])(
-    "verifies the actual Owner %s and revocation after provisioning (%s)",
-    async (method, result) => {
+    "verifies the actual Owner %s and revocation after provisioning (%s, pepper: %s bytes)",
+    async (method, result, pepperLength) => {
       const dir = await directory();
       const databasePath = join(dir, "owner.sqlite3");
       const pepperPath = join(dir, "pepper");
-      await writeFile(pepperPath, Buffer.alloc(32, 7), { mode: 0o600 });
+      await writeFile(pepperPath, Buffer.alloc(pepperLength, 7), {
+        mode: 0o600,
+      });
       const ownerId = "user_" + "1".repeat(32);
       const request =
         method === "password"
@@ -327,6 +331,8 @@ describe("shared typed setup settings", () => {
       });
       if (result === "success")
         await expect(provisioned).resolves.toBeUndefined();
+      else if (result === "short pepper")
+        await expect(provisioned).rejects.toThrow("Invalid password pepper");
       else
         await expect(provisioned).rejects.toThrow(
           /not committed|does not match/,

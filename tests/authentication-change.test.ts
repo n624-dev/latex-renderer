@@ -18,7 +18,7 @@ import {
   createBrowserAuthenticationFromEnvironment,
   SESSION_COOKIE,
 } from "@latex-renderer/auth";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import {
   importServerSetupAuthenticationReview,
@@ -803,6 +803,8 @@ describe("shared idle and Owner preparation transaction", () => {
     ["success", true],
     ["rollback", true],
     ["boot rollback", true],
+    ["runtime success", false],
+    ["runtime boot rollback", false],
   ])(
     "preserves the listening Admin API and stopped Remote MCP after %s (incoming request: %s)",
     async (scenario, incomingRequest) => {
@@ -813,16 +815,27 @@ describe("shared idle and Owner preparation transaction", () => {
       const adminSocket = admin.replace(".service", ".socket");
       const remoteSocket = remote.replace(".service", ".socket");
       const guard = "latex-renderer-authentication-recovery.service";
+      const success = scenario.endsWith("success");
+      const bootId = scenario.startsWith("runtime")
+        ? (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim()
+        : undefined;
       const states = new Map([
         [admin, { active: false, enabled: "disabled" }],
         [
           adminSocket,
           {
             active: true,
-            enabled: scenario === "success" ? "enabled" : "disabled",
+            enabled: bootId
+              ? "enabled-runtime"
+              : success
+                ? "enabled"
+                : "disabled",
           },
         ],
-        [remote, { active: false, enabled: "disabled" }],
+        [
+          remote,
+          { active: false, enabled: bootId ? "masked-runtime" : "disabled" },
+        ],
         [remoteSocket, { active: false, enabled: "disabled" }],
       ]);
       const expected = Object.fromEntries(
@@ -866,14 +879,15 @@ describe("shared idle and Owner preparation transaction", () => {
         return Promise.resolve();
       });
       const provision = vi.fn(async () => {
-        expect(await f.store.journal()).toMatchObject({
-          consumerStates: expected,
-        });
+        const journal = await f.store.journal();
+        expect(journal?.consumerStates).toEqual(expected);
+        expect(journal?.bootId).toBe(bootId);
         if (scenario === "rollback")
           throw new Error("fixture provisioning failed");
       });
       const nextSecret = "rotated-fixture-secret";
-      if (scenario === "boot rollback") {
+      const bootRollback = scenario.endsWith("boot rollback");
+      if (bootRollback) {
         await f.store.initialize();
         await f.store.saveJournal({
           format: 3,
@@ -883,16 +897,32 @@ describe("shared idle and Owner preparation transaction", () => {
           secretBefore: secret,
           secretAfter: nextSecret,
           consumerStates: expected,
+          ...(bootId ? { bootId } : {}),
         });
         await f.store.replaceOidcSecret(nextSecret);
         for (const state of states.values()) state.active = false;
         await expect(
           recoverAuthenticationChange(f.store, f.host, true),
         ).resolves.toBe(true);
-        expect(await f.store.journal()).toMatchObject({
+        const journal = await f.store.journal();
+        expect(journal).toMatchObject({
           phase: "restoring-activation",
         });
         expect(f.events).toEqual([]);
+        if (bootId && journal) {
+          states.set(adminSocket, { active: false, enabled: "disabled" });
+          states.set(remote, { active: false, enabled: "enabled" });
+          await expect(
+            recoverAuthenticationChange(f.store, f.host, false, true),
+          ).rejects.toThrow("Owner consumer state was not restored");
+          expect(await f.store.journal()).toEqual(journal);
+          await f.store.saveJournal({ ...journal, bootId: randomUUID() });
+          states.set(remoteSocket, { active: false, enabled: "enabled" });
+          await expect(
+            recoverAuthenticationChange(f.store, f.host, false, true),
+          ).rejects.toThrow("Owner consumer state was not restored");
+          states.set(remoteSocket, { active: false, enabled: "disabled" });
+        }
         await expect(
           recoverAuthenticationChange(f.store, f.host, false, true),
         ).resolves.toBe(true);
@@ -914,12 +944,16 @@ describe("shared idle and Owner preparation transaction", () => {
       expect(Object.fromEntries(states)).toEqual({
         ...expected,
         [admin]: { ...expected[admin], active: incomingRequest },
+        ...(bootId && bootRollback
+          ? {
+              [adminSocket]: { active: true, enabled: "disabled" },
+              [remote]: { active: false, enabled: "enabled" },
+            }
+          : {}),
       });
       expect(f.events).not.toContain(`native:start:${remote}`);
       expect(f.events).not.toContain(`native:start:${remoteSocket}`);
-      expect(secret).toBe(
-        scenario === "success" ? nextSecret : "previous-fixture-secret",
-      );
+      expect(secret).toBe(success ? nextSecret : "previous-fixture-secret");
       expect(await f.store.journal()).toBeNull();
     },
   );

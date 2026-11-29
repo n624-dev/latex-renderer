@@ -22,6 +22,19 @@ export function ingressListenerChanged(before, after) {
   );
 }
 
+function overlaps(listener, requested) {
+  const local = listener.address;
+  if (local === requested || local === "*") return true;
+  const ipv6 = local.includes(":");
+  if (ipv6 === requested.includes(":")) {
+    const wildcard = ipv6 ? "::" : "0.0.0.0";
+    return local === wildcard || requested === wildcard;
+  }
+  // Nginx's IPv6 wildcard is IPv6-only by default. Existing sockets can
+  // override bindv6only, so use the per-socket flag from ss -e.
+  return local === "::" && !listener.ipv6Only;
+}
+
 /** Parse numeric `ss -H -ltn[e]` output; never trust forwarding headers,
  * process names or browser-supplied socket inventories. No state changes.
  */
@@ -43,12 +56,12 @@ export function assertServerSetupSockets(output, ingress, options = {}) {
             Number(endpoint[2]) > 65535
           )
             throw new Error("Cannot verify application socket exposure");
+          const details = fields.slice(5);
           return {
             address: address(endpoint[1].replace(/^\[|\]$/g, "")),
             port: Number(endpoint[2]),
-            cgroup: fields
-              .slice(5)
-              .find((field) => field.startsWith("cgroup:")),
+            cgroup: details.find((field) => field.startsWith("cgroup:")),
+            ipv6Only: details.includes("v6only:1"),
           };
         })
     : [];
@@ -96,16 +109,13 @@ export function assertServerSetupSockets(output, ingress, options = {}) {
   if (options.checkIngressPort && ingress.mode === "standalone") {
     const port = httpsPort(ingress);
     const requested = address(ingress.listenAddress);
-    const wild = (address) => ["*", "0.0.0.0", "::"].includes(address);
     // Only exempt sockets actually held by the managed service that will stop.
     const managedGroup = options.stoppingIngressCgroup;
     if (
       listeners.some(
         (entry) =>
           entry.port === port &&
-          (wild(entry.address) ||
-            wild(requested) ||
-            entry.address === requested) &&
+          overlaps(entry, requested) &&
           !(managedGroup && entry.cgroup === `cgroup:${managedGroup}`),
       )
     )
