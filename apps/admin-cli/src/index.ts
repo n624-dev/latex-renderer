@@ -1334,6 +1334,12 @@ function operationProgress(
     );
     return;
   }
+  if (kind === "tex" && status === "reconnecting") {
+    process.stderr.write(
+      humanText("texEnvironmentReconnectingToAdminApi") + "\n",
+    );
+    return;
+  }
   const label = kind === "tex" ? "TeX environment" : "Application update";
   process.stderr.write(
     status === undefined

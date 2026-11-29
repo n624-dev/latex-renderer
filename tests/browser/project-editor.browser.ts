@@ -776,8 +776,8 @@ describe("Project editor failure recovery", () => {
 
       f.state.userId = "fixture-user";
       await f.page.reload();
-      await prompt.getByRole("button", { name: "未保存の編集を復元" }).click();
-      await expect.poll(() => f.source.textContent()).toBe("Unsaved Original");
+      await f.restoreUnsavedEdit();
+      expect(await f.source.textContent()).toBe("Unsaved Original");
       await f.page.clock.runFor(1500);
       await expect
         .poll(() => f.saveStatus.getAttribute("data-state"))
@@ -818,8 +818,8 @@ describe("Project editor failure recovery", () => {
       f.state.version++;
       f.state.files.set("main.tex", "Server changed");
       await f.reloadWithUnsavedEdit();
-      await f.page.locator("#editor-recovery-restore").click();
-      await expect.poll(() => f.source.textContent()).toBe("Local Original");
+      await f.restoreUnsavedEdit();
+      expect(await f.source.textContent()).toBe("Local Original");
       await f.page.clock.runFor(1600);
       expect(f.state.writes).toEqual([]);
 
@@ -944,6 +944,9 @@ describe("Project editor failure recovery", () => {
       f.state.holdSave = hold.promise;
       await f.source.press("Home");
       await f.page.keyboard.insertText("First ");
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("unsaved");
       await f.page.clock.runFor(1500);
       await expect.poll(() => f.state.writes).toHaveLength(1);
       await f.page.keyboard.insertText("Second ");
@@ -956,18 +959,16 @@ describe("Project editor failure recovery", () => {
         .toBe(true);
 
       await f.reloadWithUnsavedEdit();
-      await f.page.locator("#editor-recovery-restore").click();
-      await expect
-        .poll(() => f.source.textContent())
-        .toBe("First Second Original");
+      await f.restoreUnsavedEdit();
+      expect(await f.source.textContent()).toBe("First Second Original");
       await f.page.clock.runFor(1500);
       await expect
-        .poll(() => f.state.writes.at(-1))
-        .toEqual({
-          path: "main.tex",
-          version: 2,
-          text: "First Second Original",
-        });
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("saved");
+      expect(f.state.writes).toEqual([
+        { path: "main.tex", version: 1, text: "First Original" },
+        { path: "main.tex", version: 2, text: "First Second Original" },
+      ]);
     } finally {
       hold.resolve();
       await f.page.close();
@@ -1358,6 +1359,15 @@ async function editorRecoveryFixture({
       reloadWithUnsavedEdit() {
         page.once("dialog", (dialog) => void dialog.accept());
         return page.reload();
+      },
+      async restoreUnsavedEdit() {
+        await page
+          .getByRole("button", { name: "未保存の編集を復元" })
+          .click();
+        // Startup can rearm autosave after the restored text becomes visible.
+        await page
+          .locator("#editor-build:enabled")
+          .waitFor({ state: "attached" });
       },
       async fileAction(selector: string, name: string) {
         await openOptions("file");

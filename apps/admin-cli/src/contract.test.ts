@@ -656,6 +656,28 @@ it("keeps the TeX operation ID on reconnect and treats an unrelated snapshot as 
   );
 });
 
+it.each([
+  ["C.UTF-8", "TeX environment: reconnecting to Admin API..."],
+  ["ja_JP.UTF-8", "TeX環境：Admin APIへ再接続中…"],
+])("reports TeX reconnect progress in the %s locale", async (locale, message) => {
+  let polls = 0;
+  await fixture(
+    async (env) => {
+      const result = await run(["tex", "revalidate", ...words(reason)], {
+        ...env,
+        LC_ALL: locale,
+      });
+      expect(result.code).toBe(0);
+      expect(result.stderr.trimEnd().split("\n")).toContain(message);
+    },
+    (call, res) => {
+      if (call.startsWith("POST ")) send(res, { id: tex }, 202);
+      else if (polls++ === 0) res.destroy();
+      else send(res, texResult);
+    },
+  );
+});
+
 it("does not resubmit an update when the acceptance reply is lost", async () => {
   await fixture(
     async (env, _directory, requests) => {
