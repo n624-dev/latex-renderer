@@ -320,6 +320,13 @@ function registerAuthoringTools(
       name,
       {
         ...definition,
+        ...(name === "get_render_preview_pages"
+          ? {
+              title: "Get preview status for selected pages",
+              description:
+                "Request or retrieve up to eight distinct physical pages from the exact PDF, numbered from 1. Returns each page's state without waiting. Use download_render_artifacts with previewPages to save PNGs locally, or get_render_preview_sheet for an inline contact sheet.",
+            }
+          : {}),
         inputSchema: inputSchema as z.ZodType<Record<string, unknown>>,
         outputSchema: outputSchema as z.ZodType<Record<string, unknown>>,
       },
@@ -331,16 +338,30 @@ function registerAuthoringTools(
             "inspectionParam" in route
               ? pdfInspectionToolResult(response, route.inspectionParam)
               : { result: response, image: undefined };
+          const structuredContent = outputSchema.parse({
+            success: true,
+            operation: name,
+            result,
+          });
+          const pageStates =
+            structuredContent.operation === "get_render_preview_pages"
+              ? structuredContent.result?.pages
+                  .map(({ page, state, errorCode }) =>
+                    errorCode === null
+                      ? `Page ${page}: ${state}`
+                      : `Page ${page}: ${state} (${errorCode})`,
+                  )
+                  .join("\n")
+              : undefined;
           return {
             content: [
-              { type: "text" as const, text: `${definition.title} completed.` },
+              {
+                type: "text" as const,
+                text: pageStates ?? `${definition.title} completed.`,
+              },
               ...(image === undefined ? [] : [image]),
             ],
-            structuredContent: outputSchema.parse({
-              success: true,
-              operation: name,
-              result,
-            }),
+            structuredContent,
           };
         } catch (error) {
           const failure = mcpFailure(name, error);
