@@ -2,12 +2,18 @@
 import {
   controlService,
   httpServiceStatus,
+  HTTP_SERVICE_PORTS,
+  httpUnitProperties,
+  verifyIdleActivation,
   httpSocketUnit,
   prepareHttpActivation,
+  prepareIdleActivation,
+  activateIdleEngine,
+  finishIdleActivation,
 } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
-import { DatabaseSync } from "node:sqlite";
+import { readSetupDatabase, setupDatabasePath } from "./server-setup-state.mjs";
 import { resolve } from "node:path";
 import { lstat, realpath } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -25,6 +31,8 @@ import {
   verifyProductionIngressTls,
   verifyIngressInterface,
 } from "./server-ingress.mjs";
+import { runtimeEnvironment } from "./runtime-mode.mjs";
+import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
 import {
   AuthenticationChangeStore,
@@ -35,6 +43,7 @@ import {
   applyServerSetupChange,
   serverSetupUnits,
   serverSetupConsumerUnits,
+  serverSetupManagerUnits,
 } from "./authentication-change.mjs";
 
 const diagnosticPhases = Object.freeze([
@@ -61,6 +70,8 @@ const diagnosticPhases = Object.freeze([
   "owner-readiness",
   "oidc-discovery",
 ]);
+const installationJournal =
+  "/etc/latex-renderer/installation-transaction/journal.json";
 let failurePhase = "arguments";
 
 // Only trusted operation stages may enter stderr. Never format an exception,
@@ -111,8 +122,11 @@ export function requireAuthenticationOwner(database, plan) {
       plan.externalIssuer,
     );
   if (row.count < 1)
-    throw new Error(
-      "An active owner must have an explicitly provisioned enabled login method before cutover",
+    throw Object.assign(
+      new Error(
+        "An active owner must have an explicitly provisioned enabled login method before cutover",
+      ),
+      { code: "OWNER_NOT_READY" },
     );
 }
 
@@ -152,6 +166,7 @@ export async function checkAuthenticationHealth(
   runtime = false,
   fetchImpl = globalThis.fetch,
   wait = delay,
+  authPorts = [3102, 3104],
 ) {
   const values = parseEnvironmentFile(contents);
   const selection = parseBrowserAuthenticationSelection(values);
@@ -167,7 +182,7 @@ export async function checkAuthenticationHealth(
   // Bounded startup allowance; local requests only, no fallback/provider call.
   for (let attempt = 0; attempt < 10; attempt++) {
     try {
-      for (const port of [3102, 3104]) {
+      for (const port of authPorts) {
         const response = await fetchImpl(
           `http://127.0.0.1:${port}/auth/config`,
           {
@@ -205,6 +220,192 @@ export async function checkAuthenticationHealth(
   throw new Error("Authentication policy readiness failed");
 }
 
+function authenticationStore(gid = 0) {
+  return new AuthenticationChangeStore(
+    "/etc/latex-renderer/renderer.env",
+    "/etc/latex-renderer/authentication-transaction",
+    0,
+    gid,
+  );
+}
+
+export async function authenticationChangeStatus() {
+  const journal = await authenticationStore().journal();
+  return journal ? { format: journal.format, phase: journal.phase } : null;
+}
+
+export function createAuthenticationChangeHost(setupOperation = true) {
+  failurePhase = "service-group";
+  const gid = Number(
+    execFileSync("/usr/bin/getent", ["group", "latex-renderer"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).split(":")[2],
+  );
+  if (!Number.isSafeInteger(gid) || gid < 0)
+    throw new Error("Renderer group is unavailable");
+  const store = authenticationStore(gid);
+  const host = {
+    prepareServices: (units, contents, beforeStart) => {
+      if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
+        prepareIdleActivation("/opt/latex-renderer/current", {
+          run: systemctl,
+          values: runtimeEnvironment(contents),
+          units,
+          beforeStart,
+        });
+      else if (units.includes("latex-renderer-web.service"))
+        prepareHttpActivation("/opt/latex-renderer/current");
+    },
+    activateEngine: (units, contents) => {
+      if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
+        activateIdleEngine(runtimeEnvironment(contents));
+    },
+    finishServices: (units, contents) => {
+      if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
+        finishIdleActivation(units, {
+          run: systemctl,
+          values: runtimeEnvironment(contents),
+        });
+    },
+    queueRecoveryActivation: () =>
+      queueSetupRecoveryActivation("authentication"),
+    operational: (unit) =>
+      httpServiceStatus(unit, { run: systemctl }).operational,
+    verifyActivation: (units, contents) => {
+      if (units.some((unit) => serverSetupManagerUnits.includes(unit)))
+        verifyIdleActivation({
+          run: systemctl,
+          values: runtimeEnvironment(contents),
+        });
+    },
+    ownerUnitStatus: async (unit) => {
+      let state = httpUnitProperties(unit, systemctl);
+      // An incoming request can be completing ExecStartPre after its socket
+      // reopens. Wait for a definite backend state before checking readiness.
+      for (
+        let attempt = 0;
+        attempt < 20 && state.ActiveState === "activating";
+        attempt++
+      ) {
+        await delay(250);
+        state = httpUnitProperties(unit, systemctl);
+      }
+      const { LoadState, ActiveState, UnitFileState, SubState } = state;
+      if (LoadState === "not-found" && unit.endsWith(".socket")) return null;
+      if (
+        !["loaded", "masked"].includes(LoadState) ||
+        !["active", "inactive", "failed"].includes(ActiveState) ||
+        (unit.endsWith(".socket") &&
+          ActiveState === "active" &&
+          !["listening", "running"].includes(SubState))
+      )
+        throw new Error("Owner consumer state is indeterminate");
+      return {
+        active: ActiveState === "active",
+        enabled: UnitFileState,
+        failed: ActiveState === "failed",
+      };
+    },
+    runOwnerUnit: (action, unit) => systemctl(action, unit),
+    ownerHealth: (contents, services) =>
+      checkAuthenticationHealth(
+        contents,
+        false,
+        undefined,
+        undefined,
+        services.map((unit) => HTTP_SERVICE_PORTS[unit]),
+      ),
+    active: (unit) => {
+      failurePhase = "service-active";
+      if (httpSocketUnit(unit))
+        return httpServiceStatus(unit, { run: systemctl }).active;
+      const state = systemctl(
+        "show",
+        "--property=ActiveState",
+        "--value",
+        unit,
+      ).trim();
+      if (!["active", "inactive", "failed"].includes(state))
+        throw new Error("Authentication unit state is indeterminate");
+      return state === "active";
+    },
+    run: (action, unit) => {
+      failurePhase = action === "stop" ? "service-stop" : "service-start";
+      if (action === "start" && httpSocketUnit(unit))
+        controlService("enable", unit, { run: systemctl });
+      controlService(action, unit, { run: systemctl });
+    },
+    health: (contents) => {
+      failurePhase = "readiness";
+      return checkAuthenticationHealth(contents, setupOperation);
+    },
+    requireOwner(contents) {
+      failurePhase = "owner-readiness";
+      const plan = productionAuthenticationPlan(parseEnvironmentFile(contents));
+      readSetupDatabase(setupDatabasePath, (database) =>
+        requireAuthenticationOwner(database, plan),
+      );
+    },
+    preflight: async (contents, units) => {
+      if (
+        setupOperation &&
+        !host.active("latex-renderer-authentication-recovery.service")
+      )
+        throw new Error(
+          "Install and start the compatible recovery unit before server setup cutover",
+        );
+      failurePhase = "recovery-order";
+      if (setupOperation)
+        requireServerSetupRecoveryOrdering(
+          systemctl(
+            "show",
+            "--property=Before",
+            "--value",
+            "latex-renderer-authentication-recovery.service",
+          ),
+          systemctl(
+            "show",
+            "--property=Requires",
+            "--value",
+            "latex-renderer-api.service",
+          ),
+          units ?? serverSetupConsumerUnits(contents),
+        );
+      failurePhase = "deployment-profile";
+      const values = parseEnvironmentFile(contents);
+      const plan = productionAuthenticationPlan(values);
+      if (
+        setupOperation &&
+        importServerSetupReview(contents).runtime.databasePath !==
+          "/var/lib/latex-renderer/renderer.sqlite3"
+      )
+        throw new Error(
+          "Server setup requires the existing managed database path",
+        );
+      const ingress = serverIngressFromEnvironment(values);
+      failurePhase = "ingress-tls";
+      verifyProductionIngressTls(ingress, gid);
+      failurePhase = "ingress-interface";
+      verifyIngressInterface(ingress);
+      failurePhase = "auth-secrets";
+      try {
+        verifyProductionAuthSecrets(plan, gid);
+      } catch {
+        throw Object.assign(
+          new Error("Prepare the required authentication secrets first"),
+          { code: "AUTH_CREDENTIALS_NOT_READY" },
+        );
+      }
+      host.requireOwner(contents);
+      failurePhase = "oidc-discovery";
+      if (setupOperation)
+        await checkServerSetupOidc(importServerSetupReview(contents));
+    },
+  };
+  return { store, host, gid };
+}
+
 async function main() {
   if (process.geteuid?.() !== 0)
     throw new Error("configure-authentication.mjs must run as root");
@@ -219,6 +420,7 @@ async function main() {
       "--setup-export",
       "--recover",
       "--recover-before-start",
+      "--recover-activation",
     ].includes(action) ||
     ["--review", "--apply", "--setup-review", "--setup-apply"].includes(
       action,
@@ -242,21 +444,10 @@ async function main() {
   const lock = await acquireMutationLock();
   try {
     failurePhase = "service-group";
-    const gid = Number(
-      execFileSync("/usr/bin/getent", ["group", "latex-renderer"], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).split(":")[2],
+    const { store, host } = createAuthenticationChangeHost(
+      action.startsWith("--setup-") ||
+        (await authenticationChangeStatus())?.format === 2,
     );
-    if (!Number.isSafeInteger(gid) || gid < 0)
-      throw new Error("Renderer group is unavailable");
-    const store = new AuthenticationChangeStore(
-      "/etc/latex-renderer/renderer.env",
-      "/etc/latex-renderer/authentication-transaction",
-      0,
-      gid,
-    );
-    failurePhase = "transaction-state";
     const setupOperation =
       action.startsWith("--setup-") || (await store.journal())?.format === 2;
     if (action === "--setup-export") {
@@ -268,101 +459,19 @@ async function main() {
       );
       return;
     }
-    const host = {
-      prepareServices: (units) => {
-        if (units.includes("latex-renderer-web.service"))
-          prepareHttpActivation("/opt/latex-renderer/current");
-      },
-      active: (unit) => {
-        failurePhase = "service-active";
-        if (httpSocketUnit(unit))
-          return httpServiceStatus(unit, { run: systemctl }).active;
-        const state = systemctl(
-          "show",
-          "--property=ActiveState",
-          "--value",
-          unit,
-        ).trim();
-        if (!["active", "inactive", "failed"].includes(state))
-          throw new Error("Authentication unit state is indeterminate");
-        return state === "active";
-      },
-      run: (action, unit) => {
-        failurePhase = action === "stop" ? "service-stop" : "service-start";
-        if (action === "start" && httpSocketUnit(unit))
-          controlService("enable", unit, { run: systemctl });
-        controlService(action, unit, { run: systemctl });
-      },
-      health: (contents) => {
-        failurePhase = "readiness";
-        return checkAuthenticationHealth(contents, setupOperation);
-      },
-      preflight: async (contents) => {
-        if (
-          setupOperation &&
-          !host.active("latex-renderer-authentication-recovery.service")
-        )
-          throw new Error(
-            "Install and start the compatible recovery unit before server setup cutover",
-          );
-        failurePhase = "recovery-order";
-        if (setupOperation)
-          requireServerSetupRecoveryOrdering(
-            systemctl(
-              "show",
-              "--property=Before",
-              "--value",
-              "latex-renderer-authentication-recovery.service",
-            ),
-            systemctl(
-              "show",
-              "--property=Requires",
-              "--value",
-              "latex-renderer-api.service",
-            ),
-            serverSetupConsumerUnits(contents),
-          );
-        failurePhase = "deployment-profile";
-        const values = parseEnvironmentFile(contents);
-        const plan = productionAuthenticationPlan(values);
-        if (
-          setupOperation &&
-          importServerSetupReview(contents).runtime.databasePath !==
-            "/var/lib/latex-renderer/renderer.sqlite3"
-        )
-          throw new Error(
-            "Server setup requires the existing managed database path",
-          );
-        const ingress = serverIngressFromEnvironment(values);
-        failurePhase = "ingress-tls";
-        verifyProductionIngressTls(ingress, gid);
-        failurePhase = "ingress-interface";
-        verifyIngressInterface(ingress);
-        failurePhase = "auth-secrets";
-        verifyProductionAuthSecrets(plan, gid);
-        failurePhase = "owner-readiness";
-        const database = new DatabaseSync(
-          "/var/lib/latex-renderer/renderer.sqlite3",
-          { readOnly: true },
-        );
-        try {
-          requireAuthenticationOwner(database, plan);
-        } finally {
-          database.close();
-        }
-        failurePhase = "oidc-discovery";
-        if (setupOperation)
-          await checkServerSetupOidc(importServerSetupReview(contents));
-      },
-    };
     if (action.startsWith("--recover")) {
       failurePhase = "recovery";
       await recoverAuthenticationChange(
         store,
         host,
         action === "--recover-before-start",
+        action === "--recover-activation",
       );
-      process.stdout.write("Authentication recovery complete\n");
+      if (action === "--recover-before-start" && (await store.journal()))
+        process.stdout.write(
+          "Authentication activation queued for verification\n",
+        );
+      else process.stdout.write("Authentication recovery complete\n");
       return;
     }
     failurePhase = "review-path";
@@ -387,7 +496,6 @@ async function main() {
     const model = JSON.parse(await store.read(input, 0o600, 0, 128 * 1024));
     if (action === "--review" || action === "--setup-review") {
       failurePhase = "review-prepare";
-      await store.initialize();
       if (await store.journal())
         throw new Error(
           "Recover the previous authentication transaction first",
@@ -398,6 +506,12 @@ async function main() {
       // Only non-secret profile metadata and hashes; never the complete env.
       process.stdout.write(`${JSON.stringify(review.envelope, null, 2)}\n`);
     } else {
+      const pending = await lstat(installationJournal).catch((error) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (pending)
+        throw new Error("Recover the installation transaction first");
       failurePhase = "apply";
       await (
         setupOperation ? applyServerSetupChange : applyAuthenticationChange

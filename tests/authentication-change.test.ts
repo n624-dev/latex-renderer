@@ -1,4 +1,5 @@
 import {
+  mkdir,
   mkdtemp,
   readFile,
   writeFile,
@@ -21,6 +22,8 @@ import { createHash } from "node:crypto";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import {
   importServerSetupAuthenticationReview,
+  importServerSetupReview,
+  importServerIdleReview,
   parseEnvironmentFile,
   productionAuthenticationPlan,
 } from "../packages/server-setup-core/src/index.mjs";
@@ -29,10 +32,19 @@ import {
   authenticationChangeReview,
   authenticationUnits,
   applyAuthenticationChange,
+  applyServerSetupChange,
+  applyOwnerPreparation,
+  serverSetupChangeReview,
+  serverSetupUnits,
   recoverAuthenticationChange,
   type AuthenticationChangeHost,
 } from "../deploy/scripts/authentication-change.mjs";
 import { requireAuthenticationOwner } from "../deploy/scripts/configure-authentication.mjs";
+import {
+  prepareIdleActivation,
+  verifyIdleActivation,
+} from "../deploy/scripts/http-services.mjs";
+import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -77,11 +89,13 @@ async function fixture() {
     events: string[] = [];
   const host: AuthenticationChangeHost = {
     active: (unit) => active.has(unit),
+    queueRecoveryActivation: vi.fn(),
     run: (action, unit) => {
       events.push(`${action}:${unit}`);
       if (action === "stop") active.delete(unit);
       else active.add(unit);
     },
+    requireOwner: vi.fn(),
     preflight: (contents) => {
       productionAuthenticationPlan(parseEnvironmentFile(contents));
       events.push("preflight");
@@ -261,6 +275,76 @@ describe("reviewed authentication transaction", () => {
     expect(f.active.size).toBe(2);
     expect((await stat(f.environmentPath)).mode & 0o777).toBe(0o640);
   });
+  it("rolls back when the last target-eligible Owner unlinks during Admin API shutdown", async () => {
+    const f = await fixture();
+    const database = new RendererDatabase(":memory:");
+    database.migrate();
+    try {
+      const ownerId = "user_owner";
+      const timestamp = new Date().toISOString();
+      database.users.insertInvitation({
+        id: ownerId,
+        displayName: "Owner",
+        role: "owner",
+        email: null,
+        createdBy: "fixture",
+        timestamp,
+      });
+      database.browserAuth.upsertCredential({
+        user_id: ownerId,
+        login_name: "owner",
+        password_hash: "x".repeat(80),
+        password_updated_at: timestamp,
+      });
+      database.browserAuth.insertIdentity({
+        id: "identity_target",
+        user_id: ownerId,
+        provider: "oidc",
+        issuer: "https://id.example.test/tenant",
+        subject: "target-owner",
+        preferred_username: null,
+        email_at_provider: null,
+        linked_at: timestamp,
+        last_seen_at: timestamp,
+      });
+      const target = importServerSetupAuthenticationReview(
+        before.replace(
+          "AUTH_MODE=password",
+          "AUTH_BACKEND=native\nAUTH_PASSWORD_ENABLED=false\nAUTH_OIDC_ENABLED=true",
+        ),
+      );
+      const { envelope, after } = authenticationChangeReview(before, target);
+      const check = (contents: string) =>
+        requireAuthenticationOwner(
+          database.raw,
+          productionAuthenticationPlan(parseEnvironmentFile(contents)),
+        );
+      f.host.preflight = vi.fn(check);
+      f.host.requireOwner = vi.fn((contents: string) => {
+        expect(f.active.size).toBe(0);
+        check(contents);
+      });
+      const run = f.host.run;
+      f.host.run = (action, unit) => {
+        if (action === "stop" && unit === authenticationUnits[0])
+          database.browserAuth.deleteIdentity(ownerId, "identity_target");
+        return run(action, unit);
+      };
+      const publish = vi.spyOn(f.store, "replaceEnvironment");
+      await expect(
+        applyAuthenticationChange(f.store, f.host, envelope),
+      ).rejects.toThrow(/recovery completed/);
+      expect(f.host.preflight).toHaveBeenCalledWith(after, authenticationUnits);
+      expect(f.host.requireOwner).toHaveBeenCalledWith(after);
+      expect(publish).not.toHaveBeenCalledWith(after);
+      expect(await f.store.environment()).toBe(before);
+      expect(f.active).toEqual(new Set(authenticationUnits));
+      expect(await f.store.journal()).toBeNull();
+      expect(() => check(before)).not.toThrow();
+    } finally {
+      database.close();
+    }
+  });
   it.each(["base", "candidate", "review", "extra"])(
     "rejects stale/edited %s before stops or publication",
     async (kind) => {
@@ -381,6 +465,13 @@ describe("reviewed authentication transaction", () => {
       );
       expect(await reopened.environment()).toBe(before);
       expect(f.events).toEqual([]);
+      expect(f.host.queueRecoveryActivation).toHaveBeenCalledOnce();
+      expect(await reopened.journal()).toMatchObject({
+        phase: "restoring-activation",
+      });
+      await expect(
+        recoverAuthenticationChange(reopened, f.host, false, true),
+      ).resolves.toBe(true);
       expect(await reopened.journal()).toBeNull();
       expect(await recoverAuthenticationChange(reopened, f.host, true)).toBe(
         false,
@@ -491,7 +582,7 @@ describe("reviewed authentication transaction", () => {
       const store = new AuthenticationChangeStore(${JSON.stringify(f.environmentPath)}, ${JSON.stringify(f.root)}, process.getuid(), process.getgid());
       const active = new Set(['latex-renderer-admin-api.service','latex-renderer-remote-mcp.service']);
       await applyAuthenticationChange(store, {
-        active: unit => active.has(unit), preflight: () => {},
+        active: unit => active.has(unit), preflight: () => {}, requireOwner: () => {},
         run: (action,unit) => action === 'stop' ? active.delete(unit) : active.add(unit),
         health: text => { if(text !== before) process.kill(process.pid, 'SIGKILL'); }
       }, authenticationChangeReview(before, review).envelope);
@@ -504,7 +595,373 @@ describe("reviewed authentication transaction", () => {
     f.active.clear();
     await recoverAuthenticationChange(f.store, f.host, true);
     expect(await f.store.environment()).toBe(before);
+    expect(await f.store.journal()).toMatchObject({
+      phase: "restoring-activation",
+    });
+    await recoverAuthenticationChange(f.store, f.host, false, true);
     expect(await f.store.journal()).toBeNull();
+  });
+});
+
+describe("shared idle and Owner preparation transaction", () => {
+  const existing =
+    before +
+    `DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3\nRENDERER_IMAGE=sha256:${"1".repeat(64)}\n`;
+
+  it("applies the same effective settings without preflight or service activity", async () => {
+    const f = await fixture();
+    await writeFile(f.environmentPath, existing);
+    const approved = serverSetupChangeReview(existing, {
+      ...importServerSetupReview(existing),
+      idle: importServerIdleReview(existing),
+    });
+    expect(approved.unchanged).toBe(true);
+    await applyServerSetupChange(f.store, f.host, approved.envelope);
+    expect(f.events).toEqual([]);
+    expect(await f.store.environment()).toBe(existing);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("applies idle and authentication together, retaining the managed settings scope", async () => {
+    const f = await fixture();
+    await writeFile(f.environmentPath, existing);
+    for (const unit of [
+      ...serverSetupUnits,
+      "latex-renderer-image-manager.service",
+      "latex-renderer-update-manager.service",
+    ])
+      f.active.add(unit);
+    const publish = vi.fn();
+    f.host.prepareServices = publish;
+    const candidate = importServerSetupReview(
+      existing.replace(
+        "AUTH_MODE=password",
+        "AUTH_BACKEND=native\nAUTH_PASSWORD_ENABLED=true\nAUTH_OIDC_ENABLED=true",
+      ) + "WORKER_IDLE_ENABLED=true\nRENDERER_RUNTIME_MODE=compact\n",
+    );
+    await applyServerSetupChange(
+      f.store,
+      f.host,
+      serverSetupChangeReview(existing, candidate).envelope,
+    );
+    expect(importServerSetupReview(await f.store.environment())).toEqual(
+      candidate,
+    );
+    expect(publish).toHaveBeenCalledWith(
+      expect.arrayContaining(["latex-renderer-image-manager.service"]),
+      expect.stringContaining("RENDERER_RUNTIME_MODE=compact"),
+    );
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("restores the idle policy during rollback and later recovery", async () => {
+    const f = await fixture();
+    await writeFile(f.environmentPath, existing);
+    for (const unit of [
+      ...serverSetupUnits,
+      "latex-renderer-image-manager.service",
+      "latex-renderer-update-manager.service",
+    ])
+      f.active.add(unit);
+    const policy: string[] = [];
+    f.host.prepareServices = (_units, contents) => {
+      policy.push(importServerIdleReview(contents).runtimeMode);
+    };
+    const healthy = f.host.health;
+    f.host.health = async (contents) => {
+      if (policy.length) throw new Error("injected readiness outage");
+      await healthy(contents);
+    };
+    const candidate = importServerSetupReview(
+      existing + "RENDERER_RUNTIME_MODE=compact\nWORKER_IDLE_ENABLED=true\n",
+    );
+    await expect(
+      applyServerSetupChange(
+        f.store,
+        f.host,
+        serverSetupChangeReview(existing, candidate).envelope,
+      ),
+    ).rejects.toThrow(/recovery incomplete/);
+    expect(policy).toEqual(["compact", "classic"]);
+    expect(await f.store.environment()).toBe(existing);
+    expect(await f.store.journal()).toMatchObject({
+      phase: "pending",
+      format: 2,
+    });
+    f.host.health = healthy;
+    await expect(recoverAuthenticationChange(f.store, f.host)).resolves.toBe(
+      true,
+    );
+    expect(policy).toEqual(["compact", "classic", "classic"]);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("queues boot rollback without the worker bus and waits for the bus and restored worker timer", async () => {
+    const f = await fixture();
+    const restored = existing + "WORKER_IDLE_ENABLED=true\n";
+    const candidate = {
+      ...importServerSetupReview(existing),
+      idle: importServerIdleReview(existing),
+    };
+    const { after } = serverSetupChangeReview(restored, candidate);
+    await f.store.initialize();
+    await f.store.saveJournal({
+      format: 2,
+      phase: "pending",
+      before: restored,
+      after,
+    });
+    await f.store.replaceEnvironment(after);
+    f.active.clear();
+    const source = join(f.directory, "release");
+    await mkdir(join(source, "deploy/scripts"), { recursive: true });
+    await writeFile(join(source, "deploy/scripts/worker-demand.mjs"), "");
+    const timer = "latex-renderer-worker-reconcile.timer";
+    let timerEnabled = false;
+    let timerActive = false;
+    let workerBusReady = false;
+    const activateEngine = vi.fn(() => {
+      if (!workerBusReady) throw new Error("worker bus unavailable");
+    });
+    const start = vi.fn();
+    f.host.prepareServices = (_units, contents, beforeStart) => {
+      expect(contents).toBe(restored);
+      expect(beforeStart).toBe(true);
+      prepareIdleActivation(source, {
+        values: { WORKER_IDLE_ENABLED: "true" },
+        beforeStart: Boolean(beforeStart),
+        run: (...args) => {
+          if (args[0] === "show") return "LoadState=not-found\n";
+          if (args[0] === "daemon-reload") return "";
+          expect(args).toEqual(["enable", timer]);
+          timerEnabled = true;
+          return "";
+        },
+      });
+    };
+    f.host.activateEngine = activateEngine;
+    f.host.finishServices = () => {
+      expect(timerEnabled).toBe(true);
+      f.events.push("activate timer");
+    };
+    f.host.verifyActivation = () =>
+      verifyIdleActivation({
+        source,
+        values: { WORKER_IDLE_ENABLED: "true" },
+        run: (...args: string[]) => {
+          expect(args.at(-1)).toBe(timer);
+          return `ActiveState=${timerActive ? "active" : "inactive"}\n`;
+        },
+      });
+    f.host.queueRecoveryActivation = async () => {
+      expect(await f.store.journal()).toMatchObject({
+        phase: "restoring-activation",
+      });
+      queueSetupRecoveryActivation("authentication", start);
+    };
+    await expect(
+      recoverAuthenticationChange(f.store, f.host, true),
+    ).resolves.toBe(true);
+    expect(timerEnabled).toBe(true);
+    expect(f.events).toEqual([]);
+    expect(activateEngine).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledWith(
+      "/usr/bin/systemd-run",
+      expect.arrayContaining([
+        "--no-block",
+        "--property=After=latex-renderer-authentication-recovery.service",
+        "--recover-activation",
+      ]),
+      expect.anything(),
+    );
+    await expect(
+      recoverAuthenticationChange(f.store, f.host, false, true),
+    ).rejects.toThrow("worker bus unavailable");
+    expect(await f.store.journal()).toMatchObject({
+      phase: "restoring-activation",
+    });
+    expect(f.events).toEqual([]);
+    workerBusReady = true;
+    await expect(
+      recoverAuthenticationChange(f.store, f.host, false, true),
+    ).rejects.toThrow(/idle activation unit/);
+    expect(f.events).toContain("activate timer");
+    expect(await f.store.journal()).toMatchObject({
+      phase: "restoring-activation",
+    });
+    timerActive = true;
+    await expect(
+      recoverAuthenticationChange(f.store, f.host, false, true),
+    ).resolves.toBe(true);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it.each([
+    ["success", false],
+    ["rollback", false],
+    ["boot rollback", false],
+    ["success", true],
+    ["rollback", true],
+    ["boot rollback", true],
+  ])(
+    "preserves the listening Admin API and stopped Remote MCP after %s (incoming request: %s)",
+    async (scenario, incomingRequest) => {
+      const f = await fixture();
+      const contents = f.after;
+      await f.store.replaceEnvironment(contents);
+      const [admin, remote] = authenticationUnits;
+      const adminSocket = admin.replace(".service", ".socket");
+      const remoteSocket = remote.replace(".service", ".socket");
+      const guard = "latex-renderer-authentication-recovery.service";
+      const states = new Map([
+        [admin, { active: false, enabled: "disabled" }],
+        [
+          adminSocket,
+          {
+            active: true,
+            enabled: scenario === "success" ? "enabled" : "disabled",
+          },
+        ],
+        [remote, { active: false, enabled: "disabled" }],
+        [remoteSocket, { active: false, enabled: "disabled" }],
+      ]);
+      const expected = Object.fromEntries(
+        [...states].map(([unit, state]) => [unit, { ...state }]),
+      );
+      f.host.active = (unit) =>
+        unit === guard ||
+        [unit, unit.replace(".service", ".socket")].some(
+          (name) => states.get(name)?.active,
+        );
+      f.host.ownerUnitStatus = (unit) => states.get(unit) ?? null;
+      f.host.runOwnerUnit = (action, unit) => {
+        f.events.push(`native:${action}:${unit}`);
+        const state = states.get(unit);
+        if (!state) throw new Error("unexpected native unit");
+        state.active = action === "start";
+        if (incomingRequest && action === "start" && unit === adminSocket) {
+          // systemd dispatches a request waiting on the listener.
+          const backend = states.get(admin);
+          if (!backend) throw new Error("Admin API fixture is missing");
+          backend.active = true;
+        }
+      };
+      f.host.run = (action, unit) => {
+        if (action !== "stop")
+          throw new Error("logical start changes boot links");
+        for (const name of [unit, unit.replace(".service", ".socket")]) {
+          const state = states.get(name);
+          if (state) state.active = false;
+        }
+      };
+      f.host.ownerHealth = (_contents, units) => {
+        expect(units).toEqual(incomingRequest ? [admin] : []);
+      };
+      let secret = "previous-fixture-secret";
+      vi.spyOn(f.store, "oidcSecret").mockImplementation(() =>
+        Promise.resolve(secret),
+      );
+      vi.spyOn(f.store, "replaceOidcSecret").mockImplementation((value) => {
+        secret = value ?? "";
+        return Promise.resolve();
+      });
+      const provision = vi.fn(async () => {
+        expect(await f.store.journal()).toMatchObject({
+          consumerStates: expected,
+        });
+        if (scenario === "rollback")
+          throw new Error("fixture provisioning failed");
+      });
+      const nextSecret = "rotated-fixture-secret";
+      if (scenario === "boot rollback") {
+        await f.store.initialize();
+        await f.store.saveJournal({
+          format: 3,
+          phase: "pending",
+          before: contents,
+          after: contents,
+          secretBefore: secret,
+          secretAfter: nextSecret,
+          consumerStates: expected,
+        });
+        await f.store.replaceOidcSecret(nextSecret);
+        for (const state of states.values()) state.active = false;
+        await expect(
+          recoverAuthenticationChange(f.store, f.host, true),
+        ).resolves.toBe(true);
+        expect(await f.store.journal()).toMatchObject({
+          phase: "restoring-activation",
+        });
+        expect(f.events).toEqual([]);
+        await expect(
+          recoverAuthenticationChange(f.store, f.host, false, true),
+        ).resolves.toBe(true);
+      } else {
+        const apply = applyOwnerPreparation(
+          f.store,
+          f.host,
+          {
+            before: contents,
+            secretBefore: secret,
+            secretAfter: nextSecret,
+          },
+          provision,
+        );
+        if (scenario === "rollback")
+          await expect(apply).rejects.toThrow(/fixture provisioning failed/);
+        else await expect(apply).resolves.toBeUndefined();
+      }
+      expect(Object.fromEntries(states)).toEqual({
+        ...expected,
+        [admin]: { ...expected[admin], active: incomingRequest },
+      });
+      expect(f.events).not.toContain(`native:start:${remote}`);
+      expect(f.events).not.toContain(`native:start:${remoteSocket}`);
+      expect(secret).toBe(
+        scenario === "success" ? nextSecret : "previous-fixture-secret",
+      );
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  it("recovers the OIDC secret through the existing journal without replaying Owner provisioning", async () => {
+    const f = await fixture();
+    let secret: string | null = null;
+    let failRestore = true;
+    vi.spyOn(f.store, "oidcSecret").mockImplementation(() =>
+      Promise.resolve(secret),
+    );
+    vi.spyOn(f.store, "replaceOidcSecret").mockImplementation((value) => {
+      if (!value && failRestore)
+        return Promise.reject(new Error("injected disk failure"));
+      secret = value;
+      return Promise.resolve();
+    });
+    const newSecret = "private-fixture-oidc-client-secret";
+    const provision = vi.fn(() =>
+      Promise.reject(new Error("injected provisioning failure")),
+    );
+    await expect(
+      applyOwnerPreparation(
+        f.store,
+        f.host,
+        { before, secretBefore: null, secretAfter: newSecret },
+        provision,
+      ),
+    ).rejects.toThrow(/disk failure/);
+    expect(secret).toBe(newSecret);
+    expect(await f.store.journal()).toMatchObject({
+      format: 3,
+      phase: "pending",
+    });
+    failRestore = false;
+    await expect(recoverAuthenticationChange(f.store, f.host)).resolves.toBe(
+      true,
+    );
+    expect(secret).toBeNull();
+    expect(provision).toHaveBeenCalledTimes(1);
+    expect(await f.store.journal()).toBeNull();
+    expect(f.events).toEqual([]);
   });
 });
 

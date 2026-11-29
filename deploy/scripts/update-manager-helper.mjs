@@ -288,8 +288,12 @@ async function resolveGitHubCli(githubEnvironment) {
 }
 
 async function runLogged(command, args, options = {}) {
-  const { mutationLockFd = helperMutationLock?.fd, ...spawnOptions } = options;
-  await writeOutput(`$ ${command} ${args.join(" ")}\n`);
+  const {
+    mutationLockFd = helperMutationLock?.fd,
+    quiet = false,
+    ...spawnOptions
+  } = options;
+  if (!quiet) await writeOutput(`$ ${command} ${args.join(" ")}\n`);
   const child = spawn(command, args, {
     ...spawnOptions,
     stdio: [
@@ -300,7 +304,8 @@ async function runLogged(command, args, options = {}) {
     ],
   });
   const consume = async (stream) => {
-    for await (const chunk of stream) await writeOutput(String(chunk));
+    for await (const chunk of stream)
+      if (!quiet) await writeOutput(String(chunk));
   };
   const closed = new Promise((resolvePromise, reject) => {
     child.once("error", reject);
@@ -646,10 +651,13 @@ export async function buildBootstrapRelease(
   packageManager,
   identity,
   mutationLockFd,
+  { quiet = false } = {},
 ) {
+  const runBuild = (command, args, options) =>
+    runLogged(command, args, { ...options, quiet });
   const buildSource = join(rootStage, "bootstrap-build");
   await mkdir(buildSource, { mode: 0o700 });
-  await runLogged("rsync", ["-a", `${source}/`, `${buildSource}/`]);
+  await runBuild("rsync", ["-a", `${source}/`, `${buildSource}/`]);
   const toolingRoot = join(buildSource, ".update-tooling");
   const toolingHome = join(toolingRoot, "home");
   const corepackHome = join(toolingRoot, "corepack");
@@ -657,12 +665,12 @@ export async function buildBootstrapRelease(
   const pnpmBin = join(toolingRoot, "bin");
   for (const directory of [toolingHome, corepackHome, pnpmStore, pnpmBin])
     await mkdir(directory, { recursive: true, mode: 0o700 });
-  await runLogged("chown", [
+  await runBuild("chown", [
     "-R",
     `${identity.uid}:${identity.gid}`,
     buildSource,
   ]);
-  await runLogged("chown", [`0:${identity.gid}`, rootStage]);
+  await runBuild("chown", [`0:${identity.gid}`, rootStage]);
   await chmod(rootStage, 0o710);
 
   const expectedPnpmVersion = packageManager.slice("pnpm@".length);
@@ -691,7 +699,7 @@ export async function buildBootstrapRelease(
     gid: Number(identity.gid),
     mutationLockFd,
   };
-  await runLogged(
+  await runBuild(
     corepack,
     ["enable", "--install-directory", pnpmBin, "pnpm"],
     userOptions,
@@ -703,7 +711,7 @@ export async function buildBootstrapRelease(
     throw new Error(
       `Corepack did not activate required pnpm version ${expectedPnpmVersion}`,
     );
-  await runLogged(
+  await runBuild(
     corepack,
     [
       packageManager,
@@ -720,14 +728,14 @@ export async function buildBootstrapRelease(
     },
   );
   for (const script of ["build:production-services", "build:client"])
-    await runLogged(corepack, [packageManager, "--dir", buildSource, script], {
+    await runBuild(corepack, [packageManager, "--dir", buildSource, script], {
       ...userOptions,
       env: updateBuildEnvironment(deployEnvironment, script),
     });
 
   // Older signed deployment drivers expect the static-site distribution paths.
   // Generate derived assets without rebuilding/re-signing clients or deploying Workers.
-  await runLogged(
+  await runBuild(
     "/usr/local/bin/node",
     [join(buildSource, "apps/public-web/build.mjs")],
     userOptions,
@@ -739,18 +747,18 @@ export async function buildBootstrapRelease(
     verifiedSource: source,
     buildSource,
     assembly,
-    runCommand: (command, args) => runLogged(command, args),
+    runCommand: runBuild,
   });
-  await sealControlTree(assembly, 0);
+  await sealControlTree(assembly, 0, runBuild);
   return assembly;
 }
 
-async function sealControlTree(root, groupId) {
+async function sealControlTree(root, groupId, runCommand = runLogged) {
   const group = String(groupId);
   if (!/^(?:0|[1-9]\d*)$/.test(group))
     throw new Error("Control tree group identity is invalid");
-  await runLogged("chown", ["-hR", `0:${group}`, root]);
-  await runLogged("chmod", ["-R", "u=rwX,g=rX,o=", root]);
+  await runCommand("chown", ["-hR", `0:${group}`, root]);
+  await runCommand("chmod", ["-R", "u=rwX,g=rX,o=", root]);
   await assertSealedControlTree(root);
 }
 

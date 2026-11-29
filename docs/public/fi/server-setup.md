@@ -4,7 +4,7 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Jos otat uudessa asennuksessa käyttöön salasanat ja OIDC:n, rekisteröi omist
 sudo n624-latex server setup --cui
 ```
 
-Kun muutat käytössä olevaa palvelinta, syötä jokainen asetus tai säilytä nykyinen painamalla Enter tyhjässä kentässä. Jos haluat ensiasennuksessa lähiverkon automaattisen HTTPS:n, valitse `LAN` ja seuraa ohjeita. Kun määrität päätteessä ensimmäistä kertaa oman HTTPS:n tai olemassa olevan Cloudflare-reitin, anna pyydetyn muotoinen JSON yhdellä rivillä. Ensikertalaisen on helpointa [aloittaa selaimessa](#ブラウザで開く).
+Kun muutat käytössä olevaa palvelinta, syötä jokainen asetus tai säilytä nykyinen painamalla Enter tyhjässä kentässä. Jos haluat ensiasennuksessa lähiverkon automaattisen HTTPS:n, valitse `LAN` ja seuraa ohjeita.
+
+### Ei-vuorovaikutteinen määritys {#non-interactive-server-settings}
+
+Komennoilla voi määrittää oman HTTPS:n tai Cloudflaren ensiasennuksessa ja muuttaa tunnistautumista, julkaisutapaa, rajoja tai joutokäyntiä. Tarkista skeema sekä muutokset ja vaikutukset esikatselussa. Aseta palautettu tunnus muuttujaan `approval` ja toista sama muutos.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+Tuloste on JSON-muotoinen. Paluukoodit ovat 0 onnistumiselle, 2 virheelliselle syötteelle tai hyväksynnälle, 3 tunnistautumis- tai käyttöoikeusvirheelle, 4 toimintavirheelle ja 5 palautuksen tarpeelle. Tarkista keskeytyksen jälkeen `server config status` ja käytä tarvittaessa `server config recover` -komentoa. Valmistele omistaja komennolla `server auth prepare-owner` ennen tunnistustavan vaihtoa. Anna salaisuudet vakiosyötteessä tai yksityisissä tiedostoissa. [Ensiasennus, yksityinen syöte ja JSON-määritys](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Aiemmat versiot ja käsin tehdyt asennukset {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Kun muutat käytössä olevaa palvelinta, syötä jokainen asetus tai säilytä 
 >
 > Jos valmistelit palvelimen ilman APT:tä käyttäen erillistä käyttäjää, Node.js:ää ja Dockeria ilman root-oikeuksia ja sijoitit tarkistetun julkaisun kansioon `/opt/latex-renderer/current`, käynnistä `server-setup.mjs` suoraan. Katso uuden isäntäkoneen valmistelu [käsinasennusohjeesta](/fi/docs/self-hosting/#現在の提供状況).
 >
-> | Tehtävä | Käynnistysargumentti | Edellytykset |
-> | --- | --- | --- |
-> | Nykyisen tunnistautumisen tai rajojen muutos | `--existing` | Omistaja on rekisteröity ja palvelut toimivat |
-> | Alkuasetukset ja ensimmäisen omistajan rekisteröinti | `--initial` | Jakelu ja ympäristö on valmisteltu, eikä aiempia käyttöasetuksia tai tietokantaa ole |
-> | Hallitun erillisen HTTPS:n muuttaminen | `--ingress` | Erillinen itsenäinen HTTPS. Siirtyminen jaetusta Nginxistä on erillinen toimenpide. |
+> | Tehtävä                                              | Käynnistysargumentti | Edellytykset                                                                         |
+> | ---------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------ |
+> | Nykyisen tunnistautumisen tai rajojen muutos         | `--existing`         | Omistaja on rekisteröity ja palvelut toimivat                                        |
+> | Alkuasetukset ja ensimmäisen omistajan rekisteröinti | `--initial`          | Jakelu ja ympäristö on valmisteltu, eikä aiempia käyttöasetuksia tai tietokantaa ole |
+> | Hallitun erillisen HTTPS:n muuttaminen               | `--ingress`          | Erillinen itsenäinen HTTPS. Siirtyminen jaetusta Nginxistä on erillinen toimenpide.  |
 >
 > - **Päätekäyttöliittymä**
 >   ```bash

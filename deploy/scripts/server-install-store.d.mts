@@ -16,13 +16,20 @@ export class ServerInstallStore implements InstallationStore {
     slots: Record<string, InstallationSlot>,
     uid?: number,
   );
+  parents(path: string, allowMissing?: boolean): Promise<void | false>;
   slot(name: string): InstallationSlot;
-  read(slot: InstallationSlot): Promise<string | null>;
+  read(
+    slot: InstallationSlot,
+    options?: { allowMissingParents?: boolean },
+  ): Promise<string | null>;
   write(slot: InstallationSlot, contents: string | null): Promise<void>;
   journal(): Promise<InstallationJournal | null>;
   saveJournal(value: InstallationJournal): Promise<void>;
   clear(): Promise<void>;
-  snapshot(candidate: ServerSetupReview): Promise<InstallationFiles>;
+  snapshot(
+    candidate: ServerSetupReview,
+    options?: { allowMissingParents?: boolean },
+  ): Promise<InstallationFiles>;
   snapshotFiles(entries: InstallationFiles): Promise<InstallationFiles>;
   replace(entries: InstallationFiles): Promise<void>;
   assertCompatible(journal: InstallationJournal): Promise<void>;

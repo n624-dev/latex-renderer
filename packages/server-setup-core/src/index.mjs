@@ -11,6 +11,8 @@ export {
   importServerRuntimeReview,
   serverRuntimeReviewEnvironment,
   validateServerSetupReview,
+  sameServerSetupReview,
+  initialServerSetupDefaults,
   importServerSetupReview,
   serverSetupReviewEnvironment,
 } from "./runtime-review.mjs";
@@ -69,6 +71,7 @@ export {
 } from "./authentication-review.mjs";
 export {
   validateServerInitialInput,
+  validateServerOidcClientSecret,
   validateServerIngressInput,
 } from "./initial-input.mjs";
 export {
@@ -83,3 +86,19 @@ export {
   LAN_HTTPS_AUTHORITY_DEFAULTS,
   validateLanHttpsAuthorityPolicy,
 } from "./lan-https.mjs";
+export {
+  SERVER_IDLE_DEFAULTS,
+  SERVER_IDLE_SETTINGS,
+  importServerIdleReview,
+  validateServerIdleReview,
+  serverIdleReviewEnvironment,
+  serverIdleChanged,
+} from "./idle-review.mjs";
+export {
+  SERVER_SETUP_SETTINGS,
+  setupSettingsValues,
+  setupSettingsPatch,
+  patchServerSetupReview,
+  setupSettingsView,
+  setupSettingsDiff,
+} from "./settings-review.mjs";

@@ -8,7 +8,8 @@ case "${0##*/}" in
       shift
       # Node options inherited from a login session must not affect root.
       exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
-        TERM="${TERM:-dumb}" SUDO_USER="${SUDO_USER:-}" \
+        NODE_USE_SYSTEM_CA=1 \
+        TERM="${TERM:-dumb}" SUDO_USER="${SUDO_USER:-}" SUDO_UID="${SUDO_UID:-}" \
         "$root/runtime/bin/node" "$root/server/deploy/scripts/n624-latex-server.mjs" "$@"
     fi
     export N624_LATEX_COMMAND=1

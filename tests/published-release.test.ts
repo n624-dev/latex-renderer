@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
 import { downloadPublishedRelease } from "../deploy/ci/published-release.mjs";
 
@@ -108,6 +110,64 @@ it("reports only bounded numeric API failure diagnostics and stops immediately",
     "Release request failed: HTTP 403 (x-ratelimit-remaining=0, x-ratelimit-reset=1234567890)",
   );
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps verifier output out of setup JSON and propagates download failures", async () => {
+  const stage = await mkdtemp(join(tmpdir(), "setup release test-"));
+  stages.push(stage);
+  const launcher = await readFile(
+    "deploy/scripts/n624-latex-server.mjs",
+    "utf8",
+  );
+  const download = launcher.slice(
+    launcher.indexOf("async function downloadSetupRelease("),
+    launcher.indexOf("async function initialise("),
+  );
+  const entry = join(stage, "setup.mjs");
+  await writeFile(
+    entry,
+    `import { spawn } from "node:child_process";
+     import { once } from "node:events";
+     import { text } from "node:stream/consumers";
+     const environment = {};
+     ${download}
+     const [version, stage, quiet] = process.argv.slice(2);
+     const release = await downloadSetupRelease(version, stage, quiet === "quiet");
+     console.log(JSON.stringify(release));`,
+  );
+  await writeFile(
+    join(stage, "published-release.mjs"),
+    `import { execFileSync } from "node:child_process";
+     import { join } from "node:path";
+     export async function downloadPublishedRelease(version, stage) {
+       execFileSync(process.execPath, ["-e", "console.log('verifier stdout'); console.error('verifier stderr')"], { stdio: "inherit" });
+       if (version === "2.0.0") throw new Error("Verification failed");
+       return { version, source: join(stage, "release"), commit: "a".repeat(40) };
+     }`,
+  );
+
+  const run = (version: string, output: string) =>
+    promisify(execFile)(process.execPath, [entry, version, stage, output]);
+  const release =
+    JSON.stringify({
+      version: "1.0.0",
+      source: join(stage, "release"),
+      commit: "a".repeat(40),
+    }) + "\n";
+  await expect(run("1.0.0", "quiet")).resolves.toEqual({
+    stdout: release,
+    stderr: "",
+  });
+  await expect(run("1.0.0", "interactive")).resolves.toEqual({
+    stdout: "verifier stdout\n" + release,
+    stderr: "verifier stderr\n",
+  });
+  const failed = run("2.0.0", "quiet");
+  await expect(failed).rejects.toMatchObject({
+    code: 1,
+    stdout: "",
+  });
+  await expect(failed).rejects.toThrow("Published release download failed");
 });
 
 it("rejects API redirects without requesting the external destination", async () => {

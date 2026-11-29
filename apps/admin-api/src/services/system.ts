@@ -12,13 +12,17 @@ import {
 
 export const ticketRevocationMinimumSeconds = 35 * 60;
 
+function invalidConfigState(): AppError {
+  return new AppError(
+    "CONFIG_STATE_INVALID",
+    "Current resource limit is invalid",
+    409,
+  );
+}
+
 function configValue(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)
-    throw new AppError(
-      "CONFIG_STATE_INVALID",
-      "Current resource limit is invalid",
-      409,
-    );
+    throw invalidConfigState();
   return value;
 }
 
@@ -27,11 +31,16 @@ function effectiveConfigEntry(
   definition: ReturnType<typeof runtimeSettingDefinitions>[RuntimeSettingKey],
   row?: SettingRow,
 ) {
-  const value = configValue(
-    row === undefined ? definition.fallback : JSON.parse(row.value_json),
-  );
+  let value: unknown = definition.fallback;
+  if (row !== undefined) {
+    try {
+      value = JSON.parse(row.value_json);
+    } catch {
+      throw invalidConfigState();
+    }
+  }
   const source = row ? "database" : definition.environment ? "host" : "default";
-  return { key, value, source, ...definition };
+  return { key, value: configValue(value), source, ...definition };
 }
 
 function requireOwnerToRaiseLimit(

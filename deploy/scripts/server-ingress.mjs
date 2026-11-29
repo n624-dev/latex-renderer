@@ -11,6 +11,9 @@ import {
 import { execFileSync } from "node:child_process";
 import { networkInterfaces } from "node:os";
 import { request } from "node:https";
+import { isIP } from "node:net";
+import { duplexPair } from "node:stream";
+import { connect, createSecureContext, TLSSocket } from "node:tls";
 import { URL } from "node:url";
 import { setTimeout, clearTimeout } from "node:timers";
 import {
@@ -130,6 +133,50 @@ export function verifyIngressInterface(review, interfaces) {
     );
 }
 
+const ingressTlsClientOptions = {
+  minVersion: "TLSv1.2",
+  rejectUnauthorized: true,
+};
+
+// Use the same Node TLS client and default CA trust as the public health
+// check. Connect to the staged certificate in memory without binding a port.
+export async function verifyStagedIngressTrust(publicOrigin, cert, key) {
+  const host = new URL(publicOrigin).hostname.replace(/^\[|\]$/g, "");
+  const secureContext = createSecureContext({
+    cert,
+    key,
+    minVersion: ingressTlsClientOptions.minVersion,
+  });
+  const [serverTransport, clientTransport] = duplexPair();
+  const server = new TLSSocket(serverTransport, {
+    isServer: true,
+    secureContext,
+  });
+  const client = connect({
+    ...ingressTlsClientOptions,
+    socket: clientTransport,
+    host,
+    servername: isIP(host) ? undefined : host,
+  });
+  let timer;
+  try {
+    await new Promise((resolve, reject) => {
+      const failure = () =>
+        reject(
+          new Error("Staged TLS certificate chain or hostname is not trusted"),
+        );
+      server.on("error", failure);
+      client.on("error", failure);
+      client.once("secureConnect", resolve);
+      timer = setTimeout(failure, 5000);
+    });
+  } finally {
+    clearTimeout(timer);
+    client.destroy();
+    server.destroy();
+  }
+}
+
 // Actual PUBLIC_ORIGIN, normal CA trust, no redirect/HTTP/alternate snapshot.
 // A valid cert/key pair alone does not prove externally trusted HTTPS health.
 export function checkIngressHttpsHealth(publicOrigin) {
@@ -149,8 +196,7 @@ export function checkIngressHttpsHealth(publicOrigin) {
       url,
       {
         method: "GET",
-        minVersion: "TLSv1.2",
-        rejectUnauthorized: true,
+        ...ingressTlsClientOptions,
         agent: false,
       },
       (response) => {

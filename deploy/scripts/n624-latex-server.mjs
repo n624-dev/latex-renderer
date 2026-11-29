@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { constants } from "node:fs";
 import {
   cp,
@@ -17,10 +18,18 @@ import {
 } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { basename, dirname, join } from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { parseArgs } from "node:util";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import { selectSetupVersion } from "./n624-setup-version.mjs";
+import { runServerConfigCommand } from "./server-config-cli.mjs";
+import {
+  assertFreshInstallationBinding,
+  freshInstallationBinding,
+  installationStore,
+  readSetupMachineId,
+} from "./server-install-files.mjs";
 import { isReleaseCandidate } from "./release-version.mjs";
 
 const root = "/opt/latex-renderer";
@@ -37,6 +46,11 @@ const environment = {
 };
 const settings = "/etc/latex-renderer/renderer.env";
 const database = "/var/lib/latex-renderer/renderer.sqlite3";
+const preparationJournal = join(
+  root,
+  "update-staging",
+  "n624-initial-setup.json",
+);
 const initialJournal =
   "/etc/latex-renderer/installation-transaction/journal.json";
 
@@ -255,7 +269,46 @@ async function ensureLocalRuntime() {
   await controlled("/usr/local/bin/corepack");
 }
 
-async function initialise(identity, version) {
+async function downloadSetupRelease(version, stage, quiet) {
+  if (!quiet) {
+    const { downloadPublishedRelease } =
+      await import("./published-release.mjs");
+    return downloadPublishedRelease(version, stage);
+  }
+
+  // The frozen downloader inherits stdio for its verifier. Keep that output
+  // out of the config command's JSON by returning the result on a separate fd.
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import { writeFileSync } from "node:fs";
+       const [moduleUrl, version, stage] = process.argv.slice(1);
+       const { downloadPublishedRelease } = await import(moduleUrl);
+       const release = await downloadPublishedRelease(version, stage);
+       writeFileSync(3, JSON.stringify(release));`,
+      "--",
+      new URL("./published-release.mjs", import.meta.url).href,
+      version,
+      stage,
+    ],
+    { env: environment, stdio: ["ignore", "ignore", "ignore", "pipe"] },
+  );
+  const [[code], result] = await Promise.all([
+    once(child, "close"),
+    text(child.stdio[3]),
+  ]);
+  if (code !== 0) throw new Error("Published release download failed");
+  return JSON.parse(result);
+}
+
+async function initialise(identity, version, quiet = false, verifyFiles) {
+  const prepareRun = (executable, args, options = {}) =>
+    run(executable, args, {
+      ...(quiet ? { stdio: "ignore" } : {}),
+      ...options,
+    });
   // The signed release is extracted and built before selecting a current slot.
   // Building uses the invoking non-root account, just as in the Updater.
   await secureDirectory(root, 0o755);
@@ -300,16 +353,18 @@ async function initialise(identity, version) {
     }
     await writeState(journal, { version, user: identity.deployUser });
     work = await mkdtemp(join(staging, "n624-initial-"));
-    const { downloadPublishedRelease } =
-      await import("./published-release.mjs");
-    run("/bin/sh", [
+    prepareRun("/bin/sh", [
       await controlled(
         join(bootstrapRoot, "deploy/scripts/install-github-cli.sh"),
       ),
     ]);
-    const release = await downloadPublishedRelease(version, work);
+    const release = await downloadSetupRelease(version, work, quiet);
     const script = (name) => join(release.source, "deploy/scripts", name);
-    if (!(await optional(script("n624-latex-server.mjs")))) {
+    if (
+      !(await optional(
+        script(quiet ? "server-setup-operations.mjs" : "n624-latex-server.mjs"),
+      ))
+    ) {
       throw new Error(
         "The published release does not support this setup command. Install its matching APT package.",
       );
@@ -323,12 +378,23 @@ async function initialise(identity, version) {
     );
     await ensureLocalRuntime();
 
-    run("/bin/sh", [script("install-host.sh")], {
+    await verifyFiles?.();
+    prepareRun("/bin/sh", [script("install-host.sh")], {
       env: { ...environment, SUDO_USER: identity.deployUser },
-      stdio: ["inherit", "inherit", "inherit", lock.fd],
+      stdio: [
+        ...(quiet
+          ? ["ignore", "ignore", "ignore"]
+          : ["inherit", "inherit", "inherit"]),
+        lock.fd,
+      ],
     });
-    run("/bin/sh", [script("configure-rootless-docker.sh")], {
-      stdio: ["inherit", "inherit", "inherit", lock.fd],
+    prepareRun("/bin/sh", [script("configure-rootless-docker.sh")], {
+      stdio: [
+        ...(quiet
+          ? ["ignore", "ignore", "ignore"]
+          : ["inherit", "inherit", "inherit"]),
+        lock.fd,
+      ],
     });
 
     const assembly = await helper.buildBootstrapRelease(
@@ -337,6 +403,7 @@ async function initialise(identity, version) {
       manifest.packageManager,
       identity,
       lock.fd,
+      { quiet },
     );
     const { publishRelease } = await import(
       pathToFileURL(script("release-publication.mjs")).href
@@ -372,12 +439,209 @@ async function initialise(identity, version) {
   }
 }
 
+async function prepareInitialApplication(
+  scripts,
+  node,
+  { announce = false, rendererImage } = {},
+) {
+  const options = announce ? {} : { stdio: "ignore" };
+  run(
+    "/bin/sh",
+    [await controlled(join(scripts, "configure-rootless-docker.sh"))],
+    options,
+  );
+  run(
+    node,
+    [
+      "--input-type=module",
+      "-e",
+      "import(process.argv[1]).then((value) => value.prepareServerApplication())",
+      pathToFileURL(await controlled(join(scripts, "server-setup-prepare.mjs")))
+        .href,
+    ],
+    options,
+  );
+  if (rendererImage) return rendererImage;
+  if (announce)
+    console.log(
+      "Preparing and validating the first TeX Runtime. This can take several minutes.",
+    );
+  const image = run(
+    node,
+    [
+      await controlled(join(scripts, "image-manager.mjs")),
+      "--prepare-initial-runtime",
+    ],
+    {
+      stdio: ["ignore", "pipe", announce ? "inherit" : "ignore"],
+      encoding: "utf8",
+    },
+  ).trim();
+  if (!/^sha256:[a-f0-9]{64}$/.test(image))
+    throw new Error("Invalid prepared TeX Runtime identity");
+  return image;
+}
+
+async function finishSetup(release, quiet = false) {
+  if (
+    (await optional(settings)) &&
+    (await optional(database)) &&
+    !(await optional(initialJournal))
+  ) {
+    const launcherInstaller = join(
+      release,
+      "deploy/scripts/install-n624-latex.sh",
+    );
+    if (await optional(launcherInstaller)) {
+      run(
+        "/bin/sh",
+        [await controlled(launcherInstaller)],
+        quiet ? { stdio: "ignore" } : {},
+      );
+    }
+    await rm(preparationJournal, {
+      force: true,
+    });
+  }
+}
+
+function deploymentIdentity(deployUser) {
+  if (
+    !deployUser ||
+    !/^[a-z_][a-z0-9_-]{0,31}$/.test(deployUser) ||
+    deployUser === "root"
+  )
+    throw new Error("Select a prepared non-root deployment account");
+  const uid = read("/usr/bin/id", ["-u", deployUser]);
+  const gid = read("/usr/bin/id", ["-g", deployUser]);
+  if (!/^[1-9]\d*$/.test(uid) || !/^[1-9]\d*$/.test(gid))
+    throw new Error("Invalid deployment account");
+  return { uid, gid, deployUser };
+}
+
+const configContext = {
+  authorized: process.platform === "linux" && process.geteuid?.() === 0,
+  invokingUid: /^\d+$/.test(process.env.SUDO_UID ?? "")
+    ? Number(process.env.SUDO_UID)
+    : 0,
+  async state() {
+    return {
+      release: await installedRelease(),
+      configured: Boolean(await optional(settings)),
+      hasDb: Boolean(await optional(database)),
+      installationPending: Boolean(await optional(initialJournal)),
+      preparation: (await readState(preparationJournal)) ?? null,
+    };
+  },
+  async installed(release) {
+    return import(
+      pathToFileURL(
+        await controlled(
+          join(release, "deploy/scripts/server-setup-operations.mjs"),
+        ),
+      ).href
+    );
+  },
+  async initialState(state, values, credentials) {
+    const identity = deploymentIdentity(credentials.deploymentUser);
+    let version = state.release
+      ? basename(state.release).slice(1, -13)
+      : undefined;
+    const explicit = values["release-candidate"];
+    if (!version) {
+      if (scriptRoot.replace(/\/$/, "") !== bootstrapRoot)
+        throw new Error(
+          "Install the n624-latex APT package for fresh-host provisioning",
+        );
+      version = selectSetupVersion(installedPackageVersion(), explicit);
+    } else if (explicit !== undefined && explicit !== "v" + version) {
+      throw new Error("Resume setup with the staged release");
+    }
+    if (
+      state.preparation &&
+      (state.preparation.version !== version ||
+        state.preparation.user !== identity.deployUser)
+    )
+      throw new Error(
+        "Resume setup with the original release and deployment account",
+      );
+    return { ...state, ...identity, version };
+  },
+  machineIdentity: readSetupMachineId,
+  async freshInstallationBinding(candidate, { deployUser }) {
+    let gid;
+    try {
+      const group = run("/usr/bin/getent", ["group", "latex-renderer"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      gid = Number(group.split(":")[2]);
+      if (!Number.isSafeInteger(gid) || gid <= 0)
+        throw new Error("Invalid application group");
+    } catch (error) {
+      if (error.status !== 2) throw error;
+    }
+    return freshInstallationBinding(
+      installationStore(gid),
+      candidate,
+      deployUser,
+    );
+  },
+  async prepare(state, initialState, candidate, reviewedBinding) {
+    let release = state.release;
+    const latest = await this.state();
+    if (JSON.stringify(latest) !== JSON.stringify(state))
+      throw Object.assign(new Error("Host changed"), {
+        code: "STALE_APPROVAL",
+      });
+    if (!release) {
+      if ((await freshPreflight()).length)
+        throw new Error("Initial prerequisites are missing");
+      release = await initialise(
+        initialState,
+        initialState.version,
+        true,
+        async () => {
+          const actual = await this.freshInstallationBinding(
+            candidate,
+            initialState,
+          );
+          assertFreshInstallationBinding(reviewedBinding, actual);
+        },
+      );
+    }
+    const image = candidate.runtime.rendererImage;
+    const rendererImage = await prepareInitialApplication(
+      join(release, "deploy/scripts"),
+      await controlled(localNode),
+      {
+        rendererImage: image === `sha256:${"0".repeat(64)}` ? undefined : image,
+      },
+    );
+    return {
+      release,
+      candidate: {
+        ...candidate,
+        runtime: { ...candidate.runtime, rendererImage },
+      },
+    };
+  },
+  finish: (release) => finishSetup(release, true),
+};
+
 async function main() {
+  const args = process.argv.slice(2);
+  if (args[0] === "config" || args[0] === "auth") {
+    process.exitCode = await runServerConfigCommand(args, configContext, {
+      input: process.stdin,
+      output: (value) => process.stdout.write(JSON.stringify(value) + "\n"),
+    });
+    return;
+  }
   if (process.platform !== "linux" || process.geteuid?.() !== 0)
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
-  const args = process.argv.slice(2);
   if (args.join(" ") === "recovery status") {
     run(await controlled(localNode), [await controlled(recovery), "status"]);
     return;
@@ -430,7 +694,7 @@ async function main() {
     return;
   }
   const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server recovery status";
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server config --help | server auth --help | server recovery status";
   if (args[0] !== "setup") throw new Error(usage);
   const { values, tokens } = parseArgs({
     args: args.slice(1),
@@ -553,19 +817,7 @@ async function main() {
           ? "--web"
           : "--cui";
     if (!release) {
-      const deployUser = process.env.SUDO_USER;
-      if (
-        !deployUser ||
-        !/^[a-z_][a-z0-9_-]{0,31}$/.test(deployUser) ||
-        deployUser === "root"
-      )
-        throw new Error(
-          "Start setup via sudo from a non-root deployment account",
-        );
-      const uid = read("/usr/bin/id", ["-u", deployUser]);
-      const gid = read("/usr/bin/id", ["-g", deployUser]);
-      if (!/^[1-9]\d*$/.test(uid) || !/^[1-9]\d*$/.test(gid))
-        throw new Error("Invalid deployment account");
+      const identity = deploymentIdentity(process.env.SUDO_USER);
       console.log(
         `Prepare signed application v${version}, required system packages, service Node.js paths, dedicated users and rootless Docker.`,
       );
@@ -573,7 +825,7 @@ async function main() {
         (await prompt.question("Type PREPARE to apply: ")).trim() !== "PREPARE"
       )
         return;
-      release = await initialise({ uid, gid, deployUser }, version);
+      release = await initialise(identity, version);
       scope = "--initial";
     }
   } finally {
@@ -585,45 +837,16 @@ async function main() {
     ...environment,
     UPDATE_DEPLOY_USER: process.env.SUDO_USER ?? "",
   };
-  if (scope === "--initial" && !pending) {
-    run("/bin/sh", [
-      await controlled(join(scripts, "configure-rootless-docker.sh")),
-    ]);
-    run(node, [
-      "--input-type=module",
-      "-e",
-      "import(process.argv[1]).then((value) => value.prepareServerApplication())",
-      pathToFileURL(await controlled(join(scripts, "server-setup-prepare.mjs")))
-        .href,
-    ]);
-    console.log(
-      "Preparing and validating the first TeX Runtime. This can take several minutes.",
-    );
-    env.N624_INITIAL_RUNTIME = read(node, [
-      await controlled(join(scripts, "image-manager.mjs")),
-      "--prepare-initial-runtime",
-    ]);
-    if (!/^sha256:[a-f0-9]{64}$/.test(env.N624_INITIAL_RUNTIME))
-      throw new Error("Invalid prepared TeX Runtime identity");
-  }
+  if (scope === "--initial" && !pending)
+    env.N624_INITIAL_RUNTIME = await prepareInitialApplication(scripts, node, {
+      announce: true,
+    });
   run(
     node,
     [await controlled(join(scripts, "server-setup.mjs")), frontend, scope],
     { env },
   );
-  if (
-    (await optional(settings)) &&
-    (await optional(database)) &&
-    !(await optional(initialJournal))
-  ) {
-    const launcherInstaller = join(scripts, "install-n624-latex.sh");
-    if (await optional(launcherInstaller)) {
-      run("/bin/sh", [await controlled(launcherInstaller)]);
-    }
-    await rm(join(root, "update-staging", "n624-initial-setup.json"), {
-      force: true,
-    });
-  }
+  await finishSetup(release);
 }
 
 try {

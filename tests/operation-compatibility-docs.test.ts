@@ -140,11 +140,13 @@ it("documents each MCP tool and its connection support", () => {
 it("documents all system setting keys and server wizard resource limits", () => {
   const docs = read("docs/admin-operation-compatibility.md");
   const keys = Array.from(
-    docs.matchAll(/^\| `([a-z_]+)` \| [○×] \| [○×] \| [○×] \|$/gm),
+    docs.matchAll(/^\| +`([a-z_]+)` +\| +[○×] +\| +[○×] +\| +[○×] +\|$/gm),
     ([, key]) => key,
   );
   const limits = Array.from(
-    docs.matchAll(/^\| `([a-zA-Z]+)` [^|]+ \| [○×] \| [○×] \| [○×] \|$/gm),
+    docs.matchAll(
+      /^\| +`([a-zA-Z]+)` +[^|]+ \| +[○×] +\| +[○×] +\| +[○×] +\|$/gm,
+    ),
     ([, limit]) => limit,
   );
   expect(keys.sort()).toEqual([...runtimeSettingKeys].sort());

@@ -17,6 +17,7 @@ RuntimeDirectory=latex-renderer
 RuntimeDirectoryMode=0770
 RuntimeDirectoryPreserve=yes
 WorkingDirectory=/opt/latex-renderer/current
+Environment=NODE_USE_SYSTEM_CA=1
 ExecStart=/usr/local/bin/node deploy/scripts/server-setup-recovery.mjs
 TimeoutStartSec=60
 UMask=0077

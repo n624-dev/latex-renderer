@@ -19,6 +19,11 @@ export function verifyIngressInterface(
   review: ServerIngressReview | null,
   interfaces?: NodeJS.Dict<NetworkInterfaceInfo[]>,
 ): void;
+export function verifyStagedIngressTrust(
+  publicOrigin: string,
+  cert: string | Buffer,
+  key: string | Buffer,
+): Promise<void>;
 export function checkIngressHttpsHealth(
   publicOrigin: string,
 ): Promise<Readonly<{ status: "ok"; publicOrigin: string }>>;

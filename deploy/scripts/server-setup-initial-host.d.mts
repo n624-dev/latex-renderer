@@ -23,10 +23,13 @@ export function inspectInitialSetupDatabase(
   journal: {
     id: string;
     kind: "initial" | "ingress";
-    phase: "pending" | "owner-ready" | "committed";
+    phase: "pending" | "owner-ready" | "committed" | "restoring-activation";
   } | null,
 ): Promise<"none" | "ours" | "foreign">;
-export function serverSetupIngressCheckArgs(): string[];
+export function serverSetupIngressCheckArgs(
+  configuration?: string,
+  unit?: string,
+): string[];
 export function prepareServerSetupDirectory(
   path: string,
   gid: number,
@@ -35,14 +38,23 @@ export function prepareServerSetupDirectory(
 ): Promise<void>;
 export function createInitialServerSetupHost(
   kind?: "initial" | "ingress" | "auto",
+  options?: { readOnly?: boolean },
 ): Promise<
   ServerSetupSessionHost & {
     current(): Promise<ServerSetupReview>;
     apply(
       envelope: unknown,
       credentials: ServerInitialCredentials | ServerIngressCredentials,
-    ): Promise<{ installed: true }>;
-    recover(beforeStart?: boolean): Promise<{
+    ): Promise<{ installed: boolean; unchanged?: boolean }>;
+    applyConfirmed(
+      candidate: ServerSetupReview,
+      credentials: unknown,
+      confirm: (review: unknown) => void | Promise<void>,
+    ): Promise<{ installed: boolean; unchanged?: boolean }>;
+    recover(
+      beforeStart?: boolean,
+      activationOnly?: boolean,
+    ): Promise<{
       recovered: boolean;
       committed?: boolean;
       awaitingCredentials?: boolean;
@@ -50,3 +62,37 @@ export function createInitialServerSetupHost(
     }>;
   }
 >;
+export function installationSettingsUnchanged(
+  before: Record<string, string | null>,
+  after: Record<string, string | null>,
+): boolean;
+export function installationGeneratedConfigChanges(
+  before: Record<string, string | null>,
+  after: Record<string, string | null>,
+): string[];
+export function installationIngressNeedsRepair(
+  before: Record<string, string | null>,
+  after: Record<string, string | null>,
+): boolean;
+export function preflightStagedInstallationIngress(
+  files: Record<string, string | null>,
+  checkNginx: (
+    files: Record<string, string | null>,
+    staged: boolean,
+  ) => void | Promise<void>,
+): Promise<void>;
+export function preflightIngressRecovery(
+  before: Record<string, string | null>,
+  after: Record<string, string | null>,
+  checkNginx: (
+    files: Record<string, string | null>,
+    staged: boolean,
+  ) => void | Promise<void>,
+  checkAutomaticHttps?: (publicOrigin: string) => void | Promise<void>,
+  checkRollbackAuthority?: (
+    files: Record<string, string | null>,
+  ) => void | Promise<void>,
+): Promise<{
+  recoverForward: boolean;
+  rollback?: Record<string, string | null>;
+}>;

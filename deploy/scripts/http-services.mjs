@@ -12,7 +12,7 @@ import { httpIdleConfiguration } from "./http-idle-server.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
 import { workerIdleConfiguration } from "./environment.mjs";
-import { runtimeMode } from "./runtime-mode.mjs";
+import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import { workerEngineCommand } from "./on-demand-engine.mjs";
 
 export const HTTP_SERVICE_PORTS = Object.freeze({
@@ -63,6 +63,8 @@ function properties(unit, run) {
       }),
   );
 }
+export { properties as httpUnitProperties };
+
 function selectedUnit(unit, run) {
   if (unit !== "latex-renderer-web.service") return unit;
   const preferred = [unit, httpSocketUnit(unit)].map((name) =>
@@ -170,26 +172,12 @@ export function httpServicesSnapshot() {
   }
 }
 function environment(path) {
-  const result = {};
-  let contents;
   try {
-    contents = readFileSync(path, "utf8");
+    return runtimeEnvironment(readFileSync(path, "utf8"));
   } catch (error) {
-    if (error.code === "ENOENT") return result;
+    if (error.code === "ENOENT") return {};
     throw error;
   }
-  for (const line of contents.split("\n")) {
-    const match =
-      /^(HTTP_IDLE_ENABLED|HTTP_IDLE_TIMEOUT_SECONDS|WORKER_IDLE_ENABLED|WORKER_IDLE_TIMEOUT_SECONDS|RENDERER_RUNTIME_MODE|MANAGER_IDLE_TIMEOUT_SECONDS)=(.*)$/.exec(
-        line,
-      );
-    if (!match) continue;
-    const [, name, raw] = match;
-    if (Object.hasOwn(result, name))
-      throw new Error("Duplicate HTTP idle setting");
-    result[name] = /^(["']).*\1$/.test(raw) ? raw.slice(1, -1) : raw;
-  }
-  return result;
 }
 export function supportsHttpActivation(source = root) {
   return existsSync(join(source, "deploy/scripts/http-idle-server.mjs"));
@@ -539,30 +527,105 @@ export function deploymentUpdater(
   return "";
 }
 
-// Environment-only idle settings are intentionally separate from the wizard's
-// auth/runtime review. An unchanged wizard review does not restart consumers.
-// This explicit operation takes the same lock as deployment and image changes.
+function configureIdleEngine(compact, startUserManager = false) {
+  workerEngineCommand(
+    "/usr/bin/systemctl",
+    ["--user", compact ? "disable" : "enable", "docker.service"],
+    { startUserManager },
+  );
+  workerEngineCommand("/usr/bin/systemctl", [
+    "--user",
+    "start",
+    "docker.service",
+  ]);
+}
+
+export function activateIdleEngine(values) {
+  // At boot the worker's login manager may still be starting when the setup
+  // recovery guard releases its dependents.
+  configureIdleEngine(runtimeMode(values) === "compact", true);
+}
+
+// The caller owns the mutation lock and quiesces its transaction's consumers.
+export function finishIdleActivation(
+  units,
+  { source = root, run = systemctl, values, beforeStart = false } = {},
+) {
+  for (const unit of units)
+    controlService("enable", unit, {
+      run,
+      enabled: activationEnabledFor(unit, { source, values }),
+    });
+  for (const unit of idleActivationAuxiliaries({ source, values })) {
+    if (unit.endsWith(".timer"))
+      run("enable", ...(beforeStart ? [] : ["--now"]), unit);
+    else if (!beforeStart) run("start", unit);
+  }
+}
+
+function idleActivationAuxiliaries({ source = root, values } = {}) {
+  return [
+    ...(workerActivationEnabled({ source, values })
+      ? ["latex-renderer-worker-reconcile.timer"]
+      : []),
+    ...(existsSync(join(source, "deploy/scripts/updater-socket-v1.mjs")) &&
+    runtimeMode(values ?? environment("/etc/latex-renderer/renderer.env")) ===
+      "compact"
+      ? ["latex-renderer-engine-idle.timer"]
+      : []),
+    ...(existsSync(join(source, "deploy/scripts/passive-health.py"))
+      ? ["latex-renderer-status.socket"]
+      : []),
+  ];
+}
+
+export function verifyIdleActivation({ run = systemctl, ...options } = {}) {
+  for (const unit of idleActivationAuxiliaries(options)) {
+    const { ActiveState, SubState } = properties(unit, run);
+    if (
+      ActiveState !== "active" ||
+      (unit.endsWith(".socket") && !["listening", "running"].includes(SubState))
+    )
+      throw new Error("Restored idle activation unit is not operational");
+  }
+}
+
+export function prepareIdleActivation(source, options = {}) {
+  prepareHttpActivation(source, options);
+  if (options.beforeStart)
+    finishIdleActivation(options.units ?? [], { ...options, source });
+}
+
+// The standalone reconciliation command owns its own lock. Setup transactions
+// reuse the preparation, engine and activation steps under their existing lock.
 export async function reconcileHttpServices({
   source = root,
   run = systemctl,
   unitRoot = "/etc/systemd/system",
+  settingsRoot = "/etc/latex-renderer",
   values,
   acquire = acquireMutationLock,
-  configureEngine = (compact) => {
-    workerEngineCommand("/usr/bin/systemctl", [
-      "--user",
-      compact ? "disable" : "enable",
-      "docker.service",
-    ]);
-    workerEngineCommand("/usr/bin/systemctl", [
-      "--user",
-      "start",
-      "docker.service",
-    ]);
-  },
+  configureEngine = configureIdleEngine,
 } = {}) {
   const lock = await acquire();
   try {
+    for (const name of [
+      "installation-transaction",
+      "authentication-transaction",
+    ]) {
+      try {
+        lstatSync(join(settingsRoot, name, "journal.json"));
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        throw error;
+      }
+      throw Object.assign(
+        new Error(
+          "RECOVERY_REQUIRED: recover the pending setup transaction first",
+        ),
+        { code: "RECOVERY_REQUIRED" },
+      );
+    }
     const enabled = httpActivationEnabled({ source, values });
     const compactCapable = existsSync(
       join(source, "deploy/scripts/updater-socket-v1.mjs"),
@@ -652,14 +715,7 @@ export async function reconcileHttpServices({
           failures.push(service);
         }
       }
-      const worker = units.find(
-        (entry) => entry.service === "latex-renderer-worker.service",
-      );
-      if (worker?.enabled)
-        run("enable", "--now", "latex-renderer-worker-reconcile.timer");
-      if (compact) run("enable", "--now", "latex-renderer-engine-idle.timer");
-      if (existsSync(join(source, "deploy/scripts/passive-health.py")))
-        run("start", "latex-renderer-status.socket");
+      finishIdleActivation([], { source, run, values });
       if (gatewayConfigured) {
         try {
           controlService("enable", gateway, { run, enabled: gatewayEnabled });

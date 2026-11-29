@@ -108,6 +108,7 @@ export interface ServerSetupReview {
   readonly format: 4;
   readonly deployment: ServerSetupDeploymentReview;
   readonly runtime: Readonly<ServerRuntimeReview>;
+  readonly idle?: Readonly<ServerIdleReview>;
 }
 export function validateServerRuntimeReview(
   input: unknown,
@@ -398,3 +399,85 @@ export type {
   LanHttpsAuthorityLimits,
   LanHttpsAuthorityPolicy,
 } from "./lan-https.mjs";
+export interface ServerIdleReview {
+  httpEnabled: boolean;
+  httpTimeoutSeconds: number;
+  workerEnabled: boolean;
+  workerTimeoutSeconds: number;
+  managerTimeoutSeconds: number;
+  runtimeMode: "classic" | "compact";
+}
+export const SERVER_IDLE_DEFAULTS: Readonly<ServerIdleReview>;
+export const SERVER_IDLE_SETTINGS: Readonly<
+  Record<keyof ServerIdleReview, readonly [string, string]>
+>;
+export function importServerIdleReview(
+  contents: string,
+): Readonly<ServerIdleReview>;
+export function validateServerIdleReview(
+  input: unknown,
+  hostEnvironment?: NodeJS.ProcessEnv,
+): Readonly<ServerIdleReview>;
+export function serverIdleReviewEnvironment(
+  input: unknown,
+  contents?: string,
+): Map<string, string>;
+export function serverIdleChanged(before: string, after: string): boolean;
+export function sameServerSetupReview(before: unknown, after: unknown): boolean;
+export function initialServerSetupDefaults(
+  rendererImage?: string,
+): Readonly<ServerSetupReview>;
+export type ServerSetupScope = "initial" | "existing" | "ingress";
+export interface ServerSetupSettingSchema {
+  readonly type: "string" | "integer" | "boolean" | "string[]";
+  readonly scopes: readonly ServerSetupScope[];
+  readonly environment?: string;
+  readonly default?: string | number | boolean | readonly string[];
+  readonly values?: readonly string[];
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly multipleOf?: number;
+  readonly unit?: string;
+}
+export type ServerSetupSettingValue = Exclude<
+  ServerSetupSettingSchema["default"],
+  undefined
+> | null;
+export const SERVER_SETUP_SETTINGS: Readonly<
+  Record<string, ServerSetupSettingSchema>
+>;
+export function patchServerSetupReview(
+  base: ServerSetupReview,
+  patch: Readonly<Record<string, ServerSetupSettingValue>>,
+  scope: ServerSetupScope,
+  options?: { preserveOmittedIdle?: boolean },
+): Readonly<ServerSetupReview>;
+export function setupSettingsPatch(
+  input: unknown,
+): Record<string, ServerSetupSettingValue>;
+export function setupSettingsValues(
+  review: ServerSetupReview,
+): Record<string, ServerSetupSettingValue>;
+export function setupSettingsView(
+  review: ServerSetupReview,
+  overrides?: Readonly<Record<string, number | null>>,
+  configuredEnvironment?: readonly string[],
+): (ServerSetupSettingSchema & {
+  name: string;
+  host: ServerSetupSettingValue;
+  override: number | null;
+  effective: ServerSetupSettingValue;
+  hostConfigured?: boolean;
+})[];
+export function setupSettingsDiff(
+  base: ServerSetupReview | null | undefined,
+  candidate: ServerSetupReview,
+  overrides?: Readonly<Record<string, number | null>>,
+): {
+  name: string;
+  before: ServerSetupSettingValue;
+  after: ServerSetupSettingValue;
+  effective: ServerSetupSettingValue;
+  shadowed: boolean;
+}[];
+export function validateServerOidcClientSecret(input: unknown): string;

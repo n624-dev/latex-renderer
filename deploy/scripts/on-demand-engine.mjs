@@ -60,7 +60,7 @@ export async function acquireEngineLock({
 export function workerEngineCommand(
   command,
   args,
-  { run = execFileSync, timeout = 120000 } = {},
+  { run = execFileSync, timeout = 120000, startUserManager = false } = {},
 ) {
   const uid = Number(
     run("/usr/bin/id", ["-u", "latex-render-worker"], {
@@ -83,7 +83,13 @@ export function workerEngineCommand(
     BUILDX_CONFIG: "/var/lib/latex-render-worker/.docker/buildx-worker",
     DOCKER_HOST: `unix:///run/user/${uid}/docker.sock`,
   };
-  if (process.getuid() === 0)
+  if (process.getuid() === 0) {
+    if (startUserManager)
+      run("/usr/bin/systemctl", ["start", `user@${uid}.service`], {
+        encoding: "utf8",
+        timeout,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
     return run(
       "/usr/sbin/runuser",
       [
@@ -98,6 +104,7 @@ export function workerEngineCommand(
       ],
       { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "pipe"] },
     );
+  }
   if (process.getuid() !== uid)
     throw new Error("Only the dedicated worker can control its engine");
   return run(command, args, {

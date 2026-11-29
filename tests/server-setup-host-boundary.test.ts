@@ -1,19 +1,59 @@
 import {
   chmod,
+  mkdir,
   mkdtemp,
   readFile,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:https";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serverSetupChildEnvironment } from "../deploy/scripts/server-setup.mjs";
 import { requireServerSetupRecoveryOrdering } from "../deploy/scripts/configure-authentication.mjs";
 import { serverSetupUnits } from "../deploy/scripts/authentication-change.mjs";
+import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
+import { signedIngressTlsFixture } from "./fixtures/server-ingress.js";
 const directories: string[] = [];
+
+it.each(["lan-renew.timer", "lan-renew.service"])(
+  "starts %s only after successful setup recovery",
+  async (name) => {
+    const unit = await readFile(
+      new URL(`../deploy/systemd/latex-renderer-${name}`, import.meta.url),
+      "utf8",
+    );
+    const guard = "latex-renderer-authentication-recovery.service";
+    for (const directive of ["After", "Requires"]) {
+      const units = unit.match(new RegExp(`^${directive}=(.*)$`, "m"))?.[1];
+      expect(units?.split(/\s+/)).toContain(guard);
+    }
+  },
+);
+
+const fixtureAncestors = vi.hoisted(() => new Set<string>());
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    lstat: async (path: string) => {
+      const info = await fs.lstat(path);
+      // Model the controlled host ancestors while testing actual fixture modes.
+      if (fixtureAncestors.has(path)) {
+        info.mode &= ~0o022;
+        info.uid = 0;
+      }
+      return info;
+    },
+  };
+});
 afterEach(async () => {
   vi.unstubAllEnvs();
+  fixtureAncestors.clear();
   for (const directory of directories.splice(0))
     await rm(directory, { recursive: true });
 });
@@ -24,12 +64,123 @@ async function fixture() {
     new URL("../.setup-ca-fixture-", import.meta.url).pathname,
   );
   directories.push(root);
+  for (
+    let ancestor = dirname(root);
+    ancestor !== "/";
+    ancestor = dirname(ancestor)
+  )
+    fixtureAncestors.add(ancestor);
+  fixtureAncestors.add("/");
   await chmod(root, 0o700);
   const path = join(root, "ca.pem");
   await writeFile(path, "fixture CA content", { mode: 0o600 });
   await chmod(path, 0o600);
   return { root, path, uid: process.getuid?.() ?? 0 };
 }
+
+it.each(["deploy/apt/launcher.sh", "deploy/scripts/n624-latex-launcher.sh"])(
+  "uses a system-trusted private CA through %s",
+  async (source) => {
+    const tls = signedIngressTlsFixture();
+    const server = createServer(
+      { cert: tls.certificate, key: tls.key },
+      (request, response) => {
+        response.statusCode = request.url === "/api/v1/health" ? 200 : 404;
+        response.end(JSON.stringify({ status: "ok" }));
+      },
+    );
+    try {
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("Missing test HTTPS port");
+      const origin = `https://127.0.0.1:${address.port}`;
+      const entry = "server/deploy/scripts/n624-latex-server.mjs";
+      const launcher = join(tls.root, "n624-latex");
+      await mkdir(join(tls.root, dirname(entry)), { recursive: true });
+      await mkdir(join(tls.root, "runtime/bin"), { recursive: true });
+      await symlink(process.execPath, join(tls.root, "runtime/bin/node"));
+      const ingress = new URL(
+        "../deploy/scripts/server-ingress.mjs",
+        import.meta.url,
+      );
+      await writeFile(
+        join(tls.root, entry),
+        `
+        import { checkIngressHttpsHealth } from ${JSON.stringify(ingress.href)};
+        if (process.argv[2] !== "config") process.exit(3);
+        await checkIngressHttpsHealth(process.argv[3]);
+      `,
+      );
+      // Relocate the installed paths and give Linux OpenSSL a fixture trust
+      // store. The real launcher's environment sanitization still runs.
+      const installed = (
+        await readFile(new URL("../" + source, import.meta.url), "utf8")
+      )
+        .replaceAll(
+          "/usr/bin/env -i ",
+          '/usr/bin/env -i SSL_CERT_FILE="$FIXTURE_CA" ',
+        )
+        .replace("root=/usr/lib/n624-latex", 'root="$FIXTURE_ROOT"')
+        .replaceAll(
+          "/opt/latex-renderer/current/deploy/scripts/n624-latex-server.mjs",
+          `"$FIXTURE_ROOT/${entry}"`,
+        )
+        .replaceAll("/usr/local/bin/node", '"$FIXTURE_ROOT/runtime/bin/node"');
+      const options = {
+        timeout: 7000,
+        env: {
+          PATH: "/usr/bin:/bin",
+          FIXTURE_ROOT: tls.root,
+          FIXTURE_CA: tls.caPath,
+          NODE_USE_SYSTEM_CA: "0",
+          NODE_OPTIONS: "--no-such-ambient-option",
+        },
+      };
+      const run = () =>
+        promisify(execFile)(
+          "/bin/sh",
+          [launcher, "server", "config", origin],
+          options,
+        );
+      await writeFile(launcher, installed);
+      await expect(run()).resolves.toMatchObject({ stderr: "" });
+      await writeFile(
+        launcher,
+        installed.replaceAll("NODE_USE_SYSTEM_CA=1", "NODE_USE_SYSTEM_CA=0"),
+      );
+      const rejected = run();
+      await expect(rejected).rejects.toMatchObject({ code: 1 });
+      await expect(rejected).rejects.toThrow("Ingress HTTPS health failed");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      tls.cleanup();
+    }
+  },
+);
+
+it("sets system CA trust on both systemd recovery entry points", async () => {
+  const boot = await readFile(
+    new URL(
+      "../deploy/systemd/latex-renderer-authentication-recovery.service",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  expect(boot).toMatch(/^Environment=NODE_USE_SYSTEM_CA=1$/m);
+  const run = vi.fn();
+  queueSetupRecoveryActivation("ingress", run);
+  expect(run).toHaveBeenCalledWith(
+    "/usr/bin/systemd-run",
+    expect.arrayContaining([
+      "--setenv=NODE_USE_SYSTEM_CA=1",
+      "--finish-ingress-activation",
+    ]),
+    expect.anything(),
+  );
+});
+
 describe("prepared settings child environment", () => {
   it("also rejects recovery ordering missing fresh-host Web/HTTPS consumers", () => {
     const consumers = [

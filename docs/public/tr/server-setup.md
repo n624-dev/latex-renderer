@@ -4,7 +4,7 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Yeni kurulumda hem parola hem OIDC etkinse önce sahibi parolayla kaydedin ve OI
 sudo n624-latex server setup --cui
 ```
 
-Mevcut sunucuyu değiştirirken ayarı girin veya mevcut değeri korumak için alanı boş bırakıp Enter’a basın. İlk kurulumda LAN’da otomatik HTTPS için `LAN` seçip yönergeleri izleyin. Terminalden ilk kez kendi HTTPS’nizi veya mevcut bir Cloudflare yolunu ayarlıyorsanız gösterilen biçimdeki JSON’u tek satırda girin. İlk kez yapıyorsanız [tarayıcıdan başlayın](#ブラウザで開く).
+Mevcut sunucuyu değiştirirken ayarı girin veya mevcut değeri korumak için alanı boş bırakıp Enter’a basın. İlk kurulumda LAN’da otomatik HTTPS için `LAN` seçip yönergeleri izleyin.
+
+### Etkileşimsiz kurulum {#non-interactive-server-settings}
+
+İlk kurulumda özel HTTPS veya Cloudflare seçmek ve kimlik doğrulama, yayın, sınırlar ya da boşta kalma ayarlarını değiştirmek için bu komutları kullanın. Şemayı, değişiklikleri ve etkilerini inceleyin. Dönen kimliği `approval` değişkenine kaydedip aynı değişikliği uygulayın.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+Çıktı JSON biçimindedir. Çıkış kodları başarı için 0, hatalı girdi veya onay için 2, kimlik doğrulama veya izin sorunlarında 3, işlem hatasında 4, kurtarma gerektiğinde 5’tir. Kesintiden sonra `server config status` ile kontrol edin ve gerekirse `server config recover` kullanın. Yöntemi değiştirmeden önce sahibi `server auth prepare-owner` ile hazırlayın. Gizli değerleri standart girdi ya da özel dosyalarla aktarın. [İlk kurulum, gizli girdiler ve JSON sözleşmesi](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Eski sürümler ve elle kurulum {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Mevcut sunucuyu değiştirirken ayarı girin veya mevcut değeri korumak için a
 >
 > Sunucuyu APT olmadan ayrı kullanıcı, Node.js ve rootless Docker ile hazırlayıp doğrulanmış bir sürümü `/opt/latex-renderer/current` altına yerleştirdiyseniz doğrudan `server-setup.mjs` çağırın. Yeni bir makineyi hazırlamak için [elle kurulum yönergelerine](/tr/docs/self-hosting/#現在の提供状況) bakın.
 >
-> | Görev | Başlatma argümanı | Koşullar |
-> | --- | --- | --- |
-> | Mevcut kimlik doğrulamayı veya sınırları değiştirme | `--existing` | Sahip kayıtlı ve hizmetler çalışıyor |
-> | Yapılandırma ve ilk sahibi kaydetme | `--initial` | Dağıtım ve ortam hazır, önceki işletim yapılandırması veya veritabanı yok |
-> | Yönetilen ayrılmış HTTPS’yi değiştirme | `--ingress` | Ayrılmış standalone HTTPS. Paylaşılan Nginx’ten geçiş ayrı bir işlemdir. |
+> | Görev                                               | Başlatma argümanı | Koşullar                                                                  |
+> | --------------------------------------------------- | ----------------- | ------------------------------------------------------------------------- |
+> | Mevcut kimlik doğrulamayı veya sınırları değiştirme | `--existing`      | Sahip kayıtlı ve hizmetler çalışıyor                                      |
+> | Yapılandırma ve ilk sahibi kaydetme                 | `--initial`       | Dağıtım ve ortam hazır, önceki işletim yapılandırması veya veritabanı yok |
+> | Yönetilen ayrılmış HTTPS’yi değiştirme              | `--ingress`       | Ayrılmış standalone HTTPS. Paylaşılan Nginx’ten geçiş ayrı bir işlemdir.  |
 >
 > - **Terminal arayüzü**
 >   ```bash

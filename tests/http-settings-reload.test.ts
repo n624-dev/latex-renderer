@@ -132,6 +132,7 @@ function fixture(traffic = false) {
     root,
     source,
     unitRoot,
+    settingsRoot: root,
     states,
     calls,
     run,
@@ -145,6 +146,33 @@ function fixture(traffic = false) {
     },
   };
 }
+
+it.each(["installation-transaction", "authentication-transaction"])(
+  "refuses to reconcile while the %s journal is pending under the lock",
+  async (journal) => {
+    const f = fixture();
+    try {
+      const journalRoot = join(f.settingsRoot, journal);
+      await expect(
+        reconcileHttpServices({
+          ...f,
+          acquire: async () => {
+            const lock = await f.acquire();
+            // A journal that appears while acquiring the lock must still block.
+            mkdirSync(journalRoot);
+            writeFileSync(join(journalRoot, "journal.json"), "{}");
+            return lock;
+          },
+          values: { HTTP_IDLE_ENABLED: "false" },
+        }),
+      ).rejects.toMatchObject({ code: "RECOVERY_REQUIRED" });
+      expect(f.calls).toEqual([]);
+      expect(f.released()).toBe(1);
+    } finally {
+      rmSync(f.root, { recursive: true, force: true });
+    }
+  },
+);
 
 it.skipIf(process.platform === "win32")(
   "closes the public gateway before backend listeners even with requests during cutover",

@@ -1,8 +1,14 @@
 import { randomBytes, createHash } from "node:crypto";
 
-const digest = (value) =>
+export const installationSnapshotDigest = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const phases = new Set(["pending", "owner-ready", "committed"]);
+const activationPhase = "restoring-activation";
+const phases = new Set([
+  "pending",
+  "owner-ready",
+  "committed",
+  activationPhase,
+]);
 export function installationUnitActive(loadState, activeState) {
   if (
     loadState !== "loaded" ||
@@ -52,10 +58,17 @@ export function validateInstallationJournal(value) {
     typeof value !== "object" ||
     Array.isArray(value) ||
     Object.keys(value).sort().join(",") !==
-      "after,before,format,id,kind,phase,units" ||
+      (value.recoverForward === true
+        ? "after,before,format,id,kind,phase,recoverForward,units"
+        : Object.hasOwn(value, "rollback")
+          ? "after,before,format,id,kind,phase,rollback,units"
+          : "after,before,format,id,kind,phase,units") ||
+    ((value.recoverForward === true || Object.hasOwn(value, "rollback")) &&
+      value.kind !== "ingress") ||
     value.format !== 1 ||
     !phases.has(value.phase) ||
     !["initial", "ingress"].includes(value.kind) ||
+    (value.phase === activationPhase && value.kind !== "ingress") ||
     !/^[a-f0-9]{48}$/.test(value.id) ||
     !Array.isArray(value.units) ||
     value.units.length > 24 ||
@@ -65,12 +78,20 @@ export function validateInstallationJournal(value) {
     new Set(value.units).size !== value.units.length
   )
     throw new Error("Invalid installation recovery journal");
-  for (const entries of [value.before, value.after]) {
+  const slots = Object.keys(value.before ?? {})
+    .sort()
+    .join(",");
+  for (const entries of [
+    value.before,
+    value.after,
+    ...(Object.hasOwn(value, "rollback") ? [value.rollback] : []),
+  ]) {
     if (
       !entries ||
       typeof entries !== "object" ||
       Array.isArray(entries) ||
-      Object.keys(entries).length > 12
+      Object.keys(entries).length > 12 ||
+      Object.keys(entries).sort().join() !== slots
     )
       throw new Error("Invalid installation files");
     for (const [slot, contents] of Object.entries(entries))
@@ -84,28 +105,40 @@ export function validateInstallationJournal(value) {
       )
         throw new Error("Invalid installation file snapshot");
   }
-  if (
-    Object.keys(value.before).sort().join() !==
-    Object.keys(value.after).sort().join()
-  )
-    throw new Error("Installation file sets differ");
   return value;
 }
 /** Called ONLY under the shared host mutation lock. Files use adapter-fixed
  * slots. Owner/key creation is deliberately irreversible: no database backup
  * or credential is ever restored/deleted to undo a failed service start.
  */
-export async function reviewInstallation(store, host, candidate) {
+export async function inspectInstallation(
+  store,
+  host,
+  candidate,
+  { readOnly = false } = {},
+) {
   const pending = await store.journal();
   if (
     pending &&
     (pending.phase !== "pending" ||
       (await host.ownerState(pending.id)) !== "none")
   )
-    throw new Error("Recover installation first");
-  await host.preflight(candidate);
-  const before = await store.snapshot(candidate);
-  return { candidate, baseSha256: digest(before) };
+    throw Object.assign(new Error("Recover installation first"), {
+      code: "RECOVERY_REQUIRED",
+    });
+  await host.validateReview?.(candidate);
+  if (!readOnly) await host.preflight(candidate);
+  const before = pending
+    ? await store.snapshotFiles(pending.before)
+    : await store.snapshot(candidate);
+  return {
+    envelope: { candidate, baseSha256: installationSnapshotDigest(before) },
+    before,
+    pending,
+  };
+}
+export async function reviewInstallation(store, host, candidate, options) {
+  return (await inspectInstallation(store, host, candidate, options)).envelope;
 }
 async function stop(host, units) {
   for (const unit of [
@@ -129,16 +162,19 @@ async function finish(store, host, journal) {
   await store.saveJournal({ ...journal, phase: "owner-ready" });
   await store.replace(journal.after);
   await host.validatePublished(journal.after);
-  await host.prepareServices?.();
+  await host.prepareServices?.(journal.after, journal.units);
+  await host.activateEngine?.(journal.after, journal.units);
   for (const unit of journal.units) await host.start(unit);
   for (const unit of journal.units)
     if (!(await host.active(unit))) throw new Error("Consumer did not start");
+  await host.finishServices?.(journal.after, journal.units);
   await host.health(journal.after);
   for (const unit of journal.units)
     if (!(await host.active(unit)))
       throw new Error("Consumer stopped during health checks");
   if (
-    digest(await store.snapshotFiles(journal.after)) !== digest(journal.after)
+    installationSnapshotDigest(await store.snapshotFiles(journal.after)) !==
+    installationSnapshotDigest(journal.after)
   )
     throw new Error("Installation changed during health checks");
   await store.saveJournal({ ...journal, phase: "committed" });
@@ -156,24 +192,32 @@ export async function installationReadyForConsumerStart(store, host) {
   await store.assertCompatible(journal);
   if ((await host.ownerState(journal.id)) !== "ours") return false;
   if (
-    digest(await store.snapshotFiles(journal.after)) !== digest(journal.after)
+    installationSnapshotDigest(await store.snapshotFiles(journal.after)) !==
+    installationSnapshotDigest(journal.after)
   )
     return false;
   for (const unit of journal.units) if (await host.active(unit)) return false;
   return true;
 }
-export async function recoverInstallation(store, host, beforeStart = false) {
+export async function recoverInstallation(
+  store,
+  host,
+  beforeStart = false,
+  activationOnly = false,
+) {
   const journal = await store.journal();
-  if (!journal) return { recovered: false };
+  if (!journal || (activationOnly && journal.phase !== activationPhase))
+    return { recovered: false };
   validateInstallationJournal(journal);
-  await store.assertCompatible(journal); // accepts only before/after per slot
+  await store.assertCompatible(journal);
   const owner = await host.ownerState(journal.id);
   if (owner === "foreign")
     throw new Error("Installation owner changed outside transaction");
   if (journal.phase === "committed") {
     if (
       owner !== "ours" ||
-      digest(await store.snapshotFiles(journal.after)) !== digest(journal.after)
+      installationSnapshotDigest(await store.snapshotFiles(journal.after)) !==
+        installationSnapshotDigest(journal.after)
     )
       throw new Error("Committed installation state does not match");
     if (beforeStart) {
@@ -190,31 +234,57 @@ export async function recoverInstallation(store, host, beforeStart = false) {
   if (journal.kind === "ingress") {
     if (owner !== "ours")
       throw new Error("Existing owner was changed or removed");
+    const restoring = journal.phase === activationPhase;
+    // A broken baseline can use a validated snapshot for the old endpoint
+    // or, for a repair of the same endpoint, the validated candidate.
+    const files = journal.recoverForward
+      ? journal.after
+      : (journal.rollback ?? journal.before);
     if (beforeStart) {
       for (const unit of journal.units)
         if (await host.active(unit))
           throw new Error("Boot recovery requires stopped services");
-    } else await stop(host, journal.units);
-    await store.replace(journal.before);
-    await host.validatePublished(journal.before, beforeStart);
-    await host.prepareServices?.();
-    if (!beforeStart) {
-      for (const unit of journal.units) await host.start(unit);
-      for (const unit of journal.units)
-        if (!(await host.active(unit)))
-          throw new Error("Restored consumer did not start");
-      await host.health(journal.before);
-      for (const unit of journal.units)
-        if (!(await host.active(unit)))
-          throw new Error("Restored consumer stopped during health checks");
-    }
+    } else if (!restoring) await stop(host, journal.units);
+    if (!restoring) await store.replace(files);
     if (
-      digest(await store.snapshotFiles(journal.before)) !==
-      digest(journal.before)
+      installationSnapshotDigest(await store.snapshotFiles(files)) !==
+      installationSnapshotDigest(files)
     )
       throw new Error("Restored installation changed during recovery");
+    if (!restoring || beforeStart) {
+      await host.validatePublished(files, beforeStart);
+      await host.prepareServices?.(files, journal.units, beforeStart);
+    }
+    if (beforeStart) {
+      if (!restoring)
+        await store.saveJournal({ ...journal, phase: activationPhase });
+      await host.queueRecoveryActivation();
+      return { recovered: true, pendingHealth: true };
+    }
+    // Boot validates files without starting LAN renewal behind the guard.
+    // Complete that step for either recovery direction before public health.
+    if (restoring) await host.validatePublished(files);
+    await host.activateEngine?.(files, journal.units);
+    for (const unit of journal.units) await host.start(unit);
+    await host.finishServices?.(files, journal.units);
+    await host.health(files);
+    for (const unit of journal.units)
+      if (!(await (host.operational ?? host.active)(unit)))
+        throw new Error("Restored consumer is not operational");
+    await host.verifyActivation?.(files, journal.units);
+    if (
+      installationSnapshotDigest(await store.snapshotFiles(files)) !==
+      installationSnapshotDigest(files)
+    )
+      throw new Error("Restored installation changed during recovery");
+    if (journal.recoverForward) {
+      await store.saveJournal({ ...journal, phase: "committed" });
+      await host.finalize?.(journal.units);
+    }
     await store.clear();
-    return { recovered: true, rolledBack: true };
+    return journal.recoverForward
+      ? { recovered: true, committed: true }
+      : { recovered: true, rolledBack: true };
   }
   // Once the initial owner is committed, recover FORWARD using the private
   // journal. Password plaintext is not needed or stored in that journal.
@@ -225,7 +295,7 @@ export async function recoverInstallation(store, host, beforeStart = false) {
           throw new Error("Boot recovery requires stopped services");
       await store.replace(journal.after);
       await host.validatePublished(journal.after, true);
-      await host.prepareServices?.();
+      await host.prepareServices?.(journal.after, journal.units, true);
       // Keep the journal until an explicit foreground recovery proves health.
       return { recovered: true, pendingHealth: true };
     }
@@ -252,18 +322,45 @@ export async function applyInstallation(store, host, envelope, credentials) {
     !/^[a-f0-9]{64}$/.test(envelope.baseSha256)
   )
     throw new Error("Invalid installation approval");
-  const reviewed = await reviewInstallation(store, host, envelope.candidate);
+  const {
+    envelope: reviewed,
+    before,
+    pending,
+  } = await inspectInstallation(store, host, envelope.candidate, {
+    readOnly: true,
+  });
   if (reviewed.baseSha256 !== envelope.baseSha256)
-    throw new Error("Installation review is stale");
+    throw Object.assign(new Error("Installation review is stale"), {
+      code: "STALE_APPROVAL",
+    });
   // Validate secrets/owner policy before creating keys or a journal.
-  await host.validateCredentials(envelope.candidate, credentials);
-  const before = await store.snapshot(envelope.candidate);
-  const after = await host.files(envelope.candidate, credentials);
-  const pending = await store.journal();
+  credentials =
+    (await host.validateCredentials(envelope.candidate, credentials, before)) ??
+    credentials;
+  const after = await host.files(envelope.candidate, credentials, before);
+  if (
+    !pending &&
+    host.kind === "ingress" &&
+    (await host.unchanged?.(before, after))
+  )
+    return { installed: false, unchanged: true };
+  const recovery = await host.preflight(envelope.candidate, before, after);
+  if (
+    installationSnapshotDigest(
+      pending
+        ? await store.snapshotFiles(before)
+        : await store.snapshot(envelope.candidate),
+    ) !== envelope.baseSha256
+  )
+    throw Object.assign(new Error("Installation review is stale"), {
+      code: "STALE_APPROVAL",
+    });
   if (
     pending &&
-    (digest(pending.after) !== digest(after) ||
-      digest(pending.before) !== digest(before))
+    (installationSnapshotDigest(pending.after) !==
+      installationSnapshotDigest(after) ||
+      installationSnapshotDigest(pending.before) !==
+        installationSnapshotDigest(before))
   )
     throw new Error(
       "Pending installation differs; recover the reviewed configuration first",
@@ -275,9 +372,11 @@ export async function applyInstallation(store, host, envelope, credentials) {
       kind: host.kind ?? "initial",
       id: randomBytes(24).toString("hex"),
       phase: "pending",
+      ...(recovery?.recoverForward === true ? { recoverForward: true } : {}),
+      ...(recovery?.rollback ? { rollback: recovery.rollback } : {}),
       before,
       after,
-      units: host.units(envelope.candidate),
+      units: host.units(envelope.candidate, before, after),
     });
   await store.saveJournal(journal); // durable BEFORE keys, DB or file changes
   try {
@@ -291,7 +390,7 @@ export async function applyInstallation(store, host, envelope, credentials) {
     await store.saveJournal({ ...journal, phase: "owner-ready" });
     await finish(store, host, journal);
   } catch {
-    if (journal.kind === "ingress") {
+    if (journal.kind === "ingress" && !journal.recoverForward) {
       try {
         await recoverInstallation(store, host);
       } catch {
@@ -299,8 +398,7 @@ export async function applyInstallation(store, host, envelope, credentials) {
       }
       throw new Error("INGRESS_APPLY_FAILED_PREVIOUS_CONFIGURATION_RESTORED");
     }
-    // Never blindly retry irreversible provisioning or delete a healthy old
-    // owner. Recover explicitly via the same selected frontend or at boot.
+    // Resume initial provisioning or a forward-only repair via recovery.
     throw new Error("INSTALLATION_FAILED_RECOVERY_REQUIRED");
   }
   return { installed: true };

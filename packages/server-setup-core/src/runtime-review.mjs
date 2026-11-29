@@ -1,3 +1,9 @@
+import {
+  importServerIdleReview,
+  validateServerIdleReview,
+  serverIdleReviewEnvironment,
+  SERVER_IDLE_SETTINGS,
+} from "./idle-review.mjs";
 import { isAbsolute, normalize } from "node:path";
 import { profileRecord, profileText } from "./profile-shape.mjs";
 import { parseEnvironmentFile } from "./production-profile.mjs";
@@ -183,6 +189,7 @@ export function validateServerSetupReview(input) {
     "format",
     "deployment",
     "runtime",
+    "idle",
   ]);
   if (model.format !== 4)
     throw new Error("Server setup review requires format 4");
@@ -190,6 +197,9 @@ export function validateServerSetupReview(input) {
     format: 4,
     deployment: validateServerSetupDeploymentReview(model.deployment),
     runtime: validateServerRuntimeReview(model.runtime),
+    ...(Object.hasOwn(model, "idle")
+      ? { idle: validateServerIdleReview(model.idle) }
+      : {}),
   });
 }
 export function importServerSetupReview(contents) {
@@ -197,6 +207,11 @@ export function importServerSetupReview(contents) {
     format: 4,
     deployment: importServerSetupDeploymentReview(contents),
     runtime: importServerRuntimeReview(contents),
+    ...(Object.values(SERVER_IDLE_SETTINGS).some(([key]) =>
+      contents.split("\n").some((line) => line.startsWith(key + "=")),
+    )
+      ? { idle: importServerIdleReview(contents) }
+      : {}),
   });
 }
 export function serverSetupReviewEnvironment(input) {
@@ -204,5 +219,90 @@ export function serverSetupReviewEnvironment(input) {
   return new Map([
     ...serverSetupDeploymentReviewEnvironment(model.deployment),
     ...serverRuntimeReviewEnvironment(model.runtime),
+    ...(model.idle ? serverIdleReviewEnvironment(model.idle) : []),
   ]);
+}
+
+// Keep the host's idle policy when an older frontend omits the section.
+// Provider allowlists and client networks carry no ordering semantics.
+export function sameServerSetupReview(before, after) {
+  const left = validateServerSetupReview(before);
+  const right = validateServerSetupReview(after);
+  const idle = left.idle ?? validateServerIdleReview({});
+  const effective = (review) => {
+    const profile = review.deployment.authentication;
+    const auth = profile.authentication;
+    const ingress = review.deployment.ingress;
+    return {
+      format: review.format,
+      runtime: review.runtime,
+      idle: review.idle ?? idle,
+      deployment: {
+        ...review.deployment,
+        authentication: {
+          ...profile,
+          authentication: auth.oidc
+            ? {
+                ...auth,
+                oidc: {
+                  ...auth.oidc,
+                  allowedAlgorithms: [...auth.oidc.allowedAlgorithms].sort(),
+                  displayName: auth.oidc.displayName ?? "OIDC",
+                },
+              }
+            : auth,
+        },
+        ingress: ingress?.allowedNetworks
+          ? {
+              ...ingress,
+              allowedNetworks: [...ingress.allowedNetworks].sort(),
+            }
+          : ingress,
+      },
+    };
+  };
+  return JSON.stringify(effective(left)) === JSON.stringify(effective(right));
+}
+
+export function initialServerSetupDefaults(rendererImage) {
+  return validateServerSetupReview({
+    format: 4,
+    deployment: {
+      format: 3,
+      authentication: {
+        format: 2,
+        deployment: {
+          mode: "standalone",
+          publicOrigin: "https://renderer.example.test",
+          rendererPublicUrl: "https://renderer.example.test",
+        },
+        authentication: {
+          backend: "native",
+          passwordEnabled: true,
+          oidcEnabled: false,
+        },
+      },
+      ingress: {
+        format: 1,
+        mode: "standalone",
+        publicOrigin: "https://renderer.example.test",
+        accessScope: "local",
+        tlsProvider: "custom",
+        listenAddress: "127.0.0.1",
+      },
+    },
+    runtime: {
+      databasePath: "/var/lib/latex-renderer/renderer.sqlite3",
+      storageRoot: "/var/lib/latex-renderer/storage",
+      rendererImage: /^sha256:[a-f0-9]{64}$/.test(rendererImage ?? "")
+        ? rendererImage
+        : `sha256:${"0".repeat(64)}`,
+      limits: Object.fromEntries(
+        Object.entries(SERVER_RUNTIME_LIMITS).map(([name, [, value]]) => [
+          name,
+          value,
+        ]),
+      ),
+    },
+  });
 }

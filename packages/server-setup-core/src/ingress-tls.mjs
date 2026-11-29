@@ -5,6 +5,20 @@ import { isIP } from "node:net";
 import { createSecureContext } from "node:tls";
 import { validateServerIngressReview } from "./ingress-review.mjs";
 
+export function parseCertificateChain(pem) {
+  const blocks = pem.match(
+    /^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/= \t\r\n]+\r?\n-----END CERTIFICATE-----[ \t]*(?=\r?$)/gm,
+  );
+  const withoutWhitespace = (value) => value.replace(/[ \t\r\n]/g, "");
+  if (
+    !blocks ||
+    blocks.length > 16 ||
+    withoutWhitespace(blocks.join("")) !== withoutWhitespace(pem)
+  )
+    throw new Error("Invalid PEM certificate chain");
+  return blocks.map((block) => new X509Certificate(block));
+}
+
 // Caller supplies authorized bytes. No file/provider access or key serialization.
 export function validateServerIngressTls(
   input,
@@ -28,17 +42,7 @@ export function validateServerIngressTls(
     throw new Error("Invalid TLS material size or validation time");
   let leaf;
   try {
-    const pem = certificate.toString("utf8");
-    const blocks = pem.match(
-      /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
-    );
-    if (
-      !blocks ||
-      blocks.length > 16 ||
-      blocks.join("").replace(/\s/g, "") !== pem.replace(/\s/g, "")
-    )
-      throw new Error();
-    const chain = blocks.map((block) => new X509Certificate(block));
+    const chain = parseCertificateChain(certificate.toString("utf8"));
     leaf = chain[0];
     if (
       chain.some(
