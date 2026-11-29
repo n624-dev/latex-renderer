@@ -1778,7 +1778,7 @@ describe("Remote MCP HTTP server", () => {
     );
   });
 
-  it("updates a shared Draft atomically and replays the accepted draft version", async () => {
+  it("summarizes an atomic Draft edit and replays it across concurrent requests", async () => {
     const f = await createFixture(),
       token = issueAccessToken(f.oauth);
     const identity = {
@@ -1788,6 +1788,8 @@ describe("Remote MCP HTTP server", () => {
     const projectId = f.renders.createProject(identity, "Shared").id;
     const source = await f.renders.createSource(identity, [
       { path: "main.tex", text: "original" },
+      { path: "ref.bib", text: "old references" },
+      { path: "obsolete.txt", text: "old notes" },
     ]);
     const base = f.renders.attachProjectRevision(identity, {
       projectId,
@@ -1804,18 +1806,49 @@ describe("Remote MCP HTTP server", () => {
       version: 1,
       idempotencyKey: "draft-batch-fixture-01",
       entrypoint: "final.tex",
+      engine: "pdflatex",
+      outputs: ["svg", "pdf"],
       files: [
         { path: "main.tex", remove: true },
-        { path: "final.tex", text: "edited" },
-        { path: "notes.txt", text: "supporting material" },
+        { path: "final.tex", text: "original" },
+        { path: "ref.bib", text: "new references" },
+        { path: "obsolete.txt", remove: true },
+        { path: "figure.png", base64: TEST_PNG.toString("base64") },
       ],
     };
-    const first = await call(2, "apply_project_changes", changes);
-    expect(first.result.structuredContent).toMatchObject({
-      success: true,
-      result: { version: 2, baseVersion: 1 },
+    const [first, replay] = await Promise.all([
+      call(2, "apply_project_changes", changes),
+      call(3, "apply_project_changes", changes),
+    ]);
+    expect(structuredResult(first)).toEqual({
+      projectId,
+      baseVersion: 1,
+      version: 2,
+      changedPaths: changes.files.map(({ path }) => path),
+      summary: {
+        files: [
+          {
+            kind: "renamed",
+            fromPath: "main.tex",
+            path: "final.tex",
+            sha256: digest("original"),
+          },
+          {
+            kind: "modified",
+            path: "ref.bib",
+            sha256: digest("new references"),
+          },
+          { kind: "deleted", path: "obsolete.txt" },
+          { kind: "added", path: "figure.png", sha256: digest(TEST_PNG) },
+        ],
+        buildSettings: {
+          entrypoint: { before: "main.tex", after: "final.tex" },
+          engine: { before: "lualatex", after: "pdflatex" },
+          outputs: { before: ["pdf"], after: ["pdf", "svg"] },
+        },
+        noOp: false,
+      },
     });
-    const replay = await call(3, "apply_project_changes", changes);
     expect(replay.result.structuredContent).toEqual(
       first.result.structuredContent,
     );
@@ -1841,7 +1874,7 @@ describe("Remote MCP HTTP server", () => {
     const saved = await call(6, "save_project_draft", {
       version: 2,
       displayName: "Edited",
-      description: "Moved the entrypoint and added notes",
+      description: "Moved the entrypoint and added a figure",
     });
     expect(saved.result.structuredContent).toMatchObject({
       success: true,
@@ -1860,7 +1893,7 @@ describe("Remote MCP HTTP server", () => {
             {
               parentRevisionId: base.id,
               draftVersion: 2,
-              description: "Moved the entrypoint and added notes",
+              description: "Moved the entrypoint and added a figure",
             },
           ],
           nextOffset: null,
@@ -1875,6 +1908,74 @@ describe("Remote MCP HTTP server", () => {
         "main.tex",
       ),
     ).toMatchObject({ text: "original" });
+  });
+
+  it("reports unchanged bytes and absent removals as a Draft no-op", async () => {
+    const f = await createFixture();
+    const { call, revisionId } = await draftProject(f, "original");
+    await call("open_project_draft", { revisionId });
+    const settings = await call("apply_project_changes", {
+      version: 1,
+      idempotencyKey: "draft-settings-only-01",
+      files: [],
+      outputs: ["pdf", "svg"],
+    });
+    expect(structuredResult(settings).summary).toEqual({
+      files: [],
+      buildSettings: { outputs: { before: ["pdf"], after: ["pdf", "svg"] } },
+      noOp: false,
+    });
+    const changes = {
+      version: 2,
+      idempotencyKey: "draft-no-op-fixture-01",
+      engine: "lualatex",
+      entrypoint: "main.tex",
+      outputs: ["svg", "pdf"],
+      files: [
+        {
+          path: "main.tex",
+          base64: Buffer.from("original").toString("base64"),
+        },
+        { path: "missing.txt", remove: true },
+      ],
+    };
+    const accepted = await call("apply_project_changes", changes);
+    expect(structuredResult(accepted)).toMatchObject({
+      baseVersion: 2,
+      version: 3,
+      changedPaths: ["main.tex", "missing.txt"],
+      summary: { files: [], buildSettings: {}, noOp: true },
+    });
+    expect(
+      (await call("apply_project_changes", changes)).result.structuredContent,
+    ).toEqual(accepted.result.structuredContent);
+  });
+
+  it("reports an ambiguous identical-content move as additions and deletions", async () => {
+    const f = await createFixture();
+    const { call, revisionId } = await draftProject(f, "original", [
+      { path: "a.txt", text: "same" },
+      { path: "b.txt", text: "same" },
+    ]);
+    await call("open_project_draft", { revisionId });
+    const accepted = await call("apply_project_changes", {
+      version: 1,
+      idempotencyKey: "draft-ambiguous-move-01",
+      files: [
+        { path: "a.txt", remove: true },
+        { path: "b.txt", remove: true },
+        { path: "c.txt", text: "same" },
+      ],
+    });
+    expect(structuredResult(accepted).summary).toEqual({
+      files: [
+        { kind: "deleted", path: "a.txt" },
+        { kind: "deleted", path: "b.txt" },
+        { kind: "added", path: "c.txt", sha256: digest("same") },
+      ],
+      buildSettings: {},
+      noOp: false,
+    });
   });
 
   it("rejects stale Remote edits and replacement after Web saves the shared Draft", async () => {
@@ -2005,6 +2106,17 @@ describe("Remote MCP HTTP server", () => {
     expect(committed.sources).toHaveLength(before.sources.length + 1);
     expect(committed.bytes).toBeGreaterThan(before.bytes);
 
+    expect(
+      structuredResult(
+        await call("apply_project_changes", {
+          version: 2,
+          idempotencyKey: "draft-advance-after-commit-01",
+          files: [{ path: "main.tex", text: "later edit" }],
+        }),
+      ),
+    ).toMatchObject({ version: 3 });
+    const advanced = draftStorage(f);
+
     f.database.close();
     databases.splice(databases.indexOf(f.database), 1);
     const database = new RendererDatabase(join(f.storage, "renderer.sqlite3"));
@@ -2027,7 +2139,18 @@ describe("Remote MCP HTTP server", () => {
       success: false,
       error: { code: "IDEMPOTENCY_CONFLICT" },
     });
-    expect(draftStorage({ database })).toEqual(committed);
+    expect(draftStorage({ database })).toEqual(advanced);
+    database.raw
+      .prepare(
+        "UPDATE idempotency_records SET response_json = NULL WHERE operation = ? AND resource_id = ?",
+      )
+      .run("remote_mcp.apply_project_changes", "2");
+    expect(structuredResult(await replay(changes.files))).toEqual({
+      projectId,
+      baseVersion: 1,
+      version: 2,
+      changedPaths: ["main.tex", "notes.txt"],
+    });
     expect(
       structuredObject(
         await callTool(restarted.app, token, 2, "get_project_draft", {
@@ -2035,7 +2158,7 @@ describe("Remote MCP HTTP server", () => {
         }),
         "draft",
       ),
-    ).toMatchObject({ version: 2 });
+    ).toMatchObject({ version: 3 });
   });
 
   it.each([
@@ -2121,6 +2244,22 @@ describe("Remote MCP HTTP server", () => {
         baseVersion: 1,
         version: 2,
         changedPaths: ["notes.txt", "main.tex"],
+        summary: {
+          files: [
+            {
+              kind: "added",
+              path: "notes.txt",
+              sha256: digest("Atomically add this with the patch"),
+            },
+            {
+              kind: "modified",
+              path: "main.tex",
+              sha256: digest(fixture.applied),
+            },
+          ],
+          buildSettings: {},
+          noOp: false,
+        },
       });
       expect(
         structuredResult(
