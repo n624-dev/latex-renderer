@@ -43,8 +43,13 @@ export function findOperationRequest(
   timestamp: string,
   matchesLegacyRequest?: (resourceId: string) => boolean,
 ): string | undefined {
-  return findOperationRequestRecord(database, actor, request, timestamp)
-    ?.resourceId;
+  return findOperationRequestRecord(
+    database,
+    actor,
+    request,
+    timestamp,
+    matchesLegacyRequest,
+  )?.resourceId;
 }
 
 export function findOperationRequestRecord(
@@ -52,6 +57,7 @@ export function findOperationRequestRecord(
   actor: RequestActor,
   request: OperationRequest | undefined,
   timestamp: string,
+  matchesLegacyRequest?: (resourceId: string) => boolean,
 ) {
   if (!request) return undefined;
   const record = database.security.idempotency(
