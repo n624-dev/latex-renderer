@@ -250,11 +250,13 @@ export function appProjectEditorPage(
         <h2 id="editor-conflict-title" data-editor-message="reviewConflict"></h2>
         <p id="editor-conflict-path"></p>
         <p id="editor-conflict-status" role="status"></p>
-        <div class="editor-conflict-diff">
+        <div id="editor-conflict-diff" class="editor-conflict-diff" hidden>
           <div><h3 data-editor-message="currentServerFile"></h3><pre id="editor-conflict-server"></pre></div>
           <div><h3 data-editor-message="unsaved"></h3><pre id="editor-conflict-local"></pre></div>
         </div>
-        <button id="editor-conflict-apply" type="button" data-editor-message="applyMyEdits" disabled></button>
+        <button id="editor-conflict-apply" type="button" data-editor-message="applyMyEdits" hidden disabled></button>
+        <button id="editor-conflict-save-copy" type="button" class="secondary" data-editor-message="saveUnsavedCopy" hidden></button>
+        <button id="editor-conflict-open-latest" type="button" data-editor-message="openLatestDraft" hidden disabled></button>
         <form method="dialog"><button class="ghost" data-editor-message="close"></button></form>
       </dialog>
     </section>`,

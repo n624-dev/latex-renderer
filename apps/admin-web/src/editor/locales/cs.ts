@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Zahodit neuložené úpravy",
     reviewConflict: "Zkontrolovat konflikt úprav",
     saveUnsavedCopy: "Uložit kopii",
+    openLatestDraft: "Otevřít nejnovější koncept",
     currentServerFile: "Verze na serveru",
     applyMyEdits: "Použít mé úpravy v tomto souboru",
     conflictFileMissing: "Soubor v aktuálním konceptu chybí. Uložte kopii, chcete-li zachovat úpravy.",
@@ -69,7 +70,7 @@ export default {
     saved: "Koncept uložen",
     unsaved: "Neuložené změny",
     conflict:
-      "Koncept se změnil na jiné kartě nebo zařízení. Zkopírujte si úpravy na bezpečné místo a načtěte stránku znovu.",
+      "Koncept se změnil na jiné kartě nebo zařízení. Zkontrolujte konflikt a obnovte své úpravy.",
     attachment: "Soubor je dostupný pro kompilaci.",
     queued: "Čeká na kompilaci",
     validating: "Kontrola vstupních souborů",

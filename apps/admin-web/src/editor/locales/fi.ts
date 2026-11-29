@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Hylkää tallentamattomat muutokset",
     reviewConflict: "Tarkista muokkausristiriita",
     saveUnsavedCopy: "Tallenna kopio",
+    openLatestDraft: "Avaa uusin luonnos",
     currentServerFile: "Palvelimella oleva versio",
     applyMyEdits: "Käytä muutoksiani tähän tiedostoon",
     conflictFileMissing: "Tiedosto puuttuu nykyisestä luonnoksesta. Säilytä muutokset tallentamalla kopio.",
@@ -69,7 +70,7 @@ export default {
     saved: "Luonnos tallennettu",
     unsaved: "Tallentamattomia muutoksia",
     conflict:
-      "Luonnosta muutettiin toisessa välilehdessä tai toisella laitteella. Kopioi muutoksesi talteen ja lataa sivu uudelleen.",
+      "Luonnosta muutettiin toisessa välilehdessä tai toisella laitteella. Tarkista ristiriita, jotta voit palauttaa muutoksesi.",
     attachment: "Tiedosto on kääntäjän käytettävissä.",
     queued: "Odottaa käännöstä",
     validating: "Tarkistetaan syötetiedostoja",

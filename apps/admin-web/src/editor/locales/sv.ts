@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Kassera osparade ändringar",
     reviewConflict: "Granska redigeringskonflikten",
     saveUnsavedCopy: "Spara en kopia",
+    openLatestDraft: "Öppna senaste utkastet",
     currentServerFile: "Version på servern",
     applyMyEdits: "Tillämpa mina ändringar på filen",
     conflictFileMissing: "Filen saknas i det aktuella utkastet. Spara en kopia för att behålla dina ändringar.",
@@ -70,7 +71,7 @@ export default {
     saved: "Utkast sparat",
     unsaved: "Osparade ändringar",
     conflict:
-      "En annan flik eller enhet har ändrat utkastet. Kopiera dina ändringar till en säker plats och ladda sedan om sidan.",
+      "En annan flik eller enhet har ändrat utkastet. Granska konflikten för att återställa dina ändringar.",
     attachment: "Filen är tillgänglig för kompilatorn.",
     queued: "Väntar på kompilering",
     validating: "Kontrollerar indatafiler",
