@@ -4,8 +4,10 @@ import { readySourceSql } from "../source-lifecycle.js";
 import { jobCredentialId } from "../job-credentials.js";
 import {
   defaultRenderEngine,
+  renderManifestInputFilesSchema,
   type JobStatus,
   type RenderEngine,
+  type RenderManifestInputFiles,
   type RenderOutput,
 } from "@latex-renderer/contracts";
 import {
@@ -690,6 +692,31 @@ export class JobsRepository {
       )
       .get(jobId) as
       { mode: "fixed" | "latest"; epochSeconds: number } | undefined;
+  }
+
+  inputFileHashes(jobId: string): RenderManifestInputFiles | null {
+    const row = this.db
+      .prepare("SELECT input_file_hashes_json FROM jobs WHERE id=?")
+      .get(jobId) as { input_file_hashes_json: string | null } | undefined;
+    return row?.input_file_hashes_json == null
+      ? null
+      : renderManifestInputFilesSchema.parse(
+          JSON.parse(row.input_file_hashes_json),
+        );
+  }
+
+  recordInputFileHashes(
+    jobId: string,
+    workerId: string,
+    generation: number,
+    inputFiles: RenderManifestInputFiles,
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE jobs SET input_file_hashes_json=? WHERE id=? AND lease_owner=?
+         AND lease_generation=? AND status='validating' AND input_file_hashes_json IS NULL`,
+      )
+      .run(JSON.stringify(inputFiles), jobId, workerId, generation);
   }
 
   findRetrySource(id: string): JobRow | undefined {
