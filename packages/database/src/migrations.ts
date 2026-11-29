@@ -46,14 +46,24 @@ function numberedMigrationStatements(version: number): string {
     : statements;
 }
 
+function numberedColumnDefinition(version: number, table: string): string {
+  const column = numberedMigrationStatements(version).match(
+    new RegExp(`^ALTER TABLE ${table}\\s+ADD COLUMN ([^;]+);$`, "m"),
+  )?.[1];
+  if (column === undefined)
+    throw new Error(`Database migration ${version} is missing the ${table} column`);
+  return column.replace(/\r?\n[ \t]*/g, " ");
+}
+
+export const oauthAuthorizationSecurityVersionColumnSql =
+  numberedColumnDefinition(12, "remote_mcp_authorization_codes");
+
 // Startup historically creates Projects tables before migration 005 and
 // includes the output column that standalone databases add in migration 014.
-const projectRevisionOutputsColumn = numberedMigrationStatements(14)
-  .match(/^ALTER TABLE project_revisions\s+ADD COLUMN ([^;]+);$/m)?.[1]
-  ?.replace(/\r?\n[ \t]+/g, " ");
-if (projectRevisionOutputsColumn === undefined)
-  throw new Error("Database migration 14 is missing the Project outputs column");
-
+const projectRevisionOutputsColumn = numberedColumnDefinition(
+  14,
+  "project_revisions",
+);
 const webAppProjectsSql = numberedMigrationStatements(5).replace(
   /(\n {2}created_at TEXT NOT NULL,\n {2}UNIQUE\(project_id, revision_number\),)/,
   `\n  ${projectRevisionOutputsColumn},$1`,
@@ -72,6 +82,59 @@ export const webAppProjectsBootstrapSql = {
   tables: projectTables.join("\n\n"),
   indexes: projectIndexes.join("\n"),
 };
+
+// 015 and 016 have a fixed standalone layout. Startup additionally supports
+// columns created by bootstrap and version markers restored independently.
+function readCompatibilityMigration(version: 15 | 16) {
+  const script = numberedMigrationStatements(version);
+  const [, additions, backfill, index, marker] =
+    script.match(
+      /^((?:ALTER TABLE \w+ ADD COLUMN \w+ [^;]+;\s*)+)(UPDATE [^;]+);\s*(?:(CREATE INDEX [^;]+);\s*)?(INSERT INTO schema_migrations[^;]+);\s*$/m,
+    ) ?? [];
+  if (
+    additions === undefined ||
+    backfill === undefined ||
+    marker === undefined ||
+    (version === 16 && index !== undefined)
+  )
+    throw new Error(`Unexpected SQL layout for database migration ${version}`);
+  const [firstColumn, ...otherColumns] = Array.from(
+    additions.matchAll(/^ALTER TABLE \w+ ADD COLUMN ((\w+) [^;]+);/gm),
+    ([sql, definition, name]) => {
+      if (definition === undefined || name === undefined)
+        throw new Error(`Invalid column in database migration ${version}`);
+      return {
+        sql,
+        definition: definition.replace(/\r?\n[ \t]+/g, " "),
+        name,
+      };
+    },
+  );
+  if (firstColumn === undefined || otherColumns.length !== (version === 15 ? 2 : 0))
+    throw new Error(`Unexpected column count in database migration ${version}`);
+  return {
+    columns: [firstColumn, ...otherColumns] as const,
+    backfill,
+    index,
+    marker,
+  };
+}
+
+const sourceUploadMigration = readCompatibilityMigration(15);
+if (sourceUploadMigration.index === undefined)
+  throw new Error("Database migration 15 is missing the Source upload lease index");
+const sourceUploadLeaseIndex = sourceUploadMigration.index.replace(
+  /^CREATE INDEX /,
+  "CREATE INDEX IF NOT EXISTS ",
+);
+
+const apiKeyKindMigration = readCompatibilityMigration(16);
+const [apiKeyKindColumn] = apiKeyKindMigration.columns;
+
+export const sourceUploadBootstrapColumnsSql = sourceUploadMigration.columns
+  .map(({ definition }) => definition)
+  .join(",\n  ");
+export const apiKeyKindBootstrapColumnSql = apiKeyKindColumn.definition;
 
 export function assertSupportedDatabaseVersion(db: DatabaseSync): void {
   if (
@@ -190,25 +253,12 @@ function applySourceUploadConcurrencyV15(db: DatabaseSync): void {
     const names = new Set(columns.map((column) => column.name));
     // New schemas already contain these columns; legacy schemas do not. Check
     // the actual schema even when a marker was restored independently.
-    if (!names.has("upload_received_bytes"))
-      db.exec(
-        "ALTER TABLE sources ADD COLUMN upload_received_bytes INTEGER NOT NULL DEFAULT 0 CHECK(upload_received_bytes >= 0)",
-      );
-    if (!names.has("upload_lease_owner"))
-      db.exec("ALTER TABLE sources ADD COLUMN upload_lease_owner TEXT");
-    if (!names.has("upload_lease_expires_at"))
-      db.exec("ALTER TABLE sources ADD COLUMN upload_lease_expires_at TEXT");
-    db.exec(
-      "UPDATE sources SET upload_received_bytes=size WHERE status='ready' AND upload_received_bytes=0",
-    );
-    db.exec(
-      "CREATE INDEX IF NOT EXISTS idx_sources_upload_lease ON sources(status,upload_lease_expires_at)",
-    );
-    if (!applied) {
-      db.exec(
-        "INSERT INTO schema_migrations(version,applied_at) VALUES (15,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-      );
+    for (const column of sourceUploadMigration.columns) {
+      if (!names.has(column.name)) db.exec(column.sql);
     }
+    db.exec(`${sourceUploadMigration.backfill} AND upload_received_bytes=0`);
+    db.exec(sourceUploadLeaseIndex);
+    if (!applied) db.exec(sourceUploadMigration.marker);
     db.exec("COMMIT");
   } catch (error) {
     try {
@@ -226,23 +276,13 @@ function applyApiKeyKindV16(db: DatabaseSync): void {
     const applied =
       db.prepare("SELECT 1 FROM schema_migrations WHERE version=16").get() !==
       undefined;
-    const columns = db.prepare("PRAGMA table_info(api_keys)").all() as Array<{
-        name?: unknown;
-      }>,
-      hadKindColumn = columns.some((column) => column.name === "kind");
-    if (!hadKindColumn)
-      db.exec(
-        "ALTER TABLE api_keys ADD COLUMN kind TEXT NOT NULL DEFAULT 'render' CHECK(kind IN ('render','admin'))",
-      );
+    const columns = db.prepare("PRAGMA table_info(api_keys)").all();
+    const hadKindColumn = columns.some(({ name }) => name === apiKeyKindColumn.name);
+    if (!hadKindColumn) db.exec(apiKeyKindColumn.sql);
     // Prefixes are consulted only once to backfill legacy rows. Runtime
     // authorization uses api_keys.kind.
-    if (!applied || !hadKindColumn)
-      db.exec("UPDATE api_keys SET kind='admin' WHERE prefix GLOB 'lra_*'");
-    if (!applied) {
-      db.exec(
-        "INSERT INTO schema_migrations(version,applied_at) VALUES (16,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-      );
-    }
+    if (!applied || !hadKindColumn) db.exec(apiKeyKindMigration.backfill);
+    if (!applied) db.exec(apiKeyKindMigration.marker);
     db.exec("COMMIT");
   } catch (error) {
     try {

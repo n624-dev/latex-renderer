@@ -1,16 +1,16 @@
 # Database migrations
 
 Application startup applies pending migrations through `RendererDatabase.migrate()`.
-The server reads the numbered SQL files for migrations 2–14 and 17 onward.
+The server reads the numbered SQL files for migrations 2 and later.
 The signed server bundle includes these files. The server owns the transaction
 and checks `schema_migrations` while holding the write lock. Migrations 12 and
 14 check for columns already present in the bootstrap schema.
 
-Migrations 1, 15 and 16 use the historical bootstrap and compatibility checks
-in the database package. Use the application preflight for partially initialized
+Version 1 still has a separate startup bootstrap. For 15 and 16, TypeScript
+checks compatibility and derives the bootstrap columns and migration statements
+from the numbered files. Use the application preflight for partially initialized
 databases or databases that were restored with older schema markers. The
-numbered SQL and recovery notes for those versions document their standalone
-operations and remain available for manual inspection and compatibility tests.
+numbered SQL remains available for manual inspection and compatibility tests.
 
 ## Legacy bootstrap and migration parity
 
@@ -18,8 +18,9 @@ Startup runs `schemaSql` from `packages/database/src/schema.ts` before
 `applyDatabaseMigrations`. Both bootstrap forms record version 1 and seed
 `maintenance_mode`. Numbered `001` is the original schema. Startup also creates
 missing Sources, Remote MCP and Projects tables and their indexes. It derives the
-Projects definitions from 005 and the revision output column from 014. It creates
-fresh `users` with the migration 2 layout. Existing tables keep their layouts
+Projects definitions from 005, the OAuth authorization security version from
+012, and the revision output column from 014. It creates fresh `users` with the
+migration 2 layout. Existing tables keep their layouts
 until a migration alters or rebuilds them. The startup bootstrap creates Sources
 with the upload columns and fresh API keys with `kind`.
 
@@ -31,6 +32,7 @@ with the upload columns and fresh API keys with `kind`.
 | 005     | Runtime uses the numbered SQL to create Web principals and Projects and to link Jobs to revisions. It reuses bootstrap objects and includes the `project_revisions.outputs_json` definition from 014.                                |
 | 006     | Runtime uses the numbered SQL to add Job output selection and rebuild `artifacts` for SVG. The script copies the seven existing artifact columns by name.                                                                            |
 | 007     | Runtime uses the numbered SQL to rebuild `users` with nullable, non-unique email and add browser identities, credentials, sessions and login throttling.                                                                             |
+| 012     | Bootstrap reads the authorization code column definition from the numbered SQL. Runtime keeps foreign-key enforcement on and skips the additive change when the column already exists.                                              |
 | 015     | Numbered SQL adds three upload columns and backfills all ready Sources. Runtime checks each column independently, fills only zero offsets for ready Sources, and ensures the lease index exists even with a restored version marker. |
 | 016     | Numbered SQL adds `api_keys.kind` and backfills legacy `lra_*` keys as admin. Runtime backfills if the version marker or column is missing. When both exist it preserves the stored kind.                                            |
 
@@ -38,10 +40,11 @@ Each historical migration checks its marker under `BEGIN IMMEDIATE`. Runtime
 002, 003, 006, 007, 023 and 036 disable foreign-key enforcement during the change
 and restore it afterward, including when lock acquisition fails. Runtime
 002–007, 023 and 036 check foreign keys before committing.
-Numbered 002 and 007 report foreign-key violations after committing. Numbered
-003, 015 and 016 have no transaction wrapper. Runtime strips standalone
-transaction and connection directives, so 007's standalone 30-second busy
-timeout leaves the application's connection timeout unchanged.
+Runtime groups 024–035 in one transaction. Numbered 002, 007 and 012 report
+foreign-key violations after committing. Numbered 003, 015 and 016 leave the
+transaction to the caller. Runtime strips standalone transaction and connection
+directives, so the standalone 30-second busy timeout in 002, 007 and 012 leaves
+the application's connection timeout unchanged.
 
 The SQLite fixtures in `tests/database-migrations.test.ts` compare normalized
 `sqlite_master` at the historical checkpoints and through 016 after startup
@@ -53,7 +56,15 @@ columns, as well as the placement of upload columns and key kind created by
 bootstrap. The formatting of numbered 005 matches the former runtime body.
 Separate fixtures cover duplicate-column errors from raw 015 and 016 and verify
 that runtime reconciliation restores schema parity, preserves nonzero upload
-offsets, and handles restored markers.
+offsets, and handles restored markers. The startup tests in
+`tests/database-migration-startup.test.ts` run two processes against one SQLite
+file and verify write-lock contention and exactly-once version recording. They
+also kill a process after it writes the 002 marker inside its transaction and
+verify that reopening rolls back the schema and marker before a restart applies
+the pending migrations.
+CI exercises the numbered files directly, including the runtime checks for
+sequence gaps, duplicate versions, invalid filenames and a mismatched latest
+version.
 
 Before migrations on production:
 
@@ -67,9 +78,8 @@ Before migrations on production:
    ```
 
 4. Confirm the preflight reports the latest numbered migration in the release.
-   Deploy the application. The
-   first process holding `BEGIN IMMEDIATE` performs the migration and later
-   processes observe it as already applied.
+   Deploy the application. Each migration's `BEGIN IMMEDIATE` lock serializes
+   the version check and application, so later starters observe it as applied.
 5. Verify `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, migration version,
    service health, and the production smoke test.
 
