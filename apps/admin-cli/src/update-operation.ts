@@ -84,7 +84,7 @@ export async function pollUpdateOperation(
             ? "interrupted"
             : next,
     );
-    if (next === "failed") return current;
+    if (next === "failed" || next === "unconfirmed") return current;
     if (next === "succeeded" && !activating) {
       // Application success is not controller activation success. Old servers,
       // historical operations and failed/reverted activations cannot confirm

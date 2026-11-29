@@ -375,7 +375,16 @@ describe("admin route contract", () => {
         "UPDATE_OPERATION_ACTIVE",
         "Update policy cannot change while an operation is running",
       ],
-      [500, "ENOENT", "Update state rename failed"],
+      [
+        503,
+        "UPDATE_STATE_WRITE_FAILED",
+        "Update Manager could not commit the change",
+      ],
+      [
+        503,
+        "UPDATE_STATE_RECOVERY_REQUIRED",
+        "Update Manager could not confirm durable storage. Restart the Update Manager and verify its state before retrying",
+      ],
     ] as const) {
       updatePolicy.mockRejectedValueOnce(new AppError(code, message, status));
       const result = await post("/updates/policy", policy);
@@ -390,7 +399,7 @@ describe("admin route contract", () => {
       mode: "automatic",
     });
     expect((await post("/updates/policy", policy)).status).toBe(200);
-    expect(updatePolicy).toHaveBeenNthCalledWith(3, "automatic");
+    expect(updatePolicy).toHaveBeenLastCalledWith("automatic");
     expect(audits).toHaveLength(auditCount + 1);
     expect(audits.at(-1)).toMatchObject({
       action: "application_update.policy_updated",

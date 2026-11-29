@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
@@ -27,10 +27,15 @@ import { acquireMutationLock } from "./mutation-lock.mjs";
 import { waitPrivilegedProcess } from "./privileged-process-output.mjs";
 import { githubJson as readGitHubJson } from "./github-json.mjs";
 import { collectUpdateLogs, updateLogPolicy } from "./update-log-retention.mjs";
-import { createUpdateManagerState } from "./update-manager-state.mjs";
+import {
+  createUpdateManagerState,
+  UpdateManagerWriteError,
+} from "./update-manager-state.mjs";
+import { syncDirectory } from "./durable-storage.mjs";
 import { serverToolchainStatus } from "./server-toolchain-status.mjs";
 import {
   applicationOutcome,
+  hasPendingUpdaterActivation,
   updaterStatus,
   updateOutcome,
   readExpectedUpdater,
@@ -161,6 +166,11 @@ if (
 await chmod(stagingRoot, 0o700);
 const statePath = join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
+let activationPending = await hasPendingUpdaterActivation();
+// A controller restart can see a rename that the old process could not sync.
+// Confirm the visible state and journal before serving it or recovering work.
+await syncDirectory(operationsRoot);
+await syncDirectory(stateRoot);
 const emptyState = () => ({
   version: 1,
   policy: { channel: "stable", mode: "notify" },
@@ -171,11 +181,14 @@ const emptyState = () => ({
   lastError: null,
   updatedAt: new Date().toISOString(),
 });
-const managerState = createUpdateManagerState(await loadState(), (next) =>
-  writeAtomic(statePath, `${JSON.stringify(next, null, 2)}\n`),
+const persistedState = await loadState();
+const managerState = createUpdateManagerState(persistedState ?? emptyState(), (next) =>
+  writeAtomic(statePath, next),
 );
+if (!persistedState && !activationPending) await managerState.update({});
 let activeOperation = null;
-let recoveringOperationId = null;
+let recoveringOperation = null;
+let unconfirmedOperation = null;
 let logCollection = Promise.resolve();
 let logCollectionFailed = false;
 await recoverInterruptedOperation();
@@ -187,7 +200,7 @@ function cleanupOperationLogs() {
     collectUpdateLogs({
       root: operationsRoot,
       policy: logPolicy,
-      activeId: () => activeOperation?.id ?? recoveringOperationId,
+      activeId: () => activeOperationId() ?? unconfirmedOperation?.id,
     }),
   );
   logCollection = collection.then(
@@ -240,28 +253,40 @@ async function loadState() {
     const parsed = JSON.parse(await readFile(statePath, "utf8"));
     if (parsed?.version !== 1)
       throw new Error("Unsupported Update Manager state schema");
+    const defaults = emptyState();
     return {
-      ...emptyState(),
+      ...defaults,
       ...parsed,
-      policy: { ...emptyState().policy, ...(parsed.policy ?? {}) },
+      policy: { ...defaults.policy, ...(parsed.policy ?? {}) },
     };
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
-    const initial = emptyState();
-    await writeAtomic(statePath, `${JSON.stringify(initial, null, 2)}\n`);
-    return initial;
+    return null;
   }
 }
 
-async function writeAtomic(path, contents, mode = 0o640) {
-  const temporary = `${path}.part-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+async function writeAtomic(path, value) {
+  const temporary = `${path}.part-${randomUUID()}`;
+  let created = false;
+  let published = false;
   try {
-    await writeFile(temporary, contents, { mode, flag: "wx" });
-    await chmod(temporary, mode);
+    const handle = await open(temporary, "wx", 0o640);
+    created = true;
+    try {
+      await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+      await handle.chmod(0o640);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(temporary, path);
+    published = true;
+    await syncDirectory(dirname(path));
   } catch (error) {
-    await rm(temporary, { force: true }).catch(() => {});
-    throw error;
+    if (created && !published)
+      await rm(temporary, { force: true }).catch(() => {});
+    console.error("Update Manager storage write failed", error);
+    throw new UpdateManagerWriteError(error, published);
   }
 }
 
@@ -419,44 +444,106 @@ function operationView(operation) {
 async function saveOperation(operation) {
   await writeAtomic(
     join(operationsRoot, `${operation.id}.json`),
-    `${JSON.stringify(operationView(operation), null, 2)}\n`,
+    operationView(operation),
   );
+}
+
+function activeOperationId() {
+  return activeOperation?.id ?? recoveringOperation?.id ?? null;
+}
+
+function persistenceError() {
+  return managerState.recoveryError ?? unconfirmedOperation?.recoveryError ?? null;
+}
+
+function requireWritableState() {
+  const error = persistenceError();
+  if (error) throw error;
+}
+
+async function confirmStartupActivation() {
+  if (!activationPending) return;
+  const pendingError = httpError(
+    409,
+    "UPDATE_ACTIVATION_PENDING",
+    "Updater activation is still in progress. Retry after it completes",
+  );
+  let lock;
+  try {
+    lock = await acquireMutationLock();
+  } catch (error) {
+    if (error?.code === "MUTATION_LOCK_BUSY") throw pendingError;
+    throw error;
+  }
+  try {
+    // Bootstrap serves health probes before committing the slot. Its mutation
+    // lock also covers the journal sync and any restoration of state.json.
+    if (await hasPendingUpdaterActivation()) throw pendingError;
+    activationPending = false;
+  } finally {
+    await lock.release();
+  }
+}
+
+function markOperationUnconfirmed(operation, cause) {
+  const message =
+    "Update Manager could not durably record the operation. Restart the Update Manager and inspect the active release before retrying";
+  const recoveryError = httpError(503, "UPDATE_STATE_RECOVERY_REQUIRED", message);
+  unconfirmedOperation = {
+    ...operation,
+    status: "unconfirmed",
+    error: message,
+    recoveryError,
+  };
+  console.error(message, cause);
 }
 
 async function recoverInterruptedOperation() {
   const state = managerState.current;
   if (!state.lastOperationId) return;
   const path = join(operationsRoot, `${state.lastOperationId}.json`);
+  let operation;
   try {
-    const operation = JSON.parse(await readFile(path, "utf8"));
-    if (operation.status !== "running") return;
-    let lock;
-    try {
-      lock = await acquireMutationLock();
-    } catch (error) {
-      if (error.code !== "MUTATION_LOCK_BUSY") throw error;
-      recoveringOperationId = operation.id;
-      return; // An independent helper/descendant may still be mutating.
-    }
-    try {
-      operation.status = "failed";
-      operation.interrupted = true;
-      operation.error =
-        "Update Manager restarted while this operation was running; inspect the active release before retrying";
-      operation.finishedAt = new Date().toISOString();
-      await writeAtomic(path, `${JSON.stringify(operation, null, 2)}\n`);
-      await managerState.update({ lastError: operation.error });
-      recoveringOperationId = null;
-    } finally {
-      await lock.release();
-    }
+    operation = JSON.parse(await readFile(path, "utf8"));
   } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+  if (operation.status !== "running") return;
+  recoveringOperation = operation;
+  let lock;
+  try {
+    lock = await acquireMutationLock();
+  } catch (error) {
+    if (error.code !== "MUTATION_LOCK_BUSY") throw error;
+    return; // An independent helper/descendant may still be mutating.
+  }
+  try {
+    if (activationPending && await hasPendingUpdaterActivation()) return;
+    activationPending = false;
+    const message =
+      "Update Manager restarted while this operation was running; inspect the active release before retrying";
+    await managerState.update({ lastError: message });
+    await writeAtomic(path, {
+      ...operation,
+      status: "failed",
+      interrupted: true,
+      error: message,
+      finishedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    markOperationUnconfirmed(operation, error);
+    throw error;
+  } finally {
+    await lock.release();
+    if (!activationPending || unconfirmedOperation) recoveringOperation = null;
   }
 }
 
 async function readOperation(id) {
+  if (unconfirmedOperation?.id === id) return unconfirmedOperation;
   if (activeOperation?.id === id) return activeOperation;
+  if (recoveringOperation?.id === id) return recoveringOperation;
   try {
     return JSON.parse(
       await readFile(join(operationsRoot, `${id}.json`), "utf8"),
@@ -630,8 +717,17 @@ async function checkRelease(
   requestedVersion = null,
   requireInstallable = false,
 ) {
+  const observed = managerState.current;
   const release = await fetchRelease(requestedVersion, requireInstallable);
-  await managerState.update({ available: release, lastError: null });
+  await managerState.update((current) => {
+    requireWritableState();
+    // A check started before another operation's failure must preserve it.
+    const clearError =
+      !activeOperationId() &&
+      current.lastOperationId === observed.lastOperationId &&
+      current.lastError === observed.lastError;
+    return { available: release, ...(clearError ? { lastError: null } : {}) };
+  });
   return release;
 }
 
@@ -1060,7 +1156,8 @@ async function setPolicy(input) {
       "Update mode must be notify or automatic",
     );
   const applied = await managerState.update(() => {
-    if (activeOperation)
+    requireWritableState();
+    if (activeOperationId())
       throw httpError(
         409,
         "UPDATE_OPERATION_ACTIVE",
@@ -1100,69 +1197,77 @@ async function refreshPolicy() {
 }
 
 async function startOperation(type, requestedVersion, task) {
-  if (activeOperation || recoveringOperationId)
-    throw httpError(
-      409,
-      "UPDATE_OPERATION_ACTIVE",
-      "Another application update operation is already running",
-    );
   let mutationLock;
+  let operation;
   try {
-    mutationLock = await acquireMutationLock();
-  } catch (error) {
-    if (error?.code === "MUTATION_LOCK_BUSY") {
-      throw httpError(409, "MUTATION_LOCK_BUSY", error.message);
-    }
-    throw error;
-  }
-  const operation = {
-    id: `updop_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
-    type,
-    status: "running",
-    requestedVersion,
-    startedAt: new Date().toISOString(),
-    logPath: "",
-    mutationLock,
-  };
-  operation.logPath = join(operationsRoot, `${operation.id}.log`);
-  activeOperation = operation;
-  try {
-    await saveOperation(operation);
-    // Do not begin downloading/building if bounded diagnostic storage cannot
-    // be established. The new operation is already protected from collection.
-    await cleanupOperationLogs();
-    await managerState.update(({ policy }) => {
+    await managerState.update(async ({ policy }) => {
+      requireWritableState();
+      if (activeOperationId())
+        throw httpError(
+          409,
+          "UPDATE_OPERATION_ACTIVE",
+          "Another application update operation is already running",
+        );
       if (type === "automatic-apply" && policy.mode !== "automatic")
-        throw httpError(409, "UPDATE_POLICY_CHANGED", "Automatic updates were disabled");
+        throw httpError(
+          409,
+          "UPDATE_POLICY_CHANGED",
+          "Automatic updates were disabled",
+        );
+      try {
+        mutationLock = await acquireMutationLock();
+      } catch (error) {
+        if (error?.code === "MUTATION_LOCK_BUSY")
+          throw httpError(409, "MUTATION_LOCK_BUSY", error.message);
+        throw error;
+      }
+      operation = {
+        id: `updop_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+        type,
+        status: "running",
+        requestedVersion,
+        startedAt: new Date().toISOString(),
+        mutationLock,
+      };
+      operation.logPath = join(operationsRoot, `${operation.id}.log`);
+      activeOperation = operation;
+      // The journal and bounded diagnostic storage must be ready before
+      // committing the operation ID or starting work.
+      await saveOperation(operation);
+      await cleanupOperationLogs();
       return { lastOperationId: operation.id, lastError: null };
     });
   } catch (error) {
-    activeOperation = null;
-    await rm(join(operationsRoot, `${operation.id}.json`), {
-      force: true,
-    }).catch(() => {});
-    await rm(operation.logPath, { force: true }).catch(() => {});
-    await mutationLock.release().catch(() => {});
+    if (operation) {
+      if (managerState.current.lastOperationId === operation.id) {
+        // Following a visible rename, startup may need this running record.
+        markOperationUnconfirmed(operation, error);
+      } else {
+        await rm(join(operationsRoot, `${operation.id}.json`), {
+          force: true,
+        }).catch(() => {});
+        await rm(operation.logPath, { force: true }).catch(() => {});
+      }
+      await mutationLock.release().catch(() => {});
+      activeOperation = null;
+    }
     throw error;
   }
   void activity.track(() =>
     task(operation)
-      .then(async () => {
-        operation.status = "succeeded";
-        operation.finishedAt = new Date().toISOString();
-        await saveOperation(operation);
-        await managerState.update({ lastError: null });
-      })
+      .then(() => finishOperation(operation, "succeeded", null))
       .catch(async (error) => {
-        operation.status = "failed";
-        operation.error =
-          error instanceof Error ? error.message : String(error);
-        operation.finishedAt = new Date().toISOString();
-        await appendLog(operation, `\nERROR: ${operation.error}\n`).catch(
-          () => {},
-        );
-        await saveOperation(operation).catch(() => {});
-        await managerState.update({ lastError: operation.error }).catch(() => {});
+        const message = error instanceof Error ? error.message : String(error);
+        await appendLog(operation, `\nERROR: ${message}\n`).catch(() => {});
+        if (error instanceof UpdateManagerWriteError) {
+          markOperationUnconfirmed(operation, error);
+          return;
+        }
+        try {
+          await finishOperation(operation, "failed", message);
+        } catch (writeError) {
+          markOperationUnconfirmed(operation, writeError);
+        }
       })
       .finally(async () => {
         const restartForNewCode =
@@ -1188,6 +1293,13 @@ async function startOperation(type, requestedVersion, task) {
       }),
   )();
   return operationView(operation);
+}
+
+async function finishOperation(operation, status, error) {
+  const finishedAt = new Date().toISOString();
+  await managerState.update({ lastError: error });
+  await saveOperation({ ...operation, status, error, finishedAt });
+  Object.assign(operation, { status, error, finishedAt });
 }
 
 function httpError(status, code, message) {
@@ -1244,8 +1356,9 @@ const server = createServer(
       // repeatedly hashing complete slots on this latency-sensitive path.
       if (request.method === "GET" && url.pathname === "/v1/activation-state") {
         return send(response, 200, {
-          activeOperationId: activeOperation?.id ?? recoveringOperationId,
-          lastError: managerState.current.lastError,
+          activeOperationId: activeOperationId(),
+          lastError:
+            persistenceError()?.message ?? managerState.current.lastError,
         });
       }
       if (request.method === "GET" && url.pathname === "/v1/state") {
@@ -1255,11 +1368,12 @@ const server = createServer(
           : null;
         return send(response, 200, {
           ...state,
+          persistenceError: persistenceError()?.message ?? null,
           lastOperationOutcome: operation ? applicationOutcome(operation) : null,
           installed: await installedRelease(),
           updater: await updaterStatus(),
           toolchain: await serverToolchainStatus(),
-          activeOperationId: activeOperation?.id ?? recoveringOperationId,
+          activeOperationId: activeOperationId(),
         });
       }
       const operationMatch = /^\/v1\/operations\/(updop_[A-Za-z0-9_-]+)$/.exec(
@@ -1277,6 +1391,10 @@ const server = createServer(
             "Update operation was not found",
           );
         return send(response, 200, operation);
+      }
+      if (request.method === "POST") {
+        requireWritableState();
+        await confirmStartupActivation();
       }
       if (request.method === "POST" && url.pathname === "/v1/check") {
         const body = await readJson(request);
@@ -1347,7 +1465,7 @@ await new Promise((resolvePromise, reject) => {
     activity,
     configuration: idleConfiguration,
     busyUntil: () =>
-      activeOperation || recoveringOperationId
+      activeOperationId() || persistenceError()
         ? Date.now() + 1000
         : lastOperationCompleted + idleConfiguration.timeoutMs,
     onListening: resolvePromise,
@@ -1357,9 +1475,9 @@ if (!inheritedSocket) await chmod(socketPath, 0o660);
 // A long-lived idle controller still expires diagnostics; no Actions callback
 // or subsequent update is required. Startup also collects after interruption.
 setInterval(() => {
-  if (!activeOperation && recoveringOperationId)
+  if (!activeOperation && recoveringOperation)
     void recoverInterruptedOperation().catch(() => {});
-  if (!activeOperation && !recoveringOperationId)
+  if (!activeOperationId() && !persistenceError())
     void cleanupStagingRoot().catch(() => {});
   void cleanupOperationLogs().catch(() => {});
 }, logPolicy.intervalMs).unref();

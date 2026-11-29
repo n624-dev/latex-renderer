@@ -63,7 +63,7 @@ describe("application updater privilege boundary", () => {
       controller.indexOf("await operation.mutationLock.release()"),
     ).toBeLessThan(controller.indexOf('const child = spawn("/usr/bin/sudo"'));
     expect(controller).toContain("waitPrivilegedProcess");
-    expect(controller).toContain("recoveringOperationId = operation.id");
+    expect(controller).toContain("recoveringOperation = operation");
     const acquire = helper.indexOf(
       "helperMutationLock = await acquireInheritedMutationLock()",
     );
