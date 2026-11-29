@@ -22,6 +22,17 @@ export interface VerifiedSourceTree {
   readonly bytes: number;
 }
 
+/** Hash a file at a validated path in a fresh worker input tree. */
+export async function hashValidatedSourceFile(
+  root: string,
+  path: string,
+): Promise<string> {
+  const file = join(root, validateSourceFilePath(path));
+  const info = await lstat(file);
+  if (!info.isFile()) throw mismatch();
+  return digest(file, info);
+}
+
 /** This is an integrity check, NOT an alternative ZIP validator. Capture only
  * after validateAndExtract succeeded. The caller must separately bind any
  * persistent manifest to owner/Source/archive hash/size/validator+limits version
@@ -170,7 +181,7 @@ async function digest(file: string, expected: Stats): Promise<string> {
     hash = createHash("sha256");
   const same = (s: Stats) =>
     s.isFile() &&
-    s.nlink === 1 &&
+    s.nlink === expected.nlink &&
     s.dev === expected.dev &&
     s.ino === expected.ino &&
     s.size === expected.size &&
