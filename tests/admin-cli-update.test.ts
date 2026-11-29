@@ -72,8 +72,9 @@ async function run(
       "update",
       command,
       ...(command === "apply" ? ["7.8.9-rc.4"] : []),
+      ...(command === "operation" ? [id] : []),
       ...(command === "policy" ? ["--mode", "notify"] : []),
-      ...(command === "status"
+      ...(command === "status" || command === "operation"
         ? []
         : ["--reason", "Fixture deployment", "--yes"]),
     ],
@@ -162,6 +163,30 @@ it("preserves terminal application failure and its nonzero exit", async () => {
   });
   expect(result.stderr).toContain("Fixture deployment failed");
   expect(result.requests).toHaveLength(2);
+});
+
+it("reports interrupted updates in CLI status and operation details", async () => {
+  const status = await run("status", [
+    { lastOperationId: id, lastOperationOutcome: "interrupted" },
+  ]);
+  expect(status.code).toBe(0);
+  expect(JSON.parse(status.stdout)).toMatchObject({
+    lastOperationId: id,
+    lastOperationOutcome: "interrupted",
+  });
+  const details = await run("operation", [
+    {
+      id,
+      status: "failed",
+      outcome: { application: "interrupted", complete: false },
+    },
+  ]);
+  expect(details.code).toBe(0);
+  expect(JSON.parse(details.stdout)).toMatchObject({
+    id,
+    status: "failed",
+    outcome: { application: "interrupted", complete: false },
+  });
 });
 
 it.each([

@@ -45,6 +45,7 @@
   "apiKeys": "API anahtarları",
   "appUpdateScope": "{scope}: Uygulama güncelleme durumunu görüntüleme ve işlem isteme. Yalnızca sahipler güncelleme ilkesini değiştirebilir, bilgileri yenileyebilir, uygulayabilir veya geri alabilir. Gerekçe her zaman kaydedilir.",
   "applicationUpdate": "Uygulama güncellemesi",
+  "applicationUpdateInterrupted": "Uygulama güncellemesi kesintiye uğradı",
   "applicationUpdateOperationFailed": "Uygulama güncellemesi: işlem başarısız oldu.",
   "applicationUpdateOperationStarted": "Uygulama güncellemesi: işlem başlatıldı.",
   "applicationUpdatePolicySaved": "Uygulama güncelleme ilkesi kaydedildi.",
