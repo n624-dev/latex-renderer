@@ -6,6 +6,7 @@ import {
 import type { ConnectionAuthorization } from "./connections.js";
 import { DispatchFailure } from "./renderer-dispatch.js";
 
+export const maxPublicReferenceLength = 4096;
 const encodedReference = /^lrref_[A-Za-z0-9_-]+$/;
 const idProperty =
   /^(?:(?:job|source|revision|project|upload|probe|inspection|artifact|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob|retryOf|sourceRef)(?:Ids?|Ref)?|id|(?:next)?cursor)$/i;
@@ -42,7 +43,10 @@ export class RelayReferences {
     kind: string,
     value: string,
   ): string {
-    if (!encodedReference.test(value) || value.length > 4096)
+    if (
+      value.length > maxPublicReferenceLength ||
+      !encodedReference.test(value)
+    )
       throw new DispatchFailure("invalid_reference");
     const bytes = Buffer.from(value.slice(6), "base64url");
     if (bytes.length < 29 || `lrref_${bytes.toString("base64url")}` !== value)
@@ -205,10 +209,15 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function publicInputSchema(schema: JsonSchema): JsonSchema {
   function visit(value: JsonSchema, field?: string): JsonSchema {
-    if (field !== undefined && idProperty.test(field) && value.type === "string")
+    if (
+      field !== undefined &&
+      idProperty.test(field) &&
+      value.type === "string"
+    )
       return {
         type: "string",
         pattern: encodedReference.source,
+        maxLength: maxPublicReferenceLength,
         ...(value.description === undefined
           ? {}
           : { description: value.description }),
