@@ -110,6 +110,7 @@ export class RendererSourceStore {
     archive: string,
     paths: readonly string[],
     onReady?: (sourceId: string) => void,
+    expectedSha256?: string,
   ): Promise<SourceRow> {
     assertSourceWritable(this.database);
     const metadata = await stat(archive);
@@ -130,6 +131,12 @@ export class RendererSourceStore {
       throw new AppError(
         "SOURCE_FILE_CHANGED",
         "Source changed while its revision was being archived",
+        409,
+      );
+    if (expectedSha256 !== undefined && sha256 !== expectedSha256)
+      throw new AppError(
+        "SOURCE_FILE_CHANGED",
+        "Source archive does not match the expected SHA-256",
         409,
       );
     const existing = this.database.sources.findReady(
