@@ -1,17 +1,27 @@
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { ProjectRevisionChangeInput } from "@latex-renderer/contracts";
 import {
+  ProjectDocumentState,
   ProjectOperations,
   assertSourceWritable,
   type RendererDatabase,
 } from "@latex-renderer/database";
-import { AppError, type ResourceLimits } from "@latex-renderer/shared";
+import {
+  AppError,
+  nowIso,
+  sha256Hex,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
 import {
   validateAndExtract,
   validateSourceFilePath,
 } from "@latex-renderer/zip-validation";
 import {
   decodeSourceBase64,
+  findOperationRequest,
+  operationRequest,
+  recordOperationRequest,
   type RendererSourceStore,
   readDirectoryFiles,
   writeZipFiles,
@@ -24,6 +34,18 @@ import {
   type RemoteSourceSummary,
 } from "./source-ingest.js";
 import { projectActor } from "./operation-policy.js";
+
+export type ProjectFileEditInput = ProjectRevisionChangeInput & {
+  projectId: string;
+  revisionId: string;
+  idempotencyKey?: string | undefined;
+};
+
+class ProjectFileEditReplay extends Error {
+  constructor(readonly revisionId: string) {
+    super("Project file edit was already saved");
+  }
+}
 
 export class RemoteSourceRevisions {
   constructor(
@@ -85,11 +107,7 @@ export class RemoteSourceRevisions {
 
   async updateProjectFile(
     identity: RemoteMcpIdentity,
-    input: {
-      projectId: string;
-      revisionId: string;
-      file: RemoteSourceFileInput;
-    },
+    input: ProjectFileEditInput & { file: RemoteSourceFileInput },
   ) {
     requireScope(identity.scopes, "mcp:render");
     const path = validateSourceFilePath(input.file.path);
@@ -106,8 +124,10 @@ export class RemoteSourceRevisions {
     this.assertRevisionFileSize(bytes.byteLength);
     return this.reviseProjectFile(
       identity,
-      input.projectId,
-      input.revisionId,
+      input,
+      "update_project_file",
+      path,
+      sha256Hex(bytes),
       async (root) => {
         const target = join(root, ...path.split("/"));
         await mkdir(dirname(target), { recursive: true, mode: 0o770 });
@@ -118,18 +138,16 @@ export class RemoteSourceRevisions {
 
   async deleteProjectFile(
     identity: RemoteMcpIdentity,
-    input: {
-      projectId: string;
-      revisionId: string;
-      path: string;
-    },
+    input: ProjectFileEditInput & { path: string },
   ) {
     requireScope(identity.scopes, "mcp:render");
     const path = validateSourceFilePath(input.path);
     return this.reviseProjectFile(
       identity,
-      input.projectId,
-      input.revisionId,
+      input,
+      "delete_project_file",
+      path,
+      undefined,
       async (root) => {
         const target = join(root, ...path.split("/"));
         const current = await stat(target).catch(() => undefined);
@@ -159,26 +177,84 @@ export class RemoteSourceRevisions {
 
   private async reviseProjectFile(
     identity: RemoteMcpIdentity,
-    projectId: string,
-    revisionId: string,
+    input: ProjectFileEditInput,
+    operation: "update_project_file" | "delete_project_file",
+    path: string,
+    contentHash: string | undefined,
     mutation: (root: string) => Promise<void>,
   ) {
-    const projects = new ProjectOperations(this.database),
-      selected = projects.revision(
-        projectActor(identity),
+    const { projectId, revisionId, conditionsVersion, idempotencyKey } = input;
+    const action = operation === "update_project_file" ? "Update" : "Delete";
+    const description = input.description?.trim() || `${action} ${path}`;
+    const actor = projectActor(identity),
+      projects = new ProjectOperations(this.database),
+      selected = projects.revision(actor, projectId, revisionId),
+      request = operationRequest(`remote_mcp.${operation}`, idempotencyKey, {
         projectId,
         revisionId,
+        path,
+        contentHash,
+        description,
+        conditionsVersion,
+      });
+    const result = (
+      revision: typeof selected.revision,
+      source: RemoteSourceSummary,
+    ) => ({
+      source,
+      revision: {
+        id: revision.id,
+        projectId,
+        sourceId: revision.source_id,
+        revisionNumber: revision.revision_number,
+        entrypoint: revision.entrypoint,
+        outputs: this.database.projects.renderOutputs(revision),
+        engine: revision.engine,
+      },
+    });
+    const replayResult = (savedRevisionId: string) => {
+      const saved = projects.revision(actor, projectId, savedRevisionId);
+      return result(
+        saved.revision,
+        summarizeSource(
+          this.database,
+          saved.source,
+          selected.revision.source_id,
+        ),
       );
-    let projectRevision:
-      ReturnType<ProjectOperations["attachRevisionInTransaction"]> | undefined;
-    const source = await this.reviseSource(
-      identity.userId,
-      selected.revision.source_id,
-      mutation,
-      (sourceId) => {
-        projectRevision = projects.attachRevisionInTransaction(
-          projectActor(identity),
-          {
+    };
+    const replay = findOperationRequest(
+      this.database,
+      actor,
+      request,
+      nowIso(),
+    );
+    if (replay !== undefined) return replayResult(replay);
+
+    const documentState = new ProjectDocumentState(this.database);
+    const usedConditionsVersion = documentState.resolveConditionsVersion(
+      actor,
+      projectId,
+      conditionsVersion,
+    );
+    let projectRevision: typeof selected.revision | undefined;
+    try {
+      const source = await this.reviseSource(
+        identity.userId,
+        selected.revision.source_id,
+        mutation,
+        (sourceId) => {
+          const timestamp = nowIso();
+          const concurrentReplay = findOperationRequest(
+            this.database,
+            actor,
+            request,
+            timestamp,
+          );
+          // Roll back the archive publication if another request already saved this edit.
+          if (concurrentReplay !== undefined)
+            throw new ProjectFileEditReplay(concurrentReplay);
+          projectRevision = projects.attachRevisionInTransaction(actor, {
             projectId,
             sourceId,
             entrypoint: selected.revision.entrypoint,
@@ -186,28 +262,37 @@ export class RemoteSourceRevisions {
             originalFilename: selected.revision.original_filename,
             outputs: this.database.projects.renderOutputs(selected.revision),
             engine: selected.revision.engine,
-          },
-        );
-      },
-    );
-    if (projectRevision === undefined)
-      throw new AppError(
-        "PROJECT_REVISION_MISSING",
-        "Project revision was not attached",
-        500,
+          });
+          documentState.recordRevisionChange(actor, {
+            projectId,
+            revisionId: projectRevision.id,
+            parentRevisionId: revisionId,
+            draftVersion: null,
+            conditionsVersion: usedConditionsVersion,
+            description,
+          });
+          recordOperationRequest(
+            this.database,
+            actor,
+            request,
+            projectRevision.id,
+            timestamp,
+            { conditionsVersion: usedConditionsVersion },
+          );
+        },
       );
-    return {
-      source,
-      revision: {
-        id: projectRevision.id,
-        projectId,
-        sourceId: projectRevision.source_id,
-        revisionNumber: projectRevision.revision_number,
-        entrypoint: projectRevision.entrypoint,
-        outputs: this.database.projects.renderOutputs(projectRevision),
-        engine: projectRevision.engine,
-      },
-    };
+      if (projectRevision === undefined)
+        throw new AppError(
+          "PROJECT_REVISION_MISSING",
+          "Project revision was not attached",
+          500,
+        );
+      return result(projectRevision, source);
+    } catch (error) {
+      if (error instanceof ProjectFileEditReplay)
+        return replayResult(error.revisionId);
+      throw error;
+    }
   }
 
   private async reviseSource(
