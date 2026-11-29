@@ -89,6 +89,7 @@ export function jobContent(
     errorCode = nullableString(job.errorCode),
     errorMessage = nullableString(job.errorMessage),
     previewPages = numberArray(job.previewPages),
+    recovery = recordField(job, "previewRecovery"),
     lines = [
       labels[operation] ?? "Render result.",
       mcpText(locale, "jobIdValue", { value: stringField(job, "id") }),
@@ -142,6 +143,11 @@ export function jobContent(
       mcpText(locale, "previewAvailableValue", {
         value: String(job.previewAvailable === true),
       }),
+      ...(recovery.state === "missing" || recovery.state === "failed"
+        ? [
+            `PNG preview page 1 is ${recovery.state}.${recovery.retryTool === "get_render_preview" ? " Request page 1 again with get_render_preview for this Job." : ""}`,
+          ]
+        : []),
       ...(previewPages.length === 0
         ? []
         : [
