@@ -138,9 +138,9 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 | `get_project_revision_downloads`                                                                           | 保存版の Source ZIP を `outputDirectory`（既定値 `.render`）に `<revisionId>.zip` として保存し、ローカルパスと SHA-256 を返す。 `render:project:read` が必要。Job の PDF は `download_render_artifacts` で保存できる |
 | `get_project_document_state` / `list_project_pdf_reviews`                                                  | 文書条件、採用版、変更履歴、PDF 確認記録を読む。 `render:project:state:read` が必要 |
 | `update_project_document_conditions` / `adopt_project_revision` / `record_project_pdf_review`              | 文書条件の変更、保存版の採用、PDF 確認の記録。 `render:project:state:write` が必要 |
-| `get_project_storage_usage` / `plan_project_revision_cleanup`                                              | 保存量を確認し、整理する保存版の計画を作る。 `render:project:read` が必要 |
+| `get_project_storage_usage` / `plan_project_revision_cleanup`                                              | 保存量を確認し、整理する保存版の計画を作る。 `render:project:read` が必要。Source を保持する Project・Draft・Job の参照が変わった場合は、参照数が同じでも計画を作り直す。 |
 | `protect_project_revision`                                                                                 | 保存版の明示的な保護を設定または解除する。 `render:create` が必要 |
-| `apply_project_revision_cleanup`                                                                           | 利用者が確認した保存版を整理する。 `render:project:delete` が必要。同じ選択と `planHash` を24時間以内に再送すると、元の結果を取得できる。 |
+| `apply_project_revision_cleanup`                                                                           | 利用者が確認した保存版の参照を外し、監査ログに記録する。 `render:project:delete` が必要。Source ZIP の回収には別途、有効期限とバックアップの保護ルールが適用される。同じ選択と `planHash` を24時間以内に再送すると、元の結果を取得できる。 |
 | `get_project_revision_cleanup_status`                                                                      | `projectId` と `planHash` で整理済みの保存版を確認する。 `render:project:read` が必要。結果は整理後24時間取得できる。 |
 | `get_project_draft` / `get_project_draft_file`                                                             | 共有下書きの版と本文を読む。`render:draft:read` が必要                                                                               |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft`                                      | 共有下書きを開く・編集する・保存する。`render:draft:write` が必要                                                                    |

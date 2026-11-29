@@ -221,3 +221,109 @@ it("separates artifact and reservation bytes while preserving account quota acco
   });
   expect(db.jobs.storageUsageForUser(actor.userId)).toBe(91);
 });
+
+it("invalidates a cleanup plan when a retaining revision changes without changing the count", () => {
+  const projects = new ProjectOperations(db);
+  const storage = new ProjectStorage(db);
+  const project = projects.create(actor, "Target").id;
+  const sibling = projects.create(actor, "Sibling").id;
+  const shared = addSource("1", 10);
+  const selected = addRevision(project, shared, 1);
+  const latest = addRevision(project, addSource("2", 20), 2);
+  addRevision(sibling, shared, 3);
+  const selection = [selected];
+  const before = storage.cleanupPlan(actor, project, selection);
+
+  projects.delete(actor, sibling);
+  const replacement = projects.create(other, "Other owner").id;
+  const retainingRevision = addRevision(replacement, shared, 4);
+  // Even a malformed cross-owner reference must keep the archive in GC.
+  const after = storage.cleanupPlan(actor, project, selection);
+  expect(after.entries).toEqual([
+    {
+      revisionId: selected,
+      sourceId: shared,
+      reasons: [],
+      sourceBytes: 10,
+      references: 2,
+    },
+  ]);
+  expect(after.entries).toEqual(before.entries);
+  expect(after.estimatedSourceBytes).toBe(0);
+  expect(after.planHash).not.toBe(before.planHash);
+  expect(JSON.stringify(after)).not.toContain(replacement);
+  expect(JSON.stringify(after)).not.toContain(retainingRevision);
+  expect(() =>
+    storage.applyCleanup(actor, project, selection, before.planHash),
+  ).toThrow(expect.objectContaining({ code: "REVISION_CLEANUP_CHANGED" }));
+  expect(db.projects.revisionOwned(selected, actor.userId)?.id).toBe(selected);
+
+  expect(
+    storage.applyCleanup(actor, project, selection, after.planHash),
+  ).toEqual({
+    projectId: project,
+    removed: selection,
+    estimatedSourceBytes: 0,
+  });
+  expect(db.projects.latestRevision(project)?.id).toBe(latest);
+  expect(db.projects.revisionOwned(retainingRevision, other.userId)?.id).toBe(
+    retainingRevision,
+  );
+  expect(db.sources.markDeleting(shared, timestamp)).toBe(0);
+});
+
+it("rolls back a mixed selection when protection changes or a delete fails", () => {
+  const project = new ProjectOperations(db).create(actor, "Target").id;
+  const storage = new ProjectStorage(db);
+  const source = addSource("1", 10);
+  const first = addRevision(project, source, 1);
+  const second = addRevision(project, source, 2, "part.tex");
+  const latest = addRevision(project, addSource("2", 20), 3);
+  const selection = [second, first];
+  const before = storage.cleanupPlan(actor, project, selection);
+  expect(before.estimatedSourceBytes).toBe(10);
+  storage.protect(actor, project, second, true);
+  expect(() =>
+    storage.applyCleanup(actor, project, selection, before.planHash),
+  ).toThrow(expect.objectContaining({ code: "REVISION_CLEANUP_CHANGED" }));
+  const protectedPlan = storage.cleanupPlan(actor, project, selection);
+  expect(
+    protectedPlan.entries.find(({ revisionId }) => revisionId === second)
+      ?.reasons,
+  ).toEqual(["protected"]);
+  expect(() =>
+    storage.applyCleanup(actor, project, selection, protectedPlan.planHash),
+  ).toThrow(expect.objectContaining({ code: "REVISION_CLEANUP_PROTECTED" }));
+  expect(db.projects.revisionCount(project)).toBe(3);
+
+  storage.protect(actor, project, second, false);
+  db.raw.exec(`
+    CREATE TRIGGER fail_cleanup BEFORE DELETE ON project_revisions
+    WHEN OLD.revision_number=2 BEGIN SELECT RAISE(ABORT, 'fixture deletion failure'); END;
+  `);
+  expect(() =>
+    storage.applyCleanup(actor, project, selection, before.planHash),
+  ).toThrow("fixture deletion failure");
+  expect(db.projects.revisionCount(project)).toBe(3);
+  expect(storage.cleanupStatus(actor, project, before.planHash)).toEqual({
+    cleanup: null,
+  });
+
+  db.raw.exec("DROP TRIGGER fail_cleanup");
+  const result = storage.applyCleanup(
+    actor,
+    project,
+    selection,
+    before.planHash,
+  );
+  expect(result.removed).toEqual([first, second]);
+  expect(
+    storage.applyCleanup(actor, project, selection, before.planHash),
+  ).toEqual(result);
+  expect(storage.cleanupStatus(actor, project, before.planHash)).toEqual({
+    cleanup: result,
+  });
+  expect(db.projects.revisionCount(project)).toBe(1);
+  expect(db.projects.latestRevision(project)?.id).toBe(latest);
+  expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
