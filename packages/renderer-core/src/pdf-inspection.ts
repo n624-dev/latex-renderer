@@ -14,6 +14,7 @@ import {
   decodePageCursor,
   encodePageCursor,
   nowIso,
+  type PageCursor,
 } from "@latex-renderer/shared";
 import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import type { RendererSourceStore } from "./source-store.js";
@@ -45,12 +46,12 @@ export function requireMatchingJobPdf(
 type StoredReport = {
   continuations?: Record<string, unknown[]>;
 };
+const inspectionCursorKeys = ["inspection", "check", "index"] as const;
 
 function readInspectionReport(
   row: PdfInspectionRow | undefined,
-  cursor?: string,
+  position: PageCursor<(typeof inspectionCursorKeys)[number]> | undefined,
 ): unknown {
-  const position = decodePageCursor(cursor, ["inspection", "check", "index"]);
   const stored = row?.result_json
     ? (JSON.parse(row.result_json) as StoredReport | null)
     : null;
@@ -163,9 +164,15 @@ export function inspectJobPdf(
         "A contact sheet page is outside the PDF",
         404,
       );
+    const position = decodePageCursor(options.cursor, inspectionCursorKeys);
     const row = options.request
       ? database.pdfInspections.request(pdf, expiresAt, nowIso(), geometry)
-      : database.pdfInspections.forArtifact(pdf, geometry, true);
+      : database.pdfInspections.forArtifact(
+          pdf,
+          geometry,
+          true,
+          position?.inspection,
+        );
     return {
       jobId,
       revisionId: job.project_revision_id,
@@ -175,7 +182,7 @@ export function inspectJobPdf(
       expiresAt,
       state: row?.status ?? ("not_requested" as const),
       errorCode: row?.error_code ?? null,
-      report: readInspectionReport(row, options.cursor),
+      report: readInspectionReport(row, position),
     };
   };
   return options.request ? database.transaction(lookup) : lookup();

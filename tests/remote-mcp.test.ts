@@ -5073,11 +5073,68 @@ describe("Remote MCP HTTP server", () => {
       "extracted-text": "日本語",
     };
     const checks = ["page-info", "font-info", "extracted-text"] as const;
+    const outlines = Array.from({ length: 16 }, (_, i) => ({
+      object: `${11 + i} 0 R`,
+      title: `見出し ${i + 1} ${"数式 x² ".repeat(80)}`,
+      kids: [],
+    }));
+    const link = { "/Subtype": "/Link" };
+    const annotations = [
+      { ...link, "/Dest": ["4 0 R", "/Fit"] },
+      { ...link, "/A": "8 0 R" },
+      { ...link, "/A": { "/S": "/URI", "/URI": "u:https://example.test" } },
+      { ...link, "/Dest": ["99 0 R", "/Fit"] },
+      { ...link, "/A": { "/S": "/GoTo" } },
+      { ...link, "/Dest": "/legacy" },
+      ...Array.from({ length: 120 }, () => ({ ...link, "/Dest": "u:missing" })),
+    ];
+    const pdfObject = (value: unknown) => ({ value });
+    const navigation = {
+      version: 2,
+      pages: [
+        { object: "3 0 R", pageposfrom1: 1 },
+        { object: "4 0 R", pageposfrom1: 2 },
+      ],
+      outlines: [{ object: "10 0 R", title: "日本語と x²", kids: outlines }],
+      qpdf: [
+        { jsonversion: 2 },
+        {
+          trailer: pdfObject({ "/Root": "1 0 R" }),
+          "obj:1 0 R": pdfObject({
+            "/Names": { "/Dests": { "/Kids": ["7 0 R"] } },
+            "/Dests": { "/legacy": ["3 0 R", "/Fit"] },
+          }),
+          "obj:3 0 R": pdfObject({ "/Annots": "6 0 R" }),
+          "obj:4 0 R": pdfObject({ "/Type": "/Page" }),
+          "obj:6 0 R": pdfObject(annotations),
+          "obj:7 0 R": pdfObject({
+            "/Names": [
+              "u:chapter",
+              { "/D": ["4 0 R", "/FitH", null] },
+              "u:orphan",
+              ["99 0 R", "/Fit"],
+            ],
+          }),
+          "obj:8 0 R": pdfObject({ "/S": "/GoTo", "/D": "u:chapter" }),
+          "obj:10 0 R": pdfObject({ "/First": "11 0 R" }),
+          ...Object.fromEntries(
+            outlines.map(({ object }) => [
+              `obj:${object}`,
+              pdfObject({ "/Dest": "u:missing" }),
+            ]),
+          ),
+        },
+      ],
+    };
     const run = vi
       .spyOn(rendererStage, "runRendererStage")
       .mockImplementationOnce(
         async (_db, _config, _job, _input, output, options) => {
-          expect(options.inspectionArguments).toEqual(["paged"]);
+          expect(options.inspectionArguments).toEqual(["paged", "navigation"]);
+          await writeFile(
+            join(output, "navigation-data"),
+            JSON.stringify(navigation),
+          );
           await Promise.all(
             checks.map((name) =>
               writeFile(join(output, name), prefixes[name] + tails[name]),
@@ -5116,6 +5173,66 @@ describe("Remote MCP HTTP server", () => {
         nextCursors: {},
       });
     }
+    const collect = async (name: "outlines" | "internal-destinations") => {
+      let current = report;
+      const items = [];
+      expect(current?.checks[name]).toMatchObject({
+        status: "observed",
+        text: null,
+        truncated: true,
+      });
+      expect(current?.nextCursors?.[name]).toEqual(expect.any(String));
+      while (current) {
+        items.push(...(current.checks[name]?.items ?? []));
+        const cursor = current.nextCursors?.[name];
+        if (!cursor) break;
+        current = await result(cursor);
+        expect(Object.keys(current?.checks ?? {})).toEqual([name]);
+      }
+      expect(current?.checks[name]?.truncated).toBe(false);
+      return items;
+    };
+    expect(await collect("outlines")).toEqual([
+      { outline: 1, depth: 0, title: "日本語と x²", destination: null },
+      ...outlines.map(({ title }, i) => ({
+        outline: i + 2,
+        depth: 1,
+        title,
+        destination: { status: "broken", reason: "missing_named_destination" },
+      })),
+    ]);
+    const destinations = await collect("internal-destinations");
+    expect(destinations).toHaveLength(144);
+    const links = destinations.filter((item) => "source" in item && item.source === "link");
+    expect(links.slice(0, 5).map(({ page, annotation }) => [page, annotation]))
+      .toEqual([[1, 1], [1, 2], [1, 4], [1, 5], [1, 6]]);
+    expect(links.slice(0, 5).map(({ destination }) => destination)).toEqual([
+      { status: "resolved", page: 2 }, { status: "resolved", page: 2 },
+      { status: "broken", reason: "missing_page" },
+      { status: "broken", reason: "invalid_destination" }, { status: "resolved", page: 1 },
+    ]);
+    expect(destinations.at(-1)).toEqual({
+      source: "named_destination",
+      name: "orphan",
+      destination: { status: "broken", reason: "missing_page" },
+    });
+
+    const oldCursor = report?.nextCursors?.["page-info"];
+    f.database.raw
+      .prepare(
+        `UPDATE pdf_inspections SET inspector_version=3,
+      result_json=json_remove(json_set(result_json,'$.version',3),
+      '$.checks.outlines','$.checks.internal-destinations',
+      '$.continuations.outlines','$.continuations.internal-destinations') WHERE id=?`,
+      )
+      .run(claim.id);
+    expect(await result()).toMatchObject({ version: 3 });
+    expect((await result())?.checks).not.toHaveProperty("outlines");
+    await callTool(f.app, token, 1, "request_render_quality_report", target);
+    expect(await result()).toBeNull();
+    expect((await result(oldCursor))?.checks["page-info"]?.text).toBe(
+      tails["page-info"],
+    );
     const otherJob = await seedCompletedRemoteJob(f, "succeeded");
     expect(
       (await read(report?.nextCursors?.["page-info"], otherJob)).result

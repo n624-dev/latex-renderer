@@ -7,6 +7,7 @@ import {
   type DocumentProbe,
 } from "@latex-renderer/contracts";
 import { pdfCropProgram, readPdfCrop } from "./pdf-crop.js";
+import { readPdfNavigation } from "./pdf-navigation.js";
 import {
   lstat,
   mkdir,
@@ -21,6 +22,7 @@ import { dirname, join } from "node:path";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
   PDF_QUALITY_INSPECTOR_VERSION,
+  PDF_INSPECTOR_VERSION,
   artifactStoragePath,
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
@@ -43,6 +45,7 @@ import { readBoundedText } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
 
 const observationCaptureBytes = 128 * 1024;
+const navigationCaptureBytes = 2 * 1024 ** 2;
 
 // The shell program is static. Neither document metadata nor MCP input is
 // substituted into it. Existing Runtime images contain the required tools.
@@ -60,13 +63,15 @@ if timeout -k 2 8 qpdf --check "$pdf" > /tmp/qpdf-check 2>&1; then
 else
   printf 'requires_review\n' > structure
 fi
+captureBytes=${observationCaptureBytes}
 observe() {
   name=$1
   shift
+  cap=$captureBytes
   if [ "$paged" = "paged" ]; then
     (timeout -k 2 8 "$@" && touch "/tmp/$name.ok") |
-      head -c ${observationCaptureBytes + 1} > "$name"
-    if [ ! -f "/tmp/$name.ok" ] && [ "$(wc -c < "$name")" -le ${observationCaptureBytes} ]; then
+      head -c "$((cap + 1))" > "$name"
+    if [ ! -f "/tmp/$name.ok" ] && [ "$(wc -c < "$name")" -le "$cap" ]; then
       rm -f "$name"
     fi
   else
@@ -90,6 +95,10 @@ if timeout -k 2 12 pdftoppm -f 1 -l 12 -cropbox -scale-to 512 "$pdf" /tmp/final-
     [ -f "$raster" ] || break
     sha256sum "$raster" | cut -d ' ' -f 1
   done > page-rasters
+fi
+if [ "$2" = "navigation" ]; then
+  captureBytes=${navigationCaptureBytes} observe navigation-data qpdf --warning-exit-0 --json=2 --json-stream-data=none \
+    --json-key=pages --json-key=outlines --json-key=qpdf "$pdf"
 fi
 `;
 
@@ -166,18 +175,70 @@ async function outputText(directory: string, name: ResultName, paged: boolean) {
   }
 }
 
+function pageItems<T>(items: Iterable<T>, incomplete: boolean) {
+  let page: T[] = [];
+  const pages = [page];
+  let totalBytes = 0,
+    pageBytes = 0;
+  for (const item of items) {
+    const bytes = Buffer.byteLength(JSON.stringify(item)) + 1;
+    if (bytes > 8_000 || totalBytes + bytes > 64_000) {
+      incomplete = true;
+      break;
+    }
+    if (pageBytes + bytes > 8_000) {
+      page = [];
+      pages.push(page);
+      pageBytes = 0;
+    }
+    page.push(item);
+    totalBytes += bytes;
+    pageBytes += bytes;
+  }
+  return pages.map((items, i) => ({
+    ...noObservation,
+    status: "observed" as const,
+    items,
+    truncated: incomplete || i < pages.length - 1,
+  }));
+}
+
+type ObservationPart = {
+  status: "observed" | "not_checked";
+  text: string | null;
+  truncated: boolean;
+};
+
 async function readQualityReport(
   directory: string,
   version: number,
   runtimeImage: string,
   paged: boolean,
+  structuredNavigation: boolean,
 ) {
-  const output = await Promise.all(
+  const output: (readonly [string, ObservationPart[]])[] = await Promise.all(
     (Object.keys(resultLimits) as ResultName[]).map(async (name) => {
       const pageable = paged && pageableObservations.has(name);
       return [name, await outputText(directory, name, pageable)] as const;
     }),
   );
+  if (structuredNavigation) {
+    const raw = await readBoundedText(
+      join(directory, "navigation-data"),
+      navigationCaptureBytes + 1,
+      "",
+    );
+    const truncated = Buffer.byteLength(raw) > navigationCaptureBytes;
+    const navigation = truncated ? undefined : readPdfNavigation(raw);
+    const parts = (items: Iterable<object> | undefined) =>
+      items
+        ? pageItems(items, navigation?.incompleteOutlines ?? false)
+        : [{ ...noObservation, truncated }];
+    output.push(
+      ["outlines", parts(navigation?.outlines)],
+      ["internal-destinations", parts(navigation?.internalDestinations)],
+    );
+  }
   const checks = Object.fromEntries(
     output.map(([name, parts]) => [name, parts[0] ?? noObservation]),
   );
@@ -420,7 +481,9 @@ export async function processPdfInspection(
     const paged =
       jobId !== null &&
       params === null &&
-      request.inspector_version === PDF_QUALITY_INSPECTOR_VERSION;
+      request.inspector_version > PDF_INSPECTOR_VERSION;
+    const structuredNavigation =
+      paged && request.inspector_version === PDF_QUALITY_INSPECTOR_VERSION;
     const allowedPaths = new Set<string>();
     if (sync !== null) {
       if (jobId === null || artifact === undefined)
@@ -482,9 +545,15 @@ export async function processPdfInspection(
           ? {}
           : { inspectionArguments: sheet.pages.map(String) }),
         ...(sync === null ? {} : { inspectionArguments: syncArguments(sync) }),
-        ...(paged ? { inspectionArguments: ["paged"] } : {}),
+        ...(paged
+          ? {
+              inspectionArguments: structuredNavigation
+                ? ["paged", "navigation"]
+                : ["paged"],
+            }
+          : {}),
       },
-      50_000,
+      structuredNavigation ? 65_000 : 50_000,
       { owns },
     );
     if (result.timedOut || result.exitCode !== 0 || !owns())
@@ -504,6 +573,7 @@ export async function processPdfInspection(
                 request.inspector_version,
                 config.image,
                 paged,
+                structuredNavigation,
               )
             : await readPdfCrop(work.output, crop),
     );

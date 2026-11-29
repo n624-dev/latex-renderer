@@ -211,7 +211,46 @@ export const pdfObservationNames = [
   "page-info",
   "extracted-text",
   "font-info",
+  "outlines",
+  "internal-destinations",
 ] as const;
+const physicalPage = z.number().int().positive();
+export const pdfInternalDestinationSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("resolved"), page: physicalPage }),
+  z.strictObject({
+    status: z.literal("broken"),
+    reason: z.enum([
+      "missing_named_destination",
+      "missing_page",
+      "invalid_destination",
+    ]),
+  }),
+]);
+export const pdfOutlineItemSchema = z.strictObject({
+  outline: physicalPage,
+  depth: z.number().int().nonnegative(),
+  title: z.string(),
+  destination: pdfInternalDestinationSchema.nullable(),
+});
+const destination = { destination: pdfInternalDestinationSchema };
+export const pdfInternalDestinationItemSchema = z.discriminatedUnion("source", [
+  z.strictObject({
+    ...destination,
+    source: z.literal("outline"),
+    outline: physicalPage,
+  }),
+  z.strictObject({
+    ...destination,
+    source: z.literal("link"),
+    page: physicalPage,
+    annotation: physicalPage,
+  }),
+  z.strictObject({
+    ...destination,
+    source: z.literal("named_destination"),
+    name: z.string(),
+  }),
+]);
 const probeTeXName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/);
 const probeFontName = z
   .string()
