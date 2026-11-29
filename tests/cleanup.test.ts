@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -20,6 +19,7 @@ import {
   writeAuditCheckpoint,
 } from "../deploy/scripts/audit-checkpoint.mjs";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
+import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 
 const execFileAsync = promisify(execFile),
   roots: string[] = [];
@@ -1265,13 +1265,8 @@ describe("scheduled cleanup", () => {
 });
 
 function seedLegacyDeletedProjects(db: RendererDatabase) {
-  const migrations = new URL("../deploy/migrations/", import.meta.url);
   // Schema 33 supports direct revision changes and predates the scrub.
-  for (const name of readdirSync(migrations)
-    .filter((name) => /^0(?:0[1-9]|[12][0-9]|3[0-3])_.*\.sql$/.test(name))
-    .sort()) {
-    db.raw.exec(readFileSync(new URL(name, migrations), "utf8"));
-  }
+  applyMigrationsThrough(db, 33);
 
   const old = "2026-01-01T00:00:00.000Z";
   const now = new Date().toISOString();
