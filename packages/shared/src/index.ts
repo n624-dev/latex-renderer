@@ -160,12 +160,13 @@ export async function abortable<T>(
   }
 }
 
-/** Allowlisted public metadata for a failed preview, never generic error details. */
+/** Allowlisted public recovery metadata for preview errors. */
 export function publicPreviewErrorDetails(
   error: unknown,
-): { previewErrorCode: string; retryable: boolean } | undefined {
-  if (!(error instanceof AppError) || error.code !== "PREVIEW_FAILED")
-    return undefined;
+): { previewErrorCode?: string; retryable: boolean } | undefined {
+  if (!(error instanceof AppError)) return undefined;
+  if (error.code === "PREVIEW_EXPIRED") return { retryable: false };
+  if (error.code !== "PREVIEW_FAILED") return undefined;
   const { previewErrorCode, retryable } = error.details ?? {};
   if (typeof previewErrorCode !== "string" || typeof retryable !== "boolean")
     return undefined;
