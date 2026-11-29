@@ -10,7 +10,13 @@ import {
   applyOwnerPreparation,
   applyServerSetupChange,
   authenticationUnits,
+  needsOidcSecret,
+  oidcSecretBinding,
+  ownerPreparationFailure,
   recoverAuthenticationChange,
+  requireInactiveOidcSwitch,
+  requireManagedOidcSecretSlot,
+  sameOidcProvider,
   serverSetupChangeReview,
   serverSetupChangeUnits,
 } from "./authentication-change.mjs";
@@ -23,6 +29,7 @@ import {
   productionAuthenticationPlan,
   serverSetupReviewEnvironment,
   isBrowserAuthenticationMethodEnabled,
+  validateSetupOwnerRequest,
 } from "../../packages/server-setup-core/src/index.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
@@ -149,9 +156,15 @@ function ownerReady(review) {
   }
 }
 
+function oidcProvider(review) {
+  return review.deployment.authentication.authentication.oidc;
+}
+
 async function reviewExisting(candidate, store) {
   const before = await store.environment();
   const prepared = serverSetupChangeReview(before, candidate);
+  if (oidcProvider(candidate))
+    requireManagedOidcSecretSlot(store, prepared.after);
   const old = importServerSetupReview(before);
   const ready = ownerReady(candidate);
   return {
@@ -160,6 +173,7 @@ async function reviewExisting(candidate, store) {
     binding: {
       envelope: prepared.envelope,
       oidcSecret: await store.oidcSecret(),
+      oidcSecretBinding: await store.oidcSecretBinding(),
       ownerReady: ready,
     },
     unchanged: prepared.unchanged,
@@ -177,16 +191,9 @@ export async function inspectSetupOperation(scope, candidate, credentials) {
   return installationReview(await host.inspect(candidate, credentials));
 }
 
-async function installationReview(reviewed) {
+function installationReview(reviewed) {
   return {
     ...reviewed,
-    ...(reviewed.current
-      ? {
-          overrides: await readSetupRuntimeOverrides(
-            reviewed.current.runtime.limits,
-          ),
-        }
-      : {}),
     binding: { envelope: reviewed.envelope, pendingId: reviewed.pendingId },
   };
 }
@@ -219,31 +226,172 @@ export async function applySetupOperation(
       throw Object.assign(new Error("Release changed"), {
         code: "STALE_APPROVAL",
       });
-    await confirm(await installationReview(reviewed));
+    await confirm(installationReview(reviewed));
+  });
+}
+
+// The existing-host UI composes the same two reviewed operations as the CLI.
+export function createExistingSetupWizardHost(
+  release,
+  current,
+  {
+    inspect = inspectSetupOperation,
+    prepare = prepareSetupOwner,
+    apply = applySetupOperation,
+    requireIdle = requireSetupIdle,
+    settings = async () => {
+      const { overrides, configuredEnvironment } = await readSetupHost();
+      return { overrides, configuredEnvironment };
+    },
+  } = {},
+) {
+  function assertSame(expected, actual) {
+    if (JSON.stringify(expected) !== JSON.stringify(actual))
+      throw Object.assign(new Error("Setup settings changed after review"), {
+        code: "SETTINGS_CHANGED",
+      });
+  }
+  return Object.freeze({
+    current,
+    settings,
+    async preview(candidate, input) {
+      await requireIdle();
+      const reviewed = await inspect("existing", candidate);
+      const auth = candidate.deployment.authentication.authentication;
+      const secretRequired = needsOidcSecret(
+        oidcProvider(reviewed.current),
+        auth.oidc,
+        reviewed.binding.oidcSecret,
+        reviewed.binding.oidcSecretBinding,
+      );
+      const methods = ["password", "oidc", "cloudflare-access"].filter(
+        (method) => isBrowserAuthenticationMethodEnabled(auth, method),
+      );
+      const needsPreparation = !reviewed.ownerReady || secretRequired;
+      const canOffer = Boolean(
+        auth.oidcEnabled &&
+        !sameOidcProvider(oidcProvider(reviewed.current), auth.oidc),
+      );
+      const requirements =
+        needsPreparation || canOffer
+          ? {
+              methods: secretRequired || !needsPreparation ? ["oidc"] : methods,
+              secretRequired: Boolean(secretRequired),
+              canStageSecretOnly: Boolean(
+                reviewed.ownerReady && auth.oidcEnabled,
+              ),
+            }
+          : null;
+      let owner;
+      let preparation;
+      if (input !== undefined) {
+        if (!requirements) throw new Error("Owner preparation does not apply");
+        preparation = validateSetupOwnerRequest(input);
+        if (
+          !requirements.methods.includes(preparation.method) ||
+          (secretRequired && !preparation.oidcClientSecret) ||
+          (preparation.secretOnly && !requirements.canStageSecretOnly)
+        )
+          throw new Error("Owner preparation does not meet the target policy");
+        owner = await prepare(candidate, preparation);
+        assertSame(reviewed.binding.envelope, owner.binding.envelope);
+        assertSame(reviewed.binding.oidcSecret, owner.binding.secretBefore);
+        assertSame(
+          reviewed.binding.oidcSecretBinding,
+          owner.binding.secretBindingBefore,
+        );
+        assertSame(reviewed.overrides, owner.overrides);
+      }
+      return {
+        candidate,
+        reviewed,
+        owner,
+        preparation,
+        wizard: {
+          current: reviewed.current,
+          settings: { overrides: reviewed.overrides },
+          requirements: needsPreparation ? requirements : null,
+          optionalPreparation:
+            !needsPreparation && !owner ? requirements : null,
+          ready: !needsPreparation || Boolean(owner),
+          unchanged: reviewed.unchanged && (!owner || owner.unchanged),
+          units: [...new Set([...reviewed.units, ...(owner?.units ?? [])])],
+          ownerPreparation: owner
+            ? {
+                method: preparation.method,
+                ownerId: preparation.ownerId,
+                revokesOwnerSessions: !preparation.secretOnly,
+                stagesOidcSecret: owner.secretChanged,
+              }
+            : null,
+        },
+      };
+    },
+    async apply({ candidate, reviewed, owner, preparation }) {
+      let prepared = false;
+      if (owner) {
+        const result = await prepare(
+          candidate,
+          preparation,
+          (actual) => {
+            assertSame(owner.binding, actual.binding);
+            assertSame(reviewed.overrides, actual.overrides);
+          },
+          release,
+        );
+        prepared = !result.unchanged;
+      }
+      try {
+        return await apply(
+          "existing",
+          candidate,
+          undefined,
+          (actual) => {
+            assertSame(reviewed.binding.envelope, actual.binding.envelope);
+            assertSame(reviewed.overrides, actual.overrides);
+            assertSame(
+              preparation?.oidcClientSecret ?? reviewed.binding.oidcSecret,
+              actual.binding.oidcSecret,
+            );
+            assertSame(
+              preparation?.oidcClientSecret
+                ? oidcSecretBinding(
+                    oidcProvider(candidate),
+                    preparation.oidcClientSecret,
+                  )
+                : reviewed.binding.oidcSecretBinding,
+              actual.binding.oidcSecretBinding,
+            );
+            if (!actual.ownerReady) throw new Error("Owner is no longer ready");
+          },
+          release,
+        );
+      } catch (cause) {
+        if (!prepared) throw cause;
+        throw ownerPreparationFailure("committed", cause);
+      }
+    },
+    recover: recoverSetupOperation,
   });
 }
 
 async function reviewOwner(candidate, request, store) {
   const before = await store.environment();
-  const { envelope } = serverSetupChangeReview(before, candidate);
+  const { envelope, after } = serverSetupChangeReview(before, candidate);
   const old = importServerSetupReview(before);
+  const previousOidc = oidcProvider(old);
   const auth = candidate.deployment.authentication.authentication;
+  requireManagedOidcSecretSlot(store, after);
+  requireInactiveOidcSwitch(previousOidc, auth.oidc);
   if (!isBrowserAuthenticationMethodEnabled(auth, request.method))
     throw new Error(
       "The preparation method must be enabled on the target review",
     );
   const secretBefore = await store.oidcSecret();
-  const previousOidc = old.deployment.authentication.authentication.oidc;
-  if (
-    request.oidcClientSecret &&
-    request.oidcClientSecret !== secretBefore &&
-    previousOidc &&
-    (previousOidc.issuer !== auth.oidc.issuer ||
-      previousOidc.clientId !== auth.oidc.clientId)
-  )
-    throw Object.assign(new Error("Active OIDC provider differs"), {
-      code: "ACTIVE_OIDC_PROVIDER",
-    });
+  const secretBindingBefore = await store.oidcSecretBinding();
+  const secretBindingAfter = request.oidcClientSecret
+    ? oidcSecretBinding(auth.oidc, request.oidcClientSecret)
+    : undefined;
   const issuer = request.method === "oidc" ? auth.oidc.issuer : auth.issuer;
   const readiness = readSetupDatabase(setupDatabasePath, (db) => {
     if (
@@ -272,12 +420,25 @@ async function reviewOwner(candidate, request, store) {
   });
   const secretChanged =
     request.oidcClientSecret !== undefined &&
-    request.oidcClientSecret !== secretBefore;
+    (request.oidcClientSecret !== secretBefore ||
+      secretBindingBefore !== secretBindingAfter);
   return {
-    binding: { envelope, secretBefore, readiness },
-    plan: { before, secretBefore, secretAfter: request.oidcClientSecret },
+    binding: { envelope, secretBefore, readiness, secretBindingBefore },
+    overrides: await readSetupRuntimeOverrides(old.runtime.limits),
+    plan: {
+      before,
+      secretBefore,
+      secretAfter: request.oidcClientSecret,
+      secretBindingBefore,
+      secretBindingAfter,
+    },
     issuer,
-    units: secretChanged && previousOidc ? authenticationUnits : [],
+    units:
+      request.oidcClientSecret !== undefined &&
+      request.oidcClientSecret !== secretBefore &&
+      previousOidc
+        ? authenticationUnits
+        : [],
     secretChanged,
     unchanged: request.secretOnly && !secretChanged,
   };
@@ -305,6 +466,7 @@ function requireOwnerPreparation(reviewed, request) {
 }
 
 export async function prepareSetupOwner(candidate, request, confirm, release) {
+  request = validateSetupOwnerRequest(request);
   if (!confirm) {
     const reviewed = await reviewOwner(
       candidate,
@@ -330,7 +492,7 @@ export async function prepareSetupOwner(candidate, request, confirm, release) {
         const { uid, gid } = applicationDatabaseIdentity();
         if (![uid, gid].every((id) => Number.isSafeInteger(id) && id > 0))
           throw new Error("Invalid Owner provisioning identity");
-        await provisionSetupOwner(release, request, reviewed.issuer);
+        return provisionSetupOwner(release, request, reviewed.issuer);
       });
     }
     return { unchanged: reviewed.unchanged };
@@ -364,66 +526,80 @@ export async function provisionSetupOwner(
     activeOwnerVersion(db, ownerId),
   );
   if (version === undefined) throw new Error("Active Owner is missing");
-  await runChild(
-    "/usr/sbin/runuser",
-    [
-      "-u",
-      "latex-renderer",
-      "--",
-      "/usr/local/bin/node",
-      join(release, "deploy/scripts/server-setup-provision-owner.mjs"),
-    ],
-    JSON.stringify({ ownerId, method, ...credential }),
-    { timeoutMs: 60_000 },
-  );
-
-  const committed = readSetupDatabase(databasePath, (db) => {
-    const currentVersion = activeOwnerVersion(db, ownerId);
-    if (
-      !(currentVersion > version) ||
-      db
-        .prepare(
-          "SELECT 1 FROM web_sessions WHERE user_id=? AND user_security_version<? AND revoked_at IS NULL LIMIT 1",
-        )
-        .get(ownerId, currentVersion)
-    )
-      return undefined;
-    return password
-      ? db
+  let childFailure;
+  try {
+    await runChild(
+      "/usr/sbin/runuser",
+      [
+        "-u",
+        "latex-renderer",
+        "--",
+        "/usr/local/bin/node",
+        join(release, "deploy/scripts/server-setup-provision-owner.mjs"),
+      ],
+      JSON.stringify({ ownerId, method, ...credential }),
+      { timeoutMs: 60_000 },
+    );
+  } catch (error) {
+    childFailure = error;
+  }
+  let outcome = "indeterminate";
+  try {
+    const committed = readSetupDatabase(databasePath, (db) => {
+      const currentVersion = activeOwnerVersion(db, ownerId);
+      if (!(currentVersion > version)) return undefined;
+      const credentialRow = password
+        ? db
+            .prepare(
+              "SELECT password_hash FROM local_credentials WHERE user_id=? AND login_name=? COLLATE BINARY",
+            )
+            .get(ownerId, credential.loginName)
+        : db
+            .prepare(
+              "SELECT 1 FROM user_identities WHERE user_id=? AND provider=? AND issuer=? AND subject=?",
+            )
+            .get(ownerId, method, issuer, credential.subject);
+      return {
+        credentialRow,
+        unrevokedSession: db
           .prepare(
-            "SELECT password_hash FROM local_credentials WHERE user_id=? AND login_name=? COLLATE BINARY",
+            "SELECT 1 FROM web_sessions WHERE user_id=? AND user_security_version<? AND revoked_at IS NULL LIMIT 1",
           )
-          .get(ownerId, credential.loginName)
-      : db
-          .prepare(
-            "SELECT 1 FROM user_identities WHERE user_id=? AND provider=? AND issuer=? AND subject=?",
-          )
-          .get(ownerId, method, issuer, credential.subject);
-  });
-  if (!committed)
-    throw new Error("Owner credential or session revocation was not committed");
-  if (password) {
-    const parsed = parsePasswordHash(committed.password_hash);
-    if (!parsed) throw new Error("Invalid committed Owner password hash");
-    const pepper = await readFile(pepperPath);
-    try {
-      if (!validPasswordPepper(pepper))
-        throw new Error("Invalid password pepper");
-      const actual = await derivePassword(
-        request.password,
-        parsed.salt,
-        parsed.logN,
-        pepper,
-      );
+          .get(ownerId, currentVersion),
+      };
+    });
+    if (!committed?.credentialRow)
+      throw new Error("Owner credential was not committed");
+    outcome = "committed";
+    if (childFailure) throw childFailure;
+    if (committed.unrevokedSession)
+      throw new Error("Owner session revocation was not committed");
+    if (password) {
+      const parsed = parsePasswordHash(committed.credentialRow.password_hash);
+      if (!parsed) throw new Error("Invalid committed Owner password hash");
+      const pepper = await readFile(pepperPath);
       try {
-        if (!timingSafeEqual(actual, parsed.hash))
-          throw new Error("Committed Owner password does not match");
+        if (!validPasswordPepper(pepper))
+          throw new Error("Invalid password pepper");
+        const actual = await derivePassword(
+          request.password,
+          parsed.salt,
+          parsed.logN,
+          pepper,
+        );
+        try {
+          if (!timingSafeEqual(actual, parsed.hash))
+            throw new Error("Committed Owner password does not match");
+        } finally {
+          actual.fill(0);
+        }
       } finally {
-        actual.fill(0);
+        pepper.fill(0);
       }
-    } finally {
-      pepper.fill(0);
     }
+    return outcome;
+  } catch (cause) {
+    throw ownerPreparationFailure(outcome, cause);
   }
 }
 

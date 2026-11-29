@@ -56,7 +56,7 @@ Yeni kurulumda hem parola hem OIDC etkinse önce sahibi parolayla kaydedin ve OI
 sudo n624-latex server setup --cui
 ```
 
-Mevcut sunucuyu değiştirirken ayarı girin veya mevcut değeri korumak için alanı boş bırakıp Enter’a basın. İlk kurulumda LAN’da otomatik HTTPS için `LAN` seçip yönergeleri izleyin.
+Bir kategori açın ve değiştirmek istediğiniz ayarları seçin. Değeri korumak için Enter’a basın. Değişiklikleri incelemek için menüye dönün. Otomatik LAN HTTPS’yi ağ ve HTTPS kategorisinden seçin.
 
 ### Etkileşimsiz kurulum {#non-interactive-server-settings}
 
