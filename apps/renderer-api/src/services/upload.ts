@@ -144,6 +144,8 @@ async function uploadSharedSource(
     heartbeat.assertOwned();
     assertSourceWritable(deps.database);
     await rename(temporaryPath, finalPath);
+    // A committed upload has no stale claim for cleanup to recover.
+    await rm(inspectionPath, { recursive: true, force: true });
     await syncPublishedAncestors(finalPath, deps.storageRoot);
     const timestamp = nowIso(),
       orphanRetentionMinutes = deps.database.settings.value(
@@ -190,6 +192,7 @@ async function uploadSharedSource(
   } catch (error) {
     const limitError = uploadLimitError(error);
     await rm(temporaryPath, { force: true }).catch(() => {});
+    await rm(inspectionPath, { recursive: true, force: true }).catch(() => {});
     // A timed-out writer must never remove an archive or reset state owned by
     // a recovery/retry writer. Retain the durable claim before touching shared
     // state; otherwise leave recovery to the scheduled cleanup process.
@@ -246,7 +249,6 @@ async function uploadSharedSource(
     throw error;
   } finally {
     heartbeat.stop();
-    await rm(inspectionPath, { recursive: true, force: true }).catch(() => {});
   }
 }
 
