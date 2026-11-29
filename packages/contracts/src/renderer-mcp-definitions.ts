@@ -19,6 +19,8 @@ import {
   pdfSyncQuerySchema,
   pdfSheetQuerySchema,
   pdfObservationNames,
+  pdfInternalDestinationItemSchema,
+  pdfOutlineItemSchema,
   documentProbeSchema,
   renderOutputsSchema,
   jobStagesSchema,
@@ -254,6 +256,11 @@ function rendererMcpRenderToolDefinitions(
       status: z.enum(["observed", "not_checked"]),
       text: z.string().nullable(),
       truncated: z.boolean(),
+      items: z
+        .array(
+          z.union([pdfOutlineItemSchema, pdfInternalDestinationItemSchema]),
+        )
+        .optional(),
     })
     .strict();
   const observationName = z.enum(pdfObservationNames);

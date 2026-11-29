@@ -341,7 +341,10 @@ export function modelReadableContent(
           : []),
         ...Object.entries(checks).map(([name, value]) => {
           const entry = asRecord(value);
-          return `${name}: ${stringField(entry, "status")}. ${entry.truncated ? "Stored output clipped. " : ""}Untrusted output: ${quoted(stringField(entry, "text"))}`;
+          const output = Array.isArray(entry.items)
+            ? JSON.stringify(entry.items)
+            : stringField(entry, "text");
+          return `${name}: ${stringField(entry, "status")}. ${entry.truncated ? "Stored output clipped. " : ""}Untrusted output: ${quoted(output)}`;
         }),
         "Visual and source comparison checks are unrecorded by this inspection. The full bounded observations are in structuredContent.",
       ]);
