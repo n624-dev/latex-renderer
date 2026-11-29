@@ -353,6 +353,21 @@ describe("Local MCP parity Internal API routes", () => {
       }),
     );
     await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    const containerSample = {
+      sampledAt: "2026-01-01T00:00:00.000Z",
+      memoryPeakBytes: 1024,
+      cpuUsageUs: 0,
+      ioReadBytes: null,
+      ioWriteBytes: null,
+      oomKills: 0,
+    };
+    f.database.jobs.recordStageObservation({
+      jobId,
+      stage: "pdf",
+      generation: 1,
+      rendererMs: 7,
+      containerSample,
+    });
     const cases = [
       [
         "diagnostics?stage=pdf&offset=1&limit=1",
@@ -382,6 +397,21 @@ describe("Local MCP parity Internal API routes", () => {
           inputKind: "source_zip",
           inputFiles: null,
           schemaVersion: 1,
+          workerObservations: [
+            {
+              stage: "pdf",
+              rendererMs: 7,
+              containerSample,
+              runtimePhaseSeconds: {
+                setup: null,
+                compile: null,
+                pdfinfo: null,
+                preview: null,
+              },
+              workCacheFallbackReason: null,
+              containerSampleMissing: false,
+            },
+          ],
         },
       ],
     ] as const;
@@ -397,6 +427,40 @@ describe("Local MCP parity Internal API routes", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject(expected);
     }
+    f.database.jobs.recordStageObservation({
+      jobId,
+      stage: "pdf",
+      generation: 2,
+      rendererMs: 15,
+      containerSample,
+      workCacheUsed: true,
+      telemetry: {
+        runtimePhaseSeconds: { setup: 0, compile: 10 },
+        workCacheFallbackReason: "warm_compile_failed",
+      },
+    });
+    const manifest = await f.request(
+      f.successor.token,
+      "GET",
+      `/jobs/${jobId}/manifest`,
+    );
+    expect(await manifest.json()).toMatchObject({
+      workerObservations: [
+        {
+          generation: 2,
+          containerSample,
+          runtimePhaseSeconds: {
+            setup: 0,
+            compile: 10,
+            pdfinfo: null,
+            preview: null,
+          },
+          workCacheUsed: true,
+          workCacheFallbackReason: "warm_compile_failed",
+          containerSampleMissing: false,
+        },
+      ],
+    });
     expect(
       (
         await f.request(

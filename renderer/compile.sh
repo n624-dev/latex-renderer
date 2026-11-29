@@ -98,6 +98,10 @@ renderer_log=/tmp/renderer-compile.log
 renderer_stage=setup
 renderer_stage_started=$(date +%s)
 renderer_oom_start=$(awk '$1=="oom_kill" {print $2}' /sys/fs/cgroup/memory.events 2>/dev/null || true)
+# The Worker opts into observations on stdout. TeX output goes to the log.
+emit_observation() {
+  if [ "${LATEX_RENDER_TELEMETRY:-0}" = 1 ]; then printf "$@"; fi
+}
 record_stage() {
   renderer_now=$(date +%s)
   renderer_peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || printf unknown)
@@ -116,8 +120,10 @@ record_stage() {
   case "$renderer_peak" in ''|*[!0-9]*) renderer_peak=unknown ;; esac
   case "$renderer_oom" in ''|*[!0-9]*) renderer_oom=unknown ;; esac
   case "$renderer_cpu" in ''|*[!0-9]*) renderer_cpu=unknown ;; esac
+  renderer_elapsed=$((renderer_now-renderer_stage_started))
   printf 'RENDERER_METRIC stage=%s elapsed_seconds=%s memory_peak_bytes=%s oom_kill=%s cpu_usage_usec=%s io_read_write_bytes=%s sampled_temporary_bytes=%s sampled_memory_anon_file_shmem_bytes=%s\n' \
-    "$renderer_stage" "$((renderer_now-renderer_stage_started))" "$renderer_peak" "$renderer_oom" "$renderer_cpu" "$renderer_io" "$renderer_temporary" "$renderer_memory_parts" >> "$renderer_log"
+    "$renderer_stage" "$renderer_elapsed" "$renderer_peak" "$renderer_oom" "$renderer_cpu" "$renderer_io" "$renderer_temporary" "$renderer_memory_parts" >> "$renderer_log"
+  emit_observation 'RENDERER_METRIC stage=%s elapsed_seconds=%s\n' "$renderer_stage" "$renderer_elapsed"
   renderer_stage_started=$renderer_now
 }
 # TeX may need /work/output/compile.log itself when the entrypoint is
@@ -207,11 +213,22 @@ if [ -d /work/seed ] && [ "$render_stage" = pdf ] && [ "${LATEX_FIRST_PREVIEW:-e
   warm_log=/tmp/renderer-warm-compile.log
   # The seed contains only bounded, private files copied by the Worker. TeX
   # sees the same paths as in the earlier run, and must regenerate the PDF.
-  if cp -R --no-preserve=mode /work/seed/. /work/output &&
-      run_latex 60 force > "$warm_log" 2>&1 && [ -s "/work/output/$output_name" ]; then
+  fallback=
+  if ! cp -R --no-preserve=mode /work/seed/. /work/output; then
+    fallback=seed_copy_failed
+  elif run_latex 60 force > "$warm_log" 2>&1; then
+    if [ ! -s "/work/output/$output_name" ]; then fallback=warm_pdf_missing; fi
+  else
+    case $? in
+      124) fallback=warm_compile_timeout ;;
+      *) fallback=warm_compile_failed ;;
+    esac
+  fi
+  if [ -z "$fallback" ]; then
     printf '%s\n' 'renderer: work cache used' >> "$renderer_log"
     cat "$warm_log" >> "$renderer_log"
   else
+    emit_observation 'RENDERER_CACHE_FALLBACK reason=%s\n' "$fallback"
     printf '%s\n' 'renderer: work cache failed, retrying from empty output' >> "$renderer_log"
     find /work/output -mindepth 1 -maxdepth 1 -exec rm -r -- {} +
     mkdir -p /work/output/previews
@@ -286,7 +303,7 @@ esac
 set +e
 record_stage
 renderer_stage=preview
-timeout -s TERM -k 2 60 pdftoppm -f 1 -l 1 -singlefile -png -r 150 /work/output/result.pdf /work/output/previews/page-1
+timeout -s TERM -k 2 60 pdftoppm -f 1 -l 1 -singlefile -png -r 150 /work/output/result.pdf /work/output/previews/page-1 >> "$renderer_log"
 preview_status=$?
 set -e
 if [ "$preview_status" -ne 0 ] && [ "$render_stage" = pdf ] && [ "$svg_requested" = true ]; then

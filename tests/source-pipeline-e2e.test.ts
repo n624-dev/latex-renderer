@@ -7,6 +7,7 @@ import {
   documentProbeSchema,
   type PdfInspectionInput,
 } from "../packages/contracts/src/index.js";
+import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
   artifactStoragePath,
   pdfInspectionUploadDirectory,
@@ -47,6 +48,67 @@ import {
 } from "../apps/renderer-worker/src/memory-plan.js";
 
 describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined ? "deterministic renderer, NOT TeX" : "real TeX container"})`, () => {
+  it.skipIf(realPipelineImage !== undefined)(
+    "reports Runtime timings and missing samples for the published PDF and each SVG attempt",
+    async () => {
+      const f = await sourcePipelineFixture({}, { listenForHttp: false });
+      const identity = {
+        userId: "pipeline_user",
+        scopes: ["mcp:render", "mcp:read"] as const,
+      };
+      try {
+        const { id } = await f.renders.createRender(identity, {
+          inlineSource: pipelineDocument(),
+          outputs: ["pdf", "svg"],
+        });
+        const schema =
+          rendererMcpToolDefinitions(1_000_000).get_render_manifest.outputSchema;
+        const manifest = () => {
+          const result = f.renders.renderManifest(identity, id);
+          schema.parse({
+            operation: "get_render_manifest",
+            success: true,
+            result,
+          });
+          return result;
+        };
+        expect(manifest().workerObservations).toEqual([]);
+        f.failNextSvg(83);
+        await f.runNext();
+        const [pdf, failedSvg] = manifest().workerObservations;
+        expect(pdf).toMatchObject({
+          stage: "pdf",
+          runtimePhaseSeconds: {
+            setup: 0,
+            compile: 2,
+            pdfinfo: 1,
+            preview: null,
+          },
+          workCacheFallbackReason: null,
+          containerSample: null,
+          containerSampleMissing: true,
+        });
+        expect(failedSvg).toMatchObject({
+          stage: "svg",
+          runtimePhaseSeconds: { setup: 0, svg_capture: 3, svg_export: null },
+        });
+        f.renders.retrySvgRender(identity, id, randomUUID());
+        await f.runNext();
+        const [samePdf, retriedSvg] = manifest().workerObservations;
+        expect(samePdf).toEqual(pdf);
+        expect(retriedSvg).toMatchObject({
+          stage: "svg",
+          runtimePhaseSeconds: { setup: 0, svg_capture: 3, svg_export: 4 },
+        });
+        expect(defined(retriedSvg).generation).toBeGreaterThan(
+          defined(failedSvg).generation,
+        );
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
   it("removes an expired attached PDF, report and crop from private storage", async () => {
     const f = await sourcePipelineFixture();
     try {

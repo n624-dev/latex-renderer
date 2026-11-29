@@ -21,7 +21,7 @@ import {
   RendererCleanupDeferred,
   spawnRenderer,
 } from "./docker.js";
-import { generateMetadata } from "./metadata.js";
+import { generateMetadata, observeRendererTelemetry } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
 import { processStagedJob } from "./staged-job-processor.js";
 import { previewPageCount } from "./preview-metadata.js";
@@ -172,7 +172,7 @@ export async function processJob(
       const workCache = deferFirstPreview
         ? await identifyDraftWorkCache(database, config, job, rendererInput)
         : undefined;
-      const warm =
+      const seed =
         workCache &&
         (await loadDraftWorkCache(
           database,
@@ -181,6 +181,7 @@ export async function processJob(
           job.entrypoint,
           workSeed,
         ));
+      const warm = seed === "loaded";
       const spawned = spawnRenderer(
         config,
         job.id,
@@ -199,7 +200,7 @@ export async function processJob(
         job.engine,
       );
       rendererState.spawned = spawned;
-      spawned.process.stdout.resume();
+      const readTelemetry = observeRendererTelemetry(spawned.process.stdout);
       let stderr = "";
       spawned.process.stderr.setEncoding("utf8");
       spawned.process.stderr.on("data", (chunk: string) => {
@@ -462,6 +463,11 @@ export async function processJob(
               created_at: timestamp,
             });
         }
+        const telemetry = readTelemetry();
+        if (!warm) {
+          delete telemetry.workCacheFallbackReason;
+          if (seed !== undefined) telemetry.workCacheFallbackReason = seed;
+        }
         database.jobs.recordStageObservation({
           jobId: job.id,
           stage: "pdf",
@@ -470,8 +476,9 @@ export async function processJob(
           sourcePrepareMs,
           validationMs: Math.round(publishBegan - validationBegan),
           publicationMs: Math.round(performance.now() - publishBegan),
-          workCacheUsed: warm === true,
+          workCacheUsed: warm,
           containerSample: spawned.observation?.(),
+          telemetry,
         });
         const total = publicBytes + (sourceMap?.size ?? 0);
         if (

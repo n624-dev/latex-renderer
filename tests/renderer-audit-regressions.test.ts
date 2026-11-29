@@ -93,7 +93,8 @@ describe("renderer audit regressions", () => {
         await executable(
           join(bin, "latexmk"),
           `
-const fs = require('node:fs'), path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 const args = process.argv.slice(2);
 const out = args.find(x => x.startsWith('-outdir=')).slice(8);
 const name = args.find(x => x.startsWith('-jobname='))?.slice(9) ?? path.basename(args.at(-1)).replace(/\\.[^.]*$/, '');
@@ -116,7 +117,8 @@ fs.writeFileSync(path.join(out, name + '.pdf'), '%PDF-1.4\\n');
 fs.writeFileSync(path.join(out, name + '.synctex.gz'), 'map');
 fs.writeFileSync(path.join(out, name + '.log'), 'TeX-owned log');
 if (name === 'objects') fs.writeFileSync(path.join(out, 'objects.meta'), 'capture metadata');
-console.log('renderer stdout');`,
+console.log('renderer stdout');
+console.log('RENDERER_METRIC stage=compile elapsed_seconds=999');`,
         );
         await executable(
           join(bin, "pdfinfo"),
@@ -125,7 +127,7 @@ console.log('renderer stdout');`,
         await executable(
           join(bin, "pdftoppm"),
           `
-const fs = require('node:fs');
+import fs from 'node:fs';
 const args=process.argv.slice(2), prefix = args.at(-1);
 if(!args.includes('-singlefile')||args[args.indexOf('-f')+1]!=='1'||args[args.indexOf('-l')+1]!=='1')process.exit(95);
 fs.writeFileSync(prefix + '.png', 'preview');`,
@@ -134,9 +136,10 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
           join(bin, "lualatex"),
           "process.exit(99); // SVG capture must use the multi-pass latexmk path",
         );
-        await executable(
+        await writeFile(
           join(opt, "renderer/export-svg.pl"),
-          "process.exit(0);",
+          "#!/bin/sh\nexit 0\n",
+          { mode: 0o700 },
         );
         const original = await readFile(
           new URL("../renderer/compile.sh", import.meta.url),
@@ -154,7 +157,7 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
         );
         const scriptPath = join(root, "compile.sh");
         await writeFile(scriptPath, script);
-        await execute("sh", [scriptPath], {
+        const { stdout } = await execute("sh", [scriptPath], {
           timeout: 10_000,
           env: {
             ...process.env,
@@ -164,6 +167,7 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
             LATEX_OUTPUTS: outputs,
             LATEX_RENDER_STAGE: firstPreview === "deferred" ? "pdf" : "all",
             LATEX_FIRST_PREVIEW: firstPreview ?? "eager",
+            LATEX_RENDER_TELEMETRY: "1",
             TEST_ENGINE: renderEngineSchema.parse(
               engine ?? defaultRenderEngine,
             ),
@@ -174,6 +178,27 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
             TEST_ENTRYPOINT_ABSOLUTE: join(work, "input", entrypoint),
           },
         });
+        assert.match(
+          stdout,
+          /^RENDERER_METRIC stage=compile elapsed_seconds=\d+$/m,
+        );
+        assert.match(
+          stdout,
+          /^RENDERER_METRIC stage=pdfinfo elapsed_seconds=\d+$/m,
+        );
+        assert.doesNotMatch(stdout, /elapsed_seconds=999/);
+        assert.equal(
+          stdout.includes("stage=preview "),
+          firstPreview !== "deferred",
+        );
+        assert.equal(stdout.includes("stage=svg_capture "), outputs.includes("svg"));
+        assert.equal(stdout.includes("stage=svg_export "), outputs.includes("svg"));
+        if (workCache === "fallback")
+          assert.match(
+            stdout,
+            /^RENDERER_CACHE_FALLBACK reason=warm_compile_failed$/m,
+          );
+        else assert.doesNotMatch(stdout, /RENDERER_CACHE_FALLBACK/);
         assert.equal(
           await readFile(join(work, "output/result.pdf"), "utf8"),
           "%PDF-1.4\n",
@@ -270,7 +295,7 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
         await executable(join(bin, "pdfinfo"), "console.log('Pages: 4');");
         await executable(
           join(bin, "pdftocairo"),
-          "require('node:fs').writeFileSync(process.argv.at(-1), '<svg width=\"10pt\" height=\"10pt\"></svg>');",
+          "import { writeFileSync } from 'node:fs'; writeFileSync(process.argv.at(-1), '<svg width=\"10pt\" height=\"10pt\"></svg>');",
         );
         await executable(
           join(bin, "synctex"),
