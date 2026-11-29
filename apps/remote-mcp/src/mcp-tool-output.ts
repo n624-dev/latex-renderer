@@ -350,13 +350,18 @@ export function modelReadableContent(
       ]);
     case "get_render_diagnostics":
       return diagnosticsContent(locale, recordField(result, "diagnostics"));
-    case "probe_document_requirements":
+    case "probe_document_requirements": {
+      const evidence = recordField(result, "evidence");
       return textContent([
         `Probe ${stringField(result, "probeId")}: ${stringField(result, "state")}; Runtime ${stringField(result, "runtimeDigest")}.`,
+        ...(typeof evidence.outcome === "string"
+          ? [`Synthetic document outcome: ${evidence.outcome}.`]
+          : []),
         ...(typeof result.code === "string"
           ? [result.code]
           : ["Repeat the same input to read the result."]),
       ]);
+    }
     case "get_render_preview_sheet": {
       const sheet = recordField(result, "sheet");
       return textContent([
