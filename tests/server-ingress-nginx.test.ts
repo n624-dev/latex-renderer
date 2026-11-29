@@ -1,14 +1,22 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer as httpServer } from "node:http";
 import { createServer as tcpServer } from "node:net";
 import { request } from "node:https";
 import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { renderServerIngressNginx } from "../packages/server-setup-core/src/index.mjs";
+import { publicRoutingCases } from "./fixtures/public-routing.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
 const local = {
@@ -77,26 +85,99 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
     "validates and serves the generated config, rejecting spoofed headers, wrong hosts and unavailable upstreams",
     async () => {
       const fixture = ingressTlsFixture();
-      const root = mkdtempSync(join(tmpdir(), "renderer-ingress-nginx-"));
-      const statusSocket = join(root, "fixture-status.sock");
+      const root = mkdtempSync(join(tmpdir(), "lr-nginx-"));
+      const statusSocket = join(root, "status.sock");
       const status = httpServer((_request, response) => {
+        response.setHeader("X-Fixture-Upstream", "status");
         response.setHeader("content-type", "application/json");
         response.end(JSON.stringify({ status: "ok" }));
       });
       status.listen(statusSocket);
       await once(status, "listening");
-      const upstream = httpServer((req, res) => {
-        res.setHeader("content-type", "application/json");
-        res.end(
-          JSON.stringify({ status: "ok", path: req.url, headers: req.headers }),
+      const services = [
+        [3100, "renderer"],
+        [3101, "web"],
+        [3102, "admin"],
+        [3104, "mcp"],
+      ] as const;
+      const upstreams = new Map(
+        services.map(([port, service]) => [
+          port.toString(),
+          httpServer((req, res) => {
+            res.setHeader("X-Fixture-Upstream", service);
+            res.setHeader("Content-Type", "application/json");
+            res.end(
+              JSON.stringify({
+                status: "ok",
+                path: req.url,
+                method: req.method,
+                headers: req.headers,
+              }),
+            );
+          }),
+        ]),
+      );
+      const closeUpstreams = () =>
+        Promise.all(
+          [...upstreams.values()].map(
+            (upstream) =>
+              new Promise<void>((resolve) => {
+                upstream.closeAllConnections();
+                upstream.close(() => resolve());
+              }),
+          ),
         );
-      });
-      upstream.listen(0, "127.0.0.1");
-      await once(upstream, "listening");
-      const upstreamPort = (upstream.address() as { port: number }).port;
-      const port = await availablePort();
       let child: ReturnType<typeof spawn> | undefined;
+      let gateway: ReturnType<typeof spawn> | undefined;
       try {
+        for (const upstream of upstreams.values()) {
+          upstream.listen(0, "127.0.0.1");
+          await once(upstream, "listening");
+        }
+        const gatewayPort = await availablePort();
+        gateway = spawn(
+          process.execPath,
+          [
+            fileURLToPath(
+              new URL(
+                "../apps/standalone-gateway/dist/server.js",
+                import.meta.url,
+              ),
+            ),
+          ],
+          {
+            env: { DEPLOYMENT_MODE: "standalone", PORT: String(gatewayPort) },
+            stdio: ["ignore", "ignore", "inherit"],
+          },
+        );
+        let gatewayReady = false;
+        for (
+          let attempt = 0;
+          attempt < 100 && gateway.exitCode === null;
+          attempt++
+        ) {
+          try {
+            const response = await fetch(
+              `http://127.0.0.1:${gatewayPort}/api/v1/health`,
+              {
+                signal: AbortSignal.timeout(500),
+              },
+            );
+            gatewayReady = response.ok;
+            await response.body?.cancel();
+            if (gatewayReady) break;
+          } catch {
+            /* bounded Gateway startup */
+          }
+          await delay(20);
+        }
+        expect(gatewayReady).toBe(true);
+        const port = await availablePort();
+        mkdirSync(join(root, "docs"));
+        writeFileSync(
+          join(root, "docs", "routing-fixture.html"),
+          "static fixture",
+        );
         let config = renderServerIngressNginx({
           ...local,
           publicOrigin: `https://localhost:${port}`,
@@ -114,27 +195,58 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             "/etc/latex-renderer/secrets/https-key.pem",
             fixture.keyPath,
           )
+          .replaceAll("/opt/latex-renderer/current/apps/public-web/dist", root)
           .replace(
-            /http:\/\/127\.0\.0\.1:310[0-5]/g,
-            `http://127.0.0.1:${upstreamPort}`,
+            /http:\/\/127\.0\.0\.1:(310[0-5])/g,
+            (_, originalPort: string) => {
+              if (originalPort === "3105")
+                return `http://127.0.0.1:${gatewayPort}`;
+              const address = upstreams.get(originalPort)?.address();
+              if (!address || typeof address === "string")
+                throw new Error(`Missing fixture upstream ${originalPort}`);
+              return `http://127.0.0.1:${address.port}`;
+            },
           );
         const path = join(root, "nginx.conf");
-        writeFileSync(
-          path,
-          `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${config} }`,
-        );
-        const checked = spawnSync("nginx", ["-t", "-p", root, "-c", path], {
+        const writeConfig = (server: string) =>
+          writeFileSync(
+            path,
+            `daemon off;
+master_process off;
+pid ${root}/pid;
+error_log stderr error;
+events {}
+http {
+  access_log off;
+  client_body_temp_path ${root}/body;
+  proxy_temp_path ${root}/proxy;
+  fastcgi_temp_path ${root}/fastcgi;
+  uwsgi_temp_path ${root}/uwsgi;
+  scgi_temp_path ${root}/scgi;
+  set_real_ip_from 127.0.0.1;
+  real_ip_header X-Forwarded-For;
+  ${server}
+}`,
+          );
+        writeConfig(config);
+        const nginxArgs = ["-e", "stderr", "-p", root, "-c", path];
+        const checked = spawnSync("nginx", ["-t", ...nginxArgs], {
           encoding: "utf8",
           timeout: 5000,
         });
         expect(checked.stderr).not.toMatch(/\[emerg\]/);
         expect(checked.status).toBe(0);
-        child = spawn("nginx", ["-p", root, "-c", path], { stdio: "ignore" });
+        child = spawn("nginx", nginxArgs, { stdio: "ignore" });
         const get = (
           headers: Record<string, string> = {},
           route = "/api/v1/ingress-fixture",
+          method = "GET",
         ) =>
-          new Promise<{ status: number; body: string }>((resolve, reject) => {
+          new Promise<{
+            status: number;
+            body: string;
+            headers: import("node:http").IncomingHttpHeaders;
+          }>((resolve, reject) => {
             const call = request(
               {
                 hostname: "127.0.0.1",
@@ -142,6 +254,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                 port,
                 ca: fixture.certificate,
                 path: route,
+                method,
                 headers: { Host: `localhost:${port}`, ...headers },
                 agent: false,
                 timeout: 2000,
@@ -153,7 +266,11 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                   (chunk: Buffer) => (body += chunk.toString()),
                 );
                 response.on("end", () =>
-                  resolve({ status: response.statusCode ?? 0, body }),
+                  resolve({
+                    status: response.statusCode ?? 0,
+                    body,
+                    headers: response.headers,
+                  }),
                 );
               },
             );
@@ -199,12 +316,49 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         const health = await get({}, "/api/v1/health");
         expect(health.status).toBe(200);
         expect(JSON.parse(health.body)).toEqual({ status: "ok" });
-        for (const localRoute of [
-          "local-operation",
-          "local-revoke",
-          "local-download/",
-        ])
-          expect((await get({}, `/mcp/relay/${localRoute}`)).status).toBe(404);
+        for (const routing of publicRoutingCases) {
+          const { method, path, standalone } = routing;
+          const response = await get({}, path, method);
+          const label = `${method} ${path}`;
+          const target = response.headers["x-fixture-upstream"];
+          if (standalone === "redirect") {
+            expect(response.status, label).toBe(301);
+            expect(response.headers.location, label).toBe(
+              `https://localhost:${port}${path}/`,
+            );
+          } else if (standalone === "deny") {
+            expect(response.status, label).toBe(404);
+            expect(target, label).toBeUndefined();
+          } else if (standalone === "gateway") {
+            expect(response.status, label).toBe(routing.gatewayStatus);
+            expect(response.headers["cache-control"], label).toContain(
+              "no-store",
+            );
+          } else if (standalone === "static") {
+            expect(response.status, label).toBe(200);
+            expect(response.body, label).toBe("static fixture");
+            expect(response.headers["cache-control"], label).toContain(
+              "must-revalidate",
+            );
+            expect(target, label).toBeUndefined();
+          } else {
+            expect(response.status, label).toBe(200);
+            expect(target, label).toBe(standalone);
+            if (standalone !== "status")
+              expect(JSON.parse(response.body), label).toMatchObject({
+                method,
+                path,
+              });
+          }
+        }
+        const loginStatuses: number[] = [];
+        for (let attempt = 0; attempt < 8; attempt++) {
+          loginStatuses.push(
+            (await get({}, "/auth/password/login", "POST")).status,
+          );
+        }
+        expect(loginStatuses).toContain(429);
+        expect((await get({}, "/admin/api/v1/me")).status).toBe(200);
         expect((await get({ Host: "wrong.test" })).status).toBe(421);
         // The host health adapter uses normal CA trust, not rejectUnauthorized=false.
         const code = `import {checkIngressHttpsHealth} from ${JSON.stringify(new URL("../deploy/scripts/server-ingress.mjs", import.meta.url).href)};await checkIngressHttpsHealth(process.argv[1]);`;
@@ -245,14 +399,22 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           { env: untrustedEnv, stdio: "ignore" },
         );
         expect((await once(untrusted, "exit"))[0]).not.toBe(0);
-        const conflict = spawnSync("nginx", ["-p", root, "-c", path], {
+        const conflict = spawnSync("nginx", nginxArgs, {
           encoding: "utf8",
           timeout: 5000,
         });
         expect(conflict.error).toBeUndefined();
         expect(conflict.status).not.toBe(0);
         expect(conflict.stderr).toMatch(/bind.*failed/);
-        await new Promise<void>((resolve) => upstream.close(() => resolve()));
+        await new Promise<void>((resolve) => status.close(() => resolve()));
+        const gatewayHealth = await get({}, "/api/v1/health");
+        expect(gatewayHealth.status).toBe(200);
+        expect(gatewayHealth.headers["cache-control"]).toContain("no-store");
+        expect((await get({}, "/health")).headers["x-fixture-upstream"]).toBe(
+          "web",
+        );
+        expect((await get({}, "/health/rendering")).status).toBe(502);
+        await closeUpstreams();
         expect((await get()).status).toBe(502);
         // Prove LAN denial is not bypassed by an inherited realip configuration.
         child.kill("SIGTERM");
@@ -277,11 +439,8 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             "/etc/latex-renderer/secrets/https-key.pem",
             fixture.keyPath,
           );
-        writeFileSync(
-          path,
-          `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${lan} }`,
-        );
-        child = spawn("nginx", ["-p", root, "-c", path], { stdio: "ignore" });
+        writeConfig(lan);
+        child = spawn("nginx", nginxArgs, { stdio: "ignore" });
         let denied = false;
         for (let attempt = 0; attempt < 50; attempt++) {
           try {
@@ -300,8 +459,15 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           child.kill("SIGTERM");
           await once(child, "exit");
         }
-        upstream.closeAllConnections();
-        await new Promise<void>((resolve) => upstream.close(() => resolve()));
+        if (
+          gateway &&
+          gateway.exitCode === null &&
+          gateway.signalCode === null
+        ) {
+          gateway.kill("SIGTERM");
+          await once(gateway, "exit");
+        }
+        await closeUpstreams();
         status.closeAllConnections();
         await new Promise<void>((resolve) => status.close(() => resolve()));
         fixture.cleanup();

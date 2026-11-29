@@ -24,8 +24,9 @@
     "test:browser:built": "vitest run --config vitest.browser.config.ts",
     "test:watch": "vitest",
     "lint": "eslint .",
+    "check:routing": "node deploy/scripts/generate-public-routing.mjs --check",
     "check:docs": "tsx docs-check.ts",
-    "check": "pnpm typecheck && pnpm build:workspaces && pnpm check:docs && pnpm test && pnpm lint",
+    "check": "pnpm typecheck && pnpm build:workspaces && pnpm check:routing && pnpm check:docs && pnpm test && pnpm lint",
     "format": "prettier --write ."
   },
   "devDependencies": {
