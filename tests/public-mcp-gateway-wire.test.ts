@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,11 +16,13 @@ import {
   type RendererRelayDownloadTarget,
 } from "../packages/contracts/src/index.js";
 import { RelayRpc } from "../packages/shared/src/relay-rpc.js";
+import type { ResourceLimits } from "../packages/shared/src/resource-limits.js";
 import {
   RemoteOAuthService,
   RemoteRenderService,
 } from "../packages/remote-mcp-core/src/index.js";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
+import { zipStoredFiles } from "../apps/admin-web/src/assets/render-script.js";
 import { createGatewayAgentSockets } from "../apps/public-mcp-gateway/src/agent-sockets.js";
 import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairing.js";
 import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
@@ -40,6 +42,7 @@ import {
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
 import { publicGatewayBearer } from "./helpers/public-mcp.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
+import { sourceLimitFiles } from "./helpers/source-limit-files.js";
 import { createRemoteMcpApp } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
@@ -134,6 +137,7 @@ async function toolRequest<T>(
 function catalogFixture(
   store: SqliteConnectionStore,
   transport?: DispatchTransport,
+  maxSourceBytes = 20 * 1024 ** 2,
 ) {
   const scopes = [
     "mcp:read",
@@ -161,7 +165,7 @@ function catalogFixture(
     ),
     references,
     maxRequestBytes: 1024 * 1024,
-    maxSourceBytes: 20 * 1024 * 1024,
+    maxSourceBytes,
     transport: (id) => store.transport(id),
   });
   return {
@@ -201,7 +205,10 @@ function returnedReference(reply: ToolReply, field: string) {
   return object.id;
 }
 
-async function rendererFixture() {
+async function rendererFixture(
+  resourceLimits?: ResourceLimits,
+  publicMaxBytes?: number,
+) {
   const storage = await mkdtemp(join(tmpdir(), "public-mcp-renderer-"));
   const database = new RendererDatabase(":memory:");
   const store = new SqliteConnectionStore(":memory:");
@@ -230,6 +237,8 @@ async function rendererFixture() {
       issuer,
       100,
       1024 ** 3,
+      join(storage, "environment"),
+      resourceLimits,
     );
     const mcp = createRemoteMcpHandler(renders, "test");
     const oauth = new RemoteOAuthService(database, issuer, resource);
@@ -286,10 +295,12 @@ async function rendererFixture() {
         expect(response.status).toBe(200);
         return response.json() as Promise<unknown>;
       },
+      publicMaxBytes,
     );
     return {
       database,
       renders,
+      storage,
       userId,
       gateway,
       direct: (name: string, args: Record<string, unknown>) =>
@@ -445,6 +456,137 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
 }
 
 describe("public gateway wire", () => {
+  it("preserves selected Renderer capabilities and enforces the distinct public upload ceiling", async () => {
+    const publicMaxBytes = 1024 ** 2;
+    const instanceMaxBytes = 24 * 1024 ** 2;
+    await using fixture = await rendererFixture(
+      {
+        maxUploadBytes: instanceMaxBytes,
+        maxExtractedBytes: 30 * 1024 ** 2,
+        maxFileCount: 501,
+        maxZipEntries: 600,
+      },
+      publicMaxBytes,
+    );
+    const { database, direct, gateway, storage } = fixture;
+    const capabilities = await direct("get_renderer_capabilities", {});
+    const sourceLimits = {
+      inlineBytes: 64 * 1024,
+      directBytes: 4 * 1024 ** 2,
+      directFiles: 100,
+      directFileBytes: 1024 ** 2,
+      uploadBytes: instanceMaxBytes,
+      files: 501,
+      fileBytes: instanceMaxBytes,
+      chunkBytes: 512 * 1024,
+    };
+    const limitsResult = {
+      result: {
+        structuredContent: { result: { capabilities: { sourceLimits } } },
+      },
+    };
+    expect(capabilities).toMatchObject(limitsResult);
+    expect(await gateway.call("get_renderer_capabilities", {})).toMatchObject(
+      limitsResult,
+    );
+    const accepted = { result: { structuredContent: { success: true } } };
+    const files = sourceLimitFiles(101);
+    expect(
+      await gateway.call("create_source", { files: files.slice(0, 100) }),
+    ).toMatchObject(accepted);
+    expect(await direct("create_source", { files })).not.toMatchObject(
+      accepted,
+    );
+    expect(await gateway.call("create_source", { files })).toMatchObject({
+      result: {
+        structuredContent: {
+          success: false,
+          error: { code: "invalid_operation" },
+        },
+      },
+    });
+
+    const uploadZip = async (count: number) => {
+      const archive = Buffer.from(
+        zipStoredFiles(
+          sourceLimitFiles(count).map(({ path, text }) => ({
+            name: path,
+            bytes: Buffer.from(text),
+          })),
+          count,
+        ),
+      );
+      const sha256 = createHash("sha256").update(archive).digest("hex");
+      const reservation = await gateway.call("begin_source_upload", {
+        expectedBytes: archive.length,
+        sha256,
+      });
+      const upload = reservation.result.structuredContent.result?.upload;
+      if (!isRecord(upload) || typeof upload.uploadId !== "string")
+        throw new Error("Missing upload reference");
+      const { uploadId } = upload;
+      expect(uploadId).toMatch(/^lrref_/);
+      expect(
+        await gateway.call("upload_source_chunk", {
+          uploadId,
+          offset: 0,
+          base64: archive.toString("base64"),
+        }),
+      ).toMatchObject(accepted);
+      const sourceId = gateway.open(uploadId);
+      const uploadRoot = join(storage, "sources", sourceId);
+      expect(await readdir(join(uploadRoot, ".chunks"))).toEqual(["0"]);
+      return {
+        sourceId,
+        uploadRoot,
+        result: await gateway.call("finalize_source_upload", { uploadId }),
+      };
+    };
+    const withinLimit = await uploadZip(sourceLimits.files);
+    expect(withinLimit.result).toMatchObject({
+      result: {
+        structuredContent: {
+          success: true,
+          result: { source: { status: "ready" } },
+        },
+      },
+    });
+    const overLimit = await uploadZip(sourceLimits.files + 1);
+    expect(overLimit.result).toMatchObject({
+      result: {
+        structuredContent: {
+          success: false,
+          error: { code: "ZIP_TOO_MANY_FILES" },
+        },
+      },
+    });
+    expect(database.sources.get(overLimit.sourceId)).toBeUndefined();
+    await expect(readdir(overLimit.uploadRoot)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(
+      database.raw.prepare("SELECT COUNT(*) AS n FROM jobs").get(),
+    ).toEqual({
+      n: 0,
+    });
+
+    const beforeDenied = gateway.forward.mock.calls.length;
+    const upload = {
+      expectedBytes: publicMaxBytes + 1,
+      sha256: "f".repeat(64),
+    };
+    expect(await gateway.call("begin_source_upload", upload)).toMatchObject({
+      result: {
+        structuredContent: {
+          success: false,
+          error: { code: "invalid_operation" },
+        },
+      },
+    });
+    expect(gateway.forward).toHaveBeenCalledTimes(beforeDenied);
+    expect(await direct("begin_source_upload", upload)).toMatchObject(accepted);
+  });
+
   it("executes all reference and null combinations for both adoption IDs and rejects either omission", async () => {
     await using fixture = await rendererFixture();
     const { gateway } = fixture;
