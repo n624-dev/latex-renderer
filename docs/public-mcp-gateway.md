@@ -1,6 +1,6 @@
 # Public MCP gateway
 
-The gateway connects ChatGPT to a LaTeX Renderer installation over public HTTPS or an outbound agent. The selected installation retains ownership of projects, jobs, and files. The gateway database holds connection and authorization records in an independent SQLite database. Existing direct MCP, CLI, and Web connections continue to use the installation's own URL and credentials.
+The gateway connects ChatGPT and hosted Claude to a LaTeX Renderer installation over public HTTPS or an outbound agent. The selected installation retains ownership of projects, jobs, and files. The gateway database holds connection and authorization records in an independent SQLite database. Existing direct MCP, CLI, and Web connections continue to use the installation's own URL and credentials.
 
 ## Connection and authorization
 
@@ -16,7 +16,13 @@ The gateway connects ChatGPT to a LaTeX Renderer installation over public HTTPS 
 
 Use a private backup directory and an age recipient dedicated to the gateway. Keep the credential encryption and token derivation keys with the gateway's separately managed secrets. Encrypted backups expire after seven days. When restoring a backup with incomplete revocation history, keep the saved profile IDs and require new user approvals before accepting commands. Disable restored agent transports and register fresh agent keys with the installations' existing identity keys. Never replace the Renderer DB with a gateway backup.
 
-The gateway handles file bytes in transit so that it can transfer them to the authorized destination. The deployed reverse proxy, monitoring, and crash handling must preserve the same data boundary as the application. Keep request bodies, downloads, secrets and protected URLs out of persistent logs and caches.
+## Privacy and data handling
+
+The gateway handles tool requests, results and file bytes in transit. It does not persist document, attachment, or artifact contents. The selected Renderer retains those files. Your AI service handles the content it sends and receives under its own terms.
+
+The gateway stores connection and authorization identifiers, the mapping to your Renderer profile, and encrypted credentials for HTTPS connections. Disconnect or forget a connection at `/oauth/connection`. This leaves your documents on Renderer. For privacy questions or requests to remove connection data, email <contact@n624.jp>.
+
+The deployed reverse proxy, monitoring, and crash handling must preserve the same data boundary as the application. Keep request bodies, downloads, secrets and protected URLs out of persistent logs and caches.
 
 ## Install the gateway on a prepared host
 
@@ -31,6 +37,16 @@ For the project-operated gateway, set `GATEWAY_PUBLIC_ORIGIN=https://latex-mcp.n
 For ChatGPT with the gateway's exact issuer identification enabled, confirm the redirect in the MCP settings. The stable DCR callback is `https://chatgpt.com/connector_platform_oauth_redirect`. The stable CIMD client and key URLs are `https://chatgpt.com/oauth/client.json` and `https://chatgpt.com/oauth/jwks.json`. Only add approved exact URLs. Keep the origin listening on loopback and configure the reverse proxy to overwrite the client-address header used for registration rate limits.
 
 For hosted Claude, add `https://claude.ai/api/mcp/auth_callback` as an exact entry in the `dcr` list in `GATEWAY_CLIENTS_FILE`. Select dynamic client registration for the directory listing or **Register automatically** when testing a custom connector. The gateway challenges for `mcp:read mcp:render` on the first request. Claude Code continues to use the installation's direct MCP connection.
+
+## Hosted Claude release
+
+- Update the version in [the Claude manifest](../integrations/latex-renderer/.claude-plugin/plugin.json) with the root package version before tagging. `pnpm build:authoring-plugin` builds the Claude ZIP from the checked-in [plugin folder](../integrations/latex-renderer/README.md), uses its manifest and connector URL for the public ChatGPT ZIP, and builds the existing direct-connection authoring ZIP. The release workflow checksums and attests each archive.
+- Use the versioned GitHub folder `integrations/latex-renderer` at the corresponding release tag for the Claude Plugin bundle. Submit the connector separately under the same publisher, using the fixed URL `https://latex-mcp.n624.jp/mcp` from `.mcp.json` in both submissions. Installing the plugin and authorizing the connector are separate actions.
+- The bundle's 512 px PNG uses the [site favicon](../apps/admin-web/public/favicon.svg). Re-export it if that artwork changes.
+- The gateway offers native delivery for available PDFs, PNG previews and saved TeX ZIPs on MCP revision `2026-07-28` when the call declares the files download capability. It uses the existing authorized HTTPS download path for both Renderer transports. Download URLs expire after ten minutes by default. Repeat the original read operation to reissue expired links. Verify delayed and resumed retrieval in hosted Claude before deciding whether the operator should adjust the lifetime.
+- A custom connector can test OAuth and tool calls. Native delivery needs a directory-linked connector, Anthropic approval for `latex-mcp.n624.jp` as a file host, and an eligible account with downloads enabled. The repository contains the bundle and download protocol implementation. The release workflow, hosted end-to-end acceptance with both Renderer transports, host and account approval, directory review and publication still need verification. Native uploads are pending.
+
+See the [Claude publishing guide](https://claude.com/docs/directory/publish) and [file transfer requirements](https://claude.com/docs/connectors/building/files).
 
 ## Monitor credential cleanup
 

@@ -236,7 +236,7 @@ describe("Markdown public documentation", () => {
   it("keeps detailed AI guidance outside the minimal Skill entry point", () => {
     const page = integrationsDocsPage();
     const skill = readFileSync(
-      new URL("../integrations/latex-renderer/SKILL.md", import.meta.url),
+      new URL("../integrations/latex-renderer/skills/latex-renderer/SKILL.md", import.meta.url),
       "utf8",
     );
 

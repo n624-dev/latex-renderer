@@ -153,6 +153,7 @@ export function createGateway(options: {
     references,
     maxRequestBytes: limits.maxBodyBytes,
     maxSourceBytes: limits.maxSourceBytes,
+    maxDownloadBytes: limits.maxDownloadBytes,
     transport: (id) => store.transport(id),
     download: downloads.link,
   });

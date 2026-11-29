@@ -151,7 +151,7 @@ await Promise.all([
   cp(join(repository, "client/README.md"), join(payloadRoot, "README.md")),
   cp(join(repository, "LICENSE"), join(payloadRoot, "LICENSE")),
   cp(
-    join(repository, "integrations/latex-renderer"),
+    join(repository, "integrations/latex-renderer/skills/latex-renderer"),
     join(payloadRoot, "skill"),
     { recursive: true },
   ),

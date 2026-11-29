@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
-import { readZipTextFiles } from "./fixtures/zip-text-files.mjs";
+import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
 import guideFiles from "../packages/contracts/src/authoring-guide-files.json" with { type: "json" };
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
@@ -2640,21 +2640,76 @@ describe("Remote MCP HTTP server", () => {
       },
     );
     const output = join(packageRoot, "client-dist");
-    const [archive] = await readdir(output);
-    if (
-      !archive?.startsWith("latex-renderer-authoring-plugin-") ||
-      !archive.endsWith(".zip")
-    )
-      throw new Error("Authoring plugin archive was not built");
-    const packaged = await readZipTextFiles(join(output, archive));
+    const { version } = JSON.parse(await readFile("package.json", "utf8")) as {
+      version: string;
+    };
+    const archivePath = (name: string) =>
+      join(output, `latex-renderer-${name}-plugin-${version}.zip`);
+    const [packaged, chatgpt, claude] = await Promise.all([
+      readZipTextFiles(archivePath("authoring")),
+      readZipTextFiles(archivePath("chatgpt")),
+      readZipTextFiles(archivePath("claude")),
+    ]);
     expect(JSON.parse(packaged.get("mcp.json") ?? "")).toMatchObject({
       mcpServers: {
         "latex-renderer": {
           type: "streamable-http",
           url: "https://latex-render.n624.jp/mcp",
+          extensions: {
+            "com.openai": {
+              auth: { defaultScopes: ["mcp", "mcp:read", "mcp:render"] },
+            },
+          },
         },
       },
     });
+    expect(JSON.parse(chatgpt.get("mcp.json") ?? "")).toMatchObject({
+      mcpServers: {
+        "latex-renderer": {
+          type: "streamable-http",
+          url: "https://latex-mcp.n624.jp/mcp",
+          extensions: {
+            "com.openai": {
+              auth: { defaultScopes: ["mcp:read", "mcp:render"] },
+            },
+          },
+        },
+      },
+    });
+    expect(JSON.parse(claude.get(".mcp.json") ?? "")).toEqual({
+      mcpServers: {
+        "latex-renderer": {
+          type: "http",
+          url: "https://latex-mcp.n624.jp/mcp",
+        },
+      },
+    });
+    expect(
+      JSON.parse(claude.get(".claude-plugin/plugin.json") ?? ""),
+    ).toMatchObject({
+      name: "latex-renderer",
+      version,
+      license: "Apache-2.0",
+    });
+    const pluginRoot = join(packageRoot, "integrations/latex-renderer");
+    const paths = (
+      await readdir(pluginRoot, { recursive: true, withFileTypes: true })
+    )
+      .filter((entry) => entry.isFile())
+      .map((entry) =>
+        join(entry.parentPath, entry.name)
+          .slice(pluginRoot.length + 1)
+          .replaceAll("\\", "/"),
+      );
+    expect([...claude.keys()].sort()).toEqual(paths.sort());
+    const claudeBytes = await readZipBytes(
+      await readFile(archivePath("claude")),
+    );
+    for (const path of paths)
+      expect(claudeBytes.get(path)).toEqual(
+        await readFile(join(pluginRoot, path)),
+      );
+    expect(claude.get("LICENSE")).toBe(await readFile("LICENSE", "utf8"));
     const versions = new Set<unknown>();
     let requestId = 0;
     for (const [topic, file] of Object.entries(guideFiles)) {
@@ -2665,6 +2720,8 @@ describe("Remote MCP HTTP server", () => {
       );
       const body = packaged.get("skills/latex-renderer/" + file);
       expect(body).toBeTruthy();
+      expect(chatgpt.get("skills/latex-renderer/" + file)).toBe(body);
+      expect(claude.get("skills/latex-renderer/" + file)).toBe(body);
       expect(guide).toMatchObject({
         topic,
         body,
