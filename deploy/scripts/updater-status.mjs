@@ -61,10 +61,16 @@ export async function updaterStatus({
   }
 }
 
+export function applicationOutcome(operation) {
+  return operation.status === "failed" && operation.interrupted === true
+    ? "interrupted"
+    : operation.status;
+}
+
 export function updateOutcome(operation, updater, now = Date.now()) {
   if (operation.status !== "succeeded")
     return {
-      application: operation.status,
+      application: applicationOutcome(operation),
       updater: "not-confirmed",
       complete: false,
     };
