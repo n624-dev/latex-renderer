@@ -49,7 +49,7 @@ import {
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
 } from "@latex-renderer/database";
-import { AppError, type ResourceLimits } from "@latex-renderer/shared";
+import { AppError, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import {
@@ -5852,7 +5852,7 @@ describe("Remote MCP HTTP server", () => {
       .spyOn(rendererStage, "runRendererStage")
       .mockImplementationOnce(
         async (_db, _config, _job, _input, output, options) => {
-          expect(options.inspectionArguments).toEqual(["paged", "navigation"]);
+          expect(options.inspectionArguments).toEqual(["paged", "navigation", "metadata"]);
           await writeFile(
             join(output, "navigation-data"),
             JSON.stringify(navigation),
@@ -5862,6 +5862,8 @@ describe("Remote MCP HTTP server", () => {
               writeFile(join(output, name), prefixes[name] + tails[name]),
             ),
           );
+          await writeFile(join(output, "pdf-info-metadata"), "Title: Example\n");
+          await writeFile(join(output, "pdf-xmp-metadata"), "x".repeat(16_385));
           return { exitCode: 0, timedOut: false, stderr: "" };
         },
       );
@@ -5883,6 +5885,15 @@ describe("Remote MCP HTTP server", () => {
       totalPages: 100,
       pageDetailsThrough: 100,
     });
+    expect(report?.checks["pdf-info-metadata"]).toMatchObject({
+      text: `sha256:${sha256Hex("Title: Example\n")}`,
+      truncated: false,
+    });
+    expect(report?.checks["pdf-xmp-metadata"]).toMatchObject({
+      text: null,
+      truncated: true,
+    });
+    expect(report?.nextCursors).not.toHaveProperty("pdf-xmp-metadata");
     for (const name of checks) {
       expect(report?.checks[name]).toMatchObject({
         text: prefixes[name],
@@ -5945,6 +5956,7 @@ describe("Remote MCP HTTP server", () => {
         `UPDATE pdf_inspections SET inspector_version=3,
       result_json=json_remove(json_set(result_json,'$.version',3),
       '$.checks.outlines','$.checks.internal-destinations',
+      '$.checks.pdf-info-metadata','$.checks.pdf-xmp-metadata',
       '$.continuations.outlines','$.continuations.internal-destinations') WHERE id=?`,
       )
       .run(claim.id);

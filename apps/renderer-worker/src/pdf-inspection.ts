@@ -24,7 +24,6 @@ import {
 import { dirname, join } from "node:path";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
-  PDF_QUALITY_INSPECTOR_VERSION,
   PDF_INSPECTOR_VERSION,
   artifactStoragePath,
   pdfInspectionUploadDirectory,
@@ -35,7 +34,7 @@ import {
   type DocumentProbeRow,
   type RendererDatabase,
 } from "@latex-renderer/database";
-import { AppError, newId, nowIso } from "@latex-renderer/shared";
+import { AppError, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
 import { readArtifactSinglePass } from "./artifact-validator.js";
 import type { WorkerConfig } from "./config.js";
 import {
@@ -48,7 +47,11 @@ import { readBoundedText } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
 
 const observationCaptureBytes = 128 * 1024;
+const metadataCaptureBytes = 16 * 1024;
+const pdfMetadataInspectorVersion = 6;
 const navigationCaptureBytes = 2 * 1024 ** 2;
+// Matches the persisted pdf_inspections.result_json limit.
+const savedInspectionBytes = 64 * 1024;
 
 // The shell program is static. Neither document metadata nor MCP input is
 // substituted into it. Existing Runtime images contain the required tools.
@@ -103,12 +106,19 @@ if [ "$2" = "navigation" ]; then
   captureBytes=${navigationCaptureBytes} observe navigation-data qpdf --warning-exit-0 --json=2 --json-stream-data=none \
     --json-key=pages --json-key=outlines --json-key=qpdf "$pdf"
 fi
+if [ "$3" = "metadata" ]; then
+  captureBytes=${metadataCaptureBytes}
+  observe pdf-info-metadata pdfinfo -custom -isodates "$pdf"
+  observe pdf-xmp-metadata pdfinfo -meta "$pdf"
+fi
 `;
 
 const resultLimits = {
   versions: 512,
   structure: 100,
   "page-info": 12_000,
+  "pdf-info-metadata": metadataCaptureBytes,
+  "pdf-xmp-metadata": metadataCaptureBytes,
   "font-info": 8_000,
   "extracted-text": 8_000,
   navigation: 12_000,
@@ -116,6 +126,9 @@ const resultLimits = {
 } as const;
 
 type ResultName = keyof typeof resultLimits;
+function isPdfMetadata(name: string) {
+  return name === "pdf-info-metadata" || name === "pdf-xmp-metadata";
+}
 const noObservation = {
   status: "not_checked",
   text: null,
@@ -161,14 +174,19 @@ async function outputText(directory: string, name: ResultName, paged: boolean) {
     let start = 0;
     do {
       const end = utf8End(Math.min(start + partBytes, captured));
-      const text = bytes
-        .toString("utf8", start, end)
-        // eslint-disable-next-line no-control-regex -- PDF and inspection output are untrusted.
-        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+      const truncated = info.size > end;
+      const text = isPdfMetadata(name)
+        ? truncated
+          ? null
+          : `sha256:${sha256Hex(bytes.subarray(start, end))}`
+        : bytes
+            .toString("utf8", start, end)
+            // eslint-disable-next-line no-control-regex -- PDF and inspection output are untrusted.
+            .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
       parts.push({
         status: "observed" as const,
         text,
-        truncated: info.size > end,
+        truncated,
       });
       start = end;
     } while (start < captured);
@@ -220,10 +238,14 @@ async function readQualityReport(
   structuredNavigation: boolean,
 ) {
   const output: (readonly [string, ObservationPart[]])[] = await Promise.all(
-    (Object.keys(resultLimits) as ResultName[]).map(async (name) => {
-      const pageable = paged && pageableObservations.has(name);
-      return [name, await outputText(directory, name, pageable)] as const;
-    }),
+    (Object.keys(resultLimits) as ResultName[])
+      .filter(
+        (name) => version >= pdfMetadataInspectorVersion || !isPdfMetadata(name),
+      )
+      .map(async (name) => {
+        const pageable = paged && pageableObservations.has(name);
+        return [name, await outputText(directory, name, pageable)] as const;
+      }),
   );
   if (structuredNavigation) {
     const raw = await readBoundedText(
@@ -249,7 +271,7 @@ async function readQualityReport(
     /^Pages:\s+([1-9]\d*)$/m,
   )?.[1];
   const totalPages = pageCount === undefined ? null : Number(pageCount);
-  return {
+  const report = {
     version,
     runtimeImage,
     checks,
@@ -273,6 +295,15 @@ async function readQualityReport(
         )
       : undefined,
   };
+  // An otherwise valid report may already use nearly the whole storage cap.
+  if (
+    version >= pdfMetadataInspectorVersion &&
+    Buffer.byteLength(JSON.stringify(report)) > savedInspectionBytes
+  ) {
+    delete checks["pdf-info-metadata"];
+    delete checks["pdf-xmp-metadata"];
+  }
+  return report;
 }
 
 async function removeInspectionDirectory(work: string) {
@@ -485,8 +516,9 @@ export async function processPdfInspection(
       jobId !== null &&
       params === null &&
       request.inspector_version > PDF_INSPECTOR_VERSION;
-    const structuredNavigation =
-      paged && request.inspector_version === PDF_QUALITY_INSPECTOR_VERSION;
+    const structuredNavigation = paged && request.inspector_version >= 4;
+    const documentMetadata =
+      paged && request.inspector_version >= pdfMetadataInspectorVersion;
     const allowedPaths = new Set<string>();
     if (sync !== null) {
       if (jobId === null || artifact === undefined)
@@ -551,12 +583,12 @@ export async function processPdfInspection(
         ...(paged
           ? {
               inspectionArguments: structuredNavigation
-                ? ["paged", "navigation"]
+                ? ["paged", "navigation", ...(documentMetadata ? ["metadata"] : [])]
                 : ["paged"],
             }
           : {}),
       },
-      structuredNavigation ? 65_000 : 50_000,
+      documentMetadata ? 85_000 : structuredNavigation ? 65_000 : 50_000,
       { owns },
     );
     if (result.timedOut || result.exitCode !== 0 || !owns())
@@ -580,7 +612,7 @@ export async function processPdfInspection(
               )
             : await readPdfCrop(work.output, crop),
     );
-    if (Buffer.byteLength(json) > (paged ? 1024 ** 2 : 65_536))
+    if (Buffer.byteLength(json) > savedInspectionBytes)
       throw new AppError(
         "PDF_INSPECTION_OUTPUT_LIMIT",
         "PDF inspection output exceeded its limit",

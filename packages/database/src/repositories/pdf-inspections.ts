@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ArtifactRow } from "./artifacts.js";
 
 export const PDF_INSPECTOR_VERSION = 2;
-export const PDF_QUALITY_INSPECTOR_VERSION = 4;
+export const PDF_QUALITY_INSPECTOR_VERSION = 6;
 const maximumInspectionRetries = 3;
 const retryableInspectionFailures = new Set([
   "INSUFFICIENT_STORAGE",

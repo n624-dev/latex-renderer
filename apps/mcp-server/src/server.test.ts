@@ -206,7 +206,7 @@ describe("local MCP v2", () => {
         ? request
         : request instanceof URL ? request.href : request.url;
       expect(url).toMatch(/\/manifest$/);
-      expect(new Headers(init?.headers).get("Prefer")).toBe("render-manifest-evidence");
+      expect(new Headers(init?.headers).get("Prefer")).toBe("render-manifest-resources");
       return Promise.resolve(Response.json({ schemaVersion: 1 }));
     });
     try {

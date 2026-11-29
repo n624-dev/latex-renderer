@@ -131,11 +131,18 @@ export class RemoteArtifacts {
     before: { jobId: string; pdfSha256: string },
     after: { jobId: string; pdfSha256: string },
   ) {
+    const { readJob, ...options } = this.pdfInspectionOptions(identity);
     return compareJobPdfInspections(
       this.database,
       before,
       after,
-      ({ jobId, pdfSha256 }) => this.pdfInspection(identity, jobId, pdfSha256),
+      ({ jobId, pdfSha256 }) =>
+        inspectJobPdf(this.database, jobId, pdfSha256, {
+          ...options,
+          readJob: () => readJob(jobId),
+          request: false,
+          forComparison: true,
+        }),
       (jobId) => assertReadableJob(this.database, identity.userId, jobId),
     );
   }

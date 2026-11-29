@@ -6,6 +6,8 @@ import {
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
   localMcpRenderManifestPreference,
+  localMcpManifestResourcesPreference,
+  localMcpSplitPdfComparisonPreference,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
 import {
@@ -555,7 +557,11 @@ export function mountAuthoringRoutes(
     const readJob = () => tickets.requireOwnedJob(identity, jobId);
     const publicOrigin = deps.publicOrigin ?? deps.rendererPublicUrl;
     // Older Local MCP clients validate the original response with a strict schema.
-    if (c.req.header("Prefer") !== localMcpRenderManifestPreference)
+    const prefer = c.req.header("Prefer");
+    if (
+      prefer !== localMcpRenderManifestPreference &&
+      prefer !== localMcpManifestResourcesPreference
+    )
       return c.json(
         renderJobManifest(deps.database, readJob(), retentionHours, publicOrigin, {
           extendedEvidence: false,
@@ -568,6 +574,7 @@ export function mountAuthoringRoutes(
         retentionHours,
         publicOrigin,
         manifestInventory,
+        prefer === localMcpManifestResourcesPreference,
       ),
     );
   });
@@ -625,7 +632,7 @@ export function mountAuthoringRoutes(
     const right = tickets.requireOwnedJob(identity, after.jobId);
     const readJob = (jobId: string) => (jobId === left.id ? left : right);
     const sources = sourceStore();
-    return c.json(
+    const { pdfMetadata, pageInfo, ...legacy } =
       compareJobPdfInspections(
         deps.database,
         before,
@@ -636,9 +643,14 @@ export function mountAuthoringRoutes(
             sources,
             retentionHours,
             request: false,
+            forComparison: true,
           }),
         readJob,
-      ),
+      );
+    return c.json(
+      c.req.header("Prefer") === localMcpSplitPdfComparisonPreference
+        ? { ...legacy, pdfMetadata, pageInfo }
+        : legacy,
     );
   });
 }

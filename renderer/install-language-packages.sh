@@ -1,6 +1,32 @@
 #!/bin/sh
 set -eu
 [ "$#" -gt 0 ] || exit 64
+# Index the installed TeX Live database once for this image. A revision is
+# the TeX Live package revision, and a path with multiple owners is ambiguous.
+if [ "$1" = --prepare-resource-inventory ]; then
+  [ "$#" -eq 1 ] || exit 64
+  texlive_root=$(kpsewhich -var-value=SELFAUTOPARENT)
+  perl -I"$texlive_root/tlpkg" -MTeXLive::TLPDB - "$texlive_root" \
+    > /opt/renderer/resource-inventory.tsv <<'RESOURCE_INVENTORY'
+use strict;
+use warnings;
+my $root = shift @ARGV;
+my $db = TeXLive::TLPDB->new(root => $root) or die "Cannot load installed TeX database\n";
+for my $name ($db->list_packages) {
+    next unless $name =~ /\A[A-Za-z0-9._+-]{1,100}\z/;
+    my $package = $db->get_package($name);
+    my $revision = $package->revision;
+    next unless defined $revision && $revision =~ /\A\d{1,16}\z/;
+    for my $path ($package->runfiles) {
+        next unless $path =~ m{\Atexmf-dist/[^\x00-\x1f\x7f]+\z};
+        print "$root/$path\t$name\t$revision\n";
+    }
+}
+RESOURCE_INVENTORY
+  test -s /opt/renderer/resource-inventory.tsv
+  chmod 0444 /opt/renderer/resource-inventory.tsv
+  exit 0
+fi
 # Older immutable Base images do not include Poppler's Adobe-Japan1 data.
 # Reuse the signed Debian snapshot configured by that Base only when the
 # Japanese collection is selected. Current Base images skip this download.

@@ -3,6 +3,7 @@ import { open, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Readable } from "node:stream";
 import {
+  recorderResourcesSchema,
   rendererPhaseSchema,
   workCacheFallbackReasonSchema,
   type RendererStageTelemetry,
@@ -10,15 +11,41 @@ import {
 import { parseCompileLog, parseRecorder } from "@latex-renderer/log-parser";
 
 export function observeRendererTelemetry(stdout: Readable) {
-  const limit = 4096;
+  // Keep enough room for one bounded recorder block and phase samples.
+  const limit = 64 * 1024;
   let output = "";
   stdout.setEncoding("utf8").on("data", (chunk: string) => {
     output += chunk.slice(0, limit - output.length);
   });
   return (): RendererStageTelemetry => {
     const telemetry: RendererStageTelemetry = { runtimePhaseSeconds: {} };
+    const resources: unknown[] = [];
     // Ignore an unterminated line when a render exits or reaches the limit.
     for (const line of output.split("\n").slice(0, -1)) {
+      if (line.startsWith("RENDERER_RESOURCE\t") && resources.length < 96) {
+        const [, scope, path, packageId, texLiveRevision] = line.split("\t");
+        resources.push({
+          scope,
+          path,
+          state: "read",
+          inventory: scope === "source"
+            ? null
+            : packageId === undefined
+              ? { state: "unknown" }
+              : { state: "installed", packageId, texLiveRevision },
+        });
+        continue;
+      }
+      const resourceEnd = /^RENDERER_RESOURCES_END truncated=([01])$/.exec(line);
+      if (resourceEnd) {
+        const parsed = recorderResourcesSchema.safeParse({
+          evidence: "tex_recorder_final_pass",
+          truncated: resourceEnd[1] === "1",
+          items: resources,
+        });
+        if (parsed.success) telemetry.recorderResources = parsed.data;
+        continue;
+      }
       const timing =
         /^RENDERER_METRIC stage=([a-z_]+) elapsed_seconds=(\d+)$/.exec(line);
       if (timing) {
