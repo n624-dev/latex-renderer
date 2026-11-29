@@ -1,10 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { PreviewRecovery } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import { ArtifactsRepository, type ArtifactRow } from "./artifacts.js";
 import {
   artifactAvailabilityCutoff,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
+import { DraftsRepository } from "./drafts.js";
 import { JobsRepository } from "./jobs.js";
 import { OutputStagesRepository } from "./output-stages.js";
 
@@ -43,22 +45,24 @@ const publicPreviewFailures = new Set([
   "PREVIEW_CONVERSION_FAILED",
 ]);
 
-export function previewFailure(row: PreviewRequest): AppError {
+function previewFailureDetails(row: PreviewRequest) {
   const previewErrorCode =
     row.error_code !== null && publicPreviewFailures.has(row.error_code)
       ? row.error_code
       : "PREVIEW_FAILED";
   const retryable =
     row.attempt < 3 && !permanentPreviewFailures.has(previewErrorCode);
+  return { previewErrorCode, retryable };
+}
+
+export function previewFailure(row: PreviewRequest): AppError {
+  const details = previewFailureDetails(row);
   const message =
-    previewErrorCode === "INSUFFICIENT_STORAGE" ||
-    previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
+    details.previewErrorCode === "INSUFFICIENT_STORAGE" ||
+    details.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
       ? "Preview could not be generated because storage is insufficient. The original PDF is still available."
       : "Preview could not be generated. The original PDF is still available.";
-  return new AppError("PREVIEW_FAILED", message, 409, {
-    previewErrorCode,
-    retryable,
-  });
+  return new AppError("PREVIEW_FAILED", message, 409, details);
 }
 
 /** All mutating methods run inside the caller's short management transaction.
@@ -95,17 +99,64 @@ export class PreviewsRepository {
     jobId: string,
     policy: ArtifactAvailability = {},
   ): ArtifactRow | undefined {
-    const document = this.document(jobId),
-      pdf = new ArtifactsRepository(this.db).getDownloadable(
-        jobId,
-        "result.pdf",
-        policy,
-      );
-    return document &&
-      pdf?.id === document.pdf_artifact_id &&
+    const document = this.document(jobId);
+    return document && this.matchingPdf(document, policy);
+  }
+  private matchingPdf(
+    document: PreviewDocument,
+    policy: ArtifactAvailability,
+  ): ArtifactRow | undefined {
+    const pdf = new ArtifactsRepository(this.db).getDownloadable(
+      document.job_id,
+      "result.pdf",
+      policy,
+    );
+    return pdf?.id === document.pdf_artifact_id &&
       pdf.sha256 === document.pdf_sha256
       ? pdf
       : undefined;
+  }
+  resultMetadata(
+    jobId: string,
+    policy: ArtifactAvailability,
+  ): { document?: PreviewDocument; recovery?: PreviewRecovery } {
+    const document = this.document(jobId);
+    if (!document || !this.matchingPdf(document, policy)) return {};
+
+    // Regular renders generate page 1 eagerly. Draft previews are on demand.
+    const artifacts = new ArtifactsRepository(this.db);
+    if (
+      new DraftsRepository(this.db).isPreviewJob(jobId) ||
+      ["1", "01", "001"].some(
+        (page) =>
+          artifacts.getDownloadable(jobId, `previews/page-${page}.png`, policy)
+            ?.type === "preview",
+      )
+    )
+      return { document };
+
+    const request = this.get(jobId, 1);
+    if (request === undefined)
+      return {
+        document,
+        recovery: {
+          page: 1,
+          state: "missing",
+          errorCode: null,
+          retryable: true,
+        },
+      };
+    if (request.status !== "failed") return { document };
+    const { previewErrorCode, retryable } = previewFailureDetails(request);
+    return {
+      document,
+      recovery: {
+        page: 1,
+        state: "failed",
+        errorCode: previewErrorCode,
+        retryable,
+      },
+    };
   }
   /** Call after authorizing access to the Job. */
   expiration(

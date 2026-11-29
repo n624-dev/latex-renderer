@@ -2,7 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFile, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { parseJobStatus } from "../apps/admin-web/src/assets/render-script.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
+import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { defined } from "./helpers/assert-defined.js";
 import {
   pipelineDocument,
@@ -61,15 +63,41 @@ it.skipIf(realPipelineImage !== undefined)(
         return result;
       });
     try {
-      const { jobId, jobTicket } = await createStagedJob(f);
+      const { id: jobId } = await f.renders.createRender(identity, {
+        inlineSource: pipelineDocument(),
+        outputs: ["pdf", "svg"],
+      });
+      const row = defined(f.database.jobs.get(jobId));
+      const jobTicket = await f.tickets.issueJob(
+        {
+          jobId,
+          userId: row.user_id,
+          serviceAccountId: row.service_account_id,
+          apiKeyId: row.api_key_id,
+          userSecurityVersion: 1,
+          serviceAccountSecurityVersion: 1,
+        },
+        "oauth:mcp",
+      );
       await f.runNext();
       const status = await f.client.job(jobId, jobTicket);
+      const retryUrl = `/api/v1/jobs/${jobId}/previews/page-1.png`;
       expect(status).toMatchObject({
         status: "succeeded",
         previewPageCount: 1,
         previews: [],
+        previewRecovery: {
+          page: 1,
+          state: "missing",
+          errorCode: null,
+          retryable: true,
+          retryUrl,
+        },
         stages: { pdf: { status: "succeeded" }, svg: { status: "succeeded" } },
       });
+      expect(parseJobStatus(status, jobId).previewRecovery).toEqual(
+        status.previewRecovery,
+      );
       const pdf = defined(
         status.artifacts.find(
           ({ relativePath }) => relativePath === "result.pdf",
@@ -104,7 +132,10 @@ it.skipIf(realPipelineImage !== undefined)(
         f.database.artifacts.getDownloadable(jobId, "result.pdf"),
       );
 
-      const url = f.client.previewUrl(jobId, "page-1.png");
+      const url = new URL(
+        defined(status.previewRecovery?.retryUrl),
+        f.client.previewUrl(jobId, "page-1.png"),
+      );
       const first = await f.withPreviewWorker(() =>
         fetch(url, { headers: { Authorization: `Bearer ${jobTicket}` } }),
       );
@@ -120,6 +151,39 @@ it.skipIf(realPipelineImage !== undefined)(
         status: "failed",
         attempt: 1,
       });
+      const failedPreview = await f.client.job(jobId, jobTicket);
+      expect(failedPreview).toMatchObject({
+        status: "succeeded",
+        errorCode: null,
+        previewRecovery: {
+          page: 1,
+          state: "failed",
+          errorCode: "PREVIEW_CONVERSION_FAILED",
+          retryable: true,
+          retryUrl,
+        },
+      });
+      const mcp = rendererMcpToolDefinitions(
+        1_000_000,
+      ).get_render_status.outputSchema.parse({
+        operation: "get_render_status",
+        success: true,
+        result: { job: f.renders.job(identity, jobId) },
+      });
+      expect(mcp).toMatchObject({
+        result: {
+          job: {
+            status: "succeeded",
+            previewRecovery: {
+              page: 1,
+              state: "failed",
+              errorCode: "PREVIEW_CONVERSION_FAILED",
+              retryable: true,
+              retryTool: "get_render_preview",
+            },
+          },
+        },
+      });
       f.database.raw
         .prepare(
           "UPDATE job_preview_requests SET updated_at=? WHERE job_id=? AND page=1",
@@ -129,6 +193,7 @@ it.skipIf(realPipelineImage !== undefined)(
         f.client.preparePreview(jobId, 1, jobTicket),
       );
       const recovered = await f.client.job(jobId, jobTicket);
+      expect(recovered.previewRecovery).toBeUndefined();
       expect(
         recovered.previews.map(({ relativePath }) => relativePath),
       ).toEqual(["previews/page-1.png"]);
@@ -181,6 +246,7 @@ it.skipIf(realPipelineImage !== undefined)(
       await f.runNext();
       const status = await f.client.job(jobId, jobTicket);
       expect(status.status).toBe("failed");
+      expect(status.previewRecovery).toBeUndefined();
       expect(status.stages?.pdf.status).not.toBe("succeeded");
       expect(
         status.artifacts.some(
