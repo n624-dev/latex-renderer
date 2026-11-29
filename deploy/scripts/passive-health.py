@@ -52,8 +52,12 @@ def service_states():
 def role_state(records, name):
     service = records[f"latex-renderer-{name}.service"]
     listener = records[f"latex-renderer-{name}.socket"]
-    if (service.get("LoadState") != "loaded" or service.get("Result") != "success"
-            or listener.get("ActiveState") == "failed"):
+    if service.get("LoadState") != "loaded":
+        return "unavailable"
+    result = service.get("Result")
+    if service.get("ActiveState") == "failed" or (result and result != "success"):
+        return "service_failed"
+    if result != "success" or listener.get("ActiveState") == "failed":
         return "unavailable"
     if service.get("ActiveState") == "active":
         return "running"
@@ -89,6 +93,9 @@ def snapshot(database=DB, states=service_states, health=read_worker_health):
             api = api and role_state(records, "standalone-gateway") in ("running", "idle")
         value["api"] = api
         worker = role_state(records, "worker")
+        if worker == "service_failed":
+            value["workerReason"] = worker
+            return value
         # SQLite is opened read-only. Its legitimate WAL/SHM bookkeeping may
         # need creation after the last writer checkpoints and closes.
         db = sqlite3.connect(Path(database).as_uri() + "?mode=ro", uri=True, timeout=.1)
@@ -98,12 +105,14 @@ def snapshot(database=DB, states=service_states, health=read_worker_health):
             mode = json.loads(row[0]) if row else "running"
             if mode not in ("running", "paused", "draining"):
                 raise ValueError("Invalid Worker mode")
-            pending = worker == "idle" and worker_has_demand(
-                db, now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                include_maintenance=False)
-            if worker == "idle" and not pending:
-                value["worker"] = "idle" if mode == "running" else mode
-                value["rendering"] = mode == "running"
+            if worker == "idle":
+                if worker_has_demand(
+                        db, now.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                        include_maintenance=False):
+                    value["workerReason"] = "activation_wait"
+                else:
+                    value["worker"] = "idle" if mode == "running" else mode
+                    value["rendering"] = mode == "running"
             elif worker == "running":
                 heartbeat = health()
                 age = (now - datetime.datetime.fromisoformat(heartbeat["at"])).total_seconds()
@@ -118,6 +127,7 @@ def snapshot(database=DB, states=service_states, health=read_worker_health):
     except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError):
         value["rendering"] = False
         value["worker"] = "unavailable"
+        value.pop("workerReason", None)
     return value
 
 
