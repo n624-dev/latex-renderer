@@ -13,6 +13,41 @@ databases or databases that were restored with older schema markers. The
 numbered SQL and recovery notes for those versions document their standalone
 operations and remain available for manual inspection and compatibility tests.
 
+## Legacy bootstrap and migration parity
+
+Startup runs `schemaSql` from `packages/database/src/schema.ts` before
+`applyDatabaseMigrations`. Both bootstrap forms record version 1 and seed
+`maintenance_mode`. Numbered `001` is the original schema. Startup also creates
+missing Sources, Remote MCP and Projects tables and their indexes, and creates
+fresh `users` with the migration 2 layout. Existing tables keep their layouts
+until a migration alters or rebuilds them. The startup bootstrap creates Sources
+with the upload columns and fresh API keys with `kind`.
+
+| Version | Historical runtime and numbered SQL                                                                                                                                                                                                  |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 002     | Both rebuild `users`, backfill subject link timestamps and generations, and create a partial unique subject index.                                                                                                                   |
+| 003     | Both add Job Source linkage and entrypoints, backfill Sources from Jobs, and seed orphan retention. Runtime can reuse tables and indexes created by bootstrap.                                                                       |
+| 004     | Both create Remote MCP tables and indexes. Runtime creates `remote_mcp_authorization_codes.user_security_version` inline. Numbered SQL adds it in 012.                                                                               |
+| 005     | Both create Web principals, Projects and revisions and link Jobs to revisions. Runtime creates `project_revisions.outputs_json` inline. Numbered SQL adds it in 014.                                                                 |
+| 006     | Both add Job output selection and rebuild `artifacts` to allow SVG. Runtime names the copied columns and numbered SQL uses `SELECT *` against the preceding layout.                                                                  |
+| 007     | Both rebuild `users` with nullable, non-unique email and add browser identities, credentials, sessions and login throttling.                                                                                                         |
+| 015     | Numbered SQL adds three upload columns and backfills all ready Sources. Runtime checks each column independently, fills only zero offsets for ready Sources, and ensures the lease index exists even with a restored version marker. |
+| 016     | Numbered SQL adds `api_keys.kind` and backfills legacy `lra_*` keys as admin. Runtime backfills if the version marker or column is missing. When both exist it preserves the stored kind.                                            |
+
+Each historical migration checks its marker under `BEGIN IMMEDIATE`. Runtime
+002, 003, 006 and 007 disable foreign-key enforcement during the change and
+restore it afterward. Runtime 002–007 check foreign keys before committing.
+Numbered 002 and 007 report foreign-key violations after committing. Numbered
+003, 015 and 016 have no transaction wrapper.
+
+The SQLite fixtures in `tests/database-migrations.test.ts` compare normalized
+`sqlite_master` at the historical checkpoints and through 016 after startup
+bootstrap. They account for the timing and placement of the 012 and 014 columns,
+as well as the placement of upload columns and key kind created by bootstrap.
+Separate fixtures cover duplicate-column errors from raw 015 and 016 and verify
+that runtime reconciliation restores schema parity, preserves nonzero upload
+offsets, and handles restored markers.
+
 Before migrations on production:
 
 1. Run the encrypted backup service and confirm it completed successfully.
