@@ -55,6 +55,7 @@ export function installAdmin(catalog: AdminCatalog): void {
 
   const me: AdminIdentity = { role: "admin" };
   let csrfToken = "";
+  let loadGeneration = 0;
 
   const showError = (error: unknown) => {
     err.textContent = error instanceof Error ? error.message : String(error);
@@ -98,6 +99,7 @@ export function installAdmin(catalog: AdminCatalog): void {
   const controls = createControls({ ...input, refreshPage: () => load() });
   const context: AdminView = { ...input, ...controls };
   const jobs = createJobs(context);
+  const { keys, invalidateKeys } = createKeys(context);
   const pages: Readonly<Record<string, () => Promise<void>>> = {
     dashboard: createDashboard({
       ...context,
@@ -105,7 +107,7 @@ export function installAdmin(catalog: AdminCatalog): void {
       jobLabel: jobs.jobLabel,
     }).dashboard,
     ...createUsers(context),
-    ...createKeys(context),
+    keys,
     jobs: jobs.jobs,
     sources: jobs.sources,
     tex: createTex(context).texEnvironment,
@@ -114,12 +116,15 @@ export function installAdmin(catalog: AdminCatalog): void {
   };
 
   const load = async () => {
+    const generation = ++loadGeneration;
+    invalidateKeys();
     err.textContent = "";
     try {
       const response = await fetch("/auth/session", {
         credentials: "same-origin",
         cache: "no-store",
       });
+      if (generation !== loadGeneration) return;
       if (response.status === 401) {
         location.replace(
           "/login/?return_to=" +
@@ -128,11 +133,13 @@ export function installAdmin(catalog: AdminCatalog): void {
         return;
       }
       const session: unknown = await response.json();
+      if (generation !== loadGeneration) return;
       const token = asRecord(session)?.csrfToken;
       if (!response.ok || typeof token !== "string" || !token)
         throw new Error(messageFrom(session, adminMessage("couldNotSignIn")));
       csrfToken = token;
       const person = asRecord(await request("/me"));
+      if (generation !== loadGeneration) return;
       if (person?.role !== "admin" && person?.role !== "owner")
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       me.role = person.role;
@@ -169,16 +176,19 @@ export function installAdmin(catalog: AdminCatalog): void {
       const page = document.body.dataset.page ?? "dashboard";
       const render = Object.hasOwn(pages, page) ? pages[page] : pages.dashboard;
       await render?.();
+      if (generation !== loadGeneration) return;
       updated.textContent =
         adminMessage("refresh") +
         " " +
         new Date().toLocaleTimeString(document.documentElement.lang || "en");
     } catch (error) {
-      showError(error);
+      if (generation === loadGeneration) showError(error);
     }
   };
 
   const stop = () => {
+    loadGeneration++;
+    invalidateKeys();
     controls.stopManagerWatch();
     controls.closeAdminDialog();
   };

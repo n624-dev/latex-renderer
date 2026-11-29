@@ -11,12 +11,36 @@ type Scope = readonly [value: string, label: string, selected?: boolean];
 export function createKeys({
   adminMessage, bindAction, bindPagedChoices, confirmDialog, credentialDialog, details, err, esc, fmt, formDialog, jsonBody, me, nextPage, out, request, section, table
 }: AdminView) {
+let keysGeneration = 0;
+
+function invalidateKeys() {
+  keysGeneration++;
+}
+
 function showIssuedCredential(result: IssuedCredential) {
   credentialDialog(result.apiKey);
-  keys().catch(()=>{err.textContent=adminMessage("apiKeyIssued")});
+  void keys(() => { err.textContent = adminMessage("apiKeyIssued"); });
 }
-async function keys(){
-  const params=new URLSearchParams(location.search),keyApi=new URLSearchParams();const cursor=params.get('cursor');if(cursor)keyApi.set('cursor',cursor);const[k,a]=await Promise.all([request('/api-keys'+(keyApi.size?'?'+keyApi.toString():'')) as Promise<Page<ApiKeyRow>>,request('/service-accounts') as Promise<Page<ServiceAccountRow>>]);
+
+function keys(onError?: () => void): Promise<void> {
+  const generation = ++keysGeneration;
+  return renderKeys(generation).catch((error: unknown) => {
+    if (generation !== keysGeneration) return;
+    if (!onError) throw error;
+    onError();
+  });
+}
+
+async function renderKeys(generation: number) {
+  const params = new URLSearchParams(location.search);
+  const keyApi = new URLSearchParams();
+  const cursor = params.get("cursor");
+  if (cursor) keyApi.set("cursor", cursor);
+  const [k, a] = await Promise.all([
+    request("/api-keys" + (keyApi.size ? "?" + keyApi.toString() : "")) as Promise<Page<ApiKeyRow>>,
+    request("/service-accounts") as Promise<Page<ServiceAccountRow>>,
+  ]);
+  if (generation !== keysGeneration) return;
   const renderScopes: Scope[] = [
     ['render:create', adminMessage("createJob"), true],
     ['render:read:own', adminMessage("renewAShortLivedTokenFor"), true],
@@ -30,8 +54,12 @@ async function keys(){
   ];
   const adminScopes: Scope[] =[['admin:users:read',adminMessage("viewUsers")],['admin:users:write',adminMessage("changeUsers")],['admin:service-accounts:read',adminMessage("viewServiceAccounts")],['admin:service-accounts:write',adminMessage("changeServiceAccounts")],['admin:api-keys:read',adminMessage("viewApiKeys")],['admin:api-keys:write',adminMessage("issueAndRevokeApiKeys")],['admin:jobs:read',adminMessage("viewJobs")],['admin:jobs:write',adminMessage("manageJobs")],['admin:system:read',adminMessage("viewSystemInformation")],['admin:system:write',adminMessage("changeSystemSettings")],['admin:update:read',adminMessage("viewApplicationUpdateStatus")],['admin:update:write',adminMessage("requestApplicationUpdatesOwnersOnly")],['admin:tex-environment:read',adminMessage("viewTexEnvironmentStatus")],['admin:tex-environment:write',adminMessage("requestTexEnvironmentOperationsRuntimeChanges")],['admin:audit:read',adminMessage("viewAuditLogs")],['admin:*',adminMessage("allAdministrativeOperationsEmergencyUse")]];
   const scopeFields=(items: readonly Scope[],kind: 'render' | 'admin')=>'<fieldset class="wide" data-key-kind="'+kind+'"><legend>'+ (kind==='render'?adminMessage("rendering"):adminMessage("administration")) +(esc(adminMessage("scopes"))+"</legend>")+items.map(([value,label,selected])=>'<label class="check"><input type="checkbox" name="scope" value="'+value+'"'+(selected?' checked':'')+'> <span>'+esc(label)+'</span></label>').join('')+("<details><summary>"+esc(adminMessage("permissionIdentifier"))+"</summary><dl class=\"details\">")+items.map(([value,label])=>'<dt>'+esc(label)+'</dt><dd><code>'+esc(value)+'</code></dd>').join('')+'</dl></details></fieldset>';
-  const requestedAccount=params.get('account');
-  if(requestedAccount&&!a.items.some(x=>x.id===requestedAccount))a.items.push(await request('/service-accounts/'+encodeURIComponent(requestedAccount)) as ServiceAccountRow);
+  const requestedAccount = params.get("account");
+  if (requestedAccount && !a.items.some((account) => account.id === requestedAccount)) {
+    const account = await request("/service-accounts/" + encodeURIComponent(requestedAccount)) as ServiceAccountRow;
+    if (generation !== keysGeneration) return;
+    a.items.push(account);
+  }
   if(requestedAccount&&!a.items.some(x=>x.id===requestedAccount&&x.status==='active'))throw new Error(adminMessage("theSpecifiedServiceAccountIsDisabled"));
   const accountOptions=a.items.filter(x=>x.status==='active').map(x=>'<option value="'+esc(x.id)+'"'+(x.id===requestedAccount?' selected':'')+'>'+esc(x.name)+'</option>').join('');
   out.innerHTML=section(adminMessage("apiKeys"),("<div class=\"actions\"><button id=\"key-create\">"+esc(adminMessage("issueApiKey"))+"</button></div>")+table(k.items,[[adminMessage("keyPrefix"),'prefix'],[adminMessage("name"),'name'],[adminMessage("serviceAccount"),x=>a.items.find(account=>account.id===x.service_account_id)?.name||adminMessage("seeDetails")],[adminMessage("lastUsed"),x=>fmt(x.last_used_at)],[adminMessage("revoke"),x=>fmt(x.revoked_at)]],x=>'<button class="secondary" data-k-detail="'+esc(x.id)+("\">"+esc(adminMessage("details"))+"</button>")+(x.revoked_at?'':'<button class="secondary" data-k-rotate="'+esc(x.id)+("\">"+esc(adminMessage("rotate"))+"</button><button class=\"danger\" data-k-revoke=\"")+esc(x.id)+("\">"+esc(adminMessage("revoke"))+"</button>")))+nextPage(k.nextCursor));
@@ -84,5 +112,5 @@ async function keys(){
   bindAction('[data-k-detail]',b=>details(k.items.find(item=>item.id===b.dataset.kDetail),adminMessage("apiKeyDetails")));
 }
 
-  return { keys };
+  return { keys, invalidateKeys };
 }
