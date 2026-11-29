@@ -14,6 +14,7 @@ function fixture() {
     instanceId: agent.instanceId,
     endpoint: { kind: "agent", publicKey: agent.publicKey },
     disabledAt: null,
+    lastContactAt: null,
   };
   const agents = new ConnectedAgents({
     transport: (id) => (id === transport.id ? transport : undefined),

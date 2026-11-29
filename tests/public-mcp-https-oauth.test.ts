@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
+  HttpsAcceptanceExpired,
   HttpsResponseError,
   type HttpsJsonClient,
 } from "../apps/public-mcp-gateway/src/https-json.js";
@@ -40,7 +41,11 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function dispatchFixture(request: HttpsJsonClient, clock: () => number) {
+function dispatchFixture(
+  request: HttpsJsonClient,
+  clock: () => number,
+  monotonicClock = () => 0,
+) {
   const store = new SqliteConnectionStore(":memory:");
   store.putVerifiedInstance({ id: "instance", publicKey: "fixture" });
   const profile = store.profileFor("instance", "user");
@@ -75,10 +80,12 @@ function dispatchFixture(request: HttpsJsonClient, clock: () => number) {
     maxResponseBytes: 8192,
     timeoutMs: 2000,
     clock,
+    monotonicClock,
   });
   return {
     store,
     authorization,
+    lastContact: () => store.transport(transport.id)?.lastContactAt,
     call: (name = "get_renderer_capabilities") =>
       dispatcher.dispatch({
         authorization,
@@ -101,14 +108,40 @@ function dispatchFixture(request: HttpsJsonClient, clock: () => number) {
 describe("downstream HTTPS OAuth", () => {
   it("reports a confirmed rejection at the acceptance deadline without replaying the operation", async () => {
     const request = vi.fn<HttpsJsonClient>()
-      .mockRejectedValueOnce(new HttpsResponseError(412, true));
+      .mockRejectedValueOnce(new HttpsAcceptanceExpired());
     using fixture = dispatchFixture(request, () => 1000);
     await expect(fixture.call("create_project")).rejects.toMatchObject({
       code: "operation_expired",
     });
-    expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      acceptBefore: 3000,
-    }));
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]?.[0].acceptance?.before).toBe(3000);
+    expect(fixture.lastContact()).toBeNull();
+  });
+
+  it.each([750, 2_000])("counts %i ms of credential refresh against the acceptance window", async (refreshTime) => {
+    let elapsed = 0;
+    let wallTime = originalExpiry;
+    const request = vi.fn<HttpsJsonClient>()
+      .mockImplementationOnce(() => {
+        elapsed += refreshTime;
+        wallTime -= 5_000;
+        return Promise.resolve(approved);
+      })
+      .mockImplementationOnce(({ acceptance }) => {
+        expect(acceptance?.before).toBe(originalExpiry + 2_000);
+        expect(acceptance?.remainingMs()).toBe(1_250);
+        return Promise.resolve({ accepted: true });
+      });
+    using fixture = dispatchFixture(request, () => wallTime, () => elapsed);
+    if (refreshTime < 2_000) {
+      await expect(fixture.call("create_project")).resolves.toEqual({ accepted: true });
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(fixture.lastContact()).toBe(wallTime);
+    } else {
+      await expect(fixture.call("create_project")).rejects.toMatchObject({ code: "operation_expired" });
+      expect(request).toHaveBeenCalledOnce();
+      expect(fixture.lastContact()).toBeNull();
+    }
   });
 
   it.each([true, false])(

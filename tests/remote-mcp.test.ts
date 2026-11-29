@@ -33,6 +33,7 @@ import {
 } from "../packages/contracts/src/renderer-mcp.js";
 import {
   rendererRelayAcceptBeforeHeader,
+  rendererRelayAcceptBudgetHeader,
   rendererRelayAgentDownloadPath,
   rendererRelayAgentOperationPath,
   rendererRelayAgentRevokePath,
@@ -3105,8 +3106,9 @@ describe("Remote MCP HTTP server", () => {
     const token = issueAccessToken(f.oauth, "user_test", "mcp:read mcp:render");
     const post = (path: string, input: unknown, headers: Record<string, string> = {}) => app.request(path, {
       method: "POST", headers: { Host: new URL(ORIGIN).host, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(input),
-    });
+      body: input instanceof ReadableStream ? input : JSON.stringify(input),
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
     const proofResponse = await post(rendererRelayPublicIdentityPath, { nonce: "A".repeat(43) });
     expect(proofResponse.status).toBe(200);
     const proof = await proofResponse.json() as { grant: string; profile: string };
@@ -3137,6 +3139,43 @@ describe("Remote MCP HTTP server", () => {
     const guide = await post(rendererRelayOperationPath, { ...binding, scopes, operation });
     expect(guide.status).toBe(200);
     expect(await guide.json()).toMatchObject({ result: { structuredContent: { success: true, result: { topic: "remote" } } } });
+    {
+      const gatewayNow = Date.now();
+      const deadline = gatewayNow + 60_000;
+      using wall = vi.spyOn(Date, "now").mockReturnValue(deadline + 1_500);
+      using monotonic = vi.spyOn(performance, "now").mockReturnValue(100);
+      const input = { ...binding, scopes, operation };
+      const send = (budget: string, body: unknown = input) =>
+        post(rendererRelayOperationPath, body, {
+          [rendererRelayAcceptBeforeHeader]: String(deadline),
+          [rendererRelayAcceptBudgetHeader]: budget,
+        });
+      // A 2-second-fast Renderer receives the request 500 ms before the gateway deadline.
+      expect((await send("1000")).status).toBe(200);
+      wall.mockReturnValue(gatewayNow - 2_000);
+      expect((await send("60000")).status).toBe(200);
+      wall.mockReturnValue(gatewayNow - 2_001);
+      expect((await send("60000")).status).toBe(412);
+      wall.mockReturnValue(deadline + 2_000);
+      expect((await send("1000")).status).toBe(412);
+      expect((await send("1, 1000")).status).toBe(400);
+      expect((await post(rendererRelayOperationPath, input, {
+        [rendererRelayAcceptBudgetHeader]: "1000",
+      })).status).toBe(400);
+
+      wall.mockReturnValue(deadline - 2_000);
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          monotonic.mockReturnValue(350);
+          wall.mockReturnValue(deadline - 6_000);
+          controller.enqueue(new TextEncoder().encode(JSON.stringify(input)));
+          controller.close();
+        },
+      }, { highWaterMark: 0 });
+      const exhausted = await send("250", body);
+      expect(exhausted.status).toBe(412);
+      expect(exhausted.headers.get(rendererRelayAcceptBeforeHeader)).toBe(String(deadline));
+    }
     const jobId = await seedCompletedRemoteJob(f, "succeeded");
     const target = { kind: "artifact", jobId, path: "result.pdf", sha256: createHash("sha256").update(TEST_PDF).digest("hex") };
     const downloaded = await post(rendererRelayDownloadPath, { ...binding, target, offset: 0, limit: 4 });

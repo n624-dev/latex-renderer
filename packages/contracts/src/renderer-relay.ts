@@ -4,6 +4,7 @@ import { rendererMcpScopes } from "./renderer-mcp.js";
 export const rendererRelayVersion = 1;
 export const rendererRelayOperationPath = "/mcp/relay/operation";
 export const rendererRelayAcceptBeforeHeader = "Renderer-Relay-Accept-Before";
+export const rendererRelayAcceptBudgetHeader = "Renderer-Relay-Accept-Budget-Ms";
 export const rendererRelayPublicIdentityPath = "/mcp/relay/identity";
 export const rendererRelayRevokePath = "/mcp/relay/revoke";
 export const rendererRelayAgentPaths = {
