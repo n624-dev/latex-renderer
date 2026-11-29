@@ -5559,6 +5559,9 @@ describe("Remote MCP HTTP server", () => {
       removed,
       changed,
       truncated: true,
+    });
+  });
+
   it("pairs crops of exact PDF hashes and reuses the single-crop cache", async () => {
     const f = await createFixture();
     const token = issueAccessToken(f.oauth);

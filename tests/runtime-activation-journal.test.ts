@@ -187,7 +187,7 @@ function fixture() {
         alive();
         trace.push("restart consumers");
         if (!restartBlocked)
-          live = read(rendererEnv).split("\n")[0].slice("RENDERER_IMAGE=".length);
+          live = read(rendererEnv).split("\n")[0]!.slice("RENDERER_IMAGE=".length);
       },
       httpServiceStatus: () => ({ managed: true, state: "running" }),
       runCapture: () => "1",

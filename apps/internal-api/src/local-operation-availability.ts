@@ -44,6 +44,7 @@ export const localOperationScopes = {
   get_project_storage_usage: "render:project:read",
   plan_project_revision_cleanup: "render:project:read",
   apply_project_revision_cleanup: "render:project:delete",
+  get_project_revision_cleanup_status: "render:project:read",
   get_project_document_state: "render:project:state:read",
   list_project_pdf_reviews: "render:project:state:read",
   update_project_document_conditions: "render:project:state:write",
