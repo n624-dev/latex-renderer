@@ -27,11 +27,10 @@ export class RendererJobsService {
       const item = artifactItem(id, artifact);
       (artifact.type === "preview" ? previews : artifacts).push(item);
     }
-    const previewDocument = this.deps.database.previews.verifiedPdf(id, {
-      retentionHours: this.deps.artifactRetentionHours,
-    })
-      ? this.deps.database.previews.document(id)
-      : undefined;
+    const { document: previewDocument, recovery } =
+      this.deps.database.previews.resultMetadata(id, {
+        retentionHours: this.deps.artifactRetentionHours,
+      });
     return {
       id: row.id,
       status: row.status,
@@ -61,6 +60,14 @@ export class RendererJobsService {
       ...(previewDocument
         ? { previewPageCount: previewDocument.page_count }
         : {}),
+      ...(recovery && {
+        previewRecovery: {
+          ...recovery,
+          retryUrl: recovery.retryable
+            ? `/api/v1/jobs/${encodeURIComponent(id)}/previews/page-${recovery.page}.png`
+            : null,
+        },
+      }),
       ...(stages === undefined ? {} : { stages }),
     };
   }
