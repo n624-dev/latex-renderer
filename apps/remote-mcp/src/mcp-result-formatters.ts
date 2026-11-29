@@ -236,6 +236,8 @@ export function capabilitiesContent(
   capabilities: Record<string, unknown>,
 ): ContentBlock[] {
   const limits = recordField(capabilities, "sourceLimits");
+  const zipEntries = nullableNumber(limits.maxZipEntries);
+  const extractedBytes = nullableNumber(limits.maxExtractedBytes);
   return textContent([
     mcpText(locale, "rendererCapabilities"),
     `ZIP attachment import configured: ${String(capabilities.attachmentImport === true)}.`,
@@ -278,6 +280,11 @@ export function capabilitiesContent(
     mcpText(locale, "uploadSourceBytesValue", {
       value: numberField(limits, "uploadBytes"),
     }),
+    ...(zipEntries === null || extractedBytes === null
+      ? []
+      : [
+          `ZIP limits allow up to ${zipEntries} entries and ${extractedBytes} extracted bytes.`,
+        ]),
     mcpText(locale, "maxSourceFilesValue", {
       value: numberField(limits, "files"),
     }),
