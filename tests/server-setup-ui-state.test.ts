@@ -132,7 +132,8 @@ it.each(["mismatch", "connection-lost", "reply-lost", "success"])(
     const dispatch = async (id: string, name: string) => {
       const handler = get(id).events.get(name);
       if (!handler) throw new Error(`Missing ${id} ${name}`);
-      await handler(event);
+      handler(event);
+      await new Promise<void>((resolve) => setImmediate(resolve));
     };
     await dispatch("settings", "submit");
     await dispatch("apply", "click");

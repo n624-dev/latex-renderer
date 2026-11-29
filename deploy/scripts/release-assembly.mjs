@@ -3,10 +3,14 @@ import { chmod, lstat, readdir, readlink, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pruneRuntimeDependencies } from "./release-runtime.mjs";
 
+const serverSetupBrowserOutput =
+  "packages/setup-web/dist/browser-assets/server-setup.js";
+
 export const requiredProductionBuildOutputs = [
   "apps/admin-api/dist/server.js",
   "apps/admin-local/dist/index.js",
   "packages/auth/dist/bootstrap-owner.js",
+  serverSetupBrowserOutput,
   "apps/admin-web/dist/server.js",
   "apps/internal-api/dist/server.js",
   "apps/remote-mcp/dist/server.js",
@@ -62,6 +66,16 @@ export async function assembleBuildArtifacts({
 
 async function assertBuildOutputs(verifiedSource, root) {
   for (const requiredPath of requiredProductionBuildOutputs) {
+    if (requiredPath === serverSetupBrowserOutput) {
+      try {
+        await lstat(
+          join(verifiedSource, "deploy/scripts/server-setup-browser.ts"),
+        );
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        throw error;
+      }
+    }
     if (/^apps\/public-mcp-(agent|gateway)\/dist\//.test(requiredPath)) {
       const original = requiredPath
         .replace("/dist/", "/src/")
