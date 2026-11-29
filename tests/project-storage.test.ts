@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { rendererApiAuthoringTools } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
   ProjectDraftOperations,
   ProjectOperations,
