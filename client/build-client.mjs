@@ -14,6 +14,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { build } from "esbuild";
+import { buildSetupBrowser } from "../packages/setup-web/build-browser.mjs";
 import { authoringGuideDefine } from "./authoring-guide-define.mjs";
 import yazl from "yazl";
 
@@ -28,9 +29,7 @@ const archiveName = `${payloadName}-${version}.zip`;
 const archivePath = join(outputRoot, archiveName);
 const bundleDefine = {
   "process.env.LATEX_RENDER_CLIENT_VERSION": JSON.stringify(version),
-  __latexRendererSetupBrowserScript: JSON.stringify(
-    await readFile(join(repository, "packages/setup-web/src/setup-browser.js"), "utf8"),
-  ),
+  __latexRendererSetupBrowserScript: JSON.stringify(await buildSetupBrowser()),
   ...(await authoringGuideDefine(repository)),
 };
 const workspaceAliases = {
@@ -46,8 +45,14 @@ const workspaceAliases = {
     repository,
     "packages/contracts/src/index.ts",
   ),
-  "@latex-renderer/contracts/authoring-guide": join(repository, "packages/contracts/src/authoring-guide.ts"),
-  "@latex-renderer/contracts/renderer-mcp-definitions": join(repository, "packages/contracts/src/renderer-mcp-definitions.ts"),
+  "@latex-renderer/contracts/authoring-guide": join(
+    repository,
+    "packages/contracts/src/authoring-guide.ts",
+  ),
+  "@latex-renderer/contracts/renderer-mcp-definitions": join(
+    repository,
+    "packages/contracts/src/renderer-mcp-definitions.ts",
+  ),
   "@latex-renderer/mcp-core": join(
     repository,
     "packages/mcp-core/src/index.ts",
@@ -61,7 +66,10 @@ const workspaceAliases = {
     "packages/setup-web/src/index.ts",
   ),
   "@latex-renderer/shared": join(repository, "packages/shared/src/index.ts"),
-  "@latex-renderer/shared/locale": join(repository, "packages/shared/src/locale.ts"),
+  "@latex-renderer/shared/locale": join(
+    repository,
+    "packages/shared/src/locale.ts",
+  ),
   "@latex-renderer/zip-validation": join(
     repository,
     "packages/zip-validation/src/index.ts",
