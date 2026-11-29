@@ -1,8 +1,10 @@
 import type { MaintenanceMode } from "@latex-renderer/contracts";
+import type { WorkerHealth } from "../../../../../deploy/scripts/worker-health.mjs";
 import type { resolveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { createBackups } from "./backups.js";
 import { formText, required, requireElement, type AdminView } from "./view.js";
+import { workerUnavailableLabel } from "./worker-status.js";
 
 type RuntimeLimit = ReturnType<typeof resolveRuntimeSetting>;
 
@@ -10,7 +12,7 @@ interface SystemStatus {
   maintenance: MaintenanceMode;
   worker: string;
   writeEnabled: boolean;
-  rendering?: { state: string } | null;
+  rendering?: Pick<WorkerHealth, "state" | "reason"> | null;
   httpServices?: {
     managed: boolean;
     services: { service: string; state: string }[];
@@ -148,20 +150,26 @@ export function createSystem(view: AdminView) {
         )
       : "";
     const workerLabel =
-      renderingLabels[status.rendering?.state ?? ""] ||
-      displayLabel(status.worker);
+      workerUnavailableLabel(
+        status.rendering?.state,
+        status.rendering?.reason,
+        t,
+      ) ??
+      (renderingLabels[status.rendering?.state ?? ""] ||
+        displayLabel(status.worker));
     const keySummary = keys.verificationKids.length
       ? `<button id="ticket-revoke" class="danger">${label("revokeOldSigningKey")}</button>`
       : `<p class="muted">${label("noVerificationKeysAreAvailableTo")}</p>`;
-    out.innerHTML =
-      panel(
-        "status",
-        `<dl class="details">
+    const statusSection = panel(
+      "status",
+      `<dl class="details">
         <dt>${label("maintenance")}</dt><dd>${esc(displayLabel(status.maintenance))}</dd>
         <dt>${label("worker")}</dt><dd>${esc(workerLabel)}</dd>
         <dt>${label("writes")}</dt><dd>${status.writeEnabled ? t("enabled") : t("paused")}</dd>
       </dl><details><summary>${label("detailedDataJson")}</summary><pre id="system-json"></pre></details>`,
-      ) +
+    );
+    out.innerHTML =
+      statusSection +
       httpServices +
       panel("settings", settingsTable) +
       panel(

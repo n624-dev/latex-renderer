@@ -2,7 +2,9 @@ import { japaneseAdminMessage } from "./helpers/admin-message.js";
 import { describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
 import { createDashboard } from "../apps/admin-web/src/browser/admin/dashboard.js";
+import { createSystem } from "../apps/admin-web/src/browser/admin/system.js";
 
 it(
   "reports a future database heartbeat as unavailable without a host status reader",
@@ -204,3 +206,53 @@ describe("admin system status and dashboard contract", () => {
     },
   );
 });
+
+it.each([
+  ["activation_wait", "起動待ち"],
+  ["service_failed", "サービス障害"],
+  [undefined, "利用不可"],
+  ["unknown", "利用不可"],
+] as const)(
+  "shows Worker reason %s on both admin views",
+  async (reason, label) => {
+    const status = {
+      maintenance: "normal",
+      worker: "running",
+      writeEnabled: true,
+      rendering: { operational: false, state: "unavailable", reason },
+    };
+    const systemJson = { textContent: "" };
+    const out = {
+      innerHTML: "",
+      querySelector: (selector: string) =>
+        selector === "#system-json" ? systemJson : null,
+    } as unknown as HTMLElement;
+    const input = {
+      adminMessage: japaneseAdminMessage,
+      me: { role: "admin" as const },
+      out,
+      err: out,
+      ok: out,
+      request: (path: string) =>
+        Promise.resolve(
+          path === "/system/status"
+            ? status
+            : { items: [], total: 0, verificationKids: [] },
+        ),
+    };
+    const view = {
+      ...input,
+      ...createControls({ ...input, refreshPage: () => Promise.resolve() }),
+      locale: "ja",
+      bindAction: () => {},
+      jobLabel: String,
+    };
+    await createDashboard(view).dashboard();
+    expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
+    expect(out.innerHTML).toContain(">要確認</span>");
+
+    out.innerHTML = "";
+    await createSystem(view).system();
+    expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
+  },
+);

@@ -403,6 +403,9 @@ async function fixture(
       [`/jobs/${jobId}`]: jobState.current,
       [`/jobs/${retryId}`]: { ...job, id: retryId, retry_of_job_id: jobId },
       "/jobs/render-targets": { items: [] },
+      "/tex-environment/state": {},
+      "/tex-environment/images": {},
+      "/tex-environment/languages": { items: [] },
       "/sources": {
         items: [
           {
@@ -1199,6 +1202,69 @@ it("pages and searches API key accounts beyond the first 50 results", async () =
   await page.locator("[data-account-search]").click();
   await expect.poll(() => select.locator("option").count()).toBe(2);
   expect(await select.inputValue()).toBe(requestedId);
+  expect(errors).toEqual([]);
+});
+
+it("keeps refreshed TeX inventory results when an old response finishes", async () => {
+  const { page, errors } = await fixture("tex");
+  await page.route(/\/tex-environment\/inventory\/packages\?q=/, (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q");
+    return route.fulfill({
+      json: { total: 1, items: [`${query ?? ""}-package`] },
+    });
+  });
+  await page.evaluate(() => {
+    const fetchResponse = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await fetchResponse(input, init);
+      if (response.url.endsWith("?q=old")) {
+        const read = response.text.bind(response);
+        response.text = async () => {
+          const body = await read();
+          // Deliver an already-read body after refresh, even if fetch was aborted.
+          await new Promise<void>((resolve) => {
+            document.addEventListener(
+              "release-old-inventory",
+              () => resolve(),
+              {
+                once: true,
+              },
+            );
+            document.body.dataset.inventoryPending = "true";
+          });
+          requestAnimationFrame(() => {
+            document.body.dataset.inventorySettled = String(
+              init?.signal?.aborted ?? false,
+            );
+          });
+          return body;
+        };
+      }
+      return response;
+    };
+  });
+  const form = page.locator("#tex-inventory-form");
+  const result = page.locator("#tex-inventory-result pre");
+  await form.evaluate((node) => node.setAttribute("data-fixture-old", ""));
+  await form.locator('input[name="query"]').fill("old");
+  await form.getByRole("button").click();
+  await page.waitForFunction(() => document.body.dataset.inventoryPending);
+
+  await page.locator("#refresh").click();
+  await page.locator("[data-fixture-old]").waitFor({ state: "detached" });
+  await form.locator('input[name="query"]').fill("fresh");
+  await form.getByRole("button").click();
+  await expect.poll(() => result.textContent()).toBe("fresh-package");
+
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("release-old-inventory"));
+  });
+  await page.waitForFunction(() => document.body.dataset.inventorySettled);
+  expect(await result.textContent()).toBe("fresh-package");
+  expect(
+    await page.locator("body").getAttribute("data-inventory-settled"),
+  ).toBe("true");
+  expect(await page.locator("#error").textContent()).toBe("");
   expect(errors).toEqual([]);
 });
 
