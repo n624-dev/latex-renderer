@@ -9,6 +9,12 @@ import type { RendererDatabase } from "./index.js";
 import type { ProjectActor } from "./project-operations.js";
 import { assertSourceWritable } from "./source-lifecycle.js";
 
+export type RevisionHistoryRequest = {
+  revisionId: string;
+  offset?: number | undefined;
+  includeDirectEdits?: boolean | undefined;
+};
+
 export class ProjectDocumentState {
   constructor(private readonly db: RendererDatabase) {}
 
@@ -54,7 +60,7 @@ export class ProjectDocumentState {
     actor: ProjectActor,
     projectId: string,
     conditionsVersion?: number,
-    history?: { revisionId: string; offset?: number | undefined },
+    history?: RevisionHistoryRequest,
   ) {
     return {
       ...this.get(actor, projectId, conditionsVersion),
@@ -66,8 +72,19 @@ export class ProjectDocumentState {
               projectId,
               history.revisionId,
               history.offset ?? 0,
+              history.includeDirectEdits,
             ),
     };
+  }
+
+  resolveConditionsVersion(
+    actor: ProjectActor,
+    projectId: string,
+    version?: number | null,
+  ): number | null {
+    return version === null
+      ? null
+      : (this.get(actor, projectId, version).conditions?.version ?? null);
   }
 
   updateConditions(
@@ -154,24 +171,24 @@ export class ProjectDocumentState {
       projectId: string;
       revisionId: string;
       parentRevisionId: string | null;
-      draftVersion: number;
+      draftVersion: number | null;
+      conditionsVersion: number | null;
       description: string;
     },
   ): void {
     if (!this.db.raw.isTransaction)
       throw new Error("Revision change history requires a write transaction");
-    const version = this.conditions(input.projectId)?.version ?? null;
     if (input.parentRevisionId === input.revisionId) return;
     const previous = this.db.raw
       .prepare(
-        "SELECT 1 FROM project_revision_changes WHERE project_id=? AND revision_id=? AND parent_revision_id IS ? AND draft_version=? AND conditions_version IS ? AND description=?",
+        "SELECT 1 FROM project_revision_changes WHERE project_id=? AND revision_id=? AND parent_revision_id IS ? AND draft_version IS ? AND conditions_version IS ? AND description=?",
       )
       .get(
         input.projectId,
         input.revisionId,
         input.parentRevisionId,
         input.draftVersion,
-        version,
+        input.conditionsVersion,
         input.description,
       );
     if (previous !== undefined) return;
@@ -187,7 +204,7 @@ export class ProjectDocumentState {
         input.revisionId,
         input.parentRevisionId,
         input.draftVersion,
-        version,
+        input.conditionsVersion,
         input.description,
         nowIso(),
       );
@@ -202,6 +219,7 @@ export class ProjectDocumentState {
     projectId: string,
     revisionId: string,
     offset: number,
+    includeDirectEdits = false,
   ) {
     this.assertOwned(actor, projectId);
     if (
@@ -219,12 +237,19 @@ export class ProjectDocumentState {
         `SELECT id,parent_revision_id AS parentRevisionId,draft_version AS draftVersion,
        conditions_version AS conditionsVersion,description,created_at AS createdAt
        FROM project_revision_changes WHERE project_id=? AND revision_id=?
+       AND (? OR draft_version IS NOT NULL)
        ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`,
       )
-      .all(projectId, revisionId, limit + 1, offset) as {
+      .all(
+        projectId,
+        revisionId,
+        Number(includeDirectEdits),
+        limit + 1,
+        offset,
+      ) as {
       id: string;
       parentRevisionId: string | null;
-      draftVersion: number;
+      draftVersion: number | null;
       conditionsVersion: number | null;
       description: string;
       createdAt: string;

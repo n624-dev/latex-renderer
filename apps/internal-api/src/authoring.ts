@@ -289,6 +289,7 @@ export function mountAuthoringRoutes(
       input.displayName,
       undefined,
       input.description,
+      input.conditionsVersion,
     );
     return c.json({
       revision: {

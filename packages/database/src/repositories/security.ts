@@ -38,6 +38,7 @@ export class SecurityRepository {
     requestHash: string;
     resourceId: string;
     responseCode: number;
+    responseJson?: string | null;
     expiresAt: string;
     createdAt: string;
   }): void {
@@ -45,10 +46,10 @@ export class SecurityRepository {
       throw new Error("Idempotency lifetime must be positive");
     const result = this.db
       .prepare(
-        `INSERT INTO idempotency_records(actor_type,actor_id,operation,key_hash,request_hash,resource_id,response_code,expires_at,created_at) VALUES (?,?,?,?,?,?,?,?,?)
+        `INSERT INTO idempotency_records(actor_type,actor_id,operation,key_hash,request_hash,resource_id,response_code,response_json,expires_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(actor_type,actor_id,operation,key_hash) DO UPDATE SET
            request_hash=excluded.request_hash,resource_id=excluded.resource_id,
-           response_code=excluded.response_code,expires_at=excluded.expires_at,
+           response_code=excluded.response_code,response_json=excluded.response_json,expires_at=excluded.expires_at,
            created_at=excluded.created_at
          WHERE idempotency_records.expires_at<=excluded.created_at`,
       )
@@ -60,6 +61,7 @@ export class SecurityRepository {
         input.requestHash,
         input.resourceId,
         input.responseCode,
+        input.responseJson ?? null,
         input.expiresAt,
         input.createdAt,
       );
