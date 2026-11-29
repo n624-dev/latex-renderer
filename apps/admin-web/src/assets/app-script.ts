@@ -376,6 +376,7 @@ function artifactButton(
   job: Job,
   path: string,
   label: string,
+  recovery?: { url: string; update: (current: Job) => void },
 ) {
   const artifact = [...job.artifacts, ...job.previews].find(
     (item) => item.relativePath === path,
@@ -384,8 +385,9 @@ function artifactButton(
       /^previews\/page-([1-9][0-9]{0,2})\.png$/.exec(path)?.[1],
     ),
     lazyPage =
-      Number.isInteger(requestedPage) &&
-      requestedPage <= (job.previewPageCount ?? 0);
+      recovery !== undefined ||
+      (Number.isInteger(requestedPage) &&
+        requestedPage <= (job.previewPageCount ?? 0));
   if (!artifact && !lazyPage) return null;
   const button = document.createElement("button");
   button.type = "button";
@@ -393,7 +395,10 @@ function artifactButton(
   button.textContent = label;
   button.onclick = () => {
     button.disabled = true;
-    const opensInWindow = label === "PDF" || label === appMessage("preview"),
+    const opensInWindow =
+        recovery !== undefined ||
+        label === "PDF" ||
+        label === appMessage("preview"),
       popup = opensInWindow ? window.open("about:blank", "_blank") : null;
     void (async () => {
       try {
@@ -405,6 +410,7 @@ function artifactButton(
           throw new Error(appMessage("artifactNotFound"));
         const access = await issueAccess(fetcher, job.id),
           url =
+            recovery?.url ??
             found?.downloadUrl ??
             `/api/v1/jobs/${encodeURIComponent(job.id)}/previews/page-${requestedPage}.png`;
         let response!: Response;
@@ -419,15 +425,19 @@ function artifactButton(
           button.textContent = appMessage("waitingForPreviewGeneration");
           await new Promise((resolve) => setTimeout(resolve, 2000));
         }
-        if (!response.ok)
+        if (!response.ok) {
+          if (recovery && response.status === 409)
+            await tracker.get().then(recovery.update, () => {});
           throw new Error(
             appMessage("couldNotDownloadArtifactHttpStatus", {
               status: response.status,
             }),
           );
+        }
         const blob = await response.blob();
         if (lazyPage) {
-          const published = (await tracker.get()).previews.find(
+          const current = await tracker.get();
+          const published = current.previews.find(
             (a) => a.relativePath === path,
           );
           if (!published || published.size !== blob.size)
@@ -443,6 +453,7 @@ function artifactButton(
             .join("");
           if (digest !== published.sha256)
             throw new Error(appMessage("previewSha256ChecksumDoesNot"));
+          recovery?.update(current);
         }
         const objectUrl = URL.createObjectURL(blob);
         if (opensInWindow && popup) {
@@ -501,6 +512,7 @@ export function renderJobResult(
     state.textContent = `${partial ? appMessage("partialSuccess") : ""}PDF: ${statusLabel(job.stages.pdf.status)} / SVG: ${statusLabel(job.stages.svg.status)}${resourceWaitLabel(job)}${connection === "connected" ? "" : appMessage("reconnecting")}`;
   }
   actions.className = "actions";
+  const recovery = job.previewRecovery;
   const firstPreview = job.previews
     .filter((artifact) =>
       /^previews\/page-0*[1-9][0-9]*\.png$/.test(artifact.relativePath),
@@ -512,7 +524,7 @@ export function renderJobResult(
     )[0]?.relativePath;
   const links: Array<readonly [string, string]> = [
     ["result.pdf", "PDF"],
-    ...(firstPreview && (job.previewPageCount ?? 1) <= 1
+    ...(!recovery && firstPreview && (job.previewPageCount ?? 1) <= 1
       ? [[firstPreview, appMessage("preview")] as const]
       : []),
     ["compile.log", appMessage("log")],
@@ -523,6 +535,23 @@ export function renderJobResult(
   for (const [path, label] of links) {
     const button = artifactButton(fetcher, tracker, job, path, label);
     if (button) actions.append(button);
+  }
+  if (recovery?.retryUrl) {
+    const retry = artifactButton(
+      fetcher,
+      tracker,
+      job,
+      `previews/page-${recovery.page}.png`,
+      appMessage("retryPreview"),
+      {
+        url: recovery.retryUrl,
+        update(current) {
+          if (container.isConnected)
+            renderJobResult(container, fetcher, tracker, current, title);
+        },
+      },
+    );
+    if (retry) actions.append(retry);
   }
   if ((job.previewPageCount ?? 0) > 1) {
     const label = document.createElement("label"),
@@ -539,13 +568,16 @@ export function renderJobResult(
     if (!select.value) select.value = "1";
     const update = () => {
       container.dataset.previewPage = select.value;
-      const button = artifactButton(
-        fetcher,
-        tracker,
-        job,
-        `previews/page-${select.value}.png`,
-        appMessage("preview"),
-      );
+      const button =
+        Number(select.value) === recovery?.page
+          ? null
+          : artifactButton(
+              fetcher,
+              tracker,
+              job,
+              `previews/page-${select.value}.png`,
+              appMessage("preview"),
+            );
       selected.replaceChildren(...(button ? [button] : []));
     };
     select.onchange = update;
@@ -648,6 +680,16 @@ export function renderJobResult(
     .join("\n");
   detail.append(summary, code);
   section.append(heading, state);
+  if (recovery) {
+    const notice = document.createElement("p");
+    notice.setAttribute("role", "status");
+    notice.textContent = appMessage(
+      recovery.state === "missing"
+        ? "firstPagePreviewMissing"
+        : "firstPagePreviewFailed",
+    );
+    section.append(notice);
+  }
   if (job.previousRuntimeDigest) {
     const runtimeChange = document.createElement("p");
     runtimeChange.textContent = appMessage("thisRerunUsedADifferentTex");
