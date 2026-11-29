@@ -324,6 +324,11 @@ require_normal_maintenance_for_smoke
 if [ -f "$source_root/deploy/scripts/prepare-backup-verification.sh" ]; then
   sh "$source_root/deploy/scripts/prepare-backup-verification.sh"
 fi
+# Older host tools install the gateway unit but can omit its journal policy.
+if [ "$tools_root" != "$source_root" ] &&
+   [ -f "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" ]; then
+  install -o root -g root -m 0644 "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" /etc/systemd/
+fi
 LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
   sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"
 if [ -f "$source_root/deploy/systemd/latex-renderer-backup-control.socket" ]; then
@@ -430,6 +435,10 @@ http_control restart latex-renderer-api.service latex-renderer-internal-api.serv
   latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service
 http_control restart latex-renderer-worker.service
 restore_lan_services
+if [ -f "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" ]; then
+  systemctl try-restart systemd-journald@latex-renderer-mcp-gateway.service
+  systemctl try-restart latex-renderer-public-mcp-gateway.service
+fi
 if [ "$deployment_mode" = standalone ]; then
   http_control enable latex-renderer-standalone-gateway.service
   http_control start latex-renderer-standalone-gateway.service
