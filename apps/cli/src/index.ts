@@ -303,16 +303,14 @@ const setup = program
           "setup --gui cannot be combined with --api-key-stdin",
           400,
         );
+      const core = setupCoreOptions(options);
       const webOptions = {
-        ...setupCoreOptions(options),
+        ...core,
         distributionBaseUri: options.baseUri ?? DEFAULT_DISTRIBUTION_URI,
-        ...(activeProfile() ? { profile: activeProfile() } : {}),
+        profile: activeProfile(),
       };
       if (packageManager) {
-        const core = setupCoreOptions(options);
         const actions = createSetupWebActions(webOptions);
-        actions.status = () => inspectSetup(core);
-        actions.doctor = () => doctorSetup(core);
         actions.update = () => Promise.reject(packageManagedError());
         actions.repair = (targets) =>
           packageManager === "apt" || !core.systemPackage
