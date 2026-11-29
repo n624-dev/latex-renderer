@@ -19,6 +19,7 @@ import {
 } from "@latex-renderer/contracts";
 import {
   operationRequest,
+  sha256File,
   type RendererSourceStore,
 } from "@latex-renderer/renderer-core";
 import {
@@ -80,27 +81,6 @@ export class RemoteAttachments {
         "Attachment import is not configured for this connection",
         501,
       );
-    const request = operationRequest(
-      "remote_mcp.import_source_attachment",
-      idempotencyKey,
-      {
-        fileId: attachment.file_id,
-        urlHash: sha256Hex(attachment.download_url),
-      },
-    );
-    const replay = findRemoteOperationRequest(
-      this.database,
-      identity.userId,
-      request,
-      nowIso(),
-    );
-    if (replay)
-      return summarizeSource(
-        this.database,
-        this.sources.resolveOwnedSource(identity.userId, replay),
-        null,
-      );
-    assertSourceWritable(this.database);
     if (this.attachmentImportsInFlight >= 2)
       throw new AppError(
         "ATTACHMENT_IMPORT_BUSY",
@@ -127,6 +107,39 @@ export class RemoteAttachments {
           409,
         );
       }
+      const sha256 = await sha256File(archive);
+      const request = operationRequest(
+        "remote_mcp.import_source_attachment",
+        idempotencyKey,
+        { sha256 },
+      );
+      const findReplay = (timestamp: string) => {
+        const sourceId = findRemoteOperationRequest(
+          this.database,
+          identity.userId,
+          request,
+          timestamp,
+          // Older records used the URL. Their owned Source retains the ZIP digest.
+          (id) =>
+            this.database.sources.getOwned(id, identity.userId)?.sha256 ===
+            sha256,
+        );
+        if (sourceId === undefined) return undefined;
+        const source = this.sources.resolveOwnedSource(
+          identity.userId,
+          sourceId,
+        );
+        if (source.sha256 !== sha256)
+          throw new AppError(
+            "SOURCE_FILE_CHANGED",
+            "The accepted Source does not match the attachment",
+            409,
+          );
+        return source;
+      };
+      const replay = findReplay(nowIso());
+      if (replay) return summarizeSource(this.database, replay, null);
+      assertSourceWritable(this.database);
       const validated = await validateAndExtract(
         archive,
         join(root, "inspection"),
@@ -141,12 +154,7 @@ export class RemoteAttachments {
           validated.paths,
           (sourceId) => {
             const timestamp = nowIso();
-            accepted = findRemoteOperationRequest(
-              this.database,
-              identity.userId,
-              request,
-              timestamp,
-            );
+            accepted = findReplay(timestamp)?.id;
             if (accepted !== undefined && accepted !== sourceId)
               throw new AppError(
                 "ATTACHMENT_REPLAY",
@@ -162,6 +170,7 @@ export class RemoteAttachments {
                 timestamp,
               );
           },
+          sha256,
         )
         .catch((error: unknown) => {
           if (

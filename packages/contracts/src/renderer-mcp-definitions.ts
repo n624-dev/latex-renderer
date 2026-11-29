@@ -431,10 +431,14 @@ function rendererMcpRenderToolDefinitions(
       },
       title: "Import a supplied TeX ZIP attachment",
       description:
-        "Import a ZIP the user attached in ChatGPT. After import, pass the returned Source ID to create_render. Reuse the same idempotency key for an identical request after a lost reply.",
+        "Import a ZIP the user attached in ChatGPT. After import, pass the returned Source ID to create_render. If the attachment URL expires, attach the same ZIP again and retry with the same idempotency key.",
       inputSchema: z
         .object({
-          idempotencyKey: idempotencyKey.unwrap(),
+          idempotencyKey: idempotencyKey
+            .unwrap()
+            .describe(
+              "Reuse this key for the exact same ZIP bytes, including after a lost reply or URL reissue. Keys are scoped per user and operation for 24 hours.",
+            ),
           file: chatGptFile,
         })
         .strict(),
