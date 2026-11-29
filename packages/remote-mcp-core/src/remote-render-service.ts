@@ -2,6 +2,7 @@ import type {
   RendererDatabase,
   RenderRegistrationLimits,
   RenderStorageLimits,
+  RevisionHistoryRequest,
 } from "@latex-renderer/database";
 import {
   DEFAULT_RESOURCE_LIMITS,
@@ -46,7 +47,10 @@ import {
   type RemoteSourceFileInput,
   type RemoteSourceSummary,
 } from "./source-ingest.js";
-import { RemoteSourceRevisions } from "./source-revisions.js";
+import {
+  RemoteSourceRevisions,
+  type ProjectFileEditInput,
+} from "./source-revisions.js";
 import {
   RemoteSourceUploads,
   type RemoteSourceUpload,
@@ -231,22 +235,14 @@ export class RemoteRenderService {
 
   updateProjectFile(
     identity: RemoteMcpIdentity,
-    input: {
-      projectId: string;
-      revisionId: string;
-      file: RemoteSourceFileInput;
-    },
+    input: ProjectFileEditInput & { file: RemoteSourceFileInput },
   ) {
     return this.revisions.updateProjectFile(identity, input);
   }
 
   deleteProjectFile(
     identity: RemoteMcpIdentity,
-    input: {
-      projectId: string;
-      revisionId: string;
-      path: string;
-    },
+    input: ProjectFileEditInput & { path: string },
   ) {
     return this.revisions.deleteProjectFile(identity, input);
   }
@@ -345,7 +341,7 @@ export class RemoteRenderService {
     identity: RemoteMcpIdentity,
     projectId: string,
     conditionsVersion?: number,
-    history?: { revisionId: string; offset?: number | undefined },
+    history?: RevisionHistoryRequest,
   ) {
     return this.projects.projectDocumentState(
       identity,
@@ -450,6 +446,7 @@ export class RemoteRenderService {
     version: number,
     displayName: string,
     description?: string,
+    conditionsVersion?: number | null,
   ) {
     return this.projects.persistSharedDraft(
       identity,
@@ -457,6 +454,7 @@ export class RemoteRenderService {
       version,
       displayName,
       description,
+      conditionsVersion,
     );
   }
 

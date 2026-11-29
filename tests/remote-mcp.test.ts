@@ -2092,6 +2092,75 @@ describe("Remote MCP HTTP server", () => {
     }
   });
 
+  it.each([
+    { conditionsVersion: 1, nextVersion: 2, expected: 1 },
+    { conditionsVersion: undefined, nextVersion: 1, expected: 1 },
+    { conditionsVersion: null, nextVersion: 1, expected: null },
+  ])(
+    "binds Draft history to conditions $conditionsVersion through a concurrent update",
+    async ({ conditionsVersion, nextVersion, expected }) => {
+      const f = await createFixture();
+      const { call, identity, projectId, revisionId } = await draftProject(
+        f,
+        "Original",
+        [{ path: "notes.tex", text: "Keep these notes" }],
+      );
+      const updateConditions = (version: number) =>
+        f.renders.updateProjectDocumentConditions(
+          identity,
+          projectId,
+          version,
+          [
+            {
+              kind: "preserve",
+              basis: "user_specified",
+              text: `Preserve ${version}`,
+            },
+          ],
+        );
+      updateConditions(0);
+      await call("open_project_draft", { revisionId });
+      const draft = structuredResult(
+        await call("apply_project_changes", {
+          version: 1,
+          idempotencyKey: "draft-conditions-fixture",
+          files: [{ path: "main.tex", text: "Edited" }],
+        }),
+      );
+      const save = { version: draft.version, displayName: "Edited" };
+      expect(
+        (await call("save_project_draft", { ...save, conditionsVersion: 99 }))
+          .result.structuredContent,
+      ).toMatchObject({ error: { code: "DOCUMENT_CONDITIONS_NOT_FOUND" } });
+      expect(f.database.projects.revisionCount(projectId)).toBe(1);
+      if (nextVersion === 2) updateConditions(1);
+      const sources = f.database.sources;
+      const findReady = sources.findReady.bind(sources);
+      vi.spyOn(sources, "findReady").mockImplementationOnce((...args) => {
+        updateConditions(nextVersion);
+        return findReady(...args);
+      });
+      const saved = structuredObject(
+        await call("save_project_draft", { ...save, conditionsVersion }),
+        "revision",
+      );
+      expect(
+        structuredResult(
+          await call("get_project_document_state", {
+            history: { revisionId: saved.id },
+          }),
+        ),
+      ).toMatchObject({
+        conditions: { version: nextVersion + 1 },
+        revisionChanges: {
+          items: [
+            { parentRevisionId: revisionId, conditionsVersion: expected },
+          ],
+        },
+      });
+    },
+  );
+
   it("preserves both parents, descriptions and condition versions when a saved snapshot is reused", async () => {
     const f = await createFixture();
     const {
@@ -4458,6 +4527,7 @@ describe("Remote MCP HTTP server", () => {
         revisionId,
         parentRevisionId: null,
         draftVersion: 1,
+        conditionsVersion: 1,
         description: "Private revision description",
       }),
     );
@@ -5030,15 +5100,55 @@ describe("Remote MCP HTTP server", () => {
         displayName: "First",
         originalFilename: "main.tex",
         outputs: ["pdf"],
-      }),
-      edited = await fixture.renders.updateProjectFile(identity, {
+      });
+    fixture.renders.updateProjectDocumentConditions(identity, project.id, 0, [
+      { kind: "preserve", basis: "user_specified", text: "Keep notes" },
+    ]);
+    fixture.renders.updateProjectDocumentConditions(
+      identity,
+      project.id,
+      1,
+      [],
+    );
+    const token = issueAccessToken(fixture.oauth),
+      update = {
         projectId: project.id,
         revisionId: first.id,
+        conditionsVersion: 1,
+        description: "Replace the introduction",
         file: {
           path: "main.tex",
           text: "\\documentclass{article}\\begin{document}second\\end{document}",
         },
-      });
+      },
+      edited = await fixture.renders.updateProjectFile(identity, update);
+    expect(
+      structuredObject(
+        await callTool(fixture.app, token, 1, "update_project_file", update),
+        "revision",
+      ).id,
+    ).toBe(edited.revision.id);
+    const history = await callTool(
+      fixture.app,
+      token,
+      2,
+      "get_project_document_state",
+      {
+        projectId: project.id,
+        history: { revisionId: edited.revision.id, includeDirectEdits: true },
+      },
+    );
+    expect(structuredObject(history, "revisionChanges").items).toMatchObject([
+      {
+        parentRevisionId: first.id,
+        draftVersion: null,
+        conditionsVersion: 1,
+        description: update.description,
+      },
+    ]);
+    expect(contentText(history)).toContain(
+      `Direct file edit, parent ${first.id}, conditions version 1.`,
+    );
     expect(edited.source.id).not.toBe(original.id);
     expect(edited.source.revisionOf).toBe(original.id);
     expect(edited.revision.revisionNumber).toBe(2);
@@ -5069,10 +5179,90 @@ describe("Remote MCP HTTP server", () => {
     });
     expect(removed.revision.revisionNumber).toBe(3);
     expect(removed.source.paths).toEqual(["main.tex"]);
+    expect(
+      fixture.renders.projectDocumentState(identity, project.id, undefined, {
+        revisionId: removed.revision.id,
+        includeDirectEdits: true,
+      }).revisionChanges?.items,
+    ).toMatchObject([
+      {
+        parentRevisionId: edited.revision.id,
+        draftVersion: null,
+        conditionsVersion: 2,
+        description: "Delete notes.tex",
+      },
+    ]);
     const temporaryJob = await fixture.renders.createRender(identity, {
       sourceId: original.id,
     });
     expect(temporaryJob.projectRevisionId).toBeNull();
+  });
+
+  it.each(["update_project_file", "delete_project_file"])(
+    "replays %s after a lost response and a conditions update",
+    async (operation) => {
+      const f = await createFixture();
+      const { call, identity, projectId, revisionId } = await draftProject(
+        f,
+        "Original",
+        [{ path: "notes.tex", text: "Original notes" }],
+      );
+      f.renders.updateProjectDocumentConditions(identity, projectId, 0, [
+        { kind: "preserve", basis: "user_specified", text: "Keep the layout" },
+      ]);
+      const input = {
+        revisionId,
+        idempotencyKey: "direct-edit-lost-response",
+        ...(operation === "update_project_file"
+          ? { file: { path: "notes.tex", text: "New notes" } }
+          : { path: "notes.tex" }),
+      };
+      const first = await call(operation, input);
+      const savedRevisionId = structuredObject(first, "revision").id;
+      f.renders.updateProjectDocumentConditions(identity, projectId, 1, []);
+
+      const findReady = vi.spyOn(f.database.sources, "findReady");
+      expect(structuredResult(await call(operation, input))).toEqual(
+        structuredResult(first),
+      );
+      expect(findReady).not.toHaveBeenCalled();
+      expect(
+        (await call(operation, { ...input, description: "Different edit" }))
+          .result.structuredContent,
+      ).toMatchObject({ error: { code: "IDEMPOTENCY_CONFLICT" } });
+      expect(f.database.projects.revisionCount(projectId)).toBe(2);
+      const history = await call("get_project_document_state", {
+        history: { revisionId: savedRevisionId, includeDirectEdits: true },
+      });
+      expect(structuredObject(history, "revisionChanges").items).toMatchObject([
+        {
+          parentRevisionId: revisionId,
+          draftVersion: null,
+          conditionsVersion: 1,
+        },
+      ]);
+    },
+  );
+
+  it("saves one revision when identical keyed edits race", async () => {
+    const f = await createFixture();
+    const { identity, projectId, revisionId } = await draftProject(
+      f,
+      "Original",
+    );
+    const input = {
+      projectId,
+      revisionId,
+      idempotencyKey: "direct-edit-concurrent",
+      file: { path: "main.tex", text: "Updated" },
+    };
+    const [first, second] = await Promise.all([
+      f.renders.updateProjectFile(identity, input),
+      f.renders.updateProjectFile(identity, input),
+    ]);
+    expect(second).toEqual(first);
+    expect(f.database.projects.revisionCount(projectId)).toBe(2);
+    expect(f.database.sources.list()).toHaveLength(2);
   });
 
   it("rolls back a Project file edit if revision attachment fails", async () => {

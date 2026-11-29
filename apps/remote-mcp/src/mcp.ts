@@ -710,7 +710,7 @@ function registerProjectTools(
   server.registerTool(
     "save_project_draft",
     definitions.save_project_draft,
-    ({ projectId, version, displayName, description }) =>
+    ({ projectId, version, displayName, description, conditionsVersion }) =>
       execute("save_project_draft", identity, renders, 20, async () => ({
         revision: await renders.persistSharedDraft(
           identity,
@@ -718,6 +718,7 @@ function registerProjectTools(
           version,
           displayName,
           description,
+          conditionsVersion,
         ),
       })),
   );
