@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ArtifactRow } from "./artifacts.js";
 
 export const PDF_INSPECTOR_VERSION = 2;
+export const PDF_QUALITY_INSPECTOR_VERSION = 3;
 const maximumInspectionRetries = 3;
 const retryableInspectionFailures = new Set([
   "INSUFFICIENT_STORAGE",
@@ -177,17 +178,24 @@ export class PdfInspectionsRepository {
   forArtifact(
     artifact: ArtifactRow,
     params?: PdfInspectionInput,
+    includeLegacy = false,
   ): PdfInspectionRow | undefined {
+    const version =
+      params === undefined
+        ? PDF_QUALITY_INSPECTOR_VERSION
+        : PDF_INSPECTOR_VERSION;
     return this.db
       .prepare(
         `SELECT * FROM pdf_inspections WHERE job_id=?
-      AND artifact_id=? AND pdf_sha256=? AND inspector_version=? AND request_key=?`,
+      AND artifact_id=? AND pdf_sha256=? AND inspector_version IN (?,?) AND request_key=?
+      ORDER BY inspector_version DESC LIMIT 1`,
       )
       .get(
         artifact.job_id,
         artifact.id,
         artifact.sha256,
-        PDF_INSPECTOR_VERSION,
+        version,
+        includeLegacy ? PDF_INSPECTOR_VERSION : version,
         inspectionKey(params),
       ) as PdfInspectionRow | undefined;
   }
@@ -231,7 +239,9 @@ export class PdfInspectionsRepository {
         artifact.job_id,
         artifact.id,
         artifact.sha256,
-        PDF_INSPECTOR_VERSION,
+        params === undefined
+          ? PDF_QUALITY_INSPECTOR_VERSION
+          : PDF_INSPECTOR_VERSION,
         inspectionKey(params),
         params ? JSON.stringify(params) : null,
         timestamp,
