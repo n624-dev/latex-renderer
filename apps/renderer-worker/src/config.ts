@@ -16,6 +16,7 @@ export interface WorkerConfig extends ResourceLimits {
   image: string;
   workerId: string;
   healthFile?: string;
+  hostRuntimeRoot?: string;
   runtimeActivationJournal?: string;
   seccompProfile: string;
   apparmorProfile: string | undefined;
@@ -59,6 +60,7 @@ export function loadWorkerConfig(): WorkerConfig {
     ...(process.env.WORKER_HEALTH_FILE
       ? {
           healthFile: process.env.WORKER_HEALTH_FILE,
+          hostRuntimeRoot: "/opt/latex-renderer/host-runtime",
           runtimeActivationJournal: join(
             process.env.IMAGE_MANAGER_STATE_ROOT ??
               "/var/lib/latex-renderer/image-manager",
