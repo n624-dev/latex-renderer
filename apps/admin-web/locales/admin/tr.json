@@ -217,6 +217,8 @@
   "filter": "Filtrele",
   "filters": "Filtreler",
   "finished": "Bitiş",
+  "firstPagePreviewFailed": "İlk sayfanın önizlemesi oluşturulamadı.",
+  "firstPagePreviewMissing": "İlk sayfanın önizlemesi mevcut değil.",
   "fonts": "Yazı tipleri",
   "generalPurposeCli": "Genel amaçlı CLI",
   "getSvgLog": "SVG günlüğünü al",

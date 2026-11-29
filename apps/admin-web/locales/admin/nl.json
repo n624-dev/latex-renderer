@@ -217,6 +217,8 @@
   "filter": "Filteren",
   "filters": "Filters",
   "finished": "Voltooid",
+  "firstPagePreviewFailed": "Het voorbeeld van de eerste pagina kon niet worden gegenereerd.",
+  "firstPagePreviewMissing": "Het voorbeeld van de eerste pagina is niet beschikbaar.",
   "fonts": "Lettertypen",
   "generalPurposeCli": "Algemene CLI",
   "getSvgLog": "SVG-logboek ophalen",

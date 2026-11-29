@@ -1,6 +1,7 @@
 import type {
   JobRetryResponse,
   JobStages,
+  PreviewRecovery,
   SourceRenderResponse,
   StructuredErrors,
 } from "@latex-renderer/contracts";
@@ -42,6 +43,7 @@ interface JobDetail extends JobRow {
   artifacts: AdminArtifact[];
   previews: (AdminArtifact & { open_url: string })[];
   preview_page_count?: number;
+  preview_recovery?: PreviewRecovery & { retryUrl: string | null };
 }
 
 interface SourceRow {
@@ -81,11 +83,39 @@ let adminJobWatchGeneration=0;
 const jobLabel=(s: string)=>{const labels: Readonly<Record<string, string>> = {reserved:adminMessage("reserved"),uploading:adminMessage("uploading"),queued:adminMessage("queued"),validating:adminMessage("validating"),running:adminMessage("processing"),succeeded:adminMessage("succeeded"),failed:adminMessage("failed"),timeout:adminMessage("timedOut"),canceled:adminMessage("canceled"),rejected:adminMessage("rejected2"),expired:adminMessage("expired"),deleting:adminMessage("deleting"),deleted:adminMessage("deleted")};return labels[s]||s};
 const duration=(v: number | null | undefined)=>v==null?'—':v<1000?String(v)+' ms':v<60000?(v/1000).toFixed(1)+(" "+adminMessage("s")):(v/60000).toFixed(1)+(" "+adminMessage("min"));
 const statusBadge=(s: string)=>'<span class="status job-status-badge '+esc(s)+'">'+esc(jobLabel(s))+'</span>';
-async function fetchArtifact(a: AdminArtifact){const r=await fetch(a.download_url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw new Error(adminMessage("artifactResponseStatus",{status:r.status}));const data=new Uint8Array(await r.arrayBuffer());
+function fetchArtifactResponse(url: string) {
+  return fetch(url, { credentials: "same-origin", cache: "no-store" });
+}
+
+async function readArtifact(response: Response) {
+  if (!response.ok)
+    throw new Error(
+      adminMessage("artifactResponseStatus", { status: response.status }),
+    );
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function verifyArtifact(a: AdminArtifact, data: Uint8Array<ArrayBuffer>) {
   // Keep accepting JSON sizes that can be coerced to the declared size.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-conversion
-  if(Number(a.size)!==data.byteLength)throw new Error(adminMessage("artifactSizeMismatch"));
-  const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(v=>v.toString(16).padStart(2,'0')).join('');if(digest!==a.sha256)throw new Error(adminMessage("artifactSha256Mismatch"));return data}
+  if (Number(a.size) !== data.byteLength)
+    throw new Error(adminMessage("artifactSizeMismatch"));
+  const digest = [
+    ...new Uint8Array(await crypto.subtle.digest("SHA-256", data)),
+  ]
+    .map((v) => v.toString(16).padStart(2, "0"))
+    .join("");
+  if (digest !== a.sha256)
+    throw new Error(adminMessage("artifactSha256Mismatch"));
+  return data;
+}
+
+async function fetchArtifact(a: AdminArtifact) {
+  return verifyArtifact(
+    a,
+    await readArtifact(await fetchArtifactResponse(a.download_url)),
+  );
+}
 function saveBytes(data: Uint8Array<ArrayBuffer>,name: string,type='application/octet-stream'){const url=URL.createObjectURL(new Blob([data],{type})),link=document.createElement('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 async function downloadArtifact(a: AdminArtifact){saveBytes(await fetchArtifact(a),a.relative_path.split('/').pop()??'',a.content_type)}
 // The click handler relies on a rejected promise to display download errors.
@@ -117,7 +147,160 @@ async function jobs(){
   form.onsubmit=e=>{e.preventDefault();const f=new FormData(form),next=new URLSearchParams();for(const key of ['status','query']){const v=formText(f,key,'').trim();if(v)next.set(key,v)}location.assign('/admin/jobs/'+(next.size?'?'+next.toString():''))};
   bindJobMutations();
 }
-async function jobDetail(id: string,existing?: JobDetail){const active=document.activeElement,saved=out.dataset.jobId===id?{details:[...out.querySelectorAll<HTMLDetailsElement>('details[id]')].map(node=>[node.id,node.open] as const),logScroll:out.querySelector('#log-view')?.scrollTop||0,preview:Number(out.querySelector<HTMLImageElement>('#job-preview')?.dataset.page||0),focus:active&&out.contains(active)?active.id:null}:null;const job=existing||await request('/jobs/'+encodeURIComponent(id)) as JobDetail,pdf=job.artifacts.find(a=>a.type==='pdf'),log=job.artifacts.find(a=>a.type==='log'),errors=job.artifacts.find(a=>a.type==='errors'),available=job.artifacts_available,firstPreview=job.previews[0],previewCount=job.preview_page_count||job.previews.length,links=[];if(pdf&&available)links.push('<a class="button" href="'+esc(pdf.open_url)+("\" target=\"_blank\" rel=\"noopener\">"+esc(adminMessage("openPdf"))+"</a>"),'<button class="secondary" data-download="'+esc(pdf.relative_path)+("\">"+esc(adminMessage("savePdf"))+"</button>"));if(available&&job.artifacts.length+job.previews.length)links.push(("<button class=\"secondary\" id=\"download-all\">"+esc(adminMessage("downloadAllAsZip"))+"</button>"));const relation=(job.retry_of_job_id?("<p>"+esc(adminMessage("retriedFrom"))+" <a href=\"/admin/jobs/?job=")+encodeURIComponent(job.retry_of_job_id)+'"><code>'+esc(job.retry_of_job_id)+'</code></a></p>':'')+(job.retries.length?("<p>"+esc(adminMessage("retryJobs"))+" ")+job.retries.map(x=>'<a href="/admin/jobs/?job='+encodeURIComponent(x.id)+'"><code>'+esc(x.id)+'</code></a>').join(' / ')+'</p>':'');const expired=!available&&['succeeded','failed','timeout','canceled','rejected','expired'].includes(job.status)?("<div class=\"notice warning\"><strong>"+esc(adminMessage("artifactRetentionHasExpired"))+"</strong></div>"):'';const diagnostics=(errors?("<details id=\"errors-panel\" open><summary>"+esc(adminMessage("errorsAndWarnings"))+"</summary><div id=\"errors-view\" class=\"diagnostics\"><p>"+esc(adminMessage("loading"))+"</p></div></details>"):'')+(log?("<details id=\"log-panel\"><summary>"+esc(adminMessage("compileLog"))+"</summary><pre id=\"log-view\">"+esc(adminMessage("loading"))+"</pre></details>"):'');const artifactRows=[...job.artifacts,...job.previews];out.innerHTML=("<div class=\"page-heading\"><div><p><a href=\"/admin/jobs/\">"+esc(adminMessage("jobs2"))+"</a></p><h1>"+esc(adminMessage("conversionResult"))+"</h1></div><div class=\"actions\">")+links.join('')+jobActionButtons(job)+'</div></div>'+expired+section(adminMessage("status"),'<div class="result-state">'+statusBadge(job.status)+(job.error_message?'<p class="error-summary">'+esc(job.error_message)+'</p>':'')+'</div>'+relation)+(firstPreview?section(adminMessage("preview"),'<figure class="render-preview"><img id="job-preview" src="'+esc(firstPreview.open_url)+("\" alt=\""+esc(adminMessage("previewPageNumber",{page:1}))+"\"><figcaption class=\"preview-controls\"><button id=\"preview-prev\" class=\"secondary\" aria-label=\""+esc(adminMessage("previousPage"))+"\" disabled>←</button><span id=\"preview-count\">1 / ")+String(previewCount)+("</span><button id=\"preview-next\" class=\"secondary\" aria-label=\""+esc(adminMessage("nextPage"))+"\"")+(previewCount<2?' disabled':'')+(">→</button></figcaption><p id=\"preview-message\" role=\"status\"></p><button id=\"preview-retry\" class=\"secondary\" hidden>"+esc(adminMessage("retryPreview"))+"</button></figure>")):'')+section(adminMessage("inputAndProcessing"),("<p>"+esc(adminMessage("retentionDeadline"))+" ")+esc(fmt(job.retention_expires_at))+("</p><details id=\"job-technical\"><summary>"+esc(adminMessage("technicalInformation"))+"</summary><dl class=\"summary-grid\"><div><dt>"+esc(adminMessage("inputFiles"))+"</dt><dd>")+(job.source_id?'<a href="/admin/sources/?source='+encodeURIComponent(job.source_id)+'"><code>'+esc(job.source_id)+'</code></a>':'—')+("</dd></div><div><dt>"+esc(adminMessage("targetFile"))+"</dt><dd><code>")+esc(job.entrypoint||'—')+("</code></dd></div><div><dt>"+esc(adminMessage("inputSize"))+"</dt><dd>")+esc(bytes(job.source_size))+("</dd></div><div><dt>"+esc(adminMessage("created"))+"</dt><dd>")+esc(fmt(job.created_at))+("</dd></div><div><dt>"+esc(adminMessage("started"))+"</dt><dd>")+esc(fmt(job.started_at))+("</dd></div><div><dt>"+esc(adminMessage("finished"))+"</dt><dd>")+esc(fmt(job.completed_at))+("</dd></div><div><dt>"+esc(adminMessage("duration"))+"</dt><dd>")+esc(duration(job.duration_ms))+("</dd></div><div><dt>"+esc(adminMessage("retentionDeadline2"))+"</dt><dd>")+esc(fmt(job.retention_expires_at))+("</dd></div></dl><p>"+esc(adminMessage("jobId"))+" <code>")+esc(job.id)+'</code></p></details>')+(diagnostics?section(adminMessage("diagnostics"),diagnostics):'')+section(adminMessage("artifacts"),("<details id=\"artifact-panel\"><summary>"+esc(adminMessage("allFilesAndVerificationDetails"))+"</summary>")+(artifactRows.length?table(artifactRows,[[adminMessage("file"),'relative_path'],[adminMessage("type"),'type'],[adminMessage("size"),x=>bytes(x.size)],['SHA-256',x=>x.sha256.slice(0,16)+'…']],a=>'<button class="secondary" data-artifact-info="'+esc(a.relative_path)+("\">"+esc(adminMessage("verificationDetails"))+"</button><button class=\"secondary\" data-download=\"")+esc(a.relative_path)+("\">"+esc(adminMessage("download"))+"</button>")+((a.open_url)?'<a class="button secondary" href="'+esc(a.open_url)+("\" target=\"_blank\" rel=\"noopener\">"+esc(adminMessage("open"))+"</a>"):'')):("<p class=\"empty\">"+esc(adminMessage("noArtifactsAvailable"))+"</p>"))+'</details>');out.dataset.jobId=id;if(saved){for(const[key,open]of saved.details){const node=document.getElementById(key);if(node instanceof HTMLDetailsElement)node.open=open}if(saved.focus!==null)document.getElementById(saved.focus)?.focus()}const byPath=new Map(artifactRows.map(a=>[a.relative_path,a]));bindAction('[data-download]',b=>downloadArtifact(required(byPath.get(required(b.dataset.download, 'artifact path')), 'artifact for download')));const all=document.querySelector<HTMLButtonElement>('#download-all');if(all)all.onclick=()=>downloadAll(job).catch((e: unknown)=>{err.textContent=e instanceof Error?e.message:String(e)});let previewIndex=Math.min(saved?.preview||0,Math.max(0,previewCount-1));let previewToken=0;const showPreview=()=>{const p=job.previews[previewIndex],img=requireElement<HTMLImageElement>(document,'#job-preview'),message=document.querySelector('#preview-message'),retry=document.querySelector<HTMLButtonElement>('#preview-retry'),token=++previewToken,page=previewIndex+1;const url=job.preview_page_count?'/admin/api/v1/jobs/'+encodeURIComponent(job.id)+'/previews/page-'+String(page)+'.png':required(p, 'job preview page').open_url;img.dataset.page=String(previewIndex);img.hidden=true;img.alt=adminMessage("previewPageNumber",{page});if(message)message.textContent=adminMessage("loadingPreview");if(retry)retry.hidden=true;let attempts=0;img.onload=()=>{if(token!==previewToken)return;img.hidden=false;if(message)message.textContent=''};img.onerror=()=>{if(token!==previewToken||!img.isConnected)return;if(++attempts<6){if(message)message.textContent=adminMessage("waitingForPreviewGeneration");setTimeout(()=>{if(token===previewToken&&img.isConnected)img.src=url+'?attempt='+String(attempts)},2000)}else{if(message)message.textContent=adminMessage("notAvailableYetThePdfIs");if(retry)retry.hidden=false}};img.src=url;if(retry)retry.onclick=showPreview;requireElement<HTMLElement>(document,'#preview-count').textContent=String(page)+' / '+String(previewCount);requireElement<HTMLButtonElement>(document,'#preview-prev').disabled=previewIndex===0;requireElement<HTMLButtonElement>(document,'#preview-next').disabled=previewIndex===previewCount-1;requireElement<HTMLButtonElement>(document,'#preview-prev').setAttribute('aria-label',adminMessage("previousPage"));requireElement<HTMLButtonElement>(document,'#preview-next').setAttribute('aria-label',adminMessage("nextPage"))};const prev=document.querySelector<HTMLButtonElement>('#preview-prev'),next=document.querySelector<HTMLButtonElement>('#preview-next');if(prev)prev.onclick=()=>{previewIndex--;showPreview()};if(next)next.onclick=()=>{previewIndex++;showPreview()};if(job.previews.length)showPreview();bindAction('[data-artifact-info]',b=>details(byPath.get(required(b.dataset.artifactInfo, 'artifact details path')),adminMessage("fileVerificationDetails")));bindJobMutations();if(errors)void loadErrors(errors);if(log)void loadLog(log,saved?.logScroll||0);return job}
+
+function previewSection() {
+  return section(
+    adminMessage("preview"),
+    `<figure class="render-preview">
+      <img id="job-preview" alt="" hidden>
+      <figcaption class="preview-controls">
+        <button id="preview-prev" class="secondary" aria-label="${esc(adminMessage("previousPage"))}">←</button>
+        <span id="preview-count"></span>
+        <button id="preview-next" class="secondary" aria-label="${esc(adminMessage("nextPage"))}">→</button>
+      </figcaption>
+      <p id="preview-message" role="status"></p>
+      <button id="preview-retry" class="secondary" hidden>${esc(adminMessage("retryPreview"))}</button>
+    </figure>`,
+  );
+}
+
+function bindJobPreview(
+  job: JobDetail,
+  savedIndex: number,
+  verifiedPreview?: Blob,
+) {
+  const count = job.preview_page_count || job.previews.length || 1;
+  const img = requireElement<HTMLImageElement>(out, "#job-preview");
+  const message = requireElement<HTMLElement>(out, "#preview-message");
+  const retry = requireElement<HTMLButtonElement>(out, "#preview-retry");
+  const prev = requireElement<HTMLButtonElement>(out, "#preview-prev");
+  const next = requireElement<HTMLButtonElement>(out, "#preview-next");
+  const counter = requireElement<HTMLElement>(out, "#preview-count");
+  const jobPath = "/jobs/" + encodeURIComponent(job.id);
+  let index = Math.min(savedIndex, count - 1);
+  let previewToken = 0;
+
+  function showPreview() {
+    const token = ++previewToken;
+    const isCurrent = () => token === previewToken && img.isConnected;
+    const page = index + 1;
+    img.dataset.page = String(index);
+    img.hidden = true;
+    img.alt = adminMessage("previewPageNumber", { page });
+    counter.textContent = `${page} / ${count}`;
+    prev.disabled = index === 0;
+    next.disabled = index === count - 1;
+    retry.hidden = true;
+    retry.disabled = false;
+
+    const recovery = job.preview_recovery;
+    if (recovery?.page === page) {
+      const notice = adminMessage(
+        recovery.state === "missing"
+          ? "firstPagePreviewMissing"
+          : "firstPagePreviewFailed",
+      );
+      message.textContent = notice;
+      const retryUrl = recovery.retryUrl;
+      if (retryUrl) {
+        retry.hidden = false;
+        retry.onclick = () => {
+          retry.disabled = true;
+          err.textContent = "";
+          message.textContent = adminMessage("waitingForPreviewGeneration");
+          void recoverPreview(retryUrl, isCurrent)
+            .catch((error: unknown) => {
+              if (isCurrent())
+                err.textContent =
+                  error instanceof Error ? error.message : String(error);
+            })
+            .finally(() => {
+              if (!isCurrent()) return;
+              message.textContent = notice;
+              retry.disabled = false;
+            });
+        };
+      }
+      return;
+    }
+
+    const preview = job.previews[index];
+    const objectUrl =
+      page === 1 && verifiedPreview
+        ? URL.createObjectURL(verifiedPreview)
+        : undefined;
+    if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+    const url =
+      objectUrl ??
+      (job.preview_page_count
+        ? "/admin/api/v1" + jobPath + `/previews/page-${page}.png`
+        : required(preview, "job preview page").open_url);
+    message.textContent = adminMessage("loadingPreview");
+    let attempts = 0;
+    img.onload = () => {
+      if (!isCurrent()) return;
+      img.hidden = false;
+      message.textContent = "";
+    };
+    img.onerror = () => {
+      if (!isCurrent()) return;
+      if (!objectUrl && ++attempts < 6) {
+        message.textContent = adminMessage("waitingForPreviewGeneration");
+        setTimeout(() => {
+          if (isCurrent()) img.src = url + "?attempt=" + String(attempts);
+        }, 2000);
+      } else {
+        message.textContent = adminMessage("notAvailableYetThePdfIs");
+        retry.hidden = false;
+      }
+    };
+    img.src = url;
+    retry.onclick = showPreview;
+  }
+
+  async function recoverPreview(url: string, isCurrent: () => boolean) {
+    for (let attempt = 0; attempt < 5 && isCurrent(); attempt++) {
+      const response = await fetchArtifactResponse(url);
+      if (!isCurrent() || (response.status === 503 && attempt < 4)) {
+        await response.body?.cancel();
+        if (isCurrent())
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        continue;
+      }
+      if (response.status === 409) {
+        await response.body?.cancel();
+        const current = (await request(jobPath)) as JobDetail;
+        if (isCurrent()) await jobDetail(job.id, current);
+        return;
+      }
+      const data = await readArtifact(response);
+      const current = (await request(jobPath)) as JobDetail;
+      const published = required(
+        current.previews.find((a) => a.relative_path === "previews/page-1.png"),
+        "first-page preview artifact",
+      );
+      await verifyArtifact(published, data);
+      if (isCurrent())
+        await jobDetail(
+          job.id,
+          current,
+          new Blob([data], { type: "image/png" }),
+        );
+      return;
+    }
+  }
+
+  prev.onclick = () => {
+    index--;
+    showPreview();
+  };
+  next.onclick = () => {
+    index++;
+    showPreview();
+  };
+  showPreview();
+}
+async function jobDetail(id: string,existing?: JobDetail,verifiedPreview?: Blob){const active=document.activeElement,saved=out.dataset.jobId===id?{details:[...out.querySelectorAll<HTMLDetailsElement>('details[id]')].map(node=>[node.id,node.open] as const),logScroll:out.querySelector('#log-view')?.scrollTop||0,preview:Number(out.querySelector<HTMLImageElement>('#job-preview')?.dataset.page||0),focus:active&&out.contains(active)?active.id:null}:null;const job=existing||await request('/jobs/'+encodeURIComponent(id)) as JobDetail,pdf=job.artifacts.find(a=>a.type==='pdf'),log=job.artifacts.find(a=>a.type==='log'),errors=job.artifacts.find(a=>a.type==='errors'),available=job.artifacts_available,hasPreview=job.previews.length>0||job.preview_recovery!==undefined,links=[];if(pdf&&available)links.push('<a class="button" href="'+esc(pdf.open_url)+("\" target=\"_blank\" rel=\"noopener\">"+esc(adminMessage("openPdf"))+"</a>"),'<button class="secondary" data-download="'+esc(pdf.relative_path)+("\">"+esc(adminMessage("savePdf"))+"</button>"));if(available&&job.artifacts.length+job.previews.length)links.push(("<button class=\"secondary\" id=\"download-all\">"+esc(adminMessage("downloadAllAsZip"))+"</button>"));const relation=(job.retry_of_job_id?("<p>"+esc(adminMessage("retriedFrom"))+" <a href=\"/admin/jobs/?job=")+encodeURIComponent(job.retry_of_job_id)+'"><code>'+esc(job.retry_of_job_id)+'</code></a></p>':'')+(job.retries.length?("<p>"+esc(adminMessage("retryJobs"))+" ")+job.retries.map(x=>'<a href="/admin/jobs/?job='+encodeURIComponent(x.id)+'"><code>'+esc(x.id)+'</code></a>').join(' / ')+'</p>':'');const expired=!available&&['succeeded','failed','timeout','canceled','rejected','expired'].includes(job.status)?("<div class=\"notice warning\"><strong>"+esc(adminMessage("artifactRetentionHasExpired"))+"</strong></div>"):'';const diagnostics=(errors?("<details id=\"errors-panel\" open><summary>"+esc(adminMessage("errorsAndWarnings"))+"</summary><div id=\"errors-view\" class=\"diagnostics\"><p>"+esc(adminMessage("loading"))+"</p></div></details>"):'')+(log?("<details id=\"log-panel\"><summary>"+esc(adminMessage("compileLog"))+"</summary><pre id=\"log-view\">"+esc(adminMessage("loading"))+"</pre></details>"):'');const artifactRows=[...job.artifacts,...job.previews];out.innerHTML=("<div class=\"page-heading\"><div><p><a href=\"/admin/jobs/\">"+esc(adminMessage("jobs2"))+"</a></p><h1>"+esc(adminMessage("conversionResult"))+"</h1></div><div class=\"actions\">")+links.join('')+jobActionButtons(job)+'</div></div>'+expired+section(adminMessage("status"),'<div class="result-state">'+statusBadge(job.status)+(job.error_message?'<p class="error-summary">'+esc(job.error_message)+'</p>':'')+'</div>'+relation)+(hasPreview?previewSection():'')+section(adminMessage("inputAndProcessing"),("<p>"+esc(adminMessage("retentionDeadline"))+" ")+esc(fmt(job.retention_expires_at))+("</p><details id=\"job-technical\"><summary>"+esc(adminMessage("technicalInformation"))+"</summary><dl class=\"summary-grid\"><div><dt>"+esc(adminMessage("inputFiles"))+"</dt><dd>")+(job.source_id?'<a href="/admin/sources/?source='+encodeURIComponent(job.source_id)+'"><code>'+esc(job.source_id)+'</code></a>':'—')+("</dd></div><div><dt>"+esc(adminMessage("targetFile"))+"</dt><dd><code>")+esc(job.entrypoint||'—')+("</code></dd></div><div><dt>"+esc(adminMessage("inputSize"))+"</dt><dd>")+esc(bytes(job.source_size))+("</dd></div><div><dt>"+esc(adminMessage("created"))+"</dt><dd>")+esc(fmt(job.created_at))+("</dd></div><div><dt>"+esc(adminMessage("started"))+"</dt><dd>")+esc(fmt(job.started_at))+("</dd></div><div><dt>"+esc(adminMessage("finished"))+"</dt><dd>")+esc(fmt(job.completed_at))+("</dd></div><div><dt>"+esc(adminMessage("duration"))+"</dt><dd>")+esc(duration(job.duration_ms))+("</dd></div><div><dt>"+esc(adminMessage("retentionDeadline2"))+"</dt><dd>")+esc(fmt(job.retention_expires_at))+("</dd></div></dl><p>"+esc(adminMessage("jobId"))+" <code>")+esc(job.id)+'</code></p></details>')+(diagnostics?section(adminMessage("diagnostics"),diagnostics):'')+section(adminMessage("artifacts"),("<details id=\"artifact-panel\"><summary>"+esc(adminMessage("allFilesAndVerificationDetails"))+"</summary>")+(artifactRows.length?table(artifactRows,[[adminMessage("file"),'relative_path'],[adminMessage("type"),'type'],[adminMessage("size"),x=>bytes(x.size)],['SHA-256',x=>x.sha256.slice(0,16)+'…']],a=>'<button class="secondary" data-artifact-info="'+esc(a.relative_path)+("\">"+esc(adminMessage("verificationDetails"))+"</button><button class=\"secondary\" data-download=\"")+esc(a.relative_path)+("\">"+esc(adminMessage("download"))+"</button>")+((a.open_url)?'<a class="button secondary" href="'+esc(a.open_url)+("\" target=\"_blank\" rel=\"noopener\">"+esc(adminMessage("open"))+"</a>"):'')):("<p class=\"empty\">"+esc(adminMessage("noArtifactsAvailable"))+"</p>"))+'</details>');out.dataset.jobId=id;if(saved){for(const[key,open]of saved.details){const node=document.getElementById(key);if(node instanceof HTMLDetailsElement)node.open=open}if(saved.focus!==null)document.getElementById(saved.focus)?.focus()}const byPath=new Map(artifactRows.map(a=>[a.relative_path,a]));bindAction('[data-download]',b=>downloadArtifact(required(byPath.get(required(b.dataset.download, 'artifact path')), 'artifact for download')));const all=document.querySelector<HTMLButtonElement>('#download-all');if(all)all.onclick=()=>downloadAll(job).catch((e: unknown)=>{err.textContent=e instanceof Error?e.message:String(e)});if(hasPreview)bindJobPreview(job,saved?.preview||0,verifiedPreview);bindAction('[data-artifact-info]',b=>details(byPath.get(required(b.dataset.artifactInfo, 'artifact details path')),adminMessage("fileVerificationDetails")));bindJobMutations();if(errors)void loadErrors(errors);if(log)void loadLog(log,saved?.logScroll||0);return job}
 async function loadErrors(a: AdminArtifact){const view=requireElement<HTMLElement>(document,'#errors-view');try{const raw=new TextDecoder().decode(await fetchArtifact(a)),value=JSON.parse(raw) as StructuredErrors,items=[...(Array.isArray(value.errors)?value.errors:[]),...(Array.isArray(value.warnings)?value.warnings:[])];view.replaceChildren();if(!items.length){view.textContent=adminMessage("noStructuredErrors");return}for(const item of items){const article=document.createElement('article'),heading=document.createElement('strong'),message=document.createElement('p');article.className='diagnostic';heading.textContent=item.file?(item.file+(item.line?':'+String(item.line):'')):(('type' in item&&item.type)||adminMessage("diagnostics"));message.textContent=item.message||JSON.stringify(item);article.append(heading,message);view.append(article)}}catch(e){view.textContent=e instanceof Error?e.message:String(e)}}
 async function loadLog(a: AdminArtifact,scrollTop=0){const view=requireElement<HTMLPreElement>(document,'#log-view');try{const text=new TextDecoder().decode(await fetchArtifact(a));view.textContent=text.length>120000?text.slice(0,120000)+('\n\n…'+adminMessage("logPreviewLimit")):text;view.scrollTop=scrollTop}catch(e){view.textContent=e instanceof Error?e.message:String(e)}}
 async function sources(){const params=new URLSearchParams(location.search),id=params.get('source');if(id&&/^source_[a-f0-9]{32}$/.test(id)){await sourceDetail(id);return}const query=params.get('query')||'',sourceApi=new URLSearchParams();if(query)sourceApi.set('query',query);const cursor=params.get('cursor');if(cursor)sourceApi.set('cursor',cursor);const d=await request('/sources'+(sourceApi.size?'?'+sourceApi.toString():'')) as Page<SourceRow>;out.innerHTML=section(adminMessage("inputFiles"),("<form id=\"source-filter\" class=\"filter-bar\"><label>"+esc(adminMessage("search"))+"<input name=\"query\" type=\"search\" value=\"")+esc(query)+("\" placeholder=\"Source ID / SHA-256\"></label><button type=\"submit\">"+esc(adminMessage("search"))+"</button><a class=\"button secondary\" href=\"/admin/sources/\">"+esc(adminMessage("clear2"))+"</a><a class=\"button\" href=\"/admin/render/\">"+esc(adminMessage("registerInputFiles"))+"</a></form>")+table(d.items,[['ID','id'],[adminMessage("status"),'status'],[adminMessage("size"),x=>bytes(x.size)],[adminMessage("targetFile"),x=>x.entrypoints.join(', ')||'—'],[adminMessage("convert"),x=>String(x.jobCount??x.jobs?.length??0)],[adminMessage("retentionDeadline2"),x=>fmt(x.expires_at)]],x=>'<a class="button secondary" href="/admin/sources/?source='+encodeURIComponent(x.id)+("\">"+esc(adminMessage("details"))+"</a>"))+nextPage(d.nextCursor));const form=requireElement<HTMLFormElement>(document,'#source-filter');form.onsubmit=e=>{e.preventDefault();const q=formText(new FormData(form),'query','').trim();location.assign('/admin/sources/'+(q?'?query='+encodeURIComponent(q):''))}}

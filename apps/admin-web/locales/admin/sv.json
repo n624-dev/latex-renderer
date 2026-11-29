@@ -217,6 +217,8 @@
   "filter": "Filtrera",
   "filters": "Filter",
   "finished": "Sluttid",
+  "firstPagePreviewFailed": "Det gick inte att skapa en förhandsvisning av första sidan.",
+  "firstPagePreviewMissing": "Förhandsvisningen av första sidan är inte tillgänglig.",
   "fonts": "Typsnitt",
   "generalPurposeCli": "Generellt CLI",
   "getSvgLog": "Hämta SVG-logg",
