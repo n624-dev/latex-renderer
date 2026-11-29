@@ -1093,6 +1093,24 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /health:
+    $ref: "#/paths/~1api~1v1~1health"
+    summary: Compatibility alias for /api/v1/health
+  /v1/render-tickets:
+    $ref: "#/paths/~1api~1v1~1render-tickets"
+    summary: Compatibility alias for /api/v1/render-tickets
+  /v1/source-tickets:
+    $ref: "#/paths/~1api~1v1~1source-tickets"
+    summary: Compatibility alias for /api/v1/source-tickets
+  /api/v1/job-tickets/{jobId}/ticket:
+    $ref: "#/paths/~1api~1v1~1job-tickets~1%7BjobId%7D"
+    summary: Compatibility alias for /api/v1/job-tickets/{jobId}
+  /v1/jobs/{jobId}:
+    $ref: "#/paths/~1api~1v1~1job-tickets~1%7BjobId%7D"
+    summary: Compatibility alias for /api/v1/job-tickets/{jobId}
+  /v1/jobs/{jobId}/ticket:
+    $ref: "#/paths/~1api~1v1~1job-tickets~1%7BjobId%7D"
+    summary: Compatibility alias for /api/v1/job-tickets/{jobId}
 components:
   parameters:
     ProjectId:
