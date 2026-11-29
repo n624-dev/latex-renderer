@@ -144,13 +144,21 @@ it("bounds a permanently activating Updater by the original deadline", async () 
   expect(f.now()).toBe(UPDATE_WAIT_MAX_MS);
 });
 
-it("only the server's terminal failed state is an actual failed operation", async () => {
-  const f = fixture(),
-    failed = { id, status: "failed", error: "deployment failed" };
-  f.read.mockResolvedValue(failed);
-  expect(await pollUpdateOperation({ id }, f)).toBe(failed);
-  expect(f.sleep).not.toHaveBeenCalled();
-});
+it.each(["failed", "interrupted"])(
+  "returns the terminal %s outcome without polling again",
+  async (application) => {
+    const f = fixture();
+    const failed = {
+      id,
+      status: "failed",
+      outcome: { application, complete: false },
+    };
+    f.read.mockResolvedValue(failed);
+    expect(await pollUpdateOperation({ id }, f)).toBe(failed);
+    expect(f.onStatus).toHaveBeenCalledWith(application);
+    expect(f.sleep).not.toHaveBeenCalled();
+  },
+);
 
 it("a ten-minute transport outage is unconfirmed and retains the resume command", async () => {
   const f = fixture();
