@@ -1,7 +1,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { performance } from "node:perf_hooks";
-import { validateServerSetupReview } from "./runtime-review.mjs";
+import {
+  sameServerSetupReview,
+  validateServerSetupReview,
+} from "./runtime-review.mjs";
+import { patchServerSetupReview } from "./settings-review.mjs";
 import { reviewServerSetupReadiness } from "./setup-readiness.mjs";
 import {
   validateServerInitialInput,
@@ -39,15 +43,22 @@ export function createServerSetupSession(host, options = {}) {
   let expires = clock() + lifetimeMs,
     phase = "editing",
     busy = false;
+  const scope = host.scope ?? "existing-prepared-host";
   let installed = null,
     pending = null,
     pendingReview = null,
+    pendingIngress = null,
     confirmation = null,
     reviews = 0;
   function alive() {
     if (clock() >= expires && !busy) {
       phase = "closed";
-      pending = confirmation = installed = null;
+      pending =
+        pendingReview =
+        pendingIngress =
+        confirmation =
+        installed =
+          null;
     }
     if (phase === "closed") throw new ServerSetupSessionError("SESSION_CLOSED");
   }
@@ -81,32 +92,90 @@ export function createServerSetupSession(host, options = {}) {
       return {
         phase,
         review: installed,
-        scope: host.scope ?? "existing-prepared-host",
+        scope,
+        ...(host.settings ? { settings: await host.settings() } : {}),
       };
     },
-    async preview(input) {
+    async preview(input, options = {}) {
       return exclusive(async () => {
-        pending = pendingReview = confirmation = null;
+        pending = pendingReview = pendingIngress = confirmation = null;
         phase = "editing";
         if (++reviews > 128) throw new ServerSetupSessionError("REVIEW_LIMIT");
         let candidate;
         try {
-          candidate = validateServerSetupReview(input);
+          if (
+            options.preparation !== undefined &&
+            scope !== "existing-prepared-host"
+          )
+            throw new Error("Owner preparation requires an existing host");
+          if (options.patch) {
+            if (!installed)
+              installed = validateServerSetupReview(await host.current());
+            candidate = patchServerSetupReview(
+              installed,
+              input,
+              scope.split("-")[0],
+              {
+                preserveOmittedIdle: true,
+              },
+            );
+          } else candidate = validateServerSetupReview(input);
         } catch {
           throw new ServerSetupSessionError("INVALID_REVIEW");
         }
-        try {
-          pending = await host.preview(candidate);
-          pendingReview = candidate;
-        } catch {
-          throw new ServerSetupSessionError("HOST_REVIEW_FAILED");
+        let hostInput = options.preparation;
+        if (scope === "ingress-prepared-host") {
+          try {
+            const input = options.collectIngressCredentials
+              ? await options.collectIngressCredentials(candidate)
+              : options.ingressCredentials === undefined
+                ? {}
+                : options.ingressCredentials;
+            hostInput = validateServerIngressInput(candidate, input, {
+              allowInstalledTls: true,
+            });
+          } catch {
+            throw new ServerSetupSessionError("INVALID_INITIAL_CREDENTIALS");
+          }
         }
-        confirmation = randomBytes(32).toString("base64url");
-        phase = "reviewed";
+        try {
+          pending =
+            hostInput === undefined
+              ? await host.preview(candidate)
+              : await host.preview(candidate, hostInput);
+          const current = pending?.wizard?.current;
+          if (
+            options.patch &&
+            current &&
+            !sameServerSetupReview(installed, current)
+          )
+            throw new ServerSetupSessionError("SETTINGS_CHANGED");
+          pendingReview = candidate;
+        } catch (error) {
+          const code = [
+            "SETTINGS_CHANGED",
+            "RECOVERY_REQUIRED",
+            "OWNER_NOT_READY",
+            "OWNER_ALREADY_PREPARED",
+            "ACTIVE_OIDC_PROVIDER",
+            "OIDC_SECRET_PATH_MIGRATION_REQUIRED",
+          ].includes(error.code)
+            ? error.code
+            : "HOST_REVIEW_FAILED";
+          pending = null;
+          throw new ServerSetupSessionError(code);
+        }
+        const wizard = pending?.wizard;
+        if (wizard?.ready !== false) {
+          if (scope === "ingress-prepared-host") pendingIngress = hostInput;
+          confirmation = randomBytes(32).toString("base64url");
+          phase = "reviewed";
+        } else pending = pendingReview = null;
         return {
           review: candidate,
           readiness: reviewServerSetupReadiness(candidate),
           confirmation,
+          ...(wizard ? { wizard } : {}),
         };
       });
     },
@@ -115,36 +184,46 @@ export function createServerSetupSession(host, options = {}) {
         if (phase !== "reviewed" || !sameToken(token, confirmation))
           throw new ServerSetupSessionError("REVIEW_CONFIRMATION_REQUIRED");
         const envelope = pending;
-        let initial;
+        let privateInput = pendingIngress;
         try {
           if (host.scope === "initial-prepared-host")
-            initial = validateServerInitialInput(pendingReview, credentials);
-          else if (host.scope === "ingress-prepared-host")
-            initial = validateServerIngressInput(pendingReview, credentials);
+            privateInput = validateServerInitialInput(
+              pendingReview,
+              credentials,
+            );
           else if (credentials !== undefined)
-            throw new Error("Existing setup does not accept credentials");
+            throw new Error("Credentials must be supplied at review");
         } catch {
           throw new ServerSetupSessionError("INVALID_INITIAL_CREDENTIALS");
         }
-        pending = confirmation = null;
+        pending = pendingIngress = confirmation = null;
         phase = "applying";
         try {
-          if (initial) await host.apply(envelope, initial);
+          if (privateInput) await host.apply(envelope, privateInput);
           else await host.apply(envelope);
           phase = "complete";
           return { phase: "complete" };
-        } catch {
+        } catch (error) {
           phase = "failed";
           // Do not retain a reusable token after a partial/failed transaction.
           // The durable host journal, not this ephemeral session, owns recovery.
           throw new ServerSetupSessionError(
-            "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
+            [
+              "SETTINGS_CHANGED",
+              "OWNER_PREPARATION_COMMITTED",
+              "OWNER_PREPARATION_INDETERMINATE",
+              "OIDC_SECRET_REQUIRED",
+              "OIDC_SECRET_PATH_MIGRATION_REQUIRED",
+              "ACTIVE_OIDC_PROVIDER",
+            ].includes(error.code)
+              ? error.code
+              : "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
           );
         } finally {
-          if (initial) {
-            if (initial.owner) initial.owner.password = undefined;
-            initial.oidcClientSecret = undefined;
-            initial.tls = undefined;
+          if (privateInput?.owner) {
+            privateInput.owner.password = undefined;
+            privateInput.oidcClientSecret = undefined;
+            privateInput.tls = undefined;
           }
           pendingReview = null;
         }
@@ -154,7 +233,7 @@ export function createServerSetupSession(host, options = {}) {
       return exclusive(async () => {
         if (!host.recover)
           throw new ServerSetupSessionError("RECOVERY_UNAVAILABLE");
-        pending = pendingReview = confirmation = null;
+        pending = pendingReview = pendingIngress = confirmation = null;
         try {
           const result = await host.recover();
           phase = result?.committed ? "complete" : "editing";
@@ -175,7 +254,12 @@ export function createServerSetupSession(host, options = {}) {
       if (busy) throw new ServerSetupSessionError("SESSION_BUSY");
       phase = "closed";
       expires = 0;
-      installed = pending = pendingReview = confirmation = null;
+      installed =
+        pending =
+        pendingReview =
+        pendingIngress =
+        confirmation =
+          null;
     },
   };
   return Object.freeze(session);
