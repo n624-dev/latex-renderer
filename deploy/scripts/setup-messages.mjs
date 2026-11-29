@@ -39,8 +39,12 @@ const english = {
     "Disable the active OIDC provider before staging a secret for a different issuer or client.",
   OIDC_SECRET_REQUIRED:
     "Stage an OIDC client secret for the selected issuer and client ID before applying.",
+  OIDC_SECRET_PATH_MIGRATION_REQUIRED:
+    "Migrate OIDC_CLIENT_SECRET_FILE to the managed secret slot before applying.",
   OWNER_PREPARATION_COMMITTED:
     "Owner preparation committed. The settings switch could not be confirmed. Review the host state before retrying.",
+  OWNER_PREPARATION_INDETERMINATE:
+    "The Owner preparation result could not be verified. Check the Owner credential and host state before retrying.",
   credentialChanges: "Credential changes",
   generatedConfigChanges: "Generated configuration changes",
   certificate: "HTTPS certificate",

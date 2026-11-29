@@ -28,7 +28,7 @@ export function provisionSetupOwner(
     databasePath?: string;
     pepperPath?: string;
   },
-): Promise<void>;
+): Promise<"committed">;
 
 type ExistingSetupReview = {
   current: ServerSetupReview;

@@ -158,6 +158,7 @@ export function createServerSetupSession(host, options = {}) {
             "OWNER_NOT_READY",
             "OWNER_ALREADY_PREPARED",
             "ACTIVE_OIDC_PROVIDER",
+            "OIDC_SECRET_PATH_MIGRATION_REQUIRED",
           ].includes(error.code)
             ? error.code
             : "HOST_REVIEW_FAILED";
@@ -210,7 +211,9 @@ export function createServerSetupSession(host, options = {}) {
             [
               "SETTINGS_CHANGED",
               "OWNER_PREPARATION_COMMITTED",
+              "OWNER_PREPARATION_INDETERMINATE",
               "OIDC_SECRET_REQUIRED",
+              "OIDC_SECRET_PATH_MIGRATION_REQUIRED",
               "ACTIVE_OIDC_PROVIDER",
             ].includes(error.code)
               ? error.code

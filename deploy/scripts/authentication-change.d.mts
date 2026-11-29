@@ -24,6 +24,33 @@ export function serverSetupChangeReview(
   unchanged: boolean;
 };
 export function authenticationEnvironmentHash(contents: string): string;
+type OidcProvider = { issuer: string; clientId: string };
+export function sameOidcProvider(
+  previous?: OidcProvider,
+  target?: OidcProvider,
+): boolean;
+export function oidcSecretBinding(
+  provider: OidcProvider,
+  secret: string,
+): string;
+export function needsOidcSecret(
+  previous: OidcProvider | undefined,
+  target: OidcProvider | undefined,
+  secret: string | null,
+  binding?: string | null,
+): boolean;
+export function requireInactiveOidcSwitch(
+  previous?: OidcProvider,
+  target?: OidcProvider,
+): void;
+export function requireManagedOidcSecretSlot(
+  store: AuthenticationChangeStore,
+  contents: string,
+): void;
+export function ownerPreparationFailure(
+  outcome: "committed" | "indeterminate",
+  cause: unknown,
+): Error;
 export interface AuthenticationChangeEnvelope {
   format: 1;
   baseSha256: string;
@@ -45,6 +72,7 @@ export interface AuthenticationJournal {
   format: 1 | 2 | 3;
   phase: "pending" | "committed" | "restoring-activation";
   consumerStates?: Record<string, OwnerConsumerState>;
+  bootId?: string;
   secretBefore?: string | null;
   secretAfter?: string;
   secretBindingBefore?: string | null;
@@ -159,5 +187,5 @@ export function applyOwnerPreparation(
     secretBindingBefore?: string | null;
     secretBindingAfter?: string;
   },
-  provision: () => Promise<void>,
+  provision: () => Promise<void | "committed">,
 ): Promise<void>;

@@ -9,9 +9,14 @@ import {
 import {
   applyOwnerPreparation,
   applyServerSetupChange,
-  authenticationEnvironmentHash,
   authenticationUnits,
+  needsOidcSecret,
+  oidcSecretBinding,
+  ownerPreparationFailure,
   recoverAuthenticationChange,
+  requireInactiveOidcSwitch,
+  requireManagedOidcSecretSlot,
+  sameOidcProvider,
   serverSetupChangeReview,
   serverSetupChangeUnits,
 } from "./authentication-change.mjs";
@@ -39,6 +44,7 @@ import { ownerPasswordPepperPath } from "./server-setup-provision-owner.mjs";
 import {
   derivePassword,
   parsePasswordHash,
+  validPasswordPepper,
 } from "../../packages/auth/src/password-kdf.mjs";
 import { ServerSetupSecrets } from "./server-setup-secrets.mjs";
 import { applicationDatabaseIdentity } from "./application-database-file.mjs";
@@ -154,46 +160,11 @@ function oidcProvider(review) {
   return review.deployment.authentication.authentication.oidc;
 }
 
-function sameOidcProvider(previous, target) {
-  return (
-    previous?.issuer === target?.issuer &&
-    previous?.clientId === target?.clientId
-  );
-}
-
-function oidcSecretBinding(review, secret) {
-  const { issuer, clientId } = oidcProvider(review);
-  return authenticationEnvironmentHash(
-    JSON.stringify([issuer, clientId, secret]),
-  );
-}
-
-function requireInactiveOidcSwitch(previous, target) {
-  if (previous && target && !sameOidcProvider(previous, target))
-    throw Object.assign(new Error("Active OIDC provider differs"), {
-      code: "ACTIVE_OIDC_PROVIDER",
-    });
-}
-
-function needsOidcSecret(candidate, reviewed) {
-  const target = oidcProvider(candidate);
-  const previous = oidcProvider(reviewed.current);
-  requireInactiveOidcSwitch(previous, target);
-  // Legacy installs have a raw secret slot. Only an active matching policy
-  // can identify its provider. Staging while disabled records the binding.
-  if (!target) return false;
-  const { oidcSecret, oidcSecretBinding: binding } = reviewed.binding;
-  return (
-    !oidcSecret ||
-    (binding == null
-      ? !sameOidcProvider(previous, target)
-      : binding !== oidcSecretBinding(candidate, oidcSecret))
-  );
-}
-
 async function reviewExisting(candidate, store) {
   const before = await store.environment();
   const prepared = serverSetupChangeReview(before, candidate);
+  if (oidcProvider(candidate))
+    requireManagedOidcSecretSlot(store, prepared.after);
   const old = importServerSetupReview(before);
   const ready = ownerReady(candidate);
   return {
@@ -243,10 +214,6 @@ export async function applySetupOperation(
         });
       const { host, store } = createAuthenticationChangeHost();
       const reviewed = await reviewExisting(candidate, store);
-      if (needsOidcSecret(candidate, reviewed))
-        throw Object.assign(new Error("Stage the target OIDC secret first"), {
-          code: "OIDC_SECRET_REQUIRED",
-        });
       await confirm(reviewed);
       await applyServerSetupChange(store, host, reviewed.binding.envelope);
       return { unchanged: reviewed.unchanged };
@@ -291,7 +258,12 @@ export function createExistingSetupWizardHost(
       await requireIdle();
       const reviewed = await inspect("existing", candidate);
       const auth = candidate.deployment.authentication.authentication;
-      const secretRequired = needsOidcSecret(candidate, reviewed);
+      const secretRequired = needsOidcSecret(
+        oidcProvider(reviewed.current),
+        auth.oidc,
+        reviewed.binding.oidcSecret,
+        reviewed.binding.oidcSecretBinding,
+      );
       const methods = ["password", "oidc", "cloudflare-access"].filter(
         (method) => isBrowserAuthenticationMethodEnabled(auth, method),
       );
@@ -383,7 +355,10 @@ export function createExistingSetupWizardHost(
             );
             assertSame(
               preparation?.oidcClientSecret
-                ? oidcSecretBinding(candidate, preparation.oidcClientSecret)
+                ? oidcSecretBinding(
+                    oidcProvider(candidate),
+                    preparation.oidcClientSecret,
+                  )
                 : reviewed.binding.oidcSecretBinding,
               actual.binding.oidcSecretBinding,
             );
@@ -393,14 +368,7 @@ export function createExistingSetupWizardHost(
         );
       } catch (cause) {
         if (!prepared) throw cause;
-        throw Object.assign(
-          new Error("Owner preparation committed before cutover failed", {
-            cause,
-          }),
-          {
-            code: "OWNER_PREPARATION_COMMITTED",
-          },
-        );
+        throw ownerPreparationFailure("committed", cause);
       }
     },
     recover: recoverSetupOperation,
@@ -409,9 +377,12 @@ export function createExistingSetupWizardHost(
 
 async function reviewOwner(candidate, request, store) {
   const before = await store.environment();
-  const { envelope } = serverSetupChangeReview(before, candidate);
+  const { envelope, after } = serverSetupChangeReview(before, candidate);
   const old = importServerSetupReview(before);
+  const previousOidc = oidcProvider(old);
   const auth = candidate.deployment.authentication.authentication;
+  requireManagedOidcSecretSlot(store, after);
+  requireInactiveOidcSwitch(previousOidc, auth.oidc);
   if (!isBrowserAuthenticationMethodEnabled(auth, request.method))
     throw new Error(
       "The preparation method must be enabled on the target review",
@@ -419,10 +390,8 @@ async function reviewOwner(candidate, request, store) {
   const secretBefore = await store.oidcSecret();
   const secretBindingBefore = await store.oidcSecretBinding();
   const secretBindingAfter = request.oidcClientSecret
-    ? oidcSecretBinding(candidate, request.oidcClientSecret)
+    ? oidcSecretBinding(auth.oidc, request.oidcClientSecret)
     : undefined;
-  const previousOidc = oidcProvider(old);
-  if (secretBindingAfter) requireInactiveOidcSwitch(previousOidc, auth.oidc);
   const issuer = request.method === "oidc" ? auth.oidc.issuer : auth.issuer;
   const readiness = readSetupDatabase(setupDatabasePath, (db) => {
     if (
@@ -523,7 +492,7 @@ export async function prepareSetupOwner(candidate, request, confirm, release) {
         const { uid, gid } = applicationDatabaseIdentity();
         if (![uid, gid].every((id) => Number.isSafeInteger(id) && id > 0))
           throw new Error("Invalid Owner provisioning identity");
-        await provisionSetupOwner(release, request, reviewed.issuer);
+        return provisionSetupOwner(release, request, reviewed.issuer);
       });
     }
     return { unchanged: reviewed.unchanged };
@@ -557,65 +526,80 @@ export async function provisionSetupOwner(
     activeOwnerVersion(db, ownerId),
   );
   if (version === undefined) throw new Error("Active Owner is missing");
-  await runChild(
-    "/usr/sbin/runuser",
-    [
-      "-u",
-      "latex-renderer",
-      "--",
-      "/usr/local/bin/node",
-      join(release, "deploy/scripts/server-setup-provision-owner.mjs"),
-    ],
-    JSON.stringify({ ownerId, method, ...credential }),
-    { timeoutMs: 60_000 },
-  );
-
-  const committed = readSetupDatabase(databasePath, (db) => {
-    const currentVersion = activeOwnerVersion(db, ownerId);
-    if (
-      !(currentVersion > version) ||
-      db
-        .prepare(
-          "SELECT 1 FROM web_sessions WHERE user_id=? AND user_security_version<? AND revoked_at IS NULL LIMIT 1",
-        )
-        .get(ownerId, currentVersion)
-    )
-      return undefined;
-    return password
-      ? db
+  let childFailure;
+  try {
+    await runChild(
+      "/usr/sbin/runuser",
+      [
+        "-u",
+        "latex-renderer",
+        "--",
+        "/usr/local/bin/node",
+        join(release, "deploy/scripts/server-setup-provision-owner.mjs"),
+      ],
+      JSON.stringify({ ownerId, method, ...credential }),
+      { timeoutMs: 60_000 },
+    );
+  } catch (error) {
+    childFailure = error;
+  }
+  let outcome = "indeterminate";
+  try {
+    const committed = readSetupDatabase(databasePath, (db) => {
+      const currentVersion = activeOwnerVersion(db, ownerId);
+      if (!(currentVersion > version)) return undefined;
+      const credentialRow = password
+        ? db
+            .prepare(
+              "SELECT password_hash FROM local_credentials WHERE user_id=? AND login_name=? COLLATE BINARY",
+            )
+            .get(ownerId, credential.loginName)
+        : db
+            .prepare(
+              "SELECT 1 FROM user_identities WHERE user_id=? AND provider=? AND issuer=? AND subject=?",
+            )
+            .get(ownerId, method, issuer, credential.subject);
+      return {
+        credentialRow,
+        unrevokedSession: db
           .prepare(
-            "SELECT password_hash FROM local_credentials WHERE user_id=? AND login_name=? COLLATE BINARY",
+            "SELECT 1 FROM web_sessions WHERE user_id=? AND user_security_version<? AND revoked_at IS NULL LIMIT 1",
           )
-          .get(ownerId, credential.loginName)
-      : db
-          .prepare(
-            "SELECT 1 FROM user_identities WHERE user_id=? AND provider=? AND issuer=? AND subject=?",
-          )
-          .get(ownerId, method, issuer, credential.subject);
-  });
-  if (!committed)
-    throw new Error("Owner credential or session revocation was not committed");
-  if (password) {
-    const parsed = parsePasswordHash(committed.password_hash);
-    if (!parsed) throw new Error("Invalid committed Owner password hash");
-    const pepper = await readFile(pepperPath);
-    try {
-      if (pepper.length !== 32) throw new Error("Invalid password pepper");
-      const actual = await derivePassword(
-        request.password,
-        parsed.salt,
-        parsed.logN,
-        pepper,
-      );
+          .get(ownerId, currentVersion),
+      };
+    });
+    if (!committed?.credentialRow)
+      throw new Error("Owner credential was not committed");
+    outcome = "committed";
+    if (childFailure) throw childFailure;
+    if (committed.unrevokedSession)
+      throw new Error("Owner session revocation was not committed");
+    if (password) {
+      const parsed = parsePasswordHash(committed.credentialRow.password_hash);
+      if (!parsed) throw new Error("Invalid committed Owner password hash");
+      const pepper = await readFile(pepperPath);
       try {
-        if (!timingSafeEqual(actual, parsed.hash))
-          throw new Error("Committed Owner password does not match");
+        if (!validPasswordPepper(pepper))
+          throw new Error("Invalid password pepper");
+        const actual = await derivePassword(
+          request.password,
+          parsed.salt,
+          parsed.logN,
+          pepper,
+        );
+        try {
+          if (!timingSafeEqual(actual, parsed.hash))
+            throw new Error("Committed Owner password does not match");
+        } finally {
+          actual.fill(0);
+        }
       } finally {
-        actual.fill(0);
+        pepper.fill(0);
       }
-    } finally {
-      pepper.fill(0);
     }
+    return outcome;
+  } catch (cause) {
+    throw ownerPreparationFailure(outcome, cause);
   }
 }
 

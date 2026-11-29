@@ -403,6 +403,8 @@ export async function runServerSetupCui(host, io) {
                   JSON.stringify(baseline[item.name]) ||
                   (initial &&
                     item.name === "publicOrigin" &&
+                    edited.has(item.name)) ||
+                  (item.name === "ingress.lanHttps.termsAccepted" &&
                     edited.has(item.name))) &&
                 !(
                   [password, oidc].includes(item.name) &&
@@ -491,13 +493,19 @@ export async function runServerSetupCui(host, io) {
             [
               "SETTINGS_CHANGED",
               "OIDC_SECRET_REQUIRED",
+              "OIDC_SECRET_PATH_MIGRATION_REQUIRED",
               "ACTIVE_OIDC_PROVIDER",
             ].includes(error.code)
           ) {
             io.print(t(error.code));
             return { applied: false };
           }
-          if (error.code === "OWNER_PREPARATION_COMMITTED")
+          if (
+            [
+              "OWNER_PREPARATION_COMMITTED",
+              "OWNER_PREPARATION_INDETERMINATE",
+            ].includes(error.code)
+          )
             io.print(t(error.code));
           if (
             !host.recover ||

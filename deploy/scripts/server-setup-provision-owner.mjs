@@ -8,6 +8,7 @@ import {
   derivePassword,
   encodePasswordHash,
   passwordMeetsPolicy,
+  validPasswordPepper,
 } from "../../packages/auth/src/password-kdf.mjs";
 
 export const ownerPasswordPepperPath =
@@ -39,7 +40,8 @@ export async function writeSetupOwnerCredential(
       throw new Error("Invalid Owner password credential");
     const pepper = await readFile(pepperPath);
     try {
-      if (pepper.length !== 32) throw new Error("Invalid password pepper");
+      if (!validPasswordPepper(pepper))
+        throw new Error("Invalid password pepper");
       const salt = randomBytes(16);
       const derived = await derivePassword(
         password,

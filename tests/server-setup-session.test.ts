@@ -333,8 +333,8 @@ describe("existing wizard operation boundaries", () => {
     },
   );
 
-  it.each(["before preparation", "after preparation", "no change"])(
-    "compares reviewed overrides %s",
+  it.each(["before", "cutover", "committed", "indeterminate", "ok"])(
+    "checks reviewed overrides and Owner preparation outcomes (%s)",
     async (when) => {
       const current = model();
       const reviewed = {
@@ -368,11 +368,18 @@ describe("existing wizard operation boundaries", () => {
         prepare: (_candidate, _request, confirm) => {
           if (confirm) {
             confirm(
-              when === "before preparation"
+              when === "before"
                 ? { ...preparation, overrides: { MAX_QUEUE_LENGTH: 4 } }
                 : preparation,
             );
             writes.push("Owner preparation");
+            if (when === "committed" || when === "indeterminate")
+              throw Object.assign(new Error("Provisioner interrupted"), {
+                code:
+                  when === "committed"
+                    ? "OWNER_PREPARATION_COMMITTED"
+                    : "OWNER_PREPARATION_INDETERMINATE",
+              });
           }
           return Promise.resolve(preparation);
         },
@@ -385,9 +392,7 @@ describe("existing wizard operation boundaries", () => {
               oidcSecretBinding: provider,
             },
             overrides:
-              when === "after preparation"
-                ? { MAX_QUEUE_LENGTH: 4 }
-                : reviewed.overrides,
+              when === "cutover" ? { MAX_QUEUE_LENGTH: 4 } : reviewed.overrides,
           });
           writes.push("cutover");
           return Promise.resolve({ unchanged: false });
@@ -404,21 +409,23 @@ describe("existing wizard operation boundaries", () => {
       });
       expect(checked.confirmation).not.toBeNull();
       const operation = session.apply(checked.confirmation);
-      if (when === "no change")
+      if (when === "ok")
         await expect(operation).resolves.toEqual({ phase: "complete" });
       else
         await expect(operation).rejects.toMatchObject({
           code:
-            when === "before preparation"
+            when === "before"
               ? "SETTINGS_CHANGED"
-              : "OWNER_PREPARATION_COMMITTED",
+              : when === "indeterminate"
+                ? "OWNER_PREPARATION_INDETERMINATE"
+                : "OWNER_PREPARATION_COMMITTED",
         });
       expect(writes).toEqual(
-        when === "before preparation"
+        when === "before"
           ? []
-          : when === "after preparation"
-            ? ["Owner preparation"]
-            : ["Owner preparation", "cutover"],
+          : when === "ok"
+            ? ["Owner preparation", "cutover"]
+            : ["Owner preparation"],
       );
       session.close();
     },

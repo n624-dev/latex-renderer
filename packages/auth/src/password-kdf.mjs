@@ -8,6 +8,11 @@ const SCRYPT_KEY_BYTES = 32;
 // The supported N=2^18 boundary needs 256 MiB plus scrypt's overhead.
 const SCRYPT_MAX_MEMORY = 288 * 1024 * 1024;
 
+/** @param {Uint8Array | undefined} pepper @returns {pepper is Uint8Array} */
+export function validPasswordPepper(pepper) {
+  return pepper !== undefined && pepper.length >= 32;
+}
+
 /** @param {number} logN */
 function scryptOptions(logN) {
   return { N: 2 ** logN, r: SCRYPT_R, p: SCRYPT_P, maxmem: SCRYPT_MAX_MEMORY };

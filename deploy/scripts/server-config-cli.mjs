@@ -56,6 +56,18 @@ const errorClasses = {
     3,
     "Stage an OIDC client secret for the selected issuer and client ID before applying.",
   ],
+  OIDC_SECRET_PATH_MIGRATION_REQUIRED: [
+    3,
+    "Migrate OIDC_CLIENT_SECRET_FILE to the managed secret slot before applying.",
+  ],
+  OWNER_PREPARATION_COMMITTED: [
+    4,
+    "Owner preparation committed. Review the credential and host state before retrying.",
+  ],
+  OWNER_PREPARATION_INDETERMINATE: [
+    4,
+    "The Owner preparation result could not be verified. Check the credential and host state before retrying.",
+  ],
   MUTATION_LOCK_BUSY: [
     4,
     "Another host operation is running. Check status before retrying.",

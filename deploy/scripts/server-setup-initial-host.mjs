@@ -1578,7 +1578,29 @@ export async function createInitialServerSetupHost(
       await confirm(reviewed);
       if (!reviewed.unchanged)
         await prepareServerSetupDirectory(journalRoot, 0, 0o700);
-      return applyInstallation(store, adapter, reviewed.envelope, credentials);
+      return applyInstallation(
+        store,
+        adapter,
+        reviewed.envelope,
+        credentials,
+        kind === "ingress"
+          ? async (before) => {
+              const current = importServerSetupReview(before.environment);
+              const overrides = await readSetupRuntimeOverrides(
+                current.runtime.limits,
+              );
+              if (
+                JSON.stringify(overrides) !== JSON.stringify(reviewed.overrides)
+              )
+                throw Object.assign(
+                  new Error("Ingress settings changed after review"),
+                  {
+                    code: "SETTINGS_CHANGED",
+                  },
+                );
+            }
+          : undefined,
+      );
     });
   return Object.freeze({
     scope:

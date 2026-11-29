@@ -285,6 +285,14 @@ export function patchServerSetupReview(
           ...group("ingress.lanHttps"),
           provider,
         };
+        const previous = base.deployment.ingress?.lanHttps;
+        if (
+          (previous?.provider.serverOrigin !== provider.serverOrigin ||
+            previous?.issuerId !== ingress.lanHttps.issuerId) &&
+          (provider.provider !== "akebi-local-acme" ||
+            !supplied("ingress.lanHttps.termsAccepted"))
+        )
+          ingress.lanHttps.termsAccepted = false;
         if (!supplied("publicOrigin")) publicOrigin = provider.publicOrigin;
       } else reject("ingress.lanHttps");
     }

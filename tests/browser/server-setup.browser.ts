@@ -350,6 +350,82 @@ describe("real server-settings Web flow", () => {
       tls.cleanup();
     }
   });
+  it("requires fresh initial OIDC credentials after provider edits and recovery", async () => {
+    const review = patchServerSetupReview(
+      initialServerSetupDefaults(),
+      {
+        deploymentMode: "cloudflare",
+        publicOrigin: "https://renderer.example.test",
+        "authentication.passwordEnabled": false,
+        "authentication.oidcEnabled": true,
+        "authentication.oidc.issuer": "https://issuer.example.test",
+        "authentication.oidc.clientId": "first-client",
+      },
+      "initial",
+    );
+    const apply = vi.fn(() => {
+      throw new Error("injected apply failure");
+    });
+    const recover = vi.fn(() => ({ awaitingCredentials: true }));
+    const { page } = await fixture(false, {
+      scope: "initial-prepared-host",
+      current: () => review,
+      preview: (candidate) => ({ candidate }),
+      apply,
+      recover,
+    });
+    const subject = page.locator("#owner-subject");
+    const secret = page.locator("#oidc-secret");
+    const credentials = async () => {
+      await subject.fill("fixture-owner-subject");
+      await secret.fill("fixture-oidc-client-secret");
+    };
+    for (const edit of [
+      () =>
+        page
+          .locator('[id="setting-authentication.oidc.issuer"]')
+          .fill("https://new-issuer.example.test"),
+      () =>
+        page
+          .locator('[id="setting-authentication.oidc.clientId"]')
+          .fill("new-client"),
+      async () => {
+        await page.locator("#setup-auth").selectOption("password");
+        await page.locator("#setup-auth").selectOption("oidc");
+      },
+    ]) {
+      await credentials();
+      await edit();
+      expect(await subject.inputValue()).toBe("");
+      expect(await secret.inputValue()).toBe("");
+    }
+    await page
+      .locator('[id="setting-publicOrigin"]')
+      .fill("https://renderer.example.test");
+    await page.locator("#owner-name").fill("Owner");
+    await page.locator("#deployment-user").fill("ubuntu");
+    await page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
+    await page.locator("#summary").waitFor({ state: "visible" });
+    await page.locator("#apply").click();
+    expect(apply).not.toHaveBeenCalled();
+    await credentials();
+    await page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
+    await page.locator("#summary").waitFor({ state: "visible" });
+    await page.locator("#apply").click();
+    await page.locator("#recover").waitFor({ state: "visible" });
+    expect(apply).toHaveBeenCalledOnce();
+    await page.locator("#recover").click();
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLFieldSetElement>("#fields")?.disabled,
+    );
+    expect(recover).toHaveBeenCalledOnce();
+    expect(await subject.inputValue()).toBe("");
+    expect(await secret.inputValue()).toBe("");
+  });
   it("recovers a failed host apply within the same Web session", async () => {
     const recover = vi.fn(() => ({ committed: true }));
     const f = await fixture(false, {

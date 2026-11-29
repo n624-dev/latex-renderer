@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, realpath, rename, unlink } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rename,
+  unlink,
+} from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { oidcSecretSlot } from "./server-install-files.mjs";
@@ -9,6 +17,7 @@ import {
   parseEnvironmentFile,
   productionAuthenticationPlan,
   serverSetupAuthenticationReviewEnvironment,
+  importServerSetupAuthenticationReview,
   validateServerSetupAuthenticationReview,
   importServerSetupReview,
   validateServerSetupReview,
@@ -69,6 +78,53 @@ const authKeys = new Set([
 // Password credentials are managed separately by the runtime's scrypt policy.
 export const authenticationEnvironmentHash = (contents) =>
   createHash("sha256").update(contents).digest("hex");
+
+export function sameOidcProvider(previous, target) {
+  return (
+    previous?.issuer === target?.issuer &&
+    previous?.clientId === target?.clientId
+  );
+}
+
+export function oidcSecretBinding({ issuer, clientId }, secret) {
+  return authenticationEnvironmentHash(
+    JSON.stringify([issuer, clientId, secret]),
+  );
+}
+
+export function requireInactiveOidcSwitch(previous, target) {
+  if (previous && target && !sameOidcProvider(previous, target))
+    throw Object.assign(new Error("Active OIDC provider differs"), {
+      code: "ACTIVE_OIDC_PROVIDER",
+    });
+}
+
+export function needsOidcSecret(previous, target, secret, binding) {
+  requireInactiveOidcSwitch(previous, target);
+  // A legacy secret without a binding can be attributed to its active provider.
+  return Boolean(
+    target &&
+    (!secret ||
+      (binding == null
+        ? !sameOidcProvider(previous, target)
+        : binding !== oidcSecretBinding(target, secret))),
+  );
+}
+
+export function requireManagedOidcSecretSlot(store, contents) {
+  const configured = /^OIDC_CLIENT_SECRET_FILE=(.*)$/m.exec(contents)?.[1];
+  // Both managed units set this path, and renderer.env takes precedence.
+  if (
+    configured !== undefined &&
+    configured !== oidcSecretSlot(store.environmentPath, store.gid).path
+  )
+    throw Object.assign(
+      new Error(
+        "Migrate OIDC_CLIENT_SECRET_FILE to the managed secret slot before setup",
+      ),
+      { code: "OIDC_SECRET_PATH_MIGRATION_REQUIRED" },
+    );
+}
 
 // This host adapter, unlike the secret-free Core, handles a complete private
 // EnvironmentFile. Preserve every unrelated line; never export or log it.
@@ -205,6 +261,21 @@ const ownerConsumerUnits = authenticationUnits.flatMap((unit) => [
   unit.replace(/\.service$/, ".socket"),
   unit,
 ]);
+const ownerPersistentEnablement = ["enabled", "disabled", "static", "masked"];
+const ownerRuntimeEnablement = ["enabled-runtime", "masked-runtime"];
+const ownerEnablement = [
+  ...ownerPersistentEnablement,
+  ...ownerRuntimeEnablement,
+];
+const bootIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+
+async function readBootId() {
+  const bootId = (
+    await readFile("/proc/sys/kernel/random/boot_id", "utf8")
+  ).trim();
+  if (!bootIdPattern.test(bootId)) throw new Error("Invalid boot identity");
+  return bootId;
+}
 
 function checkedOwnerConsumerStates(states, units) {
   if (
@@ -218,14 +289,7 @@ function checkedOwnerConsumerStates(states, units) {
         !state ||
         Object.keys(state).sort().join(",") !== "active,enabled" ||
         typeof state.active !== "boolean" ||
-        ![
-          "enabled",
-          "enabled-runtime",
-          "disabled",
-          "static",
-          "masked",
-          "masked-runtime",
-        ].includes(state.enabled),
+        !ownerEnablement.includes(state.enabled),
     ) ||
     units.some((unit) => !Object.hasOwn(states, unit))
   )
@@ -245,8 +309,10 @@ function checkedJournal(value) {
     "secretAfter",
     "secretBefore",
   ];
-  if (value?.format === 3 && Object.hasOwn(value, "consumerStates"))
+  if (value?.format === 3 && Object.hasOwn(value, "consumerStates")) {
     ownerKeys.push("consumerStates");
+    if (Object.hasOwn(value, "bootId")) ownerKeys.push("bootId");
+  }
   if (hasBinding) ownerKeys.push("secretBindingBefore", "secretBindingAfter");
   if (
     !value ||
@@ -266,6 +332,9 @@ function checkedJournal(value) {
   if (value.format === 3) {
     if (
       value.before !== value.after ||
+      (Object.hasOwn(value, "bootId") &&
+        (typeof value.bootId !== "string" ||
+          !bootIdPattern.test(value.bootId))) ||
       !(
         value.secretBefore === null ||
         (typeof value.secretBefore === "string" &&
@@ -597,7 +666,7 @@ async function ownerConsumerStates(host, units) {
   return states;
 }
 
-async function restoreOwnerConsumers(host, states, contents) {
+async function restoreOwnerConsumers(host, states, contents, rebooted = false) {
   // Start/stop the exact native units. The logical start adapter can change
   // boot links and can replace a running service with a socket-only listener.
   for (const active of [false, true])
@@ -611,9 +680,16 @@ async function restoreOwnerConsumers(host, states, contents) {
     const listeningSocket =
       unit.endsWith(".service") &&
       states[unit.replace(/\.service$/, ".socket")]?.active;
+    // /run unit links expire on reboot. A runtime mask can hide permanent
+    // enablement, while runtime enablement cannot hide a permanent mask.
+    const expiredEnablement =
+      rebooted &&
+      ownerRuntimeEnablement.includes(expected.enabled) &&
+      ownerPersistentEnablement.includes(current?.enabled) &&
+      (current.enabled !== "masked" || expected.enabled === "masked-runtime");
     if (
       !current ||
-      current.enabled !== expected.enabled ||
+      (current.enabled !== expected.enabled && !expiredEnablement) ||
       (listeningSocket && current.failed) ||
       (!listeningSocket && current.active !== expected.active)
     )
@@ -686,6 +762,8 @@ export async function recoverAuthenticationChange(
             host,
             journal.consumerStates,
             journal.before,
+            journal.bootId !== undefined &&
+              journal.bootId !== (await readBootId()),
           );
         else await startConsumers(host, journal.before, units, restoring);
       }
@@ -741,6 +819,7 @@ export async function applyOwnerPreparation(store, host, plan, provision) {
   if (await store.journal())
     throw new Error("Recover the previous transaction first");
   const hasBinding = plan.secretBindingAfter !== undefined;
+  requireManagedOidcSecretSlot(store, plan.before);
   if (
     (await store.environment()) !== plan.before ||
     (await store.oidcSecret()) !== plan.secretBefore ||
@@ -781,8 +860,17 @@ export async function applyOwnerPreparation(store, host, plan, provision) {
   const consumerStates = units.length
     ? await ownerConsumerStates(host, units)
     : {};
-  const journal = checkedJournal({ ...change, consumerStates });
+  const journal = checkedJournal({
+    ...change,
+    consumerStates,
+    ...(Object.values(consumerStates).some((state) =>
+      ownerRuntimeEnablement.includes(state.enabled),
+    )
+      ? { bootId: await readBootId() }
+      : {}),
+  });
   await store.saveJournal(journal);
+  let provisioned = false;
   try {
     await stopConsumers(host, units);
     if (journal.secretAfter !== journal.secretBefore)
@@ -794,13 +882,50 @@ export async function applyOwnerPreparation(store, host, plan, provision) {
       await store.replaceOidcSecretBinding(journal.secretBindingAfter);
     if (units.length)
       await restoreOwnerConsumers(host, consumerStates, journal.before);
-    await provision();
+    provisioned = (await provision()) === "committed";
     await store.saveJournal({ ...journal, phase: "committed" });
   } catch (error) {
-    await recoverAuthenticationChange(store, host);
+    try {
+      await recoverAuthenticationChange(store, host);
+    } catch (recoveryError) {
+      if (provisioned)
+        throw ownerPreparationFailure("committed", recoveryError);
+      if (
+        [
+          "OWNER_PREPARATION_COMMITTED",
+          "OWNER_PREPARATION_INDETERMINATE",
+        ].includes(error.code)
+      )
+        throw error;
+      throw recoveryError;
+    }
+    if (provisioned) throw ownerPreparationFailure("committed", error);
     throw error;
   }
-  await store.clear();
+  try {
+    await store.clear();
+  } catch (error) {
+    if (provisioned) throw ownerPreparationFailure("committed", error);
+    throw error;
+  }
+}
+
+export function ownerPreparationFailure(outcome, cause) {
+  return outcome === "committed"
+    ? Object.assign(
+        new Error("Owner preparation committed before the operation failed", {
+          cause,
+        }),
+        {
+          code: "OWNER_PREPARATION_COMMITTED",
+        },
+      )
+    : Object.assign(
+        new Error("Owner preparation could not be verified", { cause }),
+        {
+          code: "OWNER_PREPARATION_INDETERMINATE",
+        },
+      );
 }
 
 export async function applyAuthenticationChange(store, host, envelope) {
@@ -860,6 +985,25 @@ async function applyReviewedEnvironment(
       { code: "STALE_APPROVAL" },
     );
   const after = prepared.after;
+  const previousOidc =
+    importServerSetupAuthenticationReview(before).authentication.oidc;
+  const targetOidc =
+    importServerSetupAuthenticationReview(after).authentication.oidc;
+  if (targetOidc) {
+    requireManagedOidcSecretSlot(store, after);
+    requireInactiveOidcSwitch(previousOidc, targetOidc);
+    if (
+      needsOidcSecret(
+        previousOidc,
+        targetOidc,
+        await store.oidcSecret(),
+        await store.oidcSecretBinding(),
+      )
+    )
+      throw Object.assign(new Error("Stage the target OIDC secret first"), {
+        code: "OIDC_SECRET_REQUIRED",
+      });
+  }
   if (format === 2 && prepared.unchanged)
     return productionAuthenticationPlan(parseEnvironmentFile(before));
   await store.initialize();

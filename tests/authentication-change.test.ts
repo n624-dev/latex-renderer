@@ -18,7 +18,7 @@ import {
   createBrowserAuthenticationFromEnvironment,
   SESSION_COOKIE,
 } from "@latex-renderer/auth";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import {
   importServerSetupAuthenticationReview,
@@ -34,6 +34,7 @@ import {
   applyAuthenticationChange,
   applyServerSetupChange,
   applyOwnerPreparation,
+  oidcSecretBinding,
   serverSetupChangeReview,
   serverSetupUnits,
   recoverAuthenticationChange,
@@ -72,6 +73,17 @@ const review = importServerSetupAuthenticationReview(
     "AUTH_BACKEND=native\nAUTH_PASSWORD_ENABLED=true\nAUTH_OIDC_ENABLED=true\nOIDC_DISPLAY_NAME=School Account",
   ),
 );
+const fixtureSecret = "fixture-managed-oidc-secret";
+const managedRuntime = `DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3\nRENDERER_IMAGE=sha256:${"1".repeat(64)}\n`;
+if (
+  review.authentication.backend !== "native" ||
+  !review.authentication.oidcEnabled
+)
+  throw new Error("Fixture requires an OIDC provider");
+const fixtureBinding = oidcSecretBinding(
+  review.authentication.oidc,
+  fixtureSecret,
+);
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "authentication-change-"));
   directories.push(directory);
@@ -86,6 +98,13 @@ async function fixture() {
     process.getuid?.() ?? 0,
     process.getgid?.() ?? 0,
   );
+  // /tmp is outside the production trust root. Exercise the real slot I/O.
+  vi.spyOn(ServerInstallStore.prototype, "parents").mockResolvedValue(
+    undefined,
+  );
+  await mkdir(join(directory, "secrets"), { mode: 0o700 });
+  await store.replaceOidcSecret(fixtureSecret);
+  await store.replaceOidcSecretBinding(fixtureBinding);
   const active = new Set<string>(authenticationUnits),
     events: string[] = [];
   const host: AuthenticationChangeHost = {
@@ -119,6 +138,72 @@ async function fixture() {
 }
 
 describe("reviewed authentication transaction", () => {
+  it.each([1, 2])(
+    "checks OIDC provider and managed secret before format-%s cutover",
+    async (format) => {
+      const f = await fixture();
+      const runtime = format === 1 ? "" : managedRuntime;
+      const disabled = before + runtime;
+      const enabled = f.after + runtime;
+      const apply = (contents: string, target: string) =>
+        format === 1
+          ? applyAuthenticationChange(
+              f.store,
+              f.host,
+              authenticationChangeReview(
+                contents,
+                importServerSetupAuthenticationReview(target),
+              ).envelope,
+            )
+          : applyServerSetupChange(
+              f.store,
+              f.host,
+              serverSetupChangeReview(contents, importServerSetupReview(target))
+                .envelope,
+            );
+      const activate = async (contents: string) => {
+        await f.store.replaceEnvironment(contents);
+        for (const unit of serverSetupUnits) f.active.add(unit);
+      };
+      const alternate = "OIDC_CLIENT_SECRET_FILE=/private/previous-provider\n";
+      await activate(disabled + alternate);
+      await expect(
+        apply(disabled + alternate, enabled + alternate),
+      ).rejects.toMatchObject({ code: "OIDC_SECRET_PATH_MIGRATION_REQUIRED" });
+      await activate(enabled);
+      for (const target of [
+        enabled.replace("id.example.test", "different.example.test"),
+        enabled.replace("fixture-client", "different-client"),
+      ])
+        await expect(apply(enabled, target)).rejects.toMatchObject({
+          code: "ACTIVE_OIDC_PROVIDER",
+        });
+      await activate(disabled);
+      await f.store.replaceOidcSecretBinding(null);
+      await expect(apply(disabled, enabled)).rejects.toMatchObject({
+        code: "OIDC_SECRET_REQUIRED",
+      });
+      await f.store.replaceOidcSecretBinding(fixtureBinding);
+      await f.store.replaceOidcSecret("different-raw-fixture-secret");
+      await expect(apply(disabled, enabled)).rejects.toMatchObject({
+        code: "OIDC_SECRET_REQUIRED",
+      });
+      expect(f.events).toEqual([]);
+      expect(await f.store.journal()).toBeNull();
+      await f.store.replaceOidcSecret(fixtureSecret);
+      await apply(disabled, enabled);
+      // Legacy active OIDC configurations can still retain their own secret.
+      await f.store.replaceOidcSecretBinding(null);
+      const current = await f.store.environment();
+      await apply(
+        current,
+        current.replace("School Account", "Provider Account"),
+      );
+      expect(await f.store.environment()).toContain(
+        "OIDC_DISPLAY_NAME=Provider Account",
+      );
+    },
+  );
   it("shares the same exclusive mutation lock and releases it for subsequent operations", async () => {
     const f = await fixture();
     const path = join(f.directory, "mutation.lock");
@@ -579,6 +664,8 @@ describe("reviewed authentication transaction", () => {
         "-e",
         `
       import { AuthenticationChangeStore, authenticationChangeReview, applyAuthenticationChange } from ${JSON.stringify(moduleUrl)};
+      import { ServerInstallStore } from ${JSON.stringify(new URL("../deploy/scripts/server-install-store.mjs", import.meta.url).href)};
+      ServerInstallStore.prototype.parents = async () => {};
       const before = ${JSON.stringify(before)}, review = ${JSON.stringify(review)};
       const store = new AuthenticationChangeStore(${JSON.stringify(f.environmentPath)}, ${JSON.stringify(f.root)}, process.getuid(), process.getgid());
       const active = new Set(['latex-renderer-admin-api.service','latex-renderer-remote-mcp.service']);
@@ -605,9 +692,118 @@ describe("reviewed authentication transaction", () => {
 });
 
 describe("shared idle and Owner preparation transaction", () => {
-  const existing =
-    before +
-    `DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3\nRENDERER_IMAGE=sha256:${"1".repeat(64)}\n`;
+  it("reads every historical Owner journal shape and the combined extensions", async () => {
+    const f = await fixture();
+    await f.store.initialize();
+    const consumerStates = Object.fromEntries(
+      authenticationUnits.map((unit) => [
+        unit,
+        { active: true, enabled: "enabled-runtime" },
+      ]),
+    );
+    const bootId = "00000000-0000-0000-0000-000000000001";
+    const binding = {
+      secretBindingBefore: null,
+      secretBindingAfter: fixtureBinding,
+    };
+    const journal = {
+      format: 3,
+      phase: "pending",
+      before: f.after,
+      after: f.after,
+      secretBefore: null,
+      secretAfter: fixtureSecret,
+    } as const;
+    const path = join(f.root, "journal.json");
+    for (const state of [{}, { consumerStates }, { consumerStates, bootId }])
+      for (const fields of [{}, binding]) {
+        const historical = { ...journal, ...state, ...fields };
+        await writeFile(path, JSON.stringify(historical), { mode: 0o600 });
+        expect(await f.store.journal()).toEqual(historical);
+        await f.store.saveJournal(historical);
+      }
+    for (const invalid of [
+      { ...journal, bootId, ...binding },
+      { ...journal, consumerStates, bootId: "other", ...binding },
+      {
+        ...journal,
+        consumerStates,
+        bootId,
+        secretBindingAfter: fixtureBinding,
+      },
+      {
+        ...journal,
+        consumerStates,
+        bootId,
+        ...binding,
+        secretBindingAfter: null,
+      },
+    ]) {
+      await writeFile(path, JSON.stringify(invalid), { mode: 0o600 });
+      await expect(f.store.journal()).rejects.toThrow(/Invalid/);
+    }
+  });
+
+  it.each([undefined, "other-fixture-secret"])(
+    "rejects an alternate secret path before calling the Owner provisioner (staged secret: %s)",
+    async (secretAfter) => {
+      const f = await fixture();
+      const alternate = before + "OIDC_CLIENT_SECRET_FILE=/private/alternate\n";
+      await f.store.replaceEnvironment(alternate);
+      const provision = vi.fn();
+      await expect(
+        applyOwnerPreparation(
+          f.store,
+          f.host,
+          {
+            before: alternate,
+            secretBefore: fixtureSecret,
+            ...(secretAfter === undefined ? {} : { secretAfter }),
+          },
+          provision,
+        ),
+      ).rejects.toMatchObject({ code: "OIDC_SECRET_PATH_MIGRATION_REQUIRED" });
+      expect(provision).not.toHaveBeenCalled();
+      expect(await f.store.oidcSecret()).toBe(fixtureSecret);
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  it.each(["journal commit", "journal cleanup"])(
+    "reports a durable Owner change when %s fails",
+    async (failure) => {
+      const f = await fixture();
+      const save = f.store.saveJournal.bind(f.store);
+      if (failure === "journal commit")
+        vi.spyOn(f.store, "saveJournal").mockImplementation((journal) =>
+          journal.phase === "committed"
+            ? Promise.reject(new Error("commit failure"))
+            : save(journal),
+        );
+      else
+        vi.spyOn(f.store, "clear").mockRejectedValueOnce(
+          new Error("cleanup failure"),
+        );
+      await expect(
+        applyOwnerPreparation(
+          f.store,
+          f.host,
+          {
+            before,
+            secretBefore: fixtureSecret,
+            secretAfter: "new-fixture-secret",
+          },
+          () => Promise.resolve("committed"),
+        ),
+      ).rejects.toMatchObject({ code: "OWNER_PREPARATION_COMMITTED" });
+      expect(await f.store.environment()).toBe(before);
+      if (failure === "journal cleanup")
+        expect(await recoverAuthenticationChange(f.store, f.host)).toBe(true);
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  const existing = before + managedRuntime;
 
   it("applies the same effective settings without preflight or service activity", async () => {
     const f = await fixture();
@@ -804,6 +1000,8 @@ describe("shared idle and Owner preparation transaction", () => {
     ["success", true],
     ["rollback", true],
     ["boot rollback", true],
+    ["runtime success", false],
+    ["runtime boot rollback", false],
   ])(
     "preserves the listening Admin API and stopped Remote MCP after %s (incoming request: %s)",
     async (scenario, incomingRequest) => {
@@ -814,16 +1012,27 @@ describe("shared idle and Owner preparation transaction", () => {
       const adminSocket = admin.replace(".service", ".socket");
       const remoteSocket = remote.replace(".service", ".socket");
       const guard = "latex-renderer-authentication-recovery.service";
+      const success = scenario.endsWith("success");
+      const bootId = scenario.startsWith("runtime")
+        ? (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim()
+        : undefined;
       const states = new Map([
         [admin, { active: false, enabled: "disabled" }],
         [
           adminSocket,
           {
             active: true,
-            enabled: scenario === "success" ? "enabled" : "disabled",
+            enabled: bootId
+              ? "enabled-runtime"
+              : success
+                ? "enabled"
+                : "disabled",
           },
         ],
-        [remote, { active: false, enabled: "disabled" }],
+        [
+          remote,
+          { active: false, enabled: bootId ? "masked-runtime" : "disabled" },
+        ],
         [remoteSocket, { active: false, enabled: "disabled" }],
       ]);
       const expected = Object.fromEntries(
@@ -867,14 +1076,15 @@ describe("shared idle and Owner preparation transaction", () => {
         return Promise.resolve();
       });
       const provision = vi.fn(async () => {
-        expect(await f.store.journal()).toMatchObject({
-          consumerStates: expected,
-        });
+        const journal = await f.store.journal();
+        expect(journal?.consumerStates).toEqual(expected);
+        expect(journal?.bootId).toBe(bootId);
         if (scenario === "rollback")
           throw new Error("fixture provisioning failed");
       });
       const nextSecret = "rotated-fixture-secret";
-      if (scenario === "boot rollback") {
+      const bootRollback = scenario.endsWith("boot rollback");
+      if (bootRollback) {
         await f.store.initialize();
         await f.store.saveJournal({
           format: 3,
@@ -884,16 +1094,32 @@ describe("shared idle and Owner preparation transaction", () => {
           secretBefore: secret,
           secretAfter: nextSecret,
           consumerStates: expected,
+          ...(bootId ? { bootId } : {}),
         });
         await f.store.replaceOidcSecret(nextSecret);
         for (const state of states.values()) state.active = false;
         await expect(
           recoverAuthenticationChange(f.store, f.host, true),
         ).resolves.toBe(true);
-        expect(await f.store.journal()).toMatchObject({
+        const journal = await f.store.journal();
+        expect(journal).toMatchObject({
           phase: "restoring-activation",
         });
         expect(f.events).toEqual([]);
+        if (bootId && journal) {
+          states.set(adminSocket, { active: false, enabled: "disabled" });
+          states.set(remote, { active: false, enabled: "enabled" });
+          await expect(
+            recoverAuthenticationChange(f.store, f.host, false, true),
+          ).rejects.toThrow("Owner consumer state was not restored");
+          expect(await f.store.journal()).toEqual(journal);
+          await f.store.saveJournal({ ...journal, bootId: randomUUID() });
+          states.set(remoteSocket, { active: false, enabled: "enabled" });
+          await expect(
+            recoverAuthenticationChange(f.store, f.host, false, true),
+          ).rejects.toThrow("Owner consumer state was not restored");
+          states.set(remoteSocket, { active: false, enabled: "disabled" });
+        }
         await expect(
           recoverAuthenticationChange(f.store, f.host, false, true),
         ).resolves.toBe(true);
@@ -915,12 +1141,16 @@ describe("shared idle and Owner preparation transaction", () => {
       expect(Object.fromEntries(states)).toEqual({
         ...expected,
         [admin]: { ...expected[admin], active: incomingRequest },
+        ...(bootId && bootRollback
+          ? {
+              [adminSocket]: { active: true, enabled: "disabled" },
+              [remote]: { active: false, enabled: "enabled" },
+            }
+          : {}),
       });
       expect(f.events).not.toContain(`native:start:${remote}`);
       expect(f.events).not.toContain(`native:start:${remoteSocket}`);
-      expect(secret).toBe(
-        scenario === "success" ? nextSecret : "previous-fixture-secret",
-      );
+      expect(secret).toBe(success ? nextSecret : "previous-fixture-secret");
       expect(await f.store.journal()).toBeNull();
     },
   );
@@ -969,10 +1199,6 @@ describe("shared idle and Owner preparation transaction", () => {
     "stages the secret and its provider together, including recovery (failure: %s)",
     async (fail) => {
       const f = await fixture();
-      await mkdir(join(f.directory, "secrets"), { mode: 0o700 });
-      vi.spyOn(ServerInstallStore.prototype, "parents").mockResolvedValue(
-        undefined,
-      );
       const secretBefore = "previous-fixture-secret";
       const secretAfter = "new-fixture-client-secret";
       const secretBindingBefore = "a".repeat(64);

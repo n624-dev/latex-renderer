@@ -39,6 +39,7 @@ import {
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
 import { createSetupOwner } from "../deploy/scripts/server-setup-owner.mjs";
+import { readSetupRuntimeOverrides } from "../deploy/scripts/server-setup-state.mjs";
 import {
   inspectInitialSetupDatabase,
   installationSettingsUnchanged,
@@ -1816,6 +1817,58 @@ describe("durable prepared-host installation", () => {
       rolledBack: true,
     });
   });
+  it.each([false, true])(
+    "rejects a DB override written during ingress preflight (forward repair: %s)",
+    async (recoverForward) => {
+      const f = await fixture("ingress");
+      const writer = "latex-renderer-admin-api.service";
+      f.host.units = () => [writer, "latex-renderer-worker.service"];
+      f.active.add(writer);
+      const path = join(f.root, "overrides.sqlite3");
+      const db = new DatabaseSync(path);
+      onTestFinished(() => db.close());
+      db.exec(
+        "CREATE TABLE system_settings (key TEXT PRIMARY KEY, value_json TEXT)",
+      );
+      const current = model();
+      const overrides = () =>
+        readSetupRuntimeOverrides(current.runtime.limits, path);
+      const envelope = await reviewInstallation(f.store, f.host, current, {
+        readOnly: true,
+      });
+      const reviewedOverrides = await overrides();
+      f.host.preflight = () => {
+        expect(f.active.has(writer)).toBe(true);
+        db.prepare("INSERT INTO system_settings VALUES (?, ?)").run(
+          "max_queue_length",
+          "5",
+        );
+        return { recoverForward };
+      };
+      const publish = vi.spyOn(f.store, "replace");
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}, async () => {
+          expect(f.active.size).toBe(0);
+          expect((await f.store.journal())?.recoverForward).toBeUndefined();
+          if (
+            JSON.stringify(await overrides()) !==
+            JSON.stringify(reviewedOverrides)
+          )
+            throw Object.assign(
+              new Error("Reviewed database overrides changed"),
+              { code: "SETTINGS_CHANGED" },
+            );
+        }),
+      ).rejects.toMatchObject({ code: "SETTINGS_CHANGED" });
+      expect(f.active).toEqual(new Set([writer]));
+      expect(publish).not.toHaveBeenCalled();
+      publish.mockRestore();
+      expect(await f.store.journal()).toBeNull();
+      expect(await readFile(join(f.root, "environment"), "utf8")).toBe(
+        "old-environment",
+      );
+    },
+  );
   it("restricts maintenance activation to known fixed timers and managers", () => {
     const journal = {
       format: 1,

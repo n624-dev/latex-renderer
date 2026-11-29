@@ -17,6 +17,7 @@
     initial,
     ingress,
     invitationAuthority,
+    initialProvider,
     requirements,
     optionalPreparation;
   let inventory = { interfaces: [], common: {} };
@@ -40,6 +41,7 @@
   const backend = "authentication.backend";
   const password = "authentication.passwordEnabled";
   const oidc = "authentication.oidcEnabled";
+  const terms = lanPrefix + "termsAccepted";
   const ids = {
     [scope]: "network-scope",
     [provider]: "lan-provider",
@@ -180,7 +182,8 @@
     metadata(row, item);
     const update = () => {
       const value = input.value.trim();
-      if (name === "publicOrigin") input.dataset.edited = "true";
+      if (name === "publicOrigin" || name === terms)
+        input.dataset.edited = "true";
       draft[name] =
         item.type === "boolean"
           ? input.checked
@@ -225,7 +228,7 @@
         name === lanPrefix + "provider.serverOrigin" ||
         name === lanPrefix + "issuerId"
       ) {
-        set(lanPrefix + "termsAccepted", false);
+        set(terms, false);
       }
       settingsChanged();
     };
@@ -271,7 +274,7 @@
           set(lanPrefix + "provider.lanDomain", inventory.common.lanDomain);
           set(lanPrefix + "issuerId", inventory.common.issuerId);
         }
-        set(lanPrefix + "termsAccepted", false);
+        set(terms, false);
         settingsChanged();
       });
     } else {
@@ -320,8 +323,21 @@
           : "oidc"
         : "password";
   }
+  function clearInitialProviderCredentials() {
+    for (const id of ["owner-subject", "oidc-secret"]) el(id).value = "";
+  }
   function sync() {
     if (invitationAuthority !== authority()) clearInvitation();
+    if (initial) {
+      const selected = serialized([
+        authChoice(draft),
+        draft["authentication.oidc.issuer"],
+        draft["authentication.oidc.clientId"],
+        draft["authentication.issuer"],
+      ]);
+      if (initialProvider !== selected) clearInitialProviderCredentials();
+      initialProvider = selected;
+    }
     const standalone = draft.deploymentMode === "standalone";
     const automatic = draft[scope] === "lan" && draft[tls] === "automatic";
     for (const [name, { row, input }] of controls) {
@@ -522,7 +538,8 @@
         (changed(name) ||
           (initial &&
             name === "publicOrigin" &&
-            controls.get(name)?.input.dataset.edited)) &&
+            controls.get(name)?.input.dataset.edited) ||
+          (name === terms && controls.get(name)?.input.dataset.edited)) &&
         value !== null
       )
         values[name] = value;
@@ -700,6 +717,11 @@
       result.owner = owner;
       result.deploymentUser = el("deployment-user").value;
       if (auth.oidcEnabled) result.oidcClientSecret = el("oidc-secret").value;
+      if (
+        (!auth.passwordEnabled && !owner.subject) ||
+        (auth.oidcEnabled && !result.oidcClientSecret)
+      )
+        throw new Error(t("INVALID_INITIAL_CREDENTIALS"));
     }
     return {
       ...result,
@@ -749,11 +771,16 @@
       const needsReview = [
         "SETTINGS_CHANGED",
         "OIDC_SECRET_REQUIRED",
+        "OIDC_SECRET_PATH_MIGRATION_REQUIRED",
         "ACTIVE_OIDC_PROVIDER",
       ].includes(error.message);
       status(
         t(
-          needsReview || error.message === "OWNER_PREPARATION_COMMITTED"
+          needsReview ||
+            [
+              "OWNER_PREPARATION_COMMITTED",
+              "OWNER_PREPARATION_INDETERMINATE",
+            ].includes(error.message)
             ? error.message
             : "applyUnconfirmed",
         ),
@@ -778,6 +805,8 @@
   });
   el("recover").addEventListener("click", async () => {
     clearInvitation();
+    clearInitialProviderCredentials();
+    clearPreparation();
     el("recover").disabled = true;
     status(t("recovering"));
     try {
