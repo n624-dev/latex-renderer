@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { AppError } from "@latex-renderer/shared";
@@ -81,22 +82,27 @@ describe("admin route contract", () => {
     );
   });
 
-  it("serves canonical and compatibility prefixes", async () => {
+  it("serves the deprecated Standalone alias with the same responses as the canonical API", async () => {
     const app = createAdminApp({
-      database: { users: {} } as never,
+      database: {
+        users: {
+          get: () => ({ display_name: "Test administrator" }),
+          displayLocale: () => null,
+        },
+      } as never,
       apiKeys: {} as never,
       browserAuth: {
         authenticate: () =>
           Promise.resolve({
-            user: { id: "missing", role: "user", status: "active" },
-            authMode: "cloudflare-access",
+            user: { id: "user_test", role: "admin", status: "active" },
+            authMode: "password",
           }),
       } as never,
-      deploymentMode: "cloudflare",
+      deploymentMode: "standalone",
       publicOrigin: "https://latex.example.com",
       allowedOrigins: new Set(["https://latex.example.com"]),
       writeEnabled: true,
-      storageRoot: "/tmp",
+      storageRoot: tmpdir(),
       rendererVersion: "test",
       maxOutputBytes: 1,
       maxQueueLength: 1,
@@ -106,11 +112,29 @@ describe("admin route contract", () => {
       verificationTicketKids: ["v1"],
     });
 
-    for (const path of ["/admin/api/v1/me", "/admin/v1/me"]) {
-      const response = await app.request(path, {
-        headers: { "Cf-Access-Jwt-Assertion": "test" },
-      });
-      expect(response.status).toBe(403);
+    const canonicalPath = "/admin/api/v1/me";
+    const aliasPath = "/admin/v1/me";
+    for (const { init, status } of [
+      { init: {}, status: 200 },
+      {
+        init: { headers: { Origin: "https://other.example.com" } },
+        status: 403,
+      },
+      {
+        init: {
+          method: "OPTIONS",
+          headers: { Origin: "https://latex.example.com" },
+        },
+        status: 204,
+      },
+    ]) {
+      const canonical = await app.request(canonicalPath, init);
+      const alias = await app.request(aliasPath, init);
+      expect(canonical.status).toBe(status);
+      expect(alias.status).toBe(status);
+      expect(await alias.text()).toBe(await canonical.text());
+      expect(alias.headers.get("Deprecation")).toBe("@1795910400");
+      expect(canonical.headers.has("Deprecation")).toBe(false);
     }
   });
 

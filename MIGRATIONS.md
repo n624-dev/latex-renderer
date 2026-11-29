@@ -303,7 +303,7 @@ login: restart the login flow instead. See the [migration procedure](deploy/migr
 
 This release changes administrative HTTP routes but does not require an additional database migration beyond the schema migrations documented above.
 
-- Replace `POST /admin/api/v1/users/{id}/unlock` with the explicit `enable` or `disable` route. The compatibility prefix `/admin/v1` follows the same contract.
+- Replace `POST /admin/api/v1/users/{id}/unlock` with the explicit `enable` or `disable` route. The deprecated Standalone alias `/admin/v1` follows the same contract.
 - Replace `DELETE /admin/api/v1/api-keys/{id}` with `POST /admin/api/v1/api-keys/{id}/revoke`.
 - Stop consuming the removed `user.unlocked` and `api_key.deleted` audit actions. Use `user.enabled`, `user.disabled`, and `api_key.revoked`.
 
