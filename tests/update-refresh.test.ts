@@ -43,7 +43,7 @@ async function withManager(
             "--input-type=module",
             "-e",
             `import { runUpdateRefresh } from "./deploy/scripts/run-update-refresh.mjs";
-       await runUpdateRefresh(JSON.parse(process.argv[1]));`,
+       process.exitCode = await runUpdateRefresh(JSON.parse(process.argv[1]));`,
             JSON.stringify({
               socketPath,
               token,
@@ -124,6 +124,37 @@ describe.skipIf(process.platform === "win32")(
             stderr: expect.stringContaining(
               `Automatic application update ${operationId} failed`,
             ) as unknown,
+          });
+          expect(requests).toEqual(["POST /v1/refresh", check, check]);
+        },
+      );
+    }, 10_000);
+
+    it("reports an interrupted update with its own event and nonzero exit status", async () => {
+      await withManager(
+        [
+          accepted,
+          { id: operationId, status: "running" },
+          {
+            id: operationId,
+            status: "failed",
+            outcome: { application: "interrupted", complete: false },
+          },
+        ],
+        async (execute, requests) => {
+          await expect(execute()).rejects.toMatchObject({
+            code: 10,
+            stdout: [
+              JSON.stringify({
+                event: "application_update.started",
+                operationId,
+              }),
+              JSON.stringify({
+                event: "application_update.interrupted",
+                operationId,
+              }),
+              "",
+            ].join("\n"),
           });
           expect(requests).toEqual(["POST /v1/refresh", check, check]);
         },

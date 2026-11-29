@@ -101,7 +101,7 @@ export async function runUpdateRefresh({
   const status = result?.status;
   if (["available", "unavailable", "up-to-date"].includes(status)) {
     report("refresh", { status });
-    return;
+    return 0;
   }
   if (status !== "started")
     throw new Error("Update Manager returned an invalid refresh status");
@@ -144,14 +144,19 @@ export async function runUpdateRefresh({
       throw new Error(
         `Update Manager did not return the state of update ${id}`,
       );
-    if (operation.status === "failed")
+    if (operation.status === "failed") {
+      if (operation.outcome?.application === "interrupted") {
+        report("interrupted", { operationId: id });
+        return 10;
+      }
       throw new Error(`Automatic application update ${id} failed`);
+    }
     if (
       operation.status === "succeeded" &&
       operation.outcome?.complete === true
     ) {
       report("completed", { operationId: id });
-      return;
+      return 0;
     }
     const finished = Date.parse(operation.finishedAt ?? "");
     if (Number.isFinite(finished) && Date.now() - finished >= 10 * 60_000)
@@ -189,5 +194,10 @@ if (isMainModule(import.meta.url)) {
     1_000,
     60_000,
   );
-  await runUpdateRefresh({ socketPath, token, maximumWaitMs, pollMs });
+  process.exitCode = await runUpdateRefresh({
+    socketPath,
+    token,
+    maximumWaitMs,
+    pollMs,
+  });
 }

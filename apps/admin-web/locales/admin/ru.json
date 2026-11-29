@@ -45,6 +45,7 @@
   "apiKeys": "Ключи API",
   "appUpdateScope": "{scope}: просмотр обновлений приложения и запрос операций. Только владельцы могут менять политику, обновлять сведения, применять обновления и выполнять откат. Причина всегда записывается.",
   "applicationUpdate": "Обновление приложения",
+  "applicationUpdateInterrupted": "Обновление приложения прервано",
   "applicationUpdateOperationFailed": "Обновление приложения: операция не выполнена.",
   "applicationUpdateOperationStarted": "Обновление приложения: операция запущена.",
   "applicationUpdatePolicySaved": "Политика обновлений приложения сохранена.",

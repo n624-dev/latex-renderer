@@ -30,6 +30,7 @@ import { collectUpdateLogs, updateLogPolicy } from "./update-log-retention.mjs";
 import { createUpdateManagerState } from "./update-manager-state.mjs";
 import { serverToolchainStatus } from "./server-toolchain-status.mjs";
 import {
+  applicationOutcome,
   updaterStatus,
   updateOutcome,
   readExpectedUpdater,
@@ -439,6 +440,7 @@ async function recoverInterruptedOperation() {
     }
     try {
       operation.status = "failed";
+      operation.interrupted = true;
       operation.error =
         "Update Manager restarted while this operation was running; inspect the active release before retrying";
       operation.finishedAt = new Date().toISOString();
@@ -453,18 +455,21 @@ async function recoverInterruptedOperation() {
   }
 }
 
-async function operationWithLog(id, includeLog = true) {
-  let operation = activeOperation?.id === id ? activeOperation : null;
-  if (!operation) {
-    try {
-      operation = JSON.parse(
-        await readFile(join(operationsRoot, `${id}.json`), "utf8"),
-      );
-    } catch (error) {
-      if (error?.code === "ENOENT") return null;
-      throw error;
-    }
+async function readOperation(id) {
+  if (activeOperation?.id === id) return activeOperation;
+  try {
+    return JSON.parse(
+      await readFile(join(operationsRoot, `${id}.json`), "utf8"),
+    );
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
   }
+}
+
+async function operationWithLog(id, includeLog = true) {
+  const operation = await readOperation(id);
+  if (!operation) return null;
   let log = "";
   if (includeLog) {
     try {
@@ -492,7 +497,7 @@ async function operationWithLog(id, includeLog = true) {
       id === managerState.current.lastOperationId
         ? updateOutcome(operation, operation.status === "succeeded" ? await updaterStatus() : null)
         : {
-            application: operation.status,
+            application: applicationOutcome(operation),
             updater: "historical",
             complete: false,
           },
@@ -1244,8 +1249,13 @@ const server = createServer(
         });
       }
       if (request.method === "GET" && url.pathname === "/v1/state") {
+        const state = managerState.current;
+        const operation = state.lastOperationId
+          ? await readOperation(state.lastOperationId)
+          : null;
         return send(response, 200, {
-          ...managerState.current,
+          ...state,
+          lastOperationOutcome: operation ? applicationOutcome(operation) : null,
           installed: await installedRelease(),
           updater: await updaterStatus(),
           toolchain: await serverToolchainStatus(),
