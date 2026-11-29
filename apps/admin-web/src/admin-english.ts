@@ -693,6 +693,8 @@ export const english = {
     "With automatic updates, services restart after backup and verification. Release candidates (RCs) are never applied automatically.",
   worker: "Worker",
   workerAction: "Worker: {action}",
+  workerActivationWait: "Waiting for startup",
+  workerServiceFailed: "Service failed",
   workerStateChanged: "Worker state changed.",
   writes: "Writes",
   youAreDisablingYourOwnAccount: "You are disabling your own account.",
