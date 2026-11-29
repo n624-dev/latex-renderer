@@ -1,0 +1,26 @@
+# HTTP API route map
+
+| Client surface          | Canonical contract                                   | Service                                                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/v1` control plane | [Gateway OpenAPI](../openapi/gateway.openapi.yaml)   | Gateway dispatches Projects, revisions, Drafts, job and source tickets, environment, and PDF inspection to the private Internal API. The Gateway handles its health check directly. |
+| `/api/v1` transfers     | [Renderer OpenAPI](../openapi/renderer.openapi.yaml) | Renderer accepts ticket-authorized ZIP uploads and serves job state, artifacts, and previews.                                                                                       |
+| `/admin/api/v1`         | [Admin OpenAPI](../openapi/admin.openapi.yaml)       | Admin API serves the administrative Web UI and CLI. Use the canonical prefix on both Standalone and Cloudflare.                                                                     |
+| `/app/api/v1`           | [App API route inventory](app-api-routes.md)         | Same-origin Web application endpoint. The browser session identifies the user, and mutations require CSRF validation.                                                               |
+
+The Renderer `/v1` prefix is a compatibility alias for its transfer routes.
+The Admin `/admin/v1` prefix is a deprecated Standalone compatibility alias.
+The Gateway OpenAPI lists its own compatibility aliases as path references.
+
+Service operations outside those contracts are listed below. Internal API
+upstream paths under `/internal/v1` are private. Their client-facing operations
+use the Gateway paths and the existing render-key authorization.
+
+| Service       | Operation                                                                                                                                    | Reason                                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Renderer      | `GET /health`, `GET /ready`                                                                                                                  | Service liveness and readiness probes.                                           |
+| Internal      | `GET /health`                                                                                                                                | Service liveness probe on the private origin.                                    |
+| Admin service | `GET /health`, `GET /health/rendering`                                                                                                       | Operational health probes.                                                       |
+| Admin service | `GET /auth/config`, `GET /auth/session`, `POST /auth/password/login`, `GET /auth/oidc/start`, `GET /auth/oidc/callback`, `POST /auth/logout` | Same-origin browser sign-in, session, and redirect endpoints used by the Web UI. |
+
+Hono supplies implicit `HEAD` for `GET`. Admin serves CORS preflight through
+shared `OPTIONS` middleware. The Gateway registers its health `HEAD` explicitly.

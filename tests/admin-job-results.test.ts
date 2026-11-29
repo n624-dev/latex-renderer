@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -20,6 +18,7 @@ import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
+import { readOpenApi } from "./helpers/http-route-contract.js";
 
 const databases: RendererDatabase[] = [],
   roots: string[] = [];
@@ -1099,22 +1098,14 @@ type OpenApiOperation = {
 
 function jobSourceContract(fixture: Awaited<ReturnType<typeof setup>>) {
   const { app, apiKeys, headers } = fixture;
-  const require = createRequire(
-    new URL("../apps/admin-web/package.json", import.meta.url),
-  );
-  const matter = require("gray-matter") as (text: string) => {
-    data: {
-      security: object[];
-      paths: Record<string, Record<string, OpenApiOperation>>;
-      components: {
-        parameters: Record<string, { required?: boolean }>;
-        responses: Record<string, OpenApiResponse>;
-      };
+  const doc = readOpenApi("openapi/admin.openapi.yaml") as {
+    security: object[];
+    paths: Record<string, Record<string, OpenApiOperation>>;
+    components: {
+      parameters: Record<string, { required?: boolean }>;
+      responses: Record<string, OpenApiResponse>;
     };
   };
-  const doc = matter(`---
-${readFileSync("openapi/admin.openapi.yaml", "utf8")}---
-`).data;
   const ajv = new Ajv2020({ strict: false });
   addFormats.default(ajv);
   expect(doc.security).toEqual([{ browserSession: [] }, { adminKey: [] }]);

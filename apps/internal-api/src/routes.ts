@@ -3,6 +3,8 @@ import { z } from "zod";
 import {
   createRenderTicketRequestSchema,
   createSourceTicketRequestSchema,
+  projectIdSchema,
+  projectRevisionIdSchema,
   renderEngineSchema,
   renderOutputsSchema,
   type RenderApiScope,
@@ -25,6 +27,27 @@ import { SourceTicketsService } from "./services/source-tickets.js";
 import type { InternalApiDependencies } from "./types.js";
 import { mountAuthoringRoutes } from "./authoring.js";
 
+const displayName = z.string().trim().min(1).max(200);
+const originalFilename = z.string().trim().min(1).max(240).refine(
+  (value) =>
+    !value.includes("/") &&
+    !value.includes("\\") &&
+    value !== "." &&
+    value !== "..",
+);
+export const projectNameRequestSchema = z.strictObject({ displayName });
+export const attachProjectRevisionRequestSchema = z.strictObject({
+  sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
+  entrypoint: z.string().min(1).max(240),
+  displayName,
+  originalFilename,
+  outputs: renderOutputsSchema,
+  engine: renderEngineSchema.optional(),
+});
+export const renderProjectRevisionRequestSchema = z.strictObject({
+  outputs: renderOutputsSchema.unwrap().optional(),
+});
+
 export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   const r = new Hono(),
     maxUploadBytes =
@@ -34,22 +57,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     service = new RenderTicketsService(deps),
     sources = new SourceTicketsService(deps),
     projects = new ProjectOperations(deps.database);
-  const projectId = z.string().regex(/^project_[a-f0-9]{32}$/),
-    revisionId = z.string().regex(/^revision_[a-f0-9]{32}$/),
-    sourceId = z.string().regex(/^source_[a-f0-9]{32}$/),
-    displayName = z.string().trim().min(1).max(200),
-    originalFilename = z
-      .string()
-      .trim()
-      .min(1)
-      .max(240)
-      .refine(
-        (value) =>
-          !value.includes("/") &&
-          !value.includes("\\") &&
-          value !== "." &&
-          value !== "..",
-      );
+  const projectId = projectIdSchema, revisionId = projectRevisionIdSchema;
   function actor(c: string | undefined, scope: RenderApiScope) {
     const identity = deps.apiKeys.authenticate(parseBearer(c), scope);
     if (
@@ -112,7 +120,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   r.post("/projects", async (c) => {
     const owner = actor(c.req.header("Authorization"), "render:create"),
       input = parse(
-        z.object({ displayName }).strict(),
+        projectNameRequestSchema,
         await c.req.json<unknown>(),
       );
     return c.json(projects.create(owner, input.displayName), 201);
@@ -133,7 +141,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     const owner = actor(c.req.header("Authorization"), "render:create"),
       id = parse(projectId, c.req.param("id")),
       input = parse(
-        z.object({ displayName }).strict(),
+        projectNameRequestSchema,
         await c.req.json<unknown>(),
       );
     projects.rename(owner, id, input.displayName);
@@ -225,16 +233,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     const owner = actor(c.req.header("Authorization"), "render:create"),
       id = parse(projectId, c.req.param("id")),
       input = parse(
-        z
-          .object({
-            sourceId,
-            entrypoint: z.string().min(1).max(240),
-            displayName,
-            originalFilename,
-            outputs: renderOutputsSchema,
-            engine: renderEngineSchema.optional(),
-          })
-          .strict(),
+        attachProjectRevisionRequestSchema,
         await c.req.json<unknown>(),
       ),
       revision = projects.attachRevision(owner, {
@@ -277,7 +276,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       ),
       raw = await c.req.text(),
       input = parse(
-        z.object({ outputs: renderOutputsSchema.unwrap().optional() }).strict(),
+        renderProjectRevisionRequestSchema,
         raw === "" ? {} : (JSON.parse(raw) as unknown),
       ),
       key = c.req.header("Idempotency-Key");
