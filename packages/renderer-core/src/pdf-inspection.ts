@@ -1,5 +1,7 @@
 import {
   pdfInspectionInputSchema,
+  pdfTagObservationSchema,
+  taggedJapaneseProfile,
   type JobPdfTarget,
   type PdfCropRequest,
   type PdfInspectionInput,
@@ -8,9 +10,9 @@ import {
 import {
   artifactRetentionExpiresAt,
   PDF_INSPECTOR_VERSION,
+  ProjectDocumentState,
   type ArtifactRow,
   type JobRow,
-  type PdfInspectionRow,
   type RendererDatabase,
 } from "@latex-renderer/database";
 import {
@@ -25,8 +27,13 @@ import type { RendererSourceStore } from "./source-store.js";
 
 export function jobQualityReport(database: RendererDatabase, pdf: ArtifactRow) {
   return (
-    database.pdfInspections.forArtifact(pdf, undefined, true, undefined, nowIso())
-      ?.result_json ?? null
+    database.pdfInspections.forArtifact(
+      pdf,
+      undefined,
+      true,
+      undefined,
+      nowIso(),
+    )?.result_json ?? null
   );
 }
 
@@ -55,19 +62,20 @@ export function requireMatchingJobPdf(
 }
 
 type StoredReport = {
+  version?: number;
   continuations?: Record<string, unknown[]>;
+  checks?: Record<string, { text?: string | null }>;
+  tagStructure?: unknown;
 };
 const inspectionCursorKeys = ["inspection", "check", "index"] as const;
 
 function readInspectionReport(
-  row: PdfInspectionRow | undefined,
+  stored: StoredReport | null,
+  inspectionId: string | undefined,
   position: PageCursor<(typeof inspectionCursorKeys)[number]> | undefined,
 ): unknown {
-  const stored = row?.result_json
-    ? (JSON.parse(row.result_json) as StoredReport | null)
-    : null;
   const { continuations, ...report } = stored ?? {};
-  const inspectionId = row?.id;
+  delete report.tagStructure;
   const invalidCursor = () =>
     new AppError(
       "INVALID_CURSOR",
@@ -76,7 +84,7 @@ function readInspectionReport(
     );
   if (inspectionId === undefined || continuations === undefined) {
     if (position !== undefined) throw invalidCursor();
-    return stored;
+    return stored && report;
   }
   const next = (check: string, index: number) =>
     encodePageCursor({ inspection: inspectionId, check, index: String(index) });
@@ -114,7 +122,62 @@ type PdfInspectionOptions = {
   request: boolean;
   params?: PdfInspectionInput | undefined;
   cursor?: string | undefined;
+  includeAccessibilityReview?: boolean;
 };
+
+function pdfAccessibility(
+  database: RendererDatabase,
+  job: JobRow,
+  pdf: ArtifactRow,
+  stored: StoredReport | null,
+  includeReview: boolean,
+) {
+  const revisionId = job.project_revision_id;
+  if (!revisionId || !database.projects.authoringProfile(revisionId))
+    return undefined;
+  const review = includeReview
+    ? new ProjectDocumentState(database).accessibilityReview(
+        job.id,
+        revisionId,
+        pdf.sha256,
+        job.runtime_digest,
+      )
+    : null;
+  const structure = pdfTagObservationSchema.safeParse(stored?.tagStructure);
+  const syntax = stored?.checks?.structure?.text?.trim();
+  return {
+    profile: taggedJapaneseProfile,
+    runtimeDigest: job.runtime_digest,
+    engine: job.engine,
+    sourceCompatibility: "not_checked",
+    machine: {
+      checker: "qpdf",
+      version:
+        stored?.checks?.versions?.text?.match(/^qpdf version (.+)$/m)?.[1] ??
+        null,
+      ruleSet: "qpdf --check",
+      status:
+        syntax === "passed" || syntax === "failed"
+          ? syntax
+          : syntax === "requires_review" && (stored?.version ?? 0) >= 5
+            ? "needs_attention"
+            : "not_checked",
+    },
+    structure: structure.success ? structure.data : null,
+    review,
+    unverified: [
+      "PDF/UA and PDF/A conformance",
+      "Compatibility of this Job's full TeX source",
+      ...(!structure.success ? ["PDF structure tree"] : []),
+      ...(!review?.evidence.readingOrder ||
+      review.evidence.readingOrder.status === "not_checked" ||
+      review.evidence.readingOrder.status === "unsupported"
+        ? ["Reading order with Acrobat Reader and NVDA"]
+        : []),
+      "Figure, table and math semantics outside the explicitly reviewed items",
+    ],
+  } as const;
+}
 
 function jobPdfInspectionLookup(
   database: RendererDatabase,
@@ -186,6 +249,19 @@ function jobPdfInspectionLookup(
           true,
           position?.inspection,
         );
+    const stored = row?.result_json
+      ? (JSON.parse(row.result_json) as StoredReport | null)
+      : null;
+    const accessibility =
+      geometry === undefined
+        ? pdfAccessibility(
+            database,
+            job,
+            pdf,
+            stored,
+            options.includeAccessibilityReview === true,
+          )
+        : undefined;
     return {
       jobId,
       revisionId: job.project_revision_id,
@@ -195,7 +271,8 @@ function jobPdfInspectionLookup(
       expiresAt,
       state: row?.status ?? ("not_requested" as const),
       errorCode: row?.error_code ?? null,
-      report: readInspectionReport(row, position),
+      report: readInspectionReport(stored, row?.id, position),
+      ...(accessibility && { accessibility }),
     };
   };
 }

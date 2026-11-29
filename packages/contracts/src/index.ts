@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { documentProbeFontFaceSchema } from "./document-probe-fonts.js";
 import { maxPreviewSheetPages } from "./renderer-mcp.js";
+import { authoringProfileSchema } from "./accessibility.js";
 
+export * from "./accessibility.js";
 export * from "./document-probe-fonts.js";
 export * from "./renderer-mcp.js";
 export * from "./renderer-relay.js";
@@ -307,10 +309,6 @@ export const documentProbeSchema = z
     "Named font probes require LuaLaTeX or XeLaTeX; the Japanese font sample uses LuaLaTeX",
   );
 export type DocumentProbe = z.infer<typeof documentProbeSchema>;
-export const taggedJapaneseProfileId = "tagged-ja-v1";
-export const authoringProfileSchema = z.literal(taggedJapaneseProfileId);
-export type AuthoringProfile = z.infer<typeof authoringProfileSchema>;
-
 export const projectDocumentConditionsSchema = z
   .array(
     z.discriminatedUnion("kind", [

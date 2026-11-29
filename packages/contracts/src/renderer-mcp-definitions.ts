@@ -1,4 +1,8 @@
 import {
+  accessibilityReviewSchema,
+  authoringProfileAssessmentSchema,
+  authoringProfileAvailabilitySchema,
+  pdfAccessibilityReportSchema,
   projectPageSchema,
   projectDetailSchema,
   attachProjectRevisionResponseSchema,
@@ -412,6 +416,7 @@ function rendererMcpRenderToolDefinitions(
       pdfSha256: z.string(),
       generation: z.number().int().nullable(),
       inspectorVersion: z.number().int().positive(),
+      accessibility: pdfAccessibilityReportSchema.optional(),
       expiresAt: z.string(),
       state: z.enum(["not_requested", "queued", "running", "ready", "failed"]),
       errorCode: z.string().nullable(),
@@ -531,22 +536,7 @@ function rendererMcpRenderToolDefinitions(
         "list_authoring_profiles",
         z
           .object({
-            profiles: z.array(
-              z
-                .object({
-                  id: z.string(),
-                  runtimeDigest: z.string().nullable(),
-                  fixtureSha256: z.string(),
-                  engine: renderEngineSchema,
-                  documentClass: z.string(),
-                  state: z.enum(["verified_tagged_fixture", "not_checked"]),
-                  guideTopic: z.string(),
-                  templateTopic: z.string(),
-                  readingOrder: z.literal("not_checked"),
-                  pdfUa: z.literal("not_checked"),
-                })
-                .strict(),
-            ),
+            profiles: z.array(authoringProfileAvailabilitySchema),
           })
           .strict(),
       ),
@@ -1489,6 +1479,7 @@ function rendererMcpRenderToolDefinitions(
       inputSchema: constrainInput(
         z.strictObject({
           engine: renderEngineSchema,
+          authoringProfile: authoringProfileSchema.optional(),
           requirements: z.array(documentRequirement).max(32).default([]),
           revision: z
             .object({
@@ -1516,6 +1507,7 @@ function rendererMcpRenderToolDefinitions(
             engine: renderEngineSchema,
             engineState: z.enum(["verified", "not_checked"]),
             inventoryVersion: z.number().int().positive().nullable(),
+            profileAssessment: authoringProfileAssessmentSchema.optional(),
             requirementFingerprint: z.string(),
             revision: z
               .object({
@@ -1898,6 +1890,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       conditionsVersion: version.nullable(),
       checks: projectReviewChecksSchema,
       guideVersion: z.string().max(128).nullable(),
+      accessibility: accessibilityReviewSchema.optional(),
     })
     .strict();
   const review = reviewInput.extend({

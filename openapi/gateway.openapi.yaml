@@ -262,6 +262,36 @@ paths:
                 pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
                 conditionsVersion: { type: [integer, "null"], minimum: 1 }
                 guideVersion: { type: [string, "null"], maxLength: 128 }
+                accessibility:
+                  type: object
+                  additionalProperties: false
+                  required: [content]
+                  properties:
+                    readingOrder:
+                      type: object
+                      additionalProperties: false
+                      required: [platform, viewer, viewerVersion, assistiveTechnology, assistiveTechnologyVersion, procedure, status, note]
+                      properties:
+                        platform: { type: string, const: Windows }
+                        viewer: { type: string, const: Adobe Acrobat Reader }
+                        viewerVersion: { type: string, minLength: 1, maxLength: 80 }
+                        assistiveTechnology: { type: string, const: NVDA }
+                        assistiveTechnologyVersion: { type: string, minLength: 1, maxLength: 80 }
+                        procedure: { type: string, minLength: 1, maxLength: 1000 }
+                        status: { type: string, enum: [passed, needs_attention, not_checked, unsupported] }
+                        note: { type: string, minLength: 1, maxLength: 1000 }
+                    content:
+                      type: array
+                      maxItems: 20
+                      items:
+                        type: object
+                        additionalProperties: false
+                        required: [kind, item, status, note]
+                        properties:
+                          kind: { type: string, enum: [informative_figure, decorative_graphic, table_headers, math_structure, math_content] }
+                          item: { type: string, minLength: 1, maxLength: 200 }
+                          status: { type: string, enum: [passed, needs_attention, not_checked, unsupported] }
+                          note: { type: string, minLength: 1, maxLength: 500 }
                 checks:
                   type: array
                   minItems: 1
@@ -928,6 +958,7 @@ paths:
                     projectId: { type: string }
                     revisionId: { type: string }
                     inspectEntrypoint: { type: boolean }
+                authoringProfile: { type: string, const: tagged-ja-v1 }
       responses:
         "200": { description: Successful operation }
         "403": { $ref: "#/components/responses/Error" }

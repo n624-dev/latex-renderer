@@ -8,7 +8,6 @@ import {
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
 import type {
   ProjectDocumentCondition,
-  ProjectReviewCheck,
   RenderEngine,
 } from "@latex-renderer/contracts";
 import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -142,14 +141,7 @@ export class RemoteProjects {
   recordProjectPdfReview(
     identity: RemoteMcpIdentity,
     projectId: string,
-    input: {
-      revisionId: string;
-      jobId: string;
-      pdfSha256: string;
-      conditionsVersion: number | null;
-      checks: ProjectReviewCheck[];
-      guideVersion: string | null;
-    },
+    input: Parameters<ProjectDocumentState["recordReview"]>[2],
   ) {
     requireScope(identity.scopes, "mcp:render");
     return new ProjectDocumentState(this.database).recordReview(

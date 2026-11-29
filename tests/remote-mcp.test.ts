@@ -2423,7 +2423,10 @@ describe("Remote MCP HTTP server", () => {
 
   it("pins an explicitly selected authoring profile to the saved revision", async () => {
     const f = await createFixture();
-    const { call, token, revisionId } = await draftProject(f, "Original");
+    const { call, token, projectId, revisionId } = await draftProject(
+      f,
+      "Original",
+    );
     const profile = {
       kind: "authoring_profile",
       basis: "user_specified",
@@ -2459,6 +2462,61 @@ describe("Remote MCP HTTP server", () => {
     expect(
       f.database.projects.revisionOwned(revisionId, "user_test")?.source_id,
     ).toBe(selected.sourceId);
+    const profileCall = (name: string, input: Record<string, unknown>) =>
+      callTool(f.app, token, 51, name, input);
+    expect(
+      structuredResult(await profileCall("list_authoring_profiles", {})),
+    ).toMatchObject({
+      profiles: [
+        {
+          id: profile.text,
+          version: 1,
+          state: "not_checked",
+          packages: ["luatexja", "amsmath", "tikz"],
+          target: { format: "Tagged PDF", version: "2.0" },
+        },
+      ],
+    });
+    expect(
+      structuredResult(
+        await profileCall("check_document_requirements", {
+          engine: "lualatex",
+          revision: {
+            projectId,
+            revisionId: selected.id,
+            inspectEntrypoint: true,
+          },
+        }),
+      ),
+    ).toMatchObject({
+      profileAssessment: {
+        id: profile.text,
+        state: "not_checked",
+        ordinaryPdf: "not_checked",
+      },
+    });
+    expect(
+      structuredResult(
+        await profileCall("check_document_requirements", {
+          engine: "pdflatex",
+          authoringProfile: profile.text,
+          requirements: [
+            { kind: "class", name: "jlreq" },
+            { kind: "package", name: "multirow" },
+          ],
+        }),
+      ),
+    ).toMatchObject({
+      profileAssessment: {
+        id: profile.text,
+        state: "unsupported",
+        ordinaryPdf: "not_checked",
+        reasons: expect.arrayContaining([
+          expect.stringContaining("jlreq"),
+          expect.stringContaining("multirow"),
+        ]) as unknown,
+      },
+    });
 
     expect(
       structuredResult(await update(1, [{ ...profile, kind: "required" }])),
@@ -5179,10 +5237,40 @@ describe("Remote MCP HTTP server", () => {
 
   it("keeps a review pinned to its original PDF across a replacement and a rerender", async () => {
     const f = await createFixture();
-    const { call, identity, projectId, revisionId } = await draftProject(
-      f,
-      "Shared input",
+    const {
+      call,
+      identity,
+      token,
+      projectId,
+      revisionId: baseId,
+    } = await draftProject(f, "Shared input");
+    const profile = {
+      kind: "authoring_profile",
+      basis: "user_specified",
+      text: "tagged-ja-v1",
+    };
+    const condition = {
+      kind: "preserve",
+      basis: "user_specified",
+      text: "Keep the math font",
+    };
+    expect(
+      structuredResult(
+        await call("update_project_document_conditions", {
+          expectedVersion: 0,
+          entries: [profile, condition],
+        }),
+      ).version,
+    ).toBe(1);
+    await call("open_project_draft", { revisionId: baseId });
+    const revision = structuredObject(
+      await call("save_project_draft", {
+        version: 1,
+        displayName: "Profile revision",
+      }),
+      "revision",
     );
+    const revisionId = String(revision.id);
     const render = async (bytes: Buffer) => {
       const { id } = await f.renders.renderProjectRevision(
         identity,
@@ -5199,19 +5287,6 @@ describe("Remote MCP HTTP server", () => {
       return id;
     };
     const jobId = await render(TEST_PDF);
-    const condition = {
-      kind: "preserve",
-      basis: "user_specified",
-      text: "Keep the math font",
-    };
-    expect(
-      structuredResult(
-        await call("update_project_document_conditions", {
-          expectedVersion: 0,
-          entries: [condition],
-        }),
-      ).version,
-    ).toBe(1);
     const original = {
       revisionId,
       jobId,
@@ -5219,12 +5294,158 @@ describe("Remote MCP HTTP server", () => {
       conditionsVersion: 1,
       checks: [{ type: "visual", status: "not_checked" }],
       guideVersion: null,
+      accessibility: {
+        readingOrder: {
+          platform: "Windows",
+          viewer: "Adobe Acrobat Reader",
+          viewerVersion: "1",
+          assistiveTechnology: "NVDA",
+          assistiveTechnologyVersion: "2",
+          procedure: "Traverse table by row and column",
+          status: "needs_attention",
+          note: "Header on page 2 was skipped",
+        },
+        content: [
+          {
+            kind: "informative_figure",
+            item: "Figure 1",
+            status: "passed",
+            note: "Alt text matched the supplied chart",
+          },
+          {
+            kind: "math_structure",
+            item: "Equation 1",
+            status: "passed",
+            note: "Fraction present in structure",
+          },
+          {
+            kind: "math_content",
+            item: "Equation 1",
+            status: "not_checked",
+            note: "Original unavailable",
+          },
+        ],
+      },
     };
     const review = structuredObject(
       await call("record_project_pdf_review", original),
       "review",
     );
     expect(review).toMatchObject(original);
+    const report = async (id: string, pdfSha256: string) =>
+      structuredResult(
+        await callTool(f.app, token, 77, "get_render_quality_report", {
+          jobId: id,
+          pdfSha256,
+        }),
+      );
+    expect(await report(jobId, original.pdfSha256)).toMatchObject({
+      jobId,
+      revisionId,
+      pdfSha256: original.pdfSha256,
+      accessibility: {
+        profile: { id: "tagged-ja-v1", version: 1 },
+        machine: { status: "not_checked" },
+        structure: null,
+        review: { id: review.id, evidence: original.accessibility },
+      },
+    });
+    await callTool(f.app, token, 78, "request_render_quality_report", {
+      jobId,
+      pdfSha256: original.pdfSha256,
+    });
+    const claim = f.database.pdfInspections.claim(
+      "worker",
+      new Date().toISOString(),
+    );
+    if (!claim) throw new Error("Inspection not queued");
+    for (const [key, value] of Object.entries({
+      DATABASE_PATH: ":memory:",
+      STORAGE_ROOT: f.storage,
+      RENDERER_IMAGE: "sha256:" + "a".repeat(64),
+      RENDERER_SECCOMP_PROFILE: "fixture-only",
+      WORKER_ID: "worker",
+    }))
+      vi.stubEnv(key, value);
+    vi.spyOn(rendererStage, "runRendererStage").mockImplementationOnce(
+      async (_db, _config, _job, _input, output) => {
+        const figure = { "/S": "/Image", "/Alt": "u:A chart", "/K": "2 0 R" };
+        await Promise.all([
+          writeFile(join(output, "structure"), "passed\n"),
+          writeFile(join(output, "versions"), "qpdf version 12.3.0\n"),
+          writeFile(
+            join(output, "navigation-data"),
+            JSON.stringify({
+              version: 2,
+              pages: [],
+              outlines: [],
+              qpdf: [
+                {},
+                {
+                  trailer: { value: { "/Root": "1 0 R" } },
+                  "obj:1 0 R": {
+                    value: {
+                      "/MarkInfo": { "/Marked": true },
+                      "/StructTreeRoot": {
+                        "/RoleMap": { "/Image": "/Figure" },
+                        "/K": [
+                          { "/S": "/H1" },
+                          "2 0 R",
+                          {
+                            "/S": "/Formula",
+                            "/K": {
+                              "/S": "/math",
+                              "/NS": {
+                                "/NS": "u:http://www.w3.org/1998/Math/MathML",
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  },
+                  "obj:2 0 R": { value: figure },
+                  "obj:3 0 R": {
+                    value: { "/S": "/Figure", "/Alt": "u:Unreachable" },
+                  },
+                },
+              ],
+            }),
+          ),
+        ]);
+        return { exitCode: 0, timedOut: false, stderr: "" };
+      },
+    );
+    await processPdfInspection(
+      f.database,
+      {
+        ...loadWorkerConfig(),
+        minFreeStorageBytes: 0,
+      },
+      claim,
+    );
+    expect(await report(jobId, original.pdfSha256)).toMatchObject({
+      accessibility: {
+        machine: { checker: "qpdf", version: "12.3.0", status: "passed" },
+        structure: {
+          marked: true,
+          hasStructureTree: true,
+          roles: { H1: 1, Figure: 1, Formula: 1 },
+          figuresWithAlt: 1,
+          mathMlRoots: 1,
+        },
+        review: { evidence: original.accessibility },
+      },
+    });
+    expect(
+      await report(await render(TEST_PDF), original.pdfSha256),
+    ).toMatchObject({
+      accessibility: {
+        machine: { status: "not_checked" },
+        structure: null,
+        review: null,
+      },
+    });
     expect(
       structuredResult(
         await call("update_project_document_conditions", {
@@ -5243,6 +5464,9 @@ describe("Remote MCP HTTP server", () => {
     const rerenderedJobId = await render(replacement);
     expect(rerenderedJobId).not.toBe(jobId);
     for (const target of [jobId, rerenderedJobId]) {
+      expect(await report(target, digest(replacement))).toMatchObject({
+        accessibility: { machine: { status: "not_checked" }, review: null },
+      });
       expect(
         (
           await call("record_project_pdf_review", {

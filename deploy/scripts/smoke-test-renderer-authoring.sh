@@ -11,6 +11,7 @@ esac
 case "$mode" in
   templates) samples='japanese-math japanese-report tikz-figure' ;;
   tagged-ja) samples='japanese-tagged' ;;
+  tagged-ja-semantics) samples='japanese-tagged-semantics' ;;
   date-profile) samples='date-a date-b' ;;
   *) printf '%s\n' 'Unknown authoring fixture set' >&2; exit 64 ;;
 esac
@@ -77,6 +78,17 @@ TEX
         grep -F "長方形" /tmp/smoke-text
         pdfinfo /work/output/result.pdf > /tmp/smoke-info
         grep -E "^Tagged: +yes$" /tmp/smoke-info
+      fi
+      if [ "$SAMPLE" = japanese-tagged-semantics ]; then
+        grep -F "観測方法" /tmp/smoke-text
+        pdftotext -layout -enc UTF-8 /work/output/result.pdf /tmp/smoke-layout
+        [ "$(grep -c "開始.*終了" /tmp/smoke-layout)" -ge 2 ]
+        pdfinfo /work/output/result.pdf | grep -E "^Tagged: +yes$"
+        qpdf --json=2 --json-stream-data=none --json-key=qpdf /work/output/result.pdf > /tmp/smoke-structure
+        for role in H1 L Figure Table TH Formula math mfrac msub msup mtable; do
+          grep -q "\"/S\": \"/$role\"" /tmp/smoke-structure
+        done
+        grep -Eq "\"/S\": \"/(msubsup|munderover)\"" /tmp/smoke-structure
       fi
     ' > "$root/$sample.log" 2>&1 || {
       cat "$root/$sample.log" >&2

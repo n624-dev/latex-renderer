@@ -163,7 +163,7 @@ export function modelReadableContent(
       return textContent(
         recordArray(result.profiles).map(
           (profile) =>
-            `${stringField(profile, "id")}: ${stringField(profile, "state")}; engine ${stringField(profile, "engine")}; Runtime ${nullableString(profile.runtimeDigest) ?? "unknown"}. Guide topic: ${stringField(profile, "guideTopic")}. Reading order and PDF/UA are unverified.`,
+            `${stringField(profile, "id")} (${stringField(profile, "state")}). ${stringField(profile, "engine")} with ${stringField(profile, "documentClass")} and ${stringArray(profile.packages).join(", ")}. Runtime ${nullableString(profile.runtimeDigest) ?? "unknown"}. See ${stringField(profile, "guideTopic")} and structuredContent for scope and limitations.`,
         ),
       );
     case "get_authoring_guide":
@@ -363,9 +363,15 @@ export function modelReadableContent(
       const report = recordField(result, "report");
       const checks = recordField(report, "checks");
       const coverage = recordField(report, "coverage");
+      const accessibility = recordField(result, "accessibility");
       return textContent([
         `PDF inspection: ${stringField(result, "state")}. ${typeof result.uploadId === "string" ? `Attachment ${result.uploadId}` : `Job ${stringField(result, "jobId")}`}; PDF SHA-256 ${stringField(result, "pdfSha256")}.`,
         `Expires at ${stringField(result, "expiresAt")}.`,
+        ...(accessibility.profile
+          ? [
+              `Accessibility syntax check: ${stringField(recordField(accessibility, "machine"), "status")}. See structuredContent for tag observations, recorded reviews and pending checks.`,
+            ]
+          : []),
         ...(typeof coverage.sampledPages === "number"
           ? [
               `Total pages: ${String(coverage.totalPages)}. Page details attempted through page ${String(coverage.pageDetailsThrough)}. Raster samples: ${coverage.sampledPages} at up to 512 px on the long side.`,
@@ -496,6 +502,7 @@ export function modelReadableContent(
     case "check_document_requirements":
       return textContent([
         `Runtime: ${nullableString(result.runtimeDigest) ?? "unknown"}. Engine ${stringField(result, "engine")}: ${stringField(result, "engineState")}.`,
+        ...(result.profileAssessment ? [`Profile assessment is ${stringField(recordField(result, "profileAssessment"), "state")}. See structuredContent for the evidence.`] : []),
         ...recordArray(result.items).map(
           (item) =>
             `${stringField(item, "kind")} ${quoted(stringField(item, "name"))}: ${stringField(item, "state")} (${stringField(item, "evidence")}).`,

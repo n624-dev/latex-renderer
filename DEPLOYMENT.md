@@ -120,6 +120,8 @@ directory, with the same read access as `engines.json`. The Remote MCP only
 advertises the profile when the evidence matches its Runtime and bundled
 fixture. The fixture checks tagged structure and Japanese text extraction.
 Reading order and PDF/UA conformance require separate checks.
+Run the advanced regression separately on the same image with
+`sh deploy/scripts/smoke-test-renderer-authoring.sh "$runtime_image_id" tagged-ja-semantics`.
 
 With LuaLaTeX, the `date-profile` fixture checks the visible PDF dates and
 times for two distinct epochs. Use it when validating the Runtime used by

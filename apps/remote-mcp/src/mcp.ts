@@ -463,6 +463,7 @@ export function createRemoteMcpHandler(
               input.engine,
               input.requirements,
               input.revision,
+              input.authoringProfile,
             ),
           ),
       );

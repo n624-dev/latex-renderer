@@ -1,0 +1,56 @@
+\DocumentMetadata{lang=ja,pdfversion=2.0,tagging=on,tagging-setup={math/setup=mathml-SE}}
+\documentclass{article}
+\usepackage{luatexja,amsmath,unicode-math,tikz,longtable}
+\setlength{\textheight}{220pt}
+\title{試験観測の記録}
+\begin{document}
+\maketitle
+\section{観測方法}
+\begin{enumerate}
+\item １分ごとに温度を記録します。
+\item 最初と最後の観測値を比較します。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[alt={横軸は時間（分）、縦軸は温度（摂氏）。温度は０分の２０度から２分の２４度に上昇します。}]
+  \draw[->] (0,0) -- (3,0) node[right]{時間（分）};
+  \draw[->] (0,0) -- (0,2.5) node[above]{温度（摂氏）};
+  \draw[thick] (0,0.5) -- (2,1.8);
+  \node[left] at (0,0.5) {20};
+  \node[left] at (0,1.8) {24};
+  \node[below] at (0,0) {0};
+  \node[below] at (2,0) {2};
+\end{tikzpicture}
+\caption{温度の変化}
+\end{figure}
+\tikz[artifact]{\draw (0,0) -- (1,0);}
+
+\clearpage
+\section{試行別の測定値}
+\tagpdfsetup{table/header-columns={1}}
+\begin{longtable}{rll}
+  試行 & \multicolumn{2}{c}{温度（摂氏）} \\
+  番号 & 開始 & 終了 \\ \endfirsthead
+  試行 & \multicolumn{2}{c}{温度（摂氏）} \\
+  番号 & 開始 & 終了 \\ \endhead
+  1 & 20 & 24 \\ 2 & 20 & 25 \\ 3 & 19 & 23 \\
+  4 & 21 & 24 \\ 5 & 20 & 24 \\ 6 & 19 & 22 \\
+  7 & 20 & 24 \\ 8 & 20 & 24 \\ 9 & 20 & 24 \\
+  10 & 20 & 24 \\ 11 & 20 & 24 \\ 12 & 20 & 24 \\
+  13 & 20 & 24 \\ 14 & 20 & 24 \\ 15 & 20 & 24 \\
+  16 & 20 & 24 \\ 17 & 20 & 24 \\ 18 & 20 & 24 \\
+  19 & 20 & 24 \\ 20 & 20 & 24 \\ 21 & 20 & 24 \\
+  22 & 20 & 24 \\ 23 & 20 & 24 \\ 24 & 20 & 24 \\
+\end{longtable}
+
+\section{式の例}
+最初の温度を $T_0$、最後の温度を $T_2$ とします。
+\[
+  r=\frac{T_2-T_0}{2},\qquad \int_0^2 t^2\,dt,\qquad
+  \begin{pmatrix}20&24\\20&25\end{pmatrix}
+\]
+\[
+  f(t)=\begin{cases}0 & t<0,\\ t^2 & t\ge 0.\end{cases}
+\]
+\end{document}

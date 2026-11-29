@@ -15,7 +15,6 @@ import type {
   PdfCropRequest,
   RendererRelayDownloadTarget,
   ProjectDocumentCondition,
-  ProjectReviewCheck,
   RenderEngine,
   RenderReproducibility,
 } from "@latex-renderer/contracts";
@@ -396,14 +395,7 @@ export class RemoteRenderService {
   recordProjectPdfReview(
     identity: RemoteMcpIdentity,
     projectId: string,
-    input: {
-      revisionId: string;
-      jobId: string;
-      pdfSha256: string;
-      conditionsVersion: number | null;
-      checks: ProjectReviewCheck[];
-      guideVersion: string | null;
-    },
+    input: Parameters<RemoteProjects["recordProjectPdfReview"]>[2],
   ) {
     return this.projects.recordProjectPdfReview(identity, projectId, input);
   }
@@ -777,6 +769,9 @@ export class RemoteRenderService {
     revision?: Parameters<
       RendererDocumentEnvironment["documentRequirements"]
     >[3],
+    authoringProfile?: Parameters<
+      RendererDocumentEnvironment["documentRequirements"]
+    >[4],
   ) {
     requireScope(identity.scopes, "mcp:read");
     return this.documents.documentRequirements(
@@ -784,6 +779,7 @@ export class RemoteRenderService {
       engine,
       requirements,
       revision,
+      authoringProfile,
     );
   }
 
