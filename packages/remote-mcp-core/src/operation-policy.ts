@@ -16,12 +16,14 @@ export function findRemoteOperationRequest(
   userId: string,
   request: OperationRequest | undefined,
   timestamp: string,
+  matchesLegacyRequest?: (resourceId: string) => boolean,
 ) {
   return findOperationRequest(
     database,
     { type: "oauth", id: userId },
     request,
     timestamp,
+    matchesLegacyRequest,
   );
 }
 
