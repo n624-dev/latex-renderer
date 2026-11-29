@@ -20,6 +20,6 @@
     "@latex-renderer/contracts": "workspace:*",
     "@latex-renderer/shared": "workspace:*",
     "@latex-renderer/zip-validation": "workspace:*",
-    "ignore": "^7.0.16"
+    "ignore": "^7.0.17"
   }
 }
