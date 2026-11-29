@@ -1057,7 +1057,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
     post:
-      summary: Request or reuse an inspection of an exact PDF
+      summary: Request or reuse an inspection or page previews of an exact PDF
       description: Requires the render:pdf:inspect scope and Job ownership. The request does not create a new render.
       security: [{ renderApiKey: [] }]
       requestBody:
@@ -1071,9 +1071,21 @@ paths:
                 pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
                 params:
                   type: object
-                  description: Supply normalized crop geometry, an ordered array of pages, or a SyncTeX query with direction. Omit for a quality report.
+                  description: Supply normalized crop geometry, an ordered array of contact sheet pages, or a SyncTeX query with direction. Omit both params and pages for a quality report.
+                pages:
+                  type: array
+                  description: Request or poll individual PNG previews by physical page number. Omit params when supplying pages.
+                  minItems: 1
+                  maxItems: 8
+                  uniqueItems: true
+                  items: { type: integer, minimum: 1, maximum: 100 }
+              not:
+                required: [params, pages]
       responses:
-        "200": { description: Accepted or existing inspection state }
+        "200":
+          {
+            description: Inspection state or per-page preview states in requested order,
+          }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }

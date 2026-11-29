@@ -216,7 +216,7 @@ describe("local MCP v2", () => {
         ),
       ),
     );
-    expect(listed).toHaveLength(53);
+    expect(listed).toHaveLength(54);
     expect(listed.map(({ name }) => String(name)).sort()).toEqual(
       asRecordArray(manifest.tools)
         .map(({ name }) => String(name))
@@ -633,6 +633,21 @@ describe("local MCP v2", () => {
     const base64 = "/9g=";
     const idempotencyKey = "retry-job-123456789";
     const crop = { page: 1, x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+    const pages = [2, 1];
+    const groupedPreview = {
+      jobId,
+      projectRevisionId: null,
+      pdfSha256,
+      pageCount: 2,
+      pages: pages.map((page) => ({
+        page,
+        state: "pending",
+        sha256: null,
+        resourceUri: null,
+        errorCode: null,
+        retryable: true,
+      })),
+    };
     const inspection = {
       jobId,
       revisionId: null,
@@ -709,6 +724,8 @@ describe("local MCP v2", () => {
             );
           case `/api/v1/job-tickets/${jobId}/pdf-inspection`:
             expect(options?.method).toBe("POST");
+            if (options?.body === JSON.stringify({ pdfSha256, pages }))
+              return Promise.resolve(Response.json(groupedPreview));
             expect(options?.body).toBe(
               JSON.stringify({ pdfSha256, params: crop }),
             );
@@ -767,6 +784,13 @@ describe("local MCP v2", () => {
       expect(catalog.map(({ name }) => name)).toEqual(
         expect.arrayContaining(Object.keys(rendererApiAuthoringRoutes)),
       );
+      const previewTool = asRecord(
+        catalog.find(({ name }) => name === "get_render_preview_pages"),
+      );
+      expect(previewTool.description).toContain("download_render_artifacts");
+      expect(asRecord(previewTool.inputSchema).required).toEqual(
+        expect.arrayContaining(["jobId", "pdfSha256", "pages"]),
+      );
       const call = (name: string, args: Record<string, unknown>) =>
         connection.request("tools/call", { name, arguments: args });
       await expect(
@@ -799,6 +823,16 @@ describe("local MCP v2", () => {
         },
       });
       expect(JSON.stringify(preview.structuredContent)).not.toContain("base64");
+      await expect(
+        call("get_render_preview_pages", { jobId, pdfSha256, pages }),
+      ).resolves.toMatchObject({
+        content: [{ type: "text", text: "Page 2: pending\nPage 1: pending" }],
+        structuredContent: {
+          success: true,
+          operation: "get_render_preview_pages",
+          result: groupedPreview,
+        },
+      });
       await expect(
         call("retry_render", { jobId, idempotencyKey }),
       ).resolves.toMatchObject({

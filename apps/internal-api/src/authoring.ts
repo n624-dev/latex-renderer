@@ -27,6 +27,7 @@ import {
   rendererCapabilities,
   renderJobManifest,
   inspectJobPdf,
+  requestRenderPreviewPages,
   type RendererSourceStore,
 } from "@latex-renderer/renderer-core";
 import {
@@ -496,12 +497,29 @@ export function mountAuthoringRoutes(
   const inspectionRequest = pdfTarget.extend({
     params: pdfInspectionInputSchema.optional(),
   });
-  router.on(["GET", "POST"], `${jobRoute}/pdf-inspection`, async (c) => {
+  const pdfInspectionPath = `${jobRoute}${routes.request_render_quality_report.suffix}`;
+  router.on(["GET", "POST"], pdfInspectionPath, async (c) => {
     const identity = renderKey(c, "render:pdf:inspect");
     const request = c.req.method === "POST";
     const jobId = c.req.param("jobId");
+    const body = request ? await json(c) : undefined;
+    if (body !== undefined && "pages" in body) {
+      const input = parse(definitions.get_render_preview_pages.inputSchema, {
+        ...body,
+        jobId,
+      });
+      return c.json(
+        requestRenderPreviewPages(
+          deps.database,
+          tickets.requireOwnedJob(identity, input.jobId),
+          input.pdfSha256,
+          input.pages,
+          retentionHours,
+        ),
+      );
+    }
     const input = request
-      ? parse(inspectionRequest, { ...(await json(c)), jobId })
+      ? parse(inspectionRequest, { ...body, jobId })
       : { ...parse(pdfTarget, { ...c.req.query(), jobId }), params: undefined };
     return c.json(
       inspectJobPdf(deps.database, input.jobId, input.pdfSha256, {
