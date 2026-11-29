@@ -27,6 +27,7 @@ const english = {
   confirmRecovery: "Type RECOVER to reconcile an interrupted operation",
   INVALID_REVIEW:
     "Check the values and required fields for the selected settings.",
+  INVALID_INITIAL_CREDENTIALS: "Check the credential inputs and review again.",
   SETTINGS_CHANGED:
     "Settings changed on the host. Reopen setup to review the current configuration.",
   HOST_REVIEW_FAILED:
@@ -36,6 +37,17 @@ const english = {
     "This Owner already has the requested sign-in method.",
   ACTIVE_OIDC_PROVIDER:
     "Disable the active OIDC provider before staging a secret for a different issuer or client.",
+  OIDC_SECRET_REQUIRED:
+    "Stage an OIDC client secret for the selected issuer and client ID before applying.",
+  OWNER_PREPARATION_COMMITTED:
+    "Owner preparation committed. The settings switch could not be confirmed. Review the host state before retrying.",
+  credentialChanges: "Credential changes",
+  generatedConfigChanges: "Generated configuration changes",
+  certificate: "HTTPS certificate",
+  privateKey: "HTTPS private key",
+  lanInvitation: "LAN HTTPS invitation",
+  nginx: "Nginx ingress configuration",
+  lanConfig: "LAN HTTPS client configuration",
   RECOVERY_REQUIRED: "Recover the interrupted setup before applying settings.",
 
   network: "Network and HTTPS",

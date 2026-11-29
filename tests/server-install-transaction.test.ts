@@ -885,6 +885,7 @@ it("requires live HTTPS before retaining an automatic LAN rollback endpoint", as
       "ingress.tlsProvider": "automatic",
       "ingress.listenAddress": "192.168.5.4",
       "ingress.allowedNetworks": ["192.168.5.0/24"],
+      "ingress.lanHttps.provider.provider": "akebi-keyless",
     },
     "initial",
   );
@@ -942,6 +943,7 @@ it("retains a validated previous authority when nginx is broken and a LAN repair
       "ingress.tlsProvider": "automatic",
       "ingress.listenAddress": "192.168.5.4",
       "ingress.allowedNetworks": ["192.168.5.0/24"],
+      "ingress.lanHttps.provider.provider": "akebi-keyless",
     },
     "initial",
   );
@@ -2274,6 +2276,8 @@ it("CUI selects a LAN interface and keeps automatic credentials out of its revie
     "1", // listener and interface
     "6",
     "automatic",
+    "9",
+    "true", // accept the local ACME authority's terms
     "",
     "5", // return and review
     "Owner",

@@ -186,6 +186,7 @@ describe("shared typed setup settings", () => {
         "ingress.tlsProvider": "automatic",
         "ingress.listenAddress": "192.168.5.4",
         "ingress.allowedNetworks": ["192.168.5.0/24"],
+        "ingress.lanHttps.provider.provider": "akebi-keyless",
       },
       "initial",
     );

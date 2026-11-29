@@ -36,6 +36,7 @@ type ExistingSetupReview = {
   binding: {
     envelope: unknown;
     oidcSecret: string | null;
+    oidcSecretBinding?: string | null;
     ownerReady: boolean;
   };
   unchanged: boolean;
@@ -43,7 +44,12 @@ type ExistingSetupReview = {
   ownerReady: boolean;
 };
 type OwnerPreparationReview = {
-  binding: { envelope: unknown; secretBefore: string | null };
+  binding: {
+    envelope: unknown;
+    secretBefore: string | null;
+    secretBindingBefore?: string | null;
+  };
+  overrides: Record<string, number | null>;
   units: string[];
   secretChanged: boolean;
   unchanged: boolean;

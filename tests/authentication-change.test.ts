@@ -45,6 +45,7 @@ import {
   verifyIdleActivation,
 } from "../deploy/scripts/http-services.mjs";
 import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
+import { ServerInstallStore } from "../deploy/scripts/server-install-store.mjs";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -963,6 +964,50 @@ describe("shared idle and Owner preparation transaction", () => {
     expect(await f.store.journal()).toBeNull();
     expect(f.events).toEqual([]);
   });
+
+  it.each([false, true])(
+    "stages the secret and its provider together, including recovery (failure: %s)",
+    async (fail) => {
+      const f = await fixture();
+      await mkdir(join(f.directory, "secrets"), { mode: 0o700 });
+      vi.spyOn(ServerInstallStore.prototype, "parents").mockResolvedValue(
+        undefined,
+      );
+      const secretBefore = "previous-fixture-secret";
+      const secretAfter = "new-fixture-client-secret";
+      const secretBindingBefore = "a".repeat(64);
+      const secretBindingAfter = "b".repeat(64);
+      await f.store.replaceOidcSecret(secretBefore);
+      await f.store.replaceOidcSecretBinding(secretBindingBefore);
+      const preparation = applyOwnerPreparation(
+        f.store,
+        f.host,
+        {
+          before,
+          secretBefore,
+          secretAfter,
+          secretBindingBefore,
+          secretBindingAfter,
+        },
+        async () => {
+          expect(await f.store.oidcSecret()).toBe(secretAfter);
+          expect(await f.store.oidcSecretBinding()).toBe(secretBindingAfter);
+          if (fail) throw new Error("fixture preparation failed");
+        },
+      );
+      if (fail)
+        await expect(preparation).rejects.toThrow("fixture preparation failed");
+      else await preparation;
+      expect(await f.store.oidcSecret()).toBe(
+        fail ? secretBefore : secretAfter,
+      );
+      expect(await f.store.oidcSecretBinding()).toBe(
+        fail ? secretBindingBefore : secretBindingAfter,
+      );
+      expect(await f.store.journal()).toBeNull();
+      expect(f.events).toEqual([]);
+    },
+  );
 });
 
 describe("read-only cutover owner guard", () => {

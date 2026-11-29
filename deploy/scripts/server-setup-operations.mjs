@@ -9,6 +9,7 @@ import {
 import {
   applyOwnerPreparation,
   applyServerSetupChange,
+  authenticationEnvironmentHash,
   authenticationUnits,
   recoverAuthenticationChange,
   serverSetupChangeReview,
@@ -149,6 +150,47 @@ function ownerReady(review) {
   }
 }
 
+function oidcProvider(review) {
+  return review.deployment.authentication.authentication.oidc;
+}
+
+function sameOidcProvider(previous, target) {
+  return (
+    previous?.issuer === target?.issuer &&
+    previous?.clientId === target?.clientId
+  );
+}
+
+function oidcSecretBinding(review, secret) {
+  const { issuer, clientId } = oidcProvider(review);
+  return authenticationEnvironmentHash(
+    JSON.stringify([issuer, clientId, secret]),
+  );
+}
+
+function requireInactiveOidcSwitch(previous, target) {
+  if (previous && target && !sameOidcProvider(previous, target))
+    throw Object.assign(new Error("Active OIDC provider differs"), {
+      code: "ACTIVE_OIDC_PROVIDER",
+    });
+}
+
+function needsOidcSecret(candidate, reviewed) {
+  const target = oidcProvider(candidate);
+  const previous = oidcProvider(reviewed.current);
+  requireInactiveOidcSwitch(previous, target);
+  // Legacy installs have a raw secret slot. Only an active matching policy
+  // can identify its provider. Staging while disabled records the binding.
+  if (!target) return false;
+  const { oidcSecret, oidcSecretBinding: binding } = reviewed.binding;
+  return (
+    !oidcSecret ||
+    (binding == null
+      ? !sameOidcProvider(previous, target)
+      : binding !== oidcSecretBinding(candidate, oidcSecret))
+  );
+}
+
 async function reviewExisting(candidate, store) {
   const before = await store.environment();
   const prepared = serverSetupChangeReview(before, candidate);
@@ -160,6 +202,7 @@ async function reviewExisting(candidate, store) {
     binding: {
       envelope: prepared.envelope,
       oidcSecret: await store.oidcSecret(),
+      oidcSecretBinding: await store.oidcSecretBinding(),
       ownerReady: ready,
     },
     unchanged: prepared.unchanged,
@@ -177,16 +220,9 @@ export async function inspectSetupOperation(scope, candidate, credentials) {
   return installationReview(await host.inspect(candidate, credentials));
 }
 
-async function installationReview(reviewed) {
+function installationReview(reviewed) {
   return {
     ...reviewed,
-    ...(reviewed.current
-      ? {
-          overrides: await readSetupRuntimeOverrides(
-            reviewed.current.runtime.limits,
-          ),
-        }
-      : {}),
     binding: { envelope: reviewed.envelope, pendingId: reviewed.pendingId },
   };
 }
@@ -207,6 +243,10 @@ export async function applySetupOperation(
         });
       const { host, store } = createAuthenticationChangeHost();
       const reviewed = await reviewExisting(candidate, store);
+      if (needsOidcSecret(candidate, reviewed))
+        throw Object.assign(new Error("Stage the target OIDC secret first"), {
+          code: "OIDC_SECRET_REQUIRED",
+        });
       await confirm(reviewed);
       await applyServerSetupChange(store, host, reviewed.binding.envelope);
       return { unchanged: reviewed.unchanged };
@@ -219,7 +259,7 @@ export async function applySetupOperation(
       throw Object.assign(new Error("Release changed"), {
         code: "STALE_APPROVAL",
       });
-    await confirm(await installationReview(reviewed));
+    await confirm(installationReview(reviewed));
   });
 }
 
@@ -240,7 +280,9 @@ export function createExistingSetupWizardHost(
 ) {
   function assertSame(expected, actual) {
     if (JSON.stringify(expected) !== JSON.stringify(actual))
-      throw new Error("Setup settings changed after review");
+      throw Object.assign(new Error("Setup settings changed after review"), {
+        code: "SETTINGS_CHANGED",
+      });
   }
   return Object.freeze({
     current,
@@ -249,17 +291,14 @@ export function createExistingSetupWizardHost(
       await requireIdle();
       const reviewed = await inspect("existing", candidate);
       const auth = candidate.deployment.authentication.authentication;
-      const secretRequired = auth.oidcEnabled && !reviewed.binding.oidcSecret;
+      const secretRequired = needsOidcSecret(candidate, reviewed);
       const methods = ["password", "oidc", "cloudflare-access"].filter(
         (method) => isBrowserAuthenticationMethodEnabled(auth, method),
       );
       const needsPreparation = !reviewed.ownerReady || secretRequired;
-      const previous =
-        reviewed.current.deployment.authentication.authentication.oidc;
       const canOffer = Boolean(
         auth.oidcEnabled &&
-        (previous?.issuer !== auth.oidc.issuer ||
-          previous?.clientId !== auth.oidc.clientId),
+        !sameOidcProvider(oidcProvider(reviewed.current), auth.oidc),
       );
       const requirements =
         needsPreparation || canOffer
@@ -285,6 +324,11 @@ export function createExistingSetupWizardHost(
         owner = await prepare(candidate, preparation);
         assertSame(reviewed.binding.envelope, owner.binding.envelope);
         assertSame(reviewed.binding.oidcSecret, owner.binding.secretBefore);
+        assertSame(
+          reviewed.binding.oidcSecretBinding,
+          owner.binding.secretBindingBefore,
+        );
+        assertSame(reviewed.overrides, owner.overrides);
       }
       return {
         candidate,
@@ -312,31 +356,52 @@ export function createExistingSetupWizardHost(
       };
     },
     async apply({ candidate, reviewed, owner, preparation }) {
+      let prepared = false;
       if (owner) {
-        await prepare(
+        const result = await prepare(
           candidate,
           preparation,
           (actual) => {
             assertSame(owner.binding, actual.binding);
+            assertSame(reviewed.overrides, actual.overrides);
           },
           release,
         );
+        prepared = !result.unchanged;
       }
-      return apply(
-        "existing",
-        candidate,
-        undefined,
-        (actual) => {
-          assertSame(reviewed.binding.envelope, actual.binding.envelope);
-          assertSame(reviewed.overrides, actual.overrides);
-          assertSame(
-            preparation?.oidcClientSecret ?? reviewed.binding.oidcSecret,
-            actual.binding.oidcSecret,
-          );
-          if (!actual.ownerReady) throw new Error("Owner is no longer ready");
-        },
-        release,
-      );
+      try {
+        return await apply(
+          "existing",
+          candidate,
+          undefined,
+          (actual) => {
+            assertSame(reviewed.binding.envelope, actual.binding.envelope);
+            assertSame(reviewed.overrides, actual.overrides);
+            assertSame(
+              preparation?.oidcClientSecret ?? reviewed.binding.oidcSecret,
+              actual.binding.oidcSecret,
+            );
+            assertSame(
+              preparation?.oidcClientSecret
+                ? oidcSecretBinding(candidate, preparation.oidcClientSecret)
+                : reviewed.binding.oidcSecretBinding,
+              actual.binding.oidcSecretBinding,
+            );
+            if (!actual.ownerReady) throw new Error("Owner is no longer ready");
+          },
+          release,
+        );
+      } catch (cause) {
+        if (!prepared) throw cause;
+        throw Object.assign(
+          new Error("Owner preparation committed before cutover failed", {
+            cause,
+          }),
+          {
+            code: "OWNER_PREPARATION_COMMITTED",
+          },
+        );
+      }
     },
     recover: recoverSetupOperation,
   });
@@ -352,17 +417,12 @@ async function reviewOwner(candidate, request, store) {
       "The preparation method must be enabled on the target review",
     );
   const secretBefore = await store.oidcSecret();
-  const previousOidc = old.deployment.authentication.authentication.oidc;
-  if (
-    request.oidcClientSecret &&
-    request.oidcClientSecret !== secretBefore &&
-    previousOidc &&
-    (previousOidc.issuer !== auth.oidc.issuer ||
-      previousOidc.clientId !== auth.oidc.clientId)
-  )
-    throw Object.assign(new Error("Active OIDC provider differs"), {
-      code: "ACTIVE_OIDC_PROVIDER",
-    });
+  const secretBindingBefore = await store.oidcSecretBinding();
+  const secretBindingAfter = request.oidcClientSecret
+    ? oidcSecretBinding(candidate, request.oidcClientSecret)
+    : undefined;
+  const previousOidc = oidcProvider(old);
+  if (secretBindingAfter) requireInactiveOidcSwitch(previousOidc, auth.oidc);
   const issuer = request.method === "oidc" ? auth.oidc.issuer : auth.issuer;
   const readiness = readSetupDatabase(setupDatabasePath, (db) => {
     if (
@@ -391,12 +451,25 @@ async function reviewOwner(candidate, request, store) {
   });
   const secretChanged =
     request.oidcClientSecret !== undefined &&
-    request.oidcClientSecret !== secretBefore;
+    (request.oidcClientSecret !== secretBefore ||
+      secretBindingBefore !== secretBindingAfter);
   return {
-    binding: { envelope, secretBefore, readiness },
-    plan: { before, secretBefore, secretAfter: request.oidcClientSecret },
+    binding: { envelope, secretBefore, readiness, secretBindingBefore },
+    overrides: await readSetupRuntimeOverrides(old.runtime.limits),
+    plan: {
+      before,
+      secretBefore,
+      secretAfter: request.oidcClientSecret,
+      secretBindingBefore,
+      secretBindingAfter,
+    },
     issuer,
-    units: secretChanged && previousOidc ? authenticationUnits : [],
+    units:
+      request.oidcClientSecret !== undefined &&
+      request.oidcClientSecret !== secretBefore &&
+      previousOidc
+        ? authenticationUnits
+        : [],
     secretChanged,
     unchanged: request.secretOnly && !secretChanged,
   };

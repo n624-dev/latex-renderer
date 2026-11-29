@@ -293,8 +293,10 @@ release source running as `latex-renderer`. It confirms the exact credential and
 session revocations in the database. Recovery preserves those committed changes.
 Authentication cutover checks Owner access against the target policy again after
 the credential-writing services stop. An active OIDC
-configuration must be disabled before staging a different secret for another
-issuer or client. Confirm sign-in and a representative render after cutover.
+configuration must be disabled before staging a secret for another issuer or
+client ID. The staged secret is bound to that pair. When enabling OIDC from a
+disabled legacy configuration with an unbound secret, stage it for the target
+pair first. Confirm sign-in and a representative render after cutover.
 
 ### JSON results and exit codes
 
@@ -311,7 +313,7 @@ transaction result. Failure returns `ok: false` and `error.code` and
 | ---: | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 |    0 | Success                      | Apply, unchanged, status, or completed recovery                                                                         |
 |    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER` |
-|    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`                                                    |
+|    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`, `OIDC_SECRET_REQUIRED`                            |
 |    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`                                                                                |
 |    5 | Recovery required            | `RECOVERY_REQUIRED`                                                                                                     |
 

@@ -47,12 +47,18 @@ export function createServerSetupSession(host, options = {}) {
   let installed = null,
     pending = null,
     pendingReview = null,
+    pendingIngress = null,
     confirmation = null,
     reviews = 0;
   function alive() {
     if (clock() >= expires && !busy) {
       phase = "closed";
-      pending = pendingReview = confirmation = installed = null;
+      pending =
+        pendingReview =
+        pendingIngress =
+        confirmation =
+        installed =
+          null;
     }
     if (phase === "closed") throw new ServerSetupSessionError("SESSION_CLOSED");
   }
@@ -92,7 +98,7 @@ export function createServerSetupSession(host, options = {}) {
     },
     async preview(input, options = {}) {
       return exclusive(async () => {
-        pending = pendingReview = confirmation = null;
+        pending = pendingReview = pendingIngress = confirmation = null;
         phase = "editing";
         if (++reviews > 128) throw new ServerSetupSessionError("REVIEW_LIMIT");
         let candidate;
@@ -117,11 +123,26 @@ export function createServerSetupSession(host, options = {}) {
         } catch {
           throw new ServerSetupSessionError("INVALID_REVIEW");
         }
+        let hostInput = options.preparation;
+        if (scope === "ingress-prepared-host") {
+          try {
+            const input = options.collectIngressCredentials
+              ? await options.collectIngressCredentials(candidate)
+              : options.ingressCredentials === undefined
+                ? {}
+                : options.ingressCredentials;
+            hostInput = validateServerIngressInput(candidate, input, {
+              allowInstalledTls: true,
+            });
+          } catch {
+            throw new ServerSetupSessionError("INVALID_INITIAL_CREDENTIALS");
+          }
+        }
         try {
           pending =
-            options.preparation === undefined
+            hostInput === undefined
               ? await host.preview(candidate)
-              : await host.preview(candidate, options.preparation);
+              : await host.preview(candidate, hostInput);
           const current = pending?.wizard?.current;
           if (
             options.patch &&
@@ -145,6 +166,7 @@ export function createServerSetupSession(host, options = {}) {
         }
         const wizard = pending?.wizard;
         if (wizard?.ready !== false) {
+          if (scope === "ingress-prepared-host") pendingIngress = hostInput;
           confirmation = randomBytes(32).toString("base64url");
           phase = "reviewed";
         } else pending = pendingReview = null;
@@ -161,38 +183,44 @@ export function createServerSetupSession(host, options = {}) {
         if (phase !== "reviewed" || !sameToken(token, confirmation))
           throw new ServerSetupSessionError("REVIEW_CONFIRMATION_REQUIRED");
         const envelope = pending;
-        let initial;
+        let privateInput = pendingIngress;
         try {
           if (host.scope === "initial-prepared-host")
-            initial = validateServerInitialInput(pendingReview, credentials);
-          else if (host.scope === "ingress-prepared-host")
-            initial = validateServerIngressInput(pendingReview, credentials, {
-              allowInstalledTls: true,
-            });
+            privateInput = validateServerInitialInput(
+              pendingReview,
+              credentials,
+            );
           else if (credentials !== undefined)
-            throw new Error("Existing setup does not accept credentials");
+            throw new Error("Credentials must be supplied at review");
         } catch {
           throw new ServerSetupSessionError("INVALID_INITIAL_CREDENTIALS");
         }
-        pending = confirmation = null;
+        pending = pendingIngress = confirmation = null;
         phase = "applying";
         try {
-          if (initial) await host.apply(envelope, initial);
+          if (privateInput) await host.apply(envelope, privateInput);
           else await host.apply(envelope);
           phase = "complete";
           return { phase: "complete" };
-        } catch {
+        } catch (error) {
           phase = "failed";
           // Do not retain a reusable token after a partial/failed transaction.
           // The durable host journal, not this ephemeral session, owns recovery.
           throw new ServerSetupSessionError(
-            "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
+            [
+              "SETTINGS_CHANGED",
+              "OWNER_PREPARATION_COMMITTED",
+              "OIDC_SECRET_REQUIRED",
+              "ACTIVE_OIDC_PROVIDER",
+            ].includes(error.code)
+              ? error.code
+              : "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
           );
         } finally {
-          if (initial) {
-            if (initial.owner) initial.owner.password = undefined;
-            initial.oidcClientSecret = undefined;
-            initial.tls = undefined;
+          if (privateInput?.owner) {
+            privateInput.owner.password = undefined;
+            privateInput.oidcClientSecret = undefined;
+            privateInput.tls = undefined;
           }
           pendingReview = null;
         }
@@ -202,7 +230,7 @@ export function createServerSetupSession(host, options = {}) {
       return exclusive(async () => {
         if (!host.recover)
           throw new ServerSetupSessionError("RECOVERY_UNAVAILABLE");
-        pending = pendingReview = confirmation = null;
+        pending = pendingReview = pendingIngress = confirmation = null;
         try {
           const result = await host.recover();
           phase = result?.committed ? "complete" : "editing";
@@ -223,7 +251,12 @@ export function createServerSetupSession(host, options = {}) {
       if (busy) throw new ServerSetupSessionError("SESSION_BUSY");
       phase = "closed";
       expires = 0;
-      installed = pending = pendingReview = confirmation = null;
+      installed =
+        pending =
+        pendingReview =
+        pendingIngress =
+        confirmation =
+          null;
     },
   };
   return Object.freeze(session);

@@ -72,7 +72,14 @@ export interface ServerSetupSession {
   }>;
   preview(
     input: unknown,
-    options?: { patch?: boolean; preparation?: unknown },
+    options?: {
+      patch?: boolean;
+      preparation?: unknown;
+      ingressCredentials?: unknown;
+      collectIngressCredentials?: (
+        review: ServerSetupReview,
+      ) => unknown | Promise<unknown>;
+    },
   ): Promise<{
     review: ServerSetupReview;
     readiness: ReturnType<typeof reviewServerSetupReadiness>;

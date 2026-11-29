@@ -104,6 +104,7 @@ async function main() {
       ? await createPreparedServerSetupHost()
       : await createInitialServerSetupHost(
           scope === "--initial" ? "initial" : "ingress",
+          { readOnly: scope === "--ingress" },
         );
   if (mode === "--cui") {
     if (!process.stdin.isTTY || !process.stdout.isTTY)

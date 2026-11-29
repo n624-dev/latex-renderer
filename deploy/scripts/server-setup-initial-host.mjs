@@ -186,6 +186,48 @@ function installationCredentialChanges(before, after) {
   ];
 }
 
+export function createIngressSetupWizard(inspect, applyConfirmed) {
+  return {
+    async preview(candidate, credentials) {
+      const reviewed = await inspect(candidate, credentials);
+      const {
+        current,
+        overrides,
+        unchanged,
+        units,
+        credentialChanges,
+        generatedConfigChanges,
+      } = reviewed;
+      return {
+        reviewed,
+        wizard: {
+          current,
+          settings: { overrides },
+          unchanged,
+          units,
+          credentialChanges,
+          generatedConfigChanges,
+        },
+      };
+    },
+    apply: ({ reviewed }, credentials) =>
+      applyConfirmed(reviewed.envelope.candidate, credentials, (actual) => {
+        if (
+          actual.envelope.baseSha256 !== reviewed.envelope.baseSha256 ||
+          actual.pendingId !== reviewed.pendingId ||
+          JSON.stringify(actual.overrides) !==
+            JSON.stringify(reviewed.overrides)
+        )
+          throw Object.assign(
+            new Error("Ingress settings changed after review"),
+            {
+              code: "SETTINGS_CHANGED",
+            },
+          );
+      }),
+  };
+}
+
 export function installationGeneratedConfigChanges(before, after) {
   return ["nginx", "lanConfig"].filter((slot) => before[slot] !== after[slot]);
 }
@@ -1505,18 +1547,39 @@ export async function createInitialServerSetupHost(
     );
     const after = adapter.files(candidate, checked, before);
     const unchanged = kind === "ingress" && adapter.unchanged(before, after);
+    const current =
+      kind === "ingress" ? importServerSetupReview(before.environment) : null;
     return {
       envelope,
       pendingId: pending?.id ?? null,
-      ...(kind === "ingress"
-        ? { current: importServerSetupReview(before.environment) }
+      ...(current
+        ? {
+            current,
+            overrides: await readSetupRuntimeOverrides(current.runtime.limits),
+          }
         : {}),
       unchanged,
-      units: unchanged ? [] : adapter.units(candidate, before, after),
+      units: unchanged
+        ? []
+        : [
+            ...adapter.units(candidate, before, after),
+            ...(current?.deployment.ingress?.tlsProvider === "automatic" ||
+            candidate.deployment.ingress.tlsProvider === "automatic"
+              ? [lanUnit, lanTimer, lanRenew]
+              : []),
+          ],
       credentialChanges: installationCredentialChanges(before, after),
       generatedConfigChanges: installationGeneratedConfigChanges(before, after),
     };
   }
+  const applyConfirmed = (candidate, credentials, confirm) =>
+    locked(async () => {
+      const reviewed = await inspect(candidate, credentials);
+      await confirm(reviewed);
+      if (!reviewed.unchanged)
+        await prepareServerSetupDirectory(journalRoot, 0, 0o700);
+      return applyInstallation(store, adapter, reviewed.envelope, credentials);
+    });
   return Object.freeze({
     scope:
       kind === "initial" ? "initial-prepared-host" : "ingress-prepared-host",
@@ -1542,56 +1605,35 @@ export async function createInitialServerSetupHost(
           },
         }
       : {}),
-    async preview(review) {
-      const { envelope, before } = await inspectInstallation(
-        store,
-        adapter,
-        review,
-        { readOnly: true },
-      );
-      const current =
-        kind === "ingress" ? importServerSetupReview(before.environment) : null;
-      const idleChanged =
-        current &&
-        serverIdleChanged(
-          before.environment,
-          serverSetupEnvironmentFile(
-            kind,
-            before.environment,
-            review,
-            workerUid,
-          ),
-        );
-      return {
-        envelope,
-        wizard: {
-          current,
-          units: [
-            ...installationSetupUnits(kind, review, idleChanged),
-            ...(current?.deployment.ingress?.tlsProvider === "automatic" ||
-            review.deployment.ingress.tlsProvider === "automatic"
-              ? [lanUnit, lanTimer, lanRenew]
-              : []),
-          ],
-        },
-      };
-    },
     inspect,
-    apply: ({ envelope }, credentials) =>
-      locked(() => applyInstallation(store, adapter, envelope, credentials)),
-    applyConfirmed: (candidate, credentials, confirm) =>
-      locked(async () => {
-        const reviewed = await inspect(candidate, credentials);
-        await confirm(reviewed);
-        if (!reviewed.unchanged)
-          await prepareServerSetupDirectory(journalRoot, 0, 0o700);
-        return applyInstallation(
-          store,
-          adapter,
-          reviewed.envelope,
-          credentials,
-        );
-      }),
+    ...(kind === "ingress"
+      ? createIngressSetupWizard(inspect, applyConfirmed)
+      : {
+          async preview(review) {
+            const { envelope } = await inspectInstallation(
+              store,
+              adapter,
+              review,
+              { readOnly: true },
+            );
+            return {
+              envelope,
+              wizard: {
+                units: [
+                  ...installationSetupUnits(kind, review),
+                  ...(review.deployment.ingress.tlsProvider === "automatic"
+                    ? [lanUnit, lanTimer, lanRenew]
+                    : []),
+                ],
+              },
+            };
+          },
+          apply: ({ envelope }, credentials) =>
+            locked(() =>
+              applyInstallation(store, adapter, envelope, credentials),
+            ),
+        }),
+    applyConfirmed,
     recover: async (beforeStart = false, activationOnly = false) => {
       try {
         return await locked(() =>

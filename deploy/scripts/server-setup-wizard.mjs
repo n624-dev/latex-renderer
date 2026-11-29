@@ -153,6 +153,10 @@ export function wizardSettings(state) {
     const group = name.split(".")[0];
     return {
       ...item,
+      ...(name === "ingress.lanHttps.provider.keylessFallback" &&
+      review.deployment.ingress?.lanHttps?.provider.provider === "akebi-keyless"
+        ? { draft: item.default }
+        : {}),
       label,
       when: conditions(name),
       description,
@@ -205,7 +209,10 @@ export function wizardConfirmation(state, checked) {
     review,
     confirmation,
     diff,
+    unchanged: wizard?.unchanged ?? diff.length === 0,
     services: wizard?.units ?? [],
+    credentialChanges: wizard?.credentialChanges ?? [],
+    generatedConfigChanges: wizard?.generatedConfigChanges ?? [],
     ownerPreparation: wizard?.ownerPreparation ?? null,
     requirements: wizard?.requirements ?? null,
     optionalPreparation: wizard?.optionalPreparation ?? null,
@@ -221,6 +228,13 @@ export function wizardConfirmation(state, checked) {
     cloudflare:
       scope === "initial" && review.deployment.ingress?.mode === "cloudflare",
   };
+}
+
+export function canReuseWizardTls(state) {
+  return (
+    state.scope === "ingress-prepared-host" &&
+    state.review.deployment.ingress?.tlsProvider === "custom"
+  );
 }
 
 export function wizardValue(item, value, translate) {

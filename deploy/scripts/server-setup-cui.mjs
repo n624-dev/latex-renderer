@@ -6,6 +6,7 @@ import {
   serverSetupInitialOwnerPlan,
 } from "../../packages/server-setup-core/src/index.mjs";
 import {
+  canReuseWizardTls,
   wizardConfirmation,
   wizardSettings,
   wizardSource,
@@ -20,8 +21,6 @@ const networkScope = "ingress.accessScope";
 const tls = "ingress.tlsProvider";
 const address = "ingress.listenAddress";
 const networks = "ingress.allowedNetworks";
-const provider = "ingress.lanHttps.provider.provider";
-const fallback = "ingress.lanHttps.provider.keylessFallback";
 
 async function choose(io, options, label) {
   for (const [index, option] of options.entries())
@@ -156,7 +155,6 @@ async function editSetting(io, item, draft, edited) {
       draft[oidc] = false;
     }
   }
-  if (name === provider && value === "akebi-keyless") draft[fallback] = true;
   if (
     [
       "ingress.lanHttps.provider.serverOrigin",
@@ -251,7 +249,7 @@ async function installCredentials(io, review, initial, reuseTls) {
 }
 
 function showConfirmation(io, fields, value, initial, ingress) {
-  if (!value.diff.length) io.print(t("noChanges"));
+  if (value.unchanged) io.print(t("noChanges"));
   for (const change of value.diff) {
     const item = fields.get(change.name);
     const before = wizardValue(item, change.before, t);
@@ -263,6 +261,14 @@ function showConfirmation(io, fields, value, initial, ingress) {
       );
       warnOverride(io, item);
     }
+  }
+  for (const [heading, changes] of [
+    ["credentialChanges", value.credentialChanges],
+    ["generatedConfigChanges", value.generatedConfigChanges],
+  ]) {
+    if (!changes.length) continue;
+    io.print(t(heading));
+    for (const change of changes) io.print(`  ${t(change)}`);
   }
   if (value.services.length) {
     io.print(t(initial ? "servicesStart" : "servicesRestart"));
@@ -308,7 +314,7 @@ export async function runServerSetupCui(host, io) {
       const draft = Object.fromEntries(
         [...fields].map(([name, item]) => [
           name,
-          item.host ?? item.default ?? null,
+          item.draft ?? item.host ?? item.default ?? null,
         ]),
       );
       const baseline = { ...draft };
@@ -422,7 +428,20 @@ export async function runServerSetupCui(host, io) {
         }
         let checked;
         try {
-          checked = await session.preview(patch, { patch: true });
+          checked = await session.preview(patch, {
+            patch: true,
+            ...(ingress
+              ? {
+                  collectIngressCredentials: (review) =>
+                    installCredentials(
+                      io,
+                      review,
+                      false,
+                      canReuseWizardTls(state),
+                    ),
+                }
+              : {}),
+          });
           if (!checked.confirmation && checked.wizard?.requirements) {
             io.print(t("ownerRequired"));
             const preparation = await ownerPreparation(
@@ -456,10 +475,9 @@ export async function runServerSetupCui(host, io) {
         const value = wizardConfirmation(state, checked);
         if (!value.confirmation) continue;
         showConfirmation(io, fields, value, initial, ingress);
-        const credentials =
-          initial || ingress
-            ? await installCredentials(io, value.review, initial)
-            : undefined;
+        const credentials = initial
+          ? await installCredentials(io, value.review, true, false)
+          : undefined;
         if (
           (await io.ask(t("typeApplyToApplyAnythingElse") + " ")) !== "APPLY"
         ) {
@@ -468,16 +486,30 @@ export async function runServerSetupCui(host, io) {
         }
         try {
           await session.apply(value.confirmation, credentials);
-        } catch {
+        } catch (error) {
+          if (
+            [
+              "SETTINGS_CHANGED",
+              "OIDC_SECRET_REQUIRED",
+              "ACTIVE_OIDC_PROVIDER",
+            ].includes(error.code)
+          ) {
+            io.print(t(error.code));
+            return { applied: false };
+          }
+          if (error.code === "OWNER_PREPARATION_COMMITTED")
+            io.print(t(error.code));
           if (
             !host.recover ||
             (await io.ask(t("setupFailedTypeRecoverToReconcile") + " ")) !==
               "RECOVER"
           )
-            throw new Error("Recovery required");
+            throw new Error("Recovery required", { cause: error });
           const recovered = await session.recover();
           if (recovered.phase !== "complete")
-            throw new Error("Review host state before retrying setup");
+            throw new Error("Review host state before retrying setup", {
+              cause: error,
+            });
         }
         io.print(t("appliedVerifyOwnerLoginAndA"));
         return { applied: true };

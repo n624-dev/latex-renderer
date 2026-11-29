@@ -58,7 +58,7 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
   }),
   "ingress.lanHttps.provider.provider": text(publication, {
     values: ["akebi-keyless", "akebi-local-acme"],
-    default: "akebi-keyless",
+    default: "akebi-local-acme",
   }),
   "ingress.lanHttps.provider.serverOrigin": text(publication, {
     default: LAN_HTTPS_COMMON.serverOrigin,
@@ -72,7 +72,7 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
     default: 443,
   }),
   "ingress.lanHttps.provider.keylessFallback": field("boolean", publication, {
-    default: true,
+    default: false,
   }),
   ...Object.fromEntries(
     Object.entries(SERVER_RUNTIME_LIMITS).map(
@@ -255,13 +255,27 @@ export function patchServerSetupReview(
         delete ingress.allowedNetworks;
       }
       if (ingress.tlsProvider === "automatic") {
+        const lanProvider = group("ingress.lanHttps.provider");
+        const providerKey = "ingress.lanHttps.provider.provider";
+        const fallbackKey = "ingress.lanHttps.provider.keylessFallback";
+        if (supplied(providerKey)) {
+          if (lanProvider.provider === "akebi-keyless")
+            lanProvider.keylessFallback = true;
+          else if (
+            !supplied(fallbackKey) &&
+            base.deployment.ingress?.lanHttps?.provider.provider ===
+              "akebi-keyless"
+          )
+            lanProvider.keylessFallback =
+              SERVER_SETUP_SETTINGS[fallbackKey].default;
+        }
         const provider = validateLanHttpsProvider({
           format: 1,
-          provider: "akebi-keyless",
+          provider: SERVER_SETUP_SETTINGS[providerKey].default,
           serverOrigin: LAN_HTTPS_COMMON.serverOrigin,
           lanDomain: LAN_HTTPS_COMMON.lanDomain,
-          keylessFallback: true,
-          ...group("ingress.lanHttps.provider"),
+          keylessFallback: SERVER_SETUP_SETTINGS[fallbackKey].default,
+          ...lanProvider,
           address: ingress.listenAddress,
         });
         ingress.lanHttps = {
@@ -310,7 +324,7 @@ export function patchServerSetupReview(
       ...base.runtime,
       rendererImage:
         values.rendererImage === "managed"
-          ? initial.runtime.rendererImage
+          ? base.runtime.rendererImage
           : values.rendererImage,
       limits: group("runtime"),
     },

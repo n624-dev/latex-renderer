@@ -20,7 +20,11 @@ import {
 } from "./server-setup-assets.mjs";
 import { browserSetupLocale } from "./setup-messages.mjs";
 
-import { wizardConfirmation, wizardSettings } from "./server-setup-wizard.mjs";
+import {
+  canReuseWizardTls,
+  wizardConfirmation,
+  wizardSettings,
+} from "./server-setup-wizard.mjs";
 
 const token = () => randomBytes(32).toString("base64url");
 function equal(actual, expected) {
@@ -233,9 +237,10 @@ export async function startServerSetupWeb(host, options = {}) {
         throw new ServerSetupSessionError("FORBIDDEN");
       const body = await readBody(
         request,
-        ["initial-prepared-host", "ingress-prepared-host"].includes(
-          host.scope,
-        ) && url.pathname === "/api/apply"
+        (host.scope === "initial-prepared-host" &&
+          url.pathname === "/api/apply") ||
+          (host.scope === "ingress-prepared-host" &&
+            url.pathname === "/api/preview")
           ? 768 * 1024
           : 128 * 1024,
       );
@@ -263,6 +268,7 @@ export async function startServerSetupWeb(host, options = {}) {
           phase,
           scope,
           review,
+          reuseTls: canReuseWizardTls(state),
           fields: wizardSettings(state),
         });
       } else if (url.pathname === "/api/network") {
@@ -274,28 +280,34 @@ export async function startServerSetupWeb(host, options = {}) {
           common: LAN_HTTPS_COMMON,
         });
       } else if (url.pathname === "/api/preview") {
+        const ingress = host.scope === "ingress-prepared-host";
+        const credentials = ingress && Object.hasOwn(body ?? {}, "credentials");
         if (Object.hasOwn(body ?? {}, "patch")) {
           const prepare = Object.hasOwn(body, "preparation");
-          record(body, prepare ? ["patch", "preparation"] : ["patch"]);
+          record(body, [
+            "patch",
+            ...(prepare ? ["preparation"] : []),
+            ...(credentials ? ["credentials"] : []),
+          ]);
           const state = await session.status();
           const checked = await session.preview(body.patch, {
             patch: true,
             preparation: body.preparation,
+            ingressCredentials: body.credentials,
           });
           send(response, 200, wizardConfirmation(state, checked));
         } else {
-          record(body, ["review"]);
+          record(body, credentials ? ["review", "credentials"] : ["review"]);
           const { review, readiness, confirmation } = await session.preview(
             body.review,
+            { ingressCredentials: body.credentials },
           );
           send(response, 200, { review, readiness, confirmation });
         }
       } else if (url.pathname === "/api/apply") {
         record(
           body,
-          ["initial-prepared-host", "ingress-prepared-host"].includes(
-            host.scope,
-          )
+          host.scope === "initial-prepared-host"
             ? ["confirmation", "credentials"]
             : ["confirmation"],
         );

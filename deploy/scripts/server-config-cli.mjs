@@ -52,6 +52,10 @@ const errorClasses = {
     2,
     "Disable the active OIDC provider before staging a secret for a different issuer or client.",
   ],
+  OIDC_SECRET_REQUIRED: [
+    3,
+    "Stage an OIDC client secret for the selected issuer and client ID before applying.",
+  ],
   MUTATION_LOCK_BUSY: [
     4,
     "Another host operation is running. Check status before retrying.",

@@ -16,6 +16,7 @@
     state,
     initial,
     ingress,
+    invitationAuthority,
     requirements,
     optionalPreparation;
   let inventory = { interfaces: [], common: {} };
@@ -28,7 +29,8 @@
     serialized(draft[name]) !== serialized(baseline[name]);
   const applicable = (item) =>
     item.when.every(([name, value]) => draft[name] === value);
-  const initialValue = (item) => item.host ?? item.default ?? null;
+  const initialValue = (item) =>
+    item.draft ?? item.host ?? item.default ?? null;
   const lanPrefix = "ingress.lanHttps.";
   const provider = lanPrefix + "provider.provider";
   const address = "ingress.listenAddress";
@@ -219,13 +221,10 @@
           set(tls, "custom");
         }
       }
-      if (name === provider && value === "akebi-keyless")
-        set(lanPrefix + "provider.keylessFallback", true);
       if (
         name === lanPrefix + "provider.serverOrigin" ||
         name === lanPrefix + "issuerId"
       ) {
-        el("lan-invitation").value = "";
         set(lanPrefix + "termsAccepted", false);
       }
       settingsChanged();
@@ -264,7 +263,6 @@
           ? "common"
           : "custom";
       select.addEventListener("change", () => {
-        el("lan-invitation").value = "";
         if (select.value === "common") {
           set(
             lanPrefix + "provider.serverOrigin",
@@ -304,6 +302,15 @@
   function showLabel(id, show) {
     el(id).closest("label").hidden = !show;
   }
+  const authority = () =>
+    serialized([
+      draft[lanPrefix + "provider.serverOrigin"],
+      draft[lanPrefix + "issuerId"],
+    ]);
+  function clearInvitation() {
+    el("lan-invitation").value = "";
+    invitationAuthority = undefined;
+  }
   function authChoice(values) {
     return values[backend] === "cloudflare-access"
       ? values[backend]
@@ -314,6 +321,7 @@
         : "password";
   }
   function sync() {
+    if (invitationAuthority !== authority()) clearInvitation();
     const standalone = draft.deploymentMode === "standalone";
     const automatic = draft[scope] === "lan" && draft[tls] === "automatic";
     for (const [name, { row, input }] of controls) {
@@ -351,11 +359,7 @@
       : state.review.deployment.authentication.deployment.mode === "standalone";
     for (const id of ["tls-certificate", "tls-key"])
       showLabel(id, (initial || ingress) && localTls);
-    el("reuse-tls").hidden = !(
-      ingress &&
-      localTls &&
-      state.review.deployment.ingress?.tlsProvider === "custom"
-    );
+    el("reuse-tls").hidden = !(state.reuseTls && localTls);
     showLabel(
       "lan-invitation",
       (initial || ingress) && standalone && automatic,
@@ -495,6 +499,10 @@
   });
   el("prepare-secret-only").addEventListener("change", syncPreparation);
   el("settings").addEventListener("input", invalidate);
+  el("lan-invitation").addEventListener("input", () => {
+    invitationAuthority = authority();
+    invalidate();
+  });
   function patch() {
     const values = {};
     for (const item of fields.values()) {
@@ -583,7 +591,16 @@
           add(row, "p", overrideWarning(field));
         }
       }
-    } else add(summary, "p", t("noChanges"));
+    } else if (value.unchanged) add(summary, "p", t("noChanges"));
+    for (const [heading, changes] of [
+      ["credentialChanges", value.credentialChanges],
+      ["generatedConfigChanges", value.generatedConfigChanges],
+    ]) {
+      if (!changes?.length) continue;
+      add(summary, "p", t(heading));
+      const list = add(summary, "ul");
+      for (const change of changes) add(list, "li", t(change));
+    }
     if (value.services.length) {
       add(summary, "p", t(initial ? "servicesStart" : "servicesRestart"));
       const list = add(summary, "ul");
@@ -605,12 +622,13 @@
         add(summary, "p", t("stageSecretImpact"));
     }
     if (initial) add(summary, "p", t("initialOwnerImpact"));
-    if (value.tls) {
+    if (value.tls && !value.unchanged) {
       const reuse =
         !el("reuse-tls").hidden &&
         !el("tls-certificate").value &&
         !el("tls-key").value;
-      add(summary, "p", t(reuse ? "reuseTlsImpact" : "tlsImpact"));
+      if (reuse || initial)
+        add(summary, "p", t(reuse ? "reuseTlsImpact" : "tlsImpact"));
     }
     if (value.cloudflare) add(summary, "p", t("cloudflareSetupImpact"));
   }
@@ -620,6 +638,11 @@
     el("fields").disabled = true;
     try {
       const body = { patch: patch() };
+      if (ingress)
+        body.credentials = ingressCredentials(
+          draft.deploymentMode === "standalone",
+          draft[tls],
+        );
       if (requirements) body.preparation = preparation();
       const value = await post("/api/preview", body);
       reviewed = value.review;
@@ -678,8 +701,18 @@
       result.deploymentUser = el("deployment-user").value;
       if (auth.oidcEnabled) result.oidcClientSecret = el("oidc-secret").value;
     }
-    if (reviewed.deployment.ingress?.mode === "standalone") {
-      if (reviewed.deployment.ingress.tlsProvider === "custom") {
+    return {
+      ...result,
+      ...ingressCredentials(
+        reviewed.deployment.ingress?.mode === "standalone",
+        reviewed.deployment.ingress?.tlsProvider,
+      ),
+    };
+  }
+  function ingressCredentials(standalone, tlsProvider) {
+    const result = {};
+    if (standalone) {
+      if (tlsProvider === "custom") {
         const certificate = el("tls-certificate").value;
         const privateKey = el("tls-key").value;
         if (certificate || privateKey || el("reuse-tls").hidden) {
@@ -687,7 +720,11 @@
             throw new Error(t("tlsPairRequired"));
           result.tls = { certificate, privateKey };
         }
-      } else if (el("lan-invitation").value)
+      } else if (
+        tlsProvider === "automatic" &&
+        invitationAuthority === authority() &&
+        el("lan-invitation").value
+      )
         result.lanInvitation = el("lan-invitation").value;
     }
     return result;
@@ -696,7 +733,7 @@
     if (!confirmation) return;
     const body = { confirmation };
     try {
-      if (initial || ingress) body.credentials = credentials();
+      if (initial) body.credentials = credentials();
     } catch (error) {
       status(error.message);
       return;
@@ -708,9 +745,26 @@
       await post("/api/apply", body);
       status(t("applied"));
       if (initial) el("chatgpt-setup").hidden = false;
-    } catch {
-      status(t("applyUnconfirmed"));
-      el("recover").hidden = false;
+    } catch (error) {
+      const needsReview = [
+        "SETTINGS_CHANGED",
+        "OIDC_SECRET_REQUIRED",
+        "ACTIVE_OIDC_PROVIDER",
+      ].includes(error.message);
+      status(
+        t(
+          needsReview || error.message === "OWNER_PREPARATION_COMMITTED"
+            ? error.message
+            : "applyUnconfirmed",
+        ),
+      );
+      if (needsReview) {
+        invalidate();
+        el("fields").disabled =
+          el("apply").disabled =
+          el("close").disabled =
+            false;
+      } else el("recover").hidden = false;
     } finally {
       for (const id of [
         "owner-password",
@@ -723,6 +777,7 @@
     }
   });
   el("recover").addEventListener("click", async () => {
+    clearInvitation();
     el("recover").disabled = true;
     status(t("recovering"));
     try {

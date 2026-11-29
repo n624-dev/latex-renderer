@@ -47,6 +47,8 @@ export interface AuthenticationJournal {
   consumerStates?: Record<string, OwnerConsumerState>;
   secretBefore?: string | null;
   secretAfter?: string;
+  secretBindingBefore?: string | null;
+  secretBindingAfter?: string;
   before: string;
   after: string;
 }
@@ -72,6 +74,8 @@ export class AuthenticationChangeStore {
   environment(): Promise<string>;
   oidcSecret(): Promise<string | null>;
   replaceOidcSecret(value: string | null): Promise<void>;
+  oidcSecretBinding(): Promise<string | null>;
+  replaceOidcSecretBinding(value: string | null): Promise<void>;
   journal(): Promise<AuthenticationJournal | null>;
   sync(path: string): Promise<void>;
   saveJournal(journal: AuthenticationJournal): Promise<void>;
@@ -148,6 +152,12 @@ export function applyServerSetupChange(
 export function applyOwnerPreparation(
   store: AuthenticationChangeStore,
   host: AuthenticationChangeHost,
-  plan: { before: string; secretBefore: string | null; secretAfter?: string },
+  plan: {
+    before: string;
+    secretBefore: string | null;
+    secretAfter?: string;
+    secretBindingBefore?: string | null;
+    secretBindingAfter?: string;
+  },
   provision: () => Promise<void>,
 ): Promise<void>;

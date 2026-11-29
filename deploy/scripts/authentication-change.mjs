@@ -233,13 +233,26 @@ function checkedOwnerConsumerStates(states, units) {
 }
 
 function checkedJournal(value) {
+  const hasBinding =
+    value?.format === 3 &&
+    (Object.hasOwn(value, "secretBindingBefore") ||
+      Object.hasOwn(value, "secretBindingAfter"));
+  const ownerKeys = [
+    "after",
+    "before",
+    "format",
+    "phase",
+    "secretAfter",
+    "secretBefore",
+  ];
+  if (value?.format === 3 && Object.hasOwn(value, "consumerStates"))
+    ownerKeys.push("consumerStates");
+  if (hasBinding) ownerKeys.push("secretBindingBefore", "secretBindingAfter");
   if (
     !value ||
     Object.keys(value).sort().join(",") !==
       (value.format === 3
-        ? Object.hasOwn(value, "consumerStates")
-          ? "after,before,consumerStates,format,phase,secretAfter,secretBefore"
-          : "after,before,format,phase,secretAfter,secretBefore"
+        ? ownerKeys.sort().join(",")
         : "after,before,format,phase") ||
     ![1, 2, 3].includes(value.format) ||
     !["pending", "committed", "restoring-activation"].includes(value.phase)
@@ -261,6 +274,11 @@ function checkedJournal(value) {
     )
       throw new Error("Invalid Owner preparation journal");
     validateServerOidcClientSecret(value.secretAfter);
+    if (hasBinding) {
+      checkedOidcSecretBinding(value.secretBindingBefore);
+      if (checkedOidcSecretBinding(value.secretBindingAfter) === null)
+        throw new Error("Invalid staged OIDC secret binding");
+    }
     if (Object.hasOwn(value, "consumerStates"))
       checkedOwnerConsumerStates(
         value.consumerStates,
@@ -276,6 +294,15 @@ function checkedJournal(value) {
     ).after !== value.after
   )
     throw new Error("Invalid server setup recovery journal");
+  return value;
+}
+
+function checkedOidcSecretBinding(value) {
+  if (
+    value !== null &&
+    (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value))
+  )
+    throw new Error("Invalid OIDC secret provider binding");
   return value;
 }
 
@@ -398,6 +425,30 @@ export class AuthenticationChangeStore {
     return new ServerInstallStore(this.root, {}, this.uid).write(
       oidcSecretSlot(this.environmentPath, this.gid),
       value,
+    );
+  }
+  oidcSecretBindingSlot() {
+    return {
+      path: join(
+        dirname(this.environmentPath),
+        "secrets/oidc-client-secret-binding",
+      ),
+      mode: 0o600,
+      maximum: 64,
+      gid: this.uid,
+    };
+  }
+  async oidcSecretBinding() {
+    return checkedOidcSecretBinding(
+      await new ServerInstallStore(this.root, {}, this.uid).read(
+        this.oidcSecretBindingSlot(),
+      ),
+    );
+  }
+  async replaceOidcSecretBinding(value) {
+    return new ServerInstallStore(this.root, {}, this.uid).write(
+      this.oidcSecretBindingSlot(),
+      checkedOidcSecretBinding(value),
     );
   }
   async environment() {
@@ -595,11 +646,19 @@ export async function recoverAuthenticationChange(
   const restoring = journal.phase === activationPhase;
   if (journal.format === 3) {
     const secret = await store.oidcSecret();
+    const hasBinding = Object.hasOwn(journal, "secretBindingAfter");
+    const binding = hasBinding ? await store.oidcSecretBinding() : null;
     if (
       (await store.environment()) !== journal.before ||
       (secret !== journal.secretBefore && secret !== journal.secretAfter) ||
       (journal.phase === "committed" && secret !== journal.secretAfter) ||
-      (restoring && secret !== journal.secretBefore)
+      (restoring && secret !== journal.secretBefore) ||
+      (hasBinding &&
+        ((binding !== journal.secretBindingBefore &&
+          binding !== journal.secretBindingAfter) ||
+          (journal.phase === "committed" &&
+            binding !== journal.secretBindingAfter) ||
+          (restoring && binding !== journal.secretBindingBefore)))
     )
       throw new Error("Owner preparation changed outside the transaction");
     if (journal.phase !== "committed") {
@@ -612,7 +671,10 @@ export async function recoverAuthenticationChange(
                 "Boot preparation recovery requires stopped consumers",
               );
         } else await stopConsumers(host, units);
-        await store.replaceOidcSecret(journal.secretBefore);
+        if (secret !== journal.secretBefore)
+          await store.replaceOidcSecret(journal.secretBefore);
+        if (hasBinding && binding !== journal.secretBindingBefore)
+          await store.replaceOidcSecretBinding(journal.secretBindingBefore);
       }
       if (units.length) {
         if (beforeStart) {
@@ -672,20 +734,24 @@ export async function recoverAuthenticationChange(
 }
 
 // Owner credentials are committed by the local provisioner. Recovery restores only the
-// secret slot and service policy, since links and session revocations are audited
+// secret, its binding and service policy, since links and session revocations are audited
 // database operations that must never be replayed or rolled back here.
 export async function applyOwnerPreparation(store, host, plan, provision) {
   await store.initialize();
   if (await store.journal())
     throw new Error("Recover the previous transaction first");
+  const hasBinding = plan.secretBindingAfter !== undefined;
   if (
     (await store.environment()) !== plan.before ||
-    (await store.oidcSecret()) !== plan.secretBefore
+    (await store.oidcSecret()) !== plan.secretBefore ||
+    (hasBinding &&
+      (await store.oidcSecretBinding()) !== plan.secretBindingBefore)
   )
     throw new Error("Owner preparation review is stale");
   if (
     plan.secretAfter === undefined ||
-    plan.secretAfter === plan.secretBefore
+    (plan.secretAfter === plan.secretBefore &&
+      (!hasBinding || plan.secretBindingAfter === plan.secretBindingBefore))
   ) {
     await provision();
     return;
@@ -697,6 +763,12 @@ export async function applyOwnerPreparation(store, host, plan, provision) {
     after: plan.before,
     secretBefore: plan.secretBefore,
     secretAfter: plan.secretAfter,
+    ...(hasBinding
+      ? {
+          secretBindingBefore: plan.secretBindingBefore,
+          secretBindingAfter: plan.secretBindingAfter,
+        }
+      : {}),
   };
   const units = ownerPreparationUnits(change);
   if (
@@ -713,7 +785,13 @@ export async function applyOwnerPreparation(store, host, plan, provision) {
   await store.saveJournal(journal);
   try {
     await stopConsumers(host, units);
-    await store.replaceOidcSecret(journal.secretAfter);
+    if (journal.secretAfter !== journal.secretBefore)
+      await store.replaceOidcSecret(journal.secretAfter);
+    if (
+      hasBinding &&
+      journal.secretBindingAfter !== journal.secretBindingBefore
+    )
+      await store.replaceOidcSecretBinding(journal.secretBindingAfter);
     if (units.length)
       await restoreOwnerConsumers(host, consumerStates, journal.before);
     await provision();

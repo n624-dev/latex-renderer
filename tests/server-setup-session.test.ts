@@ -4,12 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createServerSetupSession,
   importServerSetupReview,
+  patchServerSetupReview,
   type ServerSetupSessionHost,
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
 import { runServerSetupCui } from "../deploy/scripts/server-setup-cui.mjs";
 import { createExistingSetupWizardHost } from "../deploy/scripts/server-setup-operations.mjs";
 import { startServerSetupWeb } from "../deploy/scripts/server-setup-web.mjs";
+import { authenticationEnvironmentHash } from "../deploy/scripts/authentication-change.mjs";
 
 const env = [
   "DEPLOYMENT_MODE=standalone",
@@ -233,6 +235,196 @@ describe("common server setup session", () => {
   });
 });
 
+it("applies only the ingress credentials captured at review", async () => {
+  const { host, apply } = fixture();
+  const session = createServerSetupSession({
+    ...host,
+    scope: "ingress-prepared-host",
+  });
+  const candidate = patchServerSetupReview(
+    model(),
+    {
+      "ingress.accessScope": "lan",
+      "ingress.tlsProvider": "automatic",
+      "ingress.listenAddress": "192.168.5.4",
+      "ingress.allowedNetworks": ["192.168.5.0/24"],
+      "ingress.lanHttps.termsAccepted": true,
+    },
+    "ingress",
+  );
+  const credentials = { lanInvitation: "reviewed-invitation-".padEnd(43, "Z") };
+  const reviewed = await session.preview(candidate, {
+    ingressCredentials: credentials,
+  });
+  expect(JSON.stringify(reviewed)).not.toContain(credentials.lanInvitation);
+  await expect(
+    session.apply(reviewed.confirmation, { lanInvitation: "b".repeat(43) }),
+  ).rejects.toMatchObject({ code: "INVALID_INITIAL_CREDENTIALS" });
+  expect(apply).not.toHaveBeenCalled();
+  await session.apply(reviewed.confirmation);
+  expect(apply.mock.calls[0]?.[1]).toEqual(credentials);
+  session.close();
+});
+
+describe("existing wizard operation boundaries", () => {
+  const target = patchServerSetupReview(
+    model(),
+    {
+      "authentication.oidcEnabled": true,
+      "authentication.oidc.issuer": "https://id.example.test/tenant",
+      "authentication.oidc.clientId": "renderer",
+    },
+    "existing",
+  );
+  const secret = "fixture-client-secret";
+  const bindingFor = (client: string, value: string) =>
+    authenticationEnvironmentHash(
+      JSON.stringify(["https://id.example.test/tenant", client, value]),
+    );
+  const provider = bindingFor("renderer", secret);
+  const ownerId = "user_" + "a".repeat(32);
+
+  it.each([
+    { state: "active legacy", current: target, binding: null, ready: true },
+    { state: "disabled legacy", current: model(), binding: null, ready: false },
+    {
+      state: "disabled, different client",
+      current: model(),
+      binding: bindingFor("other-client", secret),
+      ready: false,
+    },
+    {
+      state: "disabled, secret replaced since staging",
+      current: model(),
+      binding: bindingFor("renderer", "previous-secret"),
+      ready: false,
+    },
+    {
+      state: "disabled, staged for target",
+      current: model(),
+      binding: provider,
+      ready: true,
+    },
+  ])(
+    "checks the target OIDC secret binding ($state)",
+    async ({ current, binding, ready }) => {
+      const host = createExistingSetupWizardHost("release", () => current, {
+        requireIdle: () => {},
+        inspect: () =>
+          Promise.resolve({
+            current,
+            binding: {
+              envelope: "review",
+              oidcSecret: secret,
+              oidcSecretBinding: binding,
+              ownerReady: true,
+            },
+            ownerReady: true,
+            overrides: {},
+            unchanged: false,
+            units: [],
+          }),
+      });
+      const session = createServerSetupSession(host);
+      const checked = await session.preview(target);
+      expect(Boolean(checked.confirmation)).toBe(ready);
+      expect(JSON.stringify(checked)).not.toContain(secret);
+      session.close();
+    },
+  );
+
+  it.each(["before preparation", "after preparation", "no change"])(
+    "compares reviewed overrides %s",
+    async (when) => {
+      const current = model();
+      const reviewed = {
+        current,
+        binding: {
+          envelope: "review",
+          oidcSecret: null,
+          oidcSecretBinding: null,
+          ownerReady: true,
+        },
+        ownerReady: true,
+        overrides: { MAX_QUEUE_LENGTH: 3 },
+        unchanged: false,
+        units: [],
+      };
+      const preparation = {
+        binding: {
+          envelope: "review",
+          secretBefore: null,
+          secretBindingBefore: null,
+        },
+        overrides: reviewed.overrides,
+        units: [],
+        secretChanged: true,
+        unchanged: false,
+      };
+      const writes: string[] = [];
+      const host = createExistingSetupWizardHost("release", () => current, {
+        requireIdle: () => {},
+        inspect: () => Promise.resolve(reviewed),
+        prepare: (_candidate, _request, confirm) => {
+          if (confirm) {
+            confirm(
+              when === "before preparation"
+                ? { ...preparation, overrides: { MAX_QUEUE_LENGTH: 4 } }
+                : preparation,
+            );
+            writes.push("Owner preparation");
+          }
+          return Promise.resolve(preparation);
+        },
+        apply: (_scope, _candidate, _credentials, confirm) => {
+          confirm({
+            ...reviewed,
+            binding: {
+              ...reviewed.binding,
+              oidcSecret: secret,
+              oidcSecretBinding: provider,
+            },
+            overrides:
+              when === "after preparation"
+                ? { MAX_QUEUE_LENGTH: 4 }
+                : reviewed.overrides,
+          });
+          writes.push("cutover");
+          return Promise.resolve({ unchanged: false });
+        },
+      });
+      const session = createServerSetupSession(host);
+      const checked = await session.preview(target, {
+        preparation: {
+          method: "oidc",
+          ownerId,
+          secretOnly: true,
+          oidcClientSecret: secret,
+        },
+      });
+      expect(checked.confirmation).not.toBeNull();
+      const operation = session.apply(checked.confirmation);
+      if (when === "no change")
+        await expect(operation).resolves.toEqual({ phase: "complete" });
+      else
+        await expect(operation).rejects.toMatchObject({
+          code:
+            when === "before preparation"
+              ? "SETTINGS_CHANGED"
+              : "OWNER_PREPARATION_COMMITTED",
+        });
+      expect(writes).toEqual(
+        when === "before preparation"
+          ? []
+          : when === "after preparation"
+            ? ["Owner preparation"]
+            : ["Owner preparation", "cutover"],
+      );
+      session.close();
+    },
+  );
+});
+
 describe("CUI adapter", () => {
   it("accepts selected memory settings in MiB and permits disabling additional swap", async () => {
     const f = fixture();
@@ -340,6 +532,7 @@ describe("CUI adapter", () => {
         });
         const review = {
           binding: { envelope: binding.envelope, secretBefore: null },
+          overrides: {},
           units: [],
           secretChanged: false,
           unchanged: false,
