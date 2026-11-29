@@ -16,8 +16,10 @@ import {
 import { planRenderMemory, rememberRenderMemory } from "./memory-plan.js";
 import { diagnosticWriter } from "../../../deploy/scripts/service-diagnostics.mjs";
 import { workerHasDemand } from "../../../deploy/scripts/worker-demand.mjs";
+import { acquireInheritedMutationLockForPath } from "../../../deploy/scripts/inherited-mutation-lock.mjs";
 import { performance } from "node:perf_hooks";
-import { lstat } from "node:fs/promises";
+import { lstat, readlink, realpath } from "node:fs/promises";
+import { join } from "node:path";
 import { recoverStaleLeases } from "./recovery.js";
 import {
   processPdfInspection,
@@ -30,7 +32,9 @@ import {
   recoverSourceTreeReaders,
 } from "./source-tree-cache.js";
 
-async function runtimeActivationPending(journal: string | undefined): Promise<boolean> {
+async function runtimeActivationPending(
+  journal: string | undefined,
+): Promise<boolean> {
   if (journal === undefined) return false;
   try {
     await lstat(journal);
@@ -38,6 +42,47 @@ async function runtimeActivationPending(journal: string | undefined): Promise<bo
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
+  }
+}
+
+async function withHostRuntimeAdmission<T>(
+  root: string | undefined,
+  claim: () => T,
+): Promise<T | undefined> {
+  if (root === undefined) return claim();
+  let lock;
+  try {
+    lock = await acquireInheritedMutationLockForPath(root, {
+      directory: true,
+      shared: true,
+    });
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return claim();
+    if (code === "MUTATION_LOCK_BUSY") return undefined;
+    throw error;
+  }
+  try {
+    const pointer = (name: string) =>
+      readlink(join(root, name)).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      });
+    // A killed refresher releases its lock. An unconfirmed generation still
+    // has to be recovered before the Worker can claim again.
+    const active = await pointer("active");
+    if (active !== (await pointer("confirmed"))) return;
+    // Socket activation can start a Worker after the refresher snapshots
+    // running services. Let systemd restart it if it started on the old Node.
+    if (
+      active !== undefined &&
+      (await realpath(join(root, "active", "bin", "node"))) !== process.execPath
+    )
+      throw new Error(
+        "Worker requires a restart after the host Node.js switch",
+      );
+    return claim();
+  } finally {
+    await lock.release();
   }
 }
 
@@ -173,8 +218,9 @@ export async function runWorker(
       }
       const mode = database.settings.value<string>("worker_mode", "running");
       if (
-        mode === "draining" || mode === "paused" ||
-        await runtimeActivationPending(config.runtimeActivationJournal)
+        mode === "draining" ||
+        mode === "paused" ||
+        (await runtimeActivationPending(config.runtimeActivationJournal))
       ) {
         await idleDelay();
         continue;
@@ -257,15 +303,42 @@ export async function runWorker(
       }
       const queuedRender = database.worker.nextQueued();
       const renderReady = admission === "ready" && queuedRender !== undefined;
-      const auxiliary = !renderReady || preferAuxiliary
-        ? claimAuxiliaryWork(database, config, {
-            renderReady,
-            allowPreview: config.minimumAvailableMemoryBytes === undefined ||
-              assessHostResources(readHostResources(), 384 * 1024 * 1024) === "ready",
-            allowProbe: config.minimumAvailableMemoryBytes === undefined ||
-              assessHostResources(readHostResources(), config.minimumAvailableMemoryBytes) === "ready",
-          })
-        : undefined;
+      const work =
+        config.hostRuntimeRoot === undefined ||
+        workerHasDemand(database.raw, { includeMaintenance: false })
+          ? await withHostRuntimeAdmission(config.hostRuntimeRoot, () => {
+              if (isShuttingDown()) return;
+              const auxiliary =
+                !renderReady || preferAuxiliary
+                  ? claimAuxiliaryWork(database, config, {
+                      renderReady,
+                      allowPreview:
+                        config.minimumAvailableMemoryBytes === undefined ||
+                        assessHostResources(
+                          readHostResources(),
+                          384 * 1024 * 1024,
+                        ) === "ready",
+                      allowProbe:
+                        config.minimumAvailableMemoryBytes === undefined ||
+                        assessHostResources(
+                          readHostResources(),
+                          config.minimumAvailableMemoryBytes,
+                        ) === "ready",
+                    })
+                  : undefined;
+              if (auxiliary) return { auxiliary };
+              if (admission !== "ready") return;
+              return {
+                job: claimNextJob(
+                  database,
+                  config.workerId,
+                  undefined,
+                  selected?.candidate.id,
+                ),
+              };
+            })
+          : undefined;
+      const { auxiliary, job } = work ?? {};
       if (auxiliary) {
         preferAuxiliary = false;
         try {
@@ -290,20 +363,6 @@ export async function runWorker(
         lastWork = clock();
         continue;
       }
-      if (admission !== "ready") {
-        // Resource waiting is not a failed rendering. The old configured
-        // interval now controls the long-wait notice, never a fake failure.
-        await idleDelay();
-        continue;
-      }
-      const job = selected
-        ? claimNextJob(
-            database,
-            config.workerId,
-            undefined,
-            selected.candidate.id,
-          )
-        : claimNextJob(database, config.workerId);
       if (job === undefined) {
         await idleDelay();
         continue;
