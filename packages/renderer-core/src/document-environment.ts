@@ -13,6 +13,7 @@ import {
 } from "@latex-renderer/database";
 import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
 import {
+  documentProbeEvidence,
   DocumentRequirementInventory,
   requirementsFingerprint,
   staticEntrypointRequirements,
@@ -193,6 +194,7 @@ export class RendererDocumentEnvironment {
         nowIso(),
       ),
     );
+    const evidence = documentProbeEvidence(result);
     return {
       probeId: result.id,
       requestFingerprint: result.fingerprint,
@@ -200,7 +202,11 @@ export class RendererDocumentEnvironment {
       input: probe,
       scope: "isolated_synthetic_document" as const,
       state: result.status,
-      code: result.result_code,
+      code:
+        evidence.outcome === "load_failed"
+          ? "DOCUMENT_PROBE_DID_NOT_COMPILE"
+          : result.result_code,
+      evidence,
       expiresAt: result.expires_at,
     };
   }
