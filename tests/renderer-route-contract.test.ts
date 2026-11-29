@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { createRendererV1Router } from "../apps/renderer-api/src/routes/index.js";
-import { gatewayRoute } from "../packages/gateway-core/src/index.js";
+import {
+  gatewayRoute,
+  gatewayRoutes,
+} from "../packages/gateway-core/src/index.js";
 import {
   normalizedRoute,
   openApiOperations,
@@ -20,26 +24,67 @@ describe("renderer route contract", () => {
     expect(actual).toEqual(expected);
   });
 
-  it("routes every documented Gateway operation at the canonical path", () => {
-    const ids: Record<string, string> = {
-      projectId: `project_${"a".repeat(32)}`,
-      revisionId: `revision_${"b".repeat(32)}`,
-      jobId: `job_${"c".repeat(32)}`,
-    };
-    for (const { method, path } of openApiOperations(
-      "openapi/gateway.openapi.yaml",
-    )) {
-      const route = gatewayRoute(
-        path.replace(
-          /\{([^}]+)\}/g,
-          (_, name: string) => ids[name] ?? "fixture",
-        ),
-        method,
-      );
+  it("matches the documented canonical Gateway operations in both directions", () => {
+    const documented = openApiOperations(gatewayOpenApi);
+    expect(
+      gatewayRoutes
+        .flatMap(({ methods, path }) =>
+          methods.map((method) => `${method} ${path}`),
+        )
+        .sort(),
+    ).toEqual(documented.map(({ method, path }) => `${method} ${path}`).sort());
+
+    for (const { method, path } of documented) {
+      const route = gatewayRoute(gatewayPathFixture(path), method);
       expect(route, `${method} ${path}`).not.toBeUndefined();
       expect(route, `${method} ${path}`).not.toBe("method-not-allowed");
       expect(route, `${method} ${path}`).not.toBe("invalid-job");
     }
+  });
+
+  it("documents all Gateway compatibility aliases and dispatches them like their canonical paths", () => {
+    // Path Item references inherit the methods and contracts of their targets.
+    const document = readFileSync(gatewayOpenApi, "utf8");
+    const documented = Array.from(
+      document.matchAll(/^ {2}(\/[^:]+):\n {4}\$ref: "#\/paths\/([^"]+)"$/gm),
+      ([, alias, pointer]) => [
+        alias,
+        decodeURIComponent(pointer ?? "")
+          .replaceAll("~1", "/")
+          .replaceAll("~0", "~"),
+      ],
+    );
+    const aliases = gatewayRoutes.flatMap(({ path, aliases = [] }) =>
+      aliases.map((alias) => [alias, path]),
+    );
+    expect(aliases.sort()).toEqual(documented.sort());
+
+    for (const { path, methods, aliases = [] } of gatewayRoutes) {
+      for (const alias of aliases) {
+        for (const method of methods) {
+          expect(
+            gatewayRoute(gatewayPathFixture(alias), method),
+            `${method} ${alias}`,
+          ).toEqual(gatewayRoute(gatewayPathFixture(path), method));
+        }
+        expect(gatewayRoute(gatewayPathFixture(alias), "PUT")).toBe(
+          "method-not-allowed",
+        );
+      }
+    }
+  });
+
+  it("preserves Gateway rejection behavior at the route boundary", () => {
+    expect(
+      gatewayRoute(
+        gatewayPathFixture(
+          "/api/v1/projects/{projectId}/revisions/{revisionId}",
+        ),
+        "GET",
+      ),
+    ).toBe("method-not-allowed");
+    expect(gatewayRoute("/v1/jobs/invalid/ticket", "POST")).toBe("invalid-job");
+    expect(gatewayRoute("/v1/jobs/invalid", "POST")).toBeUndefined();
     expect(gatewayRoute("/internal/v1/source-tickets", "POST")).toBeUndefined();
   });
   it("supports canonical and legacy prefixes", async () => {
@@ -68,3 +113,17 @@ describe("renderer route contract", () => {
     expect((await app.request("/client/")).status).toBe(404);
   });
 });
+
+const gatewayOpenApi = "openapi/gateway.openapi.yaml";
+const gatewayIds: Record<string, string> = {
+  projectId: `project_${"a".repeat(32)}`,
+  revisionId: `revision_${"b".repeat(32)}`,
+  jobId: `job_${"c".repeat(32)}`,
+};
+
+function gatewayPathFixture(path: string): string {
+  return path.replace(
+    /\{([^}]+)\}/g,
+    (_, name: string) => gatewayIds[name] ?? "fixture",
+  );
+}
