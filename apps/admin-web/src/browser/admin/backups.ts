@@ -33,6 +33,8 @@ interface PruneResult {
 
 interface RetentionStatus {
   schedule: string;
+  freeBytes: number;
+  latestBackup?: { archive: string; modifiedAt: string } | null;
   policy: RetentionLimits | null;
   candidates: RetentionLimits | null;
   plan: RetentionPlan;
@@ -59,6 +61,12 @@ const warningMessages: Readonly<Partial<Record<string, AdminMessage>>> = {
   PROTECTED_OVER_GENERATIONS: "retentionProtectedOverGenerations",
   PROTECTED_OVER_BYTES: "retentionProtectedOverBytes",
 };
+const scheduleMessages = {
+  daily: "retentionDaily",
+  "every-12-hours": "retentionEvery12Hours",
+  weekly: "retentionWeekly",
+  custom: "retentionCustomSchedule",
+} as const satisfies Record<string, AdminMessage>;
 
 export function createBackups({
   adminMessage,
@@ -69,11 +77,16 @@ export function createBackups({
   esc,
   fmt,
   jsonBody,
+  me,
   out,
   request,
   section,
 }: AdminView) {
   const label = (key: AdminMessage) => esc(adminMessage(key));
+  const bytes = new Intl.NumberFormat(me.displayLocale ?? undefined, {
+    style: "unit",
+    unit: "byte",
+  });
 
   function archiveList(archives: string[]) {
     return `<ul>${archives.map((archive) => `<li>${esc(archive)}</li>`).join("")}</ul>`;
@@ -119,12 +132,16 @@ export function createBackups({
   }
 
   function backupControls(status: BackupStatus) {
-    const stateLabel = ({ active, result }: BackupUnitState) =>
-      active === "activating" || active === "active"
-        ? adminMessage("running")
-        : result === "success"
-          ? adminMessage("queued")
-          : result;
+    function stateLabel({ active, result }: BackupUnitState) {
+      if (active === "activating" || active === "active")
+        return adminMessage("running");
+      if (result !== "success" && result !== "unknown")
+        return `${adminMessage("failed")} (${result})`;
+      if (active === "failed") return adminMessage("failed");
+      return active === "inactive" && result === "success"
+        ? adminMessage("backupIdle")
+        : adminMessage("unknown");
+    }
     const last = status.latestVerification;
     return `<p>${esc(
       adminMessage("backupsAndVerificationStatus", {
@@ -140,13 +157,17 @@ export function createBackups({
   }
 
   function retentionSummary(status: RetentionStatus) {
-    const schedule =
-      status.schedule === "daily"
-        ? label("retentionDaily")
-        : esc(status.schedule);
+    const schedule = Object.hasOwn(scheduleMessages, status.schedule)
+      ? label(
+          scheduleMessages[status.schedule as keyof typeof scheduleMessages],
+        )
+      : esc(status.schedule);
+    const latest = status.latestBackup;
     return `${status.confirmationRequired ? `<p class="notice warning">${label("retentionReview")}</p>` : ""}
       <dl class="details">
       <dt>${label("retentionSchedule")}</dt><dd>${schedule}</dd>
+      <dt>${label("retentionFreeBytes")}</dt><dd>${esc(bytes.format(status.freeBytes))}</dd>
+      <dt>${label("retentionLatestLocalBackup")}</dt><dd>${latest ? `${esc(fmt(latest.modifiedAt))} ${esc(latest.archive)}` : label("noRecord")}</dd>
       <dt>${label("retentionCurrentPolicy")}</dt><dd data-retention-policy>${status.policy ? limitsSummary(status.policy) : label("retentionUnconfirmed")}</dd>
       <dt>${label("retentionSuggestedLimits")}</dt><dd>${status.candidates ? limitsSummary(status.candidates) : label("retentionFirstBackupRequired")}</dd>
       </dl>
@@ -157,8 +178,7 @@ export function createBackups({
 
   function retentionEditor(root: HTMLElement, status: RetentionStatus) {
     if (!status.candidates) return;
-    const defaults =
-      (status.confirmationRequired && status.policy) || status.candidates;
+    const defaults = status.policy ?? status.candidates;
     root.insertAdjacentHTML(
       "beforeend",
       `
@@ -294,7 +314,7 @@ export function createBackups({
       (request(retentionPath) as Promise<RetentionStatus>).catch(() => null),
     ]);
     if (!root.isConnected) return;
-    root.innerHTML = `${status ? backupControls(status) : ""}
+    root.innerHTML = `${status ? backupControls(status) : `<p class="notice warning">${label("backupStatusUnavailable")}</p>`}
       <h3>${label("retentionTitle")}</h3>
       <div id="retention-result" aria-live="polite"></div>
       <div id="retention-summary">${retention ? retentionSummary(retention) : `<p class="notice warning">${label("retentionUnavailable")}</p>`}</div>`;

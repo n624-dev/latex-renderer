@@ -1292,8 +1292,8 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         writeFileSync(
           join(bin, "tar"),
           `#!${process.execPath}
-const { writeSync } = require("node:fs");
-const { spawnSync } = require("node:child_process");
+import { writeSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 if (process.argv.includes("-tf") || process.argv.includes("-tvf")) {
   const chunk = Buffer.alloc(65536, 120);
   for (let i = 0; i < 257; i += 1) {

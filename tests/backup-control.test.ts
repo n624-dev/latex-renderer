@@ -13,6 +13,7 @@ const newest = "latex-renderer-2026-11-28T00-00-00.000Z.tar.age";
 const recent = "latex-renderer-2026-11-27T00-00-00.000Z.tar.age";
 const verified = "latex-renderer-2026-11-26T00-00-00.000Z.tar.age";
 const now = new Date("2026-11-28T00:00:00.000Z");
+const archiveModifiedAt = new Date("2026-11-28T00:02:00.000Z");
 const limits = { maxAgeDays: 30, maxGenerations: 10, maxTotalBytes: 1000 };
 const proposed = { maxAgeDays: 1, maxGenerations: 1, maxTotalBytes: 0 };
 const receipt = { archive: verified, verifiedAt: now.toISOString() };
@@ -82,6 +83,11 @@ describe.skipIf(process.platform !== "linux")(
     async function writeArchives() {
       for (const archive of [newest, recent, verified])
         await fs.writeFile(join(directory, archive), Buffer.alloc(20));
+      await fs.utimes(
+        join(directory, newest),
+        archiveModifiedAt,
+        archiveModifiedAt,
+      );
       await fs.writeFile(join(directory, "partial"), "ignored");
       await fs.writeFile(receiptPath, JSON.stringify(receipt), { mode: 0o640 });
     }
@@ -100,6 +106,10 @@ describe.skipIf(process.platform !== "linux")(
           name,
           bytes: 20,
         })),
+        latestBackup: {
+          archive: newest,
+          modifiedAt: archiveModifiedAt.toISOString(),
+        },
         freeBytes: 450,
         latestVerification: receipt,
         schedule: "daily",
@@ -141,6 +151,7 @@ describe.skipIf(process.platform !== "linux")(
         archives: [],
         policy: null,
         candidates: null,
+        latestBackup: null,
         latestVerification: null,
         lastRun: null,
       });

@@ -357,7 +357,8 @@ export async function listBackupArchives(directory, fs = filesystem) {
     if (!archivePattern.test(name)) continue;
     try {
       const info = await fs.lstat(join(directory, name));
-      if (info.isFile()) archives.push({ name, bytes: info.size });
+      if (info.isFile())
+        archives.push({ name, bytes: info.size, modifiedAt: info.mtime });
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
