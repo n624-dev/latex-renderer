@@ -1370,6 +1370,22 @@ function rendererMcpRenderToolDefinitions(
             scope: z.literal("isolated_synthetic_document"),
             state: z.enum(["queued", "running", "ready", "failed"]),
             code: z.string().nullable(),
+            evidence: z
+              .union([
+                z.strictObject({
+                  version: z.literal(1),
+                  outcome: z.enum(["compiled", "load_failed", "timeout"]),
+                }),
+                z.strictObject({
+                  version: z.literal(1),
+                  outcome: z.literal("not_checked"),
+                  reason: z.string(),
+                }),
+              ])
+              .describe(
+                "Observation for the synthetic document as a whole. A load failure requires a recognized TeX load error. An inconclusive or pending probe returns not_checked.",
+              )
+              .optional(),
             expiresAt: z.string(),
           })
           .strict(),

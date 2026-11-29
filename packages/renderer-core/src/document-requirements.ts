@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { join } from "node:path";
+import type { DocumentProbeRow } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 
 export type DocumentRequirement =
@@ -209,4 +210,24 @@ export function staticEntrypointRequirements(text: string, hasMore: boolean) {
 
 export function requirementsFingerprint(input: unknown) {
   return sha256Hex(JSON.stringify(input));
+}
+
+export function documentProbeEvidence(
+  result: Pick<DocumentProbeRow, "status" | "result_code">,
+) {
+  const version = 1 as const;
+  switch (result.result_code) {
+    case "DOCUMENT_PROBE_COMPILED":
+      return { version, outcome: "compiled" } as const;
+    case "DOCUMENT_PROBE_LOAD_FAILED":
+      return { version, outcome: "load_failed" } as const;
+    case "DOCUMENT_PROBE_TIMEOUT":
+      return { version, outcome: "timeout" } as const;
+    default:
+      return {
+        version,
+        outcome: "not_checked",
+        reason: result.result_code ?? result.status,
+      } as const;
+  }
 }
