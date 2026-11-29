@@ -7,6 +7,78 @@ import { RendererClient } from "./index.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("RendererClient Source cancellation", () => {
+  it.each(["headers", "body"])(
+    "interrupts a stalled reservation response waiting for %s",
+    async (phase) => {
+      const stalled = new ReadableStream<Uint8Array>();
+      const fetcher = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>(
+        () =>
+          phase === "headers"
+            ? new Promise<Response>(() => {})
+            : Promise.resolve(new Response(stalled)),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      const controller = new AbortController();
+      const reason = new Error("Source reservation canceled");
+      const pending = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      ).createSource(42, "a".repeat(64), "source-key", {
+        signal: controller.signal,
+      });
+      const rejected = expect(pending).rejects.toBe(reason);
+      expect(fetcher.mock.calls[0]?.[1].signal).toBe(controller.signal);
+      if (phase === "body")
+        await vi.waitFor(() => expect(stalled.locked).toBe(true));
+      controller.abort(reason);
+      await rejected;
+    },
+  );
+
+  it("interrupts an unresponsive upload and closes its ZIP stream", async () => {
+    const root = await mkdtemp(join(tmpdir(), "api-client-source-"));
+    try {
+      const path = join(root, "source.zip");
+      const size = 1024 ** 2;
+      await writeFile(path, Buffer.alloc(size));
+      const fetcher = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>(
+        () => new Promise<Response>(() => {}),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      const controller = new AbortController();
+      const reason = new Error("Source upload canceled");
+      const pending = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      ).uploadSource(
+        {
+          sourceId: `source_${"a".repeat(32)}`,
+          expiresAt: new Date().toISOString(),
+          uploadRequired: true,
+          uploadTicket: "source-upload-ticket",
+          uploadUrl: "https://renderer.example.test/upload",
+        },
+        path,
+        size,
+        { signal: controller.signal },
+      );
+      const rejected = expect(pending).rejects.toBe(reason);
+      const init = fetcher.mock.calls[0]?.[1];
+      expect(init?.signal).toBe(controller.signal);
+      if (!(init?.body instanceof ReadableStream))
+        throw new Error("Expected ZIP stream");
+      const reader = (init.body as ReadableStream<Uint8Array>).getReader();
+      expect((await reader.read()).done).toBe(false);
+      controller.abort(reason);
+      await rejected;
+      await expect(reader.closed).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("RendererClient cache safety", () => {
   it.each([404, 405])(
     "falls back only when Source limit discovery is unavailable (%i)",
