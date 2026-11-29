@@ -171,6 +171,10 @@ interface CoreOptions {
   readonly warning?: NodeJS.WritableStream;
 }
 
+interface SetupInspectionOptions extends CoreOptions {
+  readonly profile?: string | undefined;
+}
+
 export function supportedPlatform(
   platform: NodeJS.Platform = process.platform,
 ): SetupPlatform {
@@ -528,10 +532,12 @@ export async function installDistribution({
 }
 
 export async function inspectSetup(
-  options: CoreOptions = {},
+  options: SetupInspectionOptions = {},
 ): Promise<SetupStatus> {
   const paths = resolveSetupPaths(options);
+  const { profile } = options;
   const env = options.env ?? process.env;
+  const inspectConnection = () => inspectCredential(paths, env, profile);
   if (options.systemPackage !== undefined) {
     const { directory, version, manager } = options.systemPackage;
     const managedPaths = packageSetupPaths(paths, options.systemPackage);
@@ -552,7 +558,7 @@ export async function inspectSetup(
           : `${manager}-managed payload is missing`,
       });
     }
-    checks.push(await inspectCredential(paths, env));
+    checks.push(await inspectConnection());
     return {
       status: checks.some((check) => check.status === "fail")
         ? "degraded"
@@ -579,9 +585,9 @@ export async function inspectSetup(
             : "Managed installation state was not found",
           path: paths.statePath,
         },
-        ...(env.LATEX_RENDER_API_KEY === undefined
+        ...(profile === undefined && env.LATEX_RENDER_API_KEY === undefined
           ? []
-          : [await inspectCredential(paths, env)]),
+          : [await inspectConnection()]),
       ],
     };
   }
@@ -597,6 +603,7 @@ export async function inspectSetup(
           message: stateResult.message,
           path: paths.statePath,
         },
+        ...(profile === undefined ? [] : [await inspectConnection()]),
       ],
     };
 
@@ -634,7 +641,7 @@ export async function inspectSetup(
   }
   checks.push(await inspectLauncher(paths, "cli"));
   checks.push(await inspectLauncher(paths, "mcp"));
-  checks.push(await inspectCredential(paths, env));
+  checks.push(await inspectConnection());
   checks.push(...(await inspectSkillTargets(paths, state.skillTarget)));
   checks.push(
     ...inspectMcpTargets(
@@ -731,7 +738,7 @@ export async function configurePackageIntegrations({
 }
 
 export async function doctorSetup(
-  options: CoreOptions = {},
+  options: SetupInspectionOptions = {},
 ): Promise<SetupStatus> {
   const status = await inspectSetup(options);
   const nodeMajor = Number(process.versions.node.split(".")[0]);
@@ -1336,15 +1343,21 @@ async function inspectLauncher(
 async function inspectCredential(
   paths: SetupPaths,
   env: NodeJS.ProcessEnv,
+  profile?: string,
 ): Promise<DiagnosticCheck> {
-  const connections = rendererConnectionProfiles({ platform: paths.platform, path: paths.credentialPath, env });
+  const connections = rendererConnectionProfiles({
+    platform: paths.platform,
+    path: paths.credentialPath,
+    env,
+  });
   if (
+    profile !== undefined ||
     env.LATEX_RENDER_PROFILE !== undefined ||
     env.LATEX_RENDER_API_KEY !== undefined ||
     (await connections.defaultName()) !== undefined
   ) {
     try {
-      const selected = await connections.resolve();
+      const selected = await connections.resolve(profile);
       return {
         id: "credential",
         status: "pass",
