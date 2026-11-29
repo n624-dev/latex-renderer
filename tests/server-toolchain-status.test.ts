@@ -95,14 +95,36 @@ it.skipIf(process.getuid === undefined)(
           status,
         });
       }
-      await writeFile(aptManifestPath, '{"version":"26.14.0-rc.1","corepack":{"version":"0.36.0"}}');
+      await writeFile(
+        aptManifestPath,
+        '{"version":"26.14.0-rc.1","corepack":{"version":"0.36.0"}}',
+      );
       expect((await serverToolchainStatus(options)).apt).toBeUndefined();
-      await writeFile(aptManifestPath, '{"version":"26.14.0","corepack":{"version":"0.36.0"}}');
+      await writeFile(
+        aptManifestPath,
+        '{"version":"26.14.0","corepack":{"version":"0.36.0"}}',
+      );
       await chmod(aptManifestPath, 0o666);
       expect((await serverToolchainStatus(options)).apt).toBeUndefined();
-      const update = { status: "applied", checkedAt: "2026-11-27T08:00:00.000Z" } as const;
+      const update = {
+        status: "applied",
+        checkedAt: "2026-11-27T08:00:00.000Z",
+      } as const;
       await recordHostRuntimeResult(managedRoot, update);
       expect((await serverToolchainStatus(options)).update).toEqual(update);
+
+      await chmod(aptManifestPath, 0o644);
+      const rollback = {
+        status: "rolled-back",
+        checkedAt: "2026-11-27T09:00:00.000Z",
+      } as const;
+      await recordHostRuntimeResult(managedRoot, rollback);
+      expect(await serverToolchainStatus(options)).toMatchObject({
+        node: { version: "26.13.0" },
+        corepack: { version: "0.36.0" },
+        apt: { status: "available" },
+        update: rollback,
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
