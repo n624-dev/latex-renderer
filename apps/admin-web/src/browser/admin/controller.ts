@@ -125,6 +125,7 @@ export function installAdmin(catalog: AdminCatalog): void {
 
   const load = async () => {
     const generation = ++loadGeneration;
+    controls.stopManagerWatch();
     invalidateKeys();
     err.textContent = "";
     try {

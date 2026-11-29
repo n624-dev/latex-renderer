@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
+import { adminLabels } from "../../apps/admin-web/src/admin-messages.js";
 import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-script.js";
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -15,16 +16,28 @@ import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.m
 import { resolveRuntimeSetting } from "../../packages/server-setup-core/src/runtime-settings.mjs";
 
 const script = localizedAdminScript("ja");
+const messages = adminLabels("ja");
 const origin = "https://renderer.invalid";
 const userId = `user_${"a".repeat(32)}`;
 const accountId = `sa_${"a".repeat(32)}`;
 const requestedId = `sa_${"b".repeat(32)}`;
+const disabledAccountId = `sa_${"d".repeat(32)}`;
+const missingAccountId = `sa_${"e".repeat(32)}`;
+const accountNotFound = {
+  error: {
+    code: "SERVICE_ACCOUNT_NOT_FOUND",
+    message: "Service account does not exist",
+  },
+};
 const fixtureCredential = "issued-credential-fixture-not-a-key";
 const rotatedCredential = "rotated-credential-fixture-not-a-key";
 const fixtureIssuancePath = `/admin/api/v1/service-accounts/${requestedId}/api-keys`;
 const jobId = `job_${"c".repeat(32)}`;
 const retryId = `job_${"f".repeat(32)}`;
 const sourceId = `source_${"d".repeat(32)}`;
+const texApi = "/admin/api/v1/tex-environment";
+const texApplyPath = texApi + "/apply";
+const texOperationsPath = texApi + "/operations/";
 const retentionPath = "/admin/api/v1/backups/retention";
 const latestBackup = "latex-renderer-2026-11-28T02-15-00.000Z.tar.age";
 const verifiedBackup = "latex-renderer-2026-11-27T02-15-00.000Z.tar.age";
@@ -94,12 +107,24 @@ afterAll(async () => {
   await browser?.close();
 });
 
+function holdResponse() {
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { pending, release };
+}
+
 async function fixture(
   kind: string,
-  options: string | { storageQuota: number } = "",
-  pagedOwners = false,
-  pagedAccounts = false,
-  denyStorage = false,
+  {
+    query = "",
+    storageQuota = 524288001,
+    pagedOwners = false,
+    pagedAccounts = false,
+    denyStorage = false,
+    initialError = "",
+  } = {},
 ) {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser, {
@@ -124,6 +149,19 @@ async function fixture(
       body: string | null;
     }> = [];
   const ownerState = { disabled: false };
+  const accountState = { disabled: false, requests: [] as string[] };
+  const laterAccount = { ...account, id: requestedId, name: "別ページの連携" };
+  const disabledAccount = {
+    ...account,
+    id: disabledAccountId,
+    name: "無効な連携",
+    status: "disabled",
+  };
+  const firstAccountPage = Array.from({ length: 50 }, (_, index) => ({
+    ...account,
+    id: `sa_${String(index).padStart(32, "0")}`,
+    name: `連携 ${index + 1}`,
+  }));
   const identity = { userId, displayName: user.display_name, role: "owner" };
   const keyResponse: { wait?: Promise<void>; lose?: boolean } = {};
   const fixtureKey = {
@@ -189,8 +227,7 @@ async function fixture(
     "max_user_storage_bytes",
     {
       maxQueueLength: 32,
-      maxUserStorageBytes:
-        typeof options === "string" ? 524288001 : options.storageQuota,
+      maxUserStorageBytes: storageQuota,
     },
     undefined,
   );
@@ -264,6 +301,13 @@ async function fixture(
         url.pathname === fixtureIssuancePath
       ) {
         await keyResponse.wait;
+        if (url.pathname === fixtureIssuancePath && accountState.disabled) {
+          await route.fulfill({
+            status: 404,
+            json: { error: { ...accountNotFound.error, message: "Active service account does not exist" } },
+          });
+          return;
+        }
         if (keyResponse.lose) {
           const rotated = url.pathname.endsWith("/rotate");
           if (rotated) fixtureKey.revoked_at = "2026-11-29T00:00:00Z";
@@ -351,21 +395,40 @@ async function fixture(
     if (!url.pathname.startsWith("/admin/api/v1")) {
       await route.fulfill({
         contentType: "text/html",
-        body: kind === "docs" ? adminDocsPage() : adminPage(kind),
+        body: url.pathname === "/admin/docs/" ? adminDocsPage() : adminPage(kind),
       });
       return;
     }
     const path = url.pathname.slice("/admin/api/v1".length);
-    if (pagedAccounts && path === "/service-accounts") {
-      const last = { ...account, id: requestedId, name: "別ページの連携" };
-      const items = url.searchParams.has("query")
-        ? url.searchParams.get("query") === last.name ? [last] : []
-        : url.searchParams.has("cursor")
-          ? [last]
-          : Array.from({ length: 50 }, (_, n) => ({
-              ...account, id: `sa_${String(n).padStart(32, "0")}`, name: `連携 ${n}`,
-            }));
-      await route.fulfill({ json: { items, nextCursor: items.length === 50 ? "next-account" : null } });
+    if (pagedAccounts && (path === "/service-accounts" || path.startsWith("/service-accounts/"))) {
+      accountState.requests.push(path + url.search);
+      const last = {
+        ...laterAccount,
+        status: accountState.disabled ? "disabled" : "active",
+      };
+      const accounts = [...firstAccountPage, last, disabledAccount];
+      if (path !== "/service-accounts") {
+        const selected = accounts.find((item) => path === `/service-accounts/${item.id}`);
+        await route.fulfill(selected
+          ? { json: selected }
+          : { status: 404, json: accountNotFound });
+        return;
+      }
+      const search = url.searchParams.get("query") ?? "";
+      const cursor = url.searchParams.get("cursor");
+      if (cursor !== null && cursor !== "next-account") {
+        errors.push(`Unexpected service-account cursor ${cursor}`);
+        await route.fulfill({ status: 400, json: {} });
+        return;
+      }
+      const matching = accounts.filter((item) => item.name.includes(search));
+      const offset = cursor === null ? 0 : 50;
+      await route.fulfill({
+        json: {
+          items: matching.slice(offset, offset + 50),
+          nextCursor: matching.length > offset + 50 ? "next-account" : null,
+        },
+      });
       return;
     }
     if (pagedOwners && path === "/users") {
@@ -403,11 +466,7 @@ async function fixture(
       "/me": identity,
       "/users": { items: [user], nextCursor: null },
       "/service-accounts": { items: [account], nextCursor: "more" },
-      [`/service-accounts/${requestedId}`]: {
-        ...account,
-        id: requestedId,
-        name: "別ページの連携",
-      },
+      [`/service-accounts/${requestedId}`]: laterAccount,
       "/api-keys": { items: keyRows, nextCursor: null },
       "/jobs": { items: [job], nextCursor: null },
       [`/jobs/${jobId}`]: jobState.current,
@@ -518,9 +577,10 @@ async function fixture(
         ? "api-keys"
         : kind === "audit"
           ? "audit-logs"
-          : kind;
+          : kind === "tex"
+            ? "tex-environment"
+            : kind;
   await routeWebFonts(page, origin);
-  const query = typeof options === "string" ? options : "";
   await page.goto(`${origin}/admin/${path}/${query}`);
   if (kind !== "docs") {
     await page.waitForFunction(
@@ -529,7 +589,7 @@ async function fixture(
       undefined,
       { timeout: 15_000 },
     );
-    expect(await page.locator("#error").textContent()).toBe("");
+    expect(await page.locator("#error").textContent()).toBe(initialError);
     expect(errors).toEqual([]);
   }
   return {
@@ -537,6 +597,7 @@ async function fixture(
     errors,
     mutations,
     ownerState,
+    accountState,
     jobState,
     identity,
     keyResponse,
@@ -650,8 +711,7 @@ it.each([false, true])(
   async (disabled) => {
     const { page, errors, mutations, ownerState } = await fixture(
       "accounts",
-      "",
-      true,
+      { pagedOwners: true },
     );
     await page.locator("#account-create").click();
     const select = page.locator('[name="ownerUserId"]');
@@ -824,10 +884,14 @@ it("sends storage limits in bytes when the editor displays MiB", async () => {
 });
 
 it("selects an explicit account outside the first page and keeps scope labels aligned", async () => {
-  const { page, errors, mutations } = await fixture(
-    "keys",
-    `?account=${requestedId}`,
-  );
+  const { page, errors, mutations, accountState } = await fixture("keys", {
+    query: `?account=${requestedId}`,
+    pagedAccounts: true,
+  });
+  expect(accountState.requests).toEqual([
+    "/service-accounts",
+    `/service-accounts/${requestedId}`,
+  ]);
   await page.locator("#key-create").click();
   expect(await page.locator('[name="account"]').inputValue()).toBe(requestedId);
   expect(await page.locator('[name="scope"]:checked').count()).toBe(2);
@@ -880,7 +944,7 @@ it.each(["create", "rotate"])(
   async (operation) => {
     const { page, errors, keyResponse, mutations } = await fixture(
       "keys",
-      `?account=${requestedId}`,
+      { query: `?account=${requestedId}` },
     );
     keyResponse.lose = true;
     if (operation === "create") {
@@ -923,10 +987,7 @@ it.each([
   async (exit, selector) => {
     const { page, errors, mutations } = await fixture(
       "keys",
-      "",
-      false,
-      false,
-      true,
+      { denyStorage: true },
     );
     const copied: string[] = [];
     await page.exposeFunction("recordFixtureCopy", (value: string) => {
@@ -976,10 +1037,7 @@ it.each(["reload", "back", "logout"])(
     const keysPage = `${origin}/admin/api-keys/?account=${requestedId}`;
     const { page, errors, mutations } = await fixture(
       "keys",
-      `?account=${requestedId}`,
-      false,
-      false,
-      exit === "reload",
+      { query: `?account=${requestedId}`, denyStorage: exit === "reload" },
     );
     const issueButton = page.locator("#key-create");
     const originalIssueButton = await issueButton.elementHandle();
@@ -1030,7 +1088,7 @@ it.each(["reload", "back", "logout"])(
 it("keeps the new administrator's list when a post-issuance refresh arrives late", async () => {
   const { page, errors, identity } = await fixture(
     "keys",
-    `?account=${requestedId}`,
+    { query: `?account=${requestedId}` },
   );
   let releasePreviousRefresh = () => {};
   const previousRefresh = new Promise<void>((resolve) => {
@@ -1122,7 +1180,7 @@ it("keeps the new administrator's list when a post-issuance refresh arrives late
 it("discards an in-flight issuance response after the administrator changes", async () => {
   const { page, errors, identity, mutations, keyResponse } = await fixture(
     "keys",
-    `?account=${requestedId}`,
+    { query: `?account=${requestedId}` },
   );
   let releaseResponse = () => {};
   keyResponse.wait = new Promise<void>((resolve) => {
@@ -1200,18 +1258,363 @@ it.each([
   },
 );
 
-it("pages and searches API key accounts beyond the first 50 results", async () => {
-  const { page, errors } = await fixture("keys", "", false, true);
+it("pages by cursor and searches API key accounts beyond the first 50 results", async () => {
+  const { page, errors, accountState } = await fixture("keys", {
+    pagedAccounts: true,
+  });
   await page.locator("#key-create").click();
   const select = page.locator('[name="account"]');
+  const next = page.locator("[data-account-next]");
+  const search = page.locator("[data-account-search]");
+  const later = select.locator(`option[value="${requestedId}"]`);
   expect(await select.locator("option").count()).toBe(50);
-  await page.locator("[data-account-next]").click();
-  await select.locator(`option[value="${requestedId}"]`).waitFor({ state: "attached" });
+  expect(await later.count()).toBe(0);
+
+  const query = page.locator("[data-account-query]");
+  await query.fill("別ページ");
+  await search.click();
+  await later.waitFor({ state: "attached" });
+  expect(await select.locator("option").count()).toBe(3);
+  expect(await next.isDisabled()).toBe(true);
   await select.selectOption(requestedId);
-  await page.locator("[data-account-query]").fill("別ページの連携");
-  await page.locator("[data-account-search]").click();
-  await expect.poll(() => select.locator("option").count()).toBe(2);
+
+  await query.clear();
+  await search.click();
+  await expect.poll(() => next.isEnabled()).toBe(true);
   expect(await select.inputValue()).toBe(requestedId);
+
+  await next.click();
+  await expect.poll(() => search.isEnabled()).toBe(true);
+  expect(await next.isDisabled()).toBe(true);
+  expect(await select.locator("option").count()).toBe(2);
+  expect(
+    await select.locator(`option[value="${disabledAccountId}"]`).count(),
+  ).toBe(0);
+  expect(await select.inputValue()).toBe(requestedId);
+
+  expect(accountState.requests).toEqual([
+    "/service-accounts",
+    "/service-accounts?" +
+      new URLSearchParams({ pageSize: "50", query: "別ページ" }).toString(),
+    "/service-accounts?pageSize=50",
+    "/service-accounts?pageSize=50&cursor=next-account",
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it.each([
+  [disabledAccountId, messages("theSpecifiedServiceAccountIsDisabled")],
+  [
+    missingAccountId,
+    "[SERVICE_ACCOUNT_NOT_FOUND] Service account does not exist",
+  ],
+])(
+  "rejects a disabled or missing URL preselection (%s)",
+  async (id, message) => {
+    const { page, errors, accountState, mutations } = await fixture("keys", {
+      query: `?account=${id}`,
+      pagedAccounts: true,
+      initialError: message,
+    });
+    expect(await page.locator("#error").isVisible()).toBe(true);
+    expect(await page.locator("#key-create").count()).toBe(0);
+    expect(accountState.requests).toEqual([
+      "/service-accounts",
+      `/service-accounts/${id}`,
+    ]);
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("reports a rejected key issuance for an account disabled after selection", async () => {
+  const { page, errors, accountState, mutations } = await fixture("keys", {
+    query: `?account=${requestedId}`,
+    pagedAccounts: true,
+  });
+  await page.locator("#key-create").click();
+  const dialog = page.getByRole("dialog");
+  const select = dialog.locator('[name="account"]');
+  const submit = dialog.locator('button[type="submit"]');
+  expect(await select.inputValue()).toBe(requestedId);
+  await dialog.locator('[name="name"]').fill("Disabled account");
+  accountState.disabled = true;
+  await submit.click();
+  await dialog
+    .getByRole("alert")
+    .filter({ hasText: "[SERVICE_ACCOUNT_NOT_FOUND]" })
+    .waitFor();
+  expect(await submit.isEnabled()).toBe(true);
+  expect(await page.locator("[data-issued-credential]").count()).toBe(0);
+  expect(mutations.map(({ path }) => path)).toEqual([fixtureIssuancePath]);
+
+  await dialog.locator("[data-account-query]").fill("別ページ");
+  await dialog.locator("[data-account-search]").click();
+  await dialog
+    .locator("[data-account-error]")
+    .filter({ hasText: messages("noData") })
+    .waitFor();
+  expect(await select.locator(`option[value="${requestedId}"]`).count()).toBe(
+    0,
+  );
+  expect(await select.inputValue()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it("submits a pending TeX operation once and restores the confirmation after a request failure", async () => {
+  const { page, errors } = await fixture("tex");
+  const response = holdResponse();
+  const requests: Array<{
+    method: string;
+    csrf: string | undefined;
+    reason: string;
+  }> = [];
+  await page.route(origin + texApplyPath, async (route) => {
+    const request = route.request();
+    const { reason } = request.postDataJSON() as { reason: string };
+    requests.push({
+      method: request.method(),
+      csrf: request.headers()["x-csrf-token"],
+      reason,
+    });
+    await response.pending;
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "TEX_MANAGER_UNAVAILABLE",
+          message: "TeX Manager unavailable",
+        },
+      },
+    });
+  });
+
+  await page.locator("#tex-apply").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("textarea").fill("Verify a failed TeX request");
+  const submit = dialog.locator('button[type="submit"]');
+  try {
+    await submit.dblclick();
+    expect(await submit.isDisabled()).toBe(true);
+    await dialog
+      .locator("form")
+      .evaluate((form: HTMLFormElement) => form.requestSubmit());
+    expect(await dialog.locator("[data-dialog-cancel]").isDisabled()).toBe(
+      true,
+    );
+    expect(await dialog.locator(".dialog-close").isDisabled()).toBe(true);
+  } finally {
+    response.release();
+  }
+  await dialog
+    .getByRole("alert")
+    .filter({ hasText: "[TEX_MANAGER_UNAVAILABLE] TeX Manager unavailable" })
+    .waitFor();
+  expect(await submit.isEnabled()).toBe(true);
+  expect(await dialog.locator("[data-dialog-cancel]").isEnabled()).toBe(true);
+  expect(await dialog.locator(".dialog-close").isEnabled()).toBe(true);
+  expect(requests).toEqual([
+    {
+      method: "POST",
+      csrf: "fixture-csrf",
+      reason: "Verify a failed TeX request",
+    },
+  ]);
+  await submit.click();
+  await dialog
+    .getByRole("alert")
+    .filter({ hasText: "TeX Manager unavailable" })
+    .waitFor();
+  expect(requests).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
+it.each(["operation failed", "monitor unavailable"])(
+  "shows an error and restores TeX operation controls when %s",
+  async (failure) => {
+    const { page, errors } = await fixture("tex");
+    const operation = { id: "texop_fixture", status: "running" };
+    const firstPoll = holdResponse();
+    let polls = 0;
+    await page.evaluate(() => {
+      const setTimer = window.setTimeout.bind(window);
+      window.setTimeout = ((
+        handler: TimerHandler,
+        timeout?: number,
+        ...args: unknown[]
+      ) =>
+        setTimer(
+          handler,
+          timeout === 1_500 || timeout === 1_000 ? 5 : timeout,
+          ...args,
+        )) as typeof window.setTimeout;
+    });
+    await page.route(origin + texApplyPath, (route) =>
+      route.fulfill({ status: 202, json: operation }),
+    );
+    await page.route(
+      origin + texOperationsPath + operation.id,
+      async (route) => {
+        polls++;
+        await firstPoll.pending;
+        await route.fulfill(
+          failure === "operation failed"
+            ? {
+                json: {
+                  ...operation,
+                  status: "failed",
+                  error: "TeX verification failed",
+                },
+              }
+            : { status: 503, json: {} },
+        );
+      },
+    );
+
+    const apply = page.locator("#tex-apply");
+    await apply.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("textarea").fill("Verify TeX monitoring");
+    try {
+      await dialog.locator('button[type="submit"]').click();
+      await expect.poll(() => polls).toBe(1);
+      expect(await apply.isDisabled()).toBe(true);
+      expect(await page.locator("#tex-cleanup").isDisabled()).toBe(true);
+    } finally {
+      firstPoll.release();
+    }
+    await page
+      .locator("#error")
+      .filter({
+        hasText:
+          failure === "operation failed"
+            ? "TeX verification failed"
+            : messages("couldNotReconnectToTheAdmin"),
+      })
+      .waitFor();
+    await expect.poll(() => apply.isEnabled()).toBe(true);
+    expect(await page.locator("#tex-cleanup").isEnabled()).toBe(true);
+    expect(await page.locator("#tex-rollback").isDisabled()).toBe(true);
+    expect(polls).toBe(failure === "operation failed" ? 1 : 40);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("ignores stale TeX polling responses on refresh and aborts monitoring on navigation", async () => {
+  const { page, errors } = await fixture("tex");
+  const stale = { id: "texop_stale", status: "running" };
+  const current = { id: "texop_current", status: "running" };
+  let stalePolls = 0;
+  let currentPolls = 0;
+  await page.route(origin + texApplyPath, (route) =>
+    route.fulfill({ status: 202, json: stale }),
+  );
+  await page.route(origin + texOperationsPath + stale.id, (route) => {
+    stalePolls++;
+    return route.fulfill({
+      json: { ...stale, status: "failed", error: "Obsolete TeX failure" },
+    });
+  });
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({ json: { activeOperationId: current.id } }),
+  );
+  await page.route(origin + texOperationsPath + current.id, (route) => {
+    currentPolls++;
+    return route.fulfill({ json: current });
+  });
+  await page.evaluate(
+    ({ staleId, currentId, operationsPath }) => {
+      const fetchResponse = window.fetch.bind(window);
+      let currentRequests = 0;
+      window.fetch = async (input, init) => {
+        const response = await fetchResponse(input, init);
+        const path = new URL(response.url).pathname;
+        if (
+          path === operationsPath + staleId ||
+          (path === operationsPath + currentId && ++currentRequests === 2)
+        ) {
+          const read = response.text.bind(response);
+          response.text = async () => {
+            const body = await read();
+            const id = path.slice(operationsPath.length);
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                sessionStorage.setItem(id, "aborted");
+              },
+              { once: true },
+            );
+            // The network read has finished, so aborting fetch alone cannot discard this body.
+            await new Promise<void>((resolve) => {
+              document.addEventListener("release-" + id, () => resolve(), {
+                once: true,
+              });
+              document.body.dataset.pendingOperation = id;
+            });
+            requestAnimationFrame(() => {
+              document.body.dataset.settledOperation = id;
+            });
+            return body;
+          };
+        }
+        return response;
+      };
+    },
+    {
+      staleId: stale.id,
+      currentId: current.id,
+      operationsPath: texOperationsPath,
+    },
+  );
+
+  await page.locator("#tex-apply").click();
+  await page.locator("dialog textarea").fill("Start the original monitor");
+  await page.locator('dialog button[type="submit"]').click();
+  await page.locator(`body[data-pending-operation="${stale.id}"]`).waitFor();
+
+  const session = holdResponse();
+  let refreshing = false;
+  await page.route(
+    origin + "/auth/session",
+    async (route) => {
+      refreshing = true;
+      await session.pending;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.locator("#refresh").click();
+    await expect.poll(() => refreshing).toBe(true);
+    await page.evaluate(
+      (id) => document.dispatchEvent(new Event("release-" + id)),
+      stale.id,
+    );
+    await expect
+      .poll(() => page.locator("body").getAttribute("data-settled-operation"))
+      .toBe(stale.id);
+    expect(
+      await page.evaluate((id) => sessionStorage.getItem(id), stale.id),
+    ).toBe("aborted");
+    expect(await page.locator("#error").textContent()).toBe("");
+  } finally {
+    session.release();
+  }
+
+  await page.locator(`[data-operation-id="${current.id}"]`).waitFor();
+  await page.locator(`body[data-pending-operation="${current.id}"]`).waitFor();
+  expect(currentPolls).toBe(2);
+  await page.locator('nav a[href="/admin/docs/"]').click();
+  await page.waitForURL(origin + "/admin/docs/");
+  expect(
+    await page.evaluate((id) => sessionStorage.getItem(id), current.id),
+  ).toBe("aborted");
+
+  await page.locator('nav a[href="/admin/tex-environment/"]').click();
+  await page.locator(`[data-operation-id="${current.id}"]`).waitFor();
+  await expect.poll(() => currentPolls, { timeout: 5_000 }).toBe(4);
+  expect(stalePolls).toBe(1);
+  expect(await page.locator("#error").textContent()).toBe("");
   expect(errors).toEqual([]);
 });
 
@@ -1279,7 +1682,7 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
 });
 
 it("opens the newly created Job after an administrator retry", async () => {
-  const { page, errors, mutations, jobState } = await fixture("jobs", `?job=${jobId}`);
+  const { page, errors, mutations, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
   await page.locator("#job-technical").waitFor({ state: "attached" });
   jobState.current = { ...job, status: "failed" };
   await page.locator("#refresh").click();
@@ -1297,7 +1700,7 @@ it("opens the newly created Job after an administrator retry", async () => {
 });
 
 it("keeps a job's chosen disclosures across a status refresh", async () => {
-  const { page, errors, jobState } = await fixture("jobs", `?job=${jobId}`);
+  const { page, errors, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
   await page.locator("#job-technical").waitFor({ state: "attached" });
   await page.locator("#job-technical summary").click();
   await page.locator("#artifact-panel summary").click();
@@ -1328,7 +1731,7 @@ it("logs out from the static API documentation with session-specific CSRF", asyn
 });
 
 it("navigates ungenerated pages, retries a pending PNG and does not fetch untouched pages", async () => {
-  const { page, errors, jobState } = await fixture("jobs", `?job=${jobId}`);
+  const { page, errors, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
   const requested: number[] = [];
   await page.route("**/admin/api/v1/jobs/*/previews/*", async (route) => {
     const number = Number(/page-(\d+)\.png/.exec(route.request().url())?.[1]);
@@ -1388,7 +1791,7 @@ it.each([
   async (state, retryable, notice) => {
     const { page, errors, mutations, jobState } = await fixture(
       "jobs",
-      `?job=${jobId}`,
+      { query: `?job=${jobId}` },
     );
     const jobPath = `/admin/api/v1/jobs/${jobId}`;
     const pdfUrl = `${jobPath}/artifacts/result.pdf`;
