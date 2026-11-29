@@ -178,7 +178,15 @@ export interface UploadedSource {
   files: number;
 }
 
-export interface RenderOptions extends ClientCoreOptions {
+interface RenderSubmissionOptions extends ClientCoreOptions {
+  /** Reuse with the same render inputs after a lost Job submission reply. */
+  idempotencyKey?: string | undefined;
+}
+
+export const renderIdempotencyKeyPattern =
+  /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
+
+export interface RenderOptions extends RenderSubmissionOptions {
   entrypoint?: string;
   outputDirectory?: string;
   pollIntervalMs?: number;
@@ -221,9 +229,7 @@ export async function renderProject(
       client,
       source.sourceId,
       entrypoint,
-      options.outputs,
-      options.engine,
-      options.signal,
+      options,
     );
     const outputDirectory =
       requestedOutput ?? resolve(join(prepared.outputRoot, ".render"));
@@ -287,14 +293,10 @@ export async function compileProjectPdf(
     const engine =
       options.engine ?? (await resolveLocalTexEngine(root, zip, entrypoint));
     const source = await reserveAndUploadSource(client, zip, archive, options);
-    const ticket = await startSourceJob(
-      client,
-      source.sourceId,
-      entrypoint,
-      undefined,
+    const ticket = await startSourceJob(client, source.sourceId, entrypoint, {
       engine,
-      options.signal,
-    );
+      signal: options.signal,
+    });
     jobId = ticket.jobId;
     options.onEvent?.({ type: "job.queued", jobId: ticket.jobId });
     const settled = await pollUntilTerminal(client, ticket, options);
@@ -441,15 +443,13 @@ export async function createSourceRenderJob(
   client: ClientTransport,
   sourceId: string,
   entrypoint = "main.tex",
-  options: ClientCoreOptions = {},
+  options: RenderSubmissionOptions = {},
 ): Promise<JobResponse> {
   const ticket = await startSourceJob(
     client,
     sourceId,
     validateEntrypointPath(entrypoint),
-    options.outputs,
-    options.engine,
-    options.signal,
+    options,
   );
   options.onEvent?.({ type: "job.queued", jobId: ticket.jobId });
   return readAcceptedJob(client, ticket, options.signal);
@@ -461,9 +461,12 @@ export async function readAcceptedJob(
   signal?: AbortSignal,
 ): Promise<JobResponse> {
   try {
-    signal?.throwIfAborted();
-    return await client.job(ticket.jobId, ticket.jobTicket, { signal });
-  } catch (cause) {
+    return await abortable(signal, () =>
+      client.job(ticket.jobId, ticket.jobTicket, { signal }),
+    );
+  } catch (error) {
+    const reason: unknown = signal?.reason;
+    const cause = reason instanceof AppError ? reason : error;
     throw new AppError(
       cause instanceof AppError ? cause.code : "RENDER_STATUS_UNAVAILABLE",
       `Job ${ticket.jobId} was accepted. Check its status before submitting again.`,
@@ -482,20 +485,33 @@ export function acceptedJobRecovery(error: unknown) {
   return { jobId, lastStatus: status.success ? status.data : null };
 }
 
+export function renderFailureRecovery(error: unknown) {
+  const accepted = acceptedJobRecovery(error);
+  const { admissionUncertain, idempotencyKey, sourceId } =
+    (error instanceof AppError ? error.details : undefined) ?? {};
+  if (
+    admissionUncertain !== true ||
+    typeof idempotencyKey !== "string" ||
+    !renderIdempotencyKeyPattern.test(idempotencyKey)
+  )
+    return accepted;
+  return {
+    ...accepted,
+    admissionUncertain: true as const,
+    idempotencyKey,
+    ...(typeof sourceId === "string" && /^source_[a-f0-9]{32}$/.test(sourceId)
+      ? { sourceId }
+      : {}),
+  };
+}
+
 export async function renderSource(
   client: ClientTransport,
   sourceId: string,
   options: RenderOptions = {},
 ): Promise<RenderProjectResult> {
   const entrypoint = validateEntrypointPath(options.entrypoint ?? "main.tex"),
-    ticket = await startSourceJob(
-      client,
-      sourceId,
-      entrypoint,
-      options.outputs,
-      options.engine,
-      options.signal,
-    );
+    ticket = await startSourceJob(client, sourceId, entrypoint, options);
   const completed = await completeAcceptedRender(
     client,
     ticket,
@@ -784,23 +800,59 @@ async function reserveAndUploadSource(
   };
 }
 
-function startSourceJob(
+async function startSourceJob(
   client: ClientTransport,
   sourceId: string,
   entrypoint: string,
-  outputs: readonly RenderOutput[] = ["pdf"],
-  engine?: RenderEngine,
-  signal?: AbortSignal,
+  {
+    idempotencyKey = randomUUID(),
+    outputs = ["pdf"],
+    engine,
+    signal,
+  }: RenderSubmissionOptions,
 ): Promise<SourceRenderResponse> {
   signal?.throwIfAborted();
-  return client.createSourceJob(
-    sourceId,
-    entrypoint,
-    randomUUID(),
-    outputs,
-    engine,
-    { signal },
-  );
+  if (!renderIdempotencyKeyPattern.test(idempotencyKey))
+    throw new AppError(
+      "INVALID_IDEMPOTENCY_KEY",
+      "Invalid render idempotency key",
+      400,
+    );
+  try {
+    return await abortable(signal, () =>
+      client.createSourceJob(
+        sourceId,
+        entrypoint,
+        idempotencyKey,
+        outputs,
+        engine,
+        { signal },
+      ),
+    );
+  } catch (error) {
+    const reason: unknown = signal?.reason;
+    const cause = reason instanceof AppError ? reason : error;
+    if (
+      !signal?.aborted &&
+      cause instanceof AppError &&
+      cause.status < 500 &&
+      cause.status !== 408 &&
+      !["IDEMPOTENCY_INCOMPLETE", "IDEMPOTENCY_IN_PROGRESS"].includes(
+        cause.code,
+      )
+    )
+      throw error;
+    const accepted = acceptedJobRecovery(error);
+    const source = /^source_[a-f0-9]{32}$/.test(sourceId)
+      ? ` for Source ${sourceId}`
+      : "";
+    throw new AppError(
+      cause instanceof AppError ? cause.code : "RENDER_ADMISSION_UNCERTAIN",
+      `Job admission is uncertain. ${accepted ? `Check Job ${accepted.jobId}` : "Check by Job ID if known"}, or replay the same render request${source} with idempotency key ${idempotencyKey} within 24 hours of submission.`,
+      cause instanceof AppError ? cause.status : 503,
+      { ...accepted, admissionUncertain: true, idempotencyKey, sourceId },
+    );
+  }
 }
 
 export async function createProjectArchive(

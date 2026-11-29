@@ -980,6 +980,46 @@ describe("local MCP v2", () => {
     expect(JSON.stringify(result)).not.toContain(secret);
     expect(JSON.stringify(result)).toContain("Internal server error");
   });
+
+  it("surfaces the lost admission reply and replay key on the MCP wire", async () => {
+    const idempotencyKey = "fixture-admission-replay-key";
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("fetch failed"));
+    try {
+      const client = new RendererClient(
+        "https://renderer.example.test",
+        secret,
+      );
+      const connection = await connect(
+        createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
+      );
+      const result = await connection.request("tools/call", {
+        name: "create_render_job",
+        arguments: { sourceId, idempotencyKey },
+      });
+      expect(
+        new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Idempotency-Key"),
+      ).toBe(idempotencyKey);
+      expect(result).toMatchObject({
+        isError: true,
+        structuredContent: {
+          error: {
+            code: "RENDER_ADMISSION_UNCERTAIN",
+            admissionUncertain: true,
+            idempotencyKey,
+            sourceId,
+          },
+        },
+      });
+      expect(asRecordArray(asRecord(result).content)[0]?.text).toContain(
+        idempotencyKey,
+      );
+      expect(JSON.stringify(result)).not.toContain(secret);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 });
 
 async function connect(value: McpOperations): Promise<McpConnection> {

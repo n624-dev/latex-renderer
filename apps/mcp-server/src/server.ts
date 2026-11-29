@@ -95,7 +95,10 @@ export function createLatexRendererMcpServer(
         openWorldHint: false,
       },
     },
-    async ({ sourceId, entrypoint, outputs, engine }, { mcpReq: { signal } }) =>
+    async (
+      { sourceId, entrypoint, outputs, engine, idempotencyKey },
+      { mcpReq: { signal } },
+    ) =>
       runTool("create_render_job", () =>
         operations.createRenderJob(
           sourceId,
@@ -103,6 +106,7 @@ export function createLatexRendererMcpServer(
           outputs,
           engine,
           signal,
+          idempotencyKey,
         ),
       ),
   );
@@ -122,7 +126,7 @@ export function createLatexRendererMcpServer(
       },
     },
     async (
-      { directory, entrypoint, outputs, engine },
+      { directory, entrypoint, outputs, engine, idempotencyKey },
       { mcpReq: { signal } },
     ) =>
       runTool("render_project", () =>
@@ -132,6 +136,7 @@ export function createLatexRendererMcpServer(
           outputs,
           engine,
           signal,
+          idempotencyKey,
         ),
       ),
   );
@@ -615,6 +620,12 @@ async function runTool(
 }
 
 function shortSummary(output: McpToolOutput): string {
+  if (
+    !output.success &&
+    output.error?.admissionUncertain &&
+    !output.error.jobId
+  )
+    return `${output.operation} failed (${output.error.code}). ${output.error.message}`;
   if (!output.success)
     return output.error?.jobId
       ? `${output.operation} failed (${output.error.code}). The server Job was not canceled by this client. Call get_render_status with jobId ${output.error.jobId} (last observed status: ${output.error.lastStatus ?? "unknown"}).`

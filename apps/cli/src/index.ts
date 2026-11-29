@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { RendererClient } from "@latex-renderer/api-client";
 import {
-  acceptedJobRecovery,
+  renderFailureRecovery,
   compileProjectPdf,
   downloadJobArtifacts,
   openLocalTarget,
@@ -465,6 +465,10 @@ program
   .command("render")
   .argument("[path]", humanText("projectDirectoryOrZip"))
   .option("--source <id>", humanText("reuseAnUploadedSource"))
+  .option(
+    "--idempotency-key <key>",
+    "reuse with the same render inputs after a lost reply",
+  )
   .option("--entrypoint <path>", humanText("texEntrypoint"), "main.tex")
   .option("--output <directory>", humanText("outputDirectory"))
   .option("--svg", humanText("alsoExportEachOutermostMathAnd"))
@@ -476,6 +480,7 @@ program
         open?: boolean;
         svg?: boolean;
         source?: string;
+        idempotencyKey?: string;
         entrypoint: string;
         output?: string;
       },
@@ -486,9 +491,9 @@ program
           "Specify either a project path or --source, not both",
           400,
         );
-      const client = await configuredClient(),
-        renderOptions = {
+      const renderOptions = {
           entrypoint: options.entrypoint,
+          idempotencyKey: options.idempotencyKey,
           outputs:
             options.svg === true
               ? (["pdf", "svg"] as const)
@@ -498,11 +503,15 @@ program
             : { outputDirectory: options.output }),
           ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
         },
-        result = await runLocalRenderOperation((signal) =>
-          options.source === undefined
+        result = await runLocalRenderOperation(async (signal) => {
+          const client = await configuredClient();
+          return options.source === undefined
             ? renderProject(client, path ?? ".", { ...renderOptions, signal })
-            : renderSource(client, options.source, { ...renderOptions, signal }),
-        );
+            : renderSource(client, options.source, {
+                ...renderOptions,
+                signal,
+              });
+        });
       const pdf = result.artifacts.pdf;
       if (
         options.open === true &&
@@ -910,13 +919,16 @@ function normalizeError(error: unknown): {
   status?: number;
   jobId?: string;
   lastStatus?: string | null;
+  admissionUncertain?: true;
+  idempotencyKey?: string;
+  sourceId?: string;
 } {
   if (error instanceof AppError)
     return {
       code: error.code,
       message: error.message,
       status: error.status,
-      ...acceptedJobRecovery(error),
+      ...renderFailureRecovery(error),
     };
   if (error instanceof CommanderError)
     return {
