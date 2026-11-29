@@ -236,6 +236,7 @@ export const authoringGuideToolDefinition = {
 function rendererMcpRenderToolDefinitions(
   translate: RendererMcpTranslate,
   maxSourceUploadBytes: number,
+  includeZipLimits: boolean,
 ) {
   const targetPdf = z
     .object({ jobId, pdfSha256: z.string().regex(/^[a-f0-9]{64}$/) })
@@ -1235,6 +1236,12 @@ function rendererMcpRenderToolDefinitions(
                     files: z.number().int().positive(),
                     fileBytes: z.number().int().positive(),
                     chunkBytes: z.number().int().positive(),
+                    ...(includeZipLimits
+                      ? {
+                          maxZipEntries: z.int().positive(),
+                          maxExtractedBytes: z.int().positive(),
+                        }
+                      : {}),
                   })
                   .strict(),
               })
@@ -2530,9 +2537,14 @@ export function pdfInspectionToolResult(
 export function rendererMcpToolDefinitions(
   maxSourceUploadBytes: number,
   translate: RendererMcpTranslate = rendererMcpEnglishText,
+  includeZipLimits = false,
 ) {
   return {
-    ...rendererMcpRenderToolDefinitions(translate, maxSourceUploadBytes),
+    ...rendererMcpRenderToolDefinitions(
+      translate,
+      maxSourceUploadBytes,
+      includeZipLimits,
+    ),
     ...rendererMcpEnvironmentToolDefinitions(translate),
     ...rendererMcpProjectToolDefinitions(translate),
   } satisfies Record<RendererMcpTool, unknown>;

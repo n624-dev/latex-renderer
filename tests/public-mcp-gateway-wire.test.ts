@@ -481,14 +481,19 @@ describe("public gateway wire", () => {
       fileBytes: instanceMaxBytes,
       chunkBytes: 512 * 1024,
     };
-    const limitsResult = {
-      result: {
-        structuredContent: { result: { capabilities: { sourceLimits } } },
-      },
-    };
-    expect(capabilities).toMatchObject(limitsResult);
-    expect(await gateway.call("get_renderer_capabilities", {})).toMatchObject(
-      limitsResult,
+    const limitsPath =
+      "result.structuredContent.result.capabilities.sourceLimits";
+    expect(capabilities).toHaveProperty(limitsPath, {
+      ...sourceLimits,
+      maxZipEntries: 600,
+      maxExtractedBytes: 30 * 1024 ** 2,
+    });
+    expect(capabilities.result.content[0]?.text).toContain(
+      "ZIP limits allow up to 600 entries and 31457280 extracted bytes.",
+    );
+    expect(await gateway.call("get_renderer_capabilities", {})).toHaveProperty(
+      limitsPath,
+      sourceLimits,
     );
     const accepted = { result: { structuredContent: { success: true } } };
     const files = sourceLimitFiles(101);
