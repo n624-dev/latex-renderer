@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "未保存の編集を復元",
+    discardUnsaved: "未保存の編集を破棄",
     reviewConflict: "編集の競合を確認",
     saveUnsavedCopy: "原稿のコピーを保存",
     currentServerFile: "サーバー上の版",

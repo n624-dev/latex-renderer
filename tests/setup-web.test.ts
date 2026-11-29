@@ -14,7 +14,7 @@ import {
   createSetupWebServer,
   type SetupWebActions,
   type SetupWebServer,
-} from "@latex-renderer/setup-web";
+} from "../packages/setup-web/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 
 describe("Local Setup Web UI", () => {
@@ -43,7 +43,16 @@ describe("Local Setup Web UI", () => {
     expect(html).toContain('src="/assets/setup.js"');
     expect(html).not.toMatch(/<script(?![^>]+src=)/);
     expect(html).not.toContain(new URL(web.bootstrapUrl).hash.slice(1));
-    const script = await (await fetch(`${web.origin}/assets/setup.js`)).text();
+    const asset = await fetch(`${web.origin}/assets/setup.js`);
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get("content-type")).toBe(
+      "text/javascript; charset=utf-8",
+    );
+    expect(asset.headers.get("cache-control")).toContain("no-store");
+    expect(asset.headers.get("content-security-policy")).toBe(
+      response.headers.get("content-security-policy"),
+    );
+    const script = await asset.text();
     expect(() => new Script(script)).not.toThrow();
   });
 

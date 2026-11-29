@@ -741,12 +741,38 @@ describe("user Web application API", () => {
       source_id: source.sourceId,
       outputs_json: '["pdf","svg"]',
     });
+    const setSucceeded = fixture.database.raw.prepare(
+      "UPDATE jobs SET status='succeeded',updated_at=?,completed_at=? WHERE id=?",
+    );
+    setSucceeded.run(now, now, rerendered.jobId);
+    const jobsBeforeDenial = fixture.database.raw
+      .prepare("SELECT * FROM jobs ORDER BY id")
+      .all();
+    for (const [method, path] of [
+      ["POST", `${rendered.jobId}/cancel`],
+      ["DELETE", rendered.jobId],
+      ["DELETE", rerendered.jobId],
+      ["POST", `${rerendered.jobId}/retry`],
+    ] as const) {
+      const denied = await fixture.app.request(`/app/api/v1/jobs/${path}`, {
+        method,
+        headers: {
+          ...mutation("other"),
+          "Idempotency-Key": "web-other-owner-job-retry",
+        },
+        ...(method === "POST" ? { body: "{}" } : {}),
+      });
+      expect(denied.status, `${method} ${path}`).toBe(404);
+      await expect(denied.json()).resolves.toMatchObject({
+        error: { code: "JOB_NOT_FOUND" },
+      });
+    }
+    expect(
+      fixture.database.raw.prepare("SELECT * FROM jobs ORDER BY id").all(),
+    ).toEqual(jobsBeforeDenial);
+
     const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
-    fixture.database.raw
-      .prepare(
-        "UPDATE jobs SET status='succeeded',updated_at=?,completed_at=? WHERE id=?",
-      )
-      .run(old, old, rerendered.jobId);
+    setSucceeded.run(old, old, rerendered.jobId);
     const expired = await fixture.app.request(
       `/app/api/v1/jobs/${rerendered.jobId}/access-ticket`,
       { method: "POST", headers, body: "{}" },
@@ -763,11 +789,6 @@ describe("user Web application API", () => {
     expect(hidden.status).toBe(404);
 
     expect(fixture.database.apiKeys.revoke(principal.api_key_id, now)).toBe(0);
-    const otherUserDeletion = await fixture.app.request(
-      `/app/api/v1/jobs/${rendered.jobId}`,
-      { method: "DELETE", headers: mutation("other") },
-    );
-    expect(otherUserDeletion.status).toBe(404);
     const activeDeletion = await fixture.app.request(
       `/app/api/v1/jobs/${rendered.jobId}`,
       { method: "DELETE", headers },

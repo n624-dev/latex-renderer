@@ -217,6 +217,8 @@
   "filter": "Filtrar",
   "filters": "Filtros",
   "finished": "Fin",
+  "firstPagePreviewFailed": "No se pudo generar la vista previa de la primera página.",
+  "firstPagePreviewMissing": "La vista previa de la primera página no está disponible.",
   "fonts": "Fuentes",
   "generalPurposeCli": "CLI de uso general",
   "getSvgLog": "Obtener registro SVG",

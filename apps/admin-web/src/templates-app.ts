@@ -238,6 +238,14 @@ export function appProjectEditorPage(
         </div>
       </div>
       ${fileDialog}${settings}${previewSettings}
+      <dialog id="editor-recovery-dialog" aria-labelledby="editor-recovery-title" aria-describedby="editor-recovery-path editor-recovery-status">
+        <h2 id="editor-recovery-title" data-editor-message="unsaved"></h2>
+        <p id="editor-recovery-path"></p>
+        <p id="editor-recovery-status" role="status"></p>
+        <button id="editor-recovery-restore" type="button" data-editor-message="restoreUnsaved"></button>
+        <button id="editor-recovery-copy" type="button" class="secondary" data-editor-message="saveUnsavedCopy"></button>
+        <button id="editor-recovery-discard" type="button" class="ghost" data-editor-message="discardUnsaved"></button>
+      </dialog>
       <dialog id="editor-conflict-dialog" aria-labelledby="editor-conflict-title">
         <h2 id="editor-conflict-title" data-editor-message="reviewConflict"></h2>
         <p id="editor-conflict-path"></p>

@@ -217,6 +217,8 @@
   "filter": "Filtrovat",
   "filters": "Filtry",
   "finished": "Dokončení",
+  "firstPagePreviewFailed": "Náhled první stránky se nepodařilo vytvořit.",
+  "firstPagePreviewMissing": "Náhled první stránky není k dispozici.",
   "fonts": "Písma",
   "generalPurposeCli": "Univerzální CLI",
   "getSvgLog": "Získat protokol SVG",

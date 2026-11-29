@@ -225,6 +225,7 @@ async function establishSession(fetcher: Fetcher) {
   csrfToken = session.csrfToken;
   const me = (await json(fetcher, "/app/api/v1/me")) as {
     isAdmin: boolean;
+    userId?: string;
     displayLocale?: DisplayLocale | null;
     resolvedDisplayLocale?: string;
     sourceLimits?: unknown;
@@ -1218,7 +1219,7 @@ function installJob(fetcher: Fetcher) {
         jobActionLabels.delete,
         async () => {
           await json(fetcher, path, { method: "DELETE" });
-          location.assign("/app/jobs/");
+          location.assign("/app/history/");
         },
         jobActionLabels.deleteConfirmation,
       );
@@ -1648,6 +1649,7 @@ export function installApp(
         await editor.installEditor(
           (url, init) => json(fetcher, url, init),
           selected ?? authenticated.resolvedDisplayLocale,
+          authenticated.userId,
         );
       }
     })

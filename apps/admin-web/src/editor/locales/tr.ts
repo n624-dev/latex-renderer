@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "Kaydedilmemiş düzenlemeleri geri yükle",
+    discardUnsaved: "Kaydedilmemiş düzenlemeleri at",
     reviewConflict: "Düzenleme çakışmasını incele",
     saveUnsavedCopy: "Bir kopyasını kaydet",
     currentServerFile: "Sunucudaki sürüm",

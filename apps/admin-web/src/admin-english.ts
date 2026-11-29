@@ -246,6 +246,8 @@ export const english = {
   filter: "Filter",
   filters: "Filters",
   finished: "Finished",
+  firstPagePreviewFailed: "The first-page preview could not be generated.",
+  firstPagePreviewMissing: "The first-page preview is unavailable.",
   fonts: "Fonts",
   generalPurposeCli: "General-purpose CLI",
   getSvgLog: "Get SVG log",
