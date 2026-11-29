@@ -350,6 +350,7 @@ export function modelReadableContent(
       return textContent([
         `PDF byte equality: ${String(result.samePdfBytes === true)}.`,
         `Extracted text: ${stringField(result, "extractedText")}. Fonts: ${stringField(result, "fontInventory")}. Page information and metadata: ${stringField(result, "pageInfoAndMetadata")}. Navigation: ${stringField(result, "navigation")}.`,
+        mcpText(locale, "renderQualityComparisonDetails"),
         "Visual review and original source comparison are pending.",
       ]);
     case "get_render_manifest":

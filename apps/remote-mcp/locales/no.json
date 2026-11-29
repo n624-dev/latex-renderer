@@ -90,6 +90,7 @@
   "renderDiagnostics": "Gjengivelsesdiagnostikk",
   "renderMetadataOrSvgArtifact": "gjengivelsesmetadata eller SVG-artefakt",
   "renderPreviewReady": "Forhåndsvisning av gjengivelsen: klart.",
+  "renderQualityComparisonDetails": "Se structuredContent for forskjeller i inndatafiler og gjengivelsesinnstillinger.",
   "renderSavedProjectRevision": "Gjengi lagret prosjektrevisjon",
   "renderedPdf": "gjengitt PDF",
   "rendererCapabilities": "gjengiverens funksjoner",

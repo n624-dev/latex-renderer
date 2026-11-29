@@ -114,6 +114,8 @@ export const rendererMcpEnglishMessages = {
   renderDiagnostics: "Render diagnostics.",
   renderMetadataOrSvgArtifact: "Render metadata or SVG artifact",
   renderPreviewReady: "Render preview ready.",
+  renderQualityComparisonDetails:
+    "See structuredContent for differences in input files and render settings.",
   renderSavedProjectRevision: "Render saved Project revision",
   renderedPdf: "Rendered PDF",
   rendererCapabilities: "Renderer capabilities.",

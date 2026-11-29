@@ -556,6 +556,8 @@ describe("Local MCP parity Internal API routes", () => {
     expect(await response.json()).toMatchObject({
       samePdfBytes: true,
       sameEngine: true,
+      sourceFileDiff: null,
+      renderSettingsDiff: {},
       visual: "not_checked",
       before: { state: "not_requested" },
     });

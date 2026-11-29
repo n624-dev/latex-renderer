@@ -90,6 +90,7 @@
   "renderDiagnostics": "Renderdiagnostiek",
   "renderMetadataOrSvgArtifact": "rendermetadata of SVG-artefact",
   "renderPreviewReady": "Rendervoorbeeld: gereed.",
+  "renderQualityComparisonDetails": "Bekijk structuredContent voor de verschillen in invoerbestanden en renderinstellingen.",
   "renderSavedProjectRevision": "Opgeslagen projectrevisie renderen",
   "renderedPdf": "gerenderde PDF",
   "rendererCapabilities": "mogelijkheden van de renderer",

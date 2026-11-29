@@ -90,6 +90,7 @@
   "renderDiagnostics": "Диагностика рендеринга",
   "renderMetadataOrSvgArtifact": "метаданные рендеринга или результат SVG",
   "renderPreviewReady": "Предпросмотр рендеринга: готово к использованию.",
+  "renderQualityComparisonDetails": "Различия во входных файлах и настройках рендеринга приведены в structuredContent.",
   "renderSavedProjectRevision": "Отрендерить сохранённую ревизию проекта",
   "renderedPdf": "готовый PDF",
   "rendererCapabilities": "возможности движка рендеринга",

@@ -396,6 +396,13 @@ function rendererMcpRenderToolDefinitions(
     revisionId: projectRevisionIdSchema.nullable(),
     state: reportSchema.shape.state,
   });
+  const inputFile = renderManifestInputFilesSchema.shape.files.element;
+  const dateProfile = z.strictObject({
+    mode: z.enum(["fixed", "latest"]),
+    epochSeconds: z.number().int().nonnegative(),
+  });
+  const settingChange = <T extends z.ZodType>(value: T) =>
+    z.strictObject({ before: value, after: value }).optional();
   const requirementName = z.string().trim().min(1).max(160);
   const documentRequirement = z.union([
     z
@@ -975,6 +982,30 @@ function rendererMcpRenderToolDefinitions(
               })
               .strict(),
             sourceComparison: inspectionComparison,
+            sourceFileDiff: z
+              .strictObject({
+                added: z.array(inputFile),
+                removed: z.array(inputFile),
+                changed: z.array(
+                  z.strictObject({
+                    path: inputFile.shape.path,
+                    beforeSha256: inputFile.shape.sha256,
+                    afterSha256: inputFile.shape.sha256,
+                  }),
+                ),
+                truncated: z.boolean(),
+              })
+              .nullable()
+              .optional(),
+            renderSettingsDiff: z
+              .strictObject({
+                engine: settingChange(renderEngineSchema),
+                outputs: settingChange(renderOutputsSchema.unwrap()),
+                entrypoint: settingChange(z.string()),
+                dateProfile: settingChange(dateProfile.nullable()),
+                authoringProfile: settingChange(z.string().nullable()),
+              })
+              .optional(),
             documentMeaning: z.literal("not_checked"),
             sameEngine: z.boolean(),
             sameRuntime: z.boolean().nullable(),
@@ -1062,13 +1093,7 @@ function rendererMcpRenderToolDefinitions(
                 .strict(),
             ),
             pdfSvgMatch: z.literal("not_checked"),
-            reproducibility: z
-              .object({
-                mode: z.enum(["fixed", "latest"]),
-                epochSeconds: z.number().int().nonnegative(),
-              })
-              .strict()
-              .nullable(),
+            reproducibility: dateProfile.nullable(),
           })
           .strict(),
       ),

@@ -90,6 +90,7 @@
   "renderDiagnostics": "Renderingsdiagnostik",
   "renderMetadataOrSvgArtifact": "renderingsmetadata eller SVG-artefakt",
   "renderPreviewReady": "Förhandsvisning av renderingen: klart.",
+  "renderQualityComparisonDetails": "Se structuredContent för skillnader i indatafiler och renderingsinställningar.",
   "renderSavedProjectRevision": "Rendera sparad projektrevision",
   "renderedPdf": "renderad PDF",
   "rendererCapabilities": "renderarens funktioner",

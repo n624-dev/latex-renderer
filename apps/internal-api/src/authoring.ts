@@ -548,6 +548,7 @@ export function mountAuthoringRoutes(
     const sources = sourceStore();
     return c.json(
       compareJobPdfInspections(
+        deps.database,
         before,
         after,
         ({ jobId, pdfSha256 }) =>
