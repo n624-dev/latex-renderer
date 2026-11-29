@@ -85,7 +85,15 @@ must explicitly trust their private CA when used. A Cloudflare Origin CA
 certificate intended for Cloudflare-to-origin traffic is not a replacement for
 a certificate trusted by standalone clients. Do not disable TLS verification.
 
-## Review, generate, validate, then operator apply
+## Change managed ingress
+
+On a managed Standalone host, open `sudo n624-latex server setup --web --ingress`
+or use `--cui --ingress`. Select the exposure, listener address, allowed LAN
+networks and HTTPS method, then review the changes and affected services before
+applying. For automation, use `server config preview --scope ingress` and
+`server config apply --scope ingress` with `--set` or `--file`.
+
+## Diagnose or generate configuration for a separately managed Nginx
 
 Use Node 24+ and verified release source. These are root-only host commands;
 the Core APIs used by CUI/Web consumers need neither root nor a host file read.

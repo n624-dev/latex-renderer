@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { setupTexts } from "./setup-messages.mjs";
 
-const escapeSetupHtml = (value) => value
-  .replaceAll("&", "&amp;")
-  .replaceAll("<", "&lt;")
-  .replaceAll(">", "&gt;")
-  .replaceAll('"', "&quot;");
+const escapeSetupHtml = (value) =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 
 export const setupHtml = serverSetupHtml("ja");
 
@@ -23,26 +24,25 @@ export function serverSetupHtml(locale) {
 <p id="status" role="status" aria-live="polite">${escapeSetupHtml(t("connecting"))}</p>
 <form id="settings"><fieldset disabled id="fields"><legend>${escapeSetupHtml(t("reviewCapacityTimeLimitsAndAuthentication"))}</legend>
 <p id="origin"></p>
-<section id="network-settings" hidden><h2>${escapeSetupHtml(t("networkExposureAndHttps"))}</h2>
-<label>${escapeSetupHtml(t("networkExposure"))}<select id="network-scope" required><option value="">${escapeSetupHtml(t("selectTheNetworkExposure"))}</option><option value="local">${escapeSetupHtml(t("thisComputerOnly"))}</option><option value="lan">${escapeSetupHtml(t("localNetwork"))}</option><option value="internet">${escapeSetupHtml(t("internet"))}</option></select></label>
-<div id="lan-options" hidden>
-<label>${escapeSetupHtml(t("lanInterface"))}<select id="lan-interface"><option value="">${escapeSetupHtml(t("selectAnOption"))}</option></select></label>
-<label>${escapeSetupHtml(t("httpsMethod"))}<select id="lan-provider"><option value="akebi-local-acme">${escapeSetupHtml(t("akebiObtainALocalCertificateAutomatically"))}</option><option value="akebi-keyless">${escapeSetupHtml(t("akebiKeylessSigning"))}</option><option value="custom">${escapeSetupHtml(t("supplyYourOwnCertificate"))}</option></select></label>
-<div id="lan-authority-options">
-<label>${escapeSetupHtml(t("certificateServer"))}<select id="lan-authority"><option value="common">${escapeSetupHtml(t("sharedServer"))}</option><option value="custom">${escapeSetupHtml(t("selfHostedOrCustomServer"))}</option></select></label>
-<label>${escapeSetupHtml(t("managementApiHttpsOrigin"))}<input id="lan-server" type="url" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("lanDnsDomain"))}<input id="lan-domain" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("certificateAuthorityId"))}<input id="lan-issuer" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("httpsPort"))}<input id="lan-port" type="number" min="1" max="65535" value="443"></label>
-<label><input id="lan-fallback" type="checkbox">${escapeSetupHtml(t("useKeylessSigningWhileNoLocal"))}</label>
-<label id="lan-terms-label"><input id="lan-terms" type="checkbox">${escapeSetupHtml(t("acceptTheSelectedCertificateAuthorityS"))}</label>
-<p>${escapeSetupHtml(t("theDestinationIpDeterminesTheUrl"))}</p>
-<p>${escapeSetupHtml(t("theFirstCertificateRequestMayTake"))}</p>
-</div></div>
-<label id="setup-auth-label">${escapeSetupHtml(t("signInMethod"))}<select id="setup-auth"><option value="password">${escapeSetupHtml(t("password"))}</option><option value="oidc">OIDC</option><option value="both">${escapeSetupHtml(t("passwordAndOidc"))}</option></select></label>
+<section id="network-settings" hidden><h2>${escapeSetupHtml(t("network"))}</h2>
+<div id="network-fields"></div></section>
+<section id="authentication-settings" hidden><h2>${escapeSetupHtml(t("authentication"))}</h2>
+<label>${escapeSetupHtml(t("signInMethod"))}<select id="setup-auth"><option value="password">${escapeSetupHtml(t("password"))}</option><option value="oidc">OIDC</option><option value="both">${escapeSetupHtml(t("passwordAndOidc"))}</option><option value="cloudflare-access">Cloudflare Access</option></select></label>
+<div id="authentication-metadata"></div><div id="authentication-fields"></div></section>
+<section id="runtime-settings"><h2>${escapeSetupHtml(t("runtime"))}</h2><div id="limits"></div></section>
+<section id="idle-settings"><h2>${escapeSetupHtml(t("idle"))}</h2><div id="idle-fields"></div></section>
+<section id="prepare-owner" hidden><h2>${escapeSetupHtml(t("prepareOwnerImpact"))}</h2>
+<p id="prepare-prompt"></p>
+<button type="button" id="cancel-prepare" hidden>${escapeSetupHtml(t("skipOwnerPreparation"))}</button>
+<label>${escapeSetupHtml(t("prepareMethod"))}<select id="prepare-method"></select></label>
+<label>${escapeSetupHtml(t("prepareOwnerId"))}<input id="prepare-id" autocomplete="off"></label>
+<label>${escapeSetupHtml(t("secretOnly"))}<input id="prepare-secret-only" type="checkbox"></label>
+<label>${escapeSetupHtml(t("ownerLoginName"))}<input id="prepare-login" autocomplete="off"></label>
+<label>${escapeSetupHtml(t("ownerPassword"))}<input id="prepare-password" type="password" autocomplete="new-password"></label>
+<label>${escapeSetupHtml(t("confirmPassword"))}<input id="prepare-confirm" type="password" autocomplete="new-password"></label>
+<label>${escapeSetupHtml(t("exactProviderSubjectNotEmail"))}<input id="prepare-subject" autocomplete="off"></label>
+<label>${escapeSetupHtml(t("oidcClientSecret"))}<input id="prepare-secret" type="password" autocomplete="off"></label>
 </section>
-<div id="configuration"></div><h2>${escapeSetupHtml(t("capacityAndTimeLimits"))}</h2><p>${escapeSetupHtml(t("theStartThresholdChecksAvailableRam"))}</p><div id="limits"></div>
-<details><summary>${escapeSetupHtml(t("advancedSettingsJson"))}</summary><label>${escapeSetupHtml(t("doNotEnterSecrets"))}<textarea id="review" rows="8" spellcheck="false"></textarea></label></details>
 <section id="initial" hidden><h2 id="credentials-heading">${escapeSetupHtml(t("administratorAndCredentials"))}</h2>
 <p>${escapeSetupHtml(t("secretsAreExcludedFromTheReview"))}</p>
 <label>${escapeSetupHtml(t("ownerDisplayName"))}<input id="owner-name" autocomplete="off"></label>
@@ -53,13 +53,14 @@ export function serverSetupHtml(locale) {
 <label>${escapeSetupHtml(t("confirmPassword"))}<input id="owner-confirm" type="password" autocomplete="new-password"></label>
 <label>${escapeSetupHtml(t("exactIdpSubjectOidcOnlyOr"))}<input id="owner-subject" autocomplete="off"></label>
 <label>${escapeSetupHtml(t("oidcClientSecret"))}<input id="oidc-secret" type="password" autocomplete="off"></label>
-<label id="lan-invitation-label" hidden>${escapeSetupHtml(t("customServerInvitationCodeOnlyIf"))}<input id="lan-invitation" type="password" autocomplete="off"></label>
+<label hidden>${escapeSetupHtml(t("customServerInvitationCodeOnlyIf"))}<input id="lan-invitation" type="password" autocomplete="off"></label>
+<p id="reuse-tls" hidden>${escapeSetupHtml(t("reuseTlsHelp"))}</p>
 <label>${escapeSetupHtml(t("certificatePem"))}<textarea id="tls-certificate" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
 <label>${escapeSetupHtml(t("privateKeyPem"))}<textarea id="tls-key" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
 </section>
 <button type="submit">${escapeSetupHtml(t("reviewSettings"))}</button></fieldset></form>
-<section id="confirmation" hidden><h2>${escapeSetupHtml(t("reviewBeforeApplying"))}</h2><p>${escapeSetupHtml(t("servicesStopBrieflyToApplyThe"))}</p>
-<div id="summary"></div><details><summary>${escapeSetupHtml(t("detailsOfReviewedSettings"))}</summary><pre id="summary-json"></pre></details><button id="apply" type="button">${escapeSetupHtml(t("applyTheseSettings"))}</button></section>
+<section id="confirmation" hidden><h2>${escapeSetupHtml(t("reviewBeforeApplying"))}</h2>
+<div id="summary"></div><button type="button" id="optional-prepare" hidden>${escapeSetupHtml(t("optionalOwnerPreparation"))}</button><button id="apply" type="button">${escapeSetupHtml(t("applyTheseSettings"))}</button></section>
 <button id="close" type="button">${escapeSetupHtml(t("exitAndDiscardUnappliedChanges"))}</button>
 <section id="chatgpt-setup" hidden>
   <h2>${escapeSetupHtml(t("optionalChatGptConnection"))}</h2>
@@ -93,10 +94,16 @@ label:has(>input[type=checkbox]) { display:flex; align-items:center; min-height:
 button { min-height:44px; min-width:44px; padding:.65rem 1rem; margin:.4rem 0; cursor:pointer; border:1px solid var(--accent); border-radius:.5rem; background:var(--accent); color:var(--on-accent); font-weight:650; }
 button:disabled { cursor:wait; opacity:.55; }
 :focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
-textarea,pre { font-family:ui-monospace,monospace; }
-pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:50dvh; overflow:auto; }
-#limits { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 1rem; }
-@media(max-width:600px) { #limits { grid-template-columns:1fr; } button { width:100%; } }
+textarea { font-family:ui-monospace,monospace; }
+.setting { margin-block:1rem; }
+.setting label { margin-bottom:.25rem; }
+.setting p, #authentication-metadata p { margin:.25rem 0; }
+.setting small, #authentication-metadata small { display:block; }
+.setting-warning { border-inline-start:3px solid var(--border); padding-inline-start:.65rem; }
+@media(max-width:600px) { button { width:100%; } }
 `;
 
-export const setupScript = readFileSync(new URL("./server-setup-browser.js", import.meta.url), "utf8");
+export const setupScript = readFileSync(
+  new URL("./server-setup-browser.js", import.meta.url),
+  "utf8",
+);

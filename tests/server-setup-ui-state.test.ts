@@ -6,7 +6,8 @@ import {
   setupScript,
 } from "../deploy/scripts/server-setup-assets.mjs";
 
-const setupMessages = /id="setup-messages">(.*?)<\/script>/.exec(setupHtml)?.[1] ?? "";
+const setupMessages =
+  /id="setup-messages">(.*?)<\/script>/.exec(setupHtml)?.[1] ?? "";
 
 // Small startup-state fixture, not a substitute for real browser CSS tests.
 function element() {
@@ -31,6 +32,7 @@ function element() {
       events.set(name, handler);
     },
     setAttribute: () => {},
+    querySelector: () => ({ disabled: false }),
   };
 }
 
@@ -63,10 +65,11 @@ it.each(["mismatch", "connection-lost", "reply-lost", "success"])(
       },
     };
     const elements = new Map(
-      [...setupHtml.matchAll(/id="([^"]+)"/g)].map((match) => [
-        match[1] ?? "",
-        element(),
-      ]),
+      [
+        ...setupHtml.matchAll(/id="([^"]+)"/g),
+        ["", "lan-interface"],
+        ["", "lan-authority"],
+      ].map((match) => [match[1] ?? "", element()]),
     );
     const get = (id: string) => {
       const found = elements.get(id);
@@ -104,7 +107,13 @@ it.each(["mismatch", "connection-lost", "reply-lost", "success"])(
                 : path === "/api/session"
                   ? { token: "fixture-token", csrf: "fixture-csrf" }
                   : path === "/api/preview"
-                    ? { review: model, confirmation: "fixture-confirmation" }
+                    ? {
+                        review: model,
+                        confirmation: "fixture-confirmation",
+                        diff: [],
+                        services: [],
+                        sessions: [],
+                      }
                     : { scope: "initial-prepared-host", review: model },
             ),
         });
@@ -117,6 +126,7 @@ it.each(["mismatch", "connection-lost", "reply-lost", "success"])(
     get("owner-confirm").value =
       scenario === "mismatch" ? "different" : "fixture-password";
     get("oidc-secret").value = "fixture-oidc-secret";
+    get("tls-certificate").value = "fixture-certificate";
     get("tls-key").value = "fixture-private-key";
     const event = { preventDefault() {} };
     const dispatch = async (id: string, name: string) => {
@@ -184,10 +194,11 @@ it.each([
     );
     expect(model.deployment.ingress).toBeNull();
     const elements = new Map(
-      [...setupHtml.matchAll(/id="([^"]+)"/g)].map((match) => [
-        match[1],
-        element(),
-      ]),
+      [
+        ...setupHtml.matchAll(/id="([^"]+)"/g),
+        ["", "lan-interface"],
+        ["", "lan-authority"],
+      ].map((match) => [match[1], element()]),
     );
     const get = (id: string) => {
       const value = elements.get(id);
