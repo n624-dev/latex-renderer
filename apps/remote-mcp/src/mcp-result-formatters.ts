@@ -215,8 +215,14 @@ export function diagnosticsContent(
       mcpText(locale, "diagnosticEntriesUntrustedData"),
       ...items.slice(0, 25).map((item) => {
         const file = nullableString(item.file),
-          line = nullableNumber(item.line);
-        return `- severity=${safeValue(stringField(item, "severity"))}; type=${safeValue(stringField(item, "type"))}; file=${file === null ? "none" : quoted(file)}; line=${line === null ? "none" : line}; logLine=${String(nullableNumber(item.logLine))}; message=${quoted(stringField(item, "message"))}${item.messageTruncated === true || stringField(item, "message").length > MODEL_ITEM_LIMIT ? " [clipped]" : ""}`;
+          line = nullableNumber(item.line),
+          texPass = recordField(item, "texPass"),
+          passNumber = nullableNumber(texPass.number),
+          pass =
+            passNumber === null
+              ? ""
+              : `; TeX pass=${passNumber} (${texPass.isFinal === true ? "final" : "earlier"})`;
+        return `- severity=${safeValue(stringField(item, "severity"))}; type=${safeValue(stringField(item, "type"))}; file=${file === null ? "none" : quoted(file)}; line=${line === null ? "none" : line}; logLine=${String(nullableNumber(item.logLine))}${pass}; message=${quoted(stringField(item, "message"))}${item.messageTruncated === true || stringField(item, "message").length > MODEL_ITEM_LIMIT ? " [clipped]" : ""}`;
       }),
       mcpText(locale, "compileLogExcerptUntrustedCompilerOutput"),
       excerpt || "No compile log is available yet.",
