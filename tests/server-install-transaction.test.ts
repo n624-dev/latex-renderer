@@ -39,6 +39,7 @@ import {
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
 import { createSetupOwner } from "../deploy/scripts/server-setup-owner.mjs";
+import { readSetupRuntimeOverrides } from "../deploy/scripts/server-setup-state.mjs";
 import {
   inspectInitialSetupDatabase,
   installationSettingsUnchanged,
@@ -885,6 +886,7 @@ it("requires live HTTPS before retaining an automatic LAN rollback endpoint", as
       "ingress.tlsProvider": "automatic",
       "ingress.listenAddress": "192.168.5.4",
       "ingress.allowedNetworks": ["192.168.5.0/24"],
+      "ingress.lanHttps.provider.provider": "akebi-keyless",
     },
     "initial",
   );
@@ -942,6 +944,7 @@ it("retains a validated previous authority when nginx is broken and a LAN repair
       "ingress.tlsProvider": "automatic",
       "ingress.listenAddress": "192.168.5.4",
       "ingress.allowedNetworks": ["192.168.5.0/24"],
+      "ingress.lanHttps.provider.provider": "akebi-keyless",
     },
     "initial",
   );
@@ -1814,6 +1817,58 @@ describe("durable prepared-host installation", () => {
       rolledBack: true,
     });
   });
+  it.each([false, true])(
+    "rejects a DB override written during ingress preflight (forward repair: %s)",
+    async (recoverForward) => {
+      const f = await fixture("ingress");
+      const writer = "latex-renderer-admin-api.service";
+      f.host.units = () => [writer, "latex-renderer-worker.service"];
+      f.active.add(writer);
+      const path = join(f.root, "overrides.sqlite3");
+      const db = new DatabaseSync(path);
+      onTestFinished(() => db.close());
+      db.exec(
+        "CREATE TABLE system_settings (key TEXT PRIMARY KEY, value_json TEXT)",
+      );
+      const current = model();
+      const overrides = () =>
+        readSetupRuntimeOverrides(current.runtime.limits, path);
+      const envelope = await reviewInstallation(f.store, f.host, current, {
+        readOnly: true,
+      });
+      const reviewedOverrides = await overrides();
+      f.host.preflight = () => {
+        expect(f.active.has(writer)).toBe(true);
+        db.prepare("INSERT INTO system_settings VALUES (?, ?)").run(
+          "max_queue_length",
+          "5",
+        );
+        return { recoverForward };
+      };
+      const publish = vi.spyOn(f.store, "replace");
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}, async () => {
+          expect(f.active.size).toBe(0);
+          expect((await f.store.journal())?.recoverForward).toBeUndefined();
+          if (
+            JSON.stringify(await overrides()) !==
+            JSON.stringify(reviewedOverrides)
+          )
+            throw Object.assign(
+              new Error("Reviewed database overrides changed"),
+              { code: "SETTINGS_CHANGED" },
+            );
+        }),
+      ).rejects.toMatchObject({ code: "SETTINGS_CHANGED" });
+      expect(f.active).toEqual(new Set([writer]));
+      expect(publish).not.toHaveBeenCalled();
+      publish.mockRestore();
+      expect(await f.store.journal()).toBeNull();
+      expect(await readFile(join(f.root, "environment"), "utf8")).toBe(
+        "old-environment",
+      );
+    },
+  );
   it("restricts maintenance activation to known fixed timers and managers", () => {
     const journal = {
       format: 1,
@@ -2177,8 +2232,7 @@ describe("initial input and shared frontends", () => {
     try {
       const ask = vi
         .fn()
-        .mockResolvedValueOnce("")
-        .mockResolvedValueOnce(JSON.stringify(model()))
+        .mockResolvedValueOnce("5")
         .mockResolvedValueOnce("Owner")
         .mockResolvedValueOnce("")
         .mockResolvedValueOnce("owner")
@@ -2266,21 +2320,19 @@ describe("initial input and shared frontends", () => {
   });
 });
 
-it("CUI guided LAN review selects an explicit interface and keeps automatic credentials out of its review", async () => {
+it("CUI selects a LAN interface and keeps automatic credentials out of its review", async () => {
   const answers = [
+    "1", // network category
+    "5",
+    "lan",
+    "7",
+    "1", // listener and interface
+    "6",
+    "automatic",
+    "9",
+    "true", // accept the local ACME authority's terms
     "",
-    "LAN",
-    "1",
-    "2",
-    "https://akebi.example.test",
-    "lan.example.test",
-    "ca",
-    "1",
-    "no",
-    "",
-    "AGREE",
-    "password",
-    "",
+    "5", // return and review
     "Owner",
     "",
     "owner",
@@ -2290,7 +2342,7 @@ it("CUI guided LAN review selects an explicit interface and keeps automatic cred
   const readFile = vi.fn(),
     apply = vi.fn(),
     print = vi.fn();
-  const ask = vi.fn(() => Promise.resolve(answers.shift() ?? "CANCEL"));
+  const ask = vi.fn(() => Promise.resolve(answers.shift() ?? ""));
   expect(
     await runServerInitialCui(
       {
@@ -2321,9 +2373,7 @@ it("CUI guided LAN review selects an explicit interface and keeps automatic cred
   ).toEqual({ applied: false });
   expect(apply).not.toHaveBeenCalled();
   expect(readFile).not.toHaveBeenCalled();
-  expect(JSON.stringify(print.mock.calls)).toContain(
-    "https://192-168-1-50.lan.example.test",
-  );
+  expect(JSON.stringify(print.mock.calls)).toContain("https://192-168-1-50.");
   expect(JSON.stringify(print.mock.calls)).not.toContain(
     "long-not-common-passphrase",
   );

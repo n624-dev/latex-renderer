@@ -56,7 +56,7 @@ Hvis du aktiverer både adgangskoder og OIDC ved nyinstallation, skal du først 
 sudo n624-latex server setup --cui
 ```
 
-Ved ændring af en eksisterende server kan du angive hver indstilling eller trykke på Enter i et tomt felt for at bevare den. Til automatisk HTTPS på lokalnettet under installation skal du vælge `LAN` og følge anvisningerne.
+Åbn en kategori, og vælg de indstillinger, du vil ændre. Tryk på Enter for at bevare en værdi. Gå tilbage til menuen for at gennemgå ændringerne. Automatisk HTTPS på lokalnettet vælges i kategorien for netværk og HTTPS.
 
 ### Ikke-interaktiv opsætning {#non-interactive-server-settings}
 

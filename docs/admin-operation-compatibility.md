@@ -86,44 +86,44 @@
 
 ## サーバー設定ウィザード
 
-CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-latex server setup --web` で起動します。Webウィザードの列は一時セットアップ画面を指します。利用者向けの公開サイトや `/admin/` とは別です。**専用の選択肢や入力欄がある操作**を○とし、高度なJSON経路だけの操作は×にして補足します。**非対話**欄の設定操作には `sudo n624-latex server config` を使います。
+CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-latex server setup --web` で起動します。Webウィザードの列は一時セットアップ画面を指します。利用者向けの公開サイトや `/admin/` とは別です。**専用の選択肢や入力欄がある操作**を○とします。**非対話**欄の設定操作には `sudo n624-latex server config` を使います。
 
-| 操作・設定                                             | CUIの選択・入力 | 非対話 | Webウィザード | 補足                                                                                               |
-| ------------------------------------------------------ | :-------------: | :----: | :-----------: | -------------------------------------------------------------------------------------------------- |
-| 初回の前提条件と空き容量を確認                         |        ×        |   ○    |       ×       | `server setup --plan`。ウィザード起動前の事前検査。                                                |
-| 初期Ownerの表示名・任意メール・ログイン情報を入力      |        ○        |   ○    |       ○       | 非対話ではパスワードとsubjectを標準入力または専用ファイルで渡す。                                  |
-| 初回のデプロイ用OSユーザーを指定                       |        ○        |   ○    |       ○       | 準備済みの非rootユーザーを選ぶ。                                                                   |
-| 初回のNative Password／OIDC／併用を選ぶ                |        ○        |   ○    |       ○       | CUIの専用選択はAkebiのLAN手順。                                                                    |
-| 初回のOIDC issuer・client IDを指定                     |        ○        |   ○    |       ○       | CUIの専用選択はAkebiのLAN手順。                                                                    |
-| 初回のOIDCクライアントシークレットを入力               |        ○        |   ○    |       ○       | 認証がOIDCを使う場合。                                                                             |
-| 初回の公開方式と認証をCloudflare Accessに切り替える    |        ×        |   ○    |       ×       | 非対話は `deploymentMode=cloudflare`。Cloudflare側の準備は別途必要。                               |
-| 初回の既存Access設定のissuer・audienceを入力           |        ×        |   ○    |       ○       | Webは候補にAccess構成がある場合にフィールドを編集できる。                                          |
-| 初回・Ingressの公開範囲を選ぶ                          |        ×        |   ○    |       ○       | CUIの案内は `LAN` で開始。その他はJSON。                                                           |
-| 公開URL・待受・許可ネットワークを指定                  |        ×        |   ○    |       ○       | CUIのAkebi手順ではインターフェースからIP・ネットワークが決まる。                                   |
-| AkebiのLANインターフェース・ポートを選ぶ               |        ○        |   ○    |       ○       |                                                                                                    |
-| Akebiの共通／カスタム認証局を選ぶ                      |        ○        |   ○    |       ○       | カスタムの場合はURL・DNSドメイン・発行元IDも入力。                                                 |
-| AkebiのローカルACME／Keyless・一時フォールバックを選ぶ |        ○        |   ○    |       ○       | 必要に応じてCA規約に同意。                                                                         |
-| Akebi招待コードを入力                                  |        ○        |   ○    |       ○       | 条件に応じて非表示入力。                                                                           |
-| 独自HTTPSの証明書・秘密鍵を渡す                        |        ○        |   ○    |       ○       | CUIの公開方式・TLS設定本体はJSON。証明書と鍵は別入力。                                             |
-| 初回の準備済みRuntimeイメージを指定                    |        ○        |   ○    |       ○       | CUIの専用入力はAkebiのLAN手順。                                                                    |
-| 既存Native認証のPassword／OIDC／併用を選ぶ             |        ○        |   ○    |       ×       | Webの既存設定では高度なJSONを使用。                                                                |
-| 既存Native OIDCのissuer・client ID・表示名を変更       |        ○        |   ○    |       ×       | Webの表示欄は読み取り専用。変更は高度なJSON経路。                                                  |
-| 既存認証をAccessとNativeの間で切り替える               |        ×        |   ○    |       ×       | Cloudflare 上でのみ切替可能。先に `server auth prepare-owner` で準備。                             |
-| 初回のOIDC署名アルゴリズムを指定                       |        ×        |   ○    |       ○       | CUIの案内は既定の組合せ。WebはOIDCを選択後、許可リストを入力できる。                               |
-| 既存Ownerの認証方法を準備・OIDC秘密を登録              |        ×        |   ○    |       ×       | `server auth prepare-owner` のプレビューと承認。                                                   |
-| 既存OIDCの署名アルゴリズムを変更                       |        ×        |   ○    |       ×       | 高度なJSON経路。                                                                                   |
-| 既存サーバーのRuntime制限20項目を変更                  |        ○        |   ○    |       ○       | CUIは順に入力し、空欄で現状維持。下表に全項目を掲載。                                              |
-| Runtime制限の実効値・設定元を確認                      |        ×        |   ○    |       ×       | `config list` と `config get`。管理者の上書き解除は管理CLIの `system config reset` または管理Web。 |
-| 初回・IngressでRuntime制限を個別入力                   |        ×        |   ○    |       ○       | CUIの初回用フローは候補JSONで指定できる。                                                          |
-| 対象項目を選んで部分変更                               |        ×        |   ○    |       ×       | `config schema` と `--set` で指定。                                                                |
-| HTTP・Worker・Managerのアイドル設定、稼働モードを変更  |        ×        |   ○    |       ×       | 非対話は3スコープで対応。Manager の有効化は Compact に連動。                                       |
-| バックアップの保持期間・世代・容量を確認して有効化     |        ×        |   ×    |       ×       | 初回・既存とも専用入力が未実装。セットアップ後は管理CLIまたは管理Webで設定。                       |
-| 初回構築後のChatGPT連携をスキップ                      |        ×        |   ×    |       ○       | CUIでは連携案内を表示せずにセットアップを終了。                                                    |
-| ChatGPT連携を登録・エージェント鍵を交換                |        ×        |   ○    |       ×       | `server chatgpt --connect`。鍵を交換する場合は `--rotate-agent-key`。                              |
-| ChatGPT連携の状態を確認・停止・鍵を廃止                |        ×        |   ○    |       ×       | `server chatgpt --status`、`--stop`、`--retire-key`。                                              |
-| 適用前に確認・明示的に適用・取消                       |        ○        |   ○    |       ○       | CUIの確認は `APPLY`。                                                                              |
-| セットアップの状態を確認・中断を復旧                   |        ○        |   ○    |       ○       | 非対話は `config status` と `config recover`。CUIの復旧は初回・Ingressの `RECOVER`。               |
-| アプリ更新による復旧状態を確認                         |        ×        |   ○    |       ×       | 別コマンドの `server recovery status`。                                                            |
+| 操作・設定                                             | CUIの選択・入力 | 非対話 | Webウィザード | 補足                                                                                 |
+| ------------------------------------------------------ | :-------------: | :----: | :-----------: | ------------------------------------------------------------------------------------ |
+| 初回の前提条件と空き容量を確認                         |        ×        |   ○    |       ×       | `server setup --plan`。ウィザード起動前の事前検査。                                  |
+| 初期Ownerの表示名・任意メール・ログイン情報を入力      |        ○        |   ○    |       ○       | 非対話ではパスワードとsubjectを標準入力または専用ファイルで渡す。                    |
+| 初回のデプロイ用OSユーザーを指定                       |        ○        |   ○    |       ○       | 準備済みの非rootユーザーを選ぶ。                                                     |
+| 初回のNative Password／OIDC／併用を選ぶ                |        ○        |   ○    |       ○       | 公開方式に応じて認証を選択。                                                         |
+| 初回のOIDC issuer・client IDを指定                     |        ○        |   ○    |       ○       | OIDCを有効にした場合に入力。                                                         |
+| 初回のOIDCクライアントシークレットを入力               |        ○        |   ○    |       ○       | 認証がOIDCを使う場合。                                                               |
+| 初回の公開方式と認証をCloudflare Accessに切り替える    |        ○        |   ○    |       ○       | Cloudflare側のDNS、Tunnel、Accessの準備は別途必要。                                  |
+| 初回の既存Access設定のissuer・audienceを入力           |        ○        |   ○    |       ○       | Accessを選択した場合に入力。                                                         |
+| 初回・Ingressの公開範囲を選ぶ                          |        ○        |   ○    |       ○       | Standaloneでマシン内、LAN、インターネットを選択。                                    |
+| 公開URL・待受・許可ネットワークを指定                  |        ○        |   ○    |       ○       | LANインターフェースを選ぶと待受IPと許可ネットワークを入力できる。                    |
+| AkebiのLANインターフェース・ポートを選ぶ               |        ○        |   ○    |       ○       |                                                                                      |
+| Akebiの共通／カスタム認証局を選ぶ                      |        ○        |   ○    |       ○       | 共通の既定値を使用するか、URL・DNSドメイン・発行元IDを指定。                         |
+| AkebiのローカルACME／Keyless・一時フォールバックを選ぶ |        ○        |   ○    |       ○       | 必要に応じてCA規約に同意。                                                           |
+| Akebi招待コードを入力                                  |        ○        |   ○    |       ○       | 条件に応じて非表示入力。                                                             |
+| 独自HTTPSの証明書・秘密鍵を渡す                        |        ○        |   ○    |       ○       | CUIはPEMファイルを指定。WebはPEM内容を入力。                                         |
+| 初回の準備済みRuntimeイメージを指定                    |        ○        |   ○    |       ○       | 準備済みのローカルイメージを指定。                                                   |
+| 既存Native認証のPassword／OIDC／併用を選ぶ             |        ○        |   ○    |       ○       | 認証カテゴリで選択。                                                                 |
+| 既存Native OIDCのissuer・client ID・表示名を変更       |        ○        |   ○    |       ○       | OIDCを有効にした場合に入力。                                                         |
+| 既存認証をAccessとNativeの間で切り替える               |        ○        |   ○    |       ○       | Cloudflare 上で選択可能。必要に応じて既存Ownerを同じ流れで準備。                     |
+| 初回のOIDC署名アルゴリズムを指定                       |        ○        |   ○    |       ○       | OIDCを有効にした場合にアルゴリズムを選択。                                           |
+| 既存Ownerの認証方法を準備・OIDC秘密を登録              |        ○        |   ○    |       ○       | ウィザードで必要な場合に入力。非対話は `server auth prepare-owner`。                 |
+| 既存OIDCの署名アルゴリズムを変更                       |        ○        |   ○    |       ○       | OIDCを有効にした場合にアルゴリズムを選択。                                           |
+| 既存サーバーのRuntime制限20項目を変更                  |        ○        |   ○    |       ○       | CUIはカテゴリから変更する項目を選択。                                                |
+| Runtime制限の実効値・設定元を確認                      |        ○        |   ○    |       ○       | 上書き解除は管理CLIの `system config reset` または管理Web。                          |
+| 初回・IngressでRuntime制限を個別入力                   |        ○        |   ○    |       ○       | 変更する制限を個別に選択。                                                           |
+| 対象項目を選んで部分変更                               |        ○        |   ○    |       ○       | 非対話は `config schema` と `--set`。                                                |
+| HTTP・Worker・Managerのアイドル設定、稼働モードを変更  |        ○        |   ○    |       ○       | 3スコープで対応。Managerの有効化はCompactに連動。                                    |
+| バックアップの保持期間・世代・容量を確認して有効化     |        ×        |   ×    |       ×       | 初回・既存とも専用入力が未実装。セットアップ後は管理CLIまたは管理Webで設定。         |
+| 初回構築後のChatGPT連携をスキップ                      |        ×        |   ×    |       ○       | CUIでは連携案内を表示せずにセットアップを終了。                                      |
+| ChatGPT連携を登録・エージェント鍵を交換                |        ×        |   ○    |       ×       | `server chatgpt --connect`。鍵を交換する場合は `--rotate-agent-key`。                |
+| ChatGPT連携の状態を確認・停止・鍵を廃止                |        ×        |   ○    |       ×       | `server chatgpt --status`、`--stop`、`--retire-key`。                                |
+| 適用前に確認・明示的に適用・取消                       |        ○        |   ○    |       ○       | CUIの確認は `APPLY`。                                                                |
+| セットアップの状態を確認・中断を復旧                   |        ○        |   ○    |       ○       | 非対話は `config status` と `config recover`。CUIの復旧は初回・Ingressの `RECOVER`。 |
+| アプリ更新による復旧状態を確認                         |        ×        |   ○    |       ×       | 別コマンドの `server recovery status`。                                              |
 
 ### 既存サーバーのRuntime制限
 
