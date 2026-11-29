@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { open, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { parseCompileLog, parseRecorder } from "@latex-renderer/log-parser";
@@ -51,14 +52,17 @@ export async function generateMetadata(
   );
 }
 
-async function readBoundedText(
+export async function readBoundedText(
   path: string,
   maxBytes: number,
   fallback: string,
 ): Promise<string> {
   let handle;
   try {
-    handle = await open(path, "r");
+    handle = await open(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
     const info = await handle.stat();
     if (!info.isFile() || info.nlink !== 1)
       throw new Error("Renderer metadata input is not a regular file");
