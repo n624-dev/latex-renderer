@@ -1041,7 +1041,7 @@ paths:
         }
     get:
       summary: Read the inspection report for an exact PDF
-      description: Requires the render:pdf:inspect scope and Job ownership.
+      description: Requires the render:pdf:inspect scope and Job ownership. Read a continuation for one observation using its cursor from report.nextCursors.
       security: [{ renderApiKey: [] }]
       parameters:
         - {
@@ -1050,8 +1050,12 @@ paths:
             required: true,
             schema: { type: string, pattern: "^[a-f0-9]{64}$" },
           }
+        - in: query
+          name: cursor
+          schema: { type: string, minLength: 1, maxLength: 1024 }
       responses:
         "200": { description: Inspection state and report when available }
+        "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
