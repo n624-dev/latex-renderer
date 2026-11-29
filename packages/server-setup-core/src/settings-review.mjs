@@ -20,6 +20,7 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
     default: "standalone",
   }),
   publicOrigin: text(publication),
+  publishAdminApiUrl: field("boolean", publication, { default: false }),
   rendererImage: text(["initial"], { default: "managed" }),
   "authentication.backend": text(authentication, {
     values: ["native", "cloudflare-access"],
@@ -121,6 +122,7 @@ export function setupSettingsValues(review) {
   const values = {
     deploymentMode: profile.deployment.mode,
     publicOrigin: profile.deployment.publicOrigin,
+    publishAdminApiUrl: Boolean(profile.deployment.adminApiUrl),
     rendererImage:
       review.runtime.rendererImage === initial.runtime.rendererImage
         ? "managed"
@@ -280,7 +282,9 @@ export function patchServerSetupReview(
     publicOrigin === initial.deployment.ingress.publicOrigin
   )
     throw new Error("Initial setup requires an explicit public HTTPS origin");
-  const changedOrigin = publicOrigin !== authBefore.deployment.publicOrigin;
+  const { adminApiUrl, ...deployment } = authBefore.deployment;
+  if (scope === "ingress" && adminApiUrl && !values.publishAdminApiUrl)
+    throw new Error("Ingress preserves the published Admin API URL");
   const includeIdle =
     !preserveOmittedIdle ||
     base.idle !== undefined ||
@@ -292,17 +296,11 @@ export function patchServerSetupReview(
       authentication: {
         ...authBefore,
         deployment: {
-          ...authBefore.deployment,
+          ...deployment,
           mode: values.deploymentMode,
           publicOrigin,
-          ...(changedOrigin
-            ? {
-                rendererPublicUrl: publicOrigin,
-                ...(authBefore.deployment.adminApiUrl
-                  ? { adminApiUrl: publicOrigin }
-                  : {}),
-              }
-            : {}),
+          rendererPublicUrl: publicOrigin,
+          ...(values.publishAdminApiUrl ? { adminApiUrl: publicOrigin } : {}),
         },
         authentication: auth,
       },

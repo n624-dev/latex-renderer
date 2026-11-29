@@ -14,7 +14,7 @@ import {
   setupSettingsPatch,
   setupSettingsView,
   validateServerInitialInput,
-  validateServerOidcClientSecret,
+  validateSetupOwnerRequest,
 } from "../../packages/server-setup-core/src/index.mjs";
 import { networkInterfaces } from "node:os";
 import { installationSetupUnits } from "./server-setup-units.mjs";
@@ -417,50 +417,28 @@ function ownerRequest(values, credentials) {
     "owner-login": loginName,
     "secret-only": secretOnly = false,
   } = values;
-  const clean = (value, min, max) =>
-    typeof value === "string" &&
-    value.length >= min &&
-    Buffer.byteLength(value) <= max &&
-    ![...value].some(
-      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
-    );
-  if (
-    !/^user_[a-f0-9]{32}$/.test(ownerId ?? "") ||
-    !["password", "oidc", "cloudflare-access"].includes(method) ||
-    (credentials.oidcClientSecret !== undefined && method !== "oidc")
-  )
+  try {
+    if (
+      (secretOnly && Object.keys(owner).length) ||
+      (method === "password"
+        ? Object.hasOwn(owner, "subject")
+        : Object.hasOwn(owner, "password"))
+    )
+      throw new Error("Unexpected Owner credential");
+    return validateSetupOwnerRequest({
+      method,
+      ownerId,
+      loginName,
+      secretOnly,
+      ...owner,
+      oidcClientSecret: credentials.oidcClientSecret,
+    });
+  } catch {
     fail(
       "INVALID_INPUT",
-      "Specify an active Owner ID, target method and matching private inputs.",
+      "Supply an active Owner ID and an explicit credential matching the target method.",
     );
-  if (credentials.oidcClientSecret !== undefined)
-    validateServerOidcClientSecret(credentials.oidcClientSecret);
-  if (
-    secretOnly
-      ? method !== "oidc" ||
-        !credentials.oidcClientSecret ||
-        Object.keys(owner).length ||
-        loginName !== undefined
-      : method === "password"
-        ? !/^[a-z0-9][a-z0-9._-]{2,63}$/i.test(loginName ?? "") ||
-          !clean(owner.password, 12, 1024) ||
-          Object.hasOwn(owner, "subject")
-        : !clean(owner.subject, 1, 500) ||
-          Object.hasOwn(owner, "password") ||
-          loginName !== undefined
-  )
-    fail(
-      "INVALID_INPUT",
-      "Supply an explicit Owner credential for the selected method.",
-    );
-  return {
-    method,
-    ownerId,
-    loginName,
-    secretOnly,
-    ...owner,
-    oidcClientSecret: credentials.oidcClientSecret,
-  };
+  }
 }
 
 function settingsResult(settings, scope) {

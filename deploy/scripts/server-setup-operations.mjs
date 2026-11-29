@@ -23,6 +23,7 @@ import {
   productionAuthenticationPlan,
   serverSetupReviewEnvironment,
   isBrowserAuthenticationMethodEnabled,
+  validateSetupOwnerRequest,
 } from "../../packages/server-setup-core/src/index.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
@@ -222,6 +223,125 @@ export async function applySetupOperation(
   });
 }
 
+// The existing-host UI composes the same two reviewed operations as the CLI.
+export function createExistingSetupWizardHost(
+  release,
+  current,
+  {
+    inspect = inspectSetupOperation,
+    prepare = prepareSetupOwner,
+    apply = applySetupOperation,
+    requireIdle = requireSetupIdle,
+    settings = async () => {
+      const { overrides, configuredEnvironment } = await readSetupHost();
+      return { overrides, configuredEnvironment };
+    },
+  } = {},
+) {
+  function assertSame(expected, actual) {
+    if (JSON.stringify(expected) !== JSON.stringify(actual))
+      throw new Error("Setup settings changed after review");
+  }
+  return Object.freeze({
+    current,
+    settings,
+    async preview(candidate, input) {
+      await requireIdle();
+      const reviewed = await inspect("existing", candidate);
+      const auth = candidate.deployment.authentication.authentication;
+      const secretRequired = auth.oidcEnabled && !reviewed.binding.oidcSecret;
+      const methods = ["password", "oidc", "cloudflare-access"].filter(
+        (method) => isBrowserAuthenticationMethodEnabled(auth, method),
+      );
+      const needsPreparation = !reviewed.ownerReady || secretRequired;
+      const previous =
+        reviewed.current.deployment.authentication.authentication.oidc;
+      const canOffer = Boolean(
+        auth.oidcEnabled &&
+        (previous?.issuer !== auth.oidc.issuer ||
+          previous?.clientId !== auth.oidc.clientId),
+      );
+      const requirements =
+        needsPreparation || canOffer
+          ? {
+              methods: secretRequired || !needsPreparation ? ["oidc"] : methods,
+              secretRequired: Boolean(secretRequired),
+              canStageSecretOnly: Boolean(
+                reviewed.ownerReady && auth.oidcEnabled,
+              ),
+            }
+          : null;
+      let owner;
+      let preparation;
+      if (input !== undefined) {
+        if (!requirements) throw new Error("Owner preparation does not apply");
+        preparation = validateSetupOwnerRequest(input);
+        if (
+          !requirements.methods.includes(preparation.method) ||
+          (secretRequired && !preparation.oidcClientSecret) ||
+          (preparation.secretOnly && !requirements.canStageSecretOnly)
+        )
+          throw new Error("Owner preparation does not meet the target policy");
+        owner = await prepare(candidate, preparation);
+        assertSame(reviewed.binding.envelope, owner.binding.envelope);
+        assertSame(reviewed.binding.oidcSecret, owner.binding.secretBefore);
+      }
+      return {
+        candidate,
+        reviewed,
+        owner,
+        preparation,
+        wizard: {
+          current: reviewed.current,
+          settings: { overrides: reviewed.overrides },
+          requirements: needsPreparation ? requirements : null,
+          optionalPreparation:
+            !needsPreparation && !owner ? requirements : null,
+          ready: !needsPreparation || Boolean(owner),
+          unchanged: reviewed.unchanged && (!owner || owner.unchanged),
+          units: [...new Set([...reviewed.units, ...(owner?.units ?? [])])],
+          ownerPreparation: owner
+            ? {
+                method: preparation.method,
+                ownerId: preparation.ownerId,
+                revokesOwnerSessions: !preparation.secretOnly,
+                stagesOidcSecret: owner.secretChanged,
+              }
+            : null,
+        },
+      };
+    },
+    async apply({ candidate, reviewed, owner, preparation }) {
+      if (owner) {
+        await prepare(
+          candidate,
+          preparation,
+          (actual) => {
+            assertSame(owner.binding, actual.binding);
+          },
+          release,
+        );
+      }
+      return apply(
+        "existing",
+        candidate,
+        undefined,
+        (actual) => {
+          assertSame(reviewed.binding.envelope, actual.binding.envelope);
+          assertSame(reviewed.overrides, actual.overrides);
+          assertSame(
+            preparation?.oidcClientSecret ?? reviewed.binding.oidcSecret,
+            actual.binding.oidcSecret,
+          );
+          if (!actual.ownerReady) throw new Error("Owner is no longer ready");
+        },
+        release,
+      );
+    },
+    recover: recoverSetupOperation,
+  });
+}
+
 async function reviewOwner(candidate, request, store) {
   const before = await store.environment();
   const { envelope } = serverSetupChangeReview(before, candidate);
@@ -304,6 +424,7 @@ function requireOwnerPreparation(reviewed, request) {
 }
 
 export async function prepareSetupOwner(candidate, request, confirm, release) {
+  request = validateSetupOwnerRequest(request);
   if (!confirm) {
     const reviewed = await reviewOwner(
       candidate,

@@ -7,8 +7,156 @@ import {
 } from "../../packages/shared/src/locale.ts";
 
 const english = {
+  reuseTlsHelp:
+    "Leave both PEM fields blank to use the installed certificate and key if they match the proposed origin.",
+  reuseTlsImpact: "Use the installed HTTPS certificate and private key.",
+  certificatePemOrReuse:
+    "Certificate PEM file, or Enter to reuse the installed certificate and key:",
+  tlsPairRequired: "Supply both the certificate and its private key.",
+
+  optionalOwnerPreparation:
+    "Prepare an OIDC Owner or replace the saved client secret",
+  offerOwnerPreparation:
+    "Type PREPARE to prepare an OIDC Owner or replace the saved client secret. Enter to continue to review.",
+  skipOwnerPreparation: "Continue without Owner preparation",
+
+  automaticLanHttps: "Automatic LAN HTTPS",
+  enterListenAddress: "Enter an interface address manually",
+  chooseSecretOnly:
+    "Press Enter to register an OIDC identity, or choose the listed option",
+  confirmRecovery: "Type RECOVER to reconcile an interrupted operation",
+  INVALID_REVIEW:
+    "Check the values and required fields for the selected settings.",
+  SETTINGS_CHANGED:
+    "Settings changed on the host. Reopen setup to review the current configuration.",
+  HOST_REVIEW_FAILED:
+    "The host could not review these settings. Check the values and host setup status.",
+  OWNER_NOT_READY: "Use an active Owner with the required identity.",
+  OWNER_ALREADY_PREPARED:
+    "This Owner already has the requested sign-in method.",
+  ACTIVE_OIDC_PROVIDER:
+    "Disable the active OIDC provider before staging a secret for a different issuer or client.",
+  RECOVERY_REQUIRED: "Recover the interrupted setup before applying settings.",
+
+  network: "Network and HTTPS",
+  authentication: "Authentication",
+  runtime: "Capacity and time limits",
+  idle: "Service lifecycle",
+  advancedSettings: "Advanced settings",
+  currentValue: "Current",
+  defaultValue: "Default",
+  effectiveValue: "Effective",
+  settingSource: "Source",
+  allowedValues: "Allowed values",
+  hostSource: "Host configuration",
+  databaseSource: "Admin database override",
+  overrideWarning:
+    "The Admin database overrides this host value. To use the host value, reset the override in Admin Web or run {command}.",
+  selectCategory: "Choose a category, review, recover, or quit",
+  selectSetting: "Choose a setting or press Enter to go back",
+  reviewMenu: "Review changes",
+  quitMenu: "Cancel setup",
+  keepValue: "Enter keeps the value",
+  invalidChoice: "Choose one of the listed options.",
+  retrySettings: "Check the settings and review again.",
+  noChanges: "No settings changed.",
+  servicesStart: "Services and units activated by installation",
+  servicesRestart: "Affected services and units may restart",
+  sessionImpact: "Sessions for these sign-in methods will be invalidated",
+  originSessionImpact:
+    "Changing the public origin requires users to sign in at the new address.",
+  ownerSessionImpact:
+    "Preparing this credential invalidates the selected Owner’s sessions.",
+  stageSecretImpact: "Store the OIDC client secret.",
+  prepareOwnerImpact: "Prepare the active Owner before applying the settings",
+  ownerRequired:
+    "The target settings need an active Owner credential or OIDC client secret. Complete preparation below and review again.",
+  prepareOwnerId: "Active Owner user ID (from Admin Web or admin users list)",
+  prepareMethod: "Owner preparation method",
+  secretOnly: "Stage the secret for an Owner already linked to this issuer",
+  cloudflareSetupImpact:
+    "Configure DNS, HTTPS and the Cloudflare Tunnel externally. If using Access, configure the matching Access applications.",
+  initialOwnerImpact: "Create the first Owner and activate the installation.",
+  tlsImpact: "Install the supplied certificate and private key.",
+  deploymentHelp:
+    "Select Standalone HTTPS or an externally configured Cloudflare deployment.",
+  originHelp:
+    "Use the HTTPS origin that clients will open. The artifact URL uses the same origin.",
+  publishAdminApiUrl: "Include the Admin API URL in the host configuration",
+  publishAdminApiUrlHelp:
+    "Write the public origin as the optional Admin API URL.",
+  imageHelp:
+    "Enter the prepared local image digest or use the managed image selection.",
+  authenticationHelp:
+    "Use Native password, OIDC, or both. Access is available on Cloudflare deployments.",
+  oidcIssuerHelp:
+    "HTTPS issuer from the provider’s OpenID Connect discovery document.",
+  oidcClientHelp:
+    "Client ID registered for this application at the identity provider.",
+  oidcLabelHelp: "Label shown for the OIDC sign-in button.",
+  oidcAlgorithmsHelp:
+    "Signature algorithms accepted for ID tokens. Select the algorithms used by your provider.",
+  accessIssuerHelp: "HTTPS issuer for the Cloudflare Access team.",
+  accessAdminHelp:
+    "Audience of the Cloudflare Access application for administration.",
+  accessMcpHelp:
+    "Audience of the Cloudflare Access application for Remote MCP.",
+  accessScopeHelp:
+    "Limit HTTPS to this machine, a private LAN, or internet clients.",
+  httpsMethodHelp: "Use your certificate or obtain LAN HTTPS through Akebi.",
+  listenAddressHelp:
+    "Literal IPv4 or IPv6 address for the Standalone HTTPS listener.",
+  allowedNetworksHelp:
+    "Comma-separated private client network CIDRs allowed to connect over the LAN.",
+  authorityIdHelp: "Issuer ID published by the certificate authority.",
+  authorityTermsHelp:
+    "Local ACME registration requires explicit acceptance of the selected authority’s terms.",
+  authorityOriginHelp:
+    "HTTPS origin of the certificate authority’s management API.",
+  authorityDomainHelp:
+    "DNS suffix delegated by the authority for LAN certificates.",
+  httpsPortHelp: "Port used in the generated LAN HTTPS origin.",
+  keylessFallbackHelp:
+    "Allow Keyless signing until the local certificate is ready.",
+  uploadHelp: "Maximum compressed upload size.",
+  extractHelp: "Maximum total size after extraction.",
+  inputFilesHelp: "Maximum number of input files.",
+  zipEntriesHelp: "Maximum archive entries, including directories.",
+  outputHelp: "Maximum total render output size.",
+  outputFilesHelp: "Maximum files in render output.",
+  outputDirsHelp: "Maximum directories in render output.",
+  logHelp: "Maximum size of the retained render log.",
+  svgCountHelp: "Maximum number of extracted SVG objects.",
+  svgItemHelp: "Maximum size of an individual SVG object.",
+  svgTotalHelp: "Maximum total size of the extracted SVG objects.",
+  svgTimeoutHelp: "Time allowed for SVG conversion.",
+  queueHelp: "Maximum number of jobs waiting in the render queue.",
+  quotaHelp: "Maximum artifact storage per user.",
+  freeDiskHelp: "Storage to keep free before accepting work.",
+  jobTimeoutHelp: "Maximum execution time for a render job.",
+  freeRamHelp: "Available RAM required before starting a job.",
+  executionRamHelp: "Maximum RAM a running job can use.",
+  swapHelp: "Additional host swap allowed per running job.",
+  admissionWaitHelp:
+    "Delay before a job waiting on resources reports a long wait.",
+  runtimeMode: "Runtime mode",
+  runtimeModeHelp:
+    "Compact mode can stop idle managers and the container engine. It requires HTTP and Worker idle activation.",
+  httpIdle: "Stop idle HTTP backends",
+  httpIdleHelp:
+    "Allow HTTP backends to stop while activation sockets remain available.",
+  httpIdleTimeout: "HTTP backend idle timeout",
+  httpIdleTimeoutHelp: "Idle time before a backend stops.",
+  workerIdle: "Stop the idle worker",
+  workerIdleHelp: "Allow the worker to stop when it has no work.",
+  workerIdleTimeout: "Worker idle timeout",
+  workerIdleTimeoutHelp: "Idle time before the worker stops.",
+  managerIdleTimeout: "Manager idle timeout",
+  managerIdleTimeoutHelp: "Idle time before managers stop in Compact mode.",
+
   optionalChatGptConnection: "Connect ChatGPT (optional)",
-  enableChatGptFromTerminal: "To enable the connection, run this command on the server:",
+  enableChatGptFromTerminal:
+    "To enable the connection, run this command on the server:",
   skipChatGptConnection: "Skip for now",
   skippedChatGptConnection: "Setup complete. You can enable ChatGPT later.",
   acceptTheSelectedCertificateAuthorityS:
@@ -16,7 +164,6 @@ const english = {
   additionalSwapLimit0DisablesIt: "Additional swap limit (0 disables it)",
   adminAudience: "Administration authentication audience",
   administratorAndCredentials: "Administrator and credentials",
-  advancedSettingsJson: "Advanced settings (JSON)",
   akebiKeylessSigning: "Akebi: Keyless signing",
   akebiObtainALocalCertificateAutomatically:
     "Akebi: obtain a local certificate automatically",
@@ -48,8 +195,6 @@ const english = {
   certificateServer: "Certificate server",
   chooseATemplate: "Choose a template",
   closed: "Setup has closed.",
-  completeFormat4JsonOrType:
-    "Complete format-4 JSON, or type LAN for guided LAN HTTPS:",
   confirmOwnerPasswordHidden: "Confirm owner password (hidden):",
   confirmPassword: "Confirm password",
   confirmTheSelectedCaTermsType:
@@ -90,7 +235,8 @@ const english = {
   inputFileCount: "Input file count",
   interfaceNumber: "Interface number:",
   internet: "Internet",
-  invalidSettings: "Check the settings JSON.",
+  invalidSettings:
+    "Check the values and required fields for the selected settings.",
   invalidStart:
     "The setup URL is invalid or expired, or the host has not been prepared.",
   issuerUrl: "Identity provider URL",
@@ -120,8 +266,6 @@ const english = {
   oidcDisplayNameValue: "OIDC display name [{value}]:",
   oidcHttpsIssuerValue: "OIDC HTTPS issuer [{value}]:",
   oidcIssuerHttpsUrl: "OIDC issuer HTTPS URL:",
-  optionalFullFormat4JsonOn:
-    "Optional full format-4 JSON on one line (no secrets; blank keeps the fields above):",
   ownerDisplayName: "Owner display name",
   ownerEmailOptionalNeverUsedFor:
     "Owner email (optional, never used for automatic account linking)",
@@ -234,7 +378,7 @@ export function browserSetupLocale(header) {
 }
 export function terminalSetupText(key, values = {}) {
   const catalog = setupTexts(terminalDisplayLocale(process.env));
-  return catalog[key].replaceAll(
+  return (catalog[key] ?? key).replaceAll(
     /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
     (match, name) =>
       Object.hasOwn(values, name) ? String(values[name]) : match,

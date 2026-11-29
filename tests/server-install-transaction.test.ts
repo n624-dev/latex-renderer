@@ -2177,8 +2177,7 @@ describe("initial input and shared frontends", () => {
     try {
       const ask = vi
         .fn()
-        .mockResolvedValueOnce("")
-        .mockResolvedValueOnce(JSON.stringify(model()))
+        .mockResolvedValueOnce("5")
         .mockResolvedValueOnce("Owner")
         .mockResolvedValueOnce("")
         .mockResolvedValueOnce("owner")
@@ -2266,21 +2265,17 @@ describe("initial input and shared frontends", () => {
   });
 });
 
-it("CUI guided LAN review selects an explicit interface and keeps automatic credentials out of its review", async () => {
+it("CUI selects a LAN interface and keeps automatic credentials out of its review", async () => {
   const answers = [
+    "1", // network category
+    "5",
+    "lan",
+    "7",
+    "1", // listener and interface
+    "6",
+    "automatic",
     "",
-    "LAN",
-    "1",
-    "2",
-    "https://akebi.example.test",
-    "lan.example.test",
-    "ca",
-    "1",
-    "no",
-    "",
-    "AGREE",
-    "password",
-    "",
+    "5", // return and review
     "Owner",
     "",
     "owner",
@@ -2290,7 +2285,7 @@ it("CUI guided LAN review selects an explicit interface and keeps automatic cred
   const readFile = vi.fn(),
     apply = vi.fn(),
     print = vi.fn();
-  const ask = vi.fn(() => Promise.resolve(answers.shift() ?? "CANCEL"));
+  const ask = vi.fn(() => Promise.resolve(answers.shift() ?? ""));
   expect(
     await runServerInitialCui(
       {
@@ -2321,9 +2316,7 @@ it("CUI guided LAN review selects an explicit interface and keeps automatic cred
   ).toEqual({ applied: false });
   expect(apply).not.toHaveBeenCalled();
   expect(readFile).not.toHaveBeenCalled();
-  expect(JSON.stringify(print.mock.calls)).toContain(
-    "https://192-168-1-50.lan.example.test",
-  );
+  expect(JSON.stringify(print.mock.calls)).toContain("https://192-168-1-50.");
   expect(JSON.stringify(print.mock.calls)).not.toContain(
     "long-not-common-passphrase",
   );

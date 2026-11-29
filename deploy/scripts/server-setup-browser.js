@@ -1,92 +1,69 @@
 "use strict";
 (() => {
-  const data = document.getElementById("setup-messages");
-  if (!data?.textContent) return;
-  const messages = JSON.parse(data.textContent);
-  const setupMessage = (key) => messages[key];
+  const el = (id) => document.getElementById(id);
+  const messages = JSON.parse(el("setup-messages").textContent);
+  const t = (key, values = {}) =>
+    (messages[key] ?? key).replace(
+      /\{(\w+)\}/g,
+      (match, name) => values[name] ?? match,
+    );
   const bootstrap = location.hash.slice(1);
   history.replaceState(null, "", "/");
-  const el = (id) => document.getElementById(id);
   let token,
     csrf,
     confirmation,
-    model,
-    baseline,
-    initial = false,
-    ingress = false,
-    invitationOrigin;
-  let networkInventory = {
-    interfaces: [],
-    common: { serverOrigin: "", lanDomain: "", issuerId: "" },
+    reviewed,
+    state,
+    initial,
+    ingress,
+    requirements,
+    optionalPreparation;
+  let inventory = { interfaces: [], common: {} };
+  let fields = new Map(),
+    baseline = {},
+    draft = {},
+    controls = new Map();
+  const serialized = (value) => JSON.stringify(value);
+  const changed = (name) =>
+    serialized(draft[name]) !== serialized(baseline[name]);
+  const applicable = (item) =>
+    item.when.every(([name, value]) => draft[name] === value);
+  const initialValue = (item) => item.host ?? item.default ?? null;
+  const lanPrefix = "ingress.lanHttps.";
+  const provider = lanPrefix + "provider.provider";
+  const address = "ingress.listenAddress";
+  const networks = "ingress.allowedNetworks";
+  const scope = "ingress.accessScope";
+  const tls = "ingress.tlsProvider";
+  const backend = "authentication.backend";
+  const password = "authentication.passwordEnabled";
+  const oidc = "authentication.oidcEnabled";
+  const ids = {
+    [scope]: "network-scope",
+    [provider]: "lan-provider",
+    [lanPrefix + "provider.serverOrigin"]: "lan-server",
+    [lanPrefix + "provider.lanDomain"]: "lan-domain",
+    [lanPrefix + "issuerId"]: "lan-issuer",
+    [lanPrefix + "provider.port"]: "lan-port",
+    [lanPrefix + "provider.keylessFallback"]: "lan-fallback",
+    [lanPrefix + "termsAccepted"]: "lan-terms",
   };
-  const limitLabels = {
-    maxUploadBytes: setupMessage("uploadLimit"),
-    maxExtractedBytes: setupMessage("extractLimit"),
-    maxFileCount: setupMessage("inputFileCount"),
-    maxZipEntries: setupMessage("zipEntryCount"),
-    maxOutputBytes: setupMessage("artifactSizeLimit"),
-    maxOutputFileCount: setupMessage("artifactFileCount"),
-    maxOutputDirectoryCount: setupMessage("artifactDirectoryCount"),
-    maxLogBytes: setupMessage("logLimit"),
-    maxSvgObjects: setupMessage("svgCount"),
-    maxSvgBytes: setupMessage("svgItemLimit"),
-    maxSvgTotalBytes: setupMessage("svgTotalLimit"),
-    svgConversionTimeoutSeconds: setupMessage("svgTimeout"),
-    maxQueueLength: setupMessage("queuedJobs"),
-    maxUserStorageBytes: setupMessage("userQuota"),
-    minFreeStorageBytes: setupMessage("freeDisk"),
-    jobTimeoutSeconds: setupMessage("renderTimeout"),
-    minimumAvailableMemoryBytes: setupMessage("freeRam"),
-    maximumMemoryBytes: setupMessage("executionRam"),
-    maximumSwapBytes: setupMessage("swapLimit"),
-    admissionWaitSeconds: setupMessage("longWait"),
-  };
-  const memoryFields = [
-    "minimumAvailableMemoryBytes",
-    "maximumMemoryBytes",
-    "maximumSwapBytes",
-  ];
-  const fieldLabels = {
-    publicOrigin: setupMessage("publicUrl"),
-    rendererPublicUrl: setupMessage("resultsUrl"),
-    mode: setupMessage("publicExposure"),
-    backend: setupMessage("signInMethod"),
-    passwordEnabled: setupMessage("passwordAuthentication"),
-    oidcEnabled: setupMessage("oidcAuthentication"),
-    issuer: setupMessage("issuerUrl"),
-    clientId: setupMessage("oidcClientId"),
-    displayName: setupMessage("displayName"),
-    adminAudience: setupMessage("adminAudience"),
-    remoteMcpAudience: setupMessage("mcpAudience"),
-    allowedAlgorithms: setupMessage("signingMode"),
-    accessScope: setupMessage("networkExposure"),
-    tlsProvider: setupMessage("httpsMethod"),
-    listenAddress: setupMessage("listenAddress"),
-    allowedNetworks: setupMessage("allowedNetworks"),
-    databasePath: setupMessage("databasePath"),
-    storageRoot: setupMessage("destination"),
-    rendererImage: setupMessage("pinnedTexImage"),
-  };
-  const flatten = (value, prefix = [], result = []) => {
-    for (const [key, item] of Object.entries(value || {})) {
-      const path = [...prefix, key];
-      if (key === "format") continue;
-      if (item && typeof item === "object" && !Array.isArray(item))
-        flatten(item, path, result);
-      else result.push({ path, key, value: item });
-    }
-    return result;
+  function add(parent, tag, text) {
+    const child = document.createElement(tag);
+    if (text !== undefined) child.textContent = text;
+    parent.append(child);
+    return child;
+  }
+  function option(select, value, name = value) {
+    const entry = add(select, "option", name);
+    entry.value = value;
+  }
+  const status = (message) => {
+    el("status").textContent = message;
   };
   const invalidate = () => {
     confirmation = null;
     el("confirmation").hidden = true;
-  };
-  const saveModel = () => {
-    el("review").value = JSON.stringify(model, null, 2);
-    invalidate();
-  };
-  const status = (message) => {
-    el("status").textContent = message;
   };
   const post = async (path, body) => {
     const response = await fetch(path, {
@@ -103,448 +80,636 @@
     if (!response.ok) throw new Error(value.code || "REQUEST_FAILED");
     return value;
   };
-  const refreshNetworkControls = () => {
-    const current = model.deployment.ingress,
-      enabled =
-        (initial || ingress) &&
-        model.deployment.authentication.deployment.mode === "standalone";
-    const nextInvitationOrigin = current?.lanHttps?.provider.serverOrigin;
-    if (invitationOrigin !== nextInvitationOrigin)
-      el("lan-invitation").value = "";
-    invitationOrigin = nextInvitationOrigin;
-    el("network-settings").hidden = !enabled;
-    for (const id of [
-      "network-scope",
-      "lan-interface",
-      "lan-provider",
-      "lan-authority",
-      "lan-server",
-      "lan-domain",
-      "lan-issuer",
-      "lan-port",
-      "lan-fallback",
-      "lan-terms",
-      "setup-auth",
-    ])
-      el(id).disabled = !enabled;
-    el("network-scope").required = enabled;
-    if (!enabled) {
-      el("lan-interface").required = false;
-      el("lan-terms").required = false;
+  function format(item, value) {
+    if (value == null) return t("notSet");
+    if (typeof value === "boolean") return t(value ? "enabled" : "disabled");
+    if (Array.isArray(value)) return value.join(", ");
+    if (typeof value === "number")
+      return (
+        String(value / (item?.scale ?? 1)) + (item?.unit ? " " + item.unit : "")
+      );
+    return value;
+  }
+  function metadata(parent, item) {
+    const source =
+      item.override !== null
+        ? "databaseSource"
+        : item.hostConfigured === false || item.host === null
+          ? "defaultValue"
+          : "hostSource";
+    const range =
+      item.values?.join(", ") ??
+      (item.minimum !== undefined
+        ? `${format(item, item.minimum)} – ${format(item, item.maximum)}`
+        : "");
+    const description = add(parent, "small", t(item.description));
+    description.id = `description-${item.name}`;
+    add(
+      parent,
+      "small",
+      [
+        [t("currentValue"), format(item, item.host)],
+        [t("defaultValue"), format(item, item.default)],
+        [t("effectiveValue"), format(item, item.effective)],
+        [t("settingSource"), t(source)],
+        ...(range ? [[t("allowedValues"), range]] : []),
+      ]
+        .map(([key, value]) => `${key} · ${value}`)
+        .join(" | "),
+    );
+    if (
+      item.overrideKey &&
+      item.override !== null &&
+      item.override !== item.host
+    ) {
+      const warning = add(parent, "p", overrideWarning(item));
+      warning.className = "setting-warning";
     }
-    if (!enabled) return;
-    el("network-scope").value = current?.accessScope || "";
-    const lan = current?.accessScope === "lan",
-      policy = current?.lanHttps;
-    el("lan-options").hidden = !lan;
-    el("lan-interface").required = lan;
-    const selection = el("lan-interface"),
-      old = current?.listenAddress;
-    const placeholder = document.createElement("option");
-    placeholder.textContent = setupMessage("chooseATemplate");
-    placeholder.value = "";
-    selection.replaceChildren(placeholder);
-    for (const entry of networkInventory.interfaces) {
-      const option = document.createElement("option");
-      option.textContent =
-        entry.interfaceName + " / " + entry.address + " / " + entry.network;
-      option.value = entry.address;
-      selection.append(option);
+  }
+  function overrideWarning(item) {
+    return t("overrideWarning", {
+      command: `n624-latex admin system config reset ${item.overrideKey} --reason "Use host value" --yes`,
+    });
+  }
+  const choices = {
+    local: "thisComputerOnly",
+    lan: "localNetwork",
+    internet: "internet",
+    custom: "supplyYourOwnCertificate",
+    automatic: "automaticLanHttps",
+    "akebi-keyless": "akebiKeylessSigning",
+    "akebi-local-acme": "akebiObtainALocalCertificateAutomatically",
+  };
+  function setting(parent, item) {
+    const { name } = item;
+    const row = add(parent, "div");
+    row.className = "setting";
+    const label = add(row, "label", t(item.label));
+    const input = add(
+      label,
+      item.values && item.type === "string" ? "select" : "input",
+    );
+    input.id = ids[name] ?? `setting-${name}`;
+    input.setAttribute("aria-describedby", `description-${name}`);
+    if (item.values && item.type === "string") {
+      option(input, "", t("selectAnOption"));
+      for (const value of item.values.filter(
+        (value) => value !== "cloudflare" || name !== tls,
+      ))
+        option(input, value, t(choices[value] ?? value));
+    } else {
+      input.type =
+        { integer: "number", boolean: "checkbox" }[item.type] ?? "text";
+      if (item.type === "integer") {
+        input.min = String(item.minimum / item.scale);
+        input.max = String(item.maximum / item.scale);
+        input.step = item.multipleOf
+          ? String(item.multipleOf / item.scale)
+          : item.scale === 1
+            ? "1"
+            : "any";
+      }
+      if (item.type === "string[]") {
+        input.placeholder = item.values?.join(", ") ?? "";
+      }
     }
-    selection.value = networkInventory.interfaces.some(
-      (entry) => entry.address === old,
-    )
-      ? old
-      : "";
-    el("lan-provider").value = policy?.provider.provider || "custom";
-    el("lan-authority-options").hidden = !policy;
-    el("lan-invitation-label").hidden = !enabled || !policy;
-    const common = networkInventory.common;
-    el("lan-authority").value =
-      !policy ||
-      (policy.provider.serverOrigin === common.serverOrigin &&
-        policy.provider.lanDomain === common.lanDomain)
-        ? "common"
-        : "custom";
-    el("lan-server").value =
-      policy?.provider.serverOrigin || common.serverOrigin;
-    el("lan-domain").value = policy?.provider.lanDomain || common.lanDomain;
-    el("lan-issuer").value = policy?.issuerId || common.issuerId;
-    el("lan-port").value = String(policy?.provider.port || 443);
-    const custom = el("lan-authority").value === "custom";
-    for (const id of ["lan-server", "lan-domain", "lan-issuer"])
-      el(id).readOnly = !custom;
-    const keyless = policy?.provider.provider === "akebi-keyless";
-    el("lan-fallback").checked =
-      keyless || policy?.provider.keylessFallback === true;
-    el("lan-fallback").disabled = keyless;
-    el("lan-terms-label").hidden = keyless;
-    el("lan-terms").checked = policy?.termsAccepted === true;
-    el("lan-terms").required = !!policy && !keyless;
-    const auth = model.deployment.authentication.authentication;
-    el("setup-auth-label").hidden = !initial || auth.backend !== "native";
-    if (auth.backend === "native")
-      el("setup-auth").value = auth.oidcEnabled
-        ? auth.passwordEnabled
+    controls.set(name, { row, input });
+    write(name);
+    metadata(row, item);
+    const update = () => {
+      const value = input.value.trim();
+      if (name === "publicOrigin") input.dataset.edited = "true";
+      draft[name] =
+        item.type === "boolean"
+          ? input.checked
+          : value === ""
+            ? null
+            : item.type === "integer"
+              ? Number(value) * item.scale
+              : item.type === "string[]"
+                ? value.split(",").map((entry) => entry.trim())
+                : value;
+      if (
+        name === "deploymentMode" &&
+        value === "standalone" &&
+        draft[tls] === "cloudflare"
+      ) {
+        set(scope, "local");
+        set(address, "127.0.0.1");
+        set(tls, "custom");
+      }
+      if (
+        name === "deploymentMode" &&
+        value === "standalone" &&
+        draft[backend] === "cloudflare-access"
+      ) {
+        draft[backend] = "native";
+        draft[password] = true;
+        draft[oidc] = false;
+      }
+      if (name === scope) {
+        if (value !== "lan") {
+          set(address, value === "local" ? "127.0.0.1" : "0.0.0.0");
+          set(tls, "custom");
+        } else if (baseline[scope] === "lan") {
+          set(address, baseline[address]);
+          set(tls, baseline[tls]);
+        } else {
+          set(address, null);
+          set(tls, "custom");
+        }
+      }
+      if (name === provider && value === "akebi-keyless")
+        set(lanPrefix + "provider.keylessFallback", true);
+      if (
+        name === lanPrefix + "provider.serverOrigin" ||
+        name === lanPrefix + "issuerId"
+      ) {
+        el("lan-invitation").value = "";
+        set(lanPrefix + "termsAccepted", false);
+      }
+      settingsChanged();
+    };
+    input.addEventListener("input", update);
+    input.addEventListener("change", update);
+  }
+  function write(name) {
+    const input = controls.get(name)?.input;
+    if (!input) return;
+    const item = fields.get(name),
+      value = draft[name];
+    if (item.type === "boolean") input.checked = value === true;
+    else if (item.type === "integer")
+      input.value = value == null ? "" : String(value / item.scale);
+    else input.value = Array.isArray(value) ? value.join(", ") : (value ?? "");
+  }
+  function set(name, value) {
+    draft[name] = value;
+    write(name);
+  }
+  function lanShortcuts(parent, authority = false) {
+    const label = add(
+      parent,
+      "label",
+      t(authority ? "certificateServer" : "lanInterface"),
+    );
+    const select = add(label, "select");
+    select.id = authority ? "lan-authority" : "lan-interface";
+    if (authority) {
+      option(select, "common", t("sharedServer"));
+      option(select, "custom", t("selfHostedOrCustomServer"));
+      select.value =
+        draft[lanPrefix + "provider.serverOrigin"] ===
+        inventory.common.serverOrigin
+          ? "common"
+          : "custom";
+      select.addEventListener("change", () => {
+        el("lan-invitation").value = "";
+        if (select.value === "common") {
+          set(
+            lanPrefix + "provider.serverOrigin",
+            inventory.common.serverOrigin,
+          );
+          set(lanPrefix + "provider.lanDomain", inventory.common.lanDomain);
+          set(lanPrefix + "issuerId", inventory.common.issuerId);
+        }
+        set(lanPrefix + "termsAccepted", false);
+        settingsChanged();
+      });
+    } else {
+      option(select, "", t("selectAnOption"));
+      for (const entry of inventory.interfaces)
+        option(
+          select,
+          entry.address,
+          `${entry.interfaceName} / ${entry.address} / ${entry.network}`,
+        );
+      select.value = inventory.interfaces.some(
+        (entry) => entry.address === draft[address],
+      )
+        ? draft[address]
+        : "";
+      select.addEventListener("change", () => {
+        const entry = inventory.interfaces.find(
+          ({ address: ip }) => ip === select.value,
+        );
+        if (entry) {
+          set(address, entry.address);
+          set(networks, [entry.network]);
+          settingsChanged();
+        }
+      });
+    }
+  }
+  function showLabel(id, show) {
+    el(id).closest("label").hidden = !show;
+  }
+  function authChoice(values) {
+    return values[backend] === "cloudflare-access"
+      ? values[backend]
+      : values[oidc]
+        ? values[password]
           ? "both"
           : "oidc"
         : "password";
-  };
-  const changeNetwork = () => {
-    try {
-      const scope = el("network-scope").value;
-      if (!scope) throw Error(setupMessage("requireExposure"));
-      model.deployment.ingress ||= {
-        format: 1,
-        mode: "standalone",
-        tlsProvider: "custom",
-        publicOrigin: model.deployment.authentication.deployment.publicOrigin,
-      };
-      const current = model.deployment.ingress;
-      current.accessScope = scope;
-      if (scope === "lan") {
-        const candidate = networkInventory.interfaces.find(
-          (entry) => entry.address === el("lan-interface").value,
-        );
-        if (!candidate) throw Error(setupMessage("requireInterface"));
-        current.listenAddress = candidate.address;
-        current.allowedNetworks = [candidate.network];
-        const mode = el("lan-provider").value;
-        if (mode !== "custom") {
-          const domain = el("lan-domain").value.trim(),
-            server = el("lan-server").value.trim(),
-            issuer = el("lan-issuer").value.trim();
-          if (!domain || !server || !issuer)
-            throw Error(setupMessage("requireAuthority"));
-          let label = candidate.address.replaceAll(".", "-");
-          if (label.includes(":")) {
-            const halves = candidate.address.split("::"),
-              left = halves[0] ? halves[0].split(":") : [],
-              right = halves[1] ? halves[1].split(":") : [];
-            const groups =
-              halves.length === 2
-                ? [
-                    ...left,
-                    ...Array(8 - left.length - right.length).fill("0"),
-                    ...right,
-                  ]
-                : left;
-            label = groups.map((word) => word.padStart(4, "0")).join("-");
-          }
-          const port = Number(el("lan-port").value);
-          const origin =
-            "https://" +
-            label +
-            "." +
-            domain +
-            (port === 443 ? "" : ":" + port);
-          current.tlsProvider = "automatic";
-          current.publicOrigin = origin;
-          current.lanHttps = {
-            format: 1,
-            provider: {
-              format: 1,
-              provider: mode,
-              serverOrigin: server,
-              lanDomain: domain,
-              address: candidate.address,
-              port,
-              keylessFallback:
-                mode === "akebi-keyless" || el("lan-fallback").checked,
-            },
-            issuerId: issuer,
-            termsAccepted:
-              mode === "akebi-local-acme" && el("lan-terms").checked,
-          };
-          model.deployment.authentication.deployment.publicOrigin = origin;
-          model.deployment.authentication.deployment.rendererPublicUrl = origin;
-          el("origin").textContent = origin;
-        } else {
-          current.tlsProvider = "custom";
-          delete current.lanHttps;
-        }
-      } else {
-        delete current.allowedNetworks;
-        delete current.lanHttps;
-        current.tlsProvider = "custom";
-        current.listenAddress = scope === "local" ? "127.0.0.1" : "0.0.0.0";
-      }
-      saveModel();
-      synchronize();
-    } catch (error) {
-      saveModel();
-      el("lan-options").hidden = el("network-scope").value !== "lan";
-      el("lan-interface").required = el("network-scope").value === "lan";
-      status(error.message);
+  }
+  function sync() {
+    const standalone = draft.deploymentMode === "standalone";
+    const automatic = draft[scope] === "lan" && draft[tls] === "automatic";
+    for (const [name, { row, input }] of controls) {
+      const item = fields.get(name);
+      row.hidden = !applicable(item) || (name === "publicOrigin" && automatic);
+      input.disabled = row.hidden || !item.editable;
+      if (name === tls)
+        input.querySelector('option[value="automatic"]').disabled =
+          draft[scope] !== "lan";
     }
-  };
-  for (const id of [
-    "network-scope",
-    "lan-interface",
-    "lan-provider",
-    "lan-server",
-    "lan-domain",
-    "lan-issuer",
-    "lan-port",
-    "lan-fallback",
-    "lan-terms",
-  ])
-    el(id).addEventListener("change", changeNetwork);
-  el("lan-server").addEventListener("input", () => {
-    el("lan-invitation").value = "";
-  });
-  el("lan-authority").addEventListener("change", () => {
-    el("lan-invitation").value = "";
-    const custom = el("lan-authority").value === "custom";
-    for (const id of ["lan-server", "lan-domain", "lan-issuer"])
-      el(id).readOnly = !custom;
-    if (!custom) {
-      el("lan-server").value = networkInventory.common.serverOrigin;
-      el("lan-domain").value = networkInventory.common.lanDomain;
-      el("lan-issuer").value = networkInventory.common.issuerId;
-      changeNetwork();
+    if (initial || ingress) {
+      const lan = standalone && draft[scope] === "lan";
+      showLabel("lan-interface", lan);
+      showLabel("lan-authority", lan && automatic);
     }
-  });
-  el("setup-auth").addEventListener("change", () => {
-    const old = model.deployment.authentication.authentication,
-      mode = el("setup-auth").value;
-    model.deployment.authentication.authentication = {
-      backend: "native",
-      passwordEnabled: mode !== "oidc",
-      oidcEnabled: mode !== "password",
-      ...(mode !== "password"
-        ? {
-            oidc: old.oidc || {
-              issuer: "https://id.example.invalid",
-              clientId: "",
-              allowedAlgorithms: ["RS256", "ES256"],
-              displayName: "OIDC",
-            },
-          }
-        : {}),
-    };
-    saveModel();
-    synchronize();
-  });
-  const synchronize = () => {
-    model = JSON.parse(el("review").value);
-    const auth = model.deployment.authentication.authentication;
-    const password = auth.backend === "native" && auth.passwordEnabled;
+    el("setup-auth").querySelector(
+      'option[value="cloudflare-access"]',
+    ).disabled = standalone;
+    el("setup-auth").value = authChoice(draft);
+    for (const id of ["owner-name", "owner-email", "deployment-user"])
+      showLabel(id, initial);
+    const auth = state.review.deployment.authentication.authentication;
+    const ownsPassword = fields.size
+      ? draft[backend] === "native" && draft[password]
+      : auth.passwordEnabled;
+    const ownsOidc = fields.size
+      ? draft[backend] === "native" && draft[oidc]
+      : auth.oidcEnabled;
     for (const id of ["owner-login", "owner-password", "owner-confirm"])
-      el(id).closest("label").hidden = !initial || !password;
-    el("owner-subject").closest("label").hidden = !initial || password;
-    el("oidc-secret").closest("label").hidden =
-      !initial || auth.backend !== "native" || !auth.oidcEnabled;
+      showLabel(id, initial && ownsPassword);
+    showLabel("owner-subject", initial && !ownsPassword);
+    showLabel("oidc-secret", initial && ownsOidc);
+    const localTls = fields.size
+      ? standalone && !automatic
+      : state.review.deployment.authentication.deployment.mode === "standalone";
     for (const id of ["tls-certificate", "tls-key"])
-      el(id).closest("label").hidden =
-        !(initial || ingress) ||
-        model.deployment.authentication.deployment.mode !== "standalone" ||
-        model.deployment.ingress?.tlsProvider === "automatic";
-    refreshNetworkControls();
-    el("configuration").replaceChildren();
-    for (const field of flatten(model)) {
+      showLabel(id, (initial || ingress) && localTls);
+    el("reuse-tls").hidden = !(
+      ingress &&
+      localTls &&
+      state.review.deployment.ingress?.tlsProvider === "custom"
+    );
+    showLabel(
+      "lan-invitation",
+      (initial || ingress) && standalone && automatic,
+    );
+    syncPreparation();
+  }
+  function openPreparation(options, optional = false) {
+    requirements = options;
+    const select = el("prepare-method");
+    select.replaceChildren();
+    for (const method of options.methods) option(select, method);
+    el("prepare-prompt").textContent = t(
+      optional ? "optionalOwnerPreparation" : "ownerRequired",
+    );
+    el("cancel-prepare").hidden = !optional;
+    syncPreparation();
+  }
+  function syncPreparation() {
+    el("prepare-owner").hidden = !requirements;
+    if (!requirements) return;
+    const method = el("prepare-method").value;
+    const secretOnly =
+      method === "oidc" &&
+      requirements.canStageSecretOnly &&
+      el("prepare-secret-only").checked;
+    showLabel(
+      "prepare-secret-only",
+      method === "oidc" && requirements.canStageSecretOnly,
+    );
+    for (const id of ["prepare-login", "prepare-password", "prepare-confirm"])
+      showLabel(id, method === "password");
+    showLabel("prepare-subject", method !== "password" && !secretOnly);
+    showLabel("prepare-secret", method === "oidc");
+  }
+  function settingsChanged() {
+    invalidate();
+    requirements = null;
+    clearPreparation();
+    sync();
+  }
+  function clearPreparation() {
+    for (const id of [
+      "prepare-id",
+      "prepare-login",
+      "prepare-password",
+      "prepare-confirm",
+      "prepare-subject",
+      "prepare-secret",
+    ])
+      el(id).value = "";
+    el("prepare-secret-only").checked = false;
+  }
+  function render(value) {
+    state = value;
+    initial = state.scope === "initial-prepared-host";
+    ingress = state.scope === "ingress-prepared-host";
+    fields = new Map((state.fields ?? []).map((item) => [item.name, item]));
+    draft = Object.fromEntries(
+      [...fields].map(([name, item]) => [name, initialValue(item)]),
+    );
+    baseline = { ...draft };
+    if ((initial || ingress) && !state.review.deployment.ingress) {
+      draft[scope] = "local";
+      draft[tls] = "custom";
+    }
+    controls = new Map();
+    el("network-settings").hidden = !(initial || ingress);
+    el("authentication-settings").hidden = ingress;
+    el("initial").hidden = !(initial || ingress);
+    el("recover").hidden = !(initial || ingress);
+    el("scope").textContent = t(
+      initial ? "initialScope" : ingress ? "ingressScope" : "reviewChanges",
+    );
+    el("credentials-heading").textContent = t(
+      ingress ? "httpsCertificate" : "administratorAndCredentials",
+    );
+    el("origin").textContent =
+      state.review.deployment.authentication.deployment.publicOrigin;
+    const containers = {
+      network: el("network-fields"),
+      authentication: el("authentication-fields"),
+      runtime: el("limits"),
+      idle: el("idle-fields"),
+    };
+    for (const parent of Object.values(containers)) parent.replaceChildren();
+    el("authentication-metadata").replaceChildren();
+    if (fields.size && !ingress)
+      metadata(el("authentication-metadata"), {
+        ...fields.get(backend),
+        host: authChoice(baseline),
+        effective: authChoice(baseline),
+        default: "password",
+        values: [
+          "password",
+          "oidc",
+          "both",
+          ...(draft.deploymentMode === "cloudflare"
+            ? ["cloudflare-access"]
+            : []),
+        ],
+      });
+    if (initial || ingress) {
+      lanShortcuts(containers.network);
+      lanShortcuts(containers.network, true);
+    }
+    for (const [category, parent] of Object.entries(containers)) {
+      const items = [...fields.values()].filter(
+        (item) =>
+          item.category === category &&
+          (item.editable ||
+            (category === "network" &&
+              (initial || ingress) &&
+              item.name === "publishAdminApiUrl")) &&
+          ![backend, password, oidc].includes(item.name),
+      );
+      for (const item of items.filter(({ advanced }) => !advanced))
+        setting(parent, item);
+      const advanced = items.filter((item) => item.advanced);
+      if (advanced.length) {
+        const details = add(parent, "details");
+        add(details, "summary", t("advancedSettings"));
+        for (const item of advanced) setting(details, item);
+      }
+    }
+    sync();
+  }
+  el("setup-auth").addEventListener("change", () => {
+    const mode = el("setup-auth").value;
+    draft[backend] = mode === "cloudflare-access" ? mode : "native";
+    draft[password] = mode === "password" || mode === "both";
+    draft[oidc] = mode === "oidc" || mode === "both";
+    settingsChanged();
+  });
+  el("prepare-method").addEventListener("change", () => {
+    invalidate();
+    syncPreparation();
+  });
+  el("prepare-secret-only").addEventListener("change", syncPreparation);
+  el("settings").addEventListener("input", invalidate);
+  function patch() {
+    const values = {};
+    for (const item of fields.values()) {
+      const { name } = item;
+      if (!item.editable || !applicable(item)) continue;
+      if ([password, oidc].includes(name) && draft[backend] !== "native")
+        continue;
       if (
-        field.path.includes("limits") ||
-        field.path.includes("lanHttps") ||
-        !fieldLabels[field.key]
+        name === "publicOrigin" &&
+        draft.deploymentMode === "standalone" &&
+        draft[scope] === "lan" &&
+        draft[tls] === "automatic"
       )
         continue;
-      const label = document.createElement("label");
-      label.textContent = fieldLabels[field.key];
-      const input = document.createElement("input");
-      input.type = "text";
-      input.value =
-        typeof field.value === "boolean"
-          ? field.value
-            ? setupMessage("enabled")
-            : setupMessage("disabled")
-          : Array.isArray(field.value)
-            ? field.value.join(", ")
-            : String(field.value ?? setupMessage("notSet"));
-      const structural = [
-        "mode",
-        "backend",
-        "passwordEnabled",
-        "oidcEnabled",
-        "tlsProvider",
-      ].includes(field.key);
-      input.readOnly =
-        structural ||
-        (!initial &&
-          !(
-            ingress &&
-            [
-              "publicOrigin",
-              "rendererPublicUrl",
-              "accessScope",
-              "listenAddress",
-              "allowedNetworks",
-            ].includes(field.key)
-          ));
-      input.addEventListener("change", () => {
-        let target = model;
-        for (const key of field.path.slice(0, -1)) target = target[key];
-        target[field.key] = Array.isArray(field.value)
-          ? input.value
-              .split(",")
-              .map((value) => value.trim())
-              .filter(Boolean)
-          : input.value;
-        if (field.key === "publicOrigin") {
-          model.deployment.authentication.deployment.publicOrigin = input.value;
-          if (model.deployment.ingress)
-            model.deployment.ingress.publicOrigin = input.value;
+      const value = draft[name];
+      if (
+        (changed(name) ||
+          (initial &&
+            name === "publicOrigin" &&
+            controls.get(name)?.input.dataset.edited)) &&
+        value !== null
+      )
+        values[name] = value;
+      if (item.host !== null && value === null && controls.has(name))
+        throw new Error(t("invalidSettings"));
+    }
+    if (
+      (initial || ingress) &&
+      draft.deploymentMode === "standalone" &&
+      draft[scope] === "lan" &&
+      !draft[address]
+    )
+      throw new Error(t("requireInterface"));
+    if (
+      initial &&
+      !state.review.deployment.ingress &&
+      draft.deploymentMode === "standalone"
+    ) {
+      for (const name of [scope, tls, address])
+        if (draft[name] != null) values[name] = draft[name];
+    }
+    return values;
+  }
+  function preparation() {
+    const method = el("prepare-method").value;
+    const result = { method, ownerId: el("prepare-id").value.trim() };
+    if (method === "password") {
+      if (el("prepare-password").value !== el("prepare-confirm").value)
+        throw new Error(t("passwordMismatch"));
+      result.loginName = el("prepare-login").value.trim();
+      result.password = el("prepare-password").value;
+    } else {
+      if (
+        method === "oidc" &&
+        requirements.canStageSecretOnly &&
+        el("prepare-secret-only").checked
+      )
+        result.secretOnly = true;
+      else result.subject = el("prepare-subject").value;
+      if (method === "oidc" && el("prepare-secret").value)
+        result.oidcClientSecret = el("prepare-secret").value;
+    }
+    return result;
+  }
+  function showReview(value) {
+    const summary = el("summary");
+    summary.replaceChildren();
+    if (value.diff.length) {
+      const list = add(summary, "dl");
+      for (const item of value.diff) {
+        const field = fields.get(item.name);
+        add(list, "dt", t(field?.label ?? item.name));
+        const row = add(
+          list,
+          "dd",
+          initial
+            ? format(field, item.after)
+            : `${format(field, item.before)} → ${format(field, item.after)}`,
+        );
+        if (item.shadowed) {
+          add(
+            row,
+            "p",
+            `${t("effectiveValue")} · ${format(field, item.effective)}`,
+          );
+          add(row, "p", overrideWarning(field));
         }
-        saveModel();
-      });
-      label.append(input);
-      el("configuration").append(label);
+      }
+    } else add(summary, "p", t("noChanges"));
+    if (value.services.length) {
+      add(summary, "p", t(initial ? "servicesStart" : "servicesRestart"));
+      const list = add(summary, "ul");
+      for (const service of value.services) add(list, "li", service);
     }
-    el("limits").replaceChildren();
-    for (const [name, value] of Object.entries(model.runtime.limits)) {
-      const label = document.createElement("label");
-      label.textContent = limitLabels[name] || name;
-      const scale = memoryFields.includes(name) ? 1024 ** 2 : 1;
-      const input = document.createElement("input");
-      input.type = "number";
-      input.min =
-        name === "maximumSwapBytes"
-          ? "0"
-          : name === "maximumMemoryBytes"
-            ? "128"
-            : String(1 / scale);
-      input.step =
-        name === "maximumMemoryBytes" || name === "maximumSwapBytes"
-          ? "64"
-          : scale > 1
-            ? "any"
-            : "1";
-      input.value = String(value / scale);
-      input.required = true;
-      input.addEventListener("input", () => {
-        model.runtime.limits[name] = Number(input.value) * scale;
-        saveModel();
-      });
-      label.append(input);
-      el("limits").append(label);
+    if (value.sessions.length)
+      add(summary, "p", `${t("sessionImpact")} · ${value.sessions.join(", ")}`);
+    if (ingress && value.diff.some((item) => item.name === "publicOrigin"))
+      add(summary, "p", t("originSessionImpact"));
+    if (value.ownerPreparation) {
+      add(
+        summary,
+        "p",
+        `${t("prepareOwnerImpact")} · ${value.ownerPreparation.method} · ${value.ownerPreparation.ownerId ?? ""}`,
+      );
+      if (value.ownerPreparation.revokesOwnerSessions)
+        add(summary, "p", t("ownerSessionImpact"));
+      if (value.ownerPreparation.stagesOidcSecret)
+        add(summary, "p", t("stageSecretImpact"));
     }
-  };
-  el("review").addEventListener("input", () => {
-    confirmation = null;
-    el("confirmation").hidden = true;
-  });
-  el("review").addEventListener("change", () => {
-    try {
-      synchronize();
-    } catch {
-      status(setupMessage("invalidSettings"));
+    if (initial) add(summary, "p", t("initialOwnerImpact"));
+    if (value.tls) {
+      const reuse =
+        !el("reuse-tls").hidden &&
+        !el("tls-certificate").value &&
+        !el("tls-key").value;
+      add(summary, "p", t(reuse ? "reuseTlsImpact" : "tlsImpact"));
     }
-  });
+    if (value.cloudflare) add(summary, "p", t("cloudflareSetupImpact"));
+  }
   el("settings").addEventListener("submit", async (event) => {
     event.preventDefault();
-    confirmation = null;
-    el("confirmation").hidden = true;
+    invalidate();
     el("fields").disabled = true;
     try {
-      const value = await post("/api/preview", {
-        review: JSON.parse(el("review").value),
-      });
-      model = value.review;
-      confirmation = value.confirmation;
-      el("summary-json").textContent = JSON.stringify(value.review, null, 2);
-      el("summary").replaceChildren();
-      const before = new Map(
-        flatten(baseline).map((field) => [
-          field.path.join("."),
-          JSON.stringify(field.value),
-        ]),
-      );
-      const changes = flatten(model).filter(
-        (field) =>
-          before.get(field.path.join(".")) !== JSON.stringify(field.value),
-      );
-      const list = document.createElement("dl");
-      for (const field of changes) {
-        const title = document.createElement("dt"),
-          description = document.createElement("dd");
-        title.textContent =
-          limitLabels[field.key] || fieldLabels[field.key] || field.key;
-        description.textContent = memoryFields.includes(field.key)
-          ? String(field.value / 1024 ** 2) + " MiB"
-          : JSON.stringify(field.value);
-        list.append(title, description);
+      const body = { patch: patch() };
+      if (requirements) body.preparation = preparation();
+      const value = await post("/api/preview", body);
+      reviewed = value.review;
+      if (value.requirements && !value.confirmation) {
+        openPreparation(value.requirements);
+        status(t("ownerRequired"));
+        return;
       }
-      if (changes.length) el("summary").append(list);
-      else el("summary").textContent = setupMessage("unchangedSettings");
+      requirements = null;
+      clearPreparation();
+      syncPreparation();
+      confirmation = value.confirmation;
+      optionalPreparation = value.optionalPreparation;
+      el("optional-prepare").hidden = !optionalPreparation;
+      showReview(value);
       el("confirmation").hidden = false;
-      status(setupMessage("reviewed"));
+      status(t("reviewed"));
     } catch (error) {
-      status(error.message);
+      status(
+        t(
+          error.message === "INVALID_REVIEW"
+            ? "invalidSettings"
+            : error.message,
+        ),
+      );
+      if (error.message === "RECOVERY_REQUIRED") el("recover").hidden = false;
     } finally {
       el("fields").disabled = false;
     }
   });
+  el("optional-prepare").addEventListener("click", () => {
+    invalidate();
+    openPreparation(optionalPreparation, true);
+    status(t("optionalOwnerPreparation"));
+  });
+  el("cancel-prepare").addEventListener("click", () => {
+    requirements = null;
+    clearPreparation();
+    syncPreparation();
+    status(t("reviewChanges"));
+  });
+  function credentials() {
+    if (!(initial || ingress)) return undefined;
+    const result = {};
+    if (initial) {
+      const auth = reviewed.deployment.authentication.authentication;
+      const owner = { displayName: el("owner-name").value };
+      if (el("owner-email").value) owner.email = el("owner-email").value;
+      if (auth.passwordEnabled) {
+        if (el("owner-password").value !== el("owner-confirm").value)
+          throw new Error(t("passwordMismatch"));
+        owner.loginName = el("owner-login").value;
+        owner.password = el("owner-password").value;
+      } else owner.subject = el("owner-subject").value;
+      result.owner = owner;
+      result.deploymentUser = el("deployment-user").value;
+      if (auth.oidcEnabled) result.oidcClientSecret = el("oidc-secret").value;
+    }
+    if (reviewed.deployment.ingress?.mode === "standalone") {
+      if (reviewed.deployment.ingress.tlsProvider === "custom") {
+        const certificate = el("tls-certificate").value;
+        const privateKey = el("tls-key").value;
+        if (certificate || privateKey || el("reuse-tls").hidden) {
+          if (!certificate || !privateKey)
+            throw new Error(t("tlsPairRequired"));
+          result.tls = { certificate, privateKey };
+        }
+      } else if (el("lan-invitation").value)
+        result.lanInvitation = el("lan-invitation").value;
+    }
+    return result;
+  }
   el("apply").addEventListener("click", async () => {
     if (!confirmation) return;
     const body = { confirmation };
     try {
-      if (initial) {
-        const auth = model.deployment.authentication.authentication;
-        const password = auth.backend === "native" && auth.passwordEnabled;
-        const owner = { displayName: el("owner-name").value };
-        if (el("owner-email").value) owner.email = el("owner-email").value;
-        if (password) {
-          if (el("owner-password").value !== el("owner-confirm").value)
-            throw new Error(setupMessage("passwordMismatch"));
-          owner.loginName = el("owner-login").value;
-          owner.password = el("owner-password").value;
-        } else owner.subject = el("owner-subject").value;
-        body.credentials = {
-          owner,
-          deploymentUser: el("deployment-user").value,
-        };
-        if (auth.backend === "native" && auth.oidcEnabled)
-          body.credentials.oidcClientSecret = el("oidc-secret").value;
-        if (
-          model.deployment.ingress.mode === "standalone" &&
-          model.deployment.ingress.tlsProvider === "custom"
-        )
-          body.credentials.tls = {
-            certificate: el("tls-certificate").value,
-            privateKey: el("tls-key").value,
-          };
-      }
-      if (ingress)
-        body.credentials =
-          model.deployment.ingress.tlsProvider === "custom"
-            ? {
-                tls: {
-                  certificate: el("tls-certificate").value,
-                  privateKey: el("tls-key").value,
-                },
-              }
-            : {};
-      if (
-        (initial || ingress) &&
-        model.deployment.ingress.tlsProvider === "automatic" &&
-        el("lan-invitation").value
-      )
-        body.credentials.lanInvitation = el("lan-invitation").value;
+      if (initial || ingress) body.credentials = credentials();
     } catch (error) {
       status(error.message);
       return;
     }
     confirmation = null;
-    el("fields").disabled = true;
-    el("apply").disabled = true;
-    el("close").disabled = true;
-    status(setupMessage("applying"));
+    el("fields").disabled = el("apply").disabled = el("close").disabled = true;
+    status(t("applying"));
     try {
       await post("/api/apply", body);
-      status(setupMessage("applied"));
+      status(t("applied"));
       if (initial) el("chatgpt-setup").hidden = false;
     } catch {
-      status(setupMessage("applyUnconfirmed"));
+      status(t("applyUnconfirmed"));
       el("recover").hidden = false;
     } finally {
       for (const id of [
@@ -559,26 +724,24 @@
   });
   el("recover").addEventListener("click", async () => {
     el("recover").disabled = true;
-    status(setupMessage("recovering"));
+    status(t("recovering"));
     try {
       const result = await post("/api/recover", { confirmation: "RECOVER" });
       if (result.phase === "complete") {
-        status(setupMessage("recovered"));
+        status(t("recovered"));
         if (initial) el("chatgpt-setup").hidden = false;
         return;
       }
-      const value = await post("/api/status", {});
-      model = value.review;
-      el("review").value = JSON.stringify(model, null, 2);
-      synchronize();
-      el("fields").disabled = false;
-      el("apply").disabled = false;
-      el("close").disabled = false;
-      confirmation = null;
-      el("confirmation").hidden = true;
-      status(setupMessage("reviewRecovery"));
+      requirements = null;
+      invalidate();
+      render(await post("/api/status", {}));
+      el("fields").disabled =
+        el("apply").disabled =
+        el("close").disabled =
+          false;
+      status(t("reviewRecovery"));
     } catch {
-      status(setupMessage("recoveryFailed"));
+      status(t("recoveryFailed"));
     } finally {
       el("recover").disabled = false;
     }
@@ -586,16 +749,18 @@
   el("close").addEventListener("click", async () => {
     try {
       await post("/api/close", {});
-      status(setupMessage("closed"));
-      el("fields").disabled = true;
-      el("close").disabled = true;
+      el("fields").disabled =
+        el("close").disabled =
+        el("apply").disabled =
+          true;
+      status(t("closed"));
     } catch (error) {
       status(error.message);
     }
   });
   el("skip-chatgpt").addEventListener("click", () => {
     el("chatgpt-setup").hidden = true;
-    status(setupMessage("skippedChatGptConnection"));
+    status(t("skippedChatGptConnection"));
   });
   (async () => {
     try {
@@ -603,41 +768,13 @@
       token = session.token;
       csrf = session.csrf;
       const value = await post("/api/status", {});
-      model = value.review;
-      baseline = structuredClone(model);
-      initial = value.scope === "initial-prepared-host";
-      ingress = value.scope === "ingress-prepared-host";
-      if (initial || ingress) {
-        networkInventory = await post("/api/network", {});
-        el("initial").hidden = false;
-        el("recover").hidden = false;
-        el("credentials-heading").textContent = initial
-          ? setupMessage("administratorAndCredentials")
-          : setupMessage("httpsCertificate");
-        el("scope").textContent = initial
-          ? setupMessage("initialScope")
-          : setupMessage("ingressScope");
-        if (ingress)
-          for (const id of [
-            "owner-name",
-            "deployment-user",
-            "owner-email",
-            "owner-login",
-            "owner-password",
-            "owner-confirm",
-            "owner-subject",
-            "oidc-secret",
-          ])
-            el(id).closest("label").hidden = true;
-      }
-      el("origin").textContent =
-        model.deployment.authentication.deployment.publicOrigin;
-      el("review").value = JSON.stringify(model, null, 2);
-      synchronize();
+      if (value.scope !== "existing-prepared-host")
+        inventory = await post("/api/network", {});
+      render(value);
       el("fields").disabled = false;
-      status(setupMessage("reviewChanges"));
+      status(t("reviewChanges"));
     } catch {
-      status(setupMessage("invalidStart"));
+      status(t("invalidStart"));
     }
   })();
 })();

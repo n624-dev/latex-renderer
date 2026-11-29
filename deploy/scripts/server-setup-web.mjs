@@ -13,8 +13,14 @@ import {
   lanHttpsInterfaceChoices,
   LAN_HTTPS_COMMON,
 } from "../../packages/server-setup-core/src/index.mjs";
-import { serverSetupHtml, setupScript, setupStyle } from "./server-setup-assets.mjs";
+import {
+  serverSetupHtml,
+  setupScript,
+  setupStyle,
+} from "./server-setup-assets.mjs";
 import { browserSetupLocale } from "./setup-messages.mjs";
+
+import { wizardConfirmation, wizardSettings } from "./server-setup-wizard.mjs";
 
 const token = () => randomBytes(32).toString("base64url");
 function equal(actual, expected) {
@@ -251,7 +257,14 @@ export async function startServerSetupWeb(host, options = {}) {
       touch();
       if (url.pathname === "/api/status") {
         record(body, []);
-        send(response, 200, await session.status());
+        const state = await session.status();
+        const { phase, scope, review } = state;
+        send(response, 200, {
+          phase,
+          scope,
+          review,
+          fields: wizardSettings(state),
+        });
       } else if (url.pathname === "/api/network") {
         record(body, []);
         send(response, 200, {
@@ -261,8 +274,22 @@ export async function startServerSetupWeb(host, options = {}) {
           common: LAN_HTTPS_COMMON,
         });
       } else if (url.pathname === "/api/preview") {
-        record(body, ["review"]);
-        send(response, 200, await session.preview(body.review));
+        if (Object.hasOwn(body ?? {}, "patch")) {
+          const prepare = Object.hasOwn(body, "preparation");
+          record(body, prepare ? ["patch", "preparation"] : ["patch"]);
+          const state = await session.status();
+          const checked = await session.preview(body.patch, {
+            patch: true,
+            preparation: body.preparation,
+          });
+          send(response, 200, wizardConfirmation(state, checked));
+        } else {
+          record(body, ["review"]);
+          const { review, readiness, confirmation } = await session.preview(
+            body.review,
+          );
+          send(response, 200, { review, readiness, confirmation });
+        }
       } else if (url.pathname === "/api/apply") {
         record(
           body,

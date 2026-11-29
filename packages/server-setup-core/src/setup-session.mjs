@@ -1,7 +1,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { performance } from "node:perf_hooks";
-import { validateServerSetupReview } from "./runtime-review.mjs";
+import {
+  sameServerSetupReview,
+  validateServerSetupReview,
+} from "./runtime-review.mjs";
+import { patchServerSetupReview } from "./settings-review.mjs";
 import { reviewServerSetupReadiness } from "./setup-readiness.mjs";
 import {
   validateServerInitialInput,
@@ -39,6 +43,7 @@ export function createServerSetupSession(host, options = {}) {
   let expires = clock() + lifetimeMs,
     phase = "editing",
     busy = false;
+  const scope = host.scope ?? "existing-prepared-host";
   let installed = null,
     pending = null,
     pendingReview = null,
@@ -47,7 +52,7 @@ export function createServerSetupSession(host, options = {}) {
   function alive() {
     if (clock() >= expires && !busy) {
       phase = "closed";
-      pending = confirmation = installed = null;
+      pending = pendingReview = confirmation = installed = null;
     }
     if (phase === "closed") throw new ServerSetupSessionError("SESSION_CLOSED");
   }
@@ -81,32 +86,73 @@ export function createServerSetupSession(host, options = {}) {
       return {
         phase,
         review: installed,
-        scope: host.scope ?? "existing-prepared-host",
+        scope,
+        ...(host.settings ? { settings: await host.settings() } : {}),
       };
     },
-    async preview(input) {
+    async preview(input, options = {}) {
       return exclusive(async () => {
         pending = pendingReview = confirmation = null;
         phase = "editing";
         if (++reviews > 128) throw new ServerSetupSessionError("REVIEW_LIMIT");
         let candidate;
         try {
-          candidate = validateServerSetupReview(input);
+          if (
+            options.preparation !== undefined &&
+            scope !== "existing-prepared-host"
+          )
+            throw new Error("Owner preparation requires an existing host");
+          if (options.patch) {
+            if (!installed)
+              installed = validateServerSetupReview(await host.current());
+            candidate = patchServerSetupReview(
+              installed,
+              input,
+              scope.split("-")[0],
+              {
+                preserveOmittedIdle: true,
+              },
+            );
+          } else candidate = validateServerSetupReview(input);
         } catch {
           throw new ServerSetupSessionError("INVALID_REVIEW");
         }
         try {
-          pending = await host.preview(candidate);
+          pending =
+            options.preparation === undefined
+              ? await host.preview(candidate)
+              : await host.preview(candidate, options.preparation);
+          const current = pending?.wizard?.current;
+          if (
+            options.patch &&
+            current &&
+            !sameServerSetupReview(installed, current)
+          )
+            throw new ServerSetupSessionError("SETTINGS_CHANGED");
           pendingReview = candidate;
-        } catch {
-          throw new ServerSetupSessionError("HOST_REVIEW_FAILED");
+        } catch (error) {
+          const code = [
+            "SETTINGS_CHANGED",
+            "RECOVERY_REQUIRED",
+            "OWNER_NOT_READY",
+            "OWNER_ALREADY_PREPARED",
+            "ACTIVE_OIDC_PROVIDER",
+          ].includes(error.code)
+            ? error.code
+            : "HOST_REVIEW_FAILED";
+          pending = null;
+          throw new ServerSetupSessionError(code);
         }
-        confirmation = randomBytes(32).toString("base64url");
-        phase = "reviewed";
+        const wizard = pending?.wizard;
+        if (wizard?.ready !== false) {
+          confirmation = randomBytes(32).toString("base64url");
+          phase = "reviewed";
+        } else pending = pendingReview = null;
         return {
           review: candidate,
           readiness: reviewServerSetupReadiness(candidate),
           confirmation,
+          ...(wizard ? { wizard } : {}),
         };
       });
     },
@@ -120,7 +166,9 @@ export function createServerSetupSession(host, options = {}) {
           if (host.scope === "initial-prepared-host")
             initial = validateServerInitialInput(pendingReview, credentials);
           else if (host.scope === "ingress-prepared-host")
-            initial = validateServerIngressInput(pendingReview, credentials);
+            initial = validateServerIngressInput(pendingReview, credentials, {
+              allowInstalledTls: true,
+            });
           else if (credentials !== undefined)
             throw new Error("Existing setup does not accept credentials");
         } catch {

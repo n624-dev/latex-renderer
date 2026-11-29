@@ -88,7 +88,10 @@ describe("real server-settings Web flow", () => {
       .getByRole("spinbutton", { name: "実行RAMの上限（MiB）", exact: true })
       .fill("2048");
     await f.page
-      .getByRole("spinbutton", { name: "追加swapの上限（MiB・0は無効）", exact: true })
+      .getByRole("spinbutton", {
+        name: "追加swapの上限（MiB・0は無効）",
+        exact: true,
+      })
       .fill("1024");
     await f.page
       .getByRole("button", { name: "変更内容を確認", exact: true })
@@ -406,8 +409,14 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
   );
   await f.page.locator("#network-scope").selectOption("lan");
   await f.page.locator("#lan-interface").selectOption("192.168.1.50");
+  await f.page
+    .locator('[id="setting-ingress.tlsProvider"]')
+    .selectOption("automatic");
   await f.page.locator("#lan-provider").selectOption("akebi-local-acme");
   await f.page.locator("#lan-authority").selectOption("custom");
+  await f.page.locator("#network-settings details").evaluate((details) => {
+    (details as HTMLDetailsElement).open = true;
+  });
   await f.page.locator("#lan-server").fill("https://akebi.example.test");
   await f.page.locator("#lan-server").dispatchEvent("change");
   await f.page.locator("#lan-domain").fill("lan.example.test");
@@ -436,4 +445,245 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+it("switches an existing Access host to Native Password with in-flow Owner preparation", async () => {
+  const current = importServerSetupReview(
+    [
+      "DEPLOYMENT_MODE=cloudflare",
+      "AUTH_MODE=cloudflare-access",
+      "PUBLIC_ORIGIN=https://renderer.example.test",
+      "RENDERER_PUBLIC_URL=https://renderer.example.test",
+      "CLOUDFLARE_ACCESS_ISSUER=https://fixture.cloudflareaccess.com",
+      `CLOUDFLARE_ADMIN_AUDIENCE=${"a".repeat(64)}`,
+      `CLOUDFLARE_REMOTE_MCP_AUDIENCE=${"b".repeat(64)}`,
+      "DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3",
+      "STORAGE_ROOT=/var/lib/latex-renderer/storage",
+      `RENDERER_IMAGE=sha256:${"a".repeat(64)}`,
+    ].join("\n"),
+  );
+  const ownerId = "user_" + "a".repeat(32);
+  const password = "fixture-only-owner-passphrase";
+  const preview = vi.fn((review: ServerSetupReview, preparation?: unknown) => ({
+    review,
+    preparation,
+    wizard: {
+      ready: !!preparation,
+      current,
+      requirements: { methods: ["password"], secretRequired: false },
+      units: [
+        "latex-renderer-admin-api.service",
+        "latex-renderer-remote-mcp.service",
+      ],
+      ...(preparation
+        ? {
+            ownerPreparation: {
+              ownerId,
+              method: "password",
+              revokesOwnerSessions: true,
+            },
+          }
+        : {}),
+    },
+  }));
+  const apply = vi.fn();
+  const f = await fixture(false, { current: () => current, preview, apply });
+  const page = f.page;
+  expect(await page.locator("textarea:visible").count()).toBe(0);
+  expect(
+    await page
+      .locator('[id="setting-authentication.adminAudience"]')
+      .isVisible(),
+  ).toBe(true);
+  await page.locator("#setup-auth").selectOption("password");
+  expect(
+    await page
+      .locator('[id="setting-authentication.adminAudience"]')
+      .isVisible(),
+  ).toBe(false);
+  const reviewButton = page.getByRole("button", {
+    name: "変更内容を確認",
+    exact: true,
+  });
+  await reviewButton.click();
+  await page.locator("#prepare-owner").waitFor();
+  expect(await page.locator("#confirmation").isVisible()).toBe(false);
+  expect(await page.locator("#prepare-subject").isVisible()).toBe(false);
+  await page.locator("#prepare-id").fill(ownerId);
+  await page.locator("#prepare-login").fill("owner");
+  await page.locator("#prepare-password").fill(password);
+  await page.locator("#prepare-confirm").fill(password);
+  const response = page.waitForResponse((response) =>
+    response.url().endsWith("/api/preview"),
+  );
+  await reviewButton.click();
+  expect(await (await response).text()).not.toContain(password);
+  await page.locator("#confirmation").waitFor();
+  expect(await page.locator("#summary").textContent()).toContain(
+    "latex-renderer-admin-api.service",
+  );
+  expect(await page.locator("#summary").textContent()).toContain("Access");
+  expect(await page.locator("#prepare-password").inputValue()).toBe("");
+  expect(preview.mock.calls[1]?.[1]).toMatchObject({
+    ownerId,
+    method: "password",
+    loginName: "owner",
+    password,
+  });
+  expect(
+    preview.mock.calls[1]?.[0].deployment.authentication.authentication,
+  ).toEqual({
+    backend: "native",
+    passwordEnabled: true,
+    oidcEnabled: false,
+  });
+  expect(apply).not.toHaveBeenCalled();
+  await page.locator("#apply").click();
+  await f.web.closed;
+  expect(apply).toHaveBeenCalledOnce();
+  expect(f.errors).toEqual([]);
+});
+
+it("shows the Admin override and keeps it outside the settings apply", async () => {
+  const apply = vi.fn();
+  const preview = vi.fn((review: ServerSetupReview) => ({ review }));
+  const f = await fixture(false, {
+    current: model,
+    preview,
+    apply,
+    settings: () => ({
+      overrides: { MAX_QUEUE_LENGTH: 35 },
+      configuredEnvironment: [],
+    }),
+  });
+  const queue = f.page.getByRole("spinbutton", {
+    name: "待機ジョブ数",
+    exact: true,
+  });
+  const item = queue.locator("../..");
+  expect(await item.textContent()).toContain("35");
+  expect(await item.textContent()).toContain(
+    "admin system config reset max_queue_length",
+  );
+  await queue.fill("42");
+  await f.page
+    .getByRole("button", { name: "変更内容を確認", exact: true })
+    .click();
+  await f.page.locator("#confirmation").waitFor();
+  const summary = await f.page.locator("#summary").textContent();
+  expect(summary).toContain("100 count → 42 count");
+  expect(summary).toContain("35 count");
+  expect(summary).not.toContain("2048 MiB");
+  expect(preview.mock.calls[0]?.[0].runtime.limits).toEqual({
+    ...model().runtime.limits,
+    maxQueueLength: 42,
+  });
+  expect(apply).not.toHaveBeenCalled();
+  expect(f.errors).toEqual([]);
+});
+
+it("configures Cloudflare and conditional provider details from the initial form", async () => {
+  const current = model();
+  const preview = vi.fn((review: ServerSetupReview) => ({ review }));
+  const f = await fixture(false, {
+    scope: "initial-prepared-host",
+    current: () => current,
+    preview,
+    apply: () => {},
+  });
+  f.page.setDefaultTimeout(5000);
+  const field = (name: string) => f.page.locator(`[id="setting-${name}"]`);
+  await field("deploymentMode").selectOption("cloudflare");
+  await field("publicOrigin").fill("https://cloud.example.test");
+  await f.page.locator("#setup-auth").selectOption("both");
+  expect(await field("authentication.oidc.issuer").isVisible()).toBe(true);
+  expect(await f.page.locator("#owner-password").isVisible()).toBe(true);
+  expect(await f.page.locator("#oidc-secret").isVisible()).toBe(true);
+  await f.page.locator("#setup-auth").selectOption("cloudflare-access");
+  expect(await field("authentication.oidc.issuer").isVisible()).toBe(false);
+  expect(await f.page.locator("#owner-password").isVisible()).toBe(false);
+  expect(await f.page.locator("#oidc-secret").isVisible()).toBe(false);
+  expect(await f.page.locator("#owner-subject").isVisible()).toBe(true);
+  expect(await f.page.locator("#tls-key").isVisible()).toBe(false);
+  await field("authentication.issuer").fill(
+    "https://fixture.cloudflareaccess.com",
+  );
+  await field("authentication.adminAudience").fill("a".repeat(64));
+  await field("authentication.remoteMcpAudience").fill("b".repeat(64));
+  await field("idle.runtimeMode").selectOption("compact");
+  await f.page.locator("#idle-settings details summary").click();
+  await field("idle.workerEnabled").check();
+  await f.page
+    .getByRole("button", { name: "変更内容を確認", exact: true })
+    .click();
+  await f.page.waitForFunction(
+    () => !document.getElementById("fields")?.hasAttribute("disabled"),
+  );
+  expect(
+    await f.page.locator("#confirmation").isVisible(),
+    (await f.page.locator("#status").textContent()) ?? "",
+  ).toBe(true);
+  expect(preview.mock.calls[0]?.[0]).toMatchObject({
+    deployment: {
+      authentication: { authentication: { backend: "cloudflare-access" } },
+      ingress: {
+        mode: "cloudflare",
+        accessScope: "internet",
+        tlsProvider: "cloudflare",
+        publicOrigin: "https://cloud.example.test",
+      },
+    },
+    idle: { runtimeMode: "compact" },
+  });
+  expect(f.errors).toEqual([]);
+});
+
+it("changes an Ingress runtime setting while reusing installed custom TLS", async () => {
+  const imported = model();
+  const current: ServerSetupReview = {
+    ...imported,
+    deployment: {
+      ...imported.deployment,
+      ingress: {
+        format: 1,
+        mode: "standalone",
+        publicOrigin: "https://renderer.example.test",
+        accessScope: "local",
+        listenAddress: "127.0.0.1",
+        tlsProvider: "custom",
+      },
+    },
+  };
+  const apply = vi.fn<ServerSetupSessionHost["apply"]>();
+  const f = await fixture(false, {
+    scope: "ingress-prepared-host",
+    current: () => current,
+    preview: (review) => ({ review }),
+    apply,
+  });
+  await f.page
+    .getByRole("spinbutton", { name: "待機ジョブ数", exact: true })
+    .fill("42");
+  await f.page
+    .getByRole("button", { name: "変更内容を確認", exact: true })
+    .click();
+  await f.page.locator("#confirmation").waitFor();
+  expect(await f.page.locator("#summary").textContent()).toContain(
+    "Use the installed HTTPS certificate and private key.",
+  );
+  await f.page.locator("#apply").click();
+  await f.web.closed;
+  expect(apply).toHaveBeenCalledWith(
+    {
+      review: {
+        ...current,
+        runtime: {
+          ...current.runtime,
+          limits: { ...current.runtime.limits, maxQueueLength: 42 },
+        },
+      },
+    },
+    {},
+  );
+  expect(f.errors).toEqual([]);
 });

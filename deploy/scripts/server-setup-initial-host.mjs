@@ -1,3 +1,4 @@
+import { readSetupRuntimeOverrides } from "./server-setup-state.mjs";
 import {
   controlService,
   httpServiceStatus,
@@ -57,7 +58,6 @@ import {
 } from "./server-setup-network.mjs";
 
 import {
-  reviewInstallation,
   inspectInstallation,
   applyInstallation,
   recoverInstallation,
@@ -1528,10 +1528,56 @@ export async function createInitialServerSetupHost(
           ? importServerSetupReview(await store.read(store.slot("environment")))
           : initialServerSetupDefaults(process.env.N624_INITIAL_RUNTIME);
     },
-    preview: (review) =>
-      reviewInstallation(store, adapter, review, { readOnly: true }),
+    ...(kind === "ingress"
+      ? {
+          settings: async () => {
+            const contents = await store.read(store.slot("environment"));
+            const current = importServerSetupReview(contents);
+            return {
+              overrides: await readSetupRuntimeOverrides(
+                current.runtime.limits,
+              ),
+              configuredEnvironment: [...parseEnvironmentFile(contents).keys()],
+            };
+          },
+        }
+      : {}),
+    async preview(review) {
+      const { envelope, before } = await inspectInstallation(
+        store,
+        adapter,
+        review,
+        { readOnly: true },
+      );
+      const current =
+        kind === "ingress" ? importServerSetupReview(before.environment) : null;
+      const idleChanged =
+        current &&
+        serverIdleChanged(
+          before.environment,
+          serverSetupEnvironmentFile(
+            kind,
+            before.environment,
+            review,
+            workerUid,
+          ),
+        );
+      return {
+        envelope,
+        wizard: {
+          current,
+          units: [
+            ...installationSetupUnits(kind, review, idleChanged),
+            ...(current?.deployment.ingress?.tlsProvider === "automatic" ||
+            review.deployment.ingress.tlsProvider === "automatic"
+              ? [lanUnit, lanTimer, lanRenew]
+              : []),
+          ],
+        },
+      };
+    },
     inspect,
-    apply: (envelope, credentials) =>
+    apply: ({ envelope }, credentials) =>
       locked(() => applyInstallation(store, adapter, envelope, credentials)),
     applyConfirmed: (candidate, credentials, confirm) =>
       locked(async () => {

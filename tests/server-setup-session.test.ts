@@ -8,6 +8,7 @@ import {
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
 import { runServerSetupCui } from "../deploy/scripts/server-setup-cui.mjs";
+import { createExistingSetupWizardHost } from "../deploy/scripts/server-setup-operations.mjs";
 import { startServerSetupWeb } from "../deploy/scripts/server-setup-web.mjs";
 
 const env = [
@@ -233,66 +234,165 @@ describe("common server setup session", () => {
 });
 
 describe("CUI adapter", () => {
-  it("accepts memory settings in MiB and permits disabling additional swap", async () => {
+  it("accepts selected memory settings in MiB and permits disabling additional swap", async () => {
     const f = fixture();
-    await runServerSetupCui(f.host, {
-      ask: (prompt) =>
-        Promise.resolve(
-          /^(Free RAM required to start|開始に必要な空きRAM)/u.test(prompt)
-            ? "500"
-            : /^(Runtime RAM limit|実行RAMの上限)/u.test(prompt)
-              ? "2048"
-              : /^(Additional swap limit|追加swapの上限)/u.test(prompt)
-                ? "0"
-                : prompt.startsWith("Type APPLY")
-                  ? "APPLY"
-                  : "",
-        ),
-      print: () => {},
-    });
+    const answers = [
+      "2",
+      "17",
+      "500",
+      "18",
+      "2048",
+      "19",
+      "0",
+      "",
+      "4",
+      "APPLY",
+    ];
+    const ask = vi.fn(() => Promise.resolve(answers.shift() ?? ""));
+    await runServerSetupCui(f.host, { ask, print: () => {} });
     expect(f.preview.mock.calls[0]?.[0].runtime.limits).toMatchObject({
       minimumAvailableMemoryBytes: 500 * 1024 ** 2,
       maximumMemoryBytes: 2 * 1024 ** 3,
       maximumSwapBytes: 0,
     });
     expect(f.apply).toHaveBeenCalledOnce();
-  });
-  it("accepts the same complete advanced review as Web without a file/editor/terminal switch", async () => {
-    const f = fixture(),
-      changed = model();
-    changed.runtime.limits.maxQueueLength = 64;
-    await runServerSetupCui(f.host, {
-      ask: (prompt) =>
-        Promise.resolve(
-          prompt.startsWith("Optional full") ? JSON.stringify(changed) : "",
-        ),
-      print: () => {},
-    });
-    expect(f.preview).toHaveBeenCalledExactlyOnceWith(changed);
-    expect(f.apply).not.toHaveBeenCalled();
+    expect(ask).toHaveBeenCalledTimes(10);
   });
   it.each(["APPLY", "cancel"])(
-    "reviews the same model before %s",
+    "reviews only the selected limit and its impact before %s",
     async (answer) => {
-      const f = fixture(),
-        lines: string[] = [];
-      const result = await runServerSetupCui(f.host, {
-        ask: (prompt) =>
-          Promise.resolve(
-            prompt.startsWith("maxQueueLength")
-              ? "42"
-              : prompt.startsWith("Type APPLY")
-                ? answer
-                : "",
-          ),
-        print: (line) => lines.push(line),
-      });
-      expect(f.preview.mock.calls[0]?.[0].runtime.limits.maxQueueLength).toBe(
-        42,
+      const f = fixture();
+      const lines: string[] = [];
+      const answers = ["2", "13", "42", "", "4", answer];
+      f.preview.mockImplementation((review) => ({
+        review,
+        internal: "private-adapter-data",
+        wizard: { units: ["latex-renderer-worker.service"] },
+      }));
+      const result = await runServerSetupCui(
+        {
+          ...f.host,
+          settings: () => ({ overrides: { MAX_QUEUE_LENGTH: 55 } }),
+        },
+        {
+          ask: () => Promise.resolve(answers.shift() ?? ""),
+          print: (line) => lines.push(line),
+        },
       );
+      const candidate = f.preview.mock.calls[0]?.[0];
+      expect(candidate?.runtime.limits).toEqual({
+        ...model().runtime.limits,
+        maxQueueLength: 42,
+      });
       expect(result.applied).toBe(answer === "APPLY");
       expect(f.apply).toHaveBeenCalledTimes(answer === "APPLY" ? 1 : 0);
+      expect(lines.join("\n")).toContain("100 count → 42 count");
+      expect(lines.join("\n")).toContain("latex-renderer-worker.service");
+      expect(lines.join("\n")).toContain(
+        "admin system config reset max_queue_length",
+      );
       expect(lines.join("\n")).not.toContain("private-adapter-data");
+    },
+  );
+  it.each(["APPLY", "cancel"])(
+    "prepares an existing Password Owner before switching from Access when confirmed (%s)",
+    async (answer) => {
+      const current = importServerSetupReview(
+        env
+          .replace("DEPLOYMENT_MODE=standalone", "DEPLOYMENT_MODE=cloudflare")
+          .replace(
+            "AUTH_MODE=password",
+            [
+              "AUTH_MODE=cloudflare-access",
+              "CLOUDFLARE_ACCESS_ISSUER=https://fixture.cloudflareaccess.com",
+              `CLOUDFLARE_ADMIN_AUDIENCE=${"a".repeat(64)}`,
+              `CLOUDFLARE_REMOTE_MCP_AUDIENCE=${"b".repeat(64)}`,
+            ].join("\n"),
+          ),
+      );
+      const changes: string[] = [];
+      const ownerId = "user_" + "a".repeat(32);
+      const secret = "fixture-private-owner-passphrase";
+      const binding = {
+        envelope: "bound-settings",
+        oidcSecret: null,
+        ownerReady: false,
+      };
+      const preview = {
+        current,
+        binding,
+        overrides: {},
+        ownerReady: false,
+        unchanged: false,
+        units: ["latex-renderer-admin-api.service"],
+      };
+      const prepare = vi.fn<
+        NonNullable<
+          NonNullable<
+            Parameters<typeof createExistingSetupWizardHost>[2]
+          >["prepare"]
+        >
+      >((_candidate, request, confirm) => {
+        expect(request).toMatchObject({
+          ownerId,
+          method: "password",
+          password: secret,
+        });
+        const review = {
+          binding: { envelope: binding.envelope, secretBefore: null },
+          units: [],
+          secretChanged: false,
+          unchanged: false,
+        };
+        if (confirm) {
+          confirm(review);
+          changes.push("prepare-owner");
+        }
+        return Promise.resolve(review);
+      });
+      const host = createExistingSetupWizardHost(
+        "verified-release",
+        () => current,
+        {
+          settings: () => ({}),
+          requireIdle: () => {},
+          inspect: (_scope, candidate) => {
+            expect(candidate.deployment.authentication.authentication).toEqual({
+              backend: "native",
+              passwordEnabled: true,
+              oidcEnabled: false,
+            });
+            return Promise.resolve(preview);
+          },
+          prepare,
+          apply: (_scope, _candidate, credentials, confirm) => {
+            expect(credentials).toBeUndefined();
+            expect(changes).toEqual(["prepare-owner"]);
+            confirm({ ...preview, ownerReady: true });
+            changes.push("apply");
+            return Promise.resolve({ unchanged: false });
+          },
+        },
+      );
+      const answers = ["1", "1", "1", "", "4", ownerId, "owner", answer];
+      const lines: string[] = [];
+      const askSecret = vi.fn(() => Promise.resolve(secret));
+      expect(
+        await runServerSetupCui(host, {
+          ask: () => Promise.resolve(answers.shift() ?? ""),
+          askSecret,
+          print: (line) => lines.push(line),
+        }),
+      ).toEqual({ applied: answer === "APPLY" });
+      expect(prepare).toHaveBeenCalledTimes(answer === "APPLY" ? 2 : 1);
+      expect(askSecret).toHaveBeenCalledTimes(2);
+      expect(changes).toEqual(
+        answer === "APPLY" ? ["prepare-owner", "apply"] : [],
+      );
+      expect(lines.join("\n")).not.toContain(secret);
+      expect(lines.join("\n")).toContain(
+        "Sessions for these sign-in methods will be invalidated · Access",
+      );
     },
   );
   it("does not apply if prompting is interrupted", async () => {

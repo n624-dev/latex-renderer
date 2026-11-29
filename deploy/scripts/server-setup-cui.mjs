@@ -1,127 +1,488 @@
-import { terminalSetupText as setupText } from "./setup-messages.mjs";
+import { networkInterfaces } from "node:os";
+import { terminalSetupText as t } from "./setup-messages.mjs";
 import {
-  SERVER_RUNTIME_LIMITS,
   createServerSetupSession,
+  lanHttpsInterfaceChoices,
+  serverSetupInitialOwnerPlan,
 } from "../../packages/server-setup-core/src/index.mjs";
+import {
+  wizardConfirmation,
+  wizardSettings,
+  wizardSource,
+  wizardValue,
+} from "./server-setup-wizard.mjs";
 
-/** IO is a frontend adapter only. No filesystem, shell, provider or secret
- * operations live here; the exact same session is used by the Web frontend.
- */
+const categoryNames = ["network", "authentication", "runtime", "idle"];
+const backend = "authentication.backend";
+const password = "authentication.passwordEnabled";
+const oidc = "authentication.oidcEnabled";
+const networkScope = "ingress.accessScope";
+const tls = "ingress.tlsProvider";
+const address = "ingress.listenAddress";
+const networks = "ingress.allowedNetworks";
+const provider = "ingress.lanHttps.provider.provider";
+const fallback = "ingress.lanHttps.provider.keylessFallback";
+
+async function choose(io, options, label) {
+  for (const [index, option] of options.entries())
+    io.print(`${index + 1}. ${option}`);
+  const value = (await io.ask(label + " ")).trim();
+  if (!value) return -1;
+  const index = Number(value) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= options.length) {
+    io.print(t("invalidChoice"));
+    return -1;
+  }
+  return index;
+}
+
+function warnOverride(io, item) {
+  io.print(
+    t("overrideWarning", {
+      command: `n624-latex admin system config reset ${item.overrideKey} --reason "Use host value" --yes`,
+    }),
+  );
+}
+
+async function editSetting(io, item, draft, edited) {
+  const { name } = item;
+  const current = draft[name];
+  io.print(t(item.description));
+  for (const [label, value] of [
+    ["currentValue", item.host],
+    ["defaultValue", item.default],
+    ["effectiveValue", item.effective],
+  ])
+    io.print(`${t(label)} · ${wizardValue(item, value, t)}`);
+  io.print(`${t("settingSource")} · ${t(wizardSource(item))}`);
+  if (item.minimum !== undefined)
+    io.print(
+      `${t("allowedValues")} · ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
+    );
+  if (name === backend) {
+    const methods = [
+      "password",
+      "oidc",
+      "both",
+      ...(draft.deploymentMode === "cloudflare" ? ["cloudflare-access"] : []),
+    ];
+    const currentMethod =
+      current === "cloudflare-access"
+        ? current
+        : draft[oidc]
+          ? draft[password]
+            ? "both"
+            : "oidc"
+          : "password";
+    const selected =
+      methods[await choose(io, methods, `${t(item.label)} [${currentMethod}]`)];
+    if (selected) {
+      draft[backend] = selected === "cloudflare-access" ? selected : "native";
+      draft[password] = ["password", "both"].includes(selected);
+      draft[oidc] = ["oidc", "both"].includes(selected);
+    }
+    return;
+  }
+  if (name === address && draft[networkScope] === "lan") {
+    const interfaces = lanHttpsInterfaceChoices(
+      io.interfaces ?? networkInterfaces(),
+    );
+    const selected = await choose(
+      io,
+      [
+        ...interfaces.map(
+          (entry) =>
+            `${entry.interfaceName} / ${entry.address} / ${entry.network}`,
+        ),
+        t("enterListenAddress"),
+      ],
+      `${t("lanInterface")} [${wizardValue(item, current, t)}]`,
+    );
+    if (selected === -1) return;
+    if (interfaces[selected]) {
+      draft[address] = interfaces[selected].address;
+      draft[networks] = [interfaces[selected].network];
+      return;
+    }
+  }
+  const choices =
+    item.type === "boolean"
+      ? ["true", "false"]
+      : name === tls
+        ? draft[networkScope] === "lan"
+          ? ["custom", "automatic"]
+          : ["custom"]
+        : item.values;
+  const entry = (
+    await io.ask(
+      `${t(item.label)} [${wizardValue(item, current, t)}${choices ? " / " + choices.join(", ") : ""}; ${t("keepValue")}] `,
+    )
+  ).trim();
+  if (!entry) return;
+  const parts =
+    item.type === "string[]"
+      ? entry.split(",").map((value) => value.trim())
+      : [entry];
+  if (choices && parts.some((value) => !choices.includes(value))) {
+    io.print(t("invalidChoice"));
+    return;
+  }
+  const value =
+    item.type === "integer"
+      ? Number(entry) * item.scale
+      : item.type === "boolean"
+        ? entry === "true"
+        : item.type === "string[]"
+          ? parts
+          : entry;
+  draft[name] = value;
+  edited.add(name);
+  if (name === networkScope && current !== value) {
+    draft[address] =
+      value === "lan" ? null : value === "local" ? "127.0.0.1" : "0.0.0.0";
+    draft[tls] = "custom";
+  }
+  if (
+    name === "deploymentMode" &&
+    current !== value &&
+    value === "standalone"
+  ) {
+    draft[networkScope] = "local";
+    draft[address] = "127.0.0.1";
+    draft[tls] = "custom";
+    if (draft[backend] === "cloudflare-access") {
+      draft[backend] = "native";
+      draft[password] = true;
+      draft[oidc] = false;
+    }
+  }
+  if (name === provider && value === "akebi-keyless") draft[fallback] = true;
+  if (
+    [
+      "ingress.lanHttps.provider.serverOrigin",
+      "ingress.lanHttps.issuerId",
+    ].includes(name) &&
+    current !== value
+  )
+    draft["ingress.lanHttps.termsAccepted"] = false;
+}
+
+async function passwordInput(io) {
+  const password = await io.askSecret(t("ownerPasswordHidden") + " ");
+  if (password !== (await io.askSecret(t("confirmOwnerPasswordHidden") + " ")))
+    throw new Error(t("passwordMismatch"));
+  return password;
+}
+
+async function ownerPreparation(io, requirements) {
+  const methods = requirements.methods;
+  const method =
+    methods.length === 1
+      ? methods[0]
+      : methods[await choose(io, methods, t("prepareMethod"))];
+  if (!method) return;
+  const ownerId = (await io.ask(t("prepareOwnerId") + " ")).trim();
+  if (!ownerId) return;
+  const result = { method, ownerId };
+  if (method === "password") {
+    result.loginName = (await io.ask(t("ownerLoginName") + " ")).trim();
+    result.password = await passwordInput(io);
+  } else {
+    result.secretOnly =
+      method === "oidc" &&
+      requirements.canStageSecretOnly &&
+      (await choose(io, [t("secretOnly")], t("chooseSecretOnly"))) === 0;
+    if (!result.secretOnly)
+      result.subject = await io.ask(t("exactProviderSubjectNotEmail") + " ");
+    if (method === "oidc") {
+      const secret = await io.askSecret(t("oidcClientSecretHidden") + " ");
+      if (secret) result.oidcClientSecret = secret;
+    }
+  }
+  return result;
+}
+
+async function installCredentials(io, review, initial, reuseTls) {
+  const credentials = {};
+  if (initial) {
+    const owner = {
+      displayName: await io.ask(t("initialOwnerDisplayName") + " "),
+    };
+    credentials.owner = owner;
+    const email = await io.ask(t("ownerEmailOptionalNeverUsedTo") + " ");
+    if (email) owner.email = email;
+    const { bootstrapMethod } = serverSetupInitialOwnerPlan(
+      review.deployment.authentication,
+    );
+    if (bootstrapMethod === "password") {
+      owner.loginName = await io.ask(t("ownerLoginName") + " ");
+      owner.password = await passwordInput(io);
+    } else
+      owner.subject = await io.ask(t("exactProviderSubjectNotEmail") + " ");
+    credentials.deploymentUser = await io.ask(
+      t("existingNonRootDeploymentUserFor") + " ",
+    );
+    if (review.deployment.authentication.authentication.oidcEnabled)
+      credentials.oidcClientSecret = await io.askSecret(
+        t("oidcClientSecretHidden") + " ",
+      );
+  }
+  if (review.deployment.ingress.tlsProvider === "automatic") {
+    const invitation = await io.askSecret(
+      t("authorityInvitationHiddenOptionalForOpen") + " ",
+    );
+    if (invitation) credentials.lanInvitation = invitation;
+  } else if (review.deployment.ingress.tlsProvider === "custom") {
+    const certificate = (
+      await io.ask(
+        t(reuseTls ? "certificatePemOrReuse" : "certificatePemFile") + " ",
+      )
+    ).trim();
+    if (certificate || !reuseTls)
+      credentials.tls = {
+        certificate: await io.readFile(certificate, 512 * 1024),
+        privateKey: await io.readFile(
+          await io.ask(t("privateKeyPemFileNeverDisplayed") + " "),
+          16 * 1024,
+        ),
+      };
+  }
+  return credentials;
+}
+
+function showConfirmation(io, fields, value, initial, ingress) {
+  if (!value.diff.length) io.print(t("noChanges"));
+  for (const change of value.diff) {
+    const item = fields.get(change.name);
+    const before = wizardValue(item, change.before, t);
+    const after = wizardValue(item, change.after, t);
+    io.print(`${t(item.label)} · ${initial ? after : `${before} → ${after}`}`);
+    if (change.shadowed) {
+      io.print(
+        `${t("effectiveValue")} · ${wizardValue(item, change.effective, t)}`,
+      );
+      warnOverride(io, item);
+    }
+  }
+  if (value.services.length) {
+    io.print(t(initial ? "servicesStart" : "servicesRestart"));
+    for (const service of value.services) io.print(`  ${service}`);
+  }
+  if (value.sessions.length)
+    io.print(`${t("sessionImpact")} · ${value.sessions.join(", ")}`);
+  if (ingress && value.diff.some((change) => change.name === "publicOrigin"))
+    io.print(t("originSessionImpact"));
+  if (value.ownerPreparation) {
+    io.print(
+      `${t("prepareOwnerImpact")} · ${value.ownerPreparation.method} · ${value.ownerPreparation.ownerId ?? ""}`,
+    );
+    if (value.ownerPreparation.revokesOwnerSessions)
+      io.print(t("ownerSessionImpact"));
+    if (value.ownerPreparation.stagesOidcSecret)
+      io.print(t("stageSecretImpact"));
+  }
+  if (initial) io.print(t("initialOwnerImpact"));
+
+  if (value.cloudflare) io.print(t("cloudflareSetupImpact"));
+}
+
 export async function runServerSetupCui(host, io) {
   const session = createServerSetupSession(host);
   try {
-    const { review } = await session.status();
-    let candidate = JSON.parse(JSON.stringify(review));
-    io.print(
-      setupText("existingPreparedHostOnlyNoOs"),
-    );
-    io.print(
-      setupText("publicOriginValue", { value: candidate.deployment.authentication.deployment.publicOrigin }),
-    );
-    const memoryFields = [
-      "minimumAvailableMemoryBytes",
-      "maximumMemoryBytes",
-      "maximumSwapBytes",
-    ];
-    /** @type {Record<string,string>} */
-    const memoryLabels = {
-      minimumAvailableMemoryBytes: setupText("freeRamRequiredToStart"),
-      maximumMemoryBytes: setupText("runtimeRamLimit"),
-      maximumSwapBytes: setupText("additionalSwapLimit0DisablesIt"),
-    };
-    for (const [name, [, , maximum, minimum = 1]] of Object.entries(
-      SERVER_RUNTIME_LIMITS,
-    )) {
-      const activeMaximum = name === "jobTimeoutSeconds" ? 840 : maximum;
-      const scale = memoryFields.includes(name) ? 1024 ** 2 : 1;
-      const value = await io.ask(
-        `${memoryLabels[name] ?? name}${scale > 1 ? " (MiB)" : ""} [${candidate.runtime.limits[name] / scale}${activeMaximum && activeMaximum < Number.MAX_SAFE_INTEGER ? `; max ${activeMaximum / scale}` : ""}]: `,
-      );
-      if (value.trim()) {
-        const parsed = Number(value.trim()) * scale;
-        if (
-          !/^[0-9]+(?:\.[0-9]+)?$/.test(value.trim()) ||
-          !Number.isSafeInteger(parsed) ||
-          parsed < minimum
-        )
-          throw new Error("Invalid bounded integer");
-        candidate.runtime.limits[name] = parsed;
-      }
-    }
-    const authentication = candidate.deployment.authentication.authentication;
-    if (authentication.backend === "native") {
-      const selected = await io.ask(
-        setupText("loginMethodsBlankKeepsCurrentPassword") + " ",
-      );
-      if (selected.trim()) {
-        if (!["password", "oidc", "both"].includes(selected.trim()))
-          throw new Error("Invalid login methods");
-        const passwordEnabled = selected.trim() !== "oidc",
-          oidcEnabled = selected.trim() !== "password";
-        let oidc;
-        if (oidcEnabled) {
-          const existing = authentication.oidcEnabled
-            ? authentication.oidc
-            : null;
-          const issuer =
-            (
-              await io.ask(
-                setupText("oidcHttpsIssuerValue", { value: existing?.issuer ?? "required" }) + " ",
-              )
-            ).trim() || existing?.issuer;
-          const clientId =
-            (
-              await io.ask(
-                setupText("oidcClientIdValue", { value: existing?.clientId ?? "required" }) + " ",
-              )
-            ).trim() || existing?.clientId;
-          const displayName =
-            (
-              await io.ask(
-                setupText("oidcDisplayNameValue", { value: existing?.displayName ?? "OIDC" }) + " ",
-              )
-            ).trim() ||
-            existing?.displayName ||
-            "OIDC";
-          oidc = {
-            issuer,
-            clientId,
-            displayName,
-            allowedAlgorithms: existing?.allowedAlgorithms ?? ["RS256"],
-          };
-        }
-        candidate.deployment.authentication.authentication = {
-          backend: "native",
-          passwordEnabled,
-          oidcEnabled,
-          ...(oidcEnabled ? { oidc } : {}),
-        };
-      }
-    }
-    // The Web frontend has an advanced format-4 editor. Keep an equivalent
-    // inline CUI path so uncommon reviewed fields/backends are not Web-only.
-    const advanced = await io.ask(
-      setupText("optionalFullFormat4JsonOn") + " ",
-    );
-    if (advanced.trim()) candidate = JSON.parse(advanced);
-    const checked = await session.preview(candidate);
-    for (const name of memoryFields)
+    let state = await session.status();
+    for (;;) {
+      const initial = state.scope === "initial-prepared-host";
+      const ingress = state.scope === "ingress-prepared-host";
       io.print(
-        `${memoryLabels[name]}: ${checked.review.runtime.limits[name] / 1024 ** 2} MiB`,
+        t(
+          initial
+            ? "initialScope"
+            : ingress
+              ? "ingressScope"
+              : "serverSettings",
+        ),
       );
-    io.print(JSON.stringify(checked.review, null, 2));
-    io.print(
-      setupText("applyStopsTheFixedServiceSet"),
-    );
-    if (
-      (await io.ask(setupText("typeApplyToApplyAnythingElse") + " ")) !== "APPLY"
-    ) {
-      io.print(setupText("cancelledNoSettingsApplied"));
-      return { applied: false };
+      const fields = new Map(
+        wizardSettings(state).map((item) => [item.name, item]),
+      );
+      const draft = Object.fromEntries(
+        [...fields].map(([name, item]) => [
+          name,
+          item.host ?? item.default ?? null,
+        ]),
+      );
+      const baseline = { ...draft };
+      const edited = new Set();
+      if ((initial || ingress) && !state.review.deployment.ingress) {
+        draft[networkScope] = "local";
+        draft[tls] = "custom";
+      }
+      const categories = categoryNames.filter((category) =>
+        [...fields.values()].some(
+          (item) => item.category === category && item.editable,
+        ),
+      );
+      for (const item of fields.values())
+        if (
+          item.overrideKey &&
+          item.override !== null &&
+          item.host !== item.override
+        )
+          warnOverride(io, item);
+      const applicable = (item) =>
+        item.editable &&
+        item.when.every(([key, value]) => draft[key] === value);
+      for (;;) {
+        const selected = await choose(
+          io,
+          [
+            ...categories.map((name) => t(name)),
+            t("reviewMenu"),
+            t("recoverInterruptedSetup"),
+            t("quitMenu"),
+          ],
+          t("selectCategory"),
+        );
+        if (selected === -1 || selected === categories.length + 2)
+          return { applied: false };
+        if (selected === categories.length + 1) {
+          if ((await io.ask(t("confirmRecovery") + " ")).trim() !== "RECOVER")
+            continue;
+          const result = await session.recover();
+          if (result.phase === "complete") {
+            io.print(t("recoveredAndVerified"));
+            return { applied: true };
+          }
+          state = await session.status();
+          io.print(t("reviewRecovery"));
+          break;
+        }
+        if (selected < categories.length) {
+          for (;;) {
+            const items = [...fields.values()].filter(
+              (item) =>
+                item.category === categories[selected] &&
+                applicable(item) &&
+                ![password, oidc].includes(item.name) &&
+                !(
+                  item.name === "publicOrigin" &&
+                  draft.deploymentMode === "standalone" &&
+                  draft[networkScope] === "lan" &&
+                  draft[tls] === "automatic"
+                ),
+            );
+            const item =
+              items[
+                await choose(
+                  io,
+                  items.map(
+                    (item) =>
+                      `${t(item.label)} [${wizardValue(item, draft[item.name], t)}]`,
+                  ),
+                  t("selectSetting"),
+                )
+              ];
+            if (!item) break;
+            await editSetting(io, item, draft, edited);
+          }
+          continue;
+        }
+        const patch = Object.fromEntries(
+          [...fields.values()]
+            .filter(
+              (item) =>
+                applicable(item) &&
+                draft[item.name] !== null &&
+                (JSON.stringify(draft[item.name]) !==
+                  JSON.stringify(baseline[item.name]) ||
+                  (initial &&
+                    item.name === "publicOrigin" &&
+                    edited.has(item.name))) &&
+                !(
+                  [password, oidc].includes(item.name) &&
+                  draft[backend] !== "native"
+                ) &&
+                !(
+                  item.name === "publicOrigin" &&
+                  draft.deploymentMode === "standalone" &&
+                  draft[networkScope] === "lan" &&
+                  draft[tls] === "automatic"
+                ),
+            )
+            .map(({ name }) => [name, draft[name]]),
+        );
+        // A newly selected LAN scope requires an explicit interface.
+        if (
+          draft.deploymentMode === "standalone" &&
+          draft[networkScope] === "lan" &&
+          !draft[address]
+        ) {
+          io.print(t("requireInterface"));
+          continue;
+        }
+        let checked;
+        try {
+          checked = await session.preview(patch, { patch: true });
+          if (!checked.confirmation && checked.wizard?.requirements) {
+            io.print(t("ownerRequired"));
+            const preparation = await ownerPreparation(
+              io,
+              checked.wizard.requirements,
+            );
+            if (!preparation) continue;
+            checked = await session.preview(patch, {
+              patch: true,
+              preparation,
+            });
+          } else if (
+            checked.wizard?.optionalPreparation &&
+            (await io.ask(t("offerOwnerPreparation") + " ")).trim() ===
+              "PREPARE"
+          ) {
+            const preparation = await ownerPreparation(
+              io,
+              checked.wizard.optionalPreparation,
+            );
+            if (!preparation) continue;
+            checked = await session.preview(patch, {
+              patch: true,
+              preparation,
+            });
+          }
+        } catch (error) {
+          io.print(t(error.code ?? "retrySettings"));
+          continue;
+        }
+        const value = wizardConfirmation(state, checked);
+        if (!value.confirmation) continue;
+        showConfirmation(io, fields, value, initial, ingress);
+        const credentials =
+          initial || ingress
+            ? await installCredentials(io, value.review, initial)
+            : undefined;
+        if (
+          (await io.ask(t("typeApplyToApplyAnythingElse") + " ")) !== "APPLY"
+        ) {
+          io.print(t("cancelledNoSettingsApplied"));
+          return { applied: false };
+        }
+        try {
+          await session.apply(value.confirmation, credentials);
+        } catch {
+          if (
+            !host.recover ||
+            (await io.ask(t("setupFailedTypeRecoverToReconcile") + " ")) !==
+              "RECOVER"
+          )
+            throw new Error("Recovery required");
+          const recovered = await session.recover();
+          if (recovered.phase !== "complete")
+            throw new Error("Review host state before retrying setup");
+        }
+        io.print(t("appliedVerifyOwnerLoginAndA"));
+        return { applied: true };
+      }
     }
-    await session.apply(checked.confirmation);
-    io.print(setupText("appliedVerifyOwnerLoginAndA"));
-    return { applied: true };
   } finally {
     session.close();
   }
