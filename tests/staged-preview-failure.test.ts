@@ -141,6 +141,20 @@ it.skipIf(realPipelineImage !== undefined)(
       expect(f.database.artifacts.getDownloadable(jobId, "result.pdf")).toEqual(
         generation,
       );
+
+      f.database.raw
+        .prepare(
+          "UPDATE job_output_stages SET pdf_completed_at=? WHERE job_id=?",
+        )
+        .run("2000-01-01T00:00:00.000Z", jobId);
+      const expired = await fetch(url, {
+        headers: { Authorization: `Bearer ${jobTicket}` },
+      });
+      expect(expired.status).toBe(410);
+      expect(expired.headers.get("Retry-After")).toBeNull();
+      await expect(expired.json()).resolves.toMatchObject({
+        error: { code: "PREVIEW_EXPIRED", retryable: false },
+      });
     } finally {
       boundary.mockRestore();
       await f.close();
