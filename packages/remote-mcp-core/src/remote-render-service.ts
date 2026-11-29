@@ -653,6 +653,7 @@ export class RemoteRenderService {
     sha256: string,
     request = false,
     params?: PdfInspectionInput,
+    cursor?: string,
   ) {
     return this.artifacts.pdfInspection(
       identity,
@@ -660,6 +661,7 @@ export class RemoteRenderService {
       sha256,
       request,
       params,
+      cursor,
     );
   }
 

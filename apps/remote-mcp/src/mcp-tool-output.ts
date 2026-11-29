@@ -326,6 +326,9 @@ export function modelReadableContent(
               `Total pages: ${String(coverage.totalPages)}. Page details attempted through page ${String(coverage.pageDetailsThrough)}. Raster samples: ${coverage.sampledPages} at up to 512 px on the long side.`,
             ]
           : []),
+        ...Object.entries(recordField(report, "nextCursors")).map(
+          ([name, cursor]) => `Continue ${name} with cursor ${String(cursor)}.`,
+        ),
         ...(typeof result.errorCode === "string"
           ? [`Inspection failure: ${result.errorCode}.`]
           : []),
