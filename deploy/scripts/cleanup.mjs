@@ -7,6 +7,7 @@ import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
 import { sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources } from "./backup-source-protection.mjs";
+import { syncDirectory } from "./durable-storage.mjs";
 import {
   readAuditCheckpoint,
   validateAuditCheckpoint,
@@ -83,8 +84,8 @@ try {
     new Error("Source tree collection failed"),
   );
 }
-const staleJobUploadsRecovered = recoverStaleJobUploads(now),
-  staleSourceUploadsRecovered = recoverStaleSourceUploads(now);
+const staleJobUploadsRecovered = await recoverStaleJobUploads(now),
+  staleSourceUploadsRecovered = await recoverStaleSourceUploads(now);
 const reservationCutoff = new Date(
   Date.now() - positive("UPLOAD_RESERVATION_MINUTES", 30) * 60_000,
 ).toISOString();
@@ -589,7 +590,35 @@ function recordFailure(stage, id, error) {
     itemFailures.push({ stage, id, error: errorMessage(error) });
 }
 
-function recoverStaleJobUploads(timestamp) {
+async function discardStaleSourceUpload(sourceId, owner) {
+  const source = db
+    .prepare(
+      "SELECT storage_key FROM sources WHERE id=? AND status='uploading'",
+    )
+    .get(sourceId);
+  if (source === undefined) return;
+  const storageKey = String(source.storage_key);
+  if (isAbsolute(storageKey) || storageKey.split("/").includes(".."))
+    throw new Error("Unsafe source storage key");
+  if (!/^[\w-]+$/.test(owner)) throw new Error("Unsafe upload claim owner");
+  const finalPath = join(storageRoot, storageKey),
+    directory = dirname(finalPath);
+  // Remove the claim's staging ZIP first so a late rename cannot republish
+  // it. Keep the database write lock until the cleanup is durable.
+  try {
+    await rm(`${finalPath}.${owner}.tmp`, { force: true });
+    await rm(join(directory, `.inspect-${owner}`), {
+      recursive: true,
+      force: true,
+    });
+    await rm(finalPath, { force: true });
+    await syncDirectory(directory);
+  } catch (error) {
+    if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") throw error;
+  }
+}
+
+async function recoverStaleJobUploads(timestamp) {
   const stale = db
     .prepare(
       `SELECT nonce,job_id,claim_owner FROM used_nonces
@@ -613,6 +642,11 @@ function recoverStaleJobUploads(timestamp) {
         )
         .run(timestamp, nonce, owner, timestamp);
       if (changed.changes === 1) {
+        const job = db
+          .prepare("SELECT source_id FROM jobs WHERE id=?")
+          .get(jobId);
+        if (typeof job?.source_id === "string")
+          await discardStaleSourceUpload(job.source_id, owner);
         db.prepare(
           "UPDATE jobs SET status='reserved',updated_at=? WHERE id=? AND status='uploading'",
         ).run(timestamp, jobId);
@@ -620,9 +654,9 @@ function recoverStaleJobUploads(timestamp) {
           `UPDATE sources SET status='reserved',updated_at=?
            WHERE id=(SELECT source_id FROM jobs WHERE id=?) AND status='uploading'`,
         ).run(timestamp, jobId);
-        recovered += 1;
       }
       db.exec("COMMIT");
+      if (changed.changes === 1) recovered += 1;
     } catch (error) {
       if (db.isTransaction) db.exec("ROLLBACK");
       recordFailure("job-upload-recovery", jobId, error);
@@ -631,7 +665,7 @@ function recoverStaleJobUploads(timestamp) {
   return recovered;
 }
 
-function recoverStaleSourceUploads(timestamp) {
+async function recoverStaleSourceUploads(timestamp) {
   const stale = db
     .prepare(
       `SELECT nonce,source_id,claim_owner FROM source_upload_nonces
@@ -655,12 +689,13 @@ function recoverStaleSourceUploads(timestamp) {
         )
         .run(timestamp, nonce, owner, timestamp);
       if (changed.changes === 1) {
+        await discardStaleSourceUpload(sourceId, owner);
         db.prepare(
           "UPDATE sources SET status='reserved',updated_at=? WHERE id=? AND status='uploading'",
         ).run(timestamp, sourceId);
-        recovered += 1;
       }
       db.exec("COMMIT");
+      if (changed.changes === 1) recovered += 1;
     } catch (error) {
       if (db.isTransaction) db.exec("ROLLBACK");
       recordFailure("source-upload-recovery", sourceId, error);

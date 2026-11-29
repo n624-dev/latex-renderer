@@ -1,9 +1,18 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
 import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
@@ -12,14 +21,9 @@ import { TicketService } from "@latex-renderer/ticket";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
 import { SourceTicketsService } from "../apps/internal-api/src/services/source-tickets.js";
-import { syncPublishedAncestors } from "../deploy/scripts/durable-storage.mjs";
 
-vi.mock("../deploy/scripts/durable-storage.mjs", async (original) => {
-  const module = await original<typeof import("../deploy/scripts/durable-storage.mjs")>();
-  return { ...module, syncPublishedAncestors: vi.fn(module.syncPublishedAncestors) };
-});
-
-const databases: RendererDatabase[] = [],
+const execFileAsync = promisify(execFile),
+  databases: RendererDatabase[] = [],
   roots: string[] = [];
 afterEach(async () => {
   vi.useRealTimers();
@@ -82,40 +86,59 @@ describe("immutable shared Sources", () => {
     },
   );
 
-  it("does not mark a Source ready when the published directory fails to sync", async () => {
-    const { database, actor, tickets, sourceService, storageRoot } = await fixture();
-    const bytes = await zip([["main.tex", "Fixture"]]);
-    const reserved = await sourceService.create(actor, {
-      size: bytes.length,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-    }, "publish-dir-sync-failure");
-    const sourceId = reserved.value.sourceId;
-    const path = join(storageRoot, "sources", sourceId, "source.zip");
-    const app = createRendererApp({
-      database, tickets, storageRoot, maxUploadBytes: 20 * 1024 * 1024,
-      minFreeStorageBytes: 1, artifactRetentionHours: 24,
-    });
-    const upload = () => app.request(`/api/v1/sources/${sourceId}/content`, {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${reserved.value.uploadTicket}`,
-        "Content-Type": "application/zip",
-        "Content-Length": String(bytes.length),
-      },
-      body: new Uint8Array(bytes).slice().buffer,
-    });
-    vi.mocked(syncPublishedAncestors).mockImplementationOnce(async (published) => {
-      expect(published).toBe(path);
-      expect((await lstat(path)).isFile()).toBe(true);
-      expect(database.sources.get(sourceId)?.status).toBe("uploading");
-      throw Object.assign(new Error("Simulated directory sync I/O failure"), { code: "EIO" });
-    });
-    expect((await upload()).status).toBe(500);
-    expect(database.sources.get(sourceId)?.status).toBe("reserved");
-    await expect(lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
-    expect((await upload()).status).toBe(204);
-    expect(database.sources.get(sourceId)?.status).toBe("ready");
-  });
+  it.each(["write", "file-sync", "rename", "directory-sync", "commit"])(
+    "rolls back Source publication on a %s error and allows a retry",
+    async (phase) => {
+      const f = await publicationFixture();
+      expect(await f.upload("error", phase)).toBe(500);
+      expect(f.state()).toEqual(["reserved", "released"]);
+      expect(await f.files()).toEqual([]);
+      expect(await f.upload()).toBe(204);
+      await f.expectPublished();
+    },
+  );
+
+  it.each([
+    ["write", false],
+    ["file-sync", false],
+    ["rename", false],
+    ["directory-sync", false],
+    ["commit", false],
+    ["committed", false],
+    ["rename", true],
+  ] as const)(
+    "recovers a Source publication stopped at %s (job-backed: %s)",
+    async (phase, jobBacked) => {
+      const f = await publicationFixture(jobBacked);
+      await expect(f.upload("stop", phase)).rejects.toMatchObject({
+        signal: "SIGKILL",
+      });
+      if (phase === "committed") {
+        await f.recover(0);
+        await f.expectPublished();
+      } else {
+        expect(f.state()).toEqual(["uploading", "claimed"]);
+        const files = await f.files();
+        expect(files).toContainEqual(
+          ["write", "file-sync"].includes(phase)
+            ? expect.stringMatching(/^source\.zip\.upload_.*\.tmp$/)
+            : "source.zip",
+        );
+        if (phase === "file-sync" || phase === "rename")
+          expect(files).toContainEqual(
+            expect.stringMatching(/^\.inspect-upload_/),
+          );
+        await f.recover(1);
+        expect(f.state()).toEqual(["reserved", "released"]);
+        if (f.jobId)
+          expect(f.database.jobs.get(f.jobId)?.status).toBe("reserved");
+        expect(await f.files()).toEqual([]);
+        await f.recover(0);
+      }
+      expect(await f.upload()).toBe(204);
+      await f.expectPublished();
+    },
+  );
 
   it.each(["read-only", "lockdown", "reject-new-jobs"])(
     "rechecks maintenance for a previously reserved Source upload (%s)",
@@ -750,10 +773,106 @@ describe("immutable shared Sources", () => {
   });
 });
 
-async function fixture() {
+async function publicationFixture(jobBacked = false) {
+  const {
+    database,
+    databasePath,
+    storageRoot,
+    actor,
+    sourceService,
+    renderService,
+  } = await fixture(true);
+  const bytes = await zip([["main.tex", "Fault injection"]]);
+  const archive = join(storageRoot, "upload.zip");
+  await writeFile(archive, bytes);
+  const input = {
+    size: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  const job = jobBacked
+    ? await renderService.create(actor, input, "publication-fault-job")
+    : undefined;
+  const source = jobBacked
+    ? undefined
+    : await sourceService.create(actor, input, "publication-fault-source");
+  const value = job?.value ?? source?.value;
+  const uploadTicket =
+    value && "uploadTicket" in value ? value.uploadTicket : undefined;
+  if (typeof uploadTicket !== "string")
+    throw new Error("Missing upload ticket");
+  const jobId = job?.value.jobId;
+  const sourceId =
+    jobId === undefined
+      ? source?.value.sourceId
+      : database.jobs.get(jobId)?.source_id;
+  if (!sourceId) throw new Error("Missing Source reservation");
+  const directory = join(storageRoot, "sources", sourceId);
+  const nonceTable = jobBacked ? "used_nonces" : "source_upload_nonces";
+  const state = () => [
+    database.sources.get(sourceId)?.status,
+    database.raw.prepare(`SELECT state FROM ${nonceTable}`).get()?.state,
+  ];
+  const files = () => readdir(directory);
+  const env = {
+    ...process.env,
+    DATABASE_PATH: databasePath,
+    STORAGE_ROOT: storageRoot,
+  };
+  return {
+    database,
+    jobId,
+    state,
+    files,
+    async upload(mode = "", phase = "") {
+      const { stdout } = await execFileAsync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "tests/fixtures/source-publication-child.mjs",
+          archive,
+          sourceId,
+          jobId ?? "",
+          uploadTicket,
+          mode,
+          phase,
+        ],
+        { env, timeout: 10_000 },
+      );
+      return Number(stdout.trim());
+    },
+    async recover(count: number) {
+      database.raw
+        .prepare(
+          `UPDATE ${nonceTable} SET claim_expires_at=?
+        WHERE state='claimed'`,
+        )
+        .run("2000-01-01T00:00:00.000Z");
+      const { stdout } = await execFileAsync(
+        process.execPath,
+        ["deploy/scripts/cleanup.mjs"],
+        { env, timeout: 10_000 },
+      );
+      expect(JSON.parse(stdout)).toMatchObject({
+        result: "success",
+        staleJobUploadsRecovered: jobBacked ? count : 0,
+        staleSourceUploadsRecovered: jobBacked ? 0 : count,
+      });
+    },
+    async expectPublished() {
+      expect(state()).toEqual(["ready", "consumed"]);
+      if (jobId) expect(database.jobs.get(jobId)?.status).toBe("queued");
+      expect(await files()).toEqual(["source.zip"]);
+      expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+    },
+  };
+}
+
+async function fixture(onDisk = false) {
   const storageRoot = await mkdtemp(join(tmpdir(), "latex-source-test-"));
   roots.push(storageRoot);
-  const database = new RendererDatabase(":memory:");
+  const databasePath = onDisk ? join(storageRoot, "renderer.db") : ":memory:";
+  const database = new RendererDatabase(databasePath);
   databases.push(database);
   database.migrate();
   const timestamp = new Date().toISOString();
@@ -815,6 +934,7 @@ async function fixture() {
     };
   return {
     database,
+    databasePath,
     actor,
     tickets,
     storageRoot,
@@ -833,6 +953,5 @@ async function zip(
     archive.addBuffer(Buffer.from(value), name);
   archive.end();
   await done;
-  const { readFile } = await import("node:fs/promises");
   return readFile(path);
 }
