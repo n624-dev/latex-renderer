@@ -14,6 +14,7 @@ import { createReadStream } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   assertSourceWritable,
+  registerReservedSource,
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
@@ -54,6 +55,7 @@ export class RemoteSourceUploads {
     private readonly storageRoot: string,
     private readonly sources: RendererSourceStore,
     private readonly resourceLimits: Readonly<ResourceLimits>,
+    private readonly maxUserStorageBytes: number,
   ) {}
 
   async beginSourceUpload(
@@ -95,24 +97,22 @@ export class RemoteSourceUploads {
         maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
       };
     const sourceId = newId("source"),
-      storageKey = `sources/${sourceId}/source.zip`,
-      path = join(this.storageRoot, storageKey),
       timestamp = nowIso(),
       expiresAt = new Date(Date.now() + SOURCE_UPLOAD_MS).toISOString();
-    this.database.transaction(() => {
-      this.sources.assertStorageQuota(identity.userId, expectedBytes);
-      assertSourceWritable(this.database);
-      this.database.sources.insertReserved({
-        id: sourceId,
+    const storageKey = registerReservedSource(
+      this.database,
+      { maxUserStorageBytes: this.maxUserStorageBytes },
+      {
+        chunkUpload: true,
+        sourceId,
         ownerUserId: identity.userId,
         size: expectedBytes,
         sha256,
-        storageKey,
         timestamp,
         expiresAt,
-        dedupeEligible: false,
-      });
-    });
+      },
+    );
+    const path = join(this.storageRoot, storageKey);
     try {
       await mkdir(dirname(path), { recursive: true, mode: 0o770 });
       await writeFile(path, Buffer.alloc(0), { flag: "wx", mode: 0o660 });

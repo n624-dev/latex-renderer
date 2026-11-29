@@ -26,57 +26,74 @@ export function registerReservedSource(
   input: {
     sourceId: string;
     ownerUserId: string;
-    serviceAccountId?: string;
     size: number;
     sha256: string;
-    nonce: string;
     timestamp: string;
     expiresAt: string;
-    idempotency: {
-      actorType: string;
-      actorId: string;
-      operation: "source.create" | "admin.source.create";
-      keyHash: string;
-      requestHash: string;
-    };
-  },
-): void {
+  } & (
+    | {
+        chunkUpload?: never;
+        serviceAccountId?: string;
+        nonce: string;
+        idempotency: {
+          actorType: string;
+          actorId: string;
+          operation: "source.create" | "admin.source.create";
+          keyHash: string;
+          requestHash: string;
+        };
+      }
+    | {
+        chunkUpload: true;
+        serviceAccountId?: never;
+        nonce?: never;
+        idempotency?: never;
+      }
+  ),
+): string {
   const { freeStorage, maxUserStorageBytes } = limits;
-  const { sourceId, nonce, idempotency, ...source } = input;
+  const { sourceId, chunkUpload, nonce, idempotency, ...source } = input;
   const { ownerUserId, size, sha256, timestamp, expiresAt } = source;
-  db.transaction(() => {
-    // Web checks disk and quota before maintenance. HTTP checks disk at upload.
-    if (freeStorage === undefined) assertSourceWritable(db);
-    else
+  const storageKey = `sources/${sourceId}/source.zip`;
+  return db.transaction(() => {
+    // Web checks disk and quota before maintenance. Remote MCP checks
+    // maintenance before ready-Source lookup and rechecks here after quota.
+    const checkMaintenanceFirst = !chunkUpload && freeStorage === undefined;
+    if (checkMaintenanceFirst) assertSourceWritable(db);
+    if (freeStorage !== undefined)
       assertMinimumFreeStorage(
         freeStorage.storageRoot,
         freeStorage.minFreeStorageBytes,
         freeStorage.readFreeStorageBytes,
       );
     assertUserStorageQuota(db, ownerUserId, maxUserStorageBytes, size);
-    if (freeStorage !== undefined) assertSourceWritable(db);
+    if (!checkMaintenanceFirst) assertSourceWritable(db);
     db.sources.insertReserved({
       ...source,
       id: sourceId,
-      storageKey: `sources/${sourceId}/source.zip`,
+      storageKey,
+      dedupeEligible: !chunkUpload,
     });
-    db.security.insertSourceNonce(nonce, sourceId, expiresAt);
-    db.security.insertIdempotency({
-      ...idempotency,
-      resourceId: sourceId,
-      responseCode: 201,
-      expiresAt,
-      createdAt: timestamp,
-    });
+    if (idempotency !== undefined) {
+      db.security.insertSourceNonce(nonce, sourceId, expiresAt);
+      db.security.insertIdempotency({
+        ...idempotency,
+        resourceId: sourceId,
+        responseCode: 201,
+        expiresAt,
+        createdAt: timestamp,
+      });
+    }
     db.audit({
-      actorType: idempotency.actorType,
-      actorId: idempotency.actorId,
+      actorType: idempotency?.actorType ?? "oauth",
+      actorId: idempotency?.actorId ?? ownerUserId,
       action: "source.reserved",
       targetType: "source",
       targetId: sourceId,
       result: "success",
       metadata: { size, sha256 },
     });
+    return storageKey;
   });
 }
 
