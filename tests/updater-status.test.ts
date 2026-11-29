@@ -131,7 +131,10 @@ it("only reports combined success for an exact committed slot identity", async (
 });
 it("renders application success separately until controller activation is confirmed", () => {
   const label = (operation: unknown): unknown =>
-    runInNewContext(`${part7}\nupdateOperationLabel(operation)`, { operation, adminMessage: japaneseAdminMessage });
+    runInNewContext(`${part7}\nupdateOperationLabel(operation)`, {
+      operation,
+      adminMessage: japaneseAdminMessage,
+    });
   expect(label({ status: "succeeded" })).toBe("アプリ更新済み・Updater要確認");
   expect(
     label({ status: "succeeded", outcome: { updater: "activating" } }),
@@ -139,12 +142,22 @@ it("renders application success separately until controller activation is confir
   expect(label({ status: "succeeded", outcome: { complete: true } })).toBe(
     "正常に完了",
   );
+  expect(label({ status: "failed" })).toBe(japaneseAdminMessage("failed"));
+  expect(
+    label({ status: "failed", outcome: { application: "interrupted" } }),
+  ).toBe("アプリケーション更新が中断されました");
 });
 
-it("aborts the update poll on pagehide and reconnects on return", async () => {
+it.each(["succeeded", "interrupted"] as const)(
+  "aborts on pagehide and reports %s after reconnecting",
+  exerciseUpdateReconnect,
+);
+
+async function exerciseUpdateReconnect(result: "succeeded" | "interrupted") {
   vi.useFakeTimers();
   class ElementFixture {
     readonly dataset: Record<string, string> = {};
+    innerHTML = "";
     textContent = "";
     children: ElementFixture[] = [];
     isConnected = true;
@@ -185,12 +198,22 @@ it("aborts the update poll on pagehide and reconnects on return", async () => {
   const target = elements.get("#update-operation");
   const catalog = adminCatalog("en");
   const operation = { id: "op-fixture", status: "running", log: "Installing" };
-  const completed = {
-    ...operation,
-    status: "succeeded",
-    log: "Done",
-    outcome: { complete: true },
-  };
+  const interrupted = result === "interrupted";
+  const interruption =
+    "Update Manager restarted while this operation was running";
+  const completed = interrupted
+    ? {
+        ...operation,
+        status: "failed",
+        outcome: { application: "interrupted", complete: false },
+        error: interruption,
+      }
+    : {
+        ...operation,
+        status: "succeeded",
+        log: "Done",
+        outcome: { complete: true },
+      };
   const polls: AbortSignal[] = [];
   let finished = false;
   const startPage = () => {
@@ -222,7 +245,11 @@ it("aborts the update poll on pagehide and reconnects on return", async () => {
         return Promise.resolve(
           Response.json(
             finished
-              ? { lastOperationId: operation.id }
+              ? {
+                  lastOperationId: operation.id,
+                  lastOperationOutcome: result,
+                  lastError: interrupted ? interruption : null,
+                }
               : { activeOperationId: operation.id },
           ),
         );
@@ -260,14 +287,29 @@ it("aborts the update poll on pagehide and reconnects on return", async () => {
     expect(polls[2]).toBe(polls[3]);
     expect(polls[3]?.aborted).toBe(true);
     expect(target?.querySelector("pre")?.textContent).toBe(completed.log);
+    expect(target?.querySelector("strong")?.textContent).toBe(
+      interrupted
+        ? catalog.applicationUpdateInterrupted
+        : catalog.completedSuccessfully,
+    );
+    if (interrupted) {
+      expect(elements.get("#content")?.innerHTML).toContain(
+        catalog.applicationUpdateInterrupted,
+      );
+      expect(elements.get("#content")?.innerHTML).not.toContain(
+        catalog.applicationUpdatePreviousOperationFailed,
+      );
+    }
     expect(elements.get("#success")?.textContent).toBe(
-      catalog.confirmedThatTheApplicationAndUpdater,
+      interrupted ? "" : catalog.confirmedThatTheApplicationAndUpdater,
     );
     await vi.advanceTimersByTimeAsync(10_000);
     expect(polls).toHaveLength(5);
-    expect(elements.get("#error")?.textContent).toBe("");
+    expect(elements.get("#error")?.textContent).toBe(
+      interrupted ? interruption : "",
+    );
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();
   }
-});
+}
