@@ -442,7 +442,21 @@ localKeys
     });
     process.stdout.write(`${generated.token}\n`);
   });
-const internalPrincipals = program.command("internal-principals");
+const internalPrincipals = program
+  .command("internal-principals")
+  .description(
+    "Recover existing internal Web and Remote MCP rendering identities",
+  )
+  .addHelpText(
+    "after",
+    `
+Recovery order
+  1. Run diagnose and identify the affected internal key and any legacy external keys.
+  2. Issue and verify replacements on a separate external account for the same user.
+  3. Run retire-legacy-key for each replaced key with --replacement-key <id> --yes.
+  4. Run repair <internal-key-id> --yes, then run diagnose again.
+`,
+  );
 internalPrincipals
   .command("diagnose")
   .description(
