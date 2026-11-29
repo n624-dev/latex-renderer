@@ -17,17 +17,21 @@ export async function pruneRecoveredStageAttempt(
     | "maxOutputFileCount"
     | "maxOutputDirectoryCount"
   >,
-  job: StaleLeaseRow,
+  job: Pick<StaleLeaseRow, "id" | "lease_generation">,
   recoveryOwner: string,
   recoveryGeneration: number,
 ): Promise<void> {
   const checkpoint = db.outputStages.checkpoint(job.id);
-  if (!checkpoint || process.platform !== "linux") return;
+  if (process.platform !== "linux") return;
   if (!/^job_[a-f0-9]{32}$/.test(job.id))
     throw new Error("Unsafe recovered Job ID");
-  const pdfGeneration = job.lease_generation * 2,
-    svgGeneration = pdfGeneration + 1;
-  if (!Number.isSafeInteger(svgGeneration) || pdfGeneration <= 0)
+  const pdfGeneration = checkpoint
+      ? job.lease_generation * 2
+      : job.lease_generation,
+    generations = checkpoint
+      ? [pdfGeneration, pdfGeneration + 1]
+      : [pdfGeneration];
+  if (pdfGeneration <= 0 || !generations.every(Number.isSafeInteger))
     throw new Error("Unsafe recovered stage generation");
   const stillOwned = () => {
     const row = db.worker.runtimeState(job.id);
@@ -41,9 +45,9 @@ export async function pruneRecoveredStageAttempt(
     if (!stillOwned() || db.artifacts.hasActiveTransfers(job.id, nowIso()))
       return undefined;
     const result = new Set(db.artifacts.referencedGenerations(job.id));
-    if (checkpoint.pdf_generation !== null)
+    if (checkpoint?.pdf_generation != null)
       result.add(checkpoint.pdf_generation);
-    if (checkpoint.svg_generation !== null)
+    if (checkpoint?.svg_generation != null)
       result.add(checkpoint.svg_generation);
     return result;
   });
@@ -77,7 +81,7 @@ export async function pruneRecoveredStageAttempt(
     throw new Error("Unexpected mount in recovered Job");
   const targets = [
     join(root, "attempts", String(job.lease_generation)),
-    ...[pdfGeneration, svgGeneration]
+    ...generations
       .filter((g) => !references.has(g))
       .map((g) => join(root, "outputs", String(g))),
   ];
