@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { validStableVersion } from "../scripts/release-version.mjs";
 import { clientReleaseUrl, renderHomebrewFormula } from "./formula.mjs";
 
 const repository = "n624-dev/latex-renderer";
-const tag = process.argv[2];
-if (process.argv.length !== 3 || !tag?.startsWith("v"))
-  throw new Error("Usage: node deploy/homebrew/published-formula.mjs vX.Y.Z");
+const [tag, destination, ...unused] = process.argv.slice(2);
+if (!tag?.startsWith("v") || unused.length !== 0)
+  throw new Error(
+    "Usage: node deploy/homebrew/published-formula.mjs vX.Y.Z [FORMULA_PATH]",
+  );
 const version = validStableVersion(tag.slice(1));
 const archive = `latex-renderer-client-${version}.zip`;
 const release = JSON.parse(
@@ -76,7 +78,15 @@ try {
     "https://slsa.dev/provenance/v1",
     "--deny-self-hosted-runners",
   ]);
-  process.stdout.write(renderHomebrewFormula(version, sha256));
+  const formula = renderHomebrewFormula(version, sha256);
+  if (destination === undefined) {
+    process.stdout.write(formula);
+  } else {
+    const verifiedArchive = join(dirname(resolve(destination)), archive);
+    await writeFile(verifiedArchive, bytes, { flag: "wx" });
+    await writeFile(destination, formula, { flag: "wx" });
+    process.stdout.write(`${verifiedArchive}\n`);
+  }
 } finally {
   await rm(stage, { recursive: true, force: true });
 }
