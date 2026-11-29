@@ -56,7 +56,7 @@ Schakel je bij een nieuwe installatie wachtwoorden en OIDC in, registreer de eig
 sudo n624-latex server setup --cui
 ```
 
-Geef bij een bestaande installatie voor elke instelling een waarde op of druk in een leeg veld op Enter om deze te behouden. Kies bij installatie voor automatische HTTPS op het LAN `LAN` en volg de aanwijzingen.
+Open een categorie en selecteer de instellingen die je wilt wijzigen. Druk op Enter om een waarde te behouden. Ga terug naar het menu om de wijzigingen te controleren. Automatische HTTPS op het LAN stel je in bij netwerk en HTTPS.
 
 ### Niet-interactieve installatie {#non-interactive-server-settings}
 
