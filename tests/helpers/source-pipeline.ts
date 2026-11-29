@@ -52,6 +52,8 @@ export async function sourcePipelineFixture(
     maxUserStorageBytes?: number;
     inProcess?: boolean;
     listenForHttp?: boolean;
+    sameOriginUploads?: boolean;
+    sourceLimitDiscoveryStatus?: 404 | 405 | 503;
     dropGatewayReply?: (request: Request, status: number) => boolean;
   } = {},
 ) {
@@ -259,23 +261,24 @@ export async function sourcePipelineFixture(
       });
       return renderer.fetch(request);
     });
-    const internal = createInternalApp({
-      database,
-      apiKeys,
-      tickets,
-      rendererPublicUrl: rendererOrigin,
-      rendererVersion: "pipeline-test",
-      maxUploadBytes: limits.maxUploadBytes,
-      sourceLimits: limits,
-      maxOutputBytes: 1024 * 1024,
-      maxQueueLength: 20,
-      maxUserStorageBytes,
-    });
-    const internalOrigin = await http((request) => internal.fetch(request));
     const origin = await http(async (request) => {
       const url = new URL(request.url),
         path = url.pathname;
       requests.push({ method: request.method, path });
+      if (
+        options.sourceLimitDiscoveryStatus !== undefined &&
+        request.method === "GET" &&
+        path === "/api/v1/source-tickets"
+      )
+        return Response.json(
+          {
+            error: {
+              code: "LIMITS_UNAVAILABLE",
+              message: "Limits unavailable",
+            },
+          },
+          { status: options.sourceLimitDiscoveryStatus },
+        );
       const route = gatewayRoute(path, request.method);
       // The real public ingress sends large transfers/status straight to the
       // Renderer API; only small JSON requests use the shared gateway core.
@@ -301,6 +304,19 @@ export async function sourcePipelineFixture(
         throw new Error("Fixture dropped the gateway reply");
       return response;
     });
+    const internal = createInternalApp({
+      database,
+      apiKeys,
+      tickets,
+      rendererPublicUrl: options.sameOriginUploads ? origin : rendererOrigin,
+      rendererVersion: "pipeline-test",
+      maxUploadBytes: limits.maxUploadBytes,
+      sourceLimits: limits,
+      maxOutputBytes: 1024 * 1024,
+      maxQueueLength: 20,
+      maxUserStorageBytes,
+    });
+    const internalOrigin = await http((request) => internal.fetch(request));
     const clients = tokens.map(
       (token) =>
         new RendererClient(origin, token, {

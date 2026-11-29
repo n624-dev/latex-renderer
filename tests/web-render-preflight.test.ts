@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared/resource-limits";
 import {
   cancelRenderJob,
   createAdminRenderTicket,
@@ -16,10 +17,9 @@ import {
   readSourceLimits,
   runBoundedBatch,
   sha256Hex,
-  storedZipSize,
   uploadRenderZip,
   zipSingleTex,
-  zipStoredFiles,
+  zipSourceFiles,
   withAdminJobTicket,
   type RenderFetch,
 } from "../apps/admin-web/src/assets/render-script.js";
@@ -29,6 +29,11 @@ import {
   localizedAppScript,
 } from "../apps/admin-web/src/assets/localized-app-script.js";
 import { installApp } from "../apps/admin-web/src/assets/app-script.js";
+import {
+  loweredSourceLimits,
+  raisedSourceLimits,
+  sourceLimitZip,
+} from "./helpers/source-limit-files.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -200,6 +205,44 @@ describe("admin batch bearer renewal", () => {
 });
 
 describe("Web render ZIP preflight", () => {
+  it.each([
+    ["lowered", loweredSourceLimits, `${loweredSourceLimits.maxUploadBytes} B`],
+    ["raised", raisedSourceLimits, undefined],
+    ["omitted", undefined, `${DEFAULT_RESOURCE_LIMITS.maxFileCount}件`],
+    [
+      "incomplete",
+      { maxUploadBytes: raisedSourceLimits.maxUploadBytes },
+      `${DEFAULT_RESOURCE_LIMITS.maxFileCount}件`,
+    ],
+  ] as const)(
+    "uses %s Source limits from Web responses",
+    async (_scenario, value, error) => {
+      const archive = sourceLimitZip(raisedSourceLimits.maxFileCount);
+      const fetcher = vi
+        .fn<RenderFetch>()
+        .mockResolvedValue(Response.json({ items: [], sourceLimits: value }));
+      const admin = await fetchAdminRenderTargets(fetcher, ORIGIN);
+      expect(fetcher).toHaveBeenCalledWith(
+        new URL("/admin/api/v1/jobs/render-targets", ORIGIN),
+        expect.objectContaining({ cache: "no-store" }),
+      );
+      // App Web applies the same reader to sourceLimits from /app/api/v1/me.
+      expect(readSourceLimits(value)).toEqual(admin.sourceLimits);
+      const { maxFileCount } = admin.sourceLimits;
+      expect(
+        inspectZipCandidates(sourceLimitZip(maxFileCount), admin.sourceLimits),
+      ).toMatchObject({ files: maxFileCount });
+      if (error)
+        expect(() => inspectZipCandidates(archive, admin.sourceLimits)).toThrow(
+          error,
+        );
+      else
+        expect(inspectZipCandidates(archive, admin.sourceLimits)).toMatchObject(
+          { files: raisedSourceLimits.maxFileCount },
+        );
+    },
+  );
+
   it("validates per-output state and accepts only the three canonical SVG diagnostic paths", () => {
     const jobId = `job_${"a".repeat(32)}`,
       value = {
@@ -302,11 +345,14 @@ describe("Web render ZIP preflight", () => {
         bytes: new Uint8Array(0),
       })),
     ];
-    const size = storedZipSize(
-      files.map(({ name, bytes }) => ({ name, size: bytes.length })),
-    );
-    const archive = zipStoredFiles(files, files.length);
-    expect(archive.length).toBe(size);
+    const archive = zipSourceFiles(files, files.length);
+    const size = archive.length;
+    expect(() =>
+      zipSourceFiles(files, files.length, {
+        maxBytes: size - 1,
+        error: () => new Error("archive limit"),
+      }),
+    ).toThrow("archive limit");
     const limits = readSourceLimits({
       maxUploadBytes: size,
       maxExtractedBytes: size,
@@ -363,7 +409,7 @@ describe("Web render ZIP preflight", () => {
   });
 
   it("creates a safe multi-file project ZIP while preserving paths", () => {
-    const archive = zipStoredFiles([
+    const archive = zipSourceFiles([
       { name: "main.tex", bytes: new TextEncoder().encode("main") },
       { name: "images/graph.png", bytes: new TextEncoder().encode("png") },
       { name: "references.bib", bytes: new TextEncoder().encode("bib") },

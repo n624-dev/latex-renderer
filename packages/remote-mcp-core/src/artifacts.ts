@@ -1,6 +1,8 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import type {
+  JobPdfTarget,
+  PdfCropRequest,
   PdfInspectionInput,
   RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
@@ -16,6 +18,7 @@ import {
   previewPage,
   renderArtifactExpiry,
   renderJobManifest,
+  requestJobPdfCropPair,
   requestRenderPreviewPages,
   resourceUri,
   type RendererSavedSources,
@@ -108,14 +111,10 @@ export class RemoteArtifacts {
     params?: PdfInspectionInput,
     cursor?: string,
   ) {
-    requireScope(identity.scopes, "mcp:read");
+    const { readJob, ...options } = this.pdfInspectionOptions(identity);
     return inspectJobPdf(this.database, jobId, sha256, {
-      readJob: () =>
-        assertReadableJob(this.database, identity.userId, jobId, {
-          provisionPrincipal: false,
-        }),
-      sources: this.sources,
-      retentionHours: this.artifactRetentionHours,
+      ...options,
+      readJob: () => readJob(jobId),
       request,
       params,
       cursor,
@@ -128,11 +127,39 @@ export class RemoteArtifacts {
     after: { jobId: string; pdfSha256: string },
   ) {
     return compareJobPdfInspections(
+      this.database,
       before,
       after,
       ({ jobId, pdfSha256 }) => this.pdfInspection(identity, jobId, pdfSha256),
       (jobId) => assertReadableJob(this.database, identity.userId, jobId),
     );
+  }
+
+  requestPdfCropPair(
+    identity: RemoteMcpIdentity,
+    before: JobPdfTarget,
+    after: JobPdfTarget,
+    crop: PdfCropRequest,
+  ) {
+    return requestJobPdfCropPair(
+      this.database,
+      before,
+      after,
+      crop,
+      this.pdfInspectionOptions(identity),
+    );
+  }
+
+  private pdfInspectionOptions(identity: RemoteMcpIdentity) {
+    requireScope(identity.scopes, "mcp:read");
+    return {
+      readJob: (jobId: string) =>
+        assertReadableJob(this.database, identity.userId, jobId, {
+          provisionPrincipal: false,
+        }),
+      sources: this.sources,
+      retentionHours: this.artifactRetentionHours,
+    };
   }
 
   previewPages(

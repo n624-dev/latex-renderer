@@ -22,7 +22,6 @@ import {
   RemoteRenderService,
 } from "../packages/remote-mcp-core/src/index.js";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
-import { zipStoredFiles } from "../apps/admin-web/src/assets/render-script.js";
 import { createGatewayAgentSockets } from "../apps/public-mcp-gateway/src/agent-sockets.js";
 import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairing.js";
 import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
@@ -43,7 +42,12 @@ import {
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
 import { publicGatewayBearer } from "./helpers/public-mcp.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
-import { sourceLimitFiles } from "./helpers/source-limit-files.js";
+import {
+  loweredSourceLimits,
+  raisedSourceLimits,
+  sourceLimitFiles,
+  sourceLimitZip,
+} from "./helpers/source-limit-files.js";
 import { createRemoteMcpApp } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
@@ -331,6 +335,7 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
   const file = { path, text: "Hello" };
   const sha256 = "f".repeat(64);
   const quality = { ...job, pdfSha256: sha256 };
+  const crop = { page: 1, x: 0, y: 0, width: 0.5, height: 0.5 };
   const selection = { projectId, revisionIds: [revisionId] };
   const displayName = "Test project";
   const idempotencyKey = "catalog-input-key-01";
@@ -368,7 +373,15 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     request_render_quality_report: [quality],
     get_render_quality_report: [quality],
     get_render_preview_crop: [
-      { ...quality, crop: { page: 1, x: 0, y: 0, width: 0.5, height: 0.5 } },
+      { ...quality, crop },
+      {
+        ...quality,
+        crop,
+        compareTo: {
+          jobId: seal(`job_${"b".repeat(32)}`),
+          pdfSha256: "e".repeat(64),
+        },
+      },
     ],
     request_attached_pdf_inspection: [attachment],
     get_attached_pdf_inspection: [
@@ -396,7 +409,13 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
         revision: { ...revision, inspectEntrypoint: true },
       },
     ],
-    probe_document_requirements: [{ engine: "lualatex" }],
+    probe_document_requirements: [
+      { engine: "lualatex" },
+      {
+        engine: "lualatex",
+        fontFaces: [{ postScriptName: "LMRoman10-Bold", characters: "字" }],
+      },
+    ],
     cancel_render: [job],
     delete_render: [job],
     check_packages: [{ names: ["amsmath"] }],
@@ -429,6 +448,7 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     protect_project_revision: [{ ...revision, protected: true }],
     plan_project_revision_cleanup: [selection],
     apply_project_revision_cleanup: [{ ...selection, planHash: sha256 }],
+    get_project_revision_cleanup_status: [{ ...project, planHash: sha256 }],
     get_project_draft: [project],
     open_project_draft: [revision],
     get_project_draft_file: [{ ...draft, path }],
@@ -444,6 +464,9 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     get_project_revision_downloads: [revision],
     list_project_revision_files: [revision],
     get_project_revision_file: [{ ...revision, path }],
+    get_project_revision_diff: [
+      { ...project, before: { revisionId }, after: { revisionId }, path },
+    ],
     get_project_revision_jobs: [revision],
     create_project: [{ displayName }],
     rename_project: [{ projectId, displayName }],
@@ -460,14 +483,8 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
 describe("public gateway wire", () => {
   it("preserves selected Renderer capabilities and enforces the distinct public upload ceiling", async () => {
     const publicMaxBytes = 1024 ** 2;
-    const instanceMaxBytes = 24 * 1024 ** 2;
     await using fixture = await rendererFixture(
-      {
-        maxUploadBytes: instanceMaxBytes,
-        maxExtractedBytes: 30 * 1024 ** 2,
-        maxFileCount: 501,
-        maxZipEntries: 600,
-      },
+      raisedSourceLimits,
       publicMaxBytes,
     );
     const { database, direct, gateway, storage } = fixture;
@@ -477,19 +494,19 @@ describe("public gateway wire", () => {
       directBytes: 4 * 1024 ** 2,
       directFiles: 100,
       directFileBytes: 1024 ** 2,
-      uploadBytes: instanceMaxBytes,
-      files: 501,
-      fileBytes: instanceMaxBytes,
+      uploadBytes: raisedSourceLimits.maxUploadBytes,
+      files: raisedSourceLimits.maxFileCount,
+      fileBytes: raisedSourceLimits.maxUploadBytes,
       chunkBytes: 512 * 1024,
-      maxZipEntries: 600,
-      maxExtractedBytes: 30 * 1024 ** 2,
+      maxZipEntries: raisedSourceLimits.maxZipEntries,
+      maxExtractedBytes: raisedSourceLimits.maxExtractedBytes,
     };
     expect(capabilities).toHaveProperty(
       `${capabilitiesPath}.sourceLimits`,
       sourceLimits,
     );
     expect(capabilities.result.content[0]?.text).toContain(
-      "ZIP limits allow up to 600 entries and 31457280 extracted bytes.",
+      "ZIP limits allow up to 1200 entries and 125829120 extracted bytes.",
     );
     const publicCapabilities = await gateway.call(
       "get_renderer_capabilities",
@@ -505,6 +522,11 @@ describe("public gateway wire", () => {
         maxChunkedUploadBytes: publicMaxBytes,
       },
     );
+    expect(publicCapabilities).toHaveProperty(
+      `${capabilitiesPath}.connection.deliveryModes`,
+      ["inline_image", "mcp_resource"],
+    );
+    expect(publicCapabilities.result.content[1]?.text).toContain('"mcp_resource"');
     const accepted = { result: { structuredContent: { success: true } } };
     const files = sourceLimitFiles(101);
     expect(
@@ -523,15 +545,7 @@ describe("public gateway wire", () => {
     });
 
     const uploadZip = async (count: number) => {
-      const archive = Buffer.from(
-        zipStoredFiles(
-          sourceLimitFiles(count).map(({ path, text }) => ({
-            name: path,
-            bytes: Buffer.from(text),
-          })),
-          count,
-        ),
-      );
+      const archive = sourceLimitZip(count);
       const sha256 = createHash("sha256").update(archive).digest("hex");
       const reservation = await gateway.call("begin_source_upload", {
         expectedBytes: archive.length,
@@ -609,30 +623,51 @@ describe("public gateway wire", () => {
     expect(await direct("begin_source_upload", oversizedUpload)).toMatchObject(
       accepted,
     );
+    expect(
+      await direct("begin_source_upload", {
+        ...upload,
+        expectedBytes: sourceLimits.uploadBytes,
+      }),
+    ).toMatchObject(accepted);
   });
 
   it.each([1024, 4096])(
     "keeps reduced Renderer ZIP limits when the gateway allows %i upload bytes",
     async (publicMaxBytes) => {
       await using fixture = await rendererFixture(
-        {
-          maxUploadBytes: 1024,
-          maxExtractedBytes: 2048,
-          maxFileCount: 2,
-          maxZipEntries: 3,
-        },
+        loweredSourceLimits,
         publicMaxBytes,
       );
-      const reply = await fixture.gateway.call("get_renderer_capabilities", {});
-      expect(reply).toHaveProperty(
-        `${capabilitiesPath}.sourceLimits`,
-        expect.objectContaining({
-          uploadBytes: 1024,
-          maxZipEntries: 3,
-          maxExtractedBytes: 2048,
-        }),
+      const { database, direct, gateway } = fixture;
+      const sourceLimits = {
+        uploadBytes: loweredSourceLimits.maxUploadBytes,
+        files: loweredSourceLimits.maxFileCount,
+        maxZipEntries: loweredSourceLimits.maxZipEntries,
+        maxExtractedBytes: loweredSourceLimits.maxExtractedBytes,
+      };
+      for (const call of [direct, gateway.call]) {
+        const reply = await call("get_renderer_capabilities", {});
+        expect(reply).toHaveProperty(
+          `${capabilitiesPath}.sourceLimits`,
+          expect.objectContaining(sourceLimits),
+        );
+        expect(reply).not.toHaveProperty(`${capabilitiesPath}.transportLimits`);
+        const oversized = {
+          expectedBytes: loweredSourceLimits.maxUploadBytes + 1,
+          sha256: "f".repeat(64),
+        };
+        expect(await call("begin_source_upload", oversized)).toMatchObject({
+          result: { isError: true },
+        });
+      }
+      expect(database.raw.prepare("SELECT id FROM sources").all()).toEqual([]);
+      const accepted = {
+        expectedBytes: loweredSourceLimits.maxUploadBytes,
+        sha256: "f".repeat(64),
+      };
+      expect(await gateway.call("begin_source_upload", accepted)).toMatchObject(
+        { result: { structuredContent: { success: true } } },
       );
-      expect(reply).not.toHaveProperty(`${capabilitiesPath}.transportLimits`);
     },
   );
 
@@ -658,6 +693,34 @@ describe("public gateway wire", () => {
         sourceLimits,
         transportLimits: { maxChunkedUploadBytes: 1024 },
       });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("keeps Source limits unavailable for older or unreachable Renderer connections", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const { call, forward } = catalogFixture(store);
+      forward.mockResolvedValueOnce({
+        result: {
+          structuredContent: { success: true, result: { capabilities: {} } },
+        },
+      });
+      const legacy = await call("get_renderer_capabilities", {});
+      expect(legacy).toHaveProperty(capabilitiesPath, {});
+
+      forward.mockRejectedValueOnce(new Error("Renderer disconnected"));
+      const unreachable = await call("get_renderer_capabilities", {}, true);
+      expect(unreachable).toMatchObject({
+        result: {
+          structuredContent: {
+            success: false,
+            error: { code: "renderer_unavailable" },
+          },
+        },
+      });
+      expect(unreachable).not.toHaveProperty(capabilitiesPath);
     } finally {
       store.close();
     }
@@ -818,6 +881,77 @@ describe("public gateway wire", () => {
         })
       ).result.structuredContent,
     ).toMatchObject({ result: { upload: { receivedBytes: 8 } } });
+  });
+
+  it("returns the same crop error for foreign and missing Jobs on both MCP routes", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, direct, database, renders, userId } = fixture;
+    const timestamp = new Date().toISOString();
+    const otherUserId = "user_crop_other";
+    database.users.insertInvitation({
+      id: otherUserId,
+      email: "other-crop@example.test",
+      displayName: "Other crop owner",
+      role: "user",
+      createdBy: "test",
+      timestamp,
+    });
+    const seedPdf = async (ownerId: string) => {
+      const { id } = await renders.createRender(
+        { userId: ownerId, scopes: ["mcp:render"] },
+        { inlineSource: "Crop fixture" },
+      );
+      database.raw
+        .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+        .run(timestamp, id);
+      database.artifacts.insert({
+        id: `artifact_${id.slice(4)}`,
+        job_id: id,
+        type: "pdf",
+        relative_path: "result.pdf",
+        size: pdf.length,
+        sha256: target.sha256,
+        created_at: timestamp,
+      });
+      return id;
+    };
+    const ownedId = await seedPdf(userId);
+    const foreignId = await seedPdf(otherUserId);
+    const missingId = `job_${"0".repeat(32)}`;
+    const crop = { page: 1, x: 0, y: 0, width: 0.5, height: 0.5 };
+    const name = "get_render_preview_crop";
+    for (const [call, reference] of [
+      [direct, (id: string) => id],
+      [gateway.call, gateway.seal],
+    ] as const) {
+      // Seal both comparison IDs for the caller to exercise renderer authorization.
+      const pdfTarget = (id: string) => ({
+        jobId: reference(id),
+        pdfSha256: target.sha256,
+      });
+      const primary = { ...pdfTarget(ownedId), crop };
+      const missing = pdfTarget(missingId);
+      const singleMissing = await call(name, { ...missing, crop });
+      expect(singleMissing).toMatchObject({
+        result: {
+          isError: true,
+          structuredContent: { error: { code: "JOB_NOT_FOUND" } },
+        },
+      });
+      expect(await call(name, { ...pdfTarget(foreignId), crop })).toEqual(
+        singleMissing,
+      );
+      for (const compareTo of [pdfTarget(foreignId), missing])
+        expect(await call(name, { ...primary, compareTo })).toEqual(
+          singleMissing,
+        );
+      expect(
+        (await call(name, { ...primary, compareTo: pdfTarget(ownedId) })).result
+          .structuredContent,
+      ).toMatchObject({
+        result: { state: "queued", comparison: { state: "queued" } },
+      });
+    }
   });
 
   it("keeps preview retryability and rate-limit backoff in both MCP reply forms", async () => {

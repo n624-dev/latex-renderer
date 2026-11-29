@@ -18,6 +18,7 @@ import {
   applyBackupRetention,
   archivePattern,
   backupRetentionCandidates,
+  backupRetentionPreviewToken,
   backupRetentionSettingKey,
   planBackupRetention,
   readBackupRetentionPolicy,
@@ -647,28 +648,53 @@ describe.skipIf(process.platform === "win32")(
           .sort();
       }
 
-      async function runRetention(path = receiptPath) {
-        await runPostBackupRetention({
+      async function runRetention(expectSuccess = false) {
+        const result = await runPostBackupRetention({
           databasePath,
           directory,
-          receiptPath: path,
-          statePath: null,
+          receiptPath,
           now,
           log,
+          writeState: vi.fn(),
         });
+        if (expectSuccess) expect(result.status).toBe("succeeded");
         expect(log).toHaveBeenCalledTimes(1);
         return JSON.parse(log.mock.calls[0]?.[0] ?? "") as unknown;
       }
 
-      const oneGeneration = JSON.stringify({
+      const oneGeneration = {
         ...policy,
         maxGenerations: 1,
         confirmedAt: now.toISOString(),
         confirmedBy: "owner",
+      };
+      function confirm(deletions = [recent.name, older.name]) {
+        setLivePolicy(
+          JSON.stringify({
+            ...oneGeneration,
+            previewToken: backupRetentionPreviewToken(oneGeneration, {
+              delete: deletions,
+            }),
+          }),
+        );
+      }
+
+      it("completes the scheduled run without pruning a legacy policy", async () => {
+        setLivePolicy(JSON.stringify(oneGeneration));
+        expect(await runRetention(true)).toMatchObject({
+          event: "backup.retention",
+          deleted: [],
+          warnings: ["RETENTION_CONFIRMATION_REQUIRED"],
+        });
+        expect(await archives()).toEqual([
+          older.name,
+          recent.name,
+          newest.name,
+        ]);
       });
 
       it("applies the live policy and protects the archive named in the receipt", async () => {
-        setLivePolicy(oneGeneration);
+        confirm([recent.name]);
         await writeFile(
           receiptPath,
           JSON.stringify({
@@ -678,9 +704,9 @@ describe.skipIf(process.platform === "win32")(
           { mode: 0o600 },
         );
         const receiptStat = await lstat(receiptPath);
-        vi.mocked(lstat).mockResolvedValueOnce(
-          Object.assign(receiptStat, { uid: 0 }),
-        );
+        vi.mocked(lstat)
+          .mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOENT" }))
+          .mockResolvedValueOnce(Object.assign(receiptStat, { uid: 0 }));
 
         expect(await runRetention()).toEqual({
           event: "backup.retention",
@@ -696,7 +722,7 @@ describe.skipIf(process.platform === "win32")(
       });
 
       it("prunes normally when the receipt is missing", async () => {
-        setLivePolicy(oneGeneration);
+        confirm();
         expect(await runRetention()).toMatchObject({
           event: "backup.retention",
           configured: true,
@@ -729,12 +755,18 @@ describe.skipIf(process.platform === "win32")(
       );
 
       it("skips all deletions when the receipt reader throws", async () => {
-        setLivePolicy(oneGeneration);
-        const unreadablePath = join(databasePath, "latest.json");
-        expect(await runRetention(unreadablePath)).toMatchObject({
+        confirm();
+        await writeFile(receiptPath, "{", { mode: 0o600 });
+        const actual =
+          await vi.importActual<typeof import("node:fs/promises")>(
+            "node:fs/promises",
+          );
+        vi.mocked(lstat).mockImplementation(async (path) =>
+          Object.assign(await actual.lstat(path), { uid: 0 }),
+        );
+        expect(await runRetention()).toMatchObject({
           event: "backup.retention_failed",
           warnings: ["RECEIPT_UNREADABLE", "PRUNE_FAILED"],
-          message: expect.stringContaining("ENOTDIR") as unknown,
         });
         expect(vi.mocked(unlink)).not.toHaveBeenCalled();
         expect(await archives()).toEqual([
@@ -745,7 +777,7 @@ describe.skipIf(process.platform === "win32")(
       });
 
       it("logs a pruning failure without throwing", async () => {
-        setLivePolicy(oneGeneration);
+        confirm();
         vi.mocked(unlink).mockRejectedValueOnce(new Error("Could not unlink"));
         expect(await runRetention()).toEqual({
           event: "backup.retention_failed",

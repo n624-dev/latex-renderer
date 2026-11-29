@@ -19,6 +19,12 @@ import {
   type SetupStatus,
 } from "@latex-renderer/setup-core";
 import { PUBLIC_ORIGIN } from "@latex-renderer/shared";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
+import {
+  loweredSourceLimits,
+  raisedSourceLimits,
+  sourceLimitZip,
+} from "./helpers/source-limit-files.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
@@ -32,6 +38,118 @@ const environmentCredential = {
 };
 
 describe("CLI structured output", () => {
+  it.each([
+    [
+      "lowered limits",
+      loweredSourceLimits,
+      undefined,
+      "ARCHIVE_TOO_LARGE",
+      false,
+    ],
+    ["raised limits", raisedSourceLimits, undefined, undefined, true],
+    [
+      "legacy route (404), lowered limits",
+      loweredSourceLimits,
+      404,
+      "INVALID_REQUEST",
+      true,
+    ],
+    [
+      "legacy route (405), raised limits",
+      raisedSourceLimits,
+      405,
+      undefined,
+      true,
+    ],
+    [
+      "discovery failure (503)",
+      raisedSourceLimits,
+      503,
+      "LIMITS_UNAVAILABLE",
+      false,
+    ],
+  ] as const)(
+    "shares Source ZIP admission with Local MCP for %s",
+    async (_scenario, limits, discoveryStatus, errorCode, postsTicket) => {
+      const f = await sourcePipelineFixture(limits, {
+        sameOriginUploads: true,
+        ...(discoveryStatus === undefined
+          ? {}
+          : { sourceLimitDiscoveryStatus: discoveryStatus }),
+      });
+      try {
+        const path = join(f.root, "project.zip");
+        await writeFile(path, sourceLimitZip(raisedSourceLimits.maxFileCount));
+        const local = createMcpOperations({
+          allowedRoots: [f.root],
+          clientFactory: () => Promise.resolve(f.client),
+        });
+        const cliUpload = promisify(execFile)(
+          process.execPath,
+          [
+            "--import",
+            "tsx",
+            "apps/cli/src/index.ts",
+            "source",
+            "upload",
+            path,
+            "--json",
+          ],
+          {
+            cwd: new URL("..", import.meta.url),
+            timeout: 15_000,
+            env: {
+              ...process.env,
+              LATEX_RENDER_PROFILE: undefined,
+              LATEX_RENDER_BASE_URL: f.origin,
+              LATEX_RENDER_API_KEY: f.token,
+            },
+          },
+        );
+        if (errorCode) {
+          await expect(cliUpload).rejects.toMatchObject({
+            code: 1,
+            stdout: expect.stringContaining(`"code":"${errorCode}"`) as unknown,
+          });
+          await expect(local.uploadSource(path)).rejects.toMatchObject({
+            code: errorCode,
+          });
+        } else {
+          const { stdout } = await cliUpload;
+          const source = f.database.raw
+            .prepare("SELECT id, status FROM sources")
+            .get();
+          expect(source?.id).toMatch(/^source_/);
+          expect(source?.status).toBe("ready");
+          expect(JSON.parse(stdout) as unknown).toMatchObject({
+            success: true,
+            command: "source.upload",
+            result: { sourceId: source?.id, uploadRequired: true },
+          });
+          await expect(local.uploadSource(path)).resolves.toMatchObject({
+            success: true,
+            result: { source: { sourceId: source?.id, uploadRequired: false } },
+          });
+        }
+        expect(
+          f.requests
+            .filter(({ path }) => path === "/api/v1/source-tickets")
+            .map(({ method }) => method),
+        ).toEqual(
+          postsTicket ? ["GET", "POST", "GET", "POST"] : ["GET", "GET"],
+        );
+        expect(
+          f.database.raw.prepare("SELECT count(*) AS count FROM sources").get(),
+        ).toEqual({ count: errorCode ? 0 : 1 });
+        expect(
+          f.database.raw.prepare("SELECT count(*) AS count FROM jobs").get(),
+        ).toEqual({ count: 0 });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
   it.each(["render", "projects.render"])(
     "recovers the original %s Job when the POST reply is lost",
     async (command) => {

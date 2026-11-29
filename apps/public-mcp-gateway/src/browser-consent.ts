@@ -77,8 +77,11 @@ export function createBrowserConsent(options: {
 
   function show(entry: Pending): Response {
     const id = entry.session.id;
+    const clientHost = escape(
+      new URL(entry.authorization.redirectUri).hostname,
+    );
     const form = (content: string) =>
-      `<form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="${id}">${content}</form>`;
+      `<p><strong>${clientHost}</strong></p><form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="${id}">${content}</form>`;
     const button = (value: string, label: string) =>
       `<button name="action" value="${value}">${label}</button>`;
     if (entry.view.kind === "choose")

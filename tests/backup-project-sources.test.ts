@@ -1439,15 +1439,13 @@ function backupFixture({
     displayName: "Backup project",
     timestamp,
   });
-  database.projects.insertRevision({
-    id: revisionId,
-    projectId,
-    sourceId,
-    displayName: "Revision 1",
-    originalFilename: "main.tex",
-    entrypoint: "main.tex",
-    timestamp,
-  });
+  database.raw
+    .prepare(
+      `INSERT INTO project_revisions
+       (id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,created_at)
+       VALUES (?,?,?,1,'Revision 1','main.tex','main.tex',?)`,
+    )
+    .run(revisionId, projectId, sourceId, timestamp);
   database.close();
 
   if (generateAgeKeys) {

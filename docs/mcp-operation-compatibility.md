@@ -51,6 +51,7 @@
 | `get_project_revision_jobs`          | 保存版のJob履歴                  |     ○     |       ○        |    ○    | Remote系 `mcp:read`                                                                                        |
 | `list_project_revision_files`        | 保存版のファイル一覧             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read`                                                           |
 | `get_project_revision_file`          | 保存版のテキスト本文             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read`                                                           |
+| `get_project_revision_diff`          | 同じProjectの保存版間のファイル差分 |     ×     |       ○        |    ○    | Remote系 `mcp:read`                                                                                        |
 | `get_project_revision_downloads`     | 保存版のSource ZIPを取得      |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read` でZIPをローカル保存。Remote系はZIPと任意のPDFのリンクを返す                      |
 | `update_project_file`                | ファイルを更新して次の版を作成   |     ×     |       ○        |    ○    | Remote系 `mcp:render`。Localは共有下書きを編集してから保存可                                               |
 | `delete_project_file`                | ファイルを除いて次の版を作成     |     ×     |       ○        |    ○    | Remote系 `mcp:render`。Localは共有下書きから削除してから保存可                                             |
@@ -69,6 +70,7 @@
 | `protect_project_revision`           | 保存版の保護を設定               |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`                                                                |
 | `plan_project_revision_cleanup`      | 保存版整理の候補を確認           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read`                                                            |
 | `apply_project_revision_cleanup`     | 確認済みの保存版整理を実行       |     ○     |       ○        |    ○    | Remote系 `mcp:delete`。Local `render:project:delete`                                                        |
+| `get_project_revision_cleanup_status` | 整理済みの保存版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:read` |
 
 ## 描画・成果物・プレビュー
 
@@ -90,7 +92,7 @@
 | `download_render_artifacts` | ローカルにPDF・SVG・ログ・指定PNGを保存            |     ○     |       ×        |    ×    | —                                                                                             |
 | `get_render_preview`        | 個別のページプレビュー                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。Localは成果物ダウンロードで指定ページのPNGを保存可                       |
 | `get_render_preview_pages`  | 指定ページ群のプレビュー                           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect` で所有Jobの各ページの状態を取得。PNGは `download_render_artifacts` で保存可 |
-| `get_render_preview_crop`   | ページの指定領域を拡大                             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |
+| `get_render_preview_crop`   | ページの指定領域を拡大                             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。`compareTo` に別のJobとPDFのSHA-256を指定すると、両方から同じ物理ページ番号と正規化矩形を切り出す。Local `render:pdf:inspect` |
 | `get_render_preview_sheet`  | 複数ページを並べたプレビュー                       |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |
 | `locate_render_source`      | プレビュー位置に対応するTeXソース候補              |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                               |
 
@@ -115,6 +117,8 @@
 | 公開ゲートウェイの短期ダウンロードURL                 |     ×     |       ×        |    ○    | 接続先で許可された成果物が対象。                 |
 
 ## 更新手順
+
+Local MCPの `get_renderer_capabilities` は、対応サーバーで `operationAvailability` を返します。APIキーのスコープ、サーバー側のストレージ設定、Local MCPでの提供有無に応じて、操作の状態と代替手順を示します。描画環境と実効ZIP上限の表示には `render:create` が必要です。旧サーバーでレポートが省略された場合、操作の対応状況は未確認です。個別のProjectやJobのアクセス権は各操作の実行時に確認します。
 
 ツールの追加・削除、引数・権限、戻り値、リソース、接続方式ごとの制約が変わる変更では、同じPRで該当行と確認基準を更新します。共通機能を **×** から **○** にする場合は、正規の接続経路で登録と実行を確認します。固有機能や代替手順は該当行に残します。
 

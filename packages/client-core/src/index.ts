@@ -32,6 +32,7 @@ import type {
 } from "@latex-renderer/contracts";
 import {
   JobStatusSchema,
+  maxLocalPreviewDownloadPages,
   structuredErrorsSchema,
   type StructuredErrors,
 } from "@latex-renderer/contracts";
@@ -644,10 +645,10 @@ export async function downloadJobArtifacts(
   outputDirectory: string,
   options: RenderOptions = {},
 ): Promise<DownloadArtifactsResult> {
-  options.signal?.throwIfAborted();
-  const renewed = await client.renewJobTicket(jobId, {
-    signal: options.signal,
-  });
+  const { signal } = options;
+  const renewed = await abortable(signal, () =>
+    client.renewJobTicket(jobId, { signal }),
+  );
   const settled = await pollUntilTerminal(
     client,
     {
@@ -664,7 +665,7 @@ export async function downloadJobArtifacts(
   const access = artifactTicketAccess(client, settled, options);
   if (options.previewPages !== undefined) {
     if (
-      options.previewPages.length > 100 ||
+      options.previewPages.length > maxLocalPreviewDownloadPages ||
       options.previewPages.some(
         (page) =>
           !Number.isSafeInteger(page) ||
@@ -694,12 +695,12 @@ export async function downloadJobArtifacts(
         );
       const preparePreview = client.preparePreview.bind(client);
       await access.read((value) =>
-        preparePreview(jobId, page, value, { signal: options.signal }),
+        abortable(signal, () => preparePreview(jobId, page, value, { signal })),
       );
     }
     // Sizes/digests always come from the published artifact transaction.
     job = await access.read((value) =>
-      client.job(jobId, value, { signal: options.signal }),
+      abortable(signal, () => client.job(jobId, value, { signal })),
     );
     for (const page of new Set(options.previewPages))
       if (

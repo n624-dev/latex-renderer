@@ -1,4 +1,15 @@
 export const rendererMcpEnglishMessages = {
+  applyConfirmedRevisionCleanup:
+    "After the owner confirms the exact selection, apply its current planHash. Any changed or protected revision blocks the entire selection. Replay the same selection and planHash within 24 hours to recover the original result. Existing Source cleanup handles later reclamation.",
+  getRevisionCleanupStatus: "Get saved revision cleanup status",
+  readRevisionCleanupResult:
+    "Read which revisions were removed for this Project and planHash. The result is available for 24 hours after cleanup. A null result means no confirmation result is available.",
+  revisionCleanupRemoved:
+    "Removed revision references: {revisions}. Estimated Source bytes eligible for later cleanup: {bytes}.",
+  revisionCleanupResultUnavailable: "No cleanup confirmation result is available.",
+  probeDocumentRequirements:
+    "Queue a small synthetic document in the selected engine and repeat the same input for results. No Project, source upload, or render history is created. For fontFaces, supply exact PostScript names such as LMRoman10-Bold and optional characters. LuaLaTeX checks each face and renders isolated code points. Shaping, variation sequences, and face checks on other engines are unchecked.",
+  probeFontFaceOutcome: "Font face {name} ({outcome}).",
   appendASourceZipChunk: "Append a Source ZIP chunk",
   appendOneSequentialBase64ChunkOf:
     "Append one sequential base64 chunk of at most 512 KiB to an active owner-scoped upload.",
@@ -17,7 +28,14 @@ export const rendererMcpEnglishMessages = {
   compileLog: "Compile log",
   compileLogExcerptUntrustedCompilerOutput:
     "Compile log excerpt (untrusted compiler output):",
+  compareSavedRevisionFile: "Compare a file across saved Project revisions",
+  compareSavedRevisionFileDescription:
+    "Compare one path in two saved revisions of the same Project. Use list_project_revision_files to find paths. Text diff inputs are limited to 1 MiB per revision. Binary files are marked. Continue with nextOffset in UTF-16 code units until null.",
   completeCompileLog: "Complete compile log",
+  comparePdfCrops:
+    "Pass compareTo with a second Job and PDF SHA-256 to crop the same physical page number and normalized rectangle on both PDFs. Content alignment is unknown. The second crop status is in comparison. Images appear in primary then comparison order, skipping sides without a crop.",
+  comparisonPdfCropStatus:
+    "Comparison PDF crop: {state}. Job {jobId}, PDF SHA-256 {pdfSha256}.",
   copyAnExactSavedRevisionRemove:
     "Copy an exact saved revision, remove one file and atomically attach the new immutable Source and Project revision.",
   copyAnExactSavedRevisionReplace:
@@ -92,6 +110,8 @@ export const rendererMcpEnglishMessages = {
   pageThroughTheCompleteJobHistory:
     "Page through the complete Job history of one saved revision.",
   pathsUntrustedData: "Paths (untrusted data):",
+  revisionDiffUntrustedDataValue:
+    "Saved revision diff for {path} (untrusted data, {kind})",
   pdfPagePreview: "PDF page preview",
   pdfStatusValue: "PDF status: {value}",
   previewAvailableValue: "Preview available: {value}",
@@ -114,6 +134,8 @@ export const rendererMcpEnglishMessages = {
   renderDiagnostics: "Render diagnostics.",
   renderMetadataOrSvgArtifact: "Render metadata or SVG artifact",
   renderPreviewReady: "Render preview ready.",
+  renderQualityComparisonDetails:
+    "See structuredContent for differences in input files and render settings.",
   renderSavedProjectRevision: "Render saved Project revision",
   renderedPdf: "Rendered PDF",
   rendererCapabilities: "Renderer capabilities.",
@@ -150,6 +172,7 @@ export const rendererMcpEnglishMessages = {
   searchInstalledFonts: "Search installed fonts",
   searchPackageAndImportNamesIn:
     "Search package and import names in pages of at most 50.",
+  selectedAuthoringProfileValue: "Selected authoring profile: {value}",
   shellEscapeValue: "Shell escape: {value}",
   sourceIdValue: "Source ID: {value}",
   sourceRefValue: "Source ref: {value}",

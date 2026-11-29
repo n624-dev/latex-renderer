@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Forkast ulagrede endringer",
     reviewConflict: "Se gjennom redigeringskonflikten",
     saveUnsavedCopy: "Lagre en kopi",
+    openLatestDraft: "Åpne nyeste utkast",
     currentServerFile: "Versjon på serveren",
     applyMyEdits: "Bruk endringene mine i denne filen",
     conflictFileMissing: "Filen mangler i gjeldende utkast. Lagre en kopi for å beholde endringene.",
@@ -69,7 +70,7 @@ export default {
     saved: "Utkast lagret",
     unsaved: "Ulagrede endringer",
     conflict:
-      "En annen fane eller enhet har endret utkastet. Kopier endringene til et trygt sted, og last inn siden på nytt.",
+      "En annen fane eller enhet har endret utkastet. Se gjennom konflikten for å gjenopprette endringene dine.",
     attachment: "Filen er tilgjengelig for kompilatoren.",
     queued: "Venter på kompilering",
     validating: "Kontrollerer inndatafiler",

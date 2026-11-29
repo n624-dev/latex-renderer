@@ -1,7 +1,9 @@
 import type { RendererDatabase, WorkerJobRow } from "@latex-renderer/database";
+import type { RendererStageTelemetry } from "@latex-renderer/contracts";
 import type { ContainerObservation } from "./container-memory.js";
 import type { WorkerConfig } from "./config.js";
 import { inspectOutputTree } from "./artifact-validator.js";
+import { observeRendererTelemetry } from "./metadata.js";
 import {
   dockerStopVerified,
   RendererCleanupDeferred,
@@ -21,7 +23,13 @@ export async function runRendererStage(
   options: RendererStageOptions,
   timeoutMs: number,
   lifecycle?: { owns: () => boolean },
-): Promise<{ exitCode: number; timedOut: boolean; stderr: string; observation?: ContainerObservation | undefined }> {
+): Promise<{
+  exitCode: number;
+  timedOut: boolean;
+  stderr: string;
+  observation?: ContainerObservation | undefined;
+  telemetry?: RendererStageTelemetry;
+}> {
   const renderer = spawnRenderer(
     config,
     job.id,
@@ -48,7 +56,11 @@ export async function runRendererStage(
         if (!state.closed) renderer.process.kill("SIGKILL");
       },
     ));
-  renderer.process.stdout.resume();
+  const readTelemetry =
+    options.mode === "pdf" || options.mode === "svg"
+      ? observeRendererTelemetry(renderer.process.stdout)
+      : undefined;
+  if (!readTelemetry) renderer.process.stdout.resume();
   renderer.process.stderr.setEncoding("utf8");
   renderer.process.stderr.on("data", (chunk: string) => {
     stderr = (stderr + chunk).slice(-16384);
@@ -129,5 +141,11 @@ export async function runRendererStage(
   }
   if (cleanupFailure !== undefined) throw cleanupFailure;
   if (failure !== undefined) throw failure;
-  return { exitCode, timedOut, stderr, observation: renderer.observation?.() };
+  return {
+    exitCode,
+    timedOut,
+    stderr,
+    observation: renderer.observation?.(),
+    ...(readTelemetry && { telemetry: readTelemetry() }),
+  };
 }

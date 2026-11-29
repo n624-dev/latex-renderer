@@ -1,4 +1,8 @@
-import type { PreviewRecovery, RenderEngine } from "@latex-renderer/contracts";
+import type {
+  AuthoringProfile,
+  PreviewRecovery,
+  RenderEngine,
+} from "@latex-renderer/contracts";
 import {
   artifactRetentionExpiresAt,
   type JobRow,
@@ -15,6 +19,7 @@ export interface RenderJobSummary {
   rendererVersion: string;
   sourceId: string | null;
   projectRevisionId: string | null;
+  authoringProfile?: AuthoringProfile;
   entrypoint: string;
   outputs: Array<"pdf" | "svg">;
   createdAt: string;
@@ -53,6 +58,9 @@ export function summarizeRenderJob(
   publicOrigin: string,
 ): RenderJobSummary {
   const stages = database.outputStages.publicState(row.id);
+  const authoringProfile = database.projects.authoringProfile(
+    row.project_revision_id,
+  );
   const artifacts = database.artifacts.listDownloadable(row.id, {
       retentionHours: retentionHours,
     }),
@@ -74,6 +82,7 @@ export function summarizeRenderJob(
     rendererVersion: row.renderer_version,
     sourceId: row.source_id,
     projectRevisionId: row.project_revision_id,
+    ...(authoringProfile && { authoringProfile }),
     entrypoint: row.entrypoint,
     outputs: database.jobs.outputs(row),
     createdAt: row.created_at,
@@ -151,6 +160,7 @@ export function renderJobManifest(
       reproducibility && [reproducibility.mode, reproducibility.epochSeconds],
       row.runtime_digest,
       row.entrypoint,
+      ...(summary.authoringProfile ? [summary.authoringProfile] : []),
     ]),
   );
   return {
@@ -158,6 +168,9 @@ export function renderJobManifest(
     jobId,
     status: summary.status,
     projectRevisionId: row.project_revision_id,
+    ...(summary.authoringProfile && {
+      authoringProfile: summary.authoringProfile,
+    }),
     sourceId: row.source_id,
     inputSha256: row.source_sha256,
     inputKind: row.source_id
@@ -183,7 +196,30 @@ export function renderJobManifest(
       startedAt: row.started_at,
       finishedAt: row.completed_at,
     },
-    workerObservations: database.jobs.stageObservations(jobId),
+    workerObservations: database.jobs.stageObservations(jobId).map(
+      ({ telemetry, ...record }) => {
+        const phases = telemetry?.runtimePhaseSeconds;
+        return {
+          ...record,
+          // A null duration means no sample was observed for that phase.
+          runtimePhaseSeconds: {
+            setup: phases?.setup ?? null,
+            ...(record.stage === "pdf"
+              ? {
+                  compile: phases?.compile ?? null,
+                  pdfinfo: phases?.pdfinfo ?? null,
+                  preview: phases?.preview ?? null,
+                }
+              : {
+                  svg_capture: phases?.svg_capture ?? null,
+                  svg_export: phases?.svg_export ?? null,
+                }),
+          },
+          workCacheFallbackReason: telemetry?.workCacheFallbackReason ?? null,
+          containerSampleMissing: record.containerSample === null,
+        };
+      },
+    ),
     reproducibility,
     pdfSvgMatch: "not_checked" as const,
   };

@@ -3,9 +3,12 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import {
   pdfInspectionInputSchema,
+  localMcpCapabilitiesPreference,
+  localMcpOperationAvailabilityPreference,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
 import {
+  mcpConnectionCapabilities,
   rendererApiAuthoringTools,
   rendererApiAuthoringRoutes,
   rendererAuthoringRequestBytes,
@@ -38,6 +41,10 @@ import {
 } from "@latex-renderer/shared";
 import type { InternalApiDependencies } from "./types.js";
 import type { RenderTicketsService } from "./services/render-tickets.js";
+import {
+  localOperationAvailability,
+  localOperationScopes as scopes,
+} from "./local-operation-availability.js";
 
 const definitions = rendererApiAuthoringTools();
 const projectDraft = "/projects/:id/draft";
@@ -70,7 +77,7 @@ export function mountAuthoringRoutes(
     return projectActor(context.req.header("Authorization"), scope);
   }
   router.get(`${projectPath}/document-state`, (c) => {
-    const owner = actor(c, "render:project:state:read");
+    const owner = actor(c, scopes.get_project_document_state);
     const query = parse(
       z.strictObject({
         conditionsVersion: numericQuery.optional(),
@@ -92,7 +99,7 @@ export function mountAuthoringRoutes(
     );
   });
   router.patch(`${projectPath}/document-state/conditions`, async (c) => {
-    const owner = actor(c, "render:project:state:write");
+    const owner = actor(c, scopes.update_project_document_conditions);
     const { projectId, expectedVersion, entries } = await projectInput(
       c,
       definitions.update_project_document_conditions.inputSchema,
@@ -107,7 +114,7 @@ export function mountAuthoringRoutes(
     );
   });
   router.post(`${projectPath}/document-state/adoption`, async (c) => {
-    const owner = actor(c, "render:project:state:write");
+    const owner = actor(c, scopes.adopt_project_revision);
     const { projectId, revisionId, expectedRevisionId } = await projectInput(
       c,
       definitions.adopt_project_revision.inputSchema,
@@ -117,7 +124,7 @@ export function mountAuthoringRoutes(
     );
   });
   router.get(`${projectPath}/pdf-reviews`, (c) => {
-    const owner = actor(c, "render:project:state:read");
+    const owner = actor(c, scopes.list_project_pdf_reviews);
     const query = parse(
       z.strictObject({ offset: numericQuery.optional() }),
       c.req.query(),
@@ -129,7 +136,7 @@ export function mountAuthoringRoutes(
     return c.json(documentState.reviews(owner, projectId, offset));
   });
   router.post(`${projectPath}/pdf-reviews`, async (c) => {
-    const owner = actor(c, "render:project:state:write");
+    const owner = actor(c, scopes.record_project_pdf_review);
     const { projectId, ...input } = await projectInput(
       c,
       definitions.record_project_pdf_review.inputSchema,
@@ -144,7 +151,7 @@ export function mountAuthoringRoutes(
     });
   });
   router.get(`${projectPath}/storage-usage`, (c) => {
-    const owner = actor(c, "render:project:read");
+    const owner = actor(c, scopes.get_project_storage_usage);
     const { projectId } = parse(
       definitions.get_project_storage_usage.inputSchema,
       {
@@ -155,7 +162,7 @@ export function mountAuthoringRoutes(
     return c.json(storage.usage(owner, projectId, deps.maxUserStorageBytes));
   });
   router.post(`${projectPath}/revision-protection`, async (c) => {
-    const owner = actor(c, "render:create");
+    const owner = actor(c, scopes.protect_project_revision);
     const input = await projectInput(
       c,
       definitions.protect_project_revision.inputSchema,
@@ -170,7 +177,7 @@ export function mountAuthoringRoutes(
     );
   });
   router.post(`${projectPath}/revision-cleanup/plan`, async (c) => {
-    const owner = actor(c, "render:project:read");
+    const owner = actor(c, scopes.plan_project_revision_cleanup);
     const { projectId, revisionIds } = await projectInput(
       c,
       definitions.plan_project_revision_cleanup.inputSchema,
@@ -178,7 +185,7 @@ export function mountAuthoringRoutes(
     return c.json(storage.cleanupPlan(owner, projectId, revisionIds));
   });
   router.post(`${projectPath}/revision-cleanup/apply`, async (c) => {
-    const owner = actor(c, "render:project:delete");
+    const owner = actor(c, scopes.apply_project_revision_cleanup);
     const { projectId, revisionIds, planHash } = await projectInput(
       c,
       definitions.apply_project_revision_cleanup.inputSchema,
@@ -187,15 +194,23 @@ export function mountAuthoringRoutes(
       storage.applyCleanup(owner, projectId, revisionIds, planHash),
     );
   });
+  router.get(`${projectPath}/revision-cleanup/status`, (c) => {
+    const owner = actor(c, "render:project:read");
+    const { projectId, planHash } = parse(
+      definitions.get_project_revision_cleanup_status.inputSchema,
+      { ...c.req.query(), projectId: c.req.param("id") },
+    );
+    return c.json(storage.cleanupStatus(owner, projectId, planHash));
+  });
   router.get(projectDraft, (c) => {
-    const owner = actor(c, "render:draft:read");
+    const owner = actor(c, scopes.get_project_draft);
     const { projectId } = parse(definitions.get_project_draft.inputSchema, {
       projectId: c.req.param("id"),
     });
     return c.json({ draft: drafts().getDraft(owner, projectId) });
   });
   router.get(`${projectDraft}/file`, async (c) => {
-    const owner = actor(c, "render:draft:read");
+    const owner = actor(c, scopes.get_project_draft_file);
     const { version, path, offset } = parse(
       z
         .object({
@@ -223,7 +238,7 @@ export function mountAuthoringRoutes(
     );
   });
   router.post(`${projectDraft}/open`, async (c) => {
-    const owner = actor(c, "render:draft:write");
+    const owner = actor(c, scopes.open_project_draft);
     const input = await projectInput(
       c,
       definitions.open_project_draft.inputSchema,
@@ -250,7 +265,7 @@ export function mountAuthoringRoutes(
       },
     }),
     async (c) => {
-      const owner = actor(c, "render:draft:write");
+      const owner = actor(c, scopes.apply_project_changes);
       const input = await projectInput(
         c,
         definitions.apply_project_changes.inputSchema,
@@ -278,7 +293,7 @@ export function mountAuthoringRoutes(
     );
   });
   router.post(`${projectDraft}/save`, async (c) => {
-    const owner = actor(c, "render:draft:write");
+    const owner = actor(c, scopes.save_project_draft);
     const input = await projectInput(
       c,
       definitions.save_project_draft.inputSchema,
@@ -304,7 +319,7 @@ export function mountAuthoringRoutes(
       },
     });
   });
-  function renderKey(c: Context, scope: RenderApiScope) {
+  function renderKey(c: Context, scope?: RenderApiScope) {
     const identity = deps.apiKeys.authenticate(
       parseBearer(c.req.header("Authorization")),
       scope,
@@ -336,19 +351,54 @@ export function mountAuthoringRoutes(
   );
   const routes = rendererApiAuthoringRoutes;
   router.get(routes.get_renderer_capabilities.suffix, async (c) => {
-    renderKey(c, "render:create");
+    const preference = c.req.header("Prefer");
+    const includeReport = preference === localMcpOperationAvailabilityPreference;
+    const identity = renderKey(c, includeReport ? undefined : "render:create");
     parse(definitions.get_renderer_capabilities.inputSchema, c.req.query());
-    return c.json(
-      await rendererCapabilities(environment, PLATFORM_VERSION, false),
+    // Older clients validate a strict response without connection details.
+    if (!includeReport && preference !== localMcpCapabilitiesPreference)
+      return c.json(
+        await rendererCapabilities(environment, PLATFORM_VERSION, false),
+      );
+
+    const operationAvailability = localOperationAvailability(
+      identity.scopes,
+      deps.storageRoot !== undefined,
     );
+    if (operationAvailability.upload_source?.status !== "available")
+      return c.json({ operationAvailability });
+
+    const { capabilities } = await rendererCapabilities(
+      environment,
+      PLATFORM_VERSION,
+      false,
+      includeReport ? resourceLimits : undefined,
+    );
+    const operations = Object.entries(operationAvailability)
+      .filter(([name, availability]) =>
+        name !== "get_authoring_guide" && availability.status === "available",
+      )
+      .map(([name]) => name);
+    return c.json({
+      capabilities: {
+        ...capabilities,
+        connection: mcpConnectionCapabilities(operations, [
+          "local_file",
+          ...(operations.includes("get_render_preview_crop")
+            ? ["inline_image" as const]
+            : []),
+        ]),
+      },
+      ...(includeReport ? { operationAvailability } : {}),
+    });
   });
   router.get(routes.list_authoring_profiles.suffix, async (c) => {
-    renderKey(c, "render:create");
+    renderKey(c, scopes.list_authoring_profiles);
     parse(definitions.list_authoring_profiles.inputSchema, c.req.query());
     return c.json(await documents.listAuthoringProfiles());
   });
   router.post(routes.check_packages.suffix, async (c) => {
-    renderKey(c, "render:create");
+    renderKey(c, scopes.check_packages);
     const { names } = parse(
       definitions.check_packages.inputSchema,
       await json(c),
@@ -356,7 +406,7 @@ export function mountAuthoringRoutes(
     return c.json({ packages: await environment.checkPackages(names) });
   });
   router.get(routes.search_packages.suffix, async (c) => {
-    renderKey(c, "render:create");
+    renderKey(c, scopes.search_packages);
     const { query, cursor } = parse(
       definitions.search_packages.inputSchema,
       c.req.query(),
@@ -366,12 +416,12 @@ export function mountAuthoringRoutes(
     });
   });
   router.post(routes.check_fonts.suffix, async (c) => {
-    renderKey(c, "render:create");
+    renderKey(c, scopes.check_fonts);
     const { names } = parse(definitions.check_fonts.inputSchema, await json(c));
     return c.json({ fonts: await environment.checkFonts(names) });
   });
   router.get(routes.search_fonts.suffix, async (c) => {
-    renderKey(c, "render:create");
+    renderKey(c, scopes.search_fonts);
     const { query, cursor } = parse(
       definitions.search_fonts.inputSchema,
       c.req.query(),
@@ -381,7 +431,7 @@ export function mountAuthoringRoutes(
     });
   });
   router.post(routes.check_document_requirements.suffix, async (c) => {
-    const identity = renderKey(c, "render:create");
+    const identity = renderKey(c, scopes.check_document_requirements);
     const { engine, requirements, revision } = parse(
       definitions.check_document_requirements.inputSchema,
       await json(c),
@@ -400,7 +450,7 @@ export function mountAuthoringRoutes(
     );
   });
   router.post(routes.probe_document_requirements.suffix, async (c) => {
-    const identity = renderKey(c, "render:create");
+    const identity = renderKey(c, scopes.probe_document_requirements);
     const input = parse(
       definitions.probe_document_requirements.inputSchema,
       await json(c),
@@ -421,7 +471,7 @@ export function mountAuthoringRoutes(
         );
   const jobRoute = "/jobs/:jobId";
   router.post(`${jobRoute}/retry`, async (c) => {
-    const identity = renderKey(c, "render:create");
+    const identity = renderKey(c, scopes.retry_render);
     const { jobId, idempotencyKey } = parse(
       definitions.retry_render.inputSchema,
       {
@@ -432,7 +482,7 @@ export function mountAuthoringRoutes(
     return c.json(tickets.retry(identity, jobId, idempotencyKey));
   });
   router.get(`${jobRoute}/diagnostics`, async (c) => {
-    const identity = renderKey(c, "render:read:own");
+    const identity = renderKey(c, scopes.get_render_diagnostics);
     const { jobId, stage, offset, limit } = parse(
       definitions.get_render_diagnostics.inputSchema,
       {
@@ -452,7 +502,7 @@ export function mountAuthoringRoutes(
     });
   });
   router.get(`${jobRoute}/log`, async (c) => {
-    const identity = renderKey(c, "render:read:own");
+    const identity = renderKey(c, scopes.read_render_log);
     const { jobId, stage, startByte, startLine, sha256 } = parse(
       definitions.read_render_log.inputSchema,
       {
@@ -478,7 +528,7 @@ export function mountAuthoringRoutes(
     });
   });
   router.get(`${jobRoute}/manifest`, (c) => {
-    const identity = renderKey(c, "render:read:own");
+    const identity = renderKey(c, scopes.get_render_manifest);
     const { jobId } = parse(definitions.get_render_manifest.inputSchema, {
       ...c.req.query(),
       jobId: c.req.param("jobId"),
@@ -500,7 +550,7 @@ export function mountAuthoringRoutes(
     });
   const pdfInspectionPath = `${jobRoute}${routes.request_render_quality_report.suffix}`;
   router.on(["GET", "POST"], pdfInspectionPath, async (c) => {
-    const identity = renderKey(c, "render:pdf:inspect");
+    const identity = renderKey(c, scopes.get_render_quality_report);
     const request = c.req.method === "POST";
     const jobId = c.req.param("jobId");
     const body = request ? await json(c) : undefined;
@@ -537,7 +587,7 @@ export function mountAuthoringRoutes(
     );
   });
   router.post(routes.compare_render_quality.suffix, async (c) => {
-    const identity = renderKey(c, "render:pdf:inspect");
+    const identity = renderKey(c, scopes.compare_render_quality);
     const { before, after } = parse(
       definitions.compare_render_quality.inputSchema,
       await json(c),
@@ -548,6 +598,7 @@ export function mountAuthoringRoutes(
     const sources = sourceStore();
     return c.json(
       compareJobPdfInspections(
+        deps.database,
         before,
         after,
         ({ jobId, pdfSha256 }) =>

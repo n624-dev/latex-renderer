@@ -96,14 +96,19 @@ export class ProjectDocumentState {
     };
   }
 
-  resolveConditionsVersion(
+  resolveRevisionConditions(
     actor: ProjectActor,
     projectId: string,
     version?: number | null,
-  ): number | null {
-    return version === null
-      ? null
-      : (this.get(actor, projectId, version).conditions?.version ?? null);
+  ) {
+    const conditions =
+      version === null ? null : this.get(actor, projectId, version).conditions;
+    return {
+      conditionsVersion: conditions?.version ?? null,
+      authoringProfile: conditions?.entries.find(
+        (entry) => entry.kind === "authoring_profile",
+      )?.text,
+    };
   }
 
   updateConditions(

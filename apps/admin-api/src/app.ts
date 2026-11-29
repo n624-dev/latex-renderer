@@ -2,8 +2,13 @@ import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
+import {
+  ADMIN_API_PREFIX,
+  publicPreviewErrorDetails,
+  safeError,
+} from "@latex-renderer/shared";
 import { installBodyLimit } from "./middleware/body-limit.js";
+import { installLegacyAdminDeprecation, LEGACY_ADMIN_PREFIX } from "./middleware/legacy-admin-prefix.js";
 import { installRequestPolicy } from "./middleware/request-policy.js";
 import { createAdminV1Router } from "./routes/index.js";
 import { createAppV1Router } from "./routes/app.js";
@@ -22,11 +27,12 @@ export function createAdminApp(deps: AdminDependencies): Hono {
       xFrameOptions: "DENY",
     }),
   );
+  installLegacyAdminDeprecation(app);
   installRequestPolicy(app, deps);
   installBodyLimit(app, 64 * 1024);
   app.route("/auth", createAuthenticationRouter(deps));
-  app.route("/admin/api/v1", createAdminV1Router(deps));
-  app.route("/admin/v1", createAdminV1Router(deps));
+  app.route(ADMIN_API_PREFIX, createAdminV1Router(deps));
+  app.route(LEGACY_ADMIN_PREFIX, createAdminV1Router(deps));
   app.route("/app/api/v1", createAppV1Router(deps));
   app.get("/health", (c) => c.json({ status: "ok" }));
   app.get("/health/rendering", (c) => {

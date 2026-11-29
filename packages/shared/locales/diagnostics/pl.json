@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "Nieprawidłowa wartość: żądany zakres OAuth",
   "Requested OAuth scope is not supported": "Nieobsługiwane: Żądany zakres OAuth.",
   "Retry Job was not created": "Nie utworzono: Zadanie ponowienia.",
+  "Review the backup retention preview and confirm the deletion list.": "Sprawdź podgląd zasad przechowywania kopii zapasowych i potwierdź listę kopii do usunięcia.",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "Unieważnienie musi obejmować 30 minut ważności biletu i 5 minut rozbieżności zegara",
   "Route not found": "Nie znaleziono: trasa",
   "Saved Projects cannot be changed during maintenance": "Podczas konserwacji zmiany są zablokowane: zapisane projekty.",

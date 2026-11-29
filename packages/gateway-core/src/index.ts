@@ -132,6 +132,10 @@ export async function proxyGatewayJson(input: {
   if (bodyRequired) headers.set("Content-Type", "application/json");
   if (idempotencyKey !== null) headers.set("Idempotency-Key", idempotencyKey);
   const upstreamUrl = new URL(input.upstreamPath, "http://internal-api.local");
+  if (upstreamUrl.pathname === "/internal/v1/environment") {
+    const prefer = input.request.headers.get("Prefer");
+    if (prefer !== null) headers.set("Prefer", prefer);
+  }
   if (
     input.request.method === "GET" &&
     (upstreamUrl.pathname.startsWith("/internal/v1/projects") ||
@@ -261,6 +265,7 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
   { path: `${project}/revision-protection`, methods: ["POST"] },
   { path: `${project}/revision-cleanup/plan`, methods: ["POST"] },
   { path: `${project}/revision-cleanup/apply`, methods: ["POST"] },
+  { path: `${project}/revision-cleanup/status`, methods: ["GET"] },
   { path: `${project}/revisions`, methods: ["POST"] },
   // The bare revision path has always returned 405 for a valid ID.
   { path: revision, methods: [] },

@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Abandonner les modifications non enregistrées",
     reviewConflict: "Examiner le conflit de modification",
     saveUnsavedCopy: "Enregistrer une copie",
+    openLatestDraft: "Ouvrir le dernier brouillon",
     currentServerFile: "Version du serveur",
     applyMyEdits: "Appliquer mes modifications à ce fichier",
     conflictFileMissing: "Ce fichier a disparu du brouillon actuel. Enregistrez une copie pour conserver vos modifications.",
@@ -69,7 +70,7 @@ export default {
     saved: "Brouillon enregistré",
     unsaved: "Modifications non enregistrées",
     conflict:
-      "Un autre onglet ou appareil a modifié le brouillon. Copiez vos modifications en lieu sûr, puis rechargez la page.",
+      "Un autre onglet ou appareil a modifié le brouillon. Examinez le conflit pour récupérer vos modifications.",
     attachment: "Ce fichier est accessible au compilateur.",
     queued: "En attente de compilation",
     validating: "Vérification des fichiers d’entrée",

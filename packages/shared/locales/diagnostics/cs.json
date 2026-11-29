@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "Neplatná hodnota: požadovaný rozsah OAuth",
   "Requested OAuth scope is not supported": "Nepodporováno: Požadovaný rozsah OAuth.",
   "Retry Job was not created": "Nevytvořeno: Opakovaná úloha.",
+  "Review the backup retention preview and confirm the deletion list.": "Zkontrolujte náhled uchovávání záloh a potvrďte seznam záloh ke smazání.",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "Odvolání musí pokrýt 30 minut platnosti lístku a 5 minut odchylky hodin",
   "Route not found": "Nenalezeno: trasa",
   "Saved Projects cannot be changed during maintenance": "Během údržby jsou změny zakázány: uložené projekty.",

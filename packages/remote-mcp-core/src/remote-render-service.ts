@@ -10,6 +10,7 @@ import {
 } from "@latex-renderer/shared";
 import type {
   DocumentProbe,
+  JobPdfTarget,
   PdfInspectionInput,
   PdfCropRequest,
   RendererRelayDownloadTarget,
@@ -18,6 +19,7 @@ import type {
   RenderEngine,
   RenderReproducibility,
 } from "@latex-renderer/contracts";
+import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   RendererEnvironment,
   RendererDocumentEnvironment,
@@ -338,6 +340,14 @@ export class RemoteRenderService {
     );
   }
 
+  revisionCleanupStatus(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    planHash: string,
+  ) {
+    return this.projects.revisionCleanupStatus(identity, projectId, planHash);
+  }
+
   projectDocumentState(
     identity: RemoteMcpIdentity,
     projectId: string,
@@ -504,6 +514,13 @@ export class RemoteRenderService {
       path,
       offset,
     );
+  }
+
+  getProjectRevisionDiff(
+    identity: RemoteMcpIdentity,
+    input: SavedRevisionDiffInput,
+  ) {
+    return this.projects.getProjectRevisionDiff(identity, input);
   }
 
   projectRevisionJobs(
@@ -674,6 +691,15 @@ export class RemoteRenderService {
     return this.artifacts.comparePdfInspections(identity, before, after);
   }
 
+  requestPdfCropPair(
+    identity: RemoteMcpIdentity,
+    before: JobPdfTarget,
+    after: JobPdfTarget,
+    crop: PdfCropRequest,
+  ) {
+    return this.artifacts.requestPdfCropPair(identity, before, after, crop);
+  }
+
   previewPages(
     identity: RemoteMcpIdentity,
     jobId: string,
@@ -728,22 +754,12 @@ export class RemoteRenderService {
 
   async rendererCapabilities(identity: RemoteMcpIdentity, version: string) {
     requireScope(identity.scopes, "mcp:read");
-    const result = await rendererCapabilities(
+    return rendererCapabilities(
       this.environment,
       version,
       this.hasAttachmentImport(),
+      this.resourceLimits,
     );
-    const { maxZipEntries, maxExtractedBytes } = this.resourceLimits;
-    return {
-      capabilities: {
-        ...result.capabilities,
-        sourceLimits: {
-          ...result.capabilities.sourceLimits,
-          maxZipEntries,
-          maxExtractedBytes,
-        },
-      },
-    };
   }
 
   listAuthoringProfiles(identity: RemoteMcpIdentity) {

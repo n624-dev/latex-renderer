@@ -6,10 +6,12 @@ import {
   type Tool,
 } from "@modelcontextprotocol/server";
 import {
+  mcpConnectionCapabilitiesSchema,
   rendererMcpRecoveryDetailsSchema,
   rendererMcpToolDefinitions,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
+  publicMcpDefaultScopes,
   rendererMcpToolPolicies,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
@@ -155,6 +157,30 @@ export function createPublicMcp(options: {
               text: "See the structured result from the selected LaTeX Renderer.",
             },
           ];
+          if (name === "get_renderer_capabilities") {
+            const body = structuredContent.result;
+            if (isRecord(body) && isRecord(body.capabilities)) {
+              const parsed = mcpConnectionCapabilitiesSchema.safeParse(
+                body.capabilities.connection,
+              );
+              if (parsed.success) {
+                const connection = parsed.data;
+                connection.operations = connection.operations.filter(
+                  (operation) => asRendererTool(operation) !== undefined,
+                );
+                connection.deliveryModes = connection.deliveryModes.filter(
+                  (mode) => mode !== "protected_web_download",
+                );
+                if (options.download)
+                  connection.deliveryModes.push("gateway_download");
+                body.capabilities.connection = connection;
+                content.push({
+                  type: "text",
+                  text: JSON.stringify({ connection }),
+                });
+              }
+            }
+          }
           if (Array.isArray(result.content))
             for (const item of result.content) {
               if (
@@ -274,7 +300,7 @@ export function createPublicMcp(options: {
           status: 401,
           headers: {
             "Cache-Control": "no-store",
-            "WWW-Authenticate": `Bearer resource_metadata="${options.tokens.issuer}/.well-known/oauth-protected-resource/mcp"`,
+            "WWW-Authenticate": `Bearer resource_metadata="${options.tokens.issuer}/.well-known/oauth-protected-resource/mcp", scope="${publicMcpDefaultScopes.join(" ")}"`,
           },
         },
       );

@@ -1,13 +1,12 @@
 # Database migrations
 
 Application startup applies pending migrations through `RendererDatabase.migrate()`.
-The server reads the numbered SQL files for migrations 2, 5–14, and 17 onward.
+The server reads the numbered SQL files for migrations 2–14 and 17 onward.
 The signed server bundle includes these files. The server owns the transaction
 and checks `schema_migrations` while holding the write lock. Migrations 12 and
-14 check for columns already present in the bootstrap schema. Migration 23
-checks foreign-key references before committing the table change.
+14 check for columns already present in the bootstrap schema.
 
-Migrations 1, 3–4, and 15–16 use the historical bootstrap and compatibility checks
+Migrations 1, 15 and 16 use the historical bootstrap and compatibility checks
 in the database package. Use the application preflight for partially initialized
 databases or databases that were restored with older schema markers. The
 numbered SQL and recovery notes for those versions document their standalone
@@ -27,18 +26,18 @@ with the upload columns and fresh API keys with `kind`.
 | Version | Historical runtime and numbered SQL                                                                                                                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 002     | Runtime uses the numbered SQL to rebuild `users`, backfill subject link timestamps and generations, and create a partial unique subject index.                                                                                       |
-| 003     | Both add Job Source linkage and entrypoints, backfill Sources from Jobs, and seed orphan retention. Runtime can reuse tables and indexes created by bootstrap.                                                                       |
-| 004     | Both create Remote MCP tables and indexes. Runtime creates `remote_mcp_authorization_codes.user_security_version` inline. Numbered SQL adds it in 012.                                                                               |
-| 005     | Runtime uses the numbered SQL and makes table and index creation idempotent for bootstrap. Runtime keeps `project_revisions.outputs_json` inline using the definition from 014. Standalone databases add it in 014.                |
-| 006     | Runtime uses the numbered SQL to add Job output selection and rebuild `artifacts` for SVG. The copy names the same seven columns in the same order as the original standalone projection.                                             |
-| 007     | Runtime uses the numbered SQL to rebuild `users` with nullable, non-unique email and add browser identities, credentials, sessions and login throttling.                                                                              |
+| 003     | Runtime uses the numbered SQL to link Jobs to Sources, add entrypoints, backfill Sources, and seed orphan retention. It reuses tables and indexes created by bootstrap.                                                              |
+| 004     | Runtime uses the numbered SQL and reuses any Remote MCP tables and indexes created by bootstrap. Migration 012 adds `remote_mcp_authorization_codes.user_security_version` if bootstrap did not create it.                           |
+| 005     | Runtime uses the numbered SQL to create Web principals and Projects and to link Jobs to revisions. It reuses bootstrap objects and includes the `project_revisions.outputs_json` definition from 014.                                |
+| 006     | Runtime uses the numbered SQL to add Job output selection and rebuild `artifacts` for SVG. The script copies the seven existing artifact columns by name.                                                                            |
+| 007     | Runtime uses the numbered SQL to rebuild `users` with nullable, non-unique email and add browser identities, credentials, sessions and login throttling.                                                                             |
 | 015     | Numbered SQL adds three upload columns and backfills all ready Sources. Runtime checks each column independently, fills only zero offsets for ready Sources, and ensures the lease index exists even with a restored version marker. |
 | 016     | Numbered SQL adds `api_keys.kind` and backfills legacy `lra_*` keys as admin. Runtime backfills if the version marker or column is missing. When both exist it preserves the stored kind.                                            |
 
 Each historical migration checks its marker under `BEGIN IMMEDIATE`. Runtime
-002, 003, 006 and 007 disable foreign-key enforcement during the change and
-restore it afterward. Runtime 002–007 check foreign keys before committing.
-For 006 and 007, the runner also restores enforcement if lock acquisition fails.
+002, 003, 006, 007, 023 and 036 disable foreign-key enforcement during the change
+and restore it afterward, including when lock acquisition fails. Runtime
+002–007, 023 and 036 check foreign keys before committing.
 Numbered 002 and 007 report foreign-key violations after committing. Numbered
 003, 015 and 016 have no transaction wrapper. Runtime strips standalone
 transaction and connection directives, so 007's standalone 30-second busy
@@ -48,7 +47,7 @@ The SQLite fixtures in `tests/database-migrations.test.ts` compare normalized
 `sqlite_master` at the historical checkpoints and through 016 after startup
 bootstrap. They also compare the bytes sent to SQLite for 005–007 against
 fingerprints of the former TypeScript statements, exercise fresh startup and
-upgrades from every numbered version, and test rollback and retry for 005–007.
+upgrades from every numbered version, and test rollback and retry for 002–007.
 The schema comparisons account for the timing and placement of the 012 and 014
 columns, as well as the placement of upload columns and key kind created by
 bootstrap. The formatting of numbered 005 matches the former runtime body.

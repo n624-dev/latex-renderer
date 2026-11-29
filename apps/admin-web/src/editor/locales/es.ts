@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Descartar cambios sin guardar",
     reviewConflict: "Revisar el conflicto de edición",
     saveUnsavedCopy: "Guardar una copia",
+    openLatestDraft: "Abrir el borrador más reciente",
     currentServerFile: "Versión del servidor",
     applyMyEdits: "Aplicar mis cambios a este archivo",
     conflictFileMissing: "Este archivo ya no está en el borrador actual. Guarda una copia para conservar los cambios.",
@@ -69,7 +70,7 @@ export default {
     saved: "Borrador guardado",
     unsaved: "Cambios sin guardar",
     conflict:
-      "Otra pestaña o dispositivo cambió el borrador. Copia los cambios en un lugar seguro y vuelve a cargar la página.",
+      "Otra pestaña o dispositivo cambió el borrador. Revisa el conflicto para recuperar tus cambios.",
     attachment: "Este archivo está disponible para el compilador.",
     queued: "En espera de compilación",
     validating: "Verificando archivos de entrada",

@@ -1,4 +1,5 @@
 import { extname } from "node:path";
+import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   ProjectOperations,
   type ProjectActor,
@@ -10,7 +11,10 @@ import {
   readValidatedSourceFile,
   validateSourceFilePath,
 } from "@latex-renderer/zip-validation";
+import { unifiedDiff } from "./source-diff.js";
 import type { RendererSourceStore } from "./source-store.js";
+
+const maxDiffFileBytes = 1_048_576;
 
 export class RendererSavedSources {
   constructor(
@@ -103,21 +107,14 @@ export class RendererSavedSources {
       );
     if (sourceFileKind(target) === "binary")
       throw new AppError("SOURCE_FILE_BINARY", "Source file is binary", 422);
-    const bytes = await readSavedSource(() =>
-      readValidatedSourceFile(path, target, this.sources.zipLimits()),
-    );
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-        bytes,
-      );
-    } catch {
+    const bytes = await this.readFile(path, target);
+    const text = decodeSavedText(bytes);
+    if (text === undefined)
       throw new AppError(
         "SOURCE_FILE_ENCODING",
         "Source file is not UTF-8",
         422,
       );
-    }
     return {
       ...revision,
       path: target,
@@ -125,6 +122,73 @@ export class RendererSavedSources {
       size: bytes.byteLength,
       ...sourceTextPage(text, offset),
     };
+  }
+
+  async getProjectRevisionDiff(
+    actor: ProjectActor,
+    input: SavedRevisionDiffInput,
+  ) {
+    const { projectId, before, after, offset = 0 } = input;
+    const left = this.revisionSource(actor, projectId, before.revisionId);
+    const right = this.revisionSource(actor, projectId, after.revisionId);
+    const path = validateSourceFilePath(input.path, this.sources.zipLimits());
+    const leftExists = this.database.sources.paths(left.source).includes(path);
+    const rightExists = this.database.sources
+      .paths(right.source)
+      .includes(path);
+    if (!leftExists && !rightExists)
+      throw new AppError(
+        "SOURCE_FILE_NOT_FOUND",
+        "Source file does not exist",
+        404,
+      );
+
+    const read = async (archive: string, exists: boolean) => {
+      if (!exists) return "";
+      const text = decodeSavedText(
+        await this.readFile(archive, path, maxDiffFileBytes),
+      );
+      return text?.includes("\0") ? undefined : text;
+    };
+    let kind = sourceFileKind(path);
+    let diff = "";
+    if (kind === "text") {
+      const original = await read(left.path, leftExists);
+      const updated =
+        original === undefined || left.path === right.path
+          ? original
+          : await read(right.path, rightExists);
+      if (original === undefined || updated === undefined) kind = "binary";
+      else diff = unifiedDiff(original, updated);
+    }
+    return {
+      projectId,
+      before: { revisionId: before.revisionId, exists: leftExists },
+      after: { revisionId: after.revisionId, exists: rightExists },
+      path,
+      kind,
+      ...sourceTextPage(diff, offset),
+    };
+  }
+
+  private readFile(archive: string, path: string, maxBytes = Infinity) {
+    const limits = this.sources.zipLimits();
+    return readSavedSource(() =>
+      readValidatedSourceFile(archive, path, {
+        ...limits,
+        maxFileBytes: Math.min(maxBytes, limits.maxFileBytes),
+      }),
+    );
+  }
+}
+
+function decodeSavedText(bytes: Buffer): string | undefined {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes,
+    );
+  } catch {
+    return undefined;
   }
 }
 

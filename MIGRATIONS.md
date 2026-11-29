@@ -224,6 +224,12 @@ Adds a nullable column to `jobs` for file hashes established during Worker input
 
 Deploy the Worker and application services together after the backup, restore test and migration preflight. Verify schema 35. Previous versions reject newer schemas. Restore the pre-migration backup for downgrade.
 
+## Migration 036: Saved revision authoring profile
+
+Rebuilds the Project revision key to include the optional authoring profile. Existing revision IDs and references are preserved, with no profile selected. A save can reuse the same Source and build settings with a different profile and receive a distinct revision. The selected profile comes from the versioned document conditions used for the save and contributes to the render manifest's settings fingerprint.
+
+Stop SQLite writers and take a WAL-consistent backup before applying the migration. Verify schema 36 and SQLite foreign-key integrity. Previous versions reject schema 36. Restore the pre-migration backup for downgrade.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for
@@ -303,7 +309,7 @@ login: restart the login flow instead. See the [migration procedure](deploy/migr
 
 This release changes administrative HTTP routes but does not require an additional database migration beyond the schema migrations documented above.
 
-- Replace `POST /admin/api/v1/users/{id}/unlock` with the explicit `enable` or `disable` route. The compatibility prefix `/admin/v1` follows the same contract.
+- Replace `POST /admin/api/v1/users/{id}/unlock` with the explicit `enable` or `disable` route. The deprecated Standalone alias `/admin/v1` follows the same contract.
 - Replace `DELETE /admin/api/v1/api-keys/{id}` with `POST /admin/api/v1/api-keys/{id}/revoke`.
 - Stop consuming the removed `user.unlocked` and `api_key.deleted` audit actions. Use `user.enabled`, `user.disabled`, and `api_key.revoked`.
 

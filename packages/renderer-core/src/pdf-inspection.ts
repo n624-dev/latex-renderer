@@ -1,6 +1,9 @@
 import {
   pdfInspectionInputSchema,
+  type JobPdfTarget,
+  type PdfCropRequest,
   type PdfInspectionInput,
+  type RenderManifestInputFiles,
 } from "@latex-renderer/contracts";
 import {
   artifactRetentionExpiresAt,
@@ -14,6 +17,7 @@ import {
   decodePageCursor,
   encodePageCursor,
   nowIso,
+  type PageCursor,
 } from "@latex-renderer/shared";
 import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import type { RendererSourceStore } from "./source-store.js";
@@ -45,12 +49,12 @@ export function requireMatchingJobPdf(
 type StoredReport = {
   continuations?: Record<string, unknown[]>;
 };
+const inspectionCursorKeys = ["inspection", "check", "index"] as const;
 
 function readInspectionReport(
   row: PdfInspectionRow | undefined,
-  cursor?: string,
+  position: PageCursor<(typeof inspectionCursorKeys)[number]> | undefined,
 ): unknown {
-  const position = decodePageCursor(cursor, ["inspection", "check", "index"]);
   const stored = row?.result_json
     ? (JSON.parse(row.result_json) as StoredReport | null)
     : null;
@@ -95,24 +99,26 @@ function readInspectionReport(
   };
 }
 
-export function inspectJobPdf(
+type PdfInspectionOptions = {
+  readJob: () => JobRow;
+  sources: RendererSourceStore;
+  retentionHours: number;
+  request: boolean;
+  params?: PdfInspectionInput | undefined;
+  cursor?: string | undefined;
+};
+
+function jobPdfInspectionLookup(
   database: RendererDatabase,
   jobId: string,
   sha256: string,
-  options: {
-    readJob: () => JobRow;
-    sources: RendererSourceStore;
-    retentionHours: number;
-    request: boolean;
-    params?: PdfInspectionInput | undefined;
-    cursor?: string | undefined;
-  },
+  options: PdfInspectionOptions,
 ) {
   const geometry =
     options.params === undefined
       ? undefined
       : pdfInspectionInputSchema.parse(options.params);
-  const lookup = () => {
+  return () => {
     const job = options.readJob();
     const pdf = requireMatchingJobPdf(
       database,
@@ -163,9 +169,15 @@ export function inspectJobPdf(
         "A contact sheet page is outside the PDF",
         404,
       );
+    const position = decodePageCursor(options.cursor, inspectionCursorKeys);
     const row = options.request
       ? database.pdfInspections.request(pdf, expiresAt, nowIso(), geometry)
-      : database.pdfInspections.forArtifact(pdf, geometry, true);
+      : database.pdfInspections.forArtifact(
+          pdf,
+          geometry,
+          true,
+          position?.inspection,
+        );
     return {
       jobId,
       revisionId: job.project_revision_id,
@@ -175,13 +187,47 @@ export function inspectJobPdf(
       expiresAt,
       state: row?.status ?? ("not_requested" as const),
       errorCode: row?.error_code ?? null,
-      report: readInspectionReport(row, options.cursor),
+      report: readInspectionReport(row, position),
     };
   };
+}
+
+export function inspectJobPdf(
+  database: RendererDatabase,
+  jobId: string,
+  sha256: string,
+  options: PdfInspectionOptions,
+) {
+  const lookup = jobPdfInspectionLookup(database, jobId, sha256, options);
   return options.request ? database.transaction(lookup) : lookup();
 }
 
+export function requestJobPdfCropPair(
+  database: RendererDatabase,
+  before: JobPdfTarget,
+  after: JobPdfTarget,
+  crop: PdfCropRequest,
+  options: Pick<PdfInspectionOptions, "sources" | "retentionHours"> & {
+    readJob: (jobId: string) => JobRow;
+  },
+) {
+  const lookup = ({ jobId, pdfSha256 }: JobPdfTarget) =>
+    jobPdfInspectionLookup(database, jobId, pdfSha256, {
+      ...options,
+      readJob: () => options.readJob(jobId),
+      request: true,
+      params: crop,
+    });
+  const readBefore = lookup(before);
+  const readAfter = lookup(after);
+  return database.transaction(() => ({
+    before: readBefore(),
+    after: readAfter(),
+  }));
+}
+
 export function compareJobPdfInspections(
+  database: RendererDatabase,
   before: { jobId: string; pdfSha256: string },
   after: { jobId: string; pdfSha256: string },
   inspect: (target: {
@@ -266,11 +312,81 @@ export function compareJobPdfInspections(
           ? ("same_observation" as const)
           : ("changed_observation" as const)
         : ("not_checked" as const),
+    sourceFileDiff: compareInputFiles(
+      database.jobs.inputFileHashes(leftJob.id),
+      database.jobs.inputFileHashes(rightJob.id),
+    ),
+    renderSettingsDiff: compareRenderSettings(database, leftJob, rightJob),
     documentMeaning: "not_checked" as const,
     sameEngine: leftJob.engine === rightJob.engine,
     sameRuntime:
       leftJob.runtime_digest === null || rightJob.runtime_digest === null
         ? null
         : leftJob.runtime_digest === rightJob.runtime_digest,
+  };
+}
+
+function compareInputFiles(
+  before: RenderManifestInputFiles | null,
+  after: RenderManifestInputFiles | null,
+) {
+  if (before === null || after === null) return null;
+  const left = new Map(before.files.map(({ path, sha256 }) => [path, sha256]));
+  const right = new Map(after.files.map(({ path, sha256 }) => [path, sha256]));
+  const added = before.truncated
+    ? []
+    : after.files.filter(({ path }) => !left.has(path));
+  const removed = after.truncated
+    ? []
+    : before.files.filter(({ path }) => !right.has(path));
+  const changed = before.files.flatMap(({ path, sha256: beforeSha256 }) => {
+    const afterSha256 = right.get(path);
+    return afterSha256 === undefined || beforeSha256 === afterSha256
+      ? []
+      : [{ path, beforeSha256, afterSha256 }];
+  });
+  return {
+    added,
+    removed,
+    changed,
+    truncated: before.truncated || after.truncated,
+  };
+}
+
+function compareRenderSettings(
+  database: RendererDatabase,
+  before: JobRow,
+  after: JobRow,
+) {
+  const profile = (job: JobRow) => {
+    if (job.project_revision_id === null) return null;
+    const revision = database.projects.revisionOwned(
+      job.project_revision_id,
+      job.user_id,
+      { includeDeleted: true },
+    );
+    // Schemas before the authoring profile migration have no profile column.
+    return revision &&
+      "authoring_profile" in revision &&
+      typeof revision.authoring_profile === "string"
+      ? revision.authoring_profile
+      : null;
+  };
+  const change = <T>(before: T, after: T) =>
+    JSON.stringify(before) === JSON.stringify(after)
+      ? undefined
+      : { before, after };
+  return {
+    engine: change(before.engine, after.engine),
+    outputs: change(
+      database.jobs.outputs(before).sort(),
+      database.jobs.outputs(after).sort(),
+    ),
+    entrypoint: change(before.entrypoint, after.entrypoint),
+    dateProfile: change(
+      database.jobs.reproducibility(before.id) ?? null,
+      database.jobs.reproducibility(after.id) ?? null,
+    ),
+    authoringProfile: change(profile(before), profile(after)),
   };
 }

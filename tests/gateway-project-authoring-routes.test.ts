@@ -18,6 +18,7 @@ it.each([
   ["/revision-protection", ["POST"]],
   ["/revision-cleanup/plan", ["POST"]],
   ["/revision-cleanup/apply", ["POST"]],
+  ["/revision-cleanup/status", ["GET"]],
   [`/revisions/${revisionId}/source.zip`, ["GET"]],
 ] as const)(
   "allowlists %s with only its documented methods",

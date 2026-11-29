@@ -42,10 +42,17 @@
     "./relay-rpc": {
       "types": "./dist/relay-rpc.d.ts",
       "import": "./dist/relay-rpc.js"
+    },
+    "./source-zip": {
+      "types": "./dist/source-zip.d.ts",
+      "import": "./dist/source-zip.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
   }
 }

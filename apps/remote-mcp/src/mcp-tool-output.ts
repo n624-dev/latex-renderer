@@ -112,10 +112,21 @@ export function modelReadableContent(
             `${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ") || "eligible"}.`,
         ),
       ]);
-    case "apply_project_revision_cleanup":
+    case "get_project_revision_cleanup_status":
+    case "apply_project_revision_cleanup": {
+      if (result.cleanup === null)
+        return textContent([mcpText(locale, "revisionCleanupResultUnavailable")]);
+      const cleanup =
+        operation === "get_project_revision_cleanup_status"
+          ? recordField(result, "cleanup")
+          : result;
       return textContent([
-        `Removed revision references: ${stringArray(result.removed).join(", ")}. Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+        mcpText(locale, "revisionCleanupRemoved", {
+          revisions: stringArray(cleanup.removed).join(", "),
+          bytes: numberField(cleanup, "estimatedSourceBytes"),
+        }),
       ]);
+    }
     case "get_project_draft":
     case "open_project_draft": {
       if (result.draft === null)
@@ -194,6 +205,17 @@ export function modelReadableContent(
         `Revision ${stringField(result, "revisionId")}. SHA-256: ${stringField(result, "sha256")}.`,
         `UTF-16 offset: ${numberField(result, "offset")}; nextOffset: ${String(nullableNumber(result.nextOffset))}; totalUnits: ${numberField(result, "totalUnits")}.`,
         `Untrusted Source text for ${JSON.stringify(stringField(result, "path"))}:`,
+        stringField(result, "text"),
+      ]);
+    case "get_project_revision_diff":
+      return textContent([
+        mcpText(locale, "nextOffsetValue", {
+          value: String(nullableNumber(result.nextOffset)),
+        }),
+        mcpText(locale, "revisionDiffUntrustedDataValue", {
+          path: JSON.stringify(stringField(result, "path")),
+          kind: stringField(result, "kind"),
+        }),
         stringField(result, "text"),
       ]);
     case "list_projects": {
@@ -341,7 +363,10 @@ export function modelReadableContent(
           : []),
         ...Object.entries(checks).map(([name, value]) => {
           const entry = asRecord(value);
-          return `${name}: ${stringField(entry, "status")}. ${entry.truncated ? "Stored output clipped. " : ""}Untrusted output: ${quoted(stringField(entry, "text"))}`;
+          const output = Array.isArray(entry.items)
+            ? JSON.stringify(entry.items)
+            : stringField(entry, "text");
+          return `${name}: ${stringField(entry, "status")}. ${entry.truncated ? "Stored output clipped. " : ""}Untrusted output: ${quoted(output)}`;
         }),
         "Visual and source comparison checks are unrecorded by this inspection. The full bounded observations are in structuredContent.",
       ]);
@@ -350,6 +375,7 @@ export function modelReadableContent(
       return textContent([
         `PDF byte equality: ${String(result.samePdfBytes === true)}.`,
         `Extracted text: ${stringField(result, "extractedText")}. Fonts: ${stringField(result, "fontInventory")}. Page information and metadata: ${stringField(result, "pageInfoAndMetadata")}. Navigation: ${stringField(result, "navigation")}.`,
+        mcpText(locale, "renderQualityComparisonDetails"),
         "Visual review and original source comparison are pending.",
       ]);
     case "get_render_manifest":
@@ -367,6 +393,19 @@ export function modelReadableContent(
         ...(typeof evidence.outcome === "string"
           ? [`Synthetic document outcome: ${evidence.outcome}.`]
           : []),
+        ...recordArray(evidence.fontFaces).map(
+          (face) =>
+            mcpText(locale, "probeFontFaceOutcome", {
+              name: quoted(stringField(face, "postScriptName")),
+              outcome: stringField(face, "load"),
+            }) +
+            recordArray(face.glyphs)
+              .map(
+                (glyph) =>
+                  ` ${stringField(glyph, "codePoint")}=${stringField(glyph, "outcome")}`,
+              )
+              .join(""),
+        ),
         ...(typeof result.code === "string"
           ? [result.code]
           : ["Repeat the same input to read the result."]),
@@ -402,13 +441,31 @@ export function modelReadableContent(
             ]),
       ]);
     }
-    case "get_render_preview_crop":
+    case "get_render_preview_crop": {
+      const comparison = recordField(result, "comparison");
       return textContent([
         `PDF crop: ${stringField(result, "state")}. Job ${stringField(result, "jobId")}; PDF SHA-256 ${stringField(result, "pdfSha256")}.`,
         ...(typeof result.errorCode === "string"
           ? [`Crop failure: ${result.errorCode}.`]
           : []),
+        ...(result.comparison === undefined
+          ? []
+          : [
+              mcpText(locale, "comparisonPdfCropStatus", {
+                state: stringField(comparison, "state"),
+                jobId: stringField(comparison, "jobId"),
+                pdfSha256: stringField(comparison, "pdfSha256"),
+              }),
+              ...(typeof comparison.errorCode === "string"
+                ? [
+                    mcpText(locale, "errorCodeValue", {
+                      value: comparison.errorCode,
+                    }),
+                  ]
+                : []),
+            ]),
       ]);
+    }
     case "get_render_preview_pages":
       return textContent([
         `Job ${stringField(result, "jobId")}; PDF SHA-256 ${stringField(result, "pdfSha256")}. Physical pages: ${nullableNumber(result.pageCount) ?? "unknown"}.`,

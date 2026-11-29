@@ -9,6 +9,8 @@ import { readFreeFilesystemBytes } from "./disk-space.mjs";
 import { readBackupSchedule } from "./backup-schedule.mjs";
 import {
   backupRetentionCandidates,
+  backupRetentionNeedsConfirmation,
+  backupRetentionPreviewToken,
   isBackupRetentionProposal,
   listBackupArchives,
   planBackupRetention,
@@ -111,6 +113,7 @@ export async function handleBackupRequest(
         fs,
         writeState,
         lockTimeoutSeconds: 5,
+        confirming: true,
       });
     const { minFreeStorageBytes, proposedPolicy } =
       parseRetentionOptions(input);
@@ -131,23 +134,35 @@ export async function handleBackupRequest(
     };
     const plan = planBackupRetention({ ...planOptions, policy });
     if (warning) plan.warnings.push(warning);
+    const proposedPlan = proposedPolicy
+      ? planBackupRetention({ ...planOptions, policy: proposedPolicy })
+      : null;
+    const confirmationRequired = backupRetentionNeedsConfirmation(
+      policy,
+      lastRun,
+    );
+    const publicPolicy = policy && { ...policy };
+    const publicRun = lastRun && { ...lastRun };
+    if (publicPolicy) delete publicPolicy.previewToken;
+    if (publicRun) delete publicRun.activePolicy;
     return {
       archives,
       freeBytes: Number(freeBytes),
       latestVerification,
       schedule,
-      policy,
-      lastRun,
+      policy: publicPolicy,
+      lastRun: publicRun,
+      confirmationRequired,
       candidates: backupRetentionCandidates({
         archives,
         freeBytes,
         minFreeStorageBytes,
       }),
       plan,
-      proposedPlan:
-        proposedPolicy === undefined
-          ? null
-          : planBackupRetention({ ...planOptions, policy: proposedPolicy }),
+      proposedPlan,
+      previewToken:
+        proposedPlan &&
+        backupRetentionPreviewToken(proposedPolicy, proposedPlan),
     };
   }
 

@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Odrzuć niezapisane zmiany",
     reviewConflict: "Sprawdź konflikt edycji",
     saveUnsavedCopy: "Zapisz kopię",
+    openLatestDraft: "Otwórz najnowszy szkic",
     currentServerFile: "Wersja na serwerze",
     applyMyEdits: "Zastosuj moje zmiany w tym pliku",
     conflictFileMissing: "Tego pliku nie ma w bieżącym szkicu. Zapisz kopię, aby zachować zmiany.",
@@ -69,7 +70,7 @@ export default {
     saved: "Szkic zapisany",
     unsaved: "Niezapisane zmiany",
     conflict:
-      "Inna karta lub inne urządzenie zmieniło szkic. Skopiuj swoje zmiany w bezpieczne miejsce, a potem odśwież stronę.",
+      "Inna karta lub inne urządzenie zmieniło szkic. Sprawdź konflikt, aby odzyskać swoje zmiany.",
     attachment: "Ten plik jest dostępny dla kompilatora.",
     queued: "Oczekiwanie na kompilację",
     validating: "Sprawdzanie plików wejściowych",

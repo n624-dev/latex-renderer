@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -28,9 +27,7 @@ import {
   syncFile,
   syncPublishedAncestors,
 } from "../../../deploy/scripts/durable-storage.mjs";
-import yazl from "yazl";
 import {
-  boundedArchiveStream,
   readDirectoryFiles,
   sha256File,
   writeZipFiles,
@@ -625,31 +622,27 @@ export class RendererDrafts {
           }
         },
       });
-      const zip = new yazl.ZipFile();
-      const compressed = zip.outputStream as Readable;
       const abort = AbortSignal.any([
         signal,
         AbortSignal.timeout(SOURCE_UPLOAD_MS),
       ]);
       const inputResult = pipeline(input, checked, { signal: abort });
-      zip.on("error", (error: Error) => compressed.destroy(error));
-      zip.addReadStreamLazy(
-        target,
-        { mtime: new Date(0), mode: 0o600, size: file.size },
-        (callback) => callback(null, checked),
-      );
-      const outputResult = pipeline(
-        compressed,
-        boundedArchiveStream(reservedBytes),
-        createWriteStream(archive, { flags: "wx", mode: 0o660 }),
-        { signal: abort },
+      const outputResult = writeZipFiles(
+        [
+          {
+            path: target,
+            size: file.size,
+            stream: checked as AsyncIterable<Buffer>,
+          },
+        ],
+        archive,
+        { ...this.sources.zipLimits(), maxArchiveBytes: reservedBytes },
+        abort,
       );
       try {
-        zip.end();
         await Promise.all([inputResult, outputResult]);
       } catch (error) {
         checked.destroy();
-        compressed.destroy();
         await Promise.allSettled([inputResult, outputResult]);
         throw error;
       }
@@ -726,7 +719,7 @@ export class RendererDrafts {
         409,
       );
     const documentState = new ProjectDocumentState(this.database);
-    const usedConditionsVersion = documentState.resolveConditionsVersion(
+    const revisionConditions = documentState.resolveRevisionConditions(
       actor,
       projectId,
       conditionsVersion,
@@ -755,13 +748,14 @@ export class RendererDrafts {
         engine: draft.engine,
         originalFilename: draft.entrypoint.split("/").at(-1) ?? "source.zip",
         outputs: outputs ?? draft.outputs,
+        authoringProfile: revisionConditions.authoringProfile,
       });
       documentState.recordRevisionChange(actor, {
         projectId,
         revisionId: revision.id,
         parentRevisionId: current.base_revision_id ?? null,
         draftVersion: version,
-        conditionsVersion: usedConditionsVersion,
+        conditionsVersion: revisionConditions.conditionsVersion,
         description: changeDescription ?? "",
       });
       this.database.drafts.setBaseRevision(projectId, version, revision.id);

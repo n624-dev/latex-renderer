@@ -119,6 +119,10 @@
       "description": "Apply a confirmed cleanup plan to selected saved revisions."
     },
     {
+      "name": "get_project_revision_cleanup_status",
+      "description": "Read the result of a confirmed saved revision cleanup."
+    },
+    {
       "name": "list_project_revision_files",
       "description": "List files in a saved project revision with an explicitly authorized key."
     },

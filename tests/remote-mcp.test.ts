@@ -124,6 +124,30 @@ describe("Remote MCP HTTP server", () => {
     );
   });
 
+  it.each([false, true])("reports connection capabilities with attachments configured: %s", async (enabled) => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", enabled ? "https://files.example.test" : "");
+    vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "another-user");
+    const { app, oauth } = await createFixture();
+    const fields = "result.structuredContent.result.capabilities.connection";
+    const legacy = issueAccessToken(oauth);
+    const listed = await mcpRequest(app, legacy, {
+      jsonrpc: "2.0", id: 1, method: "tools/list",
+    });
+    const all = await callTool(app, legacy, 2, "get_renderer_capabilities", {});
+    expect(all).toHaveProperty(`${fields}.operations`, listed.result.tools?.map(({ name }) => name).sort());
+    const readOnly = await callTool(app, issueAccessToken(oauth, "user_test", "mcp:read"), 3, "get_renderer_capabilities", {});
+    expect(readOnly).toHaveProperty(fields, {
+      operations: Object.entries(rendererMcpToolPolicies)
+        .filter(([name, policy]) => (policy.scope === null || policy.scope === "mcp:read") &&
+          (enabled || name !== "get_attached_pdf_inspection") &&
+          name !== "verify_attachment_delivery_origin")
+        .map(([name]) => name).sort(),
+      deliveryModes: ["inline_image", "mcp_resource", "protected_web_download"],
+      previewLimits: { selectedPagesPerRequest: 8, sheetPagesPerRequest: 4, inspectionImageBytes: 40_000 },
+    });
+    expect(contentText(readOnly)).toContain('"selectedPagesPerRequest":8');
+  });
+
   it("publishes the shared resource URIs for direct connections", async () => {
     const { app, oauth } = await createFixture();
     const token = issueAccessToken(oauth);
@@ -1316,6 +1340,7 @@ describe("Remote MCP HTTP server", () => {
         "protect_project_revision",
         "plan_project_revision_cleanup",
         "apply_project_revision_cleanup",
+        "get_project_revision_cleanup_status",
         "get_project_draft",
         "open_project_draft",
         "get_project_draft_file",
@@ -1325,6 +1350,7 @@ describe("Remote MCP HTTP server", () => {
         "get_project_revision_downloads",
         "list_project_revision_files",
         "get_project_revision_file",
+        "get_project_revision_diff",
         "get_project_revision_jobs",
         "create_project",
         "rename_project",
@@ -1765,12 +1791,25 @@ describe("Remote MCP HTTP server", () => {
     const plan = structuredResult(
       await call(11, "plan_project_revision_cleanup", selection),
     );
-    const removed = await call(12, "apply_project_revision_cleanup", {
-      ...selection,
+    const confirmation = { ...selection, planHash: plan.planHash };
+    await call(12, "apply_project_revision_cleanup", confirmation);
+    const recovered = {
+      projectId,
+      removed: [first.id],
+      estimatedSourceBytes: plan.estimatedSourceBytes,
+    };
+    const status = await call(13, "get_project_revision_cleanup_status", {
       planHash: plan.planHash,
     });
-    expect(removed.result.structuredContent).toMatchObject({
-      result: { removed: [first.id] },
+    expect(structuredResult(status)).toEqual({ cleanup: recovered });
+    const replay = await call(14, "apply_project_revision_cleanup", confirmation);
+    expect(structuredResult(replay)).toEqual(recovered);
+    const mismatched = await call(15, "apply_project_revision_cleanup", {
+      ...confirmation,
+      revisionIds: [latest.id],
+    });
+    expect(mismatched.result.structuredContent).toMatchObject({
+      error: { code: "IDEMPOTENCY_CONFLICT" },
     });
     expect(f.database.sources.get(first.sourceId)?.status).toBe("ready");
     expect(f.renders.getProject(identity, projectId).latestRevision?.id).toBe(
@@ -2380,6 +2419,102 @@ describe("Remote MCP HTTP server", () => {
     },
   );
 
+  it("pins an explicitly selected authoring profile to the saved revision", async () => {
+    const f = await createFixture();
+    const { call, token, revisionId } = await draftProject(f, "Original");
+    const profile = {
+      kind: "authoring_profile",
+      basis: "user_specified",
+      text: "tagged-ja-v1",
+    };
+    for (const invalid of [
+      { ...profile, basis: "unconfirmed" },
+      { ...profile, text: "unknown-profile" },
+    ]) {
+      expect(
+        (
+          await call("update_project_document_conditions", {
+            expectedVersion: 0,
+            entries: [invalid],
+          })
+        ).result,
+      ).toMatchObject({ isError: true });
+    }
+    const update = (expectedVersion: number, entries: (typeof profile)[]) =>
+      call("update_project_document_conditions", { expectedVersion, entries });
+    expect(structuredResult(await update(0, [profile]))).toMatchObject({
+      version: 1,
+      entries: [profile],
+    });
+    await call("open_project_draft", { revisionId });
+    const save = { version: 1, displayName: "Saved" };
+    const selected = structuredObject(
+      await call("save_project_draft", save),
+      "revision",
+    );
+    expect(selected).toMatchObject({ authoringProfile: profile.text });
+    expect(selected.id).not.toBe(revisionId);
+    expect(
+      f.database.projects.revisionOwned(revisionId, "user_test")?.source_id,
+    ).toBe(selected.sourceId);
+
+    expect(
+      structuredResult(await update(1, [{ ...profile, kind: "required" }])),
+    ).toMatchObject({ version: 2 });
+    expect(
+      structuredObject(
+        await call("save_project_draft", { ...save, conditionsVersion: 1 }),
+        "revision",
+      ).id,
+    ).toBe(selected.id);
+    expect(
+      structuredObject(await call("save_project_draft", save), "revision"),
+    ).toMatchObject({ id: revisionId });
+    expect(
+      structuredResult(
+        await call("get_project_document_state", {
+          conditionsVersion: 1,
+          history: { revisionId: selected.id },
+        }),
+      ),
+    ).toMatchObject({
+      conditions: { version: 1, entries: [profile] },
+      revisionChanges: { items: [{ conditionsVersion: 1 }] },
+    });
+
+    const request = {
+      revisionId: selected.id,
+      idempotencyKey: "render-tagged-revision-001",
+    };
+    const rendered = await call("render_project_revision", request);
+    const job = structuredObject(rendered, "job");
+    expect(job).toMatchObject({
+      authoringProfile: profile.text,
+      projectRevisionId: selected.id,
+      status: "queued",
+    });
+    expect(contentText(rendered)).toContain(profile.text);
+    expect(
+      structuredObject(await call("render_project_revision", request), "job"),
+    ).toEqual(job);
+    const regular = structuredObject(
+      await call("render_project_revision", { revisionId }),
+      "job",
+    );
+    expect(regular).not.toHaveProperty("authoringProfile");
+    const manifest = async (id: number, jobId: unknown) =>
+      structuredResult(
+        await callTool(f.app, token, id, "get_render_manifest", { jobId }),
+      );
+    const selectedManifest = await manifest(99, job.id);
+    const regularManifest = await manifest(100, regular.id);
+    expect(selectedManifest).toMatchObject({ authoringProfile: profile.text });
+    expect(regularManifest).not.toHaveProperty("authoringProfile");
+    expect(selectedManifest.settingsFingerprint).not.toBe(
+      regularManifest.settingsFingerprint,
+    );
+  });
+
   it("preserves both parents, descriptions and condition versions when a saved snapshot is reused", async () => {
     const f = await createFixture();
     const {
@@ -2719,6 +2854,109 @@ describe("Remote MCP HTTP server", () => {
     expect(
       f.database.drafts.getOwned(project.id, identity.userId),
     ).toBeUndefined();
+  });
+
+  it("pages a saved revision file diff and marks binary and missing sides", async () => {
+    const f = await createFixture();
+    const { call, identity, projectId, revisionId } = await draftProject(
+      f,
+      "prefix\nold\ncontext\nold tail!",
+      [
+        { path: "removed.tex", text: "remove me\n" },
+        { path: "image.png", text: "old image" },
+        { path: "binary.dat", text: "contains\0NUL" },
+      ],
+    );
+    const tail = "𠮷".repeat(2050);
+    const source = await f.renders.createSource(identity, [
+      { path: "main.tex", text: `prefix\nnew\ncontext\n${tail}\n` },
+      { path: "added.tex", text: "add me\n" },
+      { path: "image.png", text: "new image" },
+      { path: "encoding.dat", base64: "/w==" },
+    ]);
+    const after = f.renders.attachProjectRevision(identity, {
+      projectId,
+      sourceId: source.id,
+      entrypoint: "main.tex",
+      displayName: "Edited",
+      originalFilename: "source.zip",
+      outputs: ["pdf"],
+    });
+    const selector = {
+      before: { revisionId },
+      after: { revisionId: after.id },
+    };
+    const read = (path: string, offset?: number, revisions = selector) =>
+      call("get_project_revision_diff", { ...revisions, path, offset });
+    const first = structuredResult(await read("main.tex"));
+    expect(first).toMatchObject({
+      projectId,
+      kind: "text",
+      unit: "utf16",
+      offset: 0,
+      nextOffset: 3999,
+      before: { ...selector.before, exists: true },
+      after: { ...selector.after, exists: true },
+    });
+    const second = structuredResult(await read("main.tex", 3999));
+    const expected = `@@ -2,3 +2,3 @@\n-old\n+new\n context\n-old tail!\n\\ No newline at end of file\n+${tail}\n`;
+    expect(first.text).toBe(expected.slice(0, 3999));
+    expect(second).toMatchObject({
+      text: expected.slice(3999),
+      nextOffset: null,
+      totalUnits: expected.length,
+    });
+    expect(await read("main.tex", 4000)).toHaveProperty(
+      "result.structuredContent.error.code", "SOURCE_FILE_RANGE",
+    );
+    expect(structuredResult(await read("added.tex"))).toMatchObject({
+      before: { exists: false },
+      after: { exists: true },
+      text: "@@ -0,0 +1,1 @@\n+add me\n",
+    });
+    expect(structuredResult(await read("removed.tex"))).toMatchObject({
+      before: { exists: true },
+      after: { exists: false },
+      text: "@@ -1,1 +0,0 @@\n-remove me\n",
+    });
+    for (const path of ["image.png", "binary.dat", "encoding.dat"])
+      expect(structuredResult(await read(path))).toMatchObject({
+        kind: "binary",
+        text: "",
+        nextOffset: null,
+      });
+    expect(
+      structuredResult(
+        await read("main.tex", 0, { ...selector, after: selector.before }),
+      ),
+    ).toMatchObject({
+      kind: "text",
+      text: "",
+      nextOffset: null,
+    });
+    expect(await read("missing.tex")).toHaveProperty(
+      "result.structuredContent.error.code", "SOURCE_FILE_NOT_FOUND",
+    );
+    const other = await draftProject(f, "unrelated");
+    const crossProject = { ...selector, after: { revisionId: other.revisionId } };
+    expect(await read("main.tex", 0, crossProject)).toHaveProperty(
+      "result.structuredContent.error.code", "PROJECT_REVISION_NOT_FOUND",
+    );
+    const input = { projectId, ...selector, path: "main.tex" };
+    expect(() =>
+      f.renders.getProjectRevisionDiff(
+        { ...identity, scopes: ["mcp:render"] },
+        input,
+      ),
+    ).toThrow(expect.objectContaining({ code: "INSUFFICIENT_SCOPE" }));
+    await expect(
+      f.renders.getProjectRevisionDiff(
+        { userId: "user_other", scopes: ["mcp:read"] },
+        input,
+      ),
+    ).rejects.toMatchObject({
+      code: "PROJECT_REVISION_NOT_FOUND",
+    });
   });
 
   it("uses the same real Renderer procedures for HTTPS and agent relay tools and downloads", async () => {
@@ -3312,6 +3550,10 @@ describe("Remote MCP HTTP server", () => {
       expect(limitedText).toContain("Code: REMOTE_MCP_RATE_LIMIT");
       expect(limitedText).toContain("Status: 429");
       expect(limitedText).toMatch(/Retry after seconds: [1-9][0-9]*/);
+      expect(limited.result.structuredContent).toMatchObject({ success: false });
+      expect(limited.result.structuredContent).not.toHaveProperty(
+        "result.capabilities.sourceLimits",
+      );
       vi.useRealTimers();
 
       const sanitized = contentText(
@@ -5173,12 +5415,274 @@ describe("Remote MCP HTTP server", () => {
       navigation: "not_checked",
       visual: "not_checked",
       documentMeaning: "not_checked",
+      sourceFileDiff: null,
+      renderSettingsDiff: {},
       visualCoverage: {
         comparedPages: 0,
         changedPreviewPages: [],
         maxPageSidePixels: 512,
         pagePairing: "physical_page_number",
       },
+    });
+  });
+
+  it("compares recorded file hashes and settings for the two exact rendered revisions", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const identity = { userId: "user_test", scopes: ["mcp"] as const };
+    const { id: projectId } = f.renders.createProject(
+      identity,
+      "Compare revisions",
+    );
+    // Exercise the pinned profile column from slice 036 on this pre-036 schema.
+    const db = f.database.raw;
+    if (
+      !db
+        .prepare("PRAGMA table_info(project_revisions)")
+        .all()
+        .some(({ name }) => name === "authoring_profile")
+    )
+      db.exec(
+        "ALTER TABLE project_revisions ADD COLUMN authoring_profile TEXT",
+      );
+    const recordFiles = db.prepare(
+      "UPDATE jobs SET input_file_hashes_json=? WHERE id=?",
+    );
+    const render = async (updated: boolean) => {
+      const files = [
+        { path: "chapter.tex", text: updated ? "New" : "Old" },
+        { path: "main.tex", text: "Main" },
+        { path: "other.tex", text: "Other entrypoint" },
+        updated
+          ? { path: "new.tex", text: "Added" }
+          : { path: "old.tex", text: "Removed" },
+      ].sort((a, b) => a.path.localeCompare(b.path));
+      const source = await f.renders.createSource(identity, files);
+      const { id: revisionId } = f.renders.attachProjectRevision(identity, {
+        projectId,
+        sourceId: source.id,
+        entrypoint: updated ? "other.tex" : "main.tex",
+        displayName: "Revision",
+        originalFilename: "source.zip",
+        engine: updated ? "lualatex" : "pdflatex",
+        outputs: ["pdf"],
+      });
+      if (updated)
+        db.prepare(
+          "UPDATE project_revisions SET authoring_profile=? WHERE id=?",
+        ).run("tagged-ja-v1", revisionId);
+      const { id: jobId } = await f.renders.renderProjectRevision(
+        identity,
+        projectId,
+        revisionId,
+        updated ? ["pdf", "svg"] : undefined,
+        undefined,
+        updated ? { mode: "fixed", date: "2026-01-01T00:00:00Z" } : undefined,
+      );
+      const hashes = files.map(({ path, text }) => ({
+        path,
+        sha256: digest(text),
+      }));
+      recordFiles.run(
+        JSON.stringify({ files: hashes, truncated: false }),
+        jobId,
+      );
+      db.prepare(
+        "UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?",
+      ).run(new Date().toISOString(), jobId);
+      await mkdir(join(f.storage, "jobs", jobId, "output"), {
+        recursive: true,
+      });
+      await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
+      return {
+        target: { jobId, pdfSha256: digest(TEST_PDF) },
+        revisionId,
+        hashes,
+      };
+    };
+    // The comparison direction is independent of which saved revision is latest.
+    const after = await render(true);
+    const before = await render(false);
+    f.database.projects.softDelete(
+      projectId,
+      identity.userId,
+      new Date().toISOString(),
+    );
+    const compare = async () =>
+      structuredResult(
+        await callTool(f.app, token, 1, "compare_render_quality", {
+          before: before.target,
+          after: after.target,
+        }),
+      );
+    const changed = [
+      {
+        path: "chapter.tex",
+        beforeSha256: digest("Old"),
+        afterSha256: digest("New"),
+      },
+    ];
+    const removed = [{ path: "old.tex", sha256: digest("Removed") }];
+    const result = await compare();
+    expect(result).toMatchObject({
+      before: { ...before.target, revisionId: before.revisionId },
+      after: { ...after.target, revisionId: after.revisionId },
+      samePdfBytes: true,
+      sourceComparison: "changed_observation",
+    });
+    expect(result.sourceFileDiff).toEqual({
+      added: [{ path: "new.tex", sha256: digest("Added") }],
+      removed,
+      changed,
+      truncated: false,
+    });
+    expect(result.renderSettingsDiff).toEqual({
+      engine: { before: "pdflatex", after: "lualatex" },
+      outputs: { before: ["pdf"], after: ["pdf", "svg"] },
+      entrypoint: { before: "main.tex", after: "other.tex" },
+      dateProfile: {
+        before: null,
+        after: { mode: "fixed", epochSeconds: 1767225600 },
+      },
+      authoringProfile: { before: null, after: "tagged-ja-v1" },
+    });
+
+    recordFiles.run(
+      JSON.stringify({
+        files: before.hashes.slice(0, 3),
+        truncated: true,
+      }),
+      before.target.jobId,
+    );
+    expect((await compare()).sourceFileDiff).toEqual({
+      added: [],
+      removed,
+      changed,
+      truncated: true,
+    });
+  });
+
+  it("pairs crops of exact PDF hashes and reuses the single-crop cache", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const target = async (pdf: Buffer) => ({
+      jobId: await seedCompletedRemoteJob(f, "succeeded", Buffer.from(pdf)),
+      pdfSha256: digest(pdf),
+    });
+    const before = await target(TEST_PDF);
+    const after = await target(Buffer.from("%PDF-1.7\nrevised\n%%EOF\n"));
+    const crop = { page: 1, x: 0.25, y: 0.5, width: 0.5, height: 0.25 };
+    const single = { ...before, crop };
+    const pair = { ...single, compareTo: after };
+    const call = (args: Record<string, unknown> = pair) =>
+      callTool(f.app, token, 1, "get_render_preview_crop", args);
+    const claim = () =>
+      f.database.pdfInspections.claim("worker", new Date().toISOString());
+
+    for (const args of [
+      { ...pair, pdfSha256: after.pdfSha256 },
+      { ...pair, compareTo: { ...after, pdfSha256: before.pdfSha256 } },
+    ]) {
+      expect((await call(args)).result.structuredContent).toMatchObject({
+        success: false,
+        error: { code: "PDF_CHECKSUM_MISMATCH" },
+      });
+    }
+    expect(claim()).toBeUndefined();
+
+    const singleRequest = await call(single);
+    expect(structuredResult(singleRequest)).toMatchObject({
+      ...before,
+      state: "queued",
+      crop: null,
+    });
+    expect(structuredResult(singleRequest)).not.toHaveProperty("comparison");
+    const beforeWork = claim();
+    const requested = await call();
+    expect(structuredResult(requested)).toMatchObject({
+      ...before,
+      state: "running",
+      crop: null,
+      comparison: { ...after, state: "queued", crop: null },
+    });
+    expect(beforeWork).toMatchObject({
+      job_id: before.jobId,
+      pdf_sha256: before.pdfSha256,
+      params_json: JSON.stringify(crop),
+    });
+    if (!beforeWork) throw new Error("Expected a primary crop request");
+
+    const fixtureCrop = (label: string, dpi: number) => {
+      const bytes = Buffer.from(label);
+      const metadata = {
+        page: crop.page,
+        normalizedCrop: crop,
+        cropPixels: { x: 100, y: 200, width: 200, height: 100 },
+        displayPagePoints: { width: 28_800 / dpi, height: 28_800 / dpi },
+        rotation: 0,
+        dpi,
+        pixelWidth: 200,
+        pixelHeight: 100,
+        mimeType: "image/jpeg",
+        sha256: digest(bytes),
+      };
+      const data = bytes.toString("base64");
+      return {
+        metadata,
+        image: { type: "image", mimeType: "image/jpeg", data },
+        json: JSON.stringify({ ...metadata, base64: data }),
+      };
+    };
+    const left = fixtureCrop("before crop", 72);
+    const right = fixtureCrop("after crop", 144);
+    expect(
+      f.database.pdfInspections.finish(beforeWork.id, "worker", left),
+    ).toBe(true);
+    const partial = await call();
+    expect(structuredResult(partial)).toMatchObject({
+      state: "ready",
+      crop: left.metadata,
+      comparison: { ...after, state: "queued", crop: null },
+    });
+    expect(partial.result.content).toEqual([
+      expect.objectContaining({ type: "text" }),
+      left.image,
+    ]);
+
+    const afterWork = claim();
+    expect(afterWork).toMatchObject({
+      job_id: after.jobId,
+      pdf_sha256: after.pdfSha256,
+      params_json: JSON.stringify(crop),
+    });
+    if (!afterWork) throw new Error("Expected a comparison crop request");
+    expect(
+      f.database.pdfInspections.finish(afterWork.id, "worker", right),
+    ).toBe(true);
+    const ready = await call();
+    expect(structuredResult(ready)).toMatchObject({
+      ...before,
+      state: "ready",
+      crop: left.metadata,
+      comparison: { ...after, state: "ready", crop: right.metadata },
+    });
+    expect(ready.result.content).toEqual([
+      expect.objectContaining({ type: "text" }),
+      left.image,
+      right.image,
+    ]);
+    expect(JSON.stringify(ready.result.structuredContent)).not.toContain(
+      "base64",
+    );
+    expect(structuredResult(await call())).toEqual(structuredResult(ready));
+    expect(claim()).toBeUndefined();
+
+    f.database.raw
+      .prepare("UPDATE jobs SET completed_at=?,updated_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z", after.jobId);
+    expect((await call()).result.structuredContent).toMatchObject({
+      success: false,
+      error: { code: "PDF_UNAVAILABLE" },
     });
   });
 
@@ -5262,11 +5766,68 @@ describe("Remote MCP HTTP server", () => {
       "extracted-text": "日本語",
     };
     const checks = ["page-info", "font-info", "extracted-text"] as const;
+    const outlines = Array.from({ length: 16 }, (_, i) => ({
+      object: `${11 + i} 0 R`,
+      title: `見出し ${i + 1} ${"数式 x² ".repeat(80)}`,
+      kids: [],
+    }));
+    const link = { "/Subtype": "/Link" };
+    const annotations = [
+      { ...link, "/Dest": ["4 0 R", "/Fit"] },
+      { ...link, "/A": "8 0 R" },
+      { ...link, "/A": { "/S": "/URI", "/URI": "u:https://example.test" } },
+      { ...link, "/Dest": ["99 0 R", "/Fit"] },
+      { ...link, "/A": { "/S": "/GoTo" } },
+      { ...link, "/Dest": "/legacy" },
+      ...Array.from({ length: 120 }, () => ({ ...link, "/Dest": "u:missing" })),
+    ];
+    const pdfObject = (value: unknown) => ({ value });
+    const navigation = {
+      version: 2,
+      pages: [
+        { object: "3 0 R", pageposfrom1: 1 },
+        { object: "4 0 R", pageposfrom1: 2 },
+      ],
+      outlines: [{ object: "10 0 R", title: "日本語と x²", kids: outlines }],
+      qpdf: [
+        { jsonversion: 2 },
+        {
+          trailer: pdfObject({ "/Root": "1 0 R" }),
+          "obj:1 0 R": pdfObject({
+            "/Names": { "/Dests": { "/Kids": ["7 0 R"] } },
+            "/Dests": { "/legacy": ["3 0 R", "/Fit"] },
+          }),
+          "obj:3 0 R": pdfObject({ "/Annots": "6 0 R" }),
+          "obj:4 0 R": pdfObject({ "/Type": "/Page" }),
+          "obj:6 0 R": pdfObject(annotations),
+          "obj:7 0 R": pdfObject({
+            "/Names": [
+              "u:chapter",
+              { "/D": ["4 0 R", "/FitH", null] },
+              "u:orphan",
+              ["99 0 R", "/Fit"],
+            ],
+          }),
+          "obj:8 0 R": pdfObject({ "/S": "/GoTo", "/D": "u:chapter" }),
+          "obj:10 0 R": pdfObject({ "/First": "11 0 R" }),
+          ...Object.fromEntries(
+            outlines.map(({ object }) => [
+              `obj:${object}`,
+              pdfObject({ "/Dest": "u:missing" }),
+            ]),
+          ),
+        },
+      ],
+    };
     const run = vi
       .spyOn(rendererStage, "runRendererStage")
       .mockImplementationOnce(
         async (_db, _config, _job, _input, output, options) => {
-          expect(options.inspectionArguments).toEqual(["paged"]);
+          expect(options.inspectionArguments).toEqual(["paged", "navigation"]);
+          await writeFile(
+            join(output, "navigation-data"),
+            JSON.stringify(navigation),
+          );
           await Promise.all(
             checks.map((name) =>
               writeFile(join(output, name), prefixes[name] + tails[name]),
@@ -5305,6 +5866,66 @@ describe("Remote MCP HTTP server", () => {
         nextCursors: {},
       });
     }
+    const collect = async (name: "outlines" | "internal-destinations") => {
+      let current = report;
+      const items = [];
+      expect(current?.checks[name]).toMatchObject({
+        status: "observed",
+        text: null,
+        truncated: true,
+      });
+      expect(current?.nextCursors?.[name]).toEqual(expect.any(String));
+      while (current) {
+        items.push(...(current.checks[name]?.items ?? []));
+        const cursor = current.nextCursors?.[name];
+        if (!cursor) break;
+        current = await result(cursor);
+        expect(Object.keys(current?.checks ?? {})).toEqual([name]);
+      }
+      expect(current?.checks[name]?.truncated).toBe(false);
+      return items;
+    };
+    expect(await collect("outlines")).toEqual([
+      { outline: 1, depth: 0, title: "日本語と x²", destination: null },
+      ...outlines.map(({ title }, i) => ({
+        outline: i + 2,
+        depth: 1,
+        title,
+        destination: { status: "broken", reason: "missing_named_destination" },
+      })),
+    ]);
+    const destinations = await collect("internal-destinations");
+    expect(destinations).toHaveLength(144);
+    const links = destinations.filter((item) => "source" in item && item.source === "link");
+    expect(links.slice(0, 5).map(({ page, annotation }) => [page, annotation]))
+      .toEqual([[1, 1], [1, 2], [1, 4], [1, 5], [1, 6]]);
+    expect(links.slice(0, 5).map(({ destination }) => destination)).toEqual([
+      { status: "resolved", page: 2 }, { status: "resolved", page: 2 },
+      { status: "broken", reason: "missing_page" },
+      { status: "broken", reason: "invalid_destination" }, { status: "resolved", page: 1 },
+    ]);
+    expect(destinations.at(-1)).toEqual({
+      source: "named_destination",
+      name: "orphan",
+      destination: { status: "broken", reason: "missing_page" },
+    });
+
+    const oldCursor = report?.nextCursors?.["page-info"];
+    f.database.raw
+      .prepare(
+        `UPDATE pdf_inspections SET inspector_version=3,
+      result_json=json_remove(json_set(result_json,'$.version',3),
+      '$.checks.outlines','$.checks.internal-destinations',
+      '$.continuations.outlines','$.continuations.internal-destinations') WHERE id=?`,
+      )
+      .run(claim.id);
+    expect(await result()).toMatchObject({ version: 3 });
+    expect((await result())?.checks).not.toHaveProperty("outlines");
+    await callTool(f.app, token, 1, "request_render_quality_report", target);
+    expect(await result()).toBeNull();
+    expect((await result(oldCursor))?.checks["page-info"]?.text).toBe(
+      tails["page-info"],
+    );
     const otherJob = await seedCompletedRemoteJob(f, "succeeded");
     expect(
       (await read(report?.nextCursors?.["page-info"], otherJob)).result
@@ -5462,6 +6083,11 @@ describe("Remote MCP HTTP server", () => {
       });
     fixture.renders.updateProjectDocumentConditions(identity, project.id, 0, [
       { kind: "preserve", basis: "user_specified", text: "Keep notes" },
+      {
+        kind: "authoring_profile",
+        basis: "user_specified",
+        text: "tagged-ja-v1",
+      },
     ]);
     fixture.renders.updateProjectDocumentConditions(
       identity,
@@ -5481,6 +6107,7 @@ describe("Remote MCP HTTP server", () => {
         },
       },
       edited = await fixture.renders.updateProjectFile(identity, update);
+    expect(edited.revision).toMatchObject({ authoringProfile: "tagged-ja-v1" });
     expect(
       structuredObject(
         await callTool(fixture.app, token, 1, "update_project_file", update),

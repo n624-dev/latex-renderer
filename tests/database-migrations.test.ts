@@ -207,7 +207,7 @@ describe("database migration 002", () => {
     db.close();
   });
 
-  it("backfills legacy jobs into immutable Sources in the standalone migration", () => {
+  it.each(["SQL", "runtime"])("backfills legacy Jobs via %s", (runner) => {
     const { db } = legacyDatabase();
     seedLegacyUsers(db);
     const timestamp = "2026-01-06T00:00:00Z";
@@ -225,7 +225,10 @@ describe("database migration 002", () => {
     ).run("a".repeat(64), timestamp, timestamp, timestamp);
 
     db.exec(deploymentMigration);
-    db.exec(sourcesMigration);
+    if (runner === "runtime") {
+      db.exec(schemaSql);
+      applyRuntimeThrough16(db);
+    } else db.exec(sourcesMigration);
 
     expect(
       db
@@ -674,6 +677,105 @@ describe("database migration 002", () => {
   });
 });
 
+describe("database migrations 003 and 004", () => {
+  it.each([3, 4])(
+    "rolls back %i on a foreign-key violation and can retry",
+    (version) => {
+      using db = new DatabaseSync(":memory:");
+      for (const sql of numberedSql.slice(0, version - 1)) db.exec(sql);
+      seedLegacyUsers(db);
+      db.exec(`
+      PRAGMA foreign_keys=OFF;
+      INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+        VALUES ('sa_orphan','user_missing','Orphan','generic','date','date');
+      PRAGMA foreign_keys=ON;
+    `);
+      const schemaBefore = normalizedSchema(db);
+      const marker = db.prepare(
+        "SELECT applied_at FROM schema_migrations WHERE version=?",
+      );
+
+      expect(() => applyDatabaseMigrations(db)).toThrow(
+        `Database migration ${version} introduced 1 foreign-key violation(s)`,
+      );
+      expect(db.isTransaction).toBe(false);
+      expect(marker.get(version)).toBeUndefined();
+      expect(normalizedSchema(db)).toEqual(schemaBefore);
+      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({
+        foreign_keys: 1,
+      });
+      if (version === 3) {
+        expect(
+          db
+            .prepare(
+              "SELECT 1 FROM system_settings WHERE key='source_orphan_retention_minutes'",
+            )
+            .get(),
+        ).toBeUndefined();
+      }
+
+      db.exec("UPDATE service_accounts SET owner_user_id='user_owner'");
+      applyDatabaseMigrations(db);
+      expect(marker.get(version)).toBeDefined();
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    },
+  );
+
+  it.each([
+    { start: "startup bootstrap", securityVersion: 7 },
+    { start: "standalone 004", securityVersion: 1 },
+  ])(
+    "preserves authorization codes from $start through migration 012",
+    ({ start, securityVersion }) => {
+      const database = new RendererDatabase(":memory:");
+      try {
+        const db = database.raw;
+        for (const sql of numberedSql.slice(0, 3)) db.exec(sql);
+        seedLegacyUsers(db);
+        if (start === "startup bootstrap") db.exec(schemaSql);
+        else db.exec(remoteMcpMigration);
+
+        db.exec(`
+        INSERT INTO remote_mcp_clients(client_id,client_name,redirect_uris_json,created_at)
+          VALUES ('client','Legacy','[]','date');
+        INSERT INTO remote_mcp_authorization_codes(
+          code_hash,client_id,user_id,redirect_uri,scopes_json,resource,code_challenge,created_at,expires_at
+        ) VALUES ('code','client','user_owner','redirect','[]','resource','challenge','date','date');
+      `);
+        if (start === "startup bootstrap")
+          db.exec(
+            "UPDATE remote_mcp_authorization_codes SET user_security_version=7",
+          );
+        else
+          db.exec(
+            "UPDATE schema_migrations SET applied_at='standalone' WHERE version=4",
+          );
+
+        database.migrate();
+
+        expect(
+          db
+            .prepare(
+              "SELECT code_hash, user_security_version FROM remote_mcp_authorization_codes",
+            )
+            .all(),
+        ).toEqual([
+          { code_hash: "code", user_security_version: securityVersion },
+        ]);
+        const marker = db.prepare(
+          "SELECT applied_at FROM schema_migrations WHERE version=?",
+        );
+        expect(marker.get(12)).toBeDefined();
+        if (start === "standalone 004")
+          expect(marker.get(4)).toEqual({ applied_at: "standalone" });
+        expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      } finally {
+        database.close();
+      }
+    },
+  );
+});
+
 describe("legacy migration schema parity", () => {
   it("matches the numbered SQL at each historical migration checkpoint", () => {
     using runtime = new DatabaseSync(":memory:");
@@ -744,7 +846,7 @@ describe("legacy migration schema parity", () => {
       applyNumberedThrough16(numbered);
 
       const schema = normalizedSchema(runtime);
-      alignEarlyColumns(schema, 16);
+      alignEarlyColumns(schema, 16, true);
       alignNumberedColumns(schema, "sources", [
         "upload_received_bytes INTEGER NOT NULL DEFAULT 0 CHECK(upload_received_bytes >= 0)",
         "upload_lease_owner TEXT",
@@ -886,9 +988,10 @@ function normalizedSchema(db: DatabaseSync) {
 function alignEarlyColumns(
   schema: ReturnType<typeof normalizedSchema>,
   version: number,
+  bootstrapped = false,
 ): void {
-  // Runtime 004/005 create these columns inline. Numbered 012/014 append them.
-  if (version >= 4) {
+  // Bootstrap creates this column inline. Numbered 012 appends it.
+  if (bootstrapped) {
     alignNumberedColumns(
       schema,
       "remote_mcp_authorization_codes",
@@ -898,6 +1001,7 @@ function alignEarlyColumns(
       version >= 12,
     );
   }
+  // Runtime 005 creates this column inline. Numbered 014 appends it.
   if (version >= 5) {
     alignNumberedColumns(
       schema,
@@ -1073,6 +1177,11 @@ describe("numbered SQL application lifecycle", () => {
     try {
       migrated.migrate();
       expect(migrated.raw.prepare(history).all()).toEqual(before);
+      expect(
+        migrated.raw
+          .prepare("SELECT id, authoring_profile FROM project_revisions")
+          .all(),
+      ).toEqual([{ id: "revision", authoring_profile: null }]);
       expect(migrated.raw.prepare("PRAGMA foreign_key_check").all()).toEqual(
         [],
       );

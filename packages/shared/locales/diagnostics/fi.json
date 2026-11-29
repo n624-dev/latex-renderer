@@ -212,6 +212,7 @@
   "Requested OAuth scope is invalid": "Virheellinen arvo: pyydetty OAuth-käyttöoikeusalue",
   "Requested OAuth scope is not supported": "Ei tuettu: Pyydetty OAuth-käyttöoikeusalue.",
   "Retry Job was not created": "Ei luotu: Uusintatyö.",
+  "Review the backup retention preview and confirm the deletion list.": "Tarkista varmuuskopioiden säilytyksen esikatselu ja vahvista poistettavien varmuuskopioiden luettelo.",
   "Revocation must cover the 30 minute ticket lifetime and 5 minute clock skew": "Peruutuksen on katettava lipun 30 minuutin voimassaoloaika ja 5 minuutin kelloero",
   "Route not found": "Ei löydy: reitti",
   "Saved Projects cannot be changed during maintenance": "Muutokset on estetty ylläpidon aikana: tallennetut projektit.",

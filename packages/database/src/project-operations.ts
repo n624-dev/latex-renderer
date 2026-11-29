@@ -1,5 +1,6 @@
 import {
   defaultRenderEngine,
+  type AuthoringProfile,
   type RenderEngine,
   type RenderOutput,
   type JobStages,
@@ -221,6 +222,7 @@ export class ProjectOperations {
       originalFilename: string;
       outputs: readonly RenderOutput[];
       engine?: RenderEngine | undefined;
+      authoringProfile?: AuthoringProfile | undefined;
     },
   ): ProjectRevisionRow {
     this.assertWritable();
@@ -261,6 +263,7 @@ export class ProjectOperations {
       input.entrypoint,
       engine,
       input.outputs,
+      input.authoringProfile,
     );
     if (revision === undefined) {
       revision = this.database.projects.insertRevision({
@@ -272,6 +275,7 @@ export class ProjectOperations {
         entrypoint: input.entrypoint,
         engine,
         outputs: input.outputs,
+        authoringProfile: input.authoringProfile,
         timestamp: nowIso(),
       });
       this.database.audit({
@@ -360,6 +364,9 @@ export class ProjectOperations {
       entrypoint: revision.entrypoint,
       engine: revision.engine,
       outputs: this.database.projects.renderOutputs(revision),
+      ...(revision.authoring_profile && {
+        authoringProfile: revision.authoring_profile,
+      }),
       createdAt: revision.created_at,
       jobs: jobs.map((job) => this.jobSummary(actor, job, stages)),
       jobCount,

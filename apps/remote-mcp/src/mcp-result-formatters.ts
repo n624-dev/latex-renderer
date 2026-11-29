@@ -84,6 +84,7 @@ export function jobContent(
     artifacts = recordArray(job.artifacts),
     source = nullableString(job.sourceId),
     projectRevision = nullableString(job.projectRevisionId),
+    authoringProfile = nullableString(job.authoringProfile),
     retryOf = nullableString(job.retryOf),
     exitCode = nullableNumber(job.exitCode),
     errorCode = nullableString(job.errorCode),
@@ -118,6 +119,13 @@ export function jobContent(
         : [
             mcpText(locale, "projectRevisionIdValue", {
               value: projectRevision,
+            }),
+          ]),
+      ...(authoringProfile === null
+        ? []
+        : [
+            mcpText(locale, "selectedAuthoringProfileValue", {
+              value: authoringProfile,
             }),
           ]),
       mcpText(locale, "entrypointUntrustedDataValue", {
@@ -252,6 +260,7 @@ export function capabilitiesContent(
   const extractedBytes = nullableNumber(limits.maxExtractedBytes);
   return textContent([
     mcpText(locale, "rendererCapabilities"),
+    JSON.stringify({ connection: capabilities.connection }),
     `ZIP attachment import configured: ${String(capabilities.attachmentImport === true)}.`,
     `MCP server: ${stringField(capabilities, "serverVersion")}; tool contract: ${numberField(capabilities, "contractVersion")}; guide: ${stringField(capabilities, "guideVersion")}.`,
     `Runtime digest: ${nullableString(capabilities.runtimeDigest) ?? "unknown"}; engine verification: ${stringField(capabilities, "engineVerification")}.`,
