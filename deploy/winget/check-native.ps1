@@ -1,12 +1,14 @@
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Lifecycle')]
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('x64', 'arm64')]
     [string]$Architecture,
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Lifecycle')]
     [string]$CandidateArchive,
-    [Parameter(Mandatory = $true)]
-    [string]$PreviousClientArchive
+    [Parameter(Mandatory = $true, ParameterSetName = 'Lifecycle')]
+    [string]$PreviousClientArchive,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Manifest')]
+    [string]$ManifestDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -282,6 +284,18 @@ func run(args []string, state string) error {
 }
 '@)
     Invoke-Checked 'go' @('build', '-o', (Join-Path $fixtureBin 'codex.exe'), $fixtureSource) | Out-Host
+}
+
+if ($PSCmdlet.ParameterSetName -eq 'Manifest') {
+    $manifest = (Get-Item -LiteralPath $ManifestDirectory).FullName
+    $work = Join-Path $env:RUNNER_TEMP "n624-winget-$([guid]::NewGuid())"
+    $null = New-Item -ItemType Directory -Path $work
+    try {
+        Invoke-Checked (Get-WinGet) @('validate', '--manifest', $manifest) | Out-Host
+    } finally {
+        Remove-Item -LiteralPath $work -Recurse -Force
+    }
+    return
 }
 
 $candidate = (Get-Item -LiteralPath $CandidateArchive).FullName
