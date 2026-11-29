@@ -80,7 +80,7 @@ const registerSchema = z
 const OAUTH_CSRF_COOKIE = "oauth_csrf";
 const OAUTH_CSRF_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 
-type RemoteMcpAppEnv = {
+type RemoteMcpAppEnvironment = {
   Variables: {
     mcpAccess: ReturnType<RemoteOAuthService["verifyAccessToken"]>;
     mcpStage: McpStage | undefined;
@@ -89,14 +89,14 @@ type RemoteMcpAppEnv = {
 
 export function createRemoteMcpApp(
   dependencies: RemoteMcpAppDependencies,
-): Hono<RemoteMcpAppEnv> {
+): Hono<RemoteMcpAppEnvironment> {
   const deps = {
     ...dependencies,
     publicOrigin: exactHttpsOrigin(dependencies.publicOrigin),
   };
   if (deps.oauth.issuer !== deps.publicOrigin)
     throw new Error("Remote MCP issuer must match its canonical public origin");
-  const app = new Hono<RemoteMcpAppEnv>(),
+  const app = new Hono<RemoteMcpAppEnvironment>(),
     registrationLimiter =
       deps.registrationLimiter ?? new AnonymousRegistrationLimiter(),
     loginContinuations = new RemoteMcpLoginContinuations(deps.database);
