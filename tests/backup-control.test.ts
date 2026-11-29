@@ -51,7 +51,10 @@ describe.skipIf(process.platform !== "linux")(
     const statfs = vi.fn(() => Promise.resolve({ bavail: 45n, bsize: 10n }));
     const request = async (
       message: string,
-      overrides: { fs?: typeof fs } = {},
+      overrides: {
+        fs?: typeof fs;
+        backupSchedule?: () => Promise<string>;
+      } = {},
     ) =>
       handleBackupRequest(message, {
         databasePath,
@@ -61,6 +64,7 @@ describe.skipIf(process.platform !== "linux")(
         statfs,
         log: vi.fn(),
         writeState,
+        backupSchedule: () => Promise.resolve("daily"),
         fs: {
           ...fs,
           // The production state files are root-owned. The test runs without root.
@@ -103,8 +107,11 @@ describe.skipIf(process.platform !== "linux")(
       });
       const options = { minFreeStorageBytes: 110, proposedPolicy: proposed };
       await expect(
-        request(`retention ${JSON.stringify(options)}\n`),
+        request(`retention ${JSON.stringify(options)}\n`, {
+          backupSchedule: () => Promise.resolve("every-12-hours"),
+        }),
       ).resolves.toMatchObject({
+        schedule: "every-12-hours",
         candidates: { maxAgeDays: 5, maxGenerations: 5, maxTotalBytes: 100 },
         plan: { delete: [] },
         proposedPlan: {

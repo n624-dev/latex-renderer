@@ -86,6 +86,7 @@
   };
   function format(item, value) {
     if (value == null) return t("notSet");
+    if (item?.name === "backupSchedule") return t(value);
     if (typeof value === "boolean") return t(value ? "enabled" : "disabled");
     if (Array.isArray(value)) return value.join(", ");
     if (typeof value === "number")
@@ -102,7 +103,7 @@
           ? "defaultValue"
           : "hostSource";
     const range =
-      item.values?.join(", ") ??
+      item.values?.map((value) => format(item, value)).join(", ") ??
       (item.minimum !== undefined
         ? `${format(item, item.minimum)} – ${format(item, item.maximum)}`
         : "");
@@ -156,7 +157,7 @@
     input.id = ids[name] ?? `setting-${name}`;
     input.setAttribute("aria-describedby", `description-${name}`);
     if (item.values && item.type === "string") {
-      option(input, "", t("selectAnOption"));
+      if (name !== "backupSchedule") option(input, "", t("selectAnOption"));
       for (const value of item.values.filter(
         (value) => value !== "cloudflare" || name !== tls,
       ))

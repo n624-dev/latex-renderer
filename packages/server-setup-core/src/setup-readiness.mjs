@@ -13,6 +13,7 @@ function checkedReview(input) {
     "deployment",
     "runtime",
     "idle",
+    "backupSchedule",
   ]);
   return record.format === 4
     ? validateServerSetupReview(record)

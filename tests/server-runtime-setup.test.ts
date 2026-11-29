@@ -28,6 +28,8 @@ import {
   checkAuthenticationHealth,
   requireServerSetupRecoveryOrdering,
 } from "../deploy/scripts/configure-authentication.mjs";
+import { prepareBackupSchedule } from "../deploy/scripts/backup-schedule.mjs";
+import { ServerInstallStore } from "../deploy/scripts/server-install-store.mjs";
 
 const before = [
   "# operator annotation",
@@ -118,6 +120,103 @@ async function fixture() {
 }
 
 describe("server setup runtime review", () => {
+  it.each([
+    {
+      preset: "every-12-hours",
+      calendar: "*-*-* 02,14:15:00",
+      failReload: false,
+    },
+    { preset: "weekly", calendar: "Sun *-*-* 02:15:00", failReload: false },
+    { preset: "weekly", calendar: "Sun *-*-* 02:15:00", failReload: true },
+  ])(
+    "applies $preset with the fixed calendar and handles reload failure ($failReload)",
+    async ({ preset, calendar, failReload }) => {
+      const f = await fixture();
+      const run = vi.fn();
+      if (failReload)
+        run.mockImplementationOnce(() => {
+          throw new Error("systemd reload failed");
+        });
+      vi.spyOn(ServerInstallStore.prototype, "parents").mockResolvedValue(
+        undefined,
+      );
+      vi.spyOn(ServerInstallStore.prototype, "sync").mockResolvedValue(
+        undefined,
+      );
+      const write = vi
+        .spyOn(ServerInstallStore.prototype, "write")
+        .mockResolvedValue(undefined);
+      f.host.prepareBackupSchedule = (contents) =>
+        prepareBackupSchedule(contents, run);
+      const prepared = serverSetupChangeReview(before, {
+        ...importServerSetupReview(before),
+        backupSchedule: preset,
+      });
+      expect(write).not.toHaveBeenCalled();
+
+      const applied = applyServerSetupChange(
+        f.store,
+        f.host,
+        prepared.envelope,
+      );
+      if (failReload) {
+        await expect(applied).rejects.toThrow("recovery completed");
+        expect(await f.store.environment()).toBe(before);
+        expect(write).toHaveBeenLastCalledWith(expect.anything(), null);
+      } else {
+        await expect(applied).resolves.toMatchObject({
+          backupSchedule: preset,
+        });
+        expect(
+          serverSetupChangeReview(
+            prepared.after,
+            importServerSetupReview(before),
+          ).unchanged,
+        ).toBe(true);
+        expect(write).toHaveBeenCalledOnce();
+      }
+      expect(write).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          path: "/etc/systemd/system/latex-renderer-backup.timer.d/50-latex-renderer-schedule.conf",
+        }),
+        `[Timer]\nOnCalendar=\nOnCalendar=${calendar}\n`,
+      );
+      expect(run).toHaveBeenCalledTimes(failReload ? 2 : 1);
+      expect(run).toHaveBeenLastCalledWith("daemon-reload");
+      expect(f.events).toEqual(["preflight", "health", "health"]);
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  it("restores the backup schedule before timer activation after reboot", async () => {
+    const f = await fixture();
+    const after = serverSetupChangeReview(before, {
+      ...importServerSetupReview(before),
+      backupSchedule: "every-12-hours",
+    }).after;
+    await f.store.initialize();
+    await f.store.saveJournal({ format: 2, phase: "pending", before, after });
+    await f.store.replaceEnvironment(after);
+    vi.spyOn(ServerInstallStore.prototype, "parents").mockResolvedValue(
+      undefined,
+    );
+    const write = vi
+      .spyOn(ServerInstallStore.prototype, "write")
+      .mockResolvedValue(undefined);
+    const run = vi.fn();
+    f.host.prepareBackupSchedule = (contents) =>
+      prepareBackupSchedule(contents, run);
+
+    await expect(
+      recoverAuthenticationChange(f.store, f.host, true),
+    ).resolves.toBe(true);
+    expect(await f.store.environment()).toBe(before);
+    expect(write).toHaveBeenCalledWith(expect.anything(), null);
+    expect(run.mock.calls).toEqual([["daemon-reload"]]);
+    expect(f.host.queueRecoveryActivation).toHaveBeenCalledOnce();
+  });
+
   it("restores the gateway stopped by the internal API Requires dependency", async () => {
     const f = await fixture();
     const gateway = "latex-renderer-standalone-gateway.service";

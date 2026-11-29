@@ -10,11 +10,11 @@ since: "v1.3.6"
 
 ## What each backup contains {#何が保存されるか}
 
-| Type | Contents | Main use |
-| --- | --- | --- |
-| **Scheduled backup** | SQLite database and input ZIPs referenced by active revisions, drafts, and previews in progress | Protect the database, saved projects, and documents being edited |
-| **Update recovery point** | Pre-update SQLite database, all application storage, and pre-update version information | Investigate failed updates and restore the pre-update state |
-| **Separate host configuration backup** | Configuration such as `/etc/latex-renderer/`, private keys, TLS certificates, and Akebi state | Rebuild the host after server failure |
+| Type                                   | Contents                                                                                        | Main use                                                         |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| **Scheduled backup**                   | SQLite database and input ZIPs referenced by active revisions, drafts, and previews in progress | Protect the database, saved projects, and documents being edited |
+| **Update recovery point**              | Pre-update SQLite database, all application storage, and pre-update version information         | Investigate failed updates and restore the pre-update state      |
+| **Separate host configuration backup** | Configuration such as `/etc/latex-renderer/`, private keys, TLS certificates, and Akebi state   | Rebuild the host after server failure                            |
 
 - After restoring a scheduled backup, open each project in the editor to regenerate its preview. Scheduled backups exclude temporary job artifacts and working caches.
 - Back up host settings, certificates, and the backup decryption key (age identity) separately. **Keep encrypted backups and their decryption keys in separate, secure locations so a single failure cannot destroy both.**
@@ -36,7 +36,9 @@ n624-latex admin backup status
 
 When creation finishes, run `n624-latex admin backup verify`. Use `n624-latex admin backup status` to check the file name and time in `latestVerification`. The server saves the backup in `BACKUP_DIRECTORY`, which defaults to `/var/lib/latex-renderer/backups`. On older clients that lack the `backup` command, use the administration page above.
 
-Use `n624-latex admin backup retention` to see the daily schedule, suggested limits, and current local retention plan. Supply `--max-age-days`, `--max-generations`, and `--max-total-bytes` together to preview the deletion list and warnings. After reviewing the preview, use `backup retention set` with the same limits, `--reason`, and `--yes` to save them and prune immediately. Successful backups apply those limits going forward. The newest archive and the latest restore-verified archive are protected. Uploaded copies follow their own retention policy.
+In the Runtime section of server setup, choose daily at 02:15 (the default), every 12 hours at 02:15 and 14:15, or weekly on Sunday at 02:15. All times use the server time zone.
+
+Use `n624-latex admin backup retention` to see the configured schedule, suggested limits, and current local retention plan. Supply `--max-age-days`, `--max-generations`, and `--max-total-bytes` together to preview the deletion list and warnings. After reviewing the preview, use `backup retention set` with the same limits, `--reason`, and `--yes` to save them and prune immediately. Successful backups apply those limits going forward. The newest archive and the latest restore-verified archive are protected. Uploaded copies follow their own retention policy.
 
 ### Verify on a separate host
 
