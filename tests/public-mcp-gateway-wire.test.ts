@@ -858,6 +858,46 @@ describe("public gateway wire", () => {
         result: { pages: [{ page: 1, state: "pending" }] },
       });
       expect(database.previews.get(job.id, 1)?.status).toBe("queued");
+
+      database.raw
+        .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+        .run(new Date(Date.now() - 24 * 3_600_000).toISOString(), job.id);
+      const expired = {
+        page: 1,
+        state: "expired",
+        sha256: null,
+        resourceUri: null,
+        errorCode: "PREVIEW_EXPIRED",
+        retryable: false,
+      };
+      const directStatus = await direct("get_render_preview_pages", {
+        jobId: job.id,
+        pdfSha256,
+        pages: [1],
+      });
+      const publicStatus = await gateway.call("get_render_preview_pages", {
+        jobId: reference,
+        pdfSha256,
+        pages: [1],
+      });
+      for (const status of [directStatus, publicStatus])
+        expect(status.result.structuredContent).toMatchObject({
+          success: true,
+          result: { pages: [expired] },
+        });
+      expect(directStatus.result.content[0]?.text).toContain("Page 1: expired");
+      const publicPreview = await gateway.call("get_render_preview", {
+        jobId: reference,
+        page: 1,
+      });
+      expect(publicPreview.result.structuredContent.error).toEqual({
+        code: "PREVIEW_EXPIRED",
+        retryable: false,
+      });
+      expect(database.previews.get(job.id, 1)).toMatchObject({
+        status: "queued",
+        attempt: 1,
+      });
     } finally {
       vi.useRealTimers();
     }

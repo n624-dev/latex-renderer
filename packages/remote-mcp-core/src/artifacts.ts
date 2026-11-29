@@ -4,7 +4,10 @@ import type {
   PdfInspectionInput,
   RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
-import { waitForPreview, type RendererDatabase } from "@latex-renderer/database";
+import {
+  waitForPreview,
+  type RendererDatabase,
+} from "@latex-renderer/database";
 import {
   RendererArtifactReads,
   artifactMimeType,
@@ -153,6 +156,25 @@ export class RemoteArtifacts {
       );
     const policy = { retentionHours: this.artifactRetentionHours };
     return this.database.transaction(() => {
+      const target = {
+        jobId,
+        projectRevisionId: job.project_revision_id,
+        pdfSha256,
+      };
+      const expired = this.database.previews.expiration(jobId, policy);
+      if (expired)
+        return {
+          ...target,
+          pageCount: null,
+          pages: requested.map((page) => ({
+            page,
+            state: "expired" as const,
+            sha256: null,
+            resourceUri: null,
+            errorCode: expired.code,
+            retryable: false,
+          })),
+        };
       const pdf = requireMatchingJobPdf(
         this.database,
         jobId,
@@ -196,7 +218,9 @@ export class RemoteArtifacts {
               ? ("busy" as const)
               : error.code === "PREVIEW_FAILED"
                 ? ("failed" as const)
-                : ("unavailable" as const),
+                : error.code === "PREVIEW_EXPIRED"
+                  ? ("expired" as const)
+                  : ("unavailable" as const),
             sha256: null,
             resourceUri: null,
             errorCode:
@@ -208,9 +232,7 @@ export class RemoteArtifacts {
         }
       });
       return {
-        jobId,
-        projectRevisionId: job.project_revision_id,
-        pdfSha256,
+        ...target,
         pageCount:
           document?.pdf_sha256 === pdf.sha256 ? document.page_count : null,
         pages,
