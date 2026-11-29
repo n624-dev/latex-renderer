@@ -140,7 +140,7 @@ export function createGateway(options: {
       transport.endpoint.kind === "https"
         ? https.download(
             authorization.id,
-            transport.endpoint.mcpUrl,
+            transport,
             input,
             signal,
           )

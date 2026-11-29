@@ -265,7 +265,11 @@ describe("renewing an HTTPS connection", () => {
     const index = await f.browser.handle(
       new Request(manage, { headers: { Cookie: f.manageCookie } }),
     );
-    expect(await index?.text()).toContain('value="reauthenticate"');
+    const html = await index?.text();
+    expect(html).toContain('value="reauthenticate"');
+    expect(html).toContain("Last successful contact unavailable");
+    const unverified = await f.browser.handle(new Request(manage));
+    expect(await unverified?.text()).not.toContain("Last successful contact");
     expect(f.tokens.authenticate(f.token)).toBeUndefined();
     expect((await f.post("reauthenticate", ""))?.status).toBe(404);
     expect(
@@ -291,8 +295,14 @@ describe("renewing an HTTPS connection", () => {
       (await f.post("confirm-reauthentication", f.manageCookie, flow))?.status,
     ).toBe(400);
     expect(f.tokens.authenticate(f.token)).toBeUndefined();
+    const contact = new Date(f.clock()).toISOString();
+    f.advance(3_000);
     const complete = await f.post("confirm-reauthentication", cookie, flow);
     expect(complete?.headers.get("Location")).toBe(manage);
+    const updated = await f.browser.handle(
+      new Request(manage, { headers: { Cookie: f.manageCookie } }),
+    );
+    expect(await updated?.text()).toContain(`Last successful contact <time datetime="${contact}"`);
     expect(
       (await f.post("confirm-reauthentication", cookie, flow))?.status,
     ).toBe(400);
@@ -349,6 +359,7 @@ describe("renewing an HTTPS connection", () => {
         localGrantId: "original-grant",
       });
       expect(f.tokens.authenticate(f.token)).toBeUndefined();
+      expect(f.store.transport(f.authorization.transportId)?.lastContactAt).toBeNull();
     },
   );
 });

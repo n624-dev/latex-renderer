@@ -23,6 +23,7 @@ export interface ConnectionTransport {
   instanceId: string;
   endpoint: TransportEndpoint;
   disabledAt: number | null;
+  lastContactAt: number | null;
 }
 
 export interface ConnectionAuthorization {
@@ -81,6 +82,7 @@ export interface ConnectionStore {
     endpoint: TransportEndpoint,
   ): ConnectionTransport;
   transport(id: string): ConnectionTransport | undefined;
+  recordHttpsContact(id: string, now: number): void;
   disableTransport(id: string, now: number): boolean;
   createAuthorization(
     input: NewAuthorization,

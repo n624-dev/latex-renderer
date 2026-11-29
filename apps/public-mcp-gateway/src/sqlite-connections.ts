@@ -21,6 +21,7 @@ import {
   connectionSchema,
   connectionRetentionSchema,
   connectionSchemaVersion,
+  httpsContactSchema,
 } from "./sqlite-schema.js";
 import { SqliteOAuthTokens } from "./sqlite-oauth-tokens.js";
 import {
@@ -53,6 +54,7 @@ interface TransportRow {
   mcp_url: string | null;
   agent_public_key: string | null;
   disabled_at: number | null;
+  last_contact_at: number | null;
 }
 
 interface AuthorizationRow {
@@ -93,9 +95,10 @@ export class SqliteConnectionStore
           version === connectionSchemaVersion
         )
           return;
-        if (kind === connectionApplicationId && (version === 1 || version === 2)) {
+        if (kind === connectionApplicationId && (version === 1 || version === 2 || version === 3)) {
           if (version === 1) this.#database.exec(agentRevocationSchema);
-          this.#database.exec(connectionRetentionSchema);
+          if (version < 3) this.#database.exec(connectionRetentionSchema);
+          this.#database.exec(httpsContactSchema);
           this.#database.exec(`PRAGMA user_version=${connectionSchemaVersion}`);
           return;
         }
@@ -108,6 +111,7 @@ export class SqliteConnectionStore
         this.#database.exec(connectionSchema);
         this.#database.exec(agentRevocationSchema);
         this.#database.exec(connectionRetentionSchema);
+        this.#database.exec(httpsContactSchema);
         this.#database.exec(
           `PRAGMA application_id=${connectionApplicationId}; PRAGMA user_version=${connectionSchemaVersion}`,
         );
@@ -358,7 +362,7 @@ export class SqliteConnectionStore
         endpoint.kind === "https" ? endpoint.mcpUrl : null,
         endpoint.kind === "agent" ? endpoint.publicKey : null,
       );
-    return { id, instanceId, endpoint, disabledAt: null };
+    return { id, instanceId, endpoint, disabledAt: null, lastContactAt: null };
   }
 
   transport(id: string): ConnectionTransport | undefined {
@@ -377,7 +381,16 @@ export class SqliteConnectionStore
           ? { kind, mcpUrl: mcpUrl as string }
           : { kind, publicKey: publicKey as string },
       disabledAt: row.disabled_at,
+      lastContactAt: row.last_contact_at,
     };
+  }
+
+  recordHttpsContact(id: string, now: number): void {
+    this.#database.prepare(`
+      UPDATE transports SET last_contact_at = ?
+      WHERE id = ? AND kind = 'https' AND disabled_at IS NULL
+        AND (last_contact_at IS NULL OR last_contact_at < ?)
+    `).run(now, id, now);
   }
 
   disableTransport(id: string, now: number): boolean {

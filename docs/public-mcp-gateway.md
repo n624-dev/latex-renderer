@@ -16,6 +16,8 @@ The gateway connects ChatGPT to a LaTeX Renderer installation over public HTTPS 
 
 Use a private backup directory and an age recipient dedicated to the gateway. Keep the credential encryption and token derivation keys with the gateway's separately managed secrets. Encrypted backups expire after seven days. When restoring a backup with incomplete revocation history, keep the saved profile IDs and require new user approvals before accepting commands. Disable restored agent transports and register fresh agent keys with the installations' existing identity keys. Never replace the Renderer DB with a gateway backup.
 
+The gateway migrates its connection database to schema version 4 for HTTPS contact times. A gateway release that supports schema version 3 requires a pre-upgrade backup to roll back. Use the recovery procedure below to handle authorizations when restoring it.
+
 The gateway handles file bytes in transit so that it can transfer them to the authorized destination. The deployed reverse proxy, monitoring, and crash handling must preserve the same data boundary as the application. Keep request bodies, downloads, secrets and protected URLs out of persistent logs and caches.
 
 ## Install the gateway on a prepared host
@@ -56,6 +58,8 @@ For a public HTTPS installation, generate an Ed25519 installation key and a uniq
 
 If the gateway reports that HTTPS sign-in is required, open `/oauth/connection` in the browser that approved the connection and choose **Sign in again**. Approve the original account and permissions in Renderer and confirm the sign-in at the gateway. The connection retains its existing profile, permissions, and original expiry. To connect a different account or replace an expired grant, start a new OAuth connection in the MCP client.
 
+The HTTPS connection page shows the last successful contact in UTC. Verified sign-in, successful tool or resource responses, and successful download metadata responses update this time. The display reflects observed traffic and the gateway does not poll the Renderer.
+
 For a private installation, the optional agent setup starts after Renderer setup succeeds:
 
 - **Skip for now** in Web setup, or run `sudo n624-latex server chatgpt --skip` from the terminal. The setup can finish offline and the Renderer is ready for direct use.
@@ -85,7 +89,9 @@ When `GATEWAY_MAX_SOURCE_BYTES` is lower than the Renderer's `sourceLimits.uploa
 
 The gateway never queues a disconnected user's document for later execution. A Job accepted by Renderer continues on that installation when the gateway or agent disconnects.
 
-`GATEWAY_TIMEOUT_MS` defaults to 60000. It sets the HTTPS acceptance deadline starting before credential refresh. Keep the gateway and Renderer clocks synchronized so Renderer can reject a late request before dispatch. An older compatible Renderer may ignore the deadline header. `GATEWAY_PAIRING_LIFETIME_MS` defaults to 300000, and `GATEWAY_PAIR_ATTEMPTS_*` limits attempts per transport, installation, and gateway during five-minute windows. `GATEWAY_DOWNLOAD_LINK_LIFETIME_MS` defaults to 600000.
+`GATEWAY_TIMEOUT_MS` defaults to 60000. The HTTPS acceptance window starts before credential refresh. The gateway sends an absolute deadline and the time remaining when it forwards the request. Renderer checks the deadline with a clock tolerance and measures elapsed time spent on receipt and validation against the remaining budget. Set `RENDERER_RELAY_CLOCK_SKEW_MS` in the Remote MCP environment to adjust the tolerance from 0 to 10000 ms (default 2000). Keep both clocks synchronized. With clock skew within the configured tolerance, the absolute check can allow up to twice that tolerance past the gateway deadline when transit consumes the budget. An older compatible Renderer may enforce only the original absolute deadline or ignore the deadline headers.
+
+`GATEWAY_PAIRING_LIFETIME_MS` defaults to 300000, and `GATEWAY_PAIR_ATTEMPTS_*` limits attempts per transport, installation, and gateway during five-minute windows. `GATEWAY_DOWNLOAD_LINK_LIFETIME_MS` defaults to 600000.
 
 ## Recover a gateway
 

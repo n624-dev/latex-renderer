@@ -1,5 +1,8 @@
 import { request as httpsRequest } from "node:https";
-import { rendererRelayAcceptBeforeHeader } from "@latex-renderer/contracts";
+import {
+  rendererRelayAcceptBeforeHeader,
+  rendererRelayAcceptBudgetHeader,
+} from "@latex-renderer/contracts";
 import { pinPublicHttps } from "@latex-renderer/shared/public-https";
 
 export interface HttpsJsonRequest {
@@ -9,7 +12,7 @@ export interface HttpsJsonRequest {
   maxResponseBytes: number;
   accept?: string;
   protocolVersion?: string;
-  acceptBefore?: number;
+  acceptance?: { before: number; remainingMs: () => number };
   body?: { contentType: string; text: string };
   bearer?: string;
 }
@@ -17,24 +20,33 @@ export interface HttpsJsonRequest {
 export type HttpsJsonClient = (options: HttpsJsonRequest) => Promise<unknown>;
 
 export class HttpsResponseError extends Error {
-  constructor(
-    readonly status: number,
-    readonly relayAcceptanceExpired = false,
-  ) {
+  constructor(readonly status: number) {
     super("The upstream HTTPS endpoint rejected the request");
   }
 }
 
+export class HttpsAcceptanceExpired extends Error {
+  constructor() {
+    super("The Renderer relay acceptance deadline expired");
+  }
+}
+
 export const requestHttpsJson: HttpsJsonClient = async (options) => {
-  const { url, trustedOrigin, signal, maxResponseBytes, body, bearer } =
+  const { url, trustedOrigin, signal, maxResponseBytes, body, bearer, acceptance } =
     options;
   if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1)
     throw new Error("An upstream response limit is required");
   if (url.port !== "")
     throw new Error("The upstream endpoint must use HTTPS port 443");
   try {
-    const endpoint = await pinPublicHttps(url, trustedOrigin, signal);
+    const endpoint = await pinPublicHttps(url, trustedOrigin, signal).catch((error: unknown) => {
+      if (acceptance && acceptance.remainingMs() <= 0)
+        throw new HttpsAcceptanceExpired();
+      throw error;
+    });
     if (endpoint === null) throw new Error("Untrusted HTTPS endpoint");
+    const budget = acceptance?.remainingMs() ?? 0;
+    if (acceptance && budget <= 0) throw new HttpsAcceptanceExpired();
     return await new Promise<unknown>((resolve, reject) => {
       const request = httpsRequest(
         {
@@ -45,9 +57,12 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             Host: url.host,
             Accept: options.accept ?? "application/json",
             "Accept-Encoding": "identity",
-            ...(options.acceptBefore === undefined
-              ? {}
-              : { [rendererRelayAcceptBeforeHeader]: String(options.acceptBefore) }),
+            ...(acceptance
+              ? {
+                  [rendererRelayAcceptBeforeHeader]: String(acceptance.before),
+                  [rendererRelayAcceptBudgetHeader]: String(budget),
+                }
+              : {}),
             ...(options.protocolVersion === undefined
               ? {}
               : {
@@ -75,13 +90,12 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             options.protocolVersion !== undefined && type === "text/event-stream";
           // Redirects must never carry credentials to a different endpoint.
           if (status < 200 || status > 299) {
-            const acceptBefore = options.acceptBefore;
             const relayAcceptanceExpired =
               status === 412 &&
-              acceptBefore !== undefined &&
-              response.headers[rendererRelayAcceptBeforeHeader.toLowerCase()] === String(acceptBefore);
+              acceptance !== undefined &&
+              response.headers[rendererRelayAcceptBeforeHeader.toLowerCase()] === String(acceptance.before);
             response.destroy();
-            reject(new HttpsResponseError(status, relayAcceptanceExpired));
+            reject(relayAcceptanceExpired ? new HttpsAcceptanceExpired() : new HttpsResponseError(status));
             return;
           }
           if (
@@ -124,7 +138,8 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
       request.end(body?.text);
     });
   } catch (error) {
-    if (error instanceof HttpsResponseError) throw error;
+    if (error instanceof HttpsResponseError || error instanceof HttpsAcceptanceExpired)
+      throw error;
     // Node errors can contain headers or a signed URL. Expose a fixed error.
     // eslint-disable-next-line preserve-caught-error
     throw new Error("Could not read the upstream HTTPS endpoint");
