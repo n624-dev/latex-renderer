@@ -1133,6 +1133,7 @@ function rendererMcpRenderToolDefinitions(
                     "pending",
                     "busy",
                     "failed",
+                    "expired",
                     "unavailable",
                   ]),
                   sha256: z.string().nullable(),
