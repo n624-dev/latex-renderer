@@ -12,7 +12,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProjectOperations, RendererDatabase } from "@latex-renderer/database";
+import {
+  ProjectDraftOperations,
+  ProjectOperations,
+  ProjectStorage,
+  RendererDatabase,
+} from "@latex-renderer/database";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
 import {
@@ -281,6 +286,191 @@ describe("scheduled cleanup", () => {
         ]);
       for (const path of [f.lastJob.path, f.lastSource.path])
         await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      f.db.close();
+    }
+  });
+
+  it("keeps an expired shared Source through revision cleanup, Draft edits and a leased preview", async () => {
+    const f = await cleanupBacklogFixture(1);
+    try {
+      const { db, lastSource: archive } = f;
+      const actor = { type: "user", id: "user", userId: "user" };
+      const projects = new ProjectOperations(db);
+      const drafts = new ProjectDraftOperations(db);
+      const storage = new ProjectStorage(db);
+      const project = projects.create(actor, "Cleanup target").id;
+      const sibling = projects.create(actor, "Shared history").id;
+      const editor = projects.create(actor, "Shared Draft").id;
+      const timestamp = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+      const current = await f.addSource(1, expiresAt);
+      db.raw.prepare("UPDATE sources SET paths_json='[\"main.tex\"]'").run();
+      const addRevision = (id: string, projectId: string, sourceId: string) =>
+        db.projects.insertRevision({
+          id,
+          projectId,
+          sourceId,
+          displayName: id,
+          originalFilename: "source.zip",
+          entrypoint: "main.tex",
+          timestamp,
+        });
+      addRevision("selected", project, archive.id);
+      addRevision("latest", project, current.id);
+      addRevision("shared", sibling, archive.id);
+      addRevision("draft-base", editor, current.id);
+
+      const selected = ["selected"];
+      const plan = storage.cleanupPlan(actor, project, selected);
+      expect(plan.entries[0]).toMatchObject({ references: 2, reasons: [] });
+      expect(
+        storage.applyCleanup(actor, project, selected, plan.planHash),
+      ).toMatchObject({ removed: selected, estimatedSourceBytes: 0 });
+      const assertRetained = async () => {
+        expect(await f.run()).toMatchObject({ sourcesDeleted: 0 });
+        expect(
+          db.sources.getOwnedReady(archive.id, actor.userId, timestamp)?.id,
+        ).toBe(archive.id);
+        expect(db.sources.storageUsageForUser(actor.userId)).toBe(2);
+        expect(await readFile(archive.path, "utf8")).toBe("x");
+      };
+      await assertRetained();
+
+      drafts.open(actor, editor);
+      drafts.update(actor, editor, {
+        version: 1,
+        files: [
+          { path: "part.tex", sourceId: archive.id, sourcePath: "main.tex" },
+        ],
+      });
+      projects.delete(actor, sibling);
+      await assertRetained();
+
+      const principal = db.webPrincipals.ensure(actor.userId);
+      const { jobId } = drafts.queuePreview(actor, editor, 2, {
+        serviceAccountId: principal.service_account_id,
+        apiKeyId: principal.api_key_id,
+        rendererVersion: "test",
+        maxOutputBytes: 100,
+        maxQueueLength: 100,
+        maxUserStorageBytes: 1024 ** 3,
+        runtime: null,
+      });
+      drafts.update(actor, editor, {
+        version: 2,
+        files: [{ path: "part.tex", remove: true }],
+      });
+      expect(db.drafts.renderInput(jobId)?.files).toContainEqual(
+        expect.objectContaining({ path: "part.tex", source_id: archive.id }),
+      );
+      await assertRetained();
+      expect(
+        db.worker.claimNext("fixture-worker", timestamp, expiresAt)?.id,
+      ).toBe(jobId);
+      db.raw.prepare("UPDATE jobs SET status='canceled' WHERE id=?").run(jobId);
+      await assertRetained();
+      db.raw.prepare("UPDATE jobs SET lease_owner=NULL WHERE id=?").run(jobId);
+      expect(db.drafts.renderInput(jobId)?.files).toEqual([]);
+      expect(await f.run()).toMatchObject({ sourcesDeleted: 1 });
+      expect(db.sources.get(archive.id)?.status).toBe("deleted");
+      expect(db.sources.storageUsageForUser(actor.userId)).toBe(1);
+      await expect(stat(archive.path)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect(db.projects.latestRevision(project)?.id).toBe("latest");
+      expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    } finally {
+      f.db.close();
+    }
+  });
+
+  it("protects linked revisions through a download lease and the retained Job history", async () => {
+    const f = await cleanupBacklogFixture(1);
+    try {
+      const { db, lastJob: job, lastSource: source } = f;
+      const actor = { type: "user", id: "user", userId: "user" };
+      const storage = new ProjectStorage(db);
+      const projectId = new ProjectOperations(db).create(actor, "Project").id;
+      const timestamp = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+      const latest = await f.addSource(1, expiresAt);
+      for (const [id, sourceId] of [
+        ["selected", source.id],
+        ["latest", latest.id],
+      ] as const)
+        db.projects.insertRevision({
+          id,
+          projectId,
+          sourceId,
+          displayName: id,
+          originalFilename: "source.zip",
+          entrypoint: "main.tex",
+          timestamp,
+        });
+      const selection = ["selected"];
+      const initial = storage.cleanupPlan(actor, projectId, selection);
+      db.raw
+        .prepare("UPDATE jobs SET source_id=?,project_revision_id=? WHERE id=?")
+        .run(source.id, "selected", job.id);
+      db.artifacts.insert({
+        id: "pdf",
+        job_id: job.id,
+        type: "pdf",
+        relative_path: "result.pdf",
+        size: 1,
+        sha256: "a".repeat(64),
+        created_at: timestamp,
+      });
+      db.artifacts.createLease({
+        id: "download",
+        jobId: job.id,
+        artifactId: "pdf",
+        expiresAt,
+        createdAt: timestamp,
+      });
+      expect(() =>
+        storage.applyCleanup(actor, projectId, selection, initial.planHash),
+      ).toThrow(expect.objectContaining({ code: "REVISION_CLEANUP_CHANGED" }));
+      expect(await f.run()).toMatchObject({
+        artifactsDeleted: 0,
+        sourcesDeleted: 0,
+      });
+      expect(await readFile(job.path, "utf8")).toBe("x");
+
+      db.artifacts.deleteLease("download");
+      expect(await f.run()).toMatchObject({
+        artifactsDeleted: 1,
+        historyDeleted: 0,
+      });
+      expect(db.jobs.get(job.id)?.status).toBe("deleted");
+      await expect(stat(job.path)).rejects.toMatchObject({ code: "ENOENT" });
+      const retained = storage.cleanupPlan(actor, projectId, selection);
+      expect(retained.entries[0]?.reasons).toEqual(["linked_job"]);
+      expect(() =>
+        storage.applyCleanup(actor, projectId, selection, retained.planHash),
+      ).toThrow(
+        expect.objectContaining({ code: "REVISION_CLEANUP_PROTECTED" }),
+      );
+      expect(await readFile(source.path, "utf8")).toBe("x");
+
+      db.raw
+        .prepare(
+          "UPDATE jobs SET deleted_at='2000-01-01T00:00:00.000Z' WHERE id=?",
+        )
+        .run(job.id);
+      expect(await f.run()).toMatchObject({
+        historyDeleted: 1,
+        sourcesDeleted: 0,
+      });
+      const eligible = storage.cleanupPlan(actor, projectId, selection);
+      expect(
+        storage.applyCleanup(actor, projectId, selection, eligible.planHash),
+      ).toMatchObject({ removed: selection, estimatedSourceBytes: 1 });
+      expect(await readFile(source.path, "utf8")).toBe("x");
+      expect(await f.run()).toMatchObject({ sourcesDeleted: 1 });
+      await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       f.db.close();
     }

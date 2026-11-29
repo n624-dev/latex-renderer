@@ -2242,7 +2242,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("plan_project_revision_cleanup"),
       title: "Plan cleanup of selected saved revisions",
       description:
-        "Read the reasons the selected revisions are kept and estimate which Source bytes can become eligible for cleanup. No files or revisions are deleted.",
+        "Read retention reasons for the selected revisions and estimate the Source archive bytes that can become eligible for later cleanup. A change to the retaining Project, Draft, or Job references requires a fresh plan.",
       inputSchema: cleanupSelection,
       outputSchema: operationOutput(
         "plan_project_revision_cleanup",
@@ -2250,7 +2250,9 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           .object({
             projectId,
             planHash: cleanupHash,
-            estimatedSourceBytes: bytes,
+            estimatedSourceBytes: bytes.describe(
+              "Logical archive bytes that would lose their last Project, Draft or Job reference. Reclamation follows the Source expiry and backup protection rules.",
+            ),
             entries: z.array(
               z
                 .object({
@@ -2258,7 +2260,9 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                   sourceId,
                   reasons: z.array(z.string()),
                   sourceBytes: bytes,
-                  references: bytes,
+                  references: bytes.describe(
+                    "The number of current archive-retaining references, including the selected revision.",
+                  ),
                 })
                 .strict(),
             ),
