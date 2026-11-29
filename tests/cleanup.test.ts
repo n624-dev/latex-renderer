@@ -41,7 +41,7 @@ describe("scheduled cleanup", () => {
         db.raw
           .prepare("SELECT MAX(version) AS version FROM schema_migrations")
           .get(),
-      ).toEqual({ version: 34 });
+      ).toEqual({ version: 35 });
 
       // New deletions complete the same scrub immediately.
       const projects = new ProjectOperations(db);
