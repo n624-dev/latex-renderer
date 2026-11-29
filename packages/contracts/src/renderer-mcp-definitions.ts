@@ -18,6 +18,7 @@ import {
   documentProbeSchema,
   renderOutputsSchema,
   jobStagesSchema,
+  previewRecoverySchema,
 } from "./index.js";
 import {
   authoringTopics,
@@ -160,6 +161,9 @@ const jobSchema = z
     errorMessage: z.string().nullable(),
     previewAvailable: z.boolean(),
     previewPages: z.array(z.number().int().positive()),
+    previewRecovery: previewRecoverySchema
+      .extend({ retryTool: z.literal("get_render_preview").nullable() })
+      .optional(),
     artifacts: z.array(artifactSchema),
     webResultUrl: z.url(),
     stages: jobStagesSchema.optional(),

@@ -157,9 +157,23 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const actor = await requireAppActor(deps, c),
       id = parse(jobId, c.req.param("id"));
     const job = assertOwnedJob(deps, actor, id);
+    const { document, recovery } = deps.database.previews.resultMetadata(id, {
+      retentionHours: deps.artifactRetentionHours ?? 24,
+    });
     return c.json({
       ...jobSummary(deps, job),
-      pdfPageCount: deps.database.previews.document(id)?.page_count ?? null,
+      pdfPageCount:
+        document?.page_count ??
+        deps.database.previews.document(id)?.page_count ??
+        null,
+      ...(recovery && {
+        previewRecovery: {
+          ...recovery,
+          retryUrl: recovery.retryable
+            ? `/app/api/v1/jobs/${encodeURIComponent(id)}/previews/page-${recovery.page}.png`
+            : null,
+        },
+      }),
     });
   });
   router.get("/jobs/:id/archive", async (c) => {

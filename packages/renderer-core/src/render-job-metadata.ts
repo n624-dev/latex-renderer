@@ -1,4 +1,4 @@
-import type { RenderEngine } from "@latex-renderer/contracts";
+import type { PreviewRecovery, RenderEngine } from "@latex-renderer/contracts";
 import {
   artifactRetentionExpiresAt,
   type JobRow,
@@ -29,6 +29,9 @@ export interface RenderJobSummary {
   errorMessage: string | null;
   previewAvailable: boolean;
   previewPages: number[];
+  previewRecovery?: PreviewRecovery & {
+    retryTool: "get_render_preview" | null;
+  };
   artifacts: Array<{
     type: string;
     filename: string;
@@ -58,11 +61,9 @@ export function summarizeRenderJob(
       .map((artifact) => previewPage(artifact.relative_path))
       .filter((page): page is number => page !== null)
       .sort((left, right) => left - right),
-    document = database.previews.verifiedPdf(row.id, {
+    { document, recovery } = database.previews.resultMetadata(row.id, {
       retentionHours: retentionHours,
-    })
-      ? database.previews.document(row.id)
-      : undefined,
+    }),
     previewPages = document
       ? Array.from({ length: document.page_count }, (_, index) => index + 1)
       : generatedPages;
@@ -90,6 +91,12 @@ export function summarizeRenderJob(
     errorMessage: row.error_message,
     previewAvailable: previewPages.length > 0,
     previewPages,
+    ...(recovery && {
+      previewRecovery: {
+        ...recovery,
+        retryTool: recovery.retryable ? "get_render_preview" : null,
+      },
+    }),
     artifacts: artifacts.map((artifact) => ({
       type: artifact.type,
       filename: artifact.relative_path.split("/").at(-1) as string,
