@@ -41,7 +41,10 @@ export function findOperationRequest(
   actor: RequestActor,
   request: OperationRequest | undefined,
   timestamp: string,
-  matchesLegacyRequest?: (resourceId: string) => boolean,
+  matchesLegacyRequest?: (
+    resourceId: string,
+    responseJson: string | null,
+  ) => boolean,
 ): string | undefined {
   return findOperationRequestRecord(
     database,
@@ -57,7 +60,10 @@ export function findOperationRequestRecord(
   actor: RequestActor,
   request: OperationRequest | undefined,
   timestamp: string,
-  matchesLegacyRequest?: (resourceId: string) => boolean,
+  matchesLegacyRequest?: (
+    resourceId: string,
+    responseJson: string | null,
+  ) => boolean,
 ) {
   if (!request) return undefined;
   const record = database.security.idempotency(
@@ -70,7 +76,10 @@ export function findOperationRequestRecord(
   if (!record) return undefined;
   if (
     record.request_hash !== request.requestHash &&
-    !(record.resource_id && matchesLegacyRequest?.(record.resource_id))
+    !(
+      record.resource_id &&
+      matchesLegacyRequest?.(record.resource_id, record.response_json)
+    )
   )
     throw new AppError(
       "IDEMPOTENCY_CONFLICT",

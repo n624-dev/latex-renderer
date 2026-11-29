@@ -350,7 +350,18 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     get_authoring_guide: [{ topic: "remote" }],
     list_authoring_profiles: [{}],
     get_profile: [{}],
-    import_source_attachment: [attachment],
+    import_source_attachment: [
+      attachment,
+      {
+        idempotencyKey,
+        files: [
+          attachment.file,
+          { ...attachment.file, file_id: "second-file" },
+        ],
+        paths: ["章/main.tex", "章/data.csv"],
+        entrypoint: "章/main.tex",
+      },
+    ],
     create_source: [{ files: [file] }],
     begin_source_upload: [{ expectedBytes: 4, sha256 }],
     upload_source_chunk: [{ uploadId, offset: 0, base64: "QUJDRA==" }],
@@ -1286,6 +1297,10 @@ describe("public gateway wire", () => {
   it.each([
     ["create_render", () => ({})],
     ["create_source", () => ({ files: [{ path: "main.tex" }] })],
+    [
+      "import_source_attachment",
+      (args) => ({ ...args, files: [args.file, args.file] }),
+    ],
     ["read_render_log", (args) => ({ ...args, startByte: 0, startLine: 1 })],
     ["check_document_requirements", () => ({ engine: "lualatex" })],
     [

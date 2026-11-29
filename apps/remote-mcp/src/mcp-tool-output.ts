@@ -312,7 +312,12 @@ export function modelReadableContent(
     case "finalize_source_upload":
     case "update_source_file":
     case "delete_source_file":
-      return sourceContent(locale, operation, recordField(result, "source"));
+      return sourceContent(
+        locale,
+        operation,
+        recordField(result, "source"),
+        nullableString(result.entrypoint),
+      );
     case "get_source_upload_status": {
       const upload = recordField(result, "upload");
       return textContent([

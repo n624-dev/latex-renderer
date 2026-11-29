@@ -15,6 +15,7 @@ export function sourceContent(
   locale: DisplayLocale,
   operation: RemoteToolOperation,
   source: Record<string, unknown>,
+  entrypoint?: string | null,
 ): ContentBlock[] {
   const labels: Partial<Record<RemoteToolOperation, string>> = {
       create_source: "Source created.",
@@ -30,6 +31,13 @@ export function sourceContent(
       `Status: ${stringField(source, "status")}`,
       `Files: ${paths.length}`,
       `Size: ${numberField(source, "size")} bytes`,
+      ...(entrypoint
+        ? [
+            mcpText(locale, "entrypointUntrustedDataValue", {
+              value: quoted(entrypoint),
+            }),
+          ]
+        : []),
       mcpText(locale, "expiresAtValue", {
         value: stringField(source, "expiresAt"),
       }),
