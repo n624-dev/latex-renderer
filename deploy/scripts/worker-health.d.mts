@@ -1,6 +1,13 @@
+import type { WorkerQueueStatus } from "@latex-renderer/database";
+
 export function writeWorkerHealth(
   path: string,
-  value: { at: string; mode: string; stopping: boolean },
+  value: {
+    at: string;
+    mode: string;
+    stopping: boolean;
+    queues?: WorkerQueueStatus;
+  },
 ): void;
 export function isWorkerHeartbeatFresh(at: unknown, now?: number): boolean;
 interface WorkerHealth {
