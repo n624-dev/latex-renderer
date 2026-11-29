@@ -653,6 +653,7 @@ export class RemoteRenderService {
     sha256: string,
     request = false,
     params?: PdfInspectionInput,
+    cursor?: string,
   ) {
     return this.artifacts.pdfInspection(
       identity,
@@ -660,6 +661,7 @@ export class RemoteRenderService {
       sha256,
       request,
       params,
+      cursor,
     );
   }
 
@@ -723,13 +725,30 @@ export class RemoteRenderService {
     return this.environment.verifiedCapabilities();
   }
 
-  rendererCapabilities(identity: RemoteMcpIdentity, version: string) {
+  async rendererCapabilities(
+    identity: RemoteMcpIdentity,
+    version: string,
+    includeZipLimits = true,
+  ) {
     requireScope(identity.scopes, "mcp:read");
-    return rendererCapabilities(
+    const result = await rendererCapabilities(
       this.environment,
       version,
       this.hasAttachmentImport(),
     );
+    if (!includeZipLimits) return result;
+
+    const { maxZipEntries, maxExtractedBytes } = this.resourceLimits;
+    return {
+      capabilities: {
+        ...result.capabilities,
+        sourceLimits: {
+          ...result.capabilities.sourceLimits,
+          maxZipEntries,
+          maxExtractedBytes,
+        },
+      },
+    };
   }
 
   listAuthoringProfiles(identity: RemoteMcpIdentity) {

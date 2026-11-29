@@ -14,9 +14,11 @@ import {
   pdfCropRequestSchema,
   pdfSyncQuerySchema,
   pdfSheetQuerySchema,
+  pdfObservationNames,
   documentProbeSchema,
   renderOutputsSchema,
   jobStagesSchema,
+  previewRecoverySchema,
 } from "./index.js";
 import {
   authoringTopics,
@@ -159,6 +161,9 @@ const jobSchema = z
     errorMessage: z.string().nullable(),
     previewAvailable: z.boolean(),
     previewPages: z.array(z.number().int().positive()),
+    previewRecovery: previewRecoverySchema
+      .extend({ retryTool: z.literal("get_render_preview").nullable() })
+      .optional(),
     artifacts: z.array(artifactSchema),
     webResultUrl: z.url(),
     stages: jobStagesSchema.optional(),
@@ -236,6 +241,7 @@ export const authoringGuideToolDefinition = {
 function rendererMcpRenderToolDefinitions(
   translate: RendererMcpTranslate,
   maxSourceUploadBytes: number,
+  includeZipLimits: boolean,
 ) {
   const targetPdf = z
     .object({ jobId, pdfSha256: z.string().regex(/^[a-f0-9]{64}$/) })
@@ -247,6 +253,7 @@ function rendererMcpRenderToolDefinitions(
       truncated: z.boolean(),
     })
     .strict();
+  const observationName = z.enum(pdfObservationNames);
   const reportSchema = z
     .object({
       jobId,
@@ -262,6 +269,7 @@ function rendererMcpRenderToolDefinitions(
           version: z.number().int(),
           runtimeImage: z.string(),
           checks: z.record(z.string(), reportPart),
+          nextCursors: z.partialRecord(observationName, z.string()).optional(),
           coverage: z
             .object({
               totalPages: z.number().int().positive().nullable(),
@@ -727,8 +735,10 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_quality_report"),
       title: "Read the PDF quality inspection",
       description:
-        "Read the requested PDF inspection and scope. Machine observations do not mark visual or content checks complete.",
-      inputSchema: targetPdf,
+        "Read the requested PDF inspection. Pass a cursor from report.nextCursors with the same Job and PDF digest to read the next chunk of that check. Machine observations do not mark visual or content checks complete.",
+      inputSchema: targetPdf.extend({
+        cursor: z.string().min(1).max(1024).optional(),
+      }),
       outputSchema: operationOutput("get_render_quality_report", reportSchema),
       annotations: {
         readOnlyHint: true,
@@ -1235,6 +1245,12 @@ function rendererMcpRenderToolDefinitions(
                     files: z.number().int().positive(),
                     fileBytes: z.number().int().positive(),
                     chunkBytes: z.number().int().positive(),
+                    ...(includeZipLimits
+                      ? {
+                          maxZipEntries: z.int().positive(),
+                          maxExtractedBytes: z.int().positive(),
+                        }
+                      : {}),
                   })
                   .strict(),
               })
@@ -2530,9 +2546,14 @@ export function pdfInspectionToolResult(
 export function rendererMcpToolDefinitions(
   maxSourceUploadBytes: number,
   translate: RendererMcpTranslate = rendererMcpEnglishText,
+  includeZipLimits = false,
 ) {
   return {
-    ...rendererMcpRenderToolDefinitions(translate, maxSourceUploadBytes),
+    ...rendererMcpRenderToolDefinitions(
+      translate,
+      maxSourceUploadBytes,
+      includeZipLimits,
+    ),
     ...rendererMcpEnvironmentToolDefinitions(translate),
     ...rendererMcpProjectToolDefinitions(translate),
   } satisfies Record<RendererMcpTool, unknown>;

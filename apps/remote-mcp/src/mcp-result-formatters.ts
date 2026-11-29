@@ -89,6 +89,7 @@ export function jobContent(
     errorCode = nullableString(job.errorCode),
     errorMessage = nullableString(job.errorMessage),
     previewPages = numberArray(job.previewPages),
+    recovery = recordField(job, "previewRecovery"),
     lines = [
       labels[operation] ?? "Render result.",
       mcpText(locale, "jobIdValue", { value: stringField(job, "id") }),
@@ -142,6 +143,11 @@ export function jobContent(
       mcpText(locale, "previewAvailableValue", {
         value: String(job.previewAvailable === true),
       }),
+      ...(recovery.state === "missing" || recovery.state === "failed"
+        ? [
+            `PNG preview page 1 is ${recovery.state}.${recovery.retryTool === "get_render_preview" ? " Request page 1 again with get_render_preview for this Job." : ""}`,
+          ]
+        : []),
       ...(previewPages.length === 0
         ? []
         : [
@@ -236,6 +242,8 @@ export function capabilitiesContent(
   capabilities: Record<string, unknown>,
 ): ContentBlock[] {
   const limits = recordField(capabilities, "sourceLimits");
+  const zipEntries = nullableNumber(limits.maxZipEntries);
+  const extractedBytes = nullableNumber(limits.maxExtractedBytes);
   return textContent([
     mcpText(locale, "rendererCapabilities"),
     `ZIP attachment import configured: ${String(capabilities.attachmentImport === true)}.`,
@@ -278,6 +286,11 @@ export function capabilitiesContent(
     mcpText(locale, "uploadSourceBytesValue", {
       value: numberField(limits, "uploadBytes"),
     }),
+    ...(zipEntries === null || extractedBytes === null
+      ? []
+      : [
+          `ZIP limits allow up to ${zipEntries} entries and ${extractedBytes} extracted bytes.`,
+        ]),
     mcpText(locale, "maxSourceFilesValue", {
       value: numberField(limits, "files"),
     }),

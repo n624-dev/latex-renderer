@@ -11,12 +11,14 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ProjectDocumentState,
@@ -40,6 +42,71 @@ const linuxDescriptorAccess =
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
+});
+
+describe("backup capacity preflight", () => {
+  it.each([
+    { filesystem: "temporary", temporaryMiB: 12, destinationMiB: 32 },
+    { filesystem: "destination", temporaryMiB: 32, destinationMiB: 8 },
+    { filesystem: "shared", temporaryMiB: 20, destinationMiB: 20 },
+  ])("rejects a full $filesystem filesystem before staging", (capacity) => {
+    const fixture = backupFixture({ generateAgeKeys: false });
+    // The Source is larger than SQLite and contributes to each archive copy.
+    updateDatabase(fixture, "UPDATE sources SET size=8*1024*1024");
+    const existing = "existing.tar.age";
+    const previousBackup = join(fixture.backupDirectory, existing);
+    writeFileSync(previousBackup, "existing backup");
+    const destination =
+      capacity.filesystem === "destination"
+        ? join(fixture.backupDirectory, "missing", "backups")
+        : fixture.backupDirectory;
+    const result = runCapacityCheck(fixture, capacity, destination);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `Insufficient space for backup on ${capacity.filesystem} filesystem`,
+    );
+    expect(result.stderr).toMatch(
+      /requires at least \d+ free bytes, \d+ available/,
+    );
+    expect(result.stderr).toContain(
+      capacity.filesystem === "temporary"
+        ? join(fixture.root, "tmp")
+        : destination,
+    );
+    expect(result.stdout).toBe("");
+    expect(readdirSync(fixture.backupDirectory)).toEqual([existing]);
+    expect(readFileSync(previousBackup, "utf8")).toBe("existing backup");
+    expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
+    expect(readdirSync(join(fixture.root, "coordination"))).toEqual([]);
+  });
+
+  it("includes committed SQLite pages that have not left the WAL", () => {
+    const fixture = backupFixture({ generateAgeKeys: false });
+    const database = new DatabaseSync(fixture.databasePath);
+    try {
+      database.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+      const mainBytes = statSync(fixture.databasePath).size;
+      expect(mainBytes).toBeLessThan(1024 * 1024);
+      database.exec(`
+        CREATE TABLE wal_payload (value BLOB);
+        INSERT INTO wal_payload VALUES (zeroblob(8*1024*1024));
+      `);
+      expect(statSync(fixture.databasePath).size).toBe(mainBytes);
+      const result = runCapacityCheck(fixture, {
+        filesystem: "temporary",
+        temporaryMiB: 12,
+        destinationMiB: 32,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        "Insufficient space for backup on temporary filesystem",
+      );
+      expect(readdirSync(fixture.backupDirectory)).toEqual([]);
+      expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
+    } finally {
+      database.close();
+    }
+  });
 });
 
 it.runIf(linuxDescriptorAccess)(
@@ -181,23 +248,6 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         coordination,
         () => lease.sources,
       );
-      const clean = () => {
-        const result = spawnSync(
-          process.execPath,
-          ["deploy/scripts/cleanup.mjs"],
-          {
-            env: {
-              ...process.env,
-              DATABASE_PATH: fixture.databasePath,
-              STORAGE_ROOT: fixture.storageRoot,
-              BACKUP_SOURCE_COORDINATION_DIR: coordination,
-            },
-            encoding: "utf8",
-            timeout: 10_000,
-          },
-        );
-        expect(result.status, result.stderr).toBe(0);
-      };
       try {
         updateDatabase(
           fixture,
@@ -206,11 +256,11 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           UPDATE sources SET expires_at='2025-01-01';
         `,
         );
-        clean();
+        runCleanup(fixture, coordination);
         expect(existsSync(fixture.sourcePath)).toBe(true);
         expect(existsSync(otherPath)).toBe(false);
         await lease.release();
-        clean();
+        runCleanup(fixture, coordination);
         expect(existsSync(fixture.sourcePath)).toBe(true);
       } finally {
         await lease.release();
@@ -222,10 +272,90 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         join(coordination, stale),
         JSON.stringify(lease.sources.map(({ id }) => id)),
       );
-      clean();
+      runCleanup(fixture, coordination);
       expect(existsSync(fixture.sourcePath)).toBe(false);
       expect(readdirSync(coordination)).toEqual(["snapshot.lock"]);
     }, 30_000);
+
+    it("collects only the Sources released by a stopped backup while another backup copies", async () => {
+      const fixture = backupFixture();
+      const coordination = join(fixture.root, "coordination");
+      mkdirSync(coordination);
+      const firstOnly = `source_${"4".repeat(32)}`;
+      const firstOnlyKey = `sources/${firstOnly}/source.zip`;
+      const firstOnlyPath = join(fixture.storageRoot, firstOnlyKey);
+      const firstOnlyRevision = `revision_${"4".repeat(32)}`;
+      mkdirSync(join(firstOnlyPath, ".."), { recursive: true });
+      writeFileSync(firstOnlyPath, readFileSync(fixture.sourcePath));
+      const db = new RendererDatabase(fixture.databasePath);
+      try {
+        db.raw
+          .prepare(
+            `INSERT INTO sources
+              (id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+             SELECT ?,owner_user_id,size,sha256,?,status,created_at,updated_at,expires_at
+             FROM sources WHERE id=?`,
+          )
+          .run(firstOnly, firstOnlyKey, fixture.sourceId);
+        db.projects.insertRevision({
+          id: firstOnlyRevision,
+          projectId: fixture.projectId,
+          sourceId: firstOnly,
+          displayName: "First backup only",
+          originalFilename: "main.tex",
+          entrypoint: "main.tex",
+          timestamp: new Date().toISOString(),
+        });
+      } finally {
+        db.close();
+      }
+
+      const first = startPausedBackup(fixture, coordination);
+      let second: ReturnType<typeof startPausedBackup> | undefined;
+      try {
+        await first.waitUntilCopying();
+        updateDatabase(
+          fixture,
+          `DELETE FROM project_revisions WHERE id='${firstOnlyRevision}'`,
+        );
+        second = startPausedBackup(fixture, coordination);
+        await second.waitUntilCopying();
+        expect(readdirSync(coordination)).toHaveLength(3);
+        updateDatabase(
+          fixture,
+          `UPDATE projects SET deleted_at='2025-01-01';
+           UPDATE sources SET expires_at='2025-01-01';`,
+        );
+        runCleanup(fixture, coordination);
+        expect(existsSync(firstOnlyPath)).toBe(true);
+        expect(existsSync(fixture.sourcePath)).toBe(true);
+
+        expect(await first.stop()).toEqual([null, "SIGKILL"]);
+        await vi.waitFor(
+          () => {
+            runCleanup(fixture, coordination);
+            expect(existsSync(firstOnlyPath)).toBe(false);
+            expect(readdirSync(coordination)).toHaveLength(2);
+          },
+          { timeout: 5_000 },
+        );
+        expect(existsSync(fixture.sourcePath)).toBe(true);
+
+        await second.finish();
+        runCleanup(fixture, coordination);
+        expect(existsSync(fixture.sourcePath)).toBe(false);
+        expect(readdirSync(coordination)).toEqual(["snapshot.lock"]);
+        expect(readdirSync(fixture.backupDirectory)).toHaveLength(1);
+        const restored = runRestore(fixture, backupArchive(fixture));
+        expect(restored.status, restored.stderr).toBe(0);
+        expect(JSON.parse(restored.stdout)).toMatchObject({
+          projectSourceCount: 1,
+          projectRevisionCount: 1,
+        });
+      } finally {
+        await Promise.all([first.stop(), second?.stop()]);
+      }
+    });
 
     it("creates and verifies a backup with managed snapshot protection enabled", () => {
       const fixture = backupFixture();
@@ -503,6 +633,47 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       ]);
       expect(readFileSync(retained, "utf8")).toBe("existing-valid-backup");
     });
+
+    it.runIf(existsSync("/dev/full"))(
+      "cleans up a disk-full backup and preserves the last restorable archive",
+      () => {
+        const fixture = backupFixture();
+        const work = join(fixture.root, "work");
+        const bin = join(fixture.root, "full-bin");
+        mkdirSync(work);
+        mkdirSync(bin);
+        const created = runBackup(fixture, { TMPDIR: work });
+        expect(created.status, created.stderr).toBe(0);
+        const retained = backupArchive(fixture);
+        const bytes = readFileSync(retained);
+
+        // Use /dev/full to return ENOSPC after writing a partial candidate.
+        writeFileSync(
+          join(bin, "age"),
+          '#!/bin/sh\nprintf partial > "$4" || exit 1\nexec dd if="$5" of=/dev/full bs=64 count=1 status=none\n',
+          { mode: 0o700 },
+        );
+        const result = runBackup(fixture, {
+          TMPDIR: work,
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
+          LC_ALL: "C",
+        });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toMatch(/age failed:.*No space left on device/);
+        expect(result.stdout).toBe("");
+        expect(readdirSync(work)).toEqual([]);
+        expect(readdirSync(fixture.backupDirectory)).toEqual([
+          basename(retained),
+        ]);
+        expect(readFileSync(retained)).toEqual(bytes);
+
+        const restored = runRestore(fixture, retained);
+        expect(restored.status, restored.stderr).toBe(0);
+        expect(JSON.parse(restored.stdout)).toMatchObject({
+          projectSourceCount: 1,
+        });
+      },
+    );
 
     it.runIf(existsSync("/usr/bin/prlimit") && existsSync("/usr/bin/age"))(
       "does not publish partial output from real age under a child-only file limit",
@@ -1120,17 +1291,148 @@ function runBackup(
       cwd,
       encoding: "utf8",
       timeout: 15_000,
-      env: {
-        ...process.env,
-        DATABASE_PATH: fixture.databasePath,
-        STORAGE_ROOT: fixture.storageRoot,
-        BACKUP_DIRECTORY: fixture.backupDirectory,
-        BACKUP_AGE_RECIPIENT_FILE: fixture.recipient,
-        BACKUP_UPLOAD_EXECUTABLE: "",
-        ...environment,
-      },
+      env: backupEnvironment(fixture, environment),
     },
   );
+}
+
+function runCapacityCheck(
+  fixture: ReturnType<typeof backupFixture>,
+  capacity: {
+    filesystem: string;
+    temporaryMiB: number;
+    destinationMiB: number;
+  },
+  destination = fixture.backupDirectory,
+) {
+  const temporaryRoot = join(fixture.root, "tmp");
+  const coordination = join(fixture.root, "coordination");
+  mkdirSync(temporaryRoot);
+  mkdirSync(coordination);
+  const hook = join(fixture.root, "capacity.mjs");
+  writeFileSync(
+    hook,
+    `import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+const stat = fs.stat;
+const temporaryRoot = ${JSON.stringify(temporaryRoot)};
+const destinationProbe = ${JSON.stringify(fixture.backupDirectory)};
+fs.stat = async (path, ...options) => {
+  const info = await stat(path, ...options);
+  if (path === temporaryRoot) info.dev = 1;
+  if (path === destinationProbe) info.dev = ${capacity.filesystem === "shared" ? 1 : 2};
+  return info;
+};
+fs.statfs = async (path, options) => {
+  if (options.bigint !== true) throw new Error("Expected bigint disk probe");
+  if (path === temporaryRoot) return { bsize: 4096n, bavail: ${capacity.temporaryMiB}n * 256n };
+  if (path === destinationProbe) return { bsize: 4096n, bavail: ${capacity.destinationMiB}n * 256n };
+  throw new Error("Unexpected disk probe: " + path);
+};
+fs.mkdtemp = async () => { throw new Error("Backup tried to stage files before the capacity check"); };
+syncBuiltinESMExports();
+`,
+  );
+  return runBackup(fixture, {
+    NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
+    TMPDIR: temporaryRoot,
+    BACKUP_DIRECTORY: destination,
+    BACKUP_SOURCE_COORDINATION_DIR: coordination,
+  });
+}
+
+function backupEnvironment(
+  fixture: ReturnType<typeof backupFixture>,
+  environment: NodeJS.ProcessEnv,
+) {
+  return {
+    ...process.env,
+    DATABASE_PATH: fixture.databasePath,
+    STORAGE_ROOT: fixture.storageRoot,
+    BACKUP_DIRECTORY: fixture.backupDirectory,
+    BACKUP_AGE_RECIPIENT_FILE: fixture.recipient,
+    BACKUP_UPLOAD_EXECUTABLE: "",
+    ...environment,
+  };
+}
+
+function startPausedBackup(
+  fixture: ReturnType<typeof backupFixture>,
+  coordination: string,
+) {
+  // Pause before the first Source is copied, with the real snapshot lease held.
+  const preload = `
+    import fs from "node:fs/promises";
+    import { syncBuiltinESMExports } from "node:module";
+    const open = fs.open;
+    fs.open = async (path, flags, mode) => {
+      if (typeof path === "string" && path.startsWith("/proc/self/fd/") && path.endsWith("/source.zip")) {
+        fs.open = open;
+        syncBuiltinESMExports();
+        process.send("copying");
+        await new Promise(resolve => process.once("message", resolve));
+        process.disconnect();
+      }
+      return open(path, flags, mode);
+    };
+    syncBuiltinESMExports();
+  `;
+  const child = spawn(
+    process.execPath,
+    [
+      "--import",
+      `data:text/javascript,${encodeURIComponent(preload)}`,
+      "deploy/scripts/backup.mjs",
+    ],
+    {
+      env: backupEnvironment(fixture, {
+        TMPDIR: fixture.root,
+        BACKUP_SOURCE_COORDINATION_DIR: coordination,
+      }),
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+      timeout: 20_000,
+      killSignal: "SIGKILL",
+    },
+  );
+  let stderr = "";
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const exited = once(child, "close");
+  return {
+    async waitUntilCopying() {
+      const ready = once(child, "message", {
+        signal: AbortSignal.timeout(5_000),
+      });
+      const result: unknown[] = await Promise.race([ready, exited]);
+      expect(result[0], stderr).toBe("copying");
+    },
+    async finish() {
+      child.send("resume");
+      expect(await exited, stderr).toEqual([0, null]);
+    },
+    stop() {
+      child.kill("SIGKILL");
+      return exited;
+    },
+  };
+}
+
+function runCleanup(
+  fixture: ReturnType<typeof backupFixture>,
+  coordination: string,
+) {
+  const result = spawnSync(process.execPath, ["deploy/scripts/cleanup.mjs"], {
+    env: {
+      ...process.env,
+      DATABASE_PATH: fixture.databasePath,
+      STORAGE_ROOT: fixture.storageRoot,
+      BACKUP_SOURCE_COORDINATION_DIR: coordination,
+    },
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  expect(result.status, result.stderr).toBe(0);
 }
 
 function backupEvents(stdout: string): unknown[] {

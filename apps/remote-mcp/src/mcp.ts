@@ -20,7 +20,10 @@ import {
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { AppError } from "@latex-renderer/shared";
 import { logMcpProtocolError } from "./diagnostics.js";
-import { registerGuideResource, registerJobResources } from "./mcp-resources.js";
+import {
+  registerGuideResource,
+  registerJobResources,
+} from "./mcp-resources.js";
 import {
   execute,
   executeAttachedPdfInspection,
@@ -46,9 +49,11 @@ export function createRemoteMcpHandler(
       const identity: LocalizedMcpIdentity = { ...authenticated, locale };
       const translate: RendererMcpTranslate = (key, values) =>
         mcpText(locale, key, values);
+      const includeZipLimits = context.authInfo?.extra?.relay !== true;
       const definitions = rendererMcpToolDefinitions(
         renders.maxSourceUploadBytes,
         translate,
+        includeZipLimits,
       );
       const resourceDefinitions = rendererMcpResourceDefinitions(translate);
       const server = new McpServer(
@@ -212,10 +217,8 @@ export function createRemoteMcpHandler(
             Promise.resolve(renders.createSourceReference(identity, id)),
           ),
       );
-      server.registerTool(
-        "create_render",
-        definitions.create_render,
-        (input) => executeCreateRender(identity, renders, input),
+      server.registerTool("create_render", definitions.create_render, (input) =>
+        executeCreateRender(identity, renders, input),
       );
       server.registerTool(
         "retry_render",
@@ -256,10 +259,17 @@ export function createRemoteMcpHandler(
       server.registerTool(
         "get_render_quality_report",
         definitions.get_render_quality_report,
-        ({ jobId: id, pdfSha256 }) =>
+        ({ jobId: id, pdfSha256, cursor }) =>
           execute("get_render_quality_report", identity, renders, 45, () =>
             Promise.resolve(
-              renders.pdfInspection(identity, id, pdfSha256, false),
+              renders.pdfInspection(
+                identity,
+                id,
+                pdfSha256,
+                false,
+                undefined,
+                cursor,
+              ),
             ),
           ),
       );
@@ -267,7 +277,14 @@ export function createRemoteMcpHandler(
         "get_render_preview_crop",
         definitions.get_render_preview_crop,
         ({ jobId: id, pdfSha256, crop }) =>
-          executeRenderedPdfImage(identity, renders, id, pdfSha256, "crop", crop),
+          executeRenderedPdfImage(
+            identity,
+            renders,
+            id,
+            pdfSha256,
+            "crop",
+            crop,
+          ),
       );
       if (renders.hasAttachmentImport()) {
         server.registerTool(
@@ -291,7 +308,13 @@ export function createRemoteMcpHandler(
           "get_attached_pdf_inspection",
           definitions.get_attached_pdf_inspection,
           ({ uploadId, pdfSha256, crop }) =>
-            executeAttachedPdfInspection(identity, renders, uploadId, pdfSha256, crop),
+            executeAttachedPdfInspection(
+              identity,
+              renders,
+              uploadId,
+              pdfSha256,
+              crop,
+            ),
         );
       }
       server.registerTool(
@@ -311,7 +334,14 @@ export function createRemoteMcpHandler(
         "get_render_preview_sheet",
         definitions.get_render_preview_sheet,
         ({ jobId: id, pdfSha256, sheet }) =>
-          executeRenderedPdfImage(identity, renders, id, pdfSha256, "sheet", sheet),
+          executeRenderedPdfImage(
+            identity,
+            renders,
+            id,
+            pdfSha256,
+            "sheet",
+            sheet,
+          ),
       );
       server.registerTool(
         "compare_render_quality",
@@ -394,7 +424,7 @@ export function createRemoteMcpHandler(
         definitions.get_renderer_capabilities,
         () =>
           execute("get_renderer_capabilities", identity, renders, 60, () =>
-            renders.rendererCapabilities(identity, version),
+            renders.rendererCapabilities(identity, version, includeZipLimits),
           ),
       );
       server.registerTool(

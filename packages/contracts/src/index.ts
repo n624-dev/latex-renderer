@@ -192,6 +192,11 @@ export const pdfInspectionInputSchema = z.union([
   pdfSheetQuerySchema,
 ]);
 export type PdfInspectionInput = z.infer<typeof pdfInspectionInputSchema>;
+export const pdfObservationNames = [
+  "page-info",
+  "extracted-text",
+  "font-info",
+] as const;
 const probeTeXName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/);
 const probeFontName = z
   .string()
@@ -397,6 +402,14 @@ export const jobStagesSchema = z.object({
 });
 export type JobStages = z.infer<typeof jobStagesSchema>;
 
+export const previewRecoverySchema = z.object({
+  page: z.literal(1),
+  state: z.enum(["missing", "failed"]),
+  errorCode: z.string().nullable(),
+  retryable: z.boolean(),
+});
+export type PreviewRecovery = z.infer<typeof previewRecoverySchema>;
+
 export const jobResponseSchema = z.object({
   id: z.string(),
   status: JobStatusSchema,
@@ -423,6 +436,9 @@ export const jobResponseSchema = z.object({
   artifacts: z.array(jobArtifactSchema).default([]),
   previews: z.array(jobArtifactSchema).default([]),
   previewPageCount: z.number().int().min(1).max(100).optional(),
+  previewRecovery: previewRecoverySchema
+    .extend({ retryUrl: z.string().startsWith("/api/v1/jobs/").nullable() })
+    .optional(),
   stages: jobStagesSchema.optional(),
 });
 export type JobResponse = z.infer<typeof jobResponseSchema>;
