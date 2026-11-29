@@ -14,13 +14,13 @@ import {
   rendererRelayVersion,
   type RendererMcpScope,
   type RendererRelayDownloadTarget,
-} from "../packages/contracts/src/index.js";
-import { RelayRpc } from "../packages/shared/src/relay-rpc.js";
-import type { ResourceLimits } from "../packages/shared/src/resource-limits.js";
+} from "@latex-renderer/contracts";
+import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
+import type { ResourceLimits } from "@latex-renderer/shared";
 import {
   RemoteOAuthService,
   RemoteRenderService,
-} from "../packages/remote-mcp-core/src/index.js";
+} from "@latex-renderer/remote-mcp-core";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
 import { zipStoredFiles } from "../apps/admin-web/src/assets/render-script.js";
 import { createGatewayAgentSockets } from "../apps/public-mcp-gateway/src/agent-sockets.js";
@@ -51,6 +51,7 @@ import { assertCompleteWireCatalog } from "../apps/remote-mcp/testing/catalog.js
 
 const key = Buffer.alloc(32, 10);
 const origin = "https://gateway.example.com";
+const capabilitiesPath = "result.structuredContent.result.capabilities";
 const jobId = `job_${"a".repeat(32)}`;
 const pdf = Buffer.from("%PDF-fixture");
 const target = {
@@ -480,20 +481,29 @@ describe("public gateway wire", () => {
       files: 501,
       fileBytes: instanceMaxBytes,
       chunkBytes: 512 * 1024,
-    };
-    const limitsPath =
-      "result.structuredContent.result.capabilities.sourceLimits";
-    expect(capabilities).toHaveProperty(limitsPath, {
-      ...sourceLimits,
       maxZipEntries: 600,
       maxExtractedBytes: 30 * 1024 ** 2,
-    });
+    };
+    expect(capabilities).toHaveProperty(
+      `${capabilitiesPath}.sourceLimits`,
+      sourceLimits,
+    );
     expect(capabilities.result.content[0]?.text).toContain(
       "ZIP limits allow up to 600 entries and 31457280 extracted bytes.",
     );
-    expect(await gateway.call("get_renderer_capabilities", {})).toHaveProperty(
-      limitsPath,
+    const publicCapabilities = await gateway.call(
+      "get_renderer_capabilities",
+      {},
+    );
+    expect(publicCapabilities).toHaveProperty(
+      `${capabilitiesPath}.sourceLimits`,
       sourceLimits,
+    );
+    expect(publicCapabilities).toHaveProperty(
+      `${capabilitiesPath}.transportLimits`,
+      {
+        maxChunkedUploadBytes: publicMaxBytes,
+      },
     );
     const accepted = { result: { structuredContent: { success: true } } };
     const files = sourceLimitFiles(101);
@@ -576,12 +586,18 @@ describe("public gateway wire", () => {
       n: 0,
     });
 
-    const beforeDenied = gateway.forward.mock.calls.length;
     const upload = {
-      expectedBytes: publicMaxBytes + 1,
+      expectedBytes: publicMaxBytes,
       sha256: "f".repeat(64),
     };
-    expect(await gateway.call("begin_source_upload", upload)).toMatchObject({
+    expect(await gateway.call("begin_source_upload", upload)).toMatchObject(
+      accepted,
+    );
+    const beforeDenied = gateway.forward.mock.calls.length;
+    const oversizedUpload = { ...upload, expectedBytes: publicMaxBytes + 1 };
+    expect(
+      await gateway.call("begin_source_upload", oversizedUpload),
+    ).toMatchObject({
       result: {
         structuredContent: {
           success: false,
@@ -590,7 +606,61 @@ describe("public gateway wire", () => {
       },
     });
     expect(gateway.forward).toHaveBeenCalledTimes(beforeDenied);
-    expect(await direct("begin_source_upload", upload)).toMatchObject(accepted);
+    expect(await direct("begin_source_upload", oversizedUpload)).toMatchObject(
+      accepted,
+    );
+  });
+
+  it.each([1024, 4096])(
+    "keeps reduced Renderer ZIP limits when the gateway allows %i upload bytes",
+    async (publicMaxBytes) => {
+      await using fixture = await rendererFixture(
+        {
+          maxUploadBytes: 1024,
+          maxExtractedBytes: 2048,
+          maxFileCount: 2,
+          maxZipEntries: 3,
+        },
+        publicMaxBytes,
+      );
+      const reply = await fixture.gateway.call("get_renderer_capabilities", {});
+      expect(reply).toHaveProperty(
+        `${capabilitiesPath}.sourceLimits`,
+        expect.objectContaining({
+          uploadBytes: 1024,
+          maxZipEntries: 3,
+          maxExtractedBytes: 2048,
+        }),
+      );
+      expect(reply).not.toHaveProperty(`${capabilitiesPath}.transportLimits`);
+    },
+  );
+
+  it("reports the gateway ceiling when an older Renderer omits the ZIP fields", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const sourceLimits = { uploadBytes: 2048 };
+      const { call } = catalogFixture(
+        store,
+        () =>
+          Promise.resolve({
+            result: {
+              structuredContent: {
+                success: true,
+                result: { capabilities: { sourceLimits } },
+              },
+            },
+          }),
+        1024,
+      );
+      const reply = await call("get_renderer_capabilities", {});
+      expect(reply).toHaveProperty(capabilitiesPath, {
+        sourceLimits,
+        transportLimits: { maxChunkedUploadBytes: 1024 },
+      });
+    } finally {
+      store.close();
+    }
   });
 
   it("executes all reference and null combinations for both adoption IDs and rejects either omission", async () => {
