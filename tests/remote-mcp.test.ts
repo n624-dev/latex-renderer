@@ -3651,10 +3651,11 @@ describe("Remote MCP HTTP server", () => {
         path: "SECTIONS/body.tex",
         text: "replacement",
       });
+    // Draft archives order entries by UTF-8 path bytes.
     expect(replaced.paths).toEqual([
+      "SECTIONS/body.tex",
       "different.tex",
       "main.tex",
-      "SECTIONS/body.tex",
     ]);
     const inspection = join(fixture.storage, "revision-inspection"),
       result = await validateAndExtract(
