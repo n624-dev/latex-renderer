@@ -108,15 +108,12 @@ record_stage() {
   renderer_oom=$(awk '$1=="oom_kill" {print $2}' /sys/fs/cgroup/memory.events 2>/dev/null || true)
   renderer_cpu=$(awk '$1=="usage_usec" {print $2}' /sys/fs/cgroup/cpu.stat 2>/dev/null || true)
   renderer_io=unknown
-  if [ -r /sys/fs/cgroup/io.stat ]; then
-    renderer_io=$(awk '{for(i=2;i<=NF;i++){split($i,p,"=");if(p[1]=="rbytes")r+=p[2];if(p[1]=="wbytes")w+=p[2]}} END {printf "%.0f:%.0f",r,w}' /sys/fs/cgroup/io.stat 2>/dev/null || true)
-    case "$renderer_io" in *:*) ;; *) renderer_io=unknown ;; esac
+  renderer_io=$(awk '{for(i=2;i<=NF;i++){split($i,p,"=");if(p[1]=="rbytes"){r+=p[2];nr=1}if(p[1]=="wbytes"){w+=p[2];nw=1}}} END {if(nr&&nw)printf "%.0f:%.0f",r,w;else printf "unknown"}' /sys/fs/cgroup/io.stat 2>/dev/null) || renderer_io=unknown
+  renderer_temporary=unknown
+  if renderer_disk=$(du -sk /tmp /work/output 2>/dev/null); then
+    renderer_temporary=$(printf '%s\n' "$renderer_disk" | awk '{n+=$1} END {printf "%.0f",n*1024}')
   fi
-  renderer_temporary=$(du -sk /tmp /work/output 2>/dev/null | awk '{n+=$1} END {printf "%.0f",n*1024}')
-  renderer_memory_parts=unknown
-  if [ -r /sys/fs/cgroup/memory.stat ]; then
-    renderer_memory_parts=$(awk '$1=="anon" {a=$2; na=1} $1=="file" {f=$2; nf=1} $1=="shmem" {s=$2; ns=1} END {if(na&&nf&&ns) printf "%.0f:%.0f:%.0f",a,f,s; else printf "unknown"}' /sys/fs/cgroup/memory.stat)
-  fi
+  renderer_memory_parts=$(awk '$1=="anon" {a=$2; na=1} $1=="file" {f=$2; nf=1} $1=="shmem" {s=$2; ns=1} END {if(na&&nf&&ns) printf "%.0f:%.0f:%.0f",a,f,s; else printf "unknown"}' /sys/fs/cgroup/memory.stat 2>/dev/null) || renderer_memory_parts=unknown
   case "$renderer_peak" in ''|*[!0-9]*) renderer_peak=unknown ;; esac
   case "$renderer_oom" in ''|*[!0-9]*) renderer_oom=unknown ;; esac
   case "$renderer_cpu" in ''|*[!0-9]*) renderer_cpu=unknown ;; esac
@@ -124,6 +121,8 @@ record_stage() {
   printf 'RENDERER_METRIC stage=%s elapsed_seconds=%s memory_peak_bytes=%s oom_kill=%s cpu_usage_usec=%s io_read_write_bytes=%s sampled_temporary_bytes=%s sampled_memory_anon_file_shmem_bytes=%s\n' \
     "$renderer_stage" "$renderer_elapsed" "$renderer_peak" "$renderer_oom" "$renderer_cpu" "$renderer_io" "$renderer_temporary" "$renderer_memory_parts" >> "$renderer_log"
   emit_observation 'RENDERER_METRIC stage=%s elapsed_seconds=%s\n' "$renderer_stage" "$renderer_elapsed"
+  emit_observation 'RENDERER_BOUNDARY stage=%s epoch_seconds=%s memory_peak_bytes=%s oom_kill=%s cpu_usage_usec=%s io_read_write_bytes=%s sampled_temporary_bytes=%s sampled_memory_anon_file_shmem_bytes=%s\n' \
+    "$renderer_stage" "$renderer_now" "$renderer_peak" "$renderer_oom" "$renderer_cpu" "$renderer_io" "$renderer_temporary" "$renderer_memory_parts"
   renderer_stage_started=$renderer_now
 }
 # TeX may need /work/output/compile.log itself when the entrypoint is

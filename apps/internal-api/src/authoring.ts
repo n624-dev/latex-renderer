@@ -5,6 +5,7 @@ import {
   pdfInspectionInputSchema,
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
+  localMcpRenderManifestPreference,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
 import {
@@ -24,10 +25,12 @@ import {
   inlineArtifactLimit,
   RendererArtifactReads,
   RendererDocumentEnvironment,
+  DocumentRequirementInventory,
   RendererDrafts,
   RendererEnvironment,
   RendererSavedSources,
   rendererCapabilities,
+  readRenderJobManifest,
   renderJobManifest,
   inspectJobPdf,
   requestRenderPreviewPages,
@@ -335,6 +338,10 @@ export function mountAuthoringRoutes(
 
   const environmentRoot =
     deps.environmentRoot ?? "/var/lib/latex-renderer/environment";
+  const manifestInventory = new DocumentRequirementInventory(
+    environmentRoot,
+    deps.rendererVersion,
+  );
   const inlineLimit = inlineArtifactLimit(deps.maxOutputBytes);
   const environment = new RendererEnvironment(
     environmentRoot,
@@ -527,18 +534,28 @@ export function mountAuthoringRoutes(
       ),
     });
   });
-  router.get(`${jobRoute}/manifest`, (c) => {
+  router.get(`${jobRoute}/manifest`, async (c) => {
     const identity = renderKey(c, scopes.get_render_manifest);
     const { jobId } = parse(definitions.get_render_manifest.inputSchema, {
       ...c.req.query(),
       jobId: c.req.param("jobId"),
     });
+    const readJob = () => tickets.requireOwnedJob(identity, jobId);
+    const publicOrigin = deps.publicOrigin ?? deps.rendererPublicUrl;
+    // Older Local MCP clients validate the original response with a strict schema.
+    if (c.req.header("Prefer") !== localMcpRenderManifestPreference)
+      return c.json(
+        renderJobManifest(deps.database, readJob(), retentionHours, publicOrigin, {
+          extendedEvidence: false,
+        }),
+      );
     return c.json(
-      renderJobManifest(
+      await readRenderJobManifest(
         deps.database,
-        tickets.requireOwnedJob(identity, jobId),
+        readJob,
         retentionHours,
-        deps.publicOrigin ?? deps.rendererPublicUrl,
+        publicOrigin,
+        manifestInventory,
       ),
     );
   });

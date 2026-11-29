@@ -54,6 +54,12 @@ Source ZIP、確定PDF、SyncTeXのハッシュを照合します。SVGマニフ
 Job ID、Source/PDFのSHA-256、entrypoint、SVG試行番号を付記します。
 SVG本体とmanifestの検証や外部参照の禁止は緩めません。
 
+`get_render_manifest` の `canonicalPdf` は記録済みのSHA-256と世代、保持条件上の取得可否を
+返します。旧Jobなどで記録が残っていない場合はnullです。`svgAssociation` は確定済みSVGの
+世代・試行と基準PDFを示します。一致の検査状態は `pdfSvgMatch` で確認できます。
+`runtimeInventory` は記録済みRuntimeと一致する既存のインストール一覧への参照です。
+現在の一覧が別のRuntimeに属する場合と、記録がない場合はnullです。
+
 完成した世代を移動し、同じDBトランザクションで所有leaseと世代を再確認して成果物を
 登録します。未確定世代は公開しません。SVGの失敗、OOM、時間超過、キャンセル、
 lease喪失は確定PDFを上書きしません。停止を確認できないコンテナの作業領域は

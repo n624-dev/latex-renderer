@@ -5,6 +5,7 @@ import { ApiKeyService } from "@latex-renderer/auth";
 import {
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
+  localMcpRenderManifestPreference,
   type RenderApiScope,
 } from "../packages/contracts/src/index.js";
 import {
@@ -186,6 +187,8 @@ async function fixture(withStorage = true) {
   }
   return {
     database,
+    environmentRoot,
+    rendererVersion,
     request,
     artifact,
     successor,
@@ -617,6 +620,80 @@ describe("Local MCP parity Internal API routes", () => {
       )
       .run(jobId);
     expect(await fingerprint()).not.toBe(latest);
+  });
+
+  it("binds installed inventory to the recorded Runtime and separates PDF identity from retention", async () => {
+    const f = await fixture();
+    const path = `/jobs/${jobId}/manifest`;
+    const requestManifest = (prefer?: string) =>
+      proxyGatewayJson({
+        request: new Request(`https://renderer.example.test/api/v1/job-tickets/${jobId}/manifest`, {
+          headers: {
+            Authorization: `Bearer ${f.successor.token}`,
+            ...(prefer && { Prefer: prefer }),
+          },
+        }),
+        upstreamPath: `/internal/v1${path}`,
+        requestId: "manifest-test",
+        bodyRequired: false,
+        fetchUpstream: (_url, init) =>
+          Promise.resolve(
+            f.request(
+              f.successor.token,
+              "GET",
+              path,
+              undefined,
+              new Headers(init.headers).get("Prefer") ?? undefined,
+            ),
+          ),
+      });
+    const manifest = async () => {
+      const response = await requestManifest(localMcpRenderManifestPreference);
+      expect(response.status).toBe(200);
+      const result: unknown = await response.json();
+      return result;
+    };
+    await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    f.database.jobs.recordStageObservation({
+      jobId,
+      stage: "pdf",
+      generation: 1,
+      rendererMs: 7,
+      queueWaitMs: 10,
+      errorCode: null,
+    });
+    const legacy = await requestManifest();
+    expect(legacy.status).toBe(200);
+    const legacyManifest: unknown = await legacy.json();
+    expect(legacyManifest).not.toHaveProperty("canonicalPdf");
+    expect(legacyManifest).not.toHaveProperty("workerObservations.0.queueWaitMs");
+    await writeFile(
+      join(f.environmentRoot, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: f.rendererVersion,
+        entries: "package\tamsmath\n",
+      }),
+    );
+    expect(await manifest()).toMatchObject({
+      runtimeInventory: null,
+      canonicalPdf: { sha256: pdfSha256, generation: null, downloadable: true },
+      workerObservations: [{ queueWaitMs: 10, errorCode: null }],
+    });
+    const setDigest = f.database.raw.prepare("UPDATE jobs SET runtime_digest=? WHERE id=?");
+    setDigest.run(runtimeDigest, jobId);
+    expect(await manifest()).toMatchObject({
+      runtimeInventory: { runtimeDigest, version: 1, scope: "installed" },
+    });
+    setDigest.run("sha256:" + "b".repeat(64), jobId);
+    f.database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00.000Z", jobId);
+    expect(await manifest()).toMatchObject({
+      runtimeInventory: null,
+      canonicalPdf: { sha256: pdfSha256, generation: null, downloadable: false },
+      pdfSha256: null,
+      artifacts: [],
+    });
   });
 
   it("queues distinct PDF crops, sheets and SyncTeX queries and compares reports only after authorizing both jobs", async () => {

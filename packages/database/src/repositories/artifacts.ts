@@ -116,6 +116,14 @@ export class ArtifactsRepository {
     );
   }
 
+  recordedPdf(jobId: string): ArtifactRow | undefined {
+    return this.db
+      .prepare(
+        "SELECT * FROM artifacts WHERE job_id=? AND type='pdf' AND relative_path='result.pdf'",
+      )
+      .get(jobId) as ArtifactRow | undefined;
+  }
+
   listDownloadable(
     jobId: string,
     policy: ArtifactAvailability = {},

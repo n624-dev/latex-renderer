@@ -105,9 +105,34 @@ export const runtimePhaseSecondsSchema = z.partialRecord(
   rendererPhaseSchema,
   z.number().int().nonnegative().nullable(),
 );
+const measuredCount = z.int().nonnegative().nullable();
+export const runtimeBoundarySamplesSchema = z.partialRecord(
+  rendererPhaseSchema,
+  z.strictObject({
+    sampledAtEpochSeconds: z.int().nonnegative(),
+    memoryPeakBytes: measuredCount,
+    oomKills: measuredCount,
+    cpuUsageUs: measuredCount,
+    ioReadBytes: measuredCount,
+    ioWriteBytes: measuredCount,
+    temporaryAllocatedBytes: measuredCount,
+    memoryAnonBytes: measuredCount,
+    memoryFileBytes: measuredCount,
+    memoryShmemBytes: measuredCount,
+  }),
+);
+export const rendererContainerLimitsSchema = z.strictObject({
+  memoryBytes: z.int().positive(),
+  memoryAndSwapBytes: z.int().positive(),
+  temporaryBytes: z.int().positive(),
+  cpus: z.number().positive(),
+  pids: z.int().positive(),
+});
 export type RendererStageTelemetry = {
   runtimePhaseSeconds: z.infer<typeof runtimePhaseSecondsSchema>;
+  runtimeBoundarySamples?: z.infer<typeof runtimeBoundarySamplesSchema>;
   workCacheFallbackReason?: z.infer<typeof workCacheFallbackReasonSchema>;
+  containerLimits?: z.infer<typeof rendererContainerLimitsSchema>;
 };
 export const sourceRenderTicketRequestSchema = z
   .object({

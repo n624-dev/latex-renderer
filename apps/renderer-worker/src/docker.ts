@@ -1,10 +1,31 @@
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import type { WorkerConfig } from "./config.js";
-import { containerObservationProbe, type ContainerObservation } from "./container-memory.js";
+import {
+  containerObservationProbe,
+  type ContainerObservation,
+} from "./container-memory.js";
 import { MIB, RENDER_MEMORY_MAX } from "./memory-plan.js";
 import { withContainerEngine } from "../../../deploy/scripts/on-demand-engine.mjs";
 import type { WorkerJobRow } from "@latex-renderer/database";
+
+const rendererCpus = 1.5;
+const rendererPids = 128;
+const rendererTemporaryMiB = 256;
+
+export function rendererContainerLimits(config: WorkerConfig) {
+  const memoryBytes =
+    config.containerMemoryBytes ??
+    config.maximumMemoryBytes ??
+    RENDER_MEMORY_MAX;
+  return {
+    memoryBytes,
+    memoryAndSwapBytes: memoryBytes + (config.maximumSwapBytes ?? 0),
+    temporaryBytes: rendererTemporaryMiB * MIB,
+    cpus: rendererCpus,
+    pids: rendererPids,
+  };
+}
 
 export interface RendererStageOptions {
   mode: "pdf" | "svg" | "preview" | "inspection";
@@ -107,7 +128,7 @@ export function rendererRunArguments(
   if (stage?.mode === "inspection" && !inspectionScript)
     throw new Error("Missing PDF inspector");
   const maximum = config.maximumMemoryBytes ?? RENDER_MEMORY_MAX;
-  const memory = config.containerMemoryBytes ?? maximum;
+  const memory = rendererContainerLimits(config).memoryBytes;
   const swap = config.maximumSwapBytes ?? 0;
   if (
     !Number.isSafeInteger(memory) ||
@@ -185,9 +206,9 @@ export function rendererRunArguments(
     "ALL",
     ...securityOptions,
     "--pids-limit",
-    "128",
+    String(rendererPids),
     "--cpus",
-    "1.5",
+    String(rendererCpus),
     "--memory",
     conversion
       ? stageMemory === 256 * MIB
@@ -203,7 +224,7 @@ export function rendererRunArguments(
         ]
       : []),
     "--tmpfs",
-    `/tmp:rw,noexec,nosuid,nodev,size=256m,uid=${config.containerUid},gid=${config.containerGid}`,
+    `/tmp:rw,noexec,nosuid,nodev,size=${rendererTemporaryMiB}m,uid=${config.containerUid},gid=${config.containerGid}`,
     "--env",
     `LATEX_ENTRYPOINT=${entrypoint}`,
     "--env",

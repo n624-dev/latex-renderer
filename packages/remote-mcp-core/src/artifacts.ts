@@ -19,12 +19,13 @@ import {
   jobQualityReport,
   previewPage,
   renderArtifactExpiry,
-  renderJobManifest,
+  readRenderJobManifest,
   requestJobPdfCropPair,
   requestRenderPreviewPages,
   resourceUri,
   type RendererSavedSources,
   type RendererSourceStore,
+  type DocumentRequirementInventory,
 } from "@latex-renderer/renderer-core";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import { assertReadableJob } from "./job-access.js";
@@ -51,6 +52,7 @@ export class RemoteArtifacts {
     private readonly publicOrigin: string,
     private readonly artifactRetentionHours: number,
     private readonly maxInlineArtifactBytes: number,
+    private readonly manifestInventory: DocumentRequirementInventory,
   ) {
     this.artifactReads = new RendererArtifactReads(
       database,
@@ -63,11 +65,12 @@ export class RemoteArtifacts {
 
   renderManifest(identity: RemoteMcpIdentity, jobId: string) {
     requireScope(identity.scopes, "mcp:read");
-    return renderJobManifest(
+    return readRenderJobManifest(
       this.database,
-      assertReadableJob(this.database, identity.userId, jobId),
+      () => assertReadableJob(this.database, identity.userId, jobId),
       this.artifactRetentionHours,
       this.publicOrigin,
+      this.manifestInventory,
     );
   }
 
