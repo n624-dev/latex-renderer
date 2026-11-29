@@ -41,6 +41,7 @@ export function findOperationRequest(
   actor: RequestActor,
   request: OperationRequest | undefined,
   timestamp: string,
+  matchesLegacyRequest?: (resourceId: string) => boolean,
 ): string | undefined {
   return findOperationRequestRecord(database, actor, request, timestamp)
     ?.resourceId;
@@ -61,7 +62,10 @@ export function findOperationRequestRecord(
     timestamp,
   );
   if (!record) return undefined;
-  if (record.request_hash !== request.requestHash)
+  if (
+    record.request_hash !== request.requestHash &&
+    !(record.resource_id && matchesLegacyRequest?.(record.resource_id))
+  )
     throw new AppError(
       "IDEMPOTENCY_CONFLICT",
       "Idempotency key was reused with different inputs",
