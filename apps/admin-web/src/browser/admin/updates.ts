@@ -19,12 +19,13 @@ interface UpdateState {
   lastError?: string | null;
   activeOperationId?: string | null;
   lastOperationId?: string | null;
+  lastOperationOutcome?: string | null;
 }
 
 interface UpdateOperation {
   id: string;
   status: string;
-  outcome?: { complete?: boolean; updater?: string } | null;
+  outcome?: { application?: string; complete?: boolean; updater?: string } | null;
   log?: string;
   error?: string | null;
 }
@@ -39,7 +40,22 @@ function rememberUpdateLogView(){
   const card=document.querySelector<HTMLElement>('#update-operation > article');
   if(card&&card.dataset.operationId===updateLogView.id){updateLogView.open=requireElement<HTMLDetailsElement>(card,'details').open;updateLogView.scrollTop=requireElement<HTMLPreElement>(card,'pre').scrollTop}
 }
-function updateOperationLabel(operation: UpdateOperation){if(operation.status==='running')return adminMessage("processing");if(operation.status==='failed')return adminMessage("failed");if(operation.outcome&&operation.outcome.complete)return adminMessage("completedSuccessfully");return operation.outcome&&operation.outcome.updater==='activating'?adminMessage("applicationUpdatedWaitingForUpdaterTo"):adminMessage("applicationUpdatedCheckUpdater")}
+function updateOperationLabel(operation: UpdateOperation) {
+  if (operation.status === "running") return adminMessage("processing");
+  if (operation.status === "failed")
+    return adminMessage(
+      operation.outcome?.application === "interrupted"
+        ? "applicationUpdateInterrupted"
+        : "failed",
+    );
+  if (operation.outcome?.complete)
+    return adminMessage("completedSuccessfully");
+  return adminMessage(
+    operation.outcome?.updater === "activating"
+      ? "applicationUpdatedWaitingForUpdaterTo"
+      : "applicationUpdatedCheckUpdater",
+  );
+}
 function renderUpdateOperation(operation: UpdateOperation | null,reconnecting=false){
   const target=document.querySelector('#update-operation');if(!target||!operation)return;
   const status=reconnecting?adminMessage("reconnectingToAdminApi"):updateOperationLabel(operation);
@@ -87,7 +103,11 @@ async function updates(){
   const policyForm=("<form id=\"update-policy-form\" class=\"form-grid\"><label>"+esc(adminMessage("stableUpdates"))+"<select name=\"mode\"><option value=\"notify\"")+(policy.mode==='notify'?' selected':'')+(">"+esc(adminMessage("checkAndNotifyOnlyDefault"))+"</option><option value=\"automatic\"")+(policy.mode==='automatic'?' selected':'')+((">"+esc(adminMessage("applyAutomaticallyAfterVerification"))+"</option></select></label><label class=\"wide\">")+esc(adminMessage("reasonForTheChangeSavedIn"))+"<textarea name=\"reason\" required minlength=\"1\" maxlength=\"500\"></textarea><small>"+esc(adminMessage("doNotEnterSecretsOrApi"))+"</small></label><p class=\"wide\">"+esc(adminMessage("withAutomaticUpdatesServicesRestartAfter"))+"</p><button>"+esc(adminMessage("savePolicy"))+"</button></form>");
   const operationForm=("<form id=\"update-version-form\" class=\"form-grid\"><label>"+esc(adminMessage("versionLeaveBlankForTheLatest"))+"<input name=\"version\" pattern=\"v?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-rc\\.[1-9]\\d*)?\" placeholder=\"vX.Y.Z\"></label><small class=\"wide\">"+esc(adminMessage("releaseCandidateVersionHint"))+"</small><div class=\"actions wide\"><button type=\"button\" id=\"update-check\" class=\"secondary\">"+esc(adminMessage("checkForUpdates"))+"</button><button type=\"button\" id=\"update-apply\">"+esc(adminMessage("downloadVerifyAndUpdate"))+"</button><button type=\"button\" id=\"update-rollback\" class=\"danger\"")+(state.previousReleaseId&&state.previousRollbackCompatible?'':' disabled')+(">"+esc(adminMessage("rollBackToPrevious"))+"</button></div></form><div id=\"update-operation\" class=\"stack\" aria-live=\"polite\"></div>");
   rememberUpdateLogView();
-  out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("applicationUpdate"))+"</h1></div>")+section(adminMessage("status"),stateCards+updaterCard+toolchainDetails(state.toolchain)+unavailable+(state.lastError?("<div class=\"notice warning\"><strong>"+esc(adminMessage("applicationUpdatePreviousOperationFailed"))+"</strong><p>")+esc(state.lastError)+'</p></div>':''))+section(adminMessage("updatePolicy"),policyForm)+section(adminMessage("actions"),operationForm);
+  const lastErrorHeading =
+    state.lastOperationOutcome === "interrupted"
+      ? "applicationUpdateInterrupted"
+      : "applicationUpdatePreviousOperationFailed";
+  out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("applicationUpdate"))+"</h1></div>")+section(adminMessage("status"),stateCards+updaterCard+toolchainDetails(state.toolchain)+unavailable+(state.lastError?("<div class=\"notice warning\"><strong>"+esc(adminMessage(lastErrorHeading))+"</strong><p>")+esc(state.lastError)+'</p></div>':''))+section(adminMessage("updatePolicy"),policyForm)+section(adminMessage("actions"),operationForm);
   const version=()=>formText(new FormData(requireElement<HTMLFormElement>(document,'#update-version-form')),'version','').trim();
   const form=requireElement<HTMLFormElement>(document,'#update-policy-form');
   form.onsubmit=adminAction(async (event: SubmitEvent)=>{event.preventDefault();const data=new FormData(form),mode=formText(data,'mode'),reason=formText(data,'reason','').trim();await request('/updates/policy',{method:'POST',...jsonBody({channel:'stable',mode,reason})});ok.textContent=adminMessage("applicationUpdatePolicySaved");await updates()});
@@ -116,7 +136,15 @@ function startUpdateOperation(operation: UpdateOperation | null,signal?: AbortSi
       if(operation.status==='succeeded'){
         if(operation.outcome?.complete)ok.textContent=adminMessage("confirmedThatTheApplicationAndUpdater");
         else err.textContent=adminMessage("theApplicationHasBeenUpdatedUpdater");
-      }else err.textContent=operation.error||adminMessage("applicationUpdateOperationFailed");
+      } else {
+        err.textContent =
+          operation.error ||
+          adminMessage(
+            operation.outcome?.application === "interrupted"
+              ? "applicationUpdateInterrupted"
+              : "applicationUpdateOperationFailed",
+          );
+      }
       await updates();
     }
   }))();
