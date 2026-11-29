@@ -60,6 +60,9 @@ Admin API additionally requires `owner` or `admin`. Admin CLI authenticates with
 an independent `lra_` key before browser logic, so it does not depend on an IdP,
 cookies, or Cloudflare headers.
 
+The [App API route inventory](docs/app-api-routes.md) lists the operations
+mounted for the user Web application.
+
 `admin-local` is the intentional direct-SQL recovery exception. Normal runtime SQL is owned by database repositories and business operations live in services.
 
 ## Host update boundary
