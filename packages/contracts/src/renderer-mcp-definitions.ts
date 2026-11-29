@@ -2398,6 +2398,12 @@ export function rendererMcpResourceDefinitions(
 
 export const rendererAuthoringRequestBytes = 8 * 1024 * 1024;
 
+const requestJobPdfInspectionRoute = {
+  method: "POST",
+  resource: "job",
+  suffix: "/pdf-inspection",
+} as const;
+
 export const rendererApiAuthoringRoutes = {
   get_project_document_state: {
     method: "GET",
@@ -2475,11 +2481,7 @@ export const rendererApiAuthoringRoutes = {
     resource: "job",
     suffix: "/pdf-inspection",
   },
-  request_render_quality_report: {
-    method: "POST",
-    resource: "job",
-    suffix: "/pdf-inspection",
-  },
+  request_render_quality_report: requestJobPdfInspectionRoute,
   get_renderer_capabilities: {
     method: "GET",
     resource: "collection",
@@ -2532,6 +2534,7 @@ export const rendererApiAuthoringRoutes = {
     suffix: "/diagnostics",
   },
   read_render_log: { method: "GET", resource: "job", suffix: "/log" },
+  get_render_preview_pages: requestJobPdfInspectionRoute,
   get_render_preview_crop: {
     method: "POST",
     resource: "job",
