@@ -14,6 +14,7 @@ export function appBrowserConfig(locale: DisplayLocale): AppBrowserConfig {
       canceled: labels.cancellationRequested,
       delete: labels.deleteJob,
       deleteConfirmation: labels.theInputPdfLogsAndPreviews,
+      details: labels.jobDetails,
       retry: labels.runAgain,
     },
   };
