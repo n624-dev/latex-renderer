@@ -72,6 +72,8 @@ const diagnosticPhases = Object.freeze([
 ]);
 const installationJournal =
   "/etc/latex-renderer/installation-transaction/journal.json";
+// TimeoutStartSec for the Admin API and Remote MCP notify services.
+const ownerStartupBudgetMs = 30_000;
 let failurePhase = "arguments";
 
 // Only trusted operation stages may enter stderr. Never format an exception,
@@ -283,12 +285,11 @@ export function createAuthenticationChangeHost(setupOperation = true) {
       let state = httpUnitProperties(unit, systemctl);
       // An incoming request can be completing ExecStartPre after its socket
       // reopens. Wait for a definite backend state before checking readiness.
-      for (
-        let attempt = 0;
-        attempt < 20 && state.ActiveState === "activating";
-        attempt++
-      ) {
-        await delay(250);
+      const deadline = globalThis.performance.now() + ownerStartupBudgetMs;
+      while (state.ActiveState === "activating") {
+        const remaining = deadline - globalThis.performance.now();
+        if (remaining <= 0) break;
+        await delay(Math.min(250, remaining));
         state = httpUnitProperties(unit, systemctl);
       }
       const { LoadState, ActiveState, UnitFileState, SubState } = state;

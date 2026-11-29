@@ -37,6 +37,7 @@ import { ownerPasswordPepperPath } from "./server-setup-provision-owner.mjs";
 import {
   derivePassword,
   parsePasswordHash,
+  validPasswordPepper,
 } from "../../packages/auth/src/password-kdf.mjs";
 import { ServerSetupSecrets } from "./server-setup-secrets.mjs";
 import { applicationDatabaseIdentity } from "./application-database-file.mjs";
@@ -406,7 +407,8 @@ export async function provisionSetupOwner(
     if (!parsed) throw new Error("Invalid committed Owner password hash");
     const pepper = await readFile(pepperPath);
     try {
-      if (pepper.length !== 32) throw new Error("Invalid password pepper");
+      if (!validPasswordPepper(pepper))
+        throw new Error("Invalid password pepper");
       const actual = await derivePassword(
         request.password,
         parsed.salt,

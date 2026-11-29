@@ -29,6 +29,7 @@ import {
   encodePasswordHash,
   parsePasswordHash,
   passwordMeetsPolicy,
+  validPasswordPepper,
 } from "./password-kdf.mjs";
 
 export const SESSION_COOKIE = "__Host-latex_renderer_session";
@@ -166,10 +167,7 @@ export class BrowserAuthenticationService {
       this.externalIssuer = this.oidc.issuer;
     }
     if (this.isMethodEnabled("password")) {
-      if (
-        options.passwordPepper === undefined ||
-        options.passwordPepper.length < 32
-      )
+      if (!validPasswordPepper(options.passwordPepper))
         throw new Error("A password pepper of at least 32 bytes is required");
       this.passwordPepper = Buffer.from(options.passwordPepper);
       const salt = createHash("sha256")

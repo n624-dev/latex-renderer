@@ -187,6 +187,52 @@ describe("read-only prepared-host network boundary", () => {
       assertServerSetupSockets(wildcard + "\n" + foreign, candidate, options),
     ).toThrow("HTTPS listener is already occupied");
   });
+  it("allows renewal on managed IPv6 loopback alongside an IPv4 wildcard", () => {
+    const cgroup = "/system.slice/latex-renderer-ingress.service";
+    const managed = row("[::1]", 443) + ` cgroup:${cgroup}`;
+    const candidate = { ...ingress, listenAddress: "::1" };
+    const options = { checkIngressPort: true, stoppingIngressCgroup: cgroup };
+    expect(() =>
+      assertServerSetupSockets(
+        managed + "\n" + row("0.0.0.0", 443),
+        candidate,
+        options,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertServerSetupSockets(
+        managed + "\n" + row("[::]", 443) + " v6only:1",
+        candidate,
+        options,
+      ),
+    ).toThrow("HTTPS listener is already occupied");
+  });
+  it("uses the socket's IPv6-only flag for wildcard conflicts with IPv4", () => {
+    const options = { checkIngressPort: true };
+    expect(() =>
+      assertServerSetupSockets(
+        row("[::]", 443) + " v6only:1",
+        ingress,
+        options,
+      ),
+    ).not.toThrow();
+    for (const wildcard of ["[::]", "*"])
+      expect(() =>
+        assertServerSetupSockets(
+          row(wildcard, 443) + " v6only:0",
+          ingress,
+          options,
+        ),
+      ).toThrow("HTTPS listener is already occupied");
+    const ipv6Wildcard = validateServerIngressReview({
+      ...ingress,
+      accessScope: "internet",
+      listenAddress: "::",
+    });
+    expect(() =>
+      assertServerSetupSockets(row("0.0.0.0", 443), ipv6Wildcard, options),
+    ).not.toThrow();
+  });
   it("requires all selected private backends before declaring setup healthy", () => {
     const ports = [3100, 3101, 3102, 3103, 3104, 3105, 3110];
     const sockets = ports.map((port) => row("127.0.0.1", port)).join("\n");

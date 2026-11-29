@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, realpath, rename, unlink } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rename,
+  unlink,
+} from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { oidcSecretSlot } from "./server-install-files.mjs";
@@ -205,6 +213,21 @@ const ownerConsumerUnits = authenticationUnits.flatMap((unit) => [
   unit.replace(/\.service$/, ".socket"),
   unit,
 ]);
+const ownerPersistentEnablement = ["enabled", "disabled", "static", "masked"];
+const ownerRuntimeEnablement = ["enabled-runtime", "masked-runtime"];
+const ownerEnablement = [
+  ...ownerPersistentEnablement,
+  ...ownerRuntimeEnablement,
+];
+const bootIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+
+async function readBootId() {
+  const bootId = (
+    await readFile("/proc/sys/kernel/random/boot_id", "utf8")
+  ).trim();
+  if (!bootIdPattern.test(bootId)) throw new Error("Invalid boot identity");
+  return bootId;
+}
 
 function checkedOwnerConsumerStates(states, units) {
   if (
@@ -218,14 +241,7 @@ function checkedOwnerConsumerStates(states, units) {
         !state ||
         Object.keys(state).sort().join(",") !== "active,enabled" ||
         typeof state.active !== "boolean" ||
-        ![
-          "enabled",
-          "enabled-runtime",
-          "disabled",
-          "static",
-          "masked",
-          "masked-runtime",
-        ].includes(state.enabled),
+        !ownerEnablement.includes(state.enabled),
     ) ||
     units.some((unit) => !Object.hasOwn(states, unit))
   )
@@ -238,7 +254,9 @@ function checkedJournal(value) {
     Object.keys(value).sort().join(",") !==
       (value.format === 3
         ? Object.hasOwn(value, "consumerStates")
-          ? "after,before,consumerStates,format,phase,secretAfter,secretBefore"
+          ? Object.hasOwn(value, "bootId")
+            ? "after,before,bootId,consumerStates,format,phase,secretAfter,secretBefore"
+            : "after,before,consumerStates,format,phase,secretAfter,secretBefore"
           : "after,before,format,phase,secretAfter,secretBefore"
         : "after,before,format,phase") ||
     ![1, 2, 3].includes(value.format) ||
@@ -253,6 +271,9 @@ function checkedJournal(value) {
   if (value.format === 3) {
     if (
       value.before !== value.after ||
+      (Object.hasOwn(value, "bootId") &&
+        (typeof value.bootId !== "string" ||
+          !bootIdPattern.test(value.bootId))) ||
       !(
         value.secretBefore === null ||
         (typeof value.secretBefore === "string" &&
@@ -546,7 +567,7 @@ async function ownerConsumerStates(host, units) {
   return states;
 }
 
-async function restoreOwnerConsumers(host, states, contents) {
+async function restoreOwnerConsumers(host, states, contents, rebooted = false) {
   // Start/stop the exact native units. The logical start adapter can change
   // boot links and can replace a running service with a socket-only listener.
   for (const active of [false, true])
@@ -560,9 +581,16 @@ async function restoreOwnerConsumers(host, states, contents) {
     const listeningSocket =
       unit.endsWith(".service") &&
       states[unit.replace(/\.service$/, ".socket")]?.active;
+    // /run unit links expire on reboot. A runtime mask can hide permanent
+    // enablement, while runtime enablement cannot hide a permanent mask.
+    const expiredEnablement =
+      rebooted &&
+      ownerRuntimeEnablement.includes(expected.enabled) &&
+      ownerPersistentEnablement.includes(current?.enabled) &&
+      (current.enabled !== "masked" || expected.enabled === "masked-runtime");
     if (
       !current ||
-      current.enabled !== expected.enabled ||
+      (current.enabled !== expected.enabled && !expiredEnablement) ||
       (listeningSocket && current.failed) ||
       (!listeningSocket && current.active !== expected.active)
     )
@@ -624,6 +652,8 @@ export async function recoverAuthenticationChange(
             host,
             journal.consumerStates,
             journal.before,
+            journal.bootId !== undefined &&
+              journal.bootId !== (await readBootId()),
           );
         else await startConsumers(host, journal.before, units, restoring);
       }
@@ -709,7 +739,15 @@ export async function applyOwnerPreparation(store, host, plan, provision) {
   const consumerStates = units.length
     ? await ownerConsumerStates(host, units)
     : {};
-  const journal = checkedJournal({ ...change, consumerStates });
+  const journal = checkedJournal({
+    ...change,
+    consumerStates,
+    ...(Object.values(consumerStates).some((state) =>
+      ownerRuntimeEnablement.includes(state.enabled),
+    )
+      ? { bootId: await readBootId() }
+      : {}),
+  });
   await store.saveJournal(journal);
   try {
     await stopConsumers(host, units);

@@ -1,6 +1,65 @@
 import { spawnSync } from "node:child_process";
-import { describe, expect, it } from "vitest";
-import { authenticationFailureDiagnostic } from "../deploy/scripts/configure-authentication.mjs";
+import { describe, expect, it, vi } from "vitest";
+import {
+  authenticationFailureDiagnostic,
+  createAuthenticationChangeHost,
+} from "../deploy/scripts/configure-authentication.mjs";
+
+const { execFileSync, delay } = vi.hoisted(() => ({
+  execFileSync: vi.fn<(file: string, args: string[]) => string>(),
+  delay: vi.fn<(ms: number) => Promise<void>>(),
+}));
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof import("node:child_process")>()),
+  execFileSync,
+}));
+vi.mock("node:timers/promises", async (original) => ({
+  ...(await original<typeof import("node:timers/promises")>()),
+  setTimeout: delay,
+}));
+
+describe("socket-triggered Owner consumer startup", () => {
+  it.each([10_000, 31_000])(
+    "allows the service startup budget for readiness at %d ms",
+    async (readyAt) => {
+      let elapsed = 0;
+      const now = vi
+        .spyOn(globalThis.performance, "now")
+        .mockImplementation(() => elapsed);
+      delay.mockImplementation((ms) => {
+        elapsed += ms;
+        return Promise.resolve();
+      });
+      execFileSync.mockImplementation((file, args) => {
+        if (file === "/usr/bin/getent") return "latex-renderer:x:123:\n";
+        expect(file).toBe("/usr/bin/systemctl");
+        expect(args[0]).toBe("show");
+        expect(args.at(-1)).toBe("latex-renderer-admin-api.service");
+        return `LoadState=loaded\nUnitFileState=disabled\nActiveState=${elapsed >= readyAt ? "active" : "activating"}\n`;
+      });
+      try {
+        const { host } = createAuthenticationChangeHost(false);
+        const status = host.ownerUnitStatus?.(
+          "latex-renderer-admin-api.service",
+        );
+        if (readyAt === 10_000) {
+          await expect(status).resolves.toMatchObject({
+            active: true,
+            failed: false,
+          });
+          expect(elapsed).toBe(readyAt);
+        } else {
+          await expect(status).rejects.toThrow(
+            "Owner consumer state is indeterminate",
+          );
+          expect(elapsed).toBe(30_000);
+        }
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
+});
 
 describe("bounded private authentication operation diagnostics", () => {
   it.each([

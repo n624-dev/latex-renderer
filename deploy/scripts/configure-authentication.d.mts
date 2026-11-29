@@ -1,5 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProductionAuthenticationPlan } from "../../packages/server-setup-core/src/index.mjs";
+import type {
+  AuthenticationChangeHost,
+  AuthenticationChangeStore,
+} from "./authentication-change.mjs";
+export function createAuthenticationChangeHost(setupOperation?: boolean): {
+  store: AuthenticationChangeStore;
+  host: AuthenticationChangeHost;
+  gid: number;
+};
 export function authenticationFailureDiagnostic(phase: unknown): string;
 export function authenticationChangeStatus(): Promise<{
   format: 1 | 2 | 3;

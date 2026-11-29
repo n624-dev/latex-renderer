@@ -45,6 +45,7 @@ export interface AuthenticationJournal {
   format: 1 | 2 | 3;
   phase: "pending" | "committed" | "restoring-activation";
   consumerStates?: Record<string, OwnerConsumerState>;
+  bootId?: string;
   secretBefore?: string | null;
   secretAfter?: string;
   before: string;
