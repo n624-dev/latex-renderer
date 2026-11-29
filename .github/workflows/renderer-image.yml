@@ -18,6 +18,8 @@ on:
       - "tests/helpers/source-pipeline.ts"
       - "tests/source-pipeline-e2e.test.ts"
       - "tests/independent-svg-pipeline.test.ts"
+      - "tests/staged-preview-failure.test.ts"
+      - "tests/saved-pdf-inspection-retry.test.ts"
       - "vitest.source-pipeline.config.ts"
       - ".github/workflows/renderer-image.yml"
   push:
@@ -38,6 +40,8 @@ on:
       - "tests/helpers/source-pipeline.ts"
       - "tests/source-pipeline-e2e.test.ts"
       - "tests/independent-svg-pipeline.test.ts"
+      - "tests/staged-preview-failure.test.ts"
+      - "tests/saved-pdf-inspection-retry.test.ts"
       - "vitest.source-pipeline.config.ts"
       - ".github/workflows/renderer-image.yml"
   workflow_dispatch:
