@@ -162,14 +162,15 @@ function editorHarness(
   };
 }
 
-it("keeps every locked Vite copy on the patched 8.3 series", () => {
+it("keeps every locked Vite copy at or above the patched 8.3.5 release", () => {
   const lock = readFileSync("pnpm-lock.yaml", "utf8");
   const versions = [...lock.matchAll(/^ {2}vite@(\d+)\.(\d+)\.(\d+):/gm)];
   expect(versions.length).toBeGreaterThan(0);
   for (const [, major, minor, patch] of versions) {
     expect(major).toBe("8");
-    expect(minor).toBe("3");
-    expect(Number(patch)).toBeGreaterThanOrEqual(5);
+    const atLeastPatched =
+      Number(minor) > 3 || (Number(minor) === 3 && Number(patch) >= 5);
+    expect(atLeastPatched).toBe(true);
   }
   expect(bundle).toContain("/launch-editor@2.14.2/");
   expect(bundle).not.toContain("/launch-editor@2.14.1/");
