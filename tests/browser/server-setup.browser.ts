@@ -82,7 +82,7 @@ async function fixture(
 }
 
 describe("real server-settings Web flow", () => {
-  it("reviews distinct MiB memory limits and a backup preset", async () => {
+  it("reviews distinct MiB memory limits, a backup preset and destination reserve", async () => {
     const f = await fixture();
     const schedule = f.page.locator("#setting-backupSchedule");
     expect(await schedule.inputValue()).toBe("daily");
@@ -92,6 +92,12 @@ describe("real server-settings Web flow", () => {
       "毎週",
     ]);
     await schedule.selectOption({ label: "毎週" });
+    const reserve = f.page.locator(
+      "[id='setting-backupPreflight.destinationReserveBytes']",
+    );
+    await reserve.locator("xpath=ancestor::details").locator("summary").click();
+    expect(await reserve.inputValue()).toBe("0");
+    await reserve.fill("65536");
     await f.page
       .getByRole("spinbutton", {
         name: "開始に必要な空きRAM（MiB）",
@@ -112,6 +118,9 @@ describe("real server-settings Web flow", () => {
       .click();
     await f.page.locator("#confirmation").waitFor({ state: "visible" });
     expect(f.preview.mock.calls[0]?.[0].backupSchedule).toBe("weekly");
+    expect(f.preview.mock.calls[0]?.[0].backupPreflight).toEqual({
+      destinationReserveBytes: 65536,
+    });
     expect(await f.page.locator("#summary").textContent()).toContain(
       "毎日 → 毎週",
     );
@@ -230,9 +239,14 @@ describe("real server-settings Web flow", () => {
         session: sessionStorage.length,
       })),
     ).toEqual({ local: 0, session: 0 });
-    expect(await f.page.locator("#limits input").count()).toBe(
-      Object.keys(model().runtime.limits).length,
-    );
+    expect(
+      await f.page
+        .locator("#limits input:not([id^='setting-backupPreflight.'])")
+        .count(),
+    ).toBe(Object.keys(model().runtime.limits).length);
+    expect(
+      await f.page.locator("#limits [id^='setting-backupPreflight.']").count(),
+    ).toBe(2);
     expect(f.apply).not.toHaveBeenCalled();
     expect(f.errors).toEqual([]);
   });

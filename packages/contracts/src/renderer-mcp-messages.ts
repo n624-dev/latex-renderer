@@ -8,8 +8,9 @@ export const rendererMcpEnglishMessages = {
     "Removed revision references: {revisions}. Estimated Source bytes eligible for later cleanup: {bytes}.",
   revisionCleanupResultUnavailable: "No cleanup confirmation result is available.",
   probeDocumentRequirements:
-    "Queue a small synthetic document in the selected engine and repeat the same input for results. No Project, source upload, or render history is created. For fontFaces, supply exact PostScript names such as LMRoman10-Bold and optional characters. LuaLaTeX checks each face and renders isolated code points. Shaping, variation sequences, and face checks on other engines are unchecked.",
+    "Queue a small synthetic document in the selected engine and repeat the same input for results. No Project, source upload, or render history is created. For fontFaces, supply exact PostScript names such as LMRoman10-Bold and optional characters. In LuaLaTeX, set math on a face to check for OpenType MATH data separately from loading the face and rendering isolated code points. Shaping, variation sequences, and face checks on other engines are unchecked.",
   probeFontFaceOutcome: "Font face {name} ({outcome}).",
+  probeFontMathOutcome: " OpenType MATH data {outcome}.",
   revisionBundleDescription:
     "Direct Remote MCP also provides a ZIP with the PDF, the saved Source ZIP, the production manifest and any completed quality report.",
   revisionBundleLink:

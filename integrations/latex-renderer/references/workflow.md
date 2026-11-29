@@ -15,6 +15,8 @@ For a CLI installation that exposes the legacy command, use `latex-render` in pl
 
 On a compatible server, use `check_document_requirements` before rendering. For an owned Job, use `get_render_diagnostics` and `read_render_log` to inspect a failure. Use `retry_render` to queue a new Job with the same Source, or `retry_svg_render` with an idempotency key to retry only SVG conversion and preserve the PDF.
 
+To compare one file across two saved revisions of your Project, check the tool list and `get_renderer_capabilities` for `get_project_revision_diff`. Use the revision IDs from `get_project` as `before.revisionId` and `after.revisionId`, and find the path with `list_project_revision_files`. Follow the UTF-16 `nextOffset` until null. The comparison marks binary files and reads up to 1 MiB of text per revision. The server requires `render:project:read`. If the connection supports only revision reads or downloads, read both versions with `get_project_revision_file` or save both Source ZIPs with `get_project_revision_downloads` and compare them locally.
+
 Expected files include `job.json`, `result.pdf`, `errors.json`, `compile.log`, and preview PNGs. A failed job may omit `result.pdf` while still providing diagnostics.
 
 To review an existing PDF in Codex, inspect the local file. Record its SHA-256. If installed, use `qpdf --check` for structure and `qpdf --json --json-key=outlines` for bookmarks. Poppler tools can read page dimensions (`pdfinfo`), embedded fonts (`pdffonts`), text (`pdftotext`), and preview images (`pdftoppm`). Request specific pages and magnify small formulas, table labels, or figures. Clean up generated preview files after the review. Report any checks you could not run.

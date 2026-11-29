@@ -210,6 +210,15 @@ Setup Web or CUI, or pass `--set backupSchedule=weekly` to `config preview` and 
 approved `config apply`. The presets use server time. `daily` runs at 02:15 by
 default, `every-12-hours` runs at 02:15 and 14:15, and `weekly` runs on Sunday at 02:15.
 
+For initial, existing, or Ingress setup, use the advanced **Capacity and time
+limits** fields or set `backupPreflight.temporaryReserveBytes` and
+`backupPreflight.destinationReserveBytes` in `config preview` and the approved
+`config apply`. Each value is a whole number of bytes from `0` to
+`9007199254740991`. The default is `0` for each, so the estimated backup size
+still determines the minimum. `--reset` restores that default. The backup
+service reads the settings from the host profile each time it starts. A change
+limited to the reserves in `existing` scope needs no service restart.
+
 ### Initial installation and Ingress
 
 For initial custom HTTPS, provide the origin, deployment account, first Owner

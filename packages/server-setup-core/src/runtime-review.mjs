@@ -8,6 +8,12 @@ import { isAbsolute, normalize } from "node:path";
 import { profileRecord, profileText } from "./profile-shape.mjs";
 import { parseEnvironmentFile } from "./production-profile.mjs";
 import {
+  backupPreflightEnvironment,
+  backupPreflightFromEnvironment,
+  DEFAULT_BACKUP_PREFLIGHT,
+  validateBackupPreflight,
+} from "./backup-preflight.mjs";
+import {
   BACKUP_SCHEDULE_KEY,
   DEFAULT_BACKUP_SCHEDULE,
   importBackupSchedule,
@@ -197,6 +203,7 @@ export function validateServerSetupReview(input) {
     "runtime",
     "idle",
     "backupSchedule",
+    "backupPreflight",
   ]);
   if (model.format !== 4)
     throw new Error("Server setup review requires format 4");
@@ -210,10 +217,16 @@ export function validateServerSetupReview(input) {
     ...(Object.hasOwn(model, "backupSchedule")
       ? { backupSchedule: validateBackupSchedule(model.backupSchedule) }
       : {}),
+    ...(Object.hasOwn(model, "backupPreflight")
+      ? { backupPreflight: validateBackupPreflight(model.backupPreflight) }
+      : {}),
   });
 }
 export function importServerSetupReview(contents) {
   const backupSchedule = importBackupSchedule(contents);
+  const backupPreflight = backupPreflightFromEnvironment(
+    parseEnvironmentFile(contents),
+  );
   return validateServerSetupReview({
     format: 4,
     deployment: importServerSetupDeploymentReview(contents),
@@ -224,6 +237,7 @@ export function importServerSetupReview(contents) {
       ? { idle: importServerIdleReview(contents) }
       : {}),
     ...(backupSchedule === undefined ? {} : { backupSchedule }),
+    ...(backupPreflight === undefined ? {} : { backupPreflight }),
   });
 }
 export function serverSetupReviewEnvironment(input) {
@@ -235,16 +249,21 @@ export function serverSetupReviewEnvironment(input) {
     ...(model.backupSchedule
       ? [[BACKUP_SCHEDULE_KEY, model.backupSchedule]]
       : []),
+    ...backupPreflightEnvironment(model.backupPreflight),
   ]);
 }
 
-// Keep the host's idle policy and backup schedule when older frontends omit them.
+// Keep the host's idle and backup settings when older frontends omit them.
 // Provider allowlists and client networks carry no ordering semantics.
 export function sameServerSetupReview(before, after) {
   const left = validateServerSetupReview(before);
   const right = validateServerSetupReview(after);
   const idle = left.idle ?? validateServerIdleReview({});
   const backupSchedule = left.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE;
+  const backupPreflight = {
+    ...DEFAULT_BACKUP_PREFLIGHT,
+    ...left.backupPreflight,
+  };
   const effective = (review) => {
     const profile = review.deployment.authentication;
     const auth = profile.authentication;
@@ -254,6 +273,7 @@ export function sameServerSetupReview(before, after) {
       runtime: review.runtime,
       idle: review.idle ?? idle,
       backupSchedule: review.backupSchedule ?? backupSchedule,
+      backupPreflight: { ...backupPreflight, ...review.backupPreflight },
       deployment: {
         ...review.deployment,
         authentication: {

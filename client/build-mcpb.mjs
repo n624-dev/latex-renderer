@@ -48,6 +48,7 @@ const repository = resolve(import.meta.dirname, ".."),
     ),
     "@latex-renderer/contracts/authoring-guide": join(repository, "packages/contracts/src/authoring-guide.ts"),
     "@latex-renderer/contracts/renderer-mcp-definitions": join(repository, "packages/contracts/src/renderer-mcp-definitions.ts"),
+    "@latex-renderer/contracts/renderer-mcp-messages": join(repository, "packages/contracts/src/renderer-mcp-messages.ts"),
     "@latex-renderer/mcp-core": join(
       repository,
       "packages/mcp-core/src/index.ts",

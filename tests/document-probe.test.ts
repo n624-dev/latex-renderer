@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
+import { modelReadableContent } from "../apps/remote-mcp/src/mcp-tool-output.js";
 import * as rendererStage from "../apps/renderer-worker/src/renderer-stage.js";
 import {
   documentProbeSource,
@@ -23,6 +24,8 @@ const probeOperation = "probe_document_requirements";
 const { outputSchema } = rendererMcpToolDefinitions(1)[probeOperation];
 const bold = { postScriptName: "LMRoman10-Bold", characters: "A字\uFE0F🙂A" };
 const missing = { postScriptName: "Missing-Italic", characters: "Z" };
+const textFaceForMath = { ...bold, math: true };
+const mathFace = { postScriptName: "LatinModernMath-Regular", math: true };
 
 describe("isolated document requirements probe", () => {
   it("generates a bounded synthetic Japanese and mathematics fixture", () => {
@@ -76,6 +79,38 @@ describe("isolated document requirements probe", () => {
       String.raw`\font\DocumentProbeFont={name:LMRoman10-Bold}`,
     );
     expect(source).toContain("ipairs({37,123,125,92,35,-1,128578})");
+    expect(source).not.toContain("metadata.math");
+  });
+
+  it("leaves math unchecked for an old font report without math evidence", () => {
+    const input = documentProbeSchema.parse({
+      engine: "lualatex",
+      fontFaces: [mathFace],
+    });
+    expect(
+      documentProbeEvidence(
+        { status: "ready", result_code: `${documentProbeFontReportPrefix}L` },
+        input,
+      ),
+    ).toMatchObject({
+      outcome: "compiled",
+      fontFaces: [{ load: "loaded", mathSupport: "not_checked" }],
+    });
+  });
+
+  it("reports math evidence alongside face loading in MCP text", () => {
+    const evidence = documentProbeEvidence(
+      { status: "ready", result_code: `${documentProbeFontReportPrefix}L:M` },
+      documentProbeSchema.parse({
+        engine: "lualatex",
+        fontFaces: [{ postScriptName: bold.postScriptName, math: true }],
+      }),
+    );
+    const [content] = modelReadableContent("en", probeOperation, { evidence });
+    if (content?.type !== "text") throw new Error("Expected MCP text output");
+    expect(content.text).toContain(
+      'Font face "LMRoman10-Bold" (loaded). OpenType MATH data missing.',
+    );
   });
 
   it("decodes failed and unverified face loads separately", () => {
@@ -141,21 +176,55 @@ describe("isolated document requirements probe", () => {
       ],
     },
     {
-      name: "incomplete final face evidence",
-      fontFaces: [missing],
+      name: "OpenType MATH independently of a successful font load and glyph render",
+      fontFaces: [textFaceForMath, mathFace, { ...missing, math: true }],
       exitCode: 0,
       pdf: "%PDF-1.7\n",
-      fontLog: "LR-FONT-PROBE-1 0 L\n",
+      fontLog: "LR-FONT-PROBE-1 0 LGMUM:M\nLR-FONT-PROBE-1 1 L:P\nLR-FONT-PROBE-1 2 F\n",
+      outcome: "compiled",
+      code: "DOCUMENT_PROBE_COMPILED",
+      fontResults: [
+        {
+          postScriptName: bold.postScriptName,
+          load: "loaded",
+          mathSupport: "missing",
+          glyphs: [
+            { codePoint: "U+0041", outcome: "rendered" },
+            { codePoint: "U+5B57", outcome: "missing_glyph" },
+            { codePoint: "U+FE0F", outcome: "not_checked" },
+            { codePoint: "U+1F642", outcome: "missing_glyph" },
+          ],
+        },
+        {
+          postScriptName: mathFace.postScriptName,
+          load: "loaded",
+          mathSupport: "present",
+          glyphs: [],
+        },
+        {
+          postScriptName: missing.postScriptName,
+          load: "load_failed",
+          mathSupport: "not_checked",
+          glyphs: [{ codePoint: "U+005A", outcome: "not_checked" }],
+        },
+      ],
+    },
+    {
+      name: "incomplete final face evidence",
+      fontFaces: [{ ...missing, math: true }],
+      exitCode: 0,
+      pdf: "%PDF-1.7\n",
+      fontLog: "LR-FONT-PROBE-1 0 L:P\n",
       outcome: "compiled",
       code: "DOCUMENT_PROBE_COMPILED",
     },
     {
       name: "engine without exact face verification",
       engine: "xelatex" as const,
-      fontFaces: [missing],
+      fontFaces: [{ ...missing, math: true }],
       exitCode: 0,
       pdf: "%PDF-1.7\n",
-      fontLog: "LR-FONT-PROBE-1 0 LG\n",
+      fontLog: "LR-FONT-PROBE-1 0 LG:P\n",
       outcome: "compiled",
       code: "DOCUMENT_PROBE_COMPILED",
     },
@@ -211,7 +280,7 @@ describe("isolated document requirements probe", () => {
     },
     {
       name: "Runtime compile timeout",
-      fontFaces: [missing],
+      fontFaces: [{ ...missing, math: true }],
       exitCode: 81,
       outcome: "timeout",
       code: "DOCUMENT_PROBE_TIMEOUT",
@@ -270,9 +339,10 @@ describe("isolated document requirements probe", () => {
       };
       const queued = poll();
       if (!queued) throw new Error("Probe result was not returned");
-      const pendingFaces = input.fontFaces?.map(({ postScriptName }) => ({
+      const pendingFaces = input.fontFaces?.map(({ postScriptName, math }) => ({
         postScriptName,
         load: "not_checked",
+        ...(math === true && { mathSupport: "not_checked" }),
       }));
       expect(queued).toMatchObject({
         state: "queued",
@@ -382,7 +452,12 @@ describe("isolated document requirements probe", () => {
       );
       expect(otherEngine.id).not.toBe(first.id);
       expect(otherEngine.fingerprint).not.toBe(first.fingerprint);
-      const fingerprints = [bold, { ...bold, characters: "B" }, missing].map(
+      const fingerprints = [
+        bold,
+        { ...bold, characters: "B" },
+        missing,
+        textFaceForMath,
+      ].map(
         (face) =>
           db.documentProbes.request(
             "user_fixture",
@@ -394,7 +469,7 @@ describe("isolated document requirements probe", () => {
             time,
           ).fingerprint,
       );
-      expect(new Set([first.fingerprint, ...fingerprints]).size).toBe(4);
+      expect(new Set([first.fingerprint, ...fingerprints]).size).toBe(5);
       const claimed = db.documentProbes.claim("worker-one", time);
       if (!claimed) throw new Error("Probe was not claimed");
       expect(db.documentProbes.claim("worker-two", time)).toBeUndefined();

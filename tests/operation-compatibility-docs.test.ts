@@ -22,6 +22,7 @@ function registeredTools(path: string): string[] {
 
 const localProjectScopes = new Map([
   ["get_project_revision_downloads", "render:project:read"],
+  ["get_project_revision_diff", "render:project:read"],
   ["get_project_document_state", "render:project:state:read"],
   ["update_project_document_conditions", "render:project:state:write"],
   ["adopt_project_revision", "render:project:state:write"],

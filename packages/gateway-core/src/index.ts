@@ -1,6 +1,8 @@
 const MAX_JSON_BYTES = 1024;
 const MAX_REQUIREMENTS_JSON_BYTES = 64 * 1024;
 const MAX_PROJECT_JSON_BYTES = 4096;
+// The shared diff contract allows long paths that can expand in UTF-8 or JSON.
+const MAX_REVISION_DIFF_JSON_BYTES = 8 * 1024;
 const MAX_DRAFT_EDIT_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_PROJECT_STATE_JSON_BYTES = 1024 * 1024;
 // One page can contain twenty reviews with up to 100 checks each.
@@ -38,9 +40,11 @@ export async function proxyGatewayJson(input: {
       ? MAX_PROJECT_STATE_JSON_BYTES
       : input.upstreamPath.startsWith("/internal/v1/environment/")
         ? MAX_REQUIREMENTS_JSON_BYTES
-        : input.upstreamPath.startsWith("/internal/v1/projects")
-          ? MAX_PROJECT_JSON_BYTES
-          : MAX_JSON_BYTES;
+        : input.upstreamPath.endsWith("/revision-diff")
+          ? MAX_REVISION_DIFF_JSON_BYTES
+          : input.upstreamPath.startsWith("/internal/v1/projects")
+            ? MAX_PROJECT_JSON_BYTES
+            : MAX_JSON_BYTES;
   const authorization = input.request.headers.get("Authorization");
   if (authorization === null || !API_KEY.test(authorization))
     return errorResponse("UNAUTHORIZED", "Bearer API key is required", 401);
@@ -269,6 +273,7 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
   { path: `${project}/revision-cleanup/plan`, methods: ["POST"] },
   { path: `${project}/revision-cleanup/apply`, methods: ["POST"] },
   { path: `${project}/revision-cleanup/status`, methods: ["GET"] },
+  { path: `${project}/revision-diff`, methods: ["POST"] },
   { path: `${project}/revisions`, methods: ["POST"] },
   // The bare revision path has always returned 405 for a valid ID.
   { path: revision, methods: [] },

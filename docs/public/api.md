@@ -26,7 +26,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 - **API キー（`lrk_...`）を使う操作**：Source 予約、ジョブ作成、保存 Project 操作、ジョブ用トークンの再発行（`job-tickets`）、SVG 再試行
   - `render:create`：ジョブ作成、Project の作成・改名・削除・改訂保存・保存版の保護設定
   - `render:read:own`：自分のジョブ用短時間トークンの更新、Project と履歴の閲覧
-  - `render:project:read` — 保存版のファイル・Source ZIP の取得、保存量の確認、保存版整理の計画。キー発行時に明示的に選択する。
+  - `render:project:read` — 保存版のファイル・差分・Source ZIP の取得、保存量の確認、保存版整理の計画。キー発行時に明示的に選択する。
   - `render:project:state:read` — 文書条件、採用版、PDF 確認記録の閲覧。
   - `render:project:state:write` — 文書条件の変更、保存版の採用、PDF 確認の記録。
   - `render:project:delete` — 保存版整理の実行。
@@ -86,6 +86,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `POST`                     | `/api/v1/projects/{projectId}/revisions`                     | ready Source を不変の改訂として保存                                                            |
 | `GET`                      | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs`   | 指定した改訂の Job 履歴を取得                                                                  |
 | `GET`                      | `/api/v1/projects/{projectId}/revisions/{revisionId}/files`  | 保存版のファイル一覧を取得。 `path` を指定すると本文を取得                                     |
+| `POST`                     | `/api/v1/projects/{projectId}/revision-diff`                | 同じ Project の保存版2つで1つのファイルの差分を取得。続きは `nextOffset` を使用 |
 | `POST`                     | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | 指定した改訂を再レンダリング                                                                   |
 | `GET`                      | `/api/v1/projects/{projectId}/document-state`                | 文書条件、採用版、指定した保存版の変更履歴を取得 |
 | `PATCH`                    | `/api/v1/projects/{projectId}/document-state/conditions`     | 指定版の文書条件を更新 |

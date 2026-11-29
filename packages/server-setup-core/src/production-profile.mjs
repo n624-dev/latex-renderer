@@ -1,4 +1,5 @@
 import { URL } from "node:url";
+import { BACKUP_PREFLIGHT_KEYS } from "./backup-preflight.mjs";
 import { parseBrowserAuthenticationSelection } from "./browser-auth-selection.mjs";
 import {
   INGRESS_PROFILE_KEYS,
@@ -10,6 +11,7 @@ export const BACKUP_SCHEDULE_KEY = "BACKUP_SCHEDULE";
 const PROFILE_KEYS = new Set([
   ...INGRESS_PROFILE_KEYS,
   BACKUP_SCHEDULE_KEY,
+  ...Object.values(BACKUP_PREFLIGHT_KEYS),
   "ADMIN_API_URL",
   "AUTH_MODE",
   "AUTH_BACKEND",

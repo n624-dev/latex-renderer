@@ -115,6 +115,7 @@ CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-l
 | 既存サーバーのRuntime制限20項目を変更                  |        ○        |   ○    |       ○       | CUIはカテゴリから変更する項目を選択。                                                |
 | Runtime制限の実効値・設定元を確認                      |        ○        |   ○    |       ○       | 上書き解除は管理CLIの `system config reset` または管理Web。                          |
 | 初回・IngressでRuntime制限を個別入力                   |        ○        |   ○    |       ○       | 変更する制限を個別に選択。                                                           |
+| バックアップ作業領域と保存先に残す空き容量を変更       |        ○        |   ○    |       ○       | 3スコープで対応。次回のバックアップから適用。                                        |
 | 対象項目を選んで部分変更                               |        ○        |   ○    |       ○       | 非対話は `config schema` と `--set`。                                                |
 | HTTP・Worker・Managerのアイドル設定、稼働モードを変更  |        ○        |   ○    |       ○       | 3スコープで対応。Managerの有効化はCompactに連動。                                    |
 | バックアップの実行頻度を設定 | ○ | ○ | ○ | 初回・既存のRuntime設定。毎日、12時間ごと、毎週。非対話は `--set backupSchedule=PRESET`。 |

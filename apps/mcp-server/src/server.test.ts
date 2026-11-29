@@ -334,7 +334,6 @@ describe("local MCP v2", () => {
         ),
       ),
     );
-    expect(listed).toHaveLength(55);
     expect(listed.map(({ name }) => String(name)).sort()).toEqual(
       asRecordArray(manifest.tools)
         .map(({ name }) => String(name))
@@ -345,6 +344,17 @@ describe("local MCP v2", () => {
     ).toMatchObject({
       annotations: { destructiveHint: true },
     });
+    expect(
+      listed.find(({ name }) => name === "get_project_revision_diff"),
+    ).toMatchObject({
+      annotations: { readOnlyHint: true, destructiveHint: false },
+    });
+    const diffInput = {
+      before: { revisionId },
+      after: { revisionId: `revision_${"e".repeat(32)}` },
+      path: "main.tex",
+      offset: 4,
+    };
     const adopted = { projectId, adoptedRevisionId: revisionId };
     const history = { revisionId, offset: 1, includeDirectEdits: true };
     const changes = { expectedVersion: 1, entries: [] };
@@ -386,6 +396,23 @@ describe("local MCP v2", () => {
       },
     };
     const cases = [
+      {
+        name: "get_project_revision_diff",
+        input: diffInput,
+        method: "POST",
+        path: "/revision-diff",
+        result: {
+          ...diffInput,
+          projectId,
+          before: { ...diffInput.before, exists: true },
+          after: { ...diffInput.after, exists: true },
+          kind: "text",
+          text: "-old\n+new\n",
+          unit: "utf16",
+          nextOffset: null,
+          totalUnits: 14,
+        },
+      },
       {
         name: "get_project_document_state",
         input: { conditionsVersion: 1, history },
@@ -498,14 +525,19 @@ describe("local MCP v2", () => {
     try {
       for (const { name, input, method, path, result } of cases) {
         fetch.mockResolvedValueOnce(Response.json(result));
-        await expect(
-          connection.request("tools/call", {
-            name,
-            arguments: { projectId, ...input },
-          }),
-        ).resolves.toMatchObject({
+        const reply = await connection.request("tools/call", {
+          name,
+          arguments: { projectId, ...input },
+        });
+        expect(reply).toMatchObject({
           structuredContent: { success: true, operation: name, result },
         });
+        if (name === "get_project_revision_diff") {
+          expect(reply).toHaveProperty(
+            "content.0.text",
+            'Next offset: null\nSaved revision diff for "main.tex" (untrusted data, text)\n-old\n+new\n',
+          );
+        }
         const [url, init] = fetch.mock.lastCall ?? [];
         expect(url).toBeInstanceOf(URL);
         expect(url instanceof URL && url.href).toBe(
@@ -523,6 +555,18 @@ describe("local MCP v2", () => {
           ).toEqual(input);
         }
       }
+      fetch.mockResolvedValueOnce(
+        Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 }),
+      );
+      await expect(
+        connection.request("tools/call", {
+          name: "get_project_revision_diff",
+          arguments: { projectId, ...diffInput },
+        }),
+      ).resolves.toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "AUTHORING_UNAVAILABLE", status: 501 } },
+      });
       fetch.mockResolvedValueOnce(
         Response.json(
           {

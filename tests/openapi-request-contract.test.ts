@@ -307,6 +307,12 @@ const gatewayBodies: readonly ContractCase[] = [
     [{ revisionIds: [revisionId], planHash: "bad" }],
   ],
   [
+    `POST ${projectPath}/revision-diff`,
+    tools.get_project_revision_diff.inputSchema.omit({ projectId: true }),
+    [{ before: { revisionId }, after: { revisionId }, path: "main.tex" }],
+    [{ before: { revisionId }, after: { revisionId }, path: "" }],
+  ],
+  [
     `POST ${projectPath}/draft/open`,
     {
       // The URL supplies projectId and the shared schema validates the replacement dependency.

@@ -15,6 +15,11 @@ import { oidcSecretSlot } from "./server-install-files.mjs";
 import { setupManagerUnits } from "./server-setup-units.mjs";
 import { backupTimer } from "./backup-schedule.mjs";
 import {
+  backupPreflightEnvironment,
+  backupPreflightFromEnvironment,
+  DEFAULT_BACKUP_PREFLIGHT,
+} from "../../packages/server-setup-core/src/backup-preflight.mjs";
+import {
   BACKUP_SCHEDULE_KEY,
   DEFAULT_BACKUP_SCHEDULE,
   backupScheduleChanged,
@@ -62,13 +67,21 @@ export function serverSetupConsumerUnits(contents) {
 }
 export const serverSetupManagerUnits = setupManagerUnits;
 export function serverSetupChangeUnits(before, after) {
-  if (backupScheduleChanged(before, after)) {
+  const preflight = (contents) => ({
+    ...DEFAULT_BACKUP_PREFLIGHT,
+    ...backupPreflightFromEnvironment(parseEnvironmentFile(contents)),
+  });
+  if (
+    backupScheduleChanged(before, after) ||
+    JSON.stringify(preflight(before)) !== JSON.stringify(preflight(after))
+  ) {
     const previous = importServerSetupReview(before);
     const target = importServerSetupReview(after);
     if (
       sameServerSetupReview(previous, {
         ...target,
         backupSchedule: previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
+        backupPreflight: preflight(before),
       })
     )
       return [];
@@ -226,6 +239,14 @@ export function serverSetupChangeReview(
     review.deployment.authentication,
   );
   const values = serverRuntimeReviewEnvironment(review.runtime);
+  const previousPreflight = new Map(
+    backupPreflightEnvironment({
+      ...DEFAULT_BACKUP_PREFLIGHT,
+      ...previous.backupPreflight,
+    }),
+  );
+  for (const [key, value] of backupPreflightEnvironment(review.backupPreflight))
+    if (previousPreflight.get(key) !== value) values.set(key, value);
   if (
     review.backupSchedule !== undefined &&
     review.backupSchedule !==

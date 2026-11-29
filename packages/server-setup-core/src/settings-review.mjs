@@ -7,6 +7,10 @@ import { SERVER_IDLE_DEFAULTS, SERVER_IDLE_SETTINGS } from "./idle-review.mjs";
 import { LAN_HTTPS_COMMON, validateLanHttpsProvider } from "./lan-https.mjs";
 import { profileRecord } from "./profile-shape.mjs";
 import {
+  BACKUP_PREFLIGHT_KEYS,
+  DEFAULT_BACKUP_PREFLIGHT,
+} from "./backup-preflight.mjs";
+import {
   BACKUP_CALENDARS,
   BACKUP_SCHEDULE_KEY,
   DEFAULT_BACKUP_SCHEDULE,
@@ -121,6 +125,18 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
     values: Object.keys(BACKUP_CALENDARS),
     default: DEFAULT_BACKUP_SCHEDULE,
   }),
+  ...Object.fromEntries(
+    Object.entries(BACKUP_PREFLIGHT_KEYS).map(([name, environment]) => [
+      `backupPreflight.${name}`,
+      field("integer", allScopes, {
+        environment,
+        default: DEFAULT_BACKUP_PREFLIGHT[name],
+        minimum: 0,
+        maximum: Number.MAX_SAFE_INTEGER,
+        unit: "bytes",
+      }),
+    ]),
+  ),
 });
 
 function readPath(root, name) {
@@ -142,6 +158,7 @@ export function setupSettingsValues(review) {
     runtime: review.runtime.limits,
     idle: review.idle ?? SERVER_IDLE_DEFAULTS,
     backupSchedule: review.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
+    backupPreflight: { ...DEFAULT_BACKUP_PREFLIGHT, ...review.backupPreflight },
   };
   return Object.fromEntries(
     Object.keys(SERVER_SETUP_SETTINGS).map((name) => [
@@ -322,6 +339,11 @@ export function patchServerSetupReview(
     !preserveOmittedIdle ||
     base.idle !== undefined ||
     Object.keys(patch).some((name) => name.startsWith("idle."));
+  const backupPreflight = Object.fromEntries(
+    Object.keys(BACKUP_PREFLIGHT_KEYS)
+      .filter((name) => supplied(`backupPreflight.${name}`))
+      .map((name) => [name, values[`backupPreflight.${name}`]]),
+  );
   return validateServerSetupReview({
     ...base,
     deployment: {
@@ -350,6 +372,9 @@ export function patchServerSetupReview(
     ...(includeIdle ? { idle: group("idle") } : {}),
     ...(supplied("backupSchedule")
       ? { backupSchedule: values.backupSchedule }
+      : {}),
+    ...(Object.keys(backupPreflight).length
+      ? { backupPreflight: { ...base.backupPreflight, ...backupPreflight } }
       : {}),
   });
 }
@@ -390,6 +415,10 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
     {
       ...candidate,
       backupSchedule: candidate.backupSchedule ?? base?.backupSchedule,
+      backupPreflight: {
+        ...base?.backupPreflight,
+        ...candidate.backupPreflight,
+      },
     },
     overrides,
   )

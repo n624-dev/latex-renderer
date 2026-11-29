@@ -53,6 +53,10 @@ const workspaceAliases = {
     repository,
     "packages/contracts/src/renderer-mcp-definitions.ts",
   ),
+  "@latex-renderer/contracts/renderer-mcp-messages": join(
+    repository,
+    "packages/contracts/src/renderer-mcp-messages.ts",
+  ),
   "@latex-renderer/mcp-core": join(
     repository,
     "packages/mcp-core/src/index.ts",

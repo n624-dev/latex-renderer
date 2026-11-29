@@ -14,6 +14,7 @@ function checkedReview(input) {
     "runtime",
     "idle",
     "backupSchedule",
+    "backupPreflight",
   ]);
   return record.format === 4
     ? validateServerSetupReview(record)

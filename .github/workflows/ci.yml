@@ -33,6 +33,7 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile
           pnpm --filter @latex-renderer/web... --filter @latex-renderer/setup-web... \
+            --filter '@latex-renderer/admin-api^...' \
             --filter '@latex-renderer/remote-mcp^...' build
       - name: Install WebKit and its disposable-runner prerequisites
         run: |

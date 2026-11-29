@@ -59,6 +59,10 @@ const english = {
   runtime: "Capacity and time limits",
   idle: "Service lifecycle",
   advancedSettings: "Advanced settings",
+  backupTemporaryReserve: "Backup temporary space reserve",
+  backupDestinationReserve: "Backup destination space reserve",
+  backupSpaceReserveHelp:
+    "Free bytes to leave beyond the estimated space needed for the backup. A shared filesystem uses the larger reserve.",
   currentValue: "Current",
   defaultValue: "Default",
   effectiveValue: "Effective",
