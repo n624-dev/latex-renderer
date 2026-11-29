@@ -41,7 +41,7 @@ async function savedPdfFixture() {
   }
 }
 
-describe.skipIf(realPipelineImage !== undefined)(
+describe(
   "saved Job PDF inspection recovery",
   () => {
     it.each(["storage shortage", "Worker interruption"])(
@@ -49,9 +49,9 @@ describe.skipIf(realPipelineImage !== undefined)(
       async (fault) => {
         const f = await savedPdfFixture();
         const { job, pdf, inspections, config, renders } = f;
-        const convert = vi
-          .spyOn(stage, "runRendererStage")
-          .mockImplementation(
+        const convert = vi.spyOn(stage, "runRendererStage");
+        if (realPipelineImage === undefined)
+          convert.mockImplementation(
             async (_db, _config, _job, _input, output, options) => {
               expect(options.mode).toBe("inspection");
               await writeFile(join(output, "page-info"), "Pages: 1\n");
@@ -81,9 +81,10 @@ describe.skipIf(realPipelineImage !== undefined)(
           } else {
             vi.setSystemTime(new Date(defined(initial.lease_until)));
             expect(claim("competing-worker")).toBeUndefined();
+            const stopRenderer = docker.dockerStopVerified;
             const stop = vi
               .spyOn(docker, "dockerStopVerified")
-              .mockImplementationOnce(() => {
+              .mockImplementationOnce(async (name) => {
                 expect(
                   inspections.owns(
                     initial.id,
@@ -96,12 +97,16 @@ describe.skipIf(realPipelineImage !== undefined)(
                     json: "{}",
                   }),
                 ).toBe(false);
-                return Promise.resolve();
+                if (realPipelineImage !== undefined) await stopRenderer(name);
               });
-            await recoverPdfInspections(f.database, config);
-            expect(stop).toHaveBeenCalledWith(
-              docker.rendererContainerName(initial.id, 0, "inspection"),
-            );
+            try {
+              await recoverPdfInspections(f.database, config);
+              expect(stop).toHaveBeenCalledWith(
+                docker.rendererContainerName(initial.id, 0, "inspection"),
+              );
+            } finally {
+              if (realPipelineImage !== undefined) stop.mockRestore();
+            }
           }
           expect(convert).not.toHaveBeenCalled();
           const queued = defined(inspections.forArtifact(pdf));
@@ -144,6 +149,9 @@ describe.skipIf(realPipelineImage !== undefined)(
           });
           expect(request()).toEqual(ready);
           expect(inspections.forArtifact(pdf)?.id).toBe(initial.id);
+          expect(
+            f.database.artifacts.getDownloadable(job.id, "result.pdf"),
+          ).toEqual(pdf);
           expect(claim("competing-worker")).toBeUndefined();
           expect(convert).toHaveBeenCalledOnce();
         } finally {
@@ -154,7 +162,7 @@ describe.skipIf(realPipelineImage !== undefined)(
       },
     );
 
-    it.each([
+    it.skipIf(realPipelineImage !== undefined).each([
       {
         name: "exhausted transient retries",
         error: "INSUFFICIENT_STORAGE",
@@ -218,7 +226,7 @@ describe.skipIf(realPipelineImage !== undefined)(
       }
     });
 
-    it(
+    it.skipIf(realPipelineImage !== undefined)(
       "returns JOB_NOT_FOUND on a first inspection request by another user",
       async () => {
         const f = await savedPdfFixture();
@@ -235,7 +243,7 @@ describe.skipIf(realPipelineImage !== undefined)(
       },
     );
 
-    it.each([true, false])(
+    it.skipIf(realPipelineImage !== undefined).each([true, false])(
       "returns JOB_NOT_FOUND without writes on first inspection by another user (request=%s)",
       async (request) => {
         const f = await savedPdfFixture();
@@ -255,7 +263,7 @@ describe.skipIf(realPipelineImage !== undefined)(
       },
     );
 
-    it.each([undefined, "foreign-render-retry-replay"])(
+    it.skipIf(realPipelineImage !== undefined).each([undefined, "foreign-render-retry-replay"])(
       "returns JOB_NOT_FOUND without writes on a first render retry by another user (replay key=%s)",
       async (key) => {
         const f = await savedPdfFixture();
@@ -283,7 +291,7 @@ describe.skipIf(realPipelineImage !== undefined)(
       },
     );
 
-    it("enforces ownership and queue quota while allowing an identical queued retry", async () => {
+    it.skipIf(realPipelineImage !== undefined)("enforces ownership and queue quota while allowing an identical queued retry", async () => {
       const f = await savedPdfFixture();
       try {
         const request = () =>
