@@ -29,9 +29,9 @@ export function isWorkerHeartbeatFresh(at, now = Date.now()) {
   return age >= -1_000 && age <= 30_000;
 }
 
-// Volatile, non-secret liveness only. The dedicated RuntimeDirectory is owned
-// by the worker and readable, never writable, by the Web service's group.
-export function writeWorkerHealth(path, { at, mode, stopping }) {
+// Volatile liveness and aggregate queue data. The dedicated RuntimeDirectory
+// is owned by the worker and readable, never writable, by the Web service's group.
+export function writeWorkerHealth(path, { at, mode, stopping, queues }) {
   if (!workerModes.has(mode)) throw new Error("Invalid worker health mode");
   const directory = dirname(path),
     info = lstatSync(directory);
@@ -46,7 +46,7 @@ export function writeWorkerHealth(path, { at, mode, stopping }) {
   try {
     writeFileSync(
       temporary,
-      JSON.stringify({ pid: process.pid, at, mode, stopping }),
+      JSON.stringify({ pid: process.pid, at, mode, stopping, queues }),
       { mode: 0o640, flag: "wx" },
     );
     chmodSync(temporary, 0o640);
@@ -93,7 +93,16 @@ export async function readPassiveWorkerHealth() {
               ].includes(value.worker)
             )
               return fallback();
-            resolve({ operational: value.rendering, state: value.worker });
+            const health = {
+              operational: value.rendering,
+              state: value.worker,
+            };
+            if (
+              value.worker === "unavailable" &&
+              ["activation_wait", "service_failed"].includes(value.workerReason)
+            )
+              health.reason = value.workerReason;
+            resolve(health);
           } catch {
             fallback();
           }
@@ -173,10 +182,15 @@ export function readWorkerHealth({
       !databasePath ||
       units.size !== 2 ||
       service?.LoadState !== "loaded" ||
-      service.Result !== "success" ||
-      !socket ||
-      socket.ActiveState === "failed"
+      !socket
     )
+      return unavailable;
+    if (
+      service.ActiveState === "failed" ||
+      (service.Result && service.Result !== "success")
+    )
+      return { ...unavailable, reason: "service_failed" };
+    if (service.Result !== "success" || socket.ActiveState === "failed")
       return unavailable;
 
     const running = service.ActiveState === "active";
@@ -204,7 +218,7 @@ export function readWorkerHealth({
             now: new Date(now).toISOString(),
           })
         )
-          return unavailable;
+          return { ...unavailable, reason: "activation_wait" };
       } else {
         const heartbeat = readWorkerHeartbeat(path);
         if (
