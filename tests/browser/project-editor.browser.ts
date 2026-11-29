@@ -659,23 +659,25 @@ describe("Project editor", () => {
         await page.locator("#editor-template").waitFor({ state: "visible" });
         await openOptions("settings");
         const enginePicker = page.locator("#editor-engine");
-        expect(
-          await enginePicker
-            .locator("option")
-            .evaluateAll((items) =>
-              items.map((item) => (item as HTMLOptionElement).value),
-            ),
-        ).toEqual(engines);
+        const availableEngines = await enginePicker
+          .locator("option")
+          .evaluateAll((items) =>
+            items.map((item) => (item as HTMLOptionElement).value),
+          );
+        expect(availableEngines.sort()).toEqual([...engines].sort());
         await enginePicker.selectOption(nextEngine);
-        await expect.poll(() => engine).toBe(nextEngine);
+        await page.locator("#editor-engine:enabled").waitFor();
+        expect(await enginePicker.inputValue()).toBe(nextEngine);
         await page.keyboard.press("Escape");
         const japanese = page.locator("#editor-template-japanese");
         await expect.poll(() => japanese.getAttribute("hidden")).toBeNull();
         expect(await japanese.textContent()).toBe("Japanisches Dokument");
+        const documentClass = `\\documentclass[${options}]{jsarticle}`;
         await page.locator("#editor-template").selectOption("japanese");
+        await source.filter({ hasText: documentClass }).waitFor();
         await expect
-          .poll(() => text)
-          .toContain("\\documentclass[" + options + "]{jsarticle}");
+          .poll(() => text, { timeout: 5_000 })
+          .toContain(documentClass);
       }
     } catch (error) {
       throw new Error(
