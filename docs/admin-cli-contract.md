@@ -1,0 +1,72 @@
+# Admin CLI contract
+
+Run commands as `n624-latex admin …` or `latex-render-admin …`. The CLI uses the
+existing Admin API roles and scopes. Every command’s `--help` lists its arguments,
+required options, and an example. Use `--help` or `--version` for text output.
+The interactive menu opens when the command has no arguments and both stdin and
+stdout are terminals. With redirected streams, specify a subcommand.
+
+## Output and errors
+
+Most commands write one JSON value to stdout by default. Use `--json` for
+automation. It also selects JSON for `auth login` (`{"stored":true}`) and
+`system config` (effective limits with host defaults and Admin overrides).
+Without the flag those two commands retain their human-readable output.
+
+With `--json`, stderr emits JSON lines. An error line contains
+`error.code`, `error.message`, and, when available, `error.status` and
+`error.operationId`. Waits can emit `progress.operation`,
+`progress.operationId`, and `progress.status` on preceding lines. Use
+`error.code` for branching. The code is unlocalized. HTTP rejections preserve a
+valid Admin API error code and HTTP status. Responses without a usable code use
+`ADMIN_HTTP_ERROR`. Diagnostic text omits raw response bodies and rejected
+command-line values.
+
+| Exit | How to interpret it |
+| --- | --- |
+| `0` | The command succeeded. A status lookup or accepted request can return an in-progress or failed operation snapshot. Inspect its state. |
+| `1` | All handled failures use the historical nonzero exit status. Use the stderr code to distinguish usage (`INVALID_ARGUMENTS`, `INVALID_OPTION`, `INPUT_REQUIRED`), authentication/scope errors (HTTP 401/403 or a local credential code), transport failures (`ADMIN_CONNECTION_FAILED`, `ADMIN_REQUEST_TIMEOUT`), and operation failure or unconfirmed state (`*_OPERATION_FAILED`, `*_OPERATION_UNCONFIRMED`, or an API recovery code). |
+
+An unsuccessful wait can still return a terminal operation snapshot on stdout.
+`sources create --render` can return a registered `sourceId` even if job
+submission failed, and `backup retention set` can return a saved policy even
+if pruning failed. Always check the exit code before using stdout.
+
+## Non-interactive input and operation tracking
+
+- Supply `--yes` where required. For `auth login` and password operations,
+  redirect a private input stream, close it after sending the value, and use
+  the corresponding `--api-key-stdin` or `--password-stdin` flag. The CLI
+  allows up to 8 KiB and waits up to 30 seconds for EOF. The interactive menu
+  has hidden secret prompts. API key issuance and rotation return the
+  one-time key on stdout. Keep those results out of shared logs. If receipt
+  is uncertain, follow the audit, lookup and revocation steps in the diagnostic.
+- `users`, `service-accounts`, `api-keys`, `jobs` and `sources` lists
+  accept `--page-size` and an opaque `--cursor` from the previous response’s
+  `nextCursor`. Keep filters the same when paging. `audit list` uses `--page`
+  and `--page-size`. Each invocation returns one page.
+- Use `jobs get` to find artifact names and `jobs download <id> --output <path>`
+  to download an archive. Add `--artifact <name>` to select one entry. The
+  destination must be new. stdout carries the JSON receipt and the file
+  carries the bytes.
+- Ordinary Admin API requests have a 30-second deadline. Downloads and Source
+  preparation/upload have a 30-minute deadline. For `sources create` or
+  `sources render`, pass and retain an explicit `--idempotency-key` to
+  reconcile the same request after a lost response.
+- `tex apply/rollback/revalidate/cleanup/refresh` and
+  `update apply/rollback` submit once and poll the returned ID for up to
+  90 minutes. Capture the ID from stderr and run `tex operation <id>` or
+  `update operation <id>` to get its current snapshot after interruption or
+  reconnect. An unconfirmed result may still be running. If no ID was
+  received, check `tex status` or `update status` before another submission.
+- `backup create/verify` returns the current controller status. Check
+  `backup status` for completion, including after a lost response.
+  `worker drain` is tracked with `worker status`. For queued render, retry,
+  and cancellation work, use `jobs get <id>` with the returned or affected
+  Job ID. `update refresh` can start an automatic update. If its result includes
+  `operation.id`, use `update operation <id>`. Use `update status` after a lost
+  refresh response.
+
+See the [operation matrix](admin-operation-compatibility.md) for Web and CLI
+coverage, and [Admin CLI authentication](admin-cli-authentication.md) for
+credential setup.

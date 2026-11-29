@@ -1,0 +1,159 @@
+import { Help, type Command } from "commander";
+
+// Examples use fixture IDs and never place credentials on the command line.
+// prettier-ignore
+const commands: Readonly<Record<string, readonly [string, string]>> = {
+  "": ["Operate the renderer through the Admin API", "system status --json"],
+  auth: ["Manage the local Admin API credential", "auth login --help"],
+  "auth login": ["Store an Admin API key from stdin", "auth login --api-key-stdin < ./private/admin-key"],
+  users: ["Manage renderer users", "users list"],
+  "users list": ["List and search users", "users list --query example --page-size 20"],
+  "users get": ["Read a user's account and identities", "users get <user-id>"],
+  "users create": ["Create a user with Password or external authentication", "users create --display-name Example --role user --authentication external --subject <provider-subject>"],
+  "users disable": ["Disable a user", "users disable <user-id> --yes"],
+  "users enable": ["Re-enable a user", "users enable <user-id> --yes"],
+  "users update": ["Update a user", "users update <user-id> --role admin --yes"],
+  "users set-password": ["Set a user's password", "users set-password <user-id> --login-name example --password-stdin --reason Rotation --yes < ./private/password"],
+  "users unlink-identity": ["Unlink an external identity", "users unlink-identity <user-id> <identity-id> --reason Retired --yes"],
+  "service-accounts": ["Manage service accounts", "service-accounts list"],
+  "service-accounts list": ["List service accounts", "service-accounts list --page-size 20"],
+  "service-accounts get": ["Read a service account", "service-accounts get <account-id>"],
+  "service-accounts create": ["Create a service account for a user", "service-accounts create --user <user-id> --name Example --client-type generic"],
+  "service-accounts disable": ["Disable a service account", "service-accounts disable <account-id> --yes"],
+  "service-accounts enable": ["Re-enable a service account", "service-accounts enable <account-id> --yes"],
+  "service-accounts update": ["Update a service account", "service-accounts update <account-id> --name Example --yes"],
+  "service-accounts delete": ["Disable an account and revoke its keys", "service-accounts delete <account-id> --yes"],
+  "api-keys": ["Manage API keys", "api-keys list"],
+  "api-keys list": ["List API key metadata", "api-keys list --page-size 20"],
+  "api-keys get": ["Read API key metadata", "api-keys get <key-id>"],
+  "api-keys create": ["Issue an API key with explicit scopes", "api-keys create --service-account <account-id> --name Example --scope render:create"],
+  "api-keys revoke": ["Revoke an API key", "api-keys revoke <key-id> --yes"],
+  "api-keys rotate": ["Replace an API key", "api-keys rotate <key-id> --yes"],
+  jobs: ["Inspect and manage render jobs", "jobs list --status failed"],
+  "jobs list": ["List and filter jobs", "jobs list --status failed --page-size 20"],
+  "jobs get": ["Read a job and its available artifacts", "jobs get <job-id>"],
+  "jobs download": ["Download a job artifact or archive", "jobs download <job-id> --artifact result.pdf --output ./result.pdf"],
+  "jobs render-targets": ["List render targets", "jobs render-targets"],
+  "jobs bulk-delete": ["Delete completed jobs", "jobs bulk-delete <job-id> <job-id> --yes"],
+  "jobs cancel": ["Request job cancellation", "jobs cancel <job-id> --yes"],
+  "jobs delete": ["Delete a completed job", "jobs delete <job-id> --yes"],
+  "jobs retry-svg": ["Retry SVG generation", "jobs retry-svg <job-id> --yes"],
+  "jobs retry": ["Submit a job for retry", "jobs retry <job-id> --yes"],
+  sources: ["Manage render Sources", "sources list"],
+  "sources list": ["List and filter Sources", "sources list --page-size 20"],
+  "sources get": ["Read a Source", "sources get <source-id>"],
+  "sources create": ["Register a local Source", "sources create ./project --key <key-id> --render --entrypoint main.tex --yes"],
+  "sources render": ["Render an existing Source", "sources render <source-id> --api-key-id <key-id> --entrypoint main.tex --yes"],
+  "sources reference": ["Issue a short-lived Source reference", "sources reference <source-id> --api-key-id <key-id> --yes"],
+  "sources delete": ["Delete an unreferenced Source", "sources delete <source-id> --yes"],
+  maintenance: ["Control maintenance mode", "maintenance status"],
+  "maintenance status": ["Read maintenance mode and reason", "maintenance status"],
+  "maintenance enable": ["Enable reject-new-jobs, read-only, or lockdown mode", "maintenance enable --mode reject-new-jobs --reason Maintenance --yes"],
+  "maintenance disable": ["Disable maintenance mode", "maintenance disable --yes"],
+  "ticket-keys": ["Manage ticket signing key revocations", "ticket-keys list"],
+  "ticket-keys list": ["List ticket signing keys and revocations", "ticket-keys list"],
+  "ticket-keys revoke": ["Revoke a ticket signing key through the given expiry", "ticket-keys revoke <kid> --expires-at 2030-01-01T00:00:00Z --reason Rotation --yes"],
+  worker: ["Control the render worker", "worker status"],
+  "worker status": ["Read worker and rendering state", "worker status"],
+  "worker pause": ["Pause the worker", "worker pause --yes"],
+  "worker resume": ["Resume the worker", "worker resume --yes"],
+  "worker drain": ["Request a worker drain", "worker drain --yes"],
+  system: ["Inspect status and runtime settings", "system status"],
+  "system status": ["Read system and service status", "system status"],
+  "system config": ["Read current runtime settings and their effective sources", "system config --json"],
+  "system config set": ["Set a positive integer runtime override", "system config set max_queue_length 40 --reason Capacity --yes"],
+  "system config reset": ["Return a runtime setting to its host default", "system config reset max_queue_length --reason Capacity --yes"],
+  backup: ["Inspect and schedule backups and manage retention", "backup status"],
+  "backup status": ["Read backup and verification status", "backup status"],
+  "backup create": ["Request a backup and return its current status", "backup create"],
+  "backup verify": ["Request backup verification and return its current status", "backup verify"],
+  "backup retention": ["Show retention or preview all three proposed limits", "backup retention --max-age-days 7 --max-generations 3 --max-total-bytes 0"],
+  "backup retention set": ["Confirm all three proposed retention limits", "backup retention --max-age-days 7 --max-generations 3 --max-total-bytes 0 set --preview-token <token> --reason Capacity --yes"],
+  audit: ["Read the Admin API audit trail", "audit list"],
+  "audit list": ["List and filter audit entries by page", "audit list --result success --page 1 --page-size 20"],
+  tex: ["Manage the TeX environment", "tex status"],
+  "tex status": ["Read TeX environment state", "tex status"],
+  "tex images": ["List available TeX images", "tex images"],
+  "tex languages": ["List or search the language collection catalog", "tex languages --search japanese"],
+  "tex country": ["Manage the TeX country setting", "tex country set --help"],
+  "tex country set": ["Set the TeX country using a two-letter country code", "tex country set JP"],
+  "tex country clear": ["Clear the TeX country setting", "tex country clear"],
+  "tex apply": ["Apply an image with exactly one language selection mode", "tex apply --image latest --clear-languages --auto-update off --reason Testing --yes"],
+  "tex operation": ["Read a TeX operation snapshot by ID", "tex operation <operation-id>"],
+  "tex rollback": ["Roll back the TeX image and wait for its operation", "tex rollback --reason Recovery --yes"],
+  "tex revalidate": ["Revalidate the TeX image and wait for its operation", "tex revalidate --reason Testing --yes"],
+  "tex cleanup": ["Clean up unused images and wait for its operation", "tex cleanup --reason Maintenance --yes"],
+  "tex refresh": ["Refresh the image catalog and wait for its operation", "tex refresh --reason Maintenance --yes"],
+  "tex packages": ["List or search installed TeX packages", "tex packages latex"],
+  "tex fonts": ["List or search available fonts", "tex fonts serif"],
+  update: ["Manage application releases and update policy", "update status"],
+  "update status": ["Read release, policy and last operation state", "update status"],
+  "update check": ["Check an available application release", "update check"],
+  "update policy": ["Change the stable-channel update policy", "update policy --mode notify --reason Maintenance --yes"],
+  "update refresh": ["Refresh the list of update candidates", "update refresh --reason Maintenance --yes"],
+  "update apply": ["Apply a release and wait for application and Updater confirmation", "update apply --reason Maintenance --yes"],
+  "update rollback": ["Roll back the application and wait for confirmation", "update rollback --reason Recovery --yes"],
+  "update operation": ["Read an application update operation snapshot by ID", "update operation <operation-id>"],
+};
+
+const optionDescriptions: Readonly<Record<string, string>> = {
+  "--api-key-stdin": "read the key from redirected stdin",
+  "--clear-email": "remove the current email address",
+  "--client-type": "codex, claude-code, mcp, ci, or generic",
+  "--cursor": "opaque nextCursor from the previous page",
+  "--entrypoint": "relative path to the TeX entrypoint",
+  "--email": "account email address",
+  "--email-at-provider": "email address reported by the external provider",
+  "--expires-at": "ISO 8601 expiration timestamp",
+  "--from": "ISO 8601 start timestamp",
+  "--idempotency-key": "reuse the same key for the same Source request",
+  "--language": "one or more collection IDs from tex languages",
+  "--mode": "operation mode shown in the command example and reference",
+  "--output": "new destination file path",
+  "--page": "positive page number",
+  "--page-size": "positive number of entries per page",
+  "--preferred-username": "username reported by the external provider",
+  "--preview-token": "token returned by backup retention preview",
+  "--reason": "reason recorded in the audit log",
+  "--role": "user, admin, or owner",
+  "--svg": "request SVG as well as PDF",
+  "--to": "ISO 8601 end timestamp",
+  "--yes": "confirm the operation",
+};
+
+const conditions: Readonly<Record<string, string>> = {
+  "users create":
+    "Password requires --login-name and --password-stdin. External requires --subject.",
+  "users update":
+    "Supply at least one field. Use either --email or --clear-email.",
+  "service-accounts update": "Supply --name, --client-type, or both.",
+  "backup retention":
+    "Supply all three limits to preview, or omit them all to read the current policy.",
+  "backup retention set":
+    "Supply all three limits before set. Use the preview token if the plan requires confirmation.",
+  "tex apply":
+    "Use exactly one of --language, --all-languages, or --clear-languages.",
+};
+
+export function configureAdminHelp(command: Command, path = ""): void {
+  const entry = commands[path];
+  if (entry !== undefined) {
+    const [description, example] = entry;
+    if (!command.description()) command.description(description);
+    if (conditions[path]) command.addHelpText("after", `\n${conditions[path]}`);
+    command.addHelpText("after", `\nExample: n624-latex admin ${example}`);
+  }
+  command.configureHelp({
+    showGlobalOptions: true,
+    optionDescription(option) {
+      const description =
+        Help.prototype.optionDescription.call(this, option) ||
+        optionDescriptions[option.long ?? ""] ||
+        option.name().replaceAll("-", " ");
+      return option.mandatory ? `${description} (required)` : description;
+    },
+  });
+  for (const child of command.commands) {
+    configureAdminHelp(child, path ? `${path} ${child.name()}` : child.name());
+  }
+}

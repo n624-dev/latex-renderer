@@ -359,7 +359,7 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
           code: 1,
           stdout: "",
           stderr: expect.stringMatching(
-            /audit list --action api_key\.rotated.*key_lost.*api-keys revoke <id> --yes.*api-keys create/,
+            /audit list --action api_key\.rotated.*replaces.*api-keys revoke <id> --yes.*api-keys create/,
           ) as unknown,
         });
         continue;

@@ -4,7 +4,10 @@ import { PUBLIC_ORIGIN } from "./version.js";
 export * from "./version.js";
 export * from "./pagination.js";
 export * from "./resource-limits.js";
-export { readApiKeyReceipt } from "./api-key-receipt.js";
+export {
+  ApiKeyReceiptUncertainError,
+  readApiKeyReceipt,
+} from "./api-key-receipt.js";
 import {
   DEFAULT_RESOURCE_LIMITS,
   type ResourceLimits,

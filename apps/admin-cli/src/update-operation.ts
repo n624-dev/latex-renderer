@@ -64,7 +64,10 @@ export async function pollUpdateOperation(
     }
     const state = record(current);
     if (state.id !== id) throw new UpdateOperationUnconfirmedError(id);
-    const next = typeof state.status === "string" ? state.status : "unknown";
+    const next =
+      ["queued", "running", "succeeded", "failed", "unconfirmed"].find(
+        (status) => status === state.status,
+      ) ?? "unknown";
     const outcome = record(state.outcome);
     const activating =
       next === "succeeded" &&
