@@ -71,6 +71,7 @@ export {
 } from "./authentication-review.mjs";
 export {
   validateServerInitialInput,
+  validateSetupOwnerRequest,
   validateServerOidcClientSecret,
   validateServerIngressInput,
 } from "./initial-input.mjs";
