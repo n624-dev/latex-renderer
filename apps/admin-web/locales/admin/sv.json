@@ -600,6 +600,8 @@
   "withAutomaticUpdatesServicesRestartAfter": "Vid automatisk tillämpning startas tjänsterna om efter säkerhetskopiering och verifiering. Utgåvekandidater (RC) tillämpas aldrig automatiskt.",
   "worker": "Arbetsprocess",
   "workerAction": "Arbetsprocess: {action}",
+  "workerActivationWait": "Väntar på start",
+  "workerServiceFailed": "Tjänstfel",
   "workerStateChanged": "Arbetsprocessens status har ändrats.",
   "writes": "Skrivning",
   "youAreDisablingYourOwnAccount": "Du inaktiverar ditt eget konto.",
