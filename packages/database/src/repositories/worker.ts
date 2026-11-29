@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 import type { JobStatus, RenderEngine } from "@latex-renderer/contracts";
+import { nowIso } from "@latex-renderer/shared";
 import { sameJobCredential } from "../job-credentials.js";
 
 export interface WorkerJobRow {
@@ -35,6 +36,17 @@ export interface StaleLeaseRow {
   lease_generation: number;
 }
 
+export type WorkerQueueStatus = Record<
+  "render" | "pdfInspection" | "preview" | "documentProbe",
+  { depth: number; oldestWaitMs: number | null }
+>;
+
+const inspectionQueue = `status='queued' AND expires_at>:now
+  AND (retry_at IS NULL OR retry_at<=:now)`;
+const inspectionQueuedAt = "COALESCE(retry_at,requested_at)";
+const previewQueue = "status='queued' AND attempt<3";
+const probeQueue = "status='queued' AND expires_at>:now";
+
 const WORKER_UPDATE_COLUMNS = new Set([
   "started_at",
   "runtime_digest",
@@ -59,6 +71,58 @@ const queuedDraftCanStart = `NOT EXISTS (
 
 export class WorkerRepository {
   constructor(private readonly db: DatabaseSync) {}
+
+  queueStatus(timestamp = nowIso()): WorkerQueueStatus {
+    const rows = this.db
+      .prepare(
+        `SELECT 'render' AS kind, COUNT(*) AS depth, MIN(queued_at) AS since FROM jobs WHERE status='queued'
+         UNION ALL SELECT 'pdfInspection', COUNT(*), MIN(${inspectionQueuedAt}) FROM pdf_inspections WHERE ${inspectionQueue}
+         UNION ALL SELECT 'preview', COUNT(*), MIN(created_at) FROM job_preview_requests WHERE ${previewQueue}
+         UNION ALL SELECT 'documentProbe', COUNT(*), MIN(requested_at) FROM document_probes WHERE ${probeQueue}`,
+      )
+      .all({ now: timestamp }) as {
+      kind: keyof WorkerQueueStatus;
+      depth: number;
+      since: string | null;
+    }[];
+    const now = Date.parse(timestamp);
+    return Object.fromEntries(
+      rows.map(({ kind, depth, since }) => {
+        const wait = since === null ? NaN : now - Date.parse(since);
+        return [
+          kind,
+          {
+            depth,
+            oldestWaitMs: Number.isFinite(wait) ? Math.max(0, wait) : null,
+          },
+        ];
+      }),
+    ) as WorkerQueueStatus;
+  }
+
+  oldestAuxiliary(
+    timestamp: string,
+    {
+      allowPreview,
+      allowProbe,
+    }: { allowPreview: boolean; allowProbe: boolean },
+  ) {
+    return this.db
+      .prepare(
+        `SELECT 'inspection' AS kind, MIN(${inspectionQueuedAt}) AS since FROM pdf_inspections WHERE :allowPreview AND ${inspectionQueue}
+         UNION ALL SELECT 'preview', MIN(created_at) FROM job_preview_requests WHERE :allowPreview AND ${previewQueue}
+         UNION ALL SELECT 'probe', MIN(requested_at) FROM document_probes WHERE :allowProbe AND ${probeQueue}
+         ORDER BY since, kind`,
+      )
+      .all({
+        now: timestamp,
+        allowPreview: Number(allowPreview),
+        allowProbe: Number(allowProbe),
+      }) as {
+      kind: "inspection" | "preview" | "probe";
+      since: string | null;
+    }[];
+  }
 
   ownedActiveJobIds(workerId: string): string[] {
     const recoveryPrefix = `${workerId}:recovery:`;
