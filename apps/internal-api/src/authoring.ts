@@ -73,9 +73,22 @@ export function mountAuthoringRoutes(
   const drafts = () => new RendererDrafts(deps.database, sourceStore());
   const documentState = new ProjectDocumentState(deps.database);
   const storage = new ProjectStorage(deps.database);
+  const routes = rendererApiAuthoringRoutes;
   function actor(context: Context, scope: RenderApiScope) {
     return projectActor(context.req.header("Authorization"), scope);
   }
+  router.post(
+    `${projectPath}${routes.get_project_revision_diff.suffix}`,
+    async (c) => {
+      const owner = actor(c, scopes.get_project_revision_diff);
+      const input = await projectInput(
+        c,
+        definitions.get_project_revision_diff.inputSchema,
+      );
+      const savedSources = new RendererSavedSources(deps.database, sourceStore());
+      return c.json(await savedSources.getProjectRevisionDiff(owner, input));
+    },
+  );
   router.get(`${projectPath}/document-state`, (c) => {
     const owner = actor(c, scopes.get_project_document_state);
     const query = parse(
@@ -349,7 +362,6 @@ export function mountAuthoringRoutes(
     environment,
     () => new RendererSavedSources(deps.database, sourceStore()),
   );
-  const routes = rendererApiAuthoringRoutes;
   router.get(routes.get_renderer_capabilities.suffix, async (c) => {
     const preference = c.req.header("Prefer");
     const includeReport = preference === localMcpOperationAvailabilityPreference;

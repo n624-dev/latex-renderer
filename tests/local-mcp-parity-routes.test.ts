@@ -215,12 +215,12 @@ describe("Local MCP parity Internal API routes", () => {
     expect(await get(f.successor.token)).not.toHaveProperty(connection);
     const limited = await get(f.createOnly.token, localMcpCapabilitiesPreference);
     expect(limited).toHaveProperty(connection + ".previewLimits", {});
-    for (const operation of ["get_project_revision_file", "apply_project_changes", "download_render_artifacts", "get_render_preview_sheet"])
+    for (const operation of ["get_project_revision_file", "get_project_revision_diff", "apply_project_changes", "download_render_artifacts", "get_render_preview_sheet"])
       expect(limited).not.toHaveProperty(connection + ".operations", expect.arrayContaining([operation]));
     const full = await get(f.author.token, localMcpCapabilitiesPreference);
     expect(full).toHaveProperty(connection, {
       operations: expect.arrayContaining([
-        "get_project_revision_file", "apply_project_changes", "render_project_draft",
+        "get_project_revision_file", "get_project_revision_diff", "apply_project_changes", "render_project_draft",
         "download_render_artifacts", "get_render_preview_pages", "get_render_preview_sheet",
       ]) as unknown,
       deliveryModes: ["local_file", "inline_image"],
@@ -244,6 +244,7 @@ describe("Local MCP parity Internal API routes", () => {
       },
       operationAvailability: {
         get_render_preview_crop: { status: "available" },
+        get_project_revision_diff: { status: "available" },
         get_render_preview: { status: "local_unsupported" },
       },
     });
@@ -257,12 +258,17 @@ describe("Local MCP parity Internal API routes", () => {
       alternative: { surface: "api_key" },
     });
     expect(scoped).not.toHaveProperty("capabilities");
+    expect(scoped).toHaveProperty("operationAvailability.get_project_revision_diff", {
+      status: "missing_scope",
+      missingScopes: ["render:project:read"],
+      alternative: { surface: "api_key" },
+    });
   });
 
   it("omits storage-dependent operations when Internal API storage is unavailable", async () => {
     const f = await fixture(false);
     const result: unknown = await (
-      await f.request(f.author.token, "GET", "/environment", undefined, localMcpCapabilitiesPreference)
+      await f.request(f.author.token, "GET", "/environment", undefined, localMcpOperationAvailabilityPreference)
     ).json();
     expect(result).toHaveProperty("capabilities.connection.deliveryModes", ["local_file"]);
     expect(result).toHaveProperty("capabilities.connection.previewLimits", {
@@ -272,6 +278,13 @@ describe("Local MCP parity Internal API routes", () => {
     expect(result).not.toHaveProperty(
       "capabilities.connection.operations", expect.arrayContaining(["get_project_revision_file"]),
     );
+    expect(result).not.toHaveProperty(
+      "capabilities.connection.operations", expect.arrayContaining(["get_project_revision_diff"]),
+    );
+    expect(result).toHaveProperty("operationAvailability.get_project_revision_diff", {
+      status: "server_storage_unavailable",
+      alternative: { surface: "web" },
+    });
   });
 
   it("gates all environment operations on render:create and queues a deduplicated synthetic probe", async () => {

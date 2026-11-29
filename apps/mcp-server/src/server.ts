@@ -11,6 +11,7 @@ import {
   savedRevisionFileTools,
   type RendererApiAuthoringTool,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import { rendererMcpEnglishText } from "@latex-renderer/contracts/renderer-mcp-messages";
 import { getAuthoringGuide } from "@latex-renderer/contracts/authoring-guide";
 import {
   assertValidMcpOutput,
@@ -363,6 +364,10 @@ function registerAuthoringTools(
               "get_authoring_guide",
             ].sort();
           }
+          const diff =
+            structuredContent.operation === "get_project_revision_diff"
+              ? structuredContent.result
+              : undefined;
           const pageStates =
             structuredContent.operation === "get_render_preview_pages"
               ? structuredContent.result?.pages
@@ -384,7 +389,18 @@ function registerAuthoringTools(
                         ? "rendererOperationsReported"
                         : "rendererOperationsUnknown",
                     )
-                  : pageStates ?? `${definition.title} completed.`,
+                  : diff
+                    ? [
+                        rendererMcpEnglishText("nextOffsetValue", {
+                          value: diff.nextOffset,
+                        }),
+                        rendererMcpEnglishText("revisionDiffUntrustedDataValue", {
+                          path: JSON.stringify(diff.path),
+                          kind: diff.kind,
+                        }),
+                        diff.text,
+                      ].join("\n")
+                    : pageStates ?? `${definition.title} completed.`,
               },
               ...(connection === undefined
                 ? []

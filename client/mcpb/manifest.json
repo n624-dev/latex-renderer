@@ -131,6 +131,10 @@
       "description": "Read UTF-8 text from a saved project revision with an explicitly authorized key."
     },
     {
+      "name": "get_project_revision_diff",
+      "description": "Compare a file across two saved project revisions with an explicitly authorized key."
+    },
+    {
       "name": "get_project_draft",
       "description": "Read the shared draft's version, settings, and files."
     },

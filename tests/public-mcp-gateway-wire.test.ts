@@ -737,6 +737,59 @@ describe("public gateway wire", () => {
     }
   });
 
+  it("forwards a saved revision diff with both revision references bound to the connection", async () => {
+    await using fixture = await rendererFixture();
+    const { gateway, direct, renders, userId } = fixture;
+    const owner = { userId, scopes: ["mcp:render"] } as const;
+    const projectId = renders.createProject(owner, "Diff fixture").id;
+    const path = "main.tex";
+    async function save(text: string) {
+      const source = await renders.createSource(owner, [{ path, text }]);
+      return renders.attachProjectRevision(owner, {
+        projectId,
+        sourceId: source.id,
+        entrypoint: path,
+        displayName: "Revision",
+        originalFilename: path,
+        outputs: ["pdf"],
+      }).id;
+    }
+    const before = await save("old\n");
+    const after = await save("new\n");
+    const name = "get_project_revision_diff";
+    const input = {
+      projectId: gateway.seal(projectId),
+      before: { revisionId: gateway.seal(before) },
+      after: { revisionId: gateway.seal(after) },
+      path,
+    };
+    const directReply = await direct(name, {
+      projectId,
+      before: { revisionId: before },
+      after: { revisionId: after },
+      path,
+    });
+    const reply = await gateway.call(name, input);
+    expect(reply.result.structuredContent).toMatchObject({
+      success: true,
+      result: {
+        before: { exists: true },
+        after: { exists: true },
+        kind: "text",
+        text: "@@ -1,1 +1,1 @@\n-old\n+new\n",
+        nextOffset: null,
+      },
+    });
+    expect(reply.result.structuredContent.result?.text).toEqual(
+      directReply.result.structuredContent.result?.text,
+    );
+    gateway.forward.mockClear();
+    expect(
+      (await gateway.call(name, input, true)).result.structuredContent,
+    ).toMatchObject({ success: false });
+    expect(gateway.forward).not.toHaveBeenCalled();
+  });
+
   it("executes all reference and null combinations for both adoption IDs and rejects either omission", async () => {
     await using fixture = await rendererFixture();
     const { gateway } = fixture;
