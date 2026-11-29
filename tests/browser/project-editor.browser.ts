@@ -194,9 +194,13 @@ describe("Project editor", () => {
         files: [{ path: "main.tex" }],
       });
       page.on("requestfailed", (request) =>
-        failedRequests.push(`${new URL(request.url()).pathname}: ${request.failure()?.errorText}`),
+        failedRequests.push(
+          `${new URL(request.url()).pathname}: ${request.failure()?.errorText}`,
+        ),
       );
-      page.on("pageerror", (error) => failures.push(error.stack ?? error.message));
+      page.on("pageerror", (error) =>
+        failures.push(error.stack ?? error.message),
+      );
       page.on("console", (message) => {
         if (message.type() === "error")
           failures.push(`${message.text()} (${message.location().url})`);
@@ -268,7 +272,12 @@ describe("Project editor", () => {
             if (data.version !== version)
               return route.fulfill({
                 status: 409,
-                json: { error: { code: "DRAFT_VERSION_CONFLICT", message: "Draft changed" } },
+                json: {
+                  error: {
+                    code: "DRAFT_VERSION_CONFLICT",
+                    message: "Draft changed",
+                  },
+                },
               });
             text = data.text;
             version++;
@@ -296,9 +305,15 @@ describe("Project editor", () => {
           posts++;
           if (held) {
             await held;
-            return route.fulfill({ status: 503, json: {
-              error: { code: "TEMPORARY_FAILURE", message: "Preview unavailable" },
-            } });
+            return route.fulfill({
+              status: 503,
+              json: {
+                error: {
+                  code: "TEMPORARY_FAILURE",
+                  message: "Preview unavailable",
+                },
+              },
+            });
           }
           return json({
             jobId: fail ? failedJobId : jobId,
@@ -337,7 +352,9 @@ describe("Project editor", () => {
       });
       await page.goto(origin + "/app/projects/");
       await expect
-        .poll(() => page.locator("#app-projects").textContent(), { timeout: 8000 })
+        .poll(() => page.locator("#app-projects").textContent(), {
+          timeout: 8000,
+        })
         .toBe("プロジェクトはありません。");
       await page.setViewportSize({ width: 390, height: 780 });
       expect(observed).not.toContain(entrypoint);
@@ -402,7 +419,9 @@ describe("Project editor", () => {
       expect(await page.locator(".cm-content").textContent()).toBe("Original");
       expect(await page.locator("#editor-canvas").isVisible()).toBe(true);
       expect(await page.locator("#editor-zoom").inputValue()).toBe("150%");
-      expect(await page.locator("#editor-canvas").getAttribute("aria-label")).toBe("PDF 2 / 2");
+      expect(
+        await page.locator("#editor-canvas").getAttribute("aria-label"),
+      ).toBe("PDF 2 / 2");
       expect(posts).toBe(1);
       await page.locator("#editor-language").selectOption("ja");
       await expect
@@ -427,15 +446,21 @@ describe("Project editor", () => {
       await expect
         .poll(() => page.locator("#editor-preview-status").textContent())
         .toBe("コンパイル中");
-      const activeJob = await page.locator("#editor-build-detail").getAttribute("href");
+      const activeJob = await page
+        .locator("#editor-build-detail")
+        .getAttribute("href");
       expect(activeJob).toBe(`/app/jobs/${failedJobId}/`);
       await openOptions("settings");
       await page.locator("#editor-language").selectOption("en");
       await expect
         .poll(() => page.locator("#app-editor").getAttribute("lang"))
         .toBe("en");
-      expect(await page.locator("#editor-build-detail").getAttribute("href")).toBe(activeJob);
-      expect(await page.locator("#editor-canvas").getAttribute("aria-label")).toBe("PDF 1 / 2");
+      expect(
+        await page.locator("#editor-build-detail").getAttribute("href"),
+      ).toBe(activeJob);
+      expect(
+        await page.locator("#editor-canvas").getAttribute("aria-label"),
+      ).toBe("PDF 1 / 2");
       expect(posts).toBe(2);
       await page.locator("#editor-language").selectOption("ja");
       await expect
@@ -452,8 +477,12 @@ describe("Project editor", () => {
       expect(
         await page.locator("#editor-canvas").getAttribute("aria-label"),
       ).toBe("PDF 1 / 2");
-      expect(await page.locator("#editor-pdf").getAttribute("href")).toBe(pdfPath);
-      const retainedVersion = await page.locator("#editor-preview-version").textContent();
+      expect(await page.locator("#editor-pdf").getAttribute("href")).toBe(
+        pdfPath,
+      );
+      const retainedVersion = await page
+        .locator("#editor-preview-version")
+        .textContent();
       expect(retainedVersion).toContain("下書き版 1");
       expect(retainedVersion).toContain("最新の編集は反映されていません");
       await page.setViewportSize({ width: 390, height: 780 });
@@ -535,7 +564,9 @@ describe("Project editor", () => {
         origin + editorPath + "?revision=revision_" + "b".repeat(32);
       page.once("dialog", (dialog) => void dialog.dismiss());
       await page.goto(savedRevision);
-      await page.locator(".cm-content").filter({ hasText: "Edited" })
+      await page
+        .locator(".cm-content")
+        .filter({ hasText: "Edited" })
         .waitFor({ timeout: 10_000 });
       expect(replacements).toBe(0);
 
@@ -606,9 +637,14 @@ describe("Project editor", () => {
       await page.keyboard.insertText("Pending local edit");
       const review = page.locator("#editor-review-conflict");
       await review.waitFor({ state: "visible" });
+      expect(await page.locator("#editor-retry-save").isHidden()).toBe(true);
       await review.click();
-      await expect.poll(() => page.locator("#editor-conflict-server").textContent()).toContain("Server-side edit");
-      await expect.poll(() => page.locator("#editor-conflict-local").textContent()).toContain("Pending local edit");
+      await expect
+        .poll(() => page.locator("#editor-conflict-server").textContent())
+        .toContain("Server-side edit");
+      await expect
+        .poll(() => page.locator("#editor-conflict-local").textContent())
+        .toContain("Pending local edit");
       await page.locator("#editor-conflict-apply").click();
       await review.waitFor({ state: "hidden" });
       expect(text).toContain("Pending local edit");
@@ -621,25 +657,35 @@ describe("Project editor", () => {
       await openOptions("preview");
       await page.locator("#editor-preview-mode").selectOption("pdf");
       await page.keyboard.press("Escape");
-      await page.locator("#editor-preview-notice").waitFor({ state: "visible" });
-      await expect.poll(() => page.locator("#editor-canvas").getAttribute("aria-label")).toBe("PNG 1 / 2");
+      await page
+        .locator("#editor-preview-notice")
+        .waitFor({ state: "visible" });
+      await expect
+        .poll(() => page.locator("#editor-canvas").getAttribute("aria-label"))
+        .toBe("PNG 1 / 2");
       expect(await source.textContent()).toContain("Keep this tab");
 
       // Autosave must keep working while the preview request is held open.
       const initialPosts = posts;
       let resumePreview: (() => void) | undefined;
-      previewGate = new Promise<void>((resolve) => { resumePreview = resolve; });
+      previewGate = new Promise<void>((resolve) => {
+        resumePreview = resolve;
+      });
       try {
         await openOptions("settings");
         await page.locator("#editor-auto").check();
         await page.keyboard.press("Escape");
-        await expect.poll(() => posts, { timeout: 5_000 }).toBe(initialPosts + 1);
+        await expect
+          .poll(() => posts, { timeout: 5_000 })
+          .toBe(initialPosts + 1);
         await page.locator('button[data-panel="source"]').click();
         await source.focus();
         await page.keyboard.insertText("Save before the preview reply");
-        await expect.poll(() => source.textContent())
+        await expect
+          .poll(() => source.textContent())
           .toContain("Save before the preview reply");
-        await expect.poll(() => text, { timeout: 5_000 })
+        await expect
+          .poll(() => text, { timeout: 5_000 })
           .toContain("Save before the preview reply");
         expect(posts).toBe(initialPosts + 1);
       } finally {
@@ -756,7 +802,7 @@ describe("Project editor failure recovery", () => {
     }
   });
 
-  it("retries transient autosaves, resets after success, and stops after five retries", async () => {
+  it("recovers on reconnect after exhausting five autosave retries", async () => {
     const f = await editorRecoveryFixture({ pausedClock: true });
     try {
       f.state.failSaves = 2;
@@ -798,7 +844,70 @@ describe("Project editor failure recovery", () => {
       expect(await f.saveStatus.textContent()).toContain(
         "Temporary save failure 9",
       );
+      expect(await f.page.locator("#editor-retry-save").isVisible()).toBe(true);
+
+      const context = f.page.context();
+      await context.setOffline(true);
+      await expect
+        .poll(() => f.page.evaluate(() => navigator.onLine))
+        .toBe(false);
+      f.state.failSaves = 0;
+      await context.setOffline(false);
+      await expect
+        .poll(() => f.page.evaluate(() => navigator.onLine))
+        .toBe(true);
+      await f.page.clock.runFor(1500);
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("saved");
+      expect(f.state.writes).toHaveLength(10);
+      expect(f.state.writes.at(-1)).toEqual({
+        version: 2,
+        path: "main.tex",
+        text: "First Second Original",
+      });
+      expect(f.state.files.get("main.tex")).toBe("First Second Original");
+      expect(await f.page.locator("#editor-retry-save").isHidden()).toBe(true);
     } finally {
+      await f.page.close();
+    }
+  });
+
+  it("retries a failed autosave without compiling when auto compile is enabled", async () => {
+    const f = await editorRecoveryFixture({
+      autoCompile: true,
+      pausedClock: true,
+    });
+    const hold = holdEditorRequest();
+    try {
+      f.state.failSaves = 1;
+      await f.source.focus();
+      await f.page.keyboard.press("Home");
+      await f.page.keyboard.insertText("Retained edit ");
+      await f.page.clock.runFor(1500);
+      const retry = f.page.getByRole("button", { name: "保存を再試行" });
+      await retry.waitFor();
+      expect(f.state.writes).toHaveLength(1);
+      expect(f.state.files.get("main.tex")).toBe("Original");
+
+      f.state.holdSave = hold.promise;
+      await retry.click();
+      await expect.poll(() => f.state.writes).toHaveLength(2);
+      expect(await retry.isDisabled()).toBe(true);
+      hold.resolve();
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("saved");
+      await f.page.clock.runFor(8000);
+      expect(await retry.isHidden()).toBe(true);
+      expect(f.state.writes).toEqual([
+        { version: 1, path: "main.tex", text: "Retained edit Original" },
+        { version: 1, path: "main.tex", text: "Retained edit Original" },
+      ]);
+      expect(f.state.files.get("main.tex")).toBe("Retained edit Original");
+      expect(f.state.previewPosts).toBe(0);
+    } finally {
+      hold.resolve();
       await f.page.close();
     }
   });
@@ -846,9 +955,14 @@ function holdEditorRequest() {
 }
 
 async function editorRecoveryFixture({
+  autoCompile = false,
   holdPdf,
   pausedClock = false,
-}: { holdPdf?: Promise<void>; pausedClock?: boolean } = {}) {
+}: {
+  autoCompile?: boolean;
+  holdPdf?: Promise<void>;
+  pausedClock?: boolean;
+} = {}) {
   if (!browser) throw new Error("Test browser did not start");
   const appPath = new URL("../../apps/admin-web/dist/app.js", import.meta.url)
     .href;
@@ -869,6 +983,7 @@ async function editorRecoveryFixture({
     failSaves: 0,
     holdSave: undefined as Promise<void> | undefined,
     pdfRequests: 0,
+    previewPosts: 0,
   };
   const draft = () => ({
     version: state.version,
@@ -947,13 +1062,18 @@ async function editorRecoveryFixture({
           version: state.version,
         });
       }
-      if (path === draftPath + "/preview")
+      if (path === draftPath + "/preview") {
+        if (request.method() === "POST") {
+          state.previewPosts++;
+          return error(503, "Preview unavailable");
+        }
         return json({
           latest: null,
           successful: holdPdf
             ? { jobId, version: 1, status: "succeeded", pageCount: 2 }
             : null,
         });
+      }
       if (
         path === `/app/api/v1/jobs/${jobId}/artifacts/result.pdf` &&
         holdPdf
@@ -976,9 +1096,11 @@ async function editorRecoveryFixture({
     await source.waitFor();
     const openOptions = (panel: string) =>
       page.locator(`[data-editor-dialog="editor-${panel}-dialog"]`).click();
-    await openOptions("settings");
-    await page.locator("#editor-auto").uncheck();
-    await page.keyboard.press("Escape");
+    if (!autoCompile) {
+      await openOptions("settings");
+      await page.locator("#editor-auto").uncheck();
+      await page.keyboard.press("Escape");
+    }
     if (pausedClock) {
       const now = await page.evaluate(() => Date.now());
       await page.clock.pauseAt(now + 100);
