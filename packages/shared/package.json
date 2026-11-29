@@ -19,6 +19,10 @@
       "types": "./dist/locale.d.ts",
       "import": "./dist/locale.js"
     },
+    "./api-key-receipt": {
+      "types": "./dist/api-key-receipt.d.ts",
+      "import": "./dist/api-key-receipt.js"
+    },
     "./login-redirect": {
       "types": "./dist/login-redirect.d.ts",
       "import": "./dist/login-redirect.js"
