@@ -262,7 +262,7 @@ describe("documentation implementation contracts", () => {
     expect(read("CLI_GUIDE.md")).toContain("docs/public/cli.md");
     expect(read("MCP_GUIDE.md")).toContain("docs/public/mcp.md");
     expect(read("SKILL_GUIDE.md")).toContain(
-      "integrations/latex-renderer/SKILL.md",
+      "integrations/latex-renderer/skills/latex-renderer/SKILL.md",
     );
   });
 

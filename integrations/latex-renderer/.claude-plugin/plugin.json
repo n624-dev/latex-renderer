@@ -1,0 +1,13 @@
+{
+  "name": "latex-renderer",
+  "displayName": "LaTeX Renderer",
+  "version": "1.7.2",
+  "description": "LaTeX文書の作成・編集、PDFへの変換、仕上がりの確認を支援します",
+  "author": {
+    "name": "n624-dev",
+    "url": "https://github.com/n624-dev"
+  },
+  "license": "Apache-2.0",
+  "icon": "./assets/icon.png",
+  "privacyPolicyUrl": "https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md#privacy-and-data-handling"
+}

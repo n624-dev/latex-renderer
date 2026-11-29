@@ -40,7 +40,7 @@ TEX
         --env TZ=UTC --env "EXPECTED_DATE_TEXT=$expected"
       ;;
     *)
-      cp "$repo_root/integrations/latex-renderer/assets/$sample.tex" "$root/input/main.tex"
+      cp "$repo_root/integrations/latex-renderer/skills/latex-renderer/assets/$sample.tex" "$root/input/main.tex"
       ;;
   esac
   output="$root/$sample"
@@ -87,6 +87,6 @@ TEX
   printf 'Authoring fixture %s passed with %s.\n' "$sample" "$image" >&2
 done
 if [ "$mode" = tagged-ja ]; then
-  fixture_sha=$(sha256sum "$repo_root/integrations/latex-renderer/assets/japanese-tagged.tex" | cut -d ' ' -f 1)
+  fixture_sha=$(sha256sum "$repo_root/integrations/latex-renderer/skills/latex-renderer/assets/japanese-tagged.tex" | cut -d ' ' -f 1)
   printf '{"schemaVersion":1,"runtimeImage":"%s","fixtureSha256":"%s","profile":"tagged-ja-v1","machineChecks":["pdf-structure","tagged","japanese-text"],"readingOrder":"not_checked","pdfUa":"not_checked"}\n' "$image" "$fixture_sha"
 fi

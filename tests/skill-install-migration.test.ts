@@ -6,7 +6,7 @@ import {
   installSkillTargets,
   removeSkillTargets,
   resolveSkillLocations,
-} from "../integrations/latex-renderer/scripts/install-skill.mjs";
+} from "../integrations/latex-renderer/skills/latex-renderer/scripts/install-skill.mjs";
 
 const temporaryRoots: string[] = [];
 

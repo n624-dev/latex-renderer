@@ -15,7 +15,7 @@ async function loadGuide() {
   const topics = await Promise.all(
     authoringTopics.map(async (topic) => {
       const body = embedded?.[topic] ?? await readFile(
-        new URL(`../../../integrations/latex-renderer/${guideFiles[topic]}`, import.meta.url),
+        new URL(`../../../integrations/latex-renderer/skills/latex-renderer/${guideFiles[topic]}`, import.meta.url),
         "utf8",
       );
       if (Buffer.byteLength(body, "utf8") > 8192)
