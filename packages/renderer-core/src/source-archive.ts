@@ -13,6 +13,13 @@ import yazl from "yazl";
 
 export type SourceZipLimits = ZipLimits & { maxArchiveBytes: number };
 
+const sourceZipEntryOptions = {
+  mtime: new Date(0),
+  mode: 0o600,
+  forceDosTimestamp: false,
+  compressionLevel: 6,
+};
+
 export async function sha256File(path: string): Promise<string> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>)
@@ -140,14 +147,12 @@ function addZipFiles(
     if (totalBytes > limits.maxExtractedBytes)
       throw new AppError("ZIP_BOMB", "Source content exceeds limit", 422);
   }
-  for (const file of [...files].sort((left, right) =>
-    left.path.localeCompare(right.path),
-  )) {
+  const sortedFiles = files
+    .map((file) => ({ file, pathBytes: Buffer.from(file.path, "utf8") }))
+    .sort((left, right) => Buffer.compare(left.pathBytes, right.pathBytes));
+  for (const { file } of sortedFiles) {
     if (file.bytes !== undefined)
-      zip.addBuffer(file.bytes, file.path, {
-        mode: 0o600,
-        mtime: new Date(0),
-      });
+      zip.addBuffer(file.bytes, file.path, sourceZipEntryOptions);
     else if (file.absolutePath !== undefined) {
       const size = file.size;
       if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0)
@@ -159,8 +164,7 @@ function addZipFiles(
       zip.addReadStreamLazy(
         file.path,
         {
-          mode: 0o600,
-          mtime: new Date(0),
+          ...sourceZipEntryOptions,
           // Bound the stream to the size checked by readDirectoryFiles.  A
           // file that grows while the archive is being built cannot make the
           // archive exceed the extracted-byte limit.
