@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { PreviewRecovery } from "@latex-renderer/contracts";
 import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
 import { createServer, type Server } from "node:http";
 import type { Browser, Page } from "playwright";
@@ -79,7 +80,8 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
     statusError: false,
     sourceGate: Promise.resolve(),
     lazyPages: 0,
-    previewReady: false,
+    previewReady: undefined as number | undefined,
+    previewRecovery: undefined as PreviewRecovery | undefined,
     previewPending: 0,
     previewCalls: [] as number[],
     previewDigestMismatch: false,
@@ -276,6 +278,7 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
     ) {
       const selected = Number(/page-(\d+)\.png$/.exec(path)?.[1]);
       state.previewCalls.push(selected);
+      expect(request.method()).toBe("GET");
       expect(request.headers().authorization).toBe(
         "Bearer test-job-ticket-1234567890",
       );
@@ -286,7 +289,8 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
           headers: { "Retry-After": "2" },
         });
       } else {
-        state.previewReady = true;
+        state.previewReady = selected;
+        if (selected === 1) state.previewRecovery = undefined;
         await route.fulfill({ contentType: "image/png", body: previewPng });
       }
       return;
@@ -355,9 +359,22 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
             ]
           : [],
         ...(state.lazyPages > 0 ? { previewPageCount: state.lazyPages } : {}),
+        ...(state.previewRecovery && {
+          previewRecovery: {
+            ...state.previewRecovery,
+            retryUrl: state.previewRecovery.retryable
+              ? `/api/v1/jobs/${id}/previews/page-1.png`
+              : null,
+          },
+        }),
         previews:
           state.lazyPages > 0
-            ? [1, ...(state.previewReady ? [3] : [])].map((number) => ({
+            ? [
+                ...(state.previewRecovery ? [] : [1]),
+                ...(state.previewReady && state.previewReady !== 1
+                  ? [state.previewReady]
+                  : []),
+              ].map((number) => ({
                 type: "preview",
                 relativePath: `previews/page-${number}.png`,
                 size: previewPng.length,
@@ -555,6 +572,70 @@ describe("App render in the selected browser", () => {
         expect(await page.locator("#app-error").textContent()).toBe("");
       }
       expect(state.requests).toHaveLength(1);
+      expect(errors).toEqual([]);
+    },
+  );
+  it.each([
+    ["missing", 1, true, "1ページ目のプレビューがありません。"],
+    ["failed", 3, true, "1ページ目のプレビューを生成できませんでした。"],
+    ["failed", 3, false, "1ページ目のプレビューを生成できませんでした。"],
+  ] as const)(
+    "shows first-page preview %s on a %i-page Job (retryable: %s) and keeps the PDF available",
+    async (recoveryState, pageCount, retryable, message) => {
+      const { page, state, errors } = await fixture();
+      const id = "job_00000000000000000000000000000001";
+      state.staged = true;
+      state.lazyPages = pageCount;
+      state.previewPending = 1;
+      state.previewRecovery = {
+        page: 1,
+        state: recoveryState,
+        errorCode:
+          recoveryState === "missing" ? null : "PREVIEW_CONVERSION_FAILED",
+        retryable,
+      };
+      await page.goto(new URL(`/app/jobs/${id}/`, page.url()).href);
+
+      const result = page.locator("#app-job-detail");
+      const notice = result.getByRole("status").filter({ hasText: message });
+      const pdf = result.getByRole("button", { name: "PDF", exact: true });
+      const retry = result.getByRole("button", { name: "プレビューを再試行" });
+      const preview = result.getByRole("button", {
+        name: "プレビュー",
+        exact: true,
+      });
+      await notice.waitFor();
+      expect(await pdf.isEnabled()).toBe(true);
+      expect(await preview.count()).toBe(0);
+      expect(state.previewCalls).toEqual([]);
+
+      if (retryable) {
+        const opened = page.waitForEvent("popup");
+        await retry.click();
+        const popup = await opened;
+        pages.push(popup);
+        const pending = result.getByRole("button", {
+          name: "プレビュー生成を待っています…",
+        });
+        await pending.waitFor();
+        expect(await pending.isDisabled()).toBe(true);
+        expect(await pdf.isEnabled()).toBe(true);
+
+        await expect
+          .poll(() => popup.url(), { timeout: 5_000 })
+          .toMatch(/^blob:/);
+        await preview.waitFor();
+        expect(await notice.count()).toBe(0);
+        expect(await retry.count()).toBe(0);
+        expect(state.previewCalls).toEqual([1, 1]);
+        expect(page.url()).toContain(`/app/jobs/${id}/`);
+        expect(await pdf.isEnabled()).toBe(true);
+      } else {
+        expect(await retry.count()).toBe(0);
+        await result.getByLabel("プレビューのページ").selectOption("2");
+        expect(await preview.isEnabled()).toBe(true);
+      }
+      expect(state.requests).toHaveLength(0);
       expect(errors).toEqual([]);
     },
   );
