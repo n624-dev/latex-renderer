@@ -5,7 +5,7 @@ const canonicalDirectory = new URL(
   "../../../deploy/migrations/",
   import.meta.url,
 );
-export const latestDatabaseMigration = 35;
+export const latestDatabaseMigration = 36;
 const numberedSqlFiles = readdirSync(canonicalDirectory)
   .filter((name) => name.endsWith(".sql"))
   .sort();
@@ -44,8 +44,8 @@ export function assertSupportedDatabaseVersion(db: DatabaseSync): void {
 
 export function applyDatabaseMigrations(db: DatabaseSync): void {
   applyNumberedMigrations(db, 2, 2);
-  applySourcesV3(db);
-  applyRemoteMcpV4(db);
+  applyNumberedMigrations(db, 3, 3);
+  applyNumberedMigrations(db, 4, 4);
   applyWebAppProjectsV5(db);
   applySvgOutputsV6(db);
   applyBrowserAuthV7(db);
@@ -55,7 +55,8 @@ export function applyDatabaseMigrations(db: DatabaseSync): void {
   applyApiKeyKindV16(db);
   for (let version = 17; version <= 23; version += 1)
     applyNumberedMigrations(db, version, version);
-  applyNumberedMigrations(db, 24, latestDatabaseMigration);
+  applyNumberedMigrations(db, 24, 35);
+  applyNumberedMigrations(db, 36, 36);
 }
 
 // The initial schema already contains some columns when bringing up a fresh
@@ -75,8 +76,9 @@ function applyNumberedMigrations(
   start: number,
   end: number,
 ): void {
-  // These migrations rebuild tables referenced by other tables.
-  const requiresForeignKeysDisabled = start === 2 || start === 23;
+  // Disable foreign keys while these migrations rebuild referenced tables.
+  const requiresForeignKeysDisabled =
+    start === 2 || start === 3 || start === 23 || start === 36;
   if (requiresForeignKeysDisabled) db.exec("PRAGMA foreign_keys=OFF");
   let began = false;
   try {
@@ -95,10 +97,17 @@ function applyNumberedMigrations(
       // Numbered files can also be run by an operator. The runtime owns the
       // transaction and constraint settings to check the version under lock.
       // Match full lines so trigger bodies with BEGIN ... END are preserved.
-      const statements = script.replace(
+      let statements = script.replace(
         /^[ \t]*(?:BEGIN(?: IMMEDIATE)?|COMMIT|PRAGMA (?:foreign_keys=(?:ON|OFF)|busy_timeout=\d+|foreign_key_check));[ \t]*\r?$/gm,
         "",
       );
+      // Bootstrap may have already created the Sources and Remote MCP objects.
+      if (version === 3 || version === 4) {
+        statements = statements.replace(
+          /^(CREATE (?:TABLE|INDEX)) (?!IF NOT EXISTS )/gm,
+          "$1 IF NOT EXISTS ",
+        );
+      }
       const preexistingColumn = historicalMigrationColumn[version];
       if (
         preexistingColumn &&
@@ -115,13 +124,13 @@ function applyNumberedMigrations(
         throw new Error(
           `Database migration ${version} did not record its version`,
         );
-      if (requiresForeignKeysDisabled) {
+      const reportsViolationCount = version >= 2 && version <= 4;
+      if (requiresForeignKeysDisabled || reportsViolationCount) {
         const foreignKeyCheck = db.prepare("PRAGMA foreign_key_check");
         if (foreignKeyCheck.get()) {
-          // Keep the violation count reported by historical migration 002.
-          if (version === 2)
+          if (reportsViolationCount)
             throw new Error(
-              `Database migration 2 introduced ${foreignKeyCheck.all().length} foreign-key violation(s)`,
+              `Database migration ${version} introduced ${foreignKeyCheck.all().length} foreign-key violation(s)`,
             );
           throw new Error(
             `Database migration ${version} produced an invalid foreign key`,
@@ -135,153 +144,6 @@ function applyNumberedMigrations(
     throw error;
   } finally {
     if (requiresForeignKeysDisabled) db.exec("PRAGMA foreign_keys=ON");
-  }
-}
-
-const sourcesV3Sql = `
-CREATE TABLE IF NOT EXISTS sources (
-  id TEXT PRIMARY KEY,
-  owner_user_id TEXT NOT NULL REFERENCES users(id),
-  size INTEGER NOT NULL CHECK(size >= 0),
-  sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
-  storage_key TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL CHECK(status IN ('reserved','uploading','ready','deleting','deleted','expired')),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL,
-  uploaded_at TEXT,
-  paths_json TEXT,
-  dedupe_eligible INTEGER NOT NULL DEFAULT 1 CHECK(dedupe_eligible IN (0,1)),
-  deleted_at TEXT
-);
-CREATE TABLE IF NOT EXISTS source_upload_nonces (
-  nonce TEXT PRIMARY KEY,
-  source_id TEXT NOT NULL REFERENCES sources(id),
-  state TEXT NOT NULL CHECK(state IN ('unused','claimed','consumed','released','expired')),
-  claim_owner TEXT,
-  claimed_at TEXT,
-  used_at TEXT,
-  expires_at TEXT NOT NULL
-);
-ALTER TABLE jobs ADD COLUMN source_id TEXT REFERENCES sources(id);
-ALTER TABLE jobs ADD COLUMN entrypoint TEXT NOT NULL DEFAULT 'main.tex';
-INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,uploaded_at,dedupe_eligible)
-SELECT 'source_' || substr(id,5),user_id,source_size,source_sha256,
-       'jobs/' || id || '/input/source.zip',
-       CASE WHEN status IN ('reserved','uploading') THEN 'reserved' ELSE 'ready' END,
-       created_at,updated_at,
-       CASE WHEN status IN ('reserved','uploading') THEN strftime('%Y-%m-%dT%H:%M:%fZ',created_at,'+10 minutes') ELSE strftime('%Y-%m-%dT%H:%M:%fZ',created_at,'+1 hour') END,
-       CASE WHEN status IN ('reserved','uploading') THEN NULL ELSE updated_at END,0
-FROM jobs;
-UPDATE jobs SET source_id='source_' || substr(id,5) WHERE source_id IS NULL;
-CREATE INDEX IF NOT EXISTS idx_jobs_source ON jobs(source_id);
-CREATE INDEX IF NOT EXISTS idx_sources_owner_status ON sources(owner_user_id,status,expires_at);
-CREATE INDEX IF NOT EXISTS idx_sources_owner_content_ready ON sources(owner_user_id,sha256,size) WHERE status='ready' AND dedupe_eligible=1;
-CREATE INDEX IF NOT EXISTS idx_source_nonces_expiry ON source_upload_nonces(state,expires_at);
-INSERT OR IGNORE INTO system_settings(key,value_json,updated_by,updated_at)
-VALUES ('source_orphan_retention_minutes','60','migration',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
-INSERT INTO schema_migrations(version, applied_at)
-VALUES (3, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
-`;
-
-function applySourcesV3(db: DatabaseSync): void {
-  db.exec("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE");
-  try {
-    const applied =
-      db.prepare("SELECT 1 FROM schema_migrations WHERE version=3").get() !==
-      undefined;
-    if (!applied) {
-      db.exec(sourcesV3Sql);
-      const violations = db.prepare("PRAGMA foreign_key_check").all();
-      if (violations.length !== 0)
-        throw new Error(
-          `Database migration 3 introduced ${violations.length} foreign-key violation(s)`,
-        );
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {
-      /* Preserve the original error. */
-    }
-    throw error;
-  } finally {
-    db.exec("PRAGMA foreign_keys=ON");
-  }
-}
-
-const remoteMcpV4Sql = `
-CREATE TABLE IF NOT EXISTS remote_mcp_clients (
-  client_id TEXT PRIMARY KEY, client_name TEXT NOT NULL,
-  redirect_uris_json TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT
-);
-CREATE TABLE IF NOT EXISTS remote_mcp_authorization_codes (
-  code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES remote_mcp_clients(client_id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  user_security_version INTEGER NOT NULL DEFAULT 1 CHECK(user_security_version > 0),
-  redirect_uri TEXT NOT NULL,
-  scopes_json TEXT NOT NULL, resource TEXT NOT NULL, code_challenge TEXT NOT NULL,
-  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT
-);
-CREATE TABLE IF NOT EXISTS remote_mcp_token_families (
-  id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES remote_mcp_clients(client_id),
-  user_id TEXT NOT NULL REFERENCES users(id), user_security_version INTEGER NOT NULL,
-  scopes_json TEXT NOT NULL,
-  resource TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT
-);
-CREATE TABLE IF NOT EXISTS remote_mcp_tokens (
-  token_hash TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES remote_mcp_token_families(id),
-  token_type TEXT NOT NULL CHECK(token_type IN ('access','refresh')),
-  sequence INTEGER NOT NULL CHECK(sequence >= 0), created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL, used_at TEXT, revoked_at TEXT
-);
-CREATE TABLE IF NOT EXISTS remote_mcp_principals (
-  user_id TEXT PRIMARY KEY REFERENCES users(id),
-  service_account_id TEXT NOT NULL UNIQUE REFERENCES service_accounts(id),
-  api_key_id TEXT NOT NULL UNIQUE REFERENCES api_keys(id), created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS source_refs (
-  id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES sources(id),
-  owner_user_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL, revoked_at TEXT
-);
-CREATE TABLE IF NOT EXISTS remote_mcp_rate_limits (
-  user_id TEXT NOT NULL REFERENCES users(id), tool_name TEXT NOT NULL,
-  window_start TEXT NOT NULL, request_count INTEGER NOT NULL CHECK(request_count > 0),
-  PRIMARY KEY(user_id,tool_name,window_start)
-);
-CREATE INDEX IF NOT EXISTS idx_remote_mcp_codes_expiry ON remote_mcp_authorization_codes(expires_at);
-CREATE INDEX IF NOT EXISTS idx_remote_mcp_tokens_expiry ON remote_mcp_tokens(expires_at);
-CREATE INDEX IF NOT EXISTS idx_remote_mcp_tokens_family ON remote_mcp_tokens(family_id,token_type,sequence);
-CREATE INDEX IF NOT EXISTS idx_source_refs_owner_expiry ON source_refs(owner_user_id,expires_at);
-CREATE INDEX IF NOT EXISTS idx_remote_mcp_rate_window ON remote_mcp_rate_limits(window_start);
-INSERT INTO schema_migrations(version,applied_at)
-VALUES (4,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
-`;
-
-function applyRemoteMcpV4(db: DatabaseSync): void {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const applied =
-      db.prepare("SELECT 1 FROM schema_migrations WHERE version=4").get() !==
-      undefined;
-    if (!applied) {
-      db.exec(remoteMcpV4Sql);
-      const violations = db.prepare("PRAGMA foreign_key_check").all();
-      if (violations.length !== 0)
-        throw new Error(
-          `Database migration 4 introduced ${violations.length} foreign-key violation(s)`,
-        );
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {
-      /* Preserve the original migration error. */
-    }
-    throw error;
   }
 }
 

@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
+import { createGateway } from "../apps/public-mcp-gateway/src/gateway.js";
+import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import { createGatewayOAuthHandler } from "../apps/public-mcp-gateway/src/oauth-http.js";
 import {
   authorizationLifetimeMs,
@@ -20,8 +22,211 @@ const resource = `${issuer}/mcp`;
 const redirect = "https://client.example.com/oauth/callback";
 const clientDocument = "https://client.example.com/oauth/client.json";
 const verifier = "x".repeat(43);
+const claudeRedirect = "https://claude.ai/api/mcp/auth_callback";
+const chatGptRedirect = "https://chatgpt.com/connector_platform_oauth_redirect";
 
 describe("central OAuth HTTP protocol", () => {
+  it.each([
+    {
+      clientName: "Claude",
+      callback: claudeRedirect,
+      metadata: {
+        client_uri: "https://claude.ai",
+        scope: "mcp:read mcp:render",
+      },
+    },
+    { clientName: "ChatGPT", callback: chatGptRedirect, metadata: {} },
+  ])(
+    "completes the first $clientName consent from the MCP challenge",
+    async ({ clientName, callback, metadata }) => {
+      const store = new SqliteConnectionStore(":memory:");
+      const key = Buffer.alloc(32, 9);
+      const gateway = createGateway({
+        origin: issuer,
+        version: "test",
+        store,
+        secrets: {
+          refresh: key,
+          pairing: key,
+          references: key,
+          https: new HttpsCredentialKeys("test", new Map([["test", key]])),
+        },
+        limits: {
+          pending: 5,
+          maxBodyBytes: 4096,
+          maxSourceBytes: 4096,
+          maxResponseBytes: 4096,
+          maxDownloadBytes: 4096,
+          maxSockets: 2,
+          concurrency: 1,
+          registrations: 5,
+          attempts: { perTransport: 2, perInstance: 2, total: 5 },
+          timeoutMs: 1000,
+        },
+        dcrRedirectUris: new Set([claudeRedirect, chatGptRedirect]),
+        cimdClients: new Map([
+          [
+            "https://chatgpt.com/oauth/client.json",
+            {
+              jwksUri: "https://chatgpt.com/oauth/jwks.json",
+              redirectUris: new Set([chatGptRedirect]),
+            },
+          ],
+        ]),
+        allowRegistration: () => true,
+      });
+      try {
+        const challenge = await gateway.fetch(
+          post(
+            "/mcp",
+            "application/json",
+            '{"jsonrpc":"2.0","id":1,"method":"initialize"}',
+          ),
+        );
+        expect(challenge.status).toBe(401);
+        const authenticate = challenge.headers.get("WWW-Authenticate") ?? "";
+        const metadataUrl = /resource_metadata="([^"]+)"/.exec(
+          authenticate,
+        )?.[1];
+        const scope = /scope="([^"]+)"/.exec(authenticate)?.[1];
+        expect(scope).toBe("mcp:read mcp:render");
+        if (!metadataUrl || !scope)
+          throw new Error("Missing MCP challenge fields");
+        const protectedResource = await gateway.fetch(new Request(metadataUrl));
+        const discovery = (await protectedResource.json()) as {
+          scopes_supported: string[];
+        };
+        expect(discovery).toMatchObject({
+          resource,
+          authorization_servers: [issuer],
+        });
+        expect(discovery.scopes_supported).toContain("mcp:cancel");
+        expect(discovery.scopes_supported).toContain("mcp:delete");
+
+        const registration = await gateway.fetch(
+          post(
+            "/oauth/register",
+            "application/json",
+            JSON.stringify({
+              ...metadata,
+              client_name: clientName,
+              redirect_uris: [callback],
+              token_endpoint_auth_method: "none",
+              grant_types: ["authorization_code", "refresh_token"],
+              response_types: ["code"],
+            }),
+          ),
+        );
+        expect(registration.status).toBe(201);
+        const registered = (await registration.json()) as {
+          client_id: string;
+          client_id_issued_at: number;
+        };
+        expect(registered.client_id).toMatch(/^gateway_client_/);
+        expect(Number.isInteger(registered.client_id_issued_at)).toBe(true);
+        expect(registered).toMatchObject({
+          client_name: clientName,
+          redirect_uris: [callback],
+          token_endpoint_auth_method: "none",
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+        });
+        expect(registered).not.toHaveProperty("client_secret");
+
+        const query = authorizationQuery(registered.client_id, callback);
+        query.set("scope", scope);
+        query.set("state", "connector-state");
+        const authorize = () =>
+          gateway.fetch(new Request(`${issuer}/oauth/authorize?${query}`));
+        const otherCallback =
+          callback === claudeRedirect ? chatGptRedirect : claudeRedirect;
+        query.set("redirect_uri", otherCallback);
+        expect((await authorize()).status).toBe(400);
+        query.set("redirect_uri", callback);
+        const consent = await authorize();
+        expect(consent.status).toBe(200);
+        const html = await consent.text();
+        expect(html).toContain(
+          `<strong>${new URL(callback).hostname}</strong>`,
+        );
+        const flow = /name="flow" value="([^"]+)"/.exec(html)?.[1];
+        const cookie = consent.headers.getSetCookie()[0]?.split(";")[0];
+        if (!flow || !cookie)
+          throw new Error("Missing browser consent session");
+        const submit = (action: string) =>
+          gateway.fetch(
+            new Request(`${issuer}/oauth/authorize`, {
+              method: "POST",
+              headers: { Origin: issuer, Cookie: cookie },
+              body: new URLSearchParams({ flow, action }),
+            }),
+          );
+        const pairing = await submit("pair");
+        expect(pairing.status).toBe(200);
+        const code = /class="code">(\d{8})</.exec(await pairing.text())?.[1];
+        if (!code) throw new Error("Missing pairing code");
+        const instanceId = "instance";
+        const publicKey = "agent-key";
+        store.putVerifiedInstance({
+          id: instanceId,
+          publicKey: "instance-key",
+        });
+        const transport = store.addTransport(instanceId, {
+          kind: "agent",
+          publicKey,
+        });
+        const agent = { instanceId, transportId: transport.id, publicKey };
+        const claim = gateway.pairing.claim(agent, "local-user", code);
+        if (!claim) throw new Error("Missing local pairing claim");
+        expect(claim.scopes).toEqual(["mcp:read", "mcp:render"]);
+        expect(
+          gateway.pairing.approve(agent, {
+            id: claim.id,
+            nonce: claim.nonce,
+            localProfileId: "local-user",
+            localGrantId: "local-grant",
+            scopes: claim.scopes,
+          }),
+        ).toBe(true);
+        const approved = await submit("approve");
+        expect(approved.status).toBe(303);
+        const location = new URL(approved.headers.get("Location") ?? "");
+        expect(`${location.origin}${location.pathname}`).toBe(callback);
+        expect(location.searchParams.get("state")).toBe("connector-state");
+        expect(location.searchParams.get("iss")).toBe(issuer);
+
+        const form = new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: registered.client_id,
+          redirect_uri: otherCallback,
+          resource,
+          code: location.searchParams.get("code") ?? "",
+          code_verifier: verifier,
+        });
+        const exchange = () =>
+          gateway.fetch(
+            post(
+              "/oauth/token",
+              "application/x-www-form-urlencoded",
+              form.toString(),
+            ),
+          );
+        expect(await (await exchange()).json()).toEqual({
+          error: "invalid_grant",
+        });
+        form.set("redirect_uri", callback);
+        const token = await exchange();
+        expect(token.status).toBe(200);
+        const grant = (await token.json()) as { refresh_token: string };
+        expect(grant).toMatchObject({ scope });
+        expect(typeof grant.refresh_token).toBe("string");
+      } finally {
+        gateway.closeConnections();
+        store.close();
+      }
+    },
+  );
+
   it("discovers both client methods, registers a client and issues resource-bound tokens", async () => {
     using fixture = createFixture();
     const metadata = await fixture.handle(
@@ -44,6 +249,9 @@ describe("central OAuth HTTP protocol", () => {
       ),
     );
     expect(raw?.status).toBe(201);
+    expect(await raw?.clone().json()).toMatchObject({
+      client_id_issued_at: fixture.now / 1000,
+    });
     const { client_id } = (await raw?.json()) as { client_id: string };
     const inquiry = new URLSearchParams({
       client_id,
@@ -393,10 +601,10 @@ function post(path: string, type: string, body: string): Request {
   });
 }
 
-function authorizationQuery(clientId: string) {
+function authorizationQuery(clientId: string, redirectUri = redirect) {
   return new URLSearchParams({
     client_id: clientId,
-    redirect_uri: redirect,
+    redirect_uri: redirectUri,
     resource,
     response_type: "code",
     code_challenge_method: "S256",

@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Scarta le modifiche non salvate",
     reviewConflict: "Esamina il conflitto di modifica",
     saveUnsavedCopy: "Salva una copia",
+    openLatestDraft: "Apri la bozza più recente",
     currentServerFile: "Versione sul server",
     applyMyEdits: "Applica le mie modifiche a questo file",
     conflictFileMissing: "Il file non è presente nella bozza attuale. Salva una copia per conservare le modifiche.",
@@ -69,7 +70,7 @@ export default {
     saved: "Bozza salvata",
     unsaved: "Modifiche non salvate",
     conflict:
-      "Un’altra scheda o un altro dispositivo ha modificato la bozza. Copia le tue modifiche in un luogo sicuro, poi ricarica la pagina.",
+      "Un’altra scheda o un altro dispositivo ha modificato la bozza. Esamina il conflitto per recuperare le tue modifiche.",
     attachment: "Questo file è disponibile per il compilatore.",
     queued: "In attesa di compilazione",
     validating: "Verifica dei file di input",

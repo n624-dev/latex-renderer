@@ -475,8 +475,12 @@ async function recoverPendingActivation(journal) {
   if (rendererImageFromEnv(env) !== configured)
     throw new Error("Runtime configuration changed during activation recovery");
   // Preserve unrelated settings configured since the original operation.
-  if (configured !== oldImage)
+  if (configured !== oldImage) {
     await writeAtomic(rendererEnv, rendererEnvWithImage(env, oldImage), 0o640);
+  } else {
+    // A prior recovery can stop after the env rename but before directory sync.
+    await syncParent(rendererEnv);
+  }
   await writeInventory(inventory);
   // Even if renderer.env already contains the old image, a crash may have
   // interrupted the previous restore before live consumers were restarted.
@@ -1347,11 +1351,20 @@ async function activateAndPersistState(
     nextState,
     preparedAt: new Date().toISOString(),
   };
-  await writeAtomic(
-    activationJournalPath,
-    `${JSON.stringify(journal, null, 2)}\n`,
-    0o640,
-  );
+  try {
+    await writeAtomic(
+      activationJournalPath,
+      `${JSON.stringify(journal, null, 2)}\n`,
+      0o640,
+    );
+  } catch (error) {
+    // The rename may have succeeded before the directory sync failed.
+    // Discard the journal durably before allowing another mutation.
+    await clearActivationJournal().catch(() => {
+      quiescing = true;
+    });
+    throw error;
+  }
 
   try {
     if (newEnv !== oldEnv) {

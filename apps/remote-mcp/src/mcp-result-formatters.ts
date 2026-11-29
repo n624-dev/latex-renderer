@@ -84,6 +84,7 @@ export function jobContent(
     artifacts = recordArray(job.artifacts),
     source = nullableString(job.sourceId),
     projectRevision = nullableString(job.projectRevisionId),
+    authoringProfile = nullableString(job.authoringProfile),
     retryOf = nullableString(job.retryOf),
     exitCode = nullableNumber(job.exitCode),
     errorCode = nullableString(job.errorCode),
@@ -118,6 +119,13 @@ export function jobContent(
         : [
             mcpText(locale, "projectRevisionIdValue", {
               value: projectRevision,
+            }),
+          ]),
+      ...(authoringProfile === null
+        ? []
+        : [
+            mcpText(locale, "selectedAuthoringProfileValue", {
+              value: authoringProfile,
             }),
           ]),
       mcpText(locale, "entrypointUntrustedDataValue", {

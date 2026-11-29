@@ -389,19 +389,41 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
     ...protection,
     protected: false,
   });
-  await expect(
-    call(cleanup.token, "POST", "/revision-cleanup/apply", {
-      ...selection,
-      planHash: (await plan()).planHash,
-    }),
-  ).resolves.toEqual({
+  const confirmation = { ...selection, planHash: (await plan()).planHash };
+  const apply = () =>
+    request(cleanup.token, "POST", "/revision-cleanup/apply", confirmation);
+  const status = `/revision-cleanup/status?planHash=${confirmation.planHash}`;
+  const readStatus = () => call(projectRead.token, "GET", status);
+  await expect(readStatus()).resolves.toEqual({ cleanup: null });
+  f.database.raw.exec(`CREATE TRIGGER reject_cleanup_receipt BEFORE INSERT ON idempotency_records
+    BEGIN SELECT RAISE(ABORT, 'simulated receipt failure'); END`);
+  expect((await apply()).status).toBe(500);
+  expect(f.database.projects.revisionOwned(oldRevision, "user")).toBeDefined();
+  await expect(readStatus()).resolves.toEqual({ cleanup: null });
+  f.database.raw.exec("DROP TRIGGER reject_cleanup_receipt");
+
+  expect((await apply()).status).toBe(200);
+  const result = {
     projectId,
     removed: [oldRevision],
     estimatedSourceBytes: 0,
-  });
+  };
+  await expect(readStatus()).resolves.toEqual({ cleanup: result });
+  expect((await request(cleanup.token, "GET", status)).status).toBe(403);
+  expect((await request(outsider.token, "GET", status)).status).toBe(404);
+  await expect((await apply()).json()).resolves.toEqual(result);
+  const audit = f.database.raw.prepare(
+    "SELECT id FROM audit_logs WHERE action='project.revisions_removed' AND target_id=?",
+  );
+  expect(audit.all(projectId)).toHaveLength(1);
   expect(
     f.database.projects.revisionOwned(oldRevision, "user"),
   ).toBeUndefined();
+  f.database.raw
+    .prepare("UPDATE idempotency_records SET expires_at=? WHERE resource_id=?")
+    .run("2000-01-01T00:00:00.000Z", projectId);
+  await expect(readStatus()).resolves.toEqual({ cleanup: null });
+  expect((await apply()).status).toBe(404);
 });
 
 it("requires an authorized rendering key to disclose the effective ZIP limits", async () => {

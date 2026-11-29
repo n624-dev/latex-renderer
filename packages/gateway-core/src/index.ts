@@ -265,6 +265,7 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
   { path: `${project}/revision-protection`, methods: ["POST"] },
   { path: `${project}/revision-cleanup/plan`, methods: ["POST"] },
   { path: `${project}/revision-cleanup/apply`, methods: ["POST"] },
+  { path: `${project}/revision-cleanup/status`, methods: ["GET"] },
   { path: `${project}/revisions`, methods: ["POST"] },
   // The bare revision path has always returned 405 for a valid ID.
   { path: revision, methods: [] },

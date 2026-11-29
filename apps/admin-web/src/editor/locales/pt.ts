@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Descartar alterações não guardadas",
     reviewConflict: "Revisar conflito de edição",
     saveUnsavedCopy: "Salvar uma cópia",
+    openLatestDraft: "Abrir o rascunho mais recente",
     currentServerFile: "Versão do servidor",
     applyMyEdits: "Aplicar minhas alterações a este arquivo",
     conflictFileMissing: "Este arquivo não está mais no rascunho atual. Salve uma cópia para manter as alterações.",
@@ -69,7 +70,7 @@ export default {
     saved: "Rascunho salvo",
     unsaved: "Alterações não salvas",
     conflict:
-      "Outra aba ou outro dispositivo alterou o rascunho. Copie suas alterações em um local seguro e recarregue a página.",
+      "Outra aba ou outro dispositivo alterou o rascunho. Revise o conflito para recuperar suas alterações.",
     attachment: "Este arquivo está disponível para o compilador.",
     queued: "Aguardando compilação",
     validating: "Verificando arquivos de entrada",

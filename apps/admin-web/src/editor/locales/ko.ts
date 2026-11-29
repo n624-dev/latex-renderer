@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "저장하지 않은 변경 사항 삭제",
     reviewConflict: "편집 충돌 확인",
     saveUnsavedCopy: "사본 저장",
+    openLatestDraft: "최신 초안 열기",
     currentServerFile: "서버 버전",
     applyMyEdits: "이 파일에 내 변경 사항 적용",
     conflictFileMissing: "현재 초안에 이 파일이 없습니다. 편집 내용을 보관하려면 사본을 저장하세요.",
@@ -68,8 +69,7 @@ export default {
     saving: "저장 중…",
     saved: "초안 저장됨",
     unsaved: "저장되지 않은 변경 사항",
-    conflict:
-      "다른 탭이나 기기에서 초안을 변경했습니다. 편집 내용을 따로 복사한 뒤 새로고침하세요.",
+    conflict: "다른 탭이나 기기에서 초안을 변경했습니다. 충돌을 확인하여 편집 내용을 복구하세요.",
     attachment: "컴파일에 이 파일을 사용할 수 있습니다.",
     queued: "컴파일 대기 중",
     validating: "입력 파일 확인 중",

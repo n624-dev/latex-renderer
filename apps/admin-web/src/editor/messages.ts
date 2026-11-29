@@ -3,6 +3,7 @@ export const english = {
   discardUnsaved: "Discard unsaved edits",
   reviewConflict: "Review conflicting edits",
   saveUnsavedCopy: "Save a copy",
+  openLatestDraft: "Open latest draft",
   currentServerFile: "Server version",
   applyMyEdits: "Apply my edits to this file",
   conflictFileMissing: "This file is missing from the current draft. Save a copy to keep your edits.",
@@ -65,7 +66,7 @@ export const english = {
   saved: "Draft saved",
   unsaved: "Unsaved changes",
   conflict:
-    "Another tab or device changed the draft. Copy your edits somewhere safe, then reload.",
+    "Another tab or device changed the draft. Review the conflict to recover your edits.",
   attachment: "This file is available to the compiler.",
   queued: "Waiting to compile",
   validating: "Checking input files",

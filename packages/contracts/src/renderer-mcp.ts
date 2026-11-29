@@ -48,12 +48,13 @@ export function effectivePublicMcpScopes(
 type RendererMcpToolPolicy = {
   // A profile lookup needs an authenticated connection without a specific scope.
   scope: RendererMcpScope | null;
-  // Only the key policies describe existing input-bound replay receipts.
+  // Key and confirmation policies describe input-bound replay receipts.
   // A state check can help reconcile a lost reply but is not a receipt.
   replay:
     | "read"
     | "required_key"
     | "optional_key"
+    | "confirmation"
     | "check_state"
     | "unknown_outcome";
 };
@@ -69,7 +70,7 @@ export const rendererMcpToolPolicies = {
   },
   apply_project_revision_cleanup: {
     scope: "mcp:delete",
-    replay: "check_state",
+    replay: "confirmation",
   },
   attach_project_revision: {
     scope: "mcp:render",
@@ -163,6 +164,10 @@ export const rendererMcpToolPolicies = {
     scope: "mcp:read",
     replay: "read",
   },
+  get_project_revision_diff: {
+    scope: "mcp:read",
+    replay: "read",
+  },
   get_project_revision_downloads: {
     scope: "mcp:read",
     replay: "read",
@@ -172,6 +177,10 @@ export const rendererMcpToolPolicies = {
     replay: "read",
   },
   get_project_revision_jobs: {
+    scope: "mcp:read",
+    replay: "read",
+  },
+  get_project_revision_cleanup_status: {
     scope: "mcp:read",
     replay: "read",
   },

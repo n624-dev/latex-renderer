@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Kaydedilmemiş düzenlemeleri at",
     reviewConflict: "Düzenleme çakışmasını incele",
     saveUnsavedCopy: "Bir kopyasını kaydet",
+    openLatestDraft: "En güncel taslağı aç",
     currentServerFile: "Sunucudaki sürüm",
     applyMyEdits: "Düzenlemelerimi bu dosyaya uygula",
     conflictFileMissing: "Bu dosya mevcut taslakta yok. Düzenlemeleri saklamak için bir kopya kaydedin.",
@@ -69,7 +70,7 @@ export default {
     saved: "Taslak kaydedildi",
     unsaved: "Kaydedilmemiş değişiklikler",
     conflict:
-      "Taslak başka bir sekmede veya cihazda değiştirildi. Düzenlemelerinizi güvenli bir yere kopyalayıp sayfayı yenileyin.",
+      "Taslak başka bir sekmede veya cihazda değiştirildi. Düzenlemelerinizi kurtarmak için çakışmayı inceleyin.",
     attachment: "Bu dosyayı derleyici kullanabilir.",
     queued: "Derleme bekleniyor",
     validating: "Girdi dosyaları denetleniyor",

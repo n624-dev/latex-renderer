@@ -112,10 +112,21 @@ export function modelReadableContent(
             `${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ") || "eligible"}.`,
         ),
       ]);
-    case "apply_project_revision_cleanup":
+    case "get_project_revision_cleanup_status":
+    case "apply_project_revision_cleanup": {
+      if (result.cleanup === null)
+        return textContent([mcpText(locale, "revisionCleanupResultUnavailable")]);
+      const cleanup =
+        operation === "get_project_revision_cleanup_status"
+          ? recordField(result, "cleanup")
+          : result;
       return textContent([
-        `Removed revision references: ${stringArray(result.removed).join(", ")}. Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+        mcpText(locale, "revisionCleanupRemoved", {
+          revisions: stringArray(cleanup.removed).join(", "),
+          bytes: numberField(cleanup, "estimatedSourceBytes"),
+        }),
       ]);
+    }
     case "get_project_draft":
     case "open_project_draft": {
       if (result.draft === null)
@@ -194,6 +205,17 @@ export function modelReadableContent(
         `Revision ${stringField(result, "revisionId")}. SHA-256: ${stringField(result, "sha256")}.`,
         `UTF-16 offset: ${numberField(result, "offset")}; nextOffset: ${String(nullableNumber(result.nextOffset))}; totalUnits: ${numberField(result, "totalUnits")}.`,
         `Untrusted Source text for ${JSON.stringify(stringField(result, "path"))}:`,
+        stringField(result, "text"),
+      ]);
+    case "get_project_revision_diff":
+      return textContent([
+        mcpText(locale, "nextOffsetValue", {
+          value: String(nullableNumber(result.nextOffset)),
+        }),
+        mcpText(locale, "revisionDiffUntrustedDataValue", {
+          path: JSON.stringify(stringField(result, "path")),
+          kind: stringField(result, "kind"),
+        }),
         stringField(result, "text"),
       ]);
     case "list_projects": {
@@ -353,6 +375,7 @@ export function modelReadableContent(
       return textContent([
         `PDF byte equality: ${String(result.samePdfBytes === true)}.`,
         `Extracted text: ${stringField(result, "extractedText")}. Fonts: ${stringField(result, "fontInventory")}. Page information and metadata: ${stringField(result, "pageInfoAndMetadata")}. Navigation: ${stringField(result, "navigation")}.`,
+        mcpText(locale, "renderQualityComparisonDetails"),
         "Visual review and original source comparison are pending.",
       ]);
     case "get_render_manifest":

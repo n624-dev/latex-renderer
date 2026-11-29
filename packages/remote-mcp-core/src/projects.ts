@@ -11,6 +11,7 @@ import type {
   ProjectReviewCheck,
   RenderEngine,
 } from "@latex-renderer/contracts";
+import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type {
   DraftChangeBatch,
   RendererDrafts,
@@ -76,6 +77,19 @@ export class RemoteProjects {
       projectActor(identity),
       projectId,
       revisionIds,
+      planHash,
+    );
+  }
+
+  revisionCleanupStatus(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    planHash: string,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return new ProjectStorage(this.database).cleanupStatus(
+      projectActor(identity),
+      projectId,
       planHash,
     );
   }
@@ -230,6 +244,9 @@ export class RemoteProjects {
       entrypoint: revision.entrypoint,
       outputs: this.database.projects.renderOutputs(revision),
       engine: revision.engine,
+      ...(revision.authoring_profile && {
+        authoringProfile: revision.authoring_profile,
+      }),
     };
   }
 
@@ -300,6 +317,17 @@ export class RemoteProjects {
       revisionId,
       path,
       offset,
+    );
+  }
+
+  getProjectRevisionDiff(
+    identity: RemoteMcpIdentity,
+    input: SavedRevisionDiffInput,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return this.savedSources.getProjectRevisionDiff(
+      projectActor(identity),
+      input,
     );
   }
 

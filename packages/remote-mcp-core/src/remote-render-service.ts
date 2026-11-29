@@ -19,6 +19,7 @@ import type {
   RenderEngine,
   RenderReproducibility,
 } from "@latex-renderer/contracts";
+import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   RendererEnvironment,
   RendererDocumentEnvironment,
@@ -339,6 +340,14 @@ export class RemoteRenderService {
     );
   }
 
+  revisionCleanupStatus(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    planHash: string,
+  ) {
+    return this.projects.revisionCleanupStatus(identity, projectId, planHash);
+  }
+
   projectDocumentState(
     identity: RemoteMcpIdentity,
     projectId: string,
@@ -505,6 +514,13 @@ export class RemoteRenderService {
       path,
       offset,
     );
+  }
+
+  getProjectRevisionDiff(
+    identity: RemoteMcpIdentity,
+    input: SavedRevisionDiffInput,
+  ) {
+    return this.projects.getProjectRevisionDiff(identity, input);
   }
 
   projectRevisionJobs(

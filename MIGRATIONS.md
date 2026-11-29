@@ -224,6 +224,12 @@ Adds a nullable column to `jobs` for file hashes established during Worker input
 
 Deploy the Worker and application services together after the backup, restore test and migration preflight. Verify schema 35. Previous versions reject newer schemas. Restore the pre-migration backup for downgrade.
 
+## Migration 036: Saved revision authoring profile
+
+Rebuilds the Project revision key to include the optional authoring profile. Existing revision IDs and references are preserved, with no profile selected. A save can reuse the same Source and build settings with a different profile and receive a distinct revision. The selected profile comes from the versioned document conditions used for the save and contributes to the render manifest's settings fingerprint.
+
+Stop SQLite writers and take a WAL-consistent backup before applying the migration. Verify schema 36 and SQLite foreign-key integrity. Previous versions reject schema 36. Restore the pre-migration backup for downgrade.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

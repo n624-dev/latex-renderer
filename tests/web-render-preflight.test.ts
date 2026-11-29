@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared/resource-limits";
 import {
   cancelRenderJob,
   createAdminRenderTicket,
@@ -28,6 +29,11 @@ import {
   localizedAppScript,
 } from "../apps/admin-web/src/assets/localized-app-script.js";
 import { installApp } from "../apps/admin-web/src/assets/app-script.js";
+import {
+  loweredSourceLimits,
+  raisedSourceLimits,
+  sourceLimitZip,
+} from "./helpers/source-limit-files.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -199,6 +205,44 @@ describe("admin batch bearer renewal", () => {
 });
 
 describe("Web render ZIP preflight", () => {
+  it.each([
+    ["lowered", loweredSourceLimits, `${loweredSourceLimits.maxUploadBytes} B`],
+    ["raised", raisedSourceLimits, undefined],
+    ["omitted", undefined, `${DEFAULT_RESOURCE_LIMITS.maxFileCount}件`],
+    [
+      "incomplete",
+      { maxUploadBytes: raisedSourceLimits.maxUploadBytes },
+      `${DEFAULT_RESOURCE_LIMITS.maxFileCount}件`,
+    ],
+  ] as const)(
+    "uses %s Source limits from Web responses",
+    async (_scenario, value, error) => {
+      const archive = sourceLimitZip(raisedSourceLimits.maxFileCount);
+      const fetcher = vi
+        .fn<RenderFetch>()
+        .mockResolvedValue(Response.json({ items: [], sourceLimits: value }));
+      const admin = await fetchAdminRenderTargets(fetcher, ORIGIN);
+      expect(fetcher).toHaveBeenCalledWith(
+        new URL("/admin/api/v1/jobs/render-targets", ORIGIN),
+        expect.objectContaining({ cache: "no-store" }),
+      );
+      // App Web applies the same reader to sourceLimits from /app/api/v1/me.
+      expect(readSourceLimits(value)).toEqual(admin.sourceLimits);
+      const { maxFileCount } = admin.sourceLimits;
+      expect(
+        inspectZipCandidates(sourceLimitZip(maxFileCount), admin.sourceLimits),
+      ).toMatchObject({ files: maxFileCount });
+      if (error)
+        expect(() => inspectZipCandidates(archive, admin.sourceLimits)).toThrow(
+          error,
+        );
+      else
+        expect(inspectZipCandidates(archive, admin.sourceLimits)).toMatchObject(
+          { files: raisedSourceLimits.maxFileCount },
+        );
+    },
+  );
+
   it("validates per-output state and accepts only the three canonical SVG diagnostic paths", () => {
     const jobId = `job_${"a".repeat(32)}`,
       value = {

@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Niet-opgeslagen wijzigingen wissen",
     reviewConflict: "Bewerkingsconflict bekijken",
     saveUnsavedCopy: "Een kopie opslaan",
+    openLatestDraft: "Nieuwste concept openen",
     currentServerFile: "Versie op de server",
     applyMyEdits: "Mijn wijzigingen toepassen op dit bestand",
     conflictFileMissing: "Dit bestand ontbreekt in het huidige concept. Sla een kopie op om je wijzigingen te bewaren.",
@@ -69,7 +70,7 @@ export default {
     saved: "Concept opgeslagen",
     unsaved: "Niet-opgeslagen wijzigingen",
     conflict:
-      "Het concept is gewijzigd op een ander tabblad of apparaat. Kopieer je wijzigingen naar een veilige plek en laad de pagina opnieuw.",
+      "Het concept is gewijzigd op een ander tabblad of apparaat. Bekijk het conflict om je wijzigingen te herstellen.",
     attachment: "Dit bestand is beschikbaar voor de compiler.",
     queued: "Wacht op compilatie",
     validating: "Invoerbestanden controleren",

@@ -307,10 +307,14 @@ export const documentProbeSchema = z
     "Named font probes require LuaLaTeX or XeLaTeX; the Japanese font sample uses LuaLaTeX",
   );
 export type DocumentProbe = z.infer<typeof documentProbeSchema>;
+export const taggedJapaneseProfileId = "tagged-ja-v1";
+export const authoringProfileSchema = z.literal(taggedJapaneseProfileId);
+export type AuthoringProfile = z.infer<typeof authoringProfileSchema>;
+
 export const projectDocumentConditionsSchema = z
   .array(
-    z
-      .object({
+    z.discriminatedUnion("kind", [
+      z.strictObject({
         kind: z.enum([
           "purpose",
           "format",
@@ -322,8 +326,13 @@ export const projectDocumentConditionsSchema = z
         ]),
         basis: z.enum(["user_specified", "existing_document", "unconfirmed"]),
         text: z.string().trim().min(1).max(1000),
-      })
-      .strict(),
+      }),
+      z.strictObject({
+        kind: z.literal("authoring_profile"),
+        basis: z.literal("user_specified"),
+        text: authoringProfileSchema,
+      }),
+    ]),
   )
   .max(50);
 export const projectRevisionChangeSchema = z.object({
@@ -396,6 +405,7 @@ export const projectRevisionSummarySchema = z
     entrypoint: z.string(),
     outputs: z.array(renderOutputSchema),
     engine: renderEngineSchema.optional(),
+    authoringProfile: authoringProfileSchema.optional(),
     createdAt: z.string(),
     jobs: z.array(projectJobSummarySchema),
     jobCount: z.number().int().nonnegative(),
@@ -445,6 +455,7 @@ export const attachProjectRevisionResponseSchema = z.object({
   entrypoint: z.string(),
   outputs: z.array(renderOutputSchema),
   engine: renderEngineSchema.optional(),
+  authoringProfile: authoringProfileSchema.optional(),
 });
 export type ProjectPage = z.infer<typeof projectPageSchema>;
 export type ProjectDetail = z.infer<typeof projectDetailSchema>;

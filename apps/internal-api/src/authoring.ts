@@ -194,6 +194,14 @@ export function mountAuthoringRoutes(
       storage.applyCleanup(owner, projectId, revisionIds, planHash),
     );
   });
+  router.get(`${projectPath}/revision-cleanup/status`, (c) => {
+    const owner = actor(c, "render:project:read");
+    const { projectId, planHash } = parse(
+      definitions.get_project_revision_cleanup_status.inputSchema,
+      { ...c.req.query(), projectId: c.req.param("id") },
+    );
+    return c.json(storage.cleanupStatus(owner, projectId, planHash));
+  });
   router.get(projectDraft, (c) => {
     const owner = actor(c, scopes.get_project_draft);
     const { projectId } = parse(definitions.get_project_draft.inputSchema, {
@@ -590,6 +598,7 @@ export function mountAuthoringRoutes(
     const sources = sourceStore();
     return c.json(
       compareJobPdfInspections(
+        deps.database,
         before,
         after,
         ({ jobId, pdfSha256 }) =>

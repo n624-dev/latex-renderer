@@ -127,6 +127,7 @@ export class RemoteArtifacts {
     after: { jobId: string; pdfSha256: string },
   ) {
     return compareJobPdfInspections(
+      this.database,
       before,
       after,
       ({ jobId, pdfSha256 }) => this.pdfInspection(identity, jobId, pdfSha256),

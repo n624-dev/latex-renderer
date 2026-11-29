@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectOperations, RendererDatabase } from "@latex-renderer/database";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
 import {
   readAuditDatabaseState,
   writeAuditCheckpoint,
@@ -41,7 +42,7 @@ describe("scheduled cleanup", () => {
         db.raw
           .prepare("SELECT MAX(version) AS version FROM schema_migrations")
           .get(),
-      ).toEqual({ version: 35 });
+      ).toEqual({ version: latestDatabaseMigration });
 
       // New deletions complete the same scrub immediately.
       const projects = new ProjectOperations(db);

@@ -8,6 +8,13 @@ import {
 
 // Keep the reference list within the gateway's JSON response budget.
 const MAX_SOURCE_REFERENCES = 1_000;
+const cleanupOperation = "project.apply_revision_cleanup";
+
+type CleanupResult = {
+  projectId: string;
+  removed: string[];
+  estimatedSourceBytes: number;
+};
 
 export class ProjectStorage {
   constructor(private readonly db: RendererDatabase) {}
@@ -233,6 +240,21 @@ export class ProjectStorage {
     expectedHash: string,
   ) {
     return this.db.transaction(() => {
+      this.assertOwned(actor, projectId);
+      const timestamp = nowIso();
+      const requestHash = sha256Hex(JSON.stringify([...revisions].sort()));
+      const receipt = this.cleanupReceipt(
+        actor, projectId, expectedHash, timestamp,
+      );
+      if (receipt) {
+        if (receipt.requestHash !== requestHash)
+          throw new AppError(
+            "IDEMPOTENCY_CONFLICT",
+            "Idempotency key was reused with different inputs",
+            409,
+          );
+        return receipt.result;
+      }
       assertSourceWritable(this.db);
       const plan = this.cleanupPlan(actor, projectId, revisions);
       if (plan.planHash !== expectedHash)
@@ -251,15 +273,51 @@ export class ProjectStorage {
         this.db.raw
           .prepare("DELETE FROM project_revisions WHERE project_id=? AND id=?")
           .run(projectId, item.revisionId);
-      this.db.projects.touch(projectId, nowIso());
+      this.db.projects.touch(projectId, timestamp);
       const removed = plan.entries.map(({ revisionId }) => revisionId);
       this.audit(actor, projectId, "revisions_removed", { revisions: removed });
-      return {
+      const result = {
         projectId,
         removed,
         estimatedSourceBytes: plan.estimatedSourceBytes,
       };
+      this.db.security.insertIdempotency({
+        actorType: "user",
+        actorId: actor.userId,
+        operation: cleanupOperation,
+        keyHash: expectedHash,
+        requestHash,
+        resourceId: projectId,
+        responseCode: 200,
+        responseJson: JSON.stringify(result),
+        createdAt: timestamp,
+        expiresAt: new Date(Date.parse(timestamp) + 86_400_000).toISOString(),
+      });
+      return result;
     });
+  }
+
+  cleanupStatus(actor: ProjectActor, projectId: string, planHash: string) {
+    this.assertOwned(actor, projectId);
+    const receipt = this.cleanupReceipt(actor, projectId, planHash, nowIso());
+    return { cleanup: receipt?.result ?? null };
+  }
+
+  private cleanupReceipt(
+    actor: ProjectActor,
+    projectId: string,
+    planHash: string,
+    timestamp: string,
+  ) {
+    const record = this.db.security.idempotency(
+      "user", actor.userId, cleanupOperation, planHash, timestamp,
+    );
+    if (record?.resource_id !== projectId || record.response_json === null)
+      return undefined;
+    return {
+      requestHash: record.request_hash,
+      result: JSON.parse(record.response_json) as CleanupResult,
+    };
   }
 
   private assertOwned(actor: ProjectActor, projectId: string) {

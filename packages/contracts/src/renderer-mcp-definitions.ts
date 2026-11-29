@@ -2,6 +2,7 @@ import {
   projectPageSchema,
   projectDetailSchema,
   attachProjectRevisionResponseSchema,
+  authoringProfileSchema,
   projectIdSchema,
   projectRevisionIdSchema,
   projectRevisionJobsPageSchema,
@@ -207,6 +208,7 @@ const jobSchema = z
     rendererVersion: z.string(),
     sourceId: z.string().nullable(),
     projectRevisionId: projectRevisionIdSchema.nullable(),
+    authoringProfile: authoringProfileSchema.optional(),
     entrypoint: z.string(),
     outputs: z.array(z.enum(["pdf", "svg"])),
     createdAt: z.string(),
@@ -484,6 +486,13 @@ function rendererMcpRenderToolDefinitions(
     revisionId: projectRevisionIdSchema.nullable(),
     state: reportSchema.shape.state,
   });
+  const inputFile = renderManifestInputFilesSchema.shape.files.element;
+  const dateProfile = z.strictObject({
+    mode: z.enum(["fixed", "latest"]),
+    epochSeconds: z.number().int().nonnegative(),
+  });
+  const settingChange = <T extends z.ZodType>(value: T) =>
+    z.strictObject({ before: value, after: value }).optional();
   const requirementName = z.string().trim().min(1).max(160);
   const documentRequirement = z.union([
     z
@@ -1063,6 +1072,30 @@ function rendererMcpRenderToolDefinitions(
               })
               .strict(),
             sourceComparison: inspectionComparison,
+            sourceFileDiff: z
+              .strictObject({
+                added: z.array(inputFile),
+                removed: z.array(inputFile),
+                changed: z.array(
+                  z.strictObject({
+                    path: inputFile.shape.path,
+                    beforeSha256: inputFile.shape.sha256,
+                    afterSha256: inputFile.shape.sha256,
+                  }),
+                ),
+                truncated: z.boolean(),
+              })
+              .nullable()
+              .optional(),
+            renderSettingsDiff: z
+              .strictObject({
+                engine: settingChange(renderEngineSchema),
+                outputs: settingChange(renderOutputsSchema.unwrap()),
+                entrypoint: settingChange(z.string()),
+                dateProfile: settingChange(dateProfile.nullable()),
+                authoringProfile: settingChange(z.string().nullable()),
+              })
+              .optional(),
             documentMeaning: z.literal("not_checked"),
             sameEngine: z.boolean(),
             sameRuntime: z.boolean().nullable(),
@@ -1090,6 +1123,7 @@ function rendererMcpRenderToolDefinitions(
             jobId,
             status: jobStatus,
             projectRevisionId: projectRevisionIdSchema.nullable(),
+            authoringProfile: authoringProfileSchema.optional(),
             sourceId: z.string().nullable(),
             inputSha256: z.string(),
             inputKind: z.enum(["source_zip", "draft_manifest", "unknown"]),
@@ -1102,10 +1136,7 @@ function rendererMcpRenderToolDefinitions(
             settingsFingerprint: z
               .string()
               .regex(/^[a-f0-9]{64}$/)
-              .optional()
-              .describe(
-                "SHA-256 of the recorded engine, outputs, date profile, Runtime digest and entrypoint.",
-              ),
+              .optional(),
             entrypoint: z.string(),
             engine: renderEngineSchema,
             runtimeDigest: z.string().nullable(),
@@ -1155,13 +1186,7 @@ function rendererMcpRenderToolDefinitions(
                 .strict(),
             ),
             pdfSvgMatch: z.literal("not_checked"),
-            reproducibility: z
-              .object({
-                mode: z.enum(["fixed", "latest"]),
-                epochSeconds: z.number().int().nonnegative(),
-              })
-              .strict()
-              .nullable(),
+            reproducibility: dateProfile.nullable(),
           })
           .strict(),
       ),
@@ -1724,17 +1749,21 @@ export const savedRevisionFilesPageSchema = z
   })
   .strict();
 
+const sourceTextPageFields = {
+  text: z.string(),
+  unit: z.literal("utf16"),
+  offset: z.number().int().nonnegative(),
+  nextOffset: z.number().int().nonnegative().nullable(),
+  totalUnits: z.number().int().nonnegative(),
+};
+
 export const savedRevisionFileTextSchema = z
   .object({
     ...savedRevisionFileIdentity,
     path: z.string(),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     size: z.number().int().nonnegative(),
-    text: z.string(),
-    unit: z.literal("utf16"),
-    offset: z.number().int().nonnegative(),
-    nextOffset: z.number().int().nonnegative().nullable(),
-    totalUnits: z.number().int().nonnegative(),
+    ...sourceTextPageFields,
   })
   .strict();
 
@@ -1788,6 +1817,19 @@ export const savedRevisionFileTools = {
     },
   },
 };
+
+const revisionSelector = z.strictObject({
+  revisionId: projectRevisionIdSchema,
+});
+const savedRevisionDiffInput = z.strictObject({
+  projectId: projectIdSchema,
+  before: revisionSelector,
+  after: revisionSelector,
+  path: z.string().min(1).max(2048),
+  offset: sourceTextPageFields.offset.optional(),
+});
+export type SavedRevisionDiffInput = z.infer<typeof savedRevisionDiffInput>;
+const diffSide = revisionSelector.extend({ exists: z.boolean() });
 
 function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
   const projectId = projectIdSchema,
@@ -1847,6 +1889,11 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     .object({ projectId, revisionIds: z.array(revisionId).min(1).max(50) })
     .strict();
   const cleanupHash = z.string().regex(/^[a-f0-9]{64}$/);
+  const cleanupResult = z.strictObject({
+    projectId,
+    removed: z.array(revisionId),
+    estimatedSourceBytes: bytes,
+  });
   const path = draftPath;
   const draftSchema = z
     .object({
@@ -2146,20 +2193,24 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     apply_project_revision_cleanup: {
       _meta: oauthToolMeta("apply_project_revision_cleanup"),
       title: "Remove explicitly selected saved revisions",
-      description:
-        "After the owner confirms the exact selection, apply its current planHash. Any changed or protected revision causes the entire selection to be refused. Existing Source cleanup handles later reclamation.",
+      description: translate("applyConfirmedRevisionCleanup"),
       inputSchema: cleanupSelection.extend({ planHash: cleanupHash }),
       outputSchema: operationOutput(
         "apply_project_revision_cleanup",
-        z
-          .object({
-            projectId,
-            removed: z.array(revisionId),
-            estimatedSourceBytes: bytes,
-          })
-          .strict(),
+        cleanupResult,
       ),
-      annotations: { ...mutate, destructiveHint: true },
+      annotations: { ...mutate, destructiveHint: true, idempotentHint: true },
+    },
+    get_project_revision_cleanup_status: {
+      _meta: oauthToolMeta("get_project_revision_cleanup_status"),
+      title: translate("getRevisionCleanupStatus"),
+      description: translate("readRevisionCleanupResult"),
+      inputSchema: z.strictObject({ projectId, planHash: cleanupHash }),
+      outputSchema: operationOutput(
+        "get_project_revision_cleanup_status",
+        z.strictObject({ cleanup: cleanupResult.nullable() }),
+      ),
+      annotations: readOnly,
     },
     get_project_draft: {
       _meta: oauthToolMeta("get_project_draft"),
@@ -2359,6 +2410,24 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       annotations: readOnly,
     },
     ...savedRevisionFileTools,
+    get_project_revision_diff: {
+      _meta: oauthToolMeta("get_project_revision_diff"),
+      title: translate("compareSavedRevisionFile"),
+      description: translate("compareSavedRevisionFileDescription"),
+      inputSchema: savedRevisionDiffInput,
+      outputSchema: operationOutput(
+        "get_project_revision_diff",
+        z.strictObject({
+          projectId,
+          before: diffSide,
+          after: diffSide,
+          path,
+          kind: z.enum(["text", "binary"]),
+          ...sourceTextPageFields,
+        }),
+      ),
+      annotations: readOnly,
+    },
     get_project_revision_jobs: {
       _meta: oauthToolMeta("get_project_revision_jobs"),
       title: translate("listProjectRevisionJobs"),
@@ -2599,6 +2668,11 @@ export const rendererApiAuthoringRoutes = {
     method: "POST",
     resource: "project",
     suffix: "/revision-cleanup/apply",
+  },
+  get_project_revision_cleanup_status: {
+    method: "GET",
+    resource: "project",
+    suffix: "/revision-cleanup/status",
   },
   get_project_draft: { method: "GET", resource: "project", suffix: "/draft" },
   get_project_draft_file: {
