@@ -92,19 +92,11 @@ a profile does not certify host files, owners, services or a completed installat
 Legacy ingress stays `unreviewed`; planned automatic HTTPS stays explicitly
 unsupported. This is not a full storage/renderer/secrets provisioning plan.
 
-The source-only read-only diagnostic needs no root or installed workspace build:
-
-```sh
-node deploy/scripts/server-setup-review.mjs < deployment-review.json
-node deploy/scripts/server-setup-review.mjs --oidc-check < deployment-review.json
-```
-
-Input is the **non-secret format-3 JSON**, not `renderer.env`. Input is limited to
-64KiB, and unknown credential fields are rejected. By default the command is
-offline. `--oidc-check` explicitly contacts only a configured, enabled native
-OIDC provider. Password-only and Cloudflare Access do not contact an OIDC
-provider, read stale OIDC settings or use a fallback. No credentials, keys,
-owners, configuration or services are created/changed by either command.
+For operator changes, use the [server settings wizard or non-interactive CLI](server-settings-wizard.md).
+The source-only diagnostic `server-setup-review.mjs` also accepts generated,
+non-secret reviews on stdin for compatibility with automation. Its input is
+limited to 64 KiB. The default diagnostic is offline. `--oidc-check` contacts the
+configured enabled Native OIDC provider and checks its Discovery document.
 
 `checkServerSetupOidc` and the runtime `OidcClient` use the same Discovery
 validation: exact issuer identity, HTTPS endpoints, authorization code,

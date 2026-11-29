@@ -13,7 +13,12 @@ export interface ServerSetupSessionHost {
     | "existing-prepared-host"
     | "ingress-prepared-host";
   current(this: void): unknown | Promise<unknown>;
-  preview(this: void, review: ServerSetupReview): unknown | Promise<unknown>;
+  settings?(): SetupHostSettings | Promise<SetupHostSettings>;
+  preview(
+    this: void,
+    review: ServerSetupReview,
+    preparation?: unknown,
+  ): unknown | Promise<unknown>;
   apply(
     this: void,
     envelope: unknown,
@@ -49,20 +54,36 @@ export interface ServerIngressCredentials {
 export function validateServerIngressInput(
   review: unknown,
   credentials: unknown,
+  options?: { allowInstalledTls?: boolean },
 ): ServerIngressCredentials;
+interface SetupHostSettings {
+  overrides?: Record<string, number | null>;
+  configuredEnvironment?: string[];
+}
 export interface ServerSetupSession {
   status(): Promise<{
     phase: string;
     review: ServerSetupReview;
+    settings?: SetupHostSettings;
     scope:
       | "existing-prepared-host"
       | "initial-prepared-host"
       | "ingress-prepared-host";
   }>;
-  preview(input: unknown): Promise<{
+  preview(
+    input: unknown,
+    options?: {
+      patch?: boolean;
+      preparation?: unknown;
+      ingressCredentials?: unknown;
+      collectIngressCredentials?: (
+        review: ServerSetupReview,
+      ) => unknown | Promise<unknown>;
+    },
+  ): Promise<{
     review: ServerSetupReview;
     readiness: ReturnType<typeof reviewServerSetupReadiness>;
-    confirmation: string;
+    confirmation: string | null;
   }>;
   apply(token: unknown, credentials?: unknown): Promise<{ phase: "complete" }>;
   recover(): Promise<{ phase: string; awaitingCredentials: boolean }>;
@@ -481,3 +502,14 @@ export function setupSettingsDiff(
   shadowed: boolean;
 }[];
 export function validateServerOidcClientSecret(input: unknown): string;
+
+export interface SetupOwnerRequest {
+  ownerId: string;
+  method: "password" | "oidc" | "cloudflare-access";
+  secretOnly: boolean;
+  loginName?: string;
+  password?: string;
+  subject?: string;
+  oidcClientSecret?: string;
+}
+export function validateSetupOwnerRequest(request: unknown): SetupOwnerRequest;

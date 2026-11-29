@@ -57,9 +57,9 @@ describe("display locale", () => {
     const root = new URL("../deploy/scripts/setup-locales/", import.meta.url);
     const setupEnglish = setupTexts("en");
     for (const locale of displayLocales) {
-      if (locale === "en") continue;
       const file = await readFile(new URL(`${locale}.json`, root), "utf8");
       const messages = JSON.parse(file) as Record<string, string>;
+      if (locale === "en") expect(messages).toEqual(setupEnglish);
       expect(Object.keys(messages).sort(), locale).toEqual(
         Object.keys(setupEnglish).sort(),
       );
