@@ -54,6 +54,7 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Upload and validate a source ZIP |
 | `POST` | `/api/v1/render-tickets` | Create a job from a source, retry SVG extraction, or reserve a legacy single-job upload |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reissue a `jobTicket` for an owned job |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Queue a new Job using a finished Job’s retained Source and settings |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Upload a ZIP directly in the legacy single-job flow |
 | `GET` | `/api/v1/jobs/{jobId}` | Get job status and error details |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Cancel a queued or active job |

@@ -18,6 +18,7 @@ import {
   renderEngineSchema,
   renderSource,
   requestJobAction,
+  retryJob,
   retrySvgJob,
   uploadProjectSource,
   withClientOperationDeadline,
@@ -753,6 +754,20 @@ jobs
   );
 
 jobs
+  .command("retry")
+  .description(humanText("retryAnEntireJob"))
+  .argument("<id>")
+  .option("--idempotency-key <key>", idempotencyKeyHelp)
+  .action(async (id: string, options: { idempotencyKey?: string }) => {
+    const result = await runLocalRenderOperation(async (signal) =>
+      retryJob(await configuredClient(), id, { ...options, signal }),
+    );
+    emitSuccess("jobs.retry", result, () => {
+      process.stdout.write(`${result.jobId}: ${humanJobStatus(result.status)}\n`);
+    });
+  });
+
+jobs
   .command("retry-svg")
   .argument("<id>")
   .option("--output <directory>", humanText("outputDirectory"), ".render")
@@ -923,6 +938,7 @@ function normalizeError(error: unknown): {
   admissionUncertain?: true;
   idempotencyKey?: string;
   sourceId?: string;
+  retryOfJobId?: string;
 } {
   if (error instanceof AppError)
     return {

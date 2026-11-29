@@ -6,6 +6,7 @@ import {
 } from "@latex-renderer/shared/locale";
 
 const english = {
+  retryAnEntireJob: "retry an entire Job with its original input and settings",
   configuredIntegration: "Configured: {item}",
   preservedIntegration: "Preserved: {item}",
   sourceUploaded: "Source {id} uploaded.",
@@ -114,6 +115,7 @@ type Catalog = Readonly<Record<Message, string>>;
 const locale = terminalDisplayLocale(process.env);
 const select: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
+    retryAnEntireJob: "元の入力と設定でジョブ全体を再実行します",
     configuredIntegration: "設定済み：{item}",
     preservedIntegration: "保持：{item}",
     sourceUploaded: "入力 {id} をアップロードしました。",
@@ -224,6 +226,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "一部成功：PDFとプレビューを保存しました。SVGは失敗しました。jobs retry-svg でPDFを再コンパイルせずにSVGを再試行できます。",
   }),
   "zh-CN": () => ({
+    retryAnEntireJob: "使用原始输入和设置重新运行整个任务",
     configuredIntegration: "已配置：{item}",
     preservedIntegration: "已保留：{item}",
     sourceUploaded: "已上传源文件 {id}。",
@@ -313,6 +316,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "部分成功：已保存 PDF 和预览。SVG 失败；使用 jobs retry-svg 重试 SVG，无需重新编译 PDF。",
   }),
   ko: () => ({
+    retryAnEntireJob: "원래 입력과 설정으로 작업 전체를 다시 실행",
     configuredIntegration: "설정 완료: {item}",
     preservedIntegration: "유지: {item}",
     sourceUploaded: "입력 {id}을(를) 업로드했습니다.",
@@ -415,6 +419,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "부분 성공: PDF와 미리보기를 저장했습니다. SVG는 실패했습니다. jobs retry-svg로 PDF를 다시 컴파일하지 않고 SVG만 재시도하세요.",
   }),
   es: () => ({
+    retryAnEntireJob: "volver a ejecutar todo el trabajo con la entrada y la configuración originales",
     configuredIntegration: "Configurado: {item}",
     preservedIntegration: "Conservado: {item}",
     sourceUploaded: "Se subió la fuente {id}.",
@@ -530,6 +535,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Éxito parcial: se guardaron el PDF y las vistas previas. Falló SVG. Use jobs retry-svg para reintentarlo sin recompilar el PDF.",
   }),
   pt: () => ({
+    retryAnEntireJob: "executar novamente todo o trabalho com a entrada e as configurações originais",
     configuredIntegration: "Configurado: {item}",
     preservedIntegration: "Preservado: {item}",
     sourceUploaded: "A fonte {id} foi enviada.",
@@ -644,6 +650,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Sucesso parcial: o PDF e as prévias foram salvos. O SVG falhou. Use jobs retry-svg para tentar novamente sem recompilar o PDF.",
   }),
   fr: () => ({
+    retryAnEntireJob: "relancer toute la tâche avec les données et les paramètres d’origine",
     configuredIntegration: "Configuré : {item}",
     preservedIntegration: "Conservé : {item}",
     sourceUploaded: "La source {id} a été téléversée.",
@@ -760,6 +767,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Réussite partielle : PDF et aperçus enregistrés. Échec du SVG. Utilisez jobs retry-svg pour réessayer sans recompiler le PDF.",
   }),
   de: () => ({
+    retryAnEntireJob: "den gesamten Auftrag mit ursprünglicher Eingabe und Konfiguration erneut ausführen",
     configuredIntegration: "Konfiguriert: {item}",
     preservedIntegration: "Beibehalten: {item}",
     sourceUploaded: "Quelle {id} wurde hochgeladen.",
@@ -875,6 +883,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Teilerfolg: PDF und Vorschauen gespeichert. SVG fehlgeschlagen. SVG mit jobs retry-svg erneut versuchen, ohne das PDF neu zu kompilieren.",
   }),
   it: () => ({
+    retryAnEntireJob: "rieseguire l’intero processo con l’input e le impostazioni originali",
     configuredIntegration: "Configurato: {item}",
     preservedIntegration: "Conservato: {item}",
     sourceUploaded: "La sorgente {id} è stata caricata.",
@@ -988,6 +997,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Successo parziale: PDF e anteprime salvati. SVG non riuscito. Usare jobs retry-svg per riprovare senza ricompilare il PDF.",
   }),
   ru: () => ({
+    retryAnEntireJob: "повторить всё задание с исходными данными и настройками",
     configuredIntegration: "Настроено: {item}",
     preservedIntegration: "Сохранено: {item}",
     sourceUploaded: "Источник {id} загружен.",
@@ -1104,6 +1114,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Частичный успех: PDF и предпросмотры сохранены. Сбой SVG. Повторите SVG через jobs retry-svg без перекомпиляции PDF.",
   }),
   tr: () => ({
+    retryAnEntireJob: "işin tamamını özgün girdi ve ayarlarla yeniden çalıştır",
     configuredIntegration: "Yapılandırıldı: {item}",
     preservedIntegration: "Korundu: {item}",
     sourceUploaded: "{id} kaynağı yüklendi.",
@@ -1214,6 +1225,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Kısmi başarı: PDF ve önizlemeler kaydedildi. SVG başarısız oldu. PDF’yi yeniden derlemeden SVG’yi yeniden denemek için jobs retry-svg kullanın.",
   }),
   pl: () => ({
+    retryAnEntireJob: "ponów całe zadanie z pierwotnymi danymi wejściowymi i ustawieniami",
     configuredIntegration: "Skonfigurowano: {item}",
     preservedIntegration: "Zachowano: {item}",
     sourceUploaded: "Przesłano źródło {id}.",
@@ -1327,6 +1339,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Częściowy sukces: zapisano PDF i podglądy. SVG nie powiodło się. Użyj jobs retry-svg, aby ponowić SVG bez rekompilacji PDF.",
   }),
   cs: () => ({
+    retryAnEntireJob: "spustit celou úlohu znovu s původním vstupem a nastavením",
     configuredIntegration: "Nakonfigurováno: {item}",
     preservedIntegration: "Zachováno: {item}",
     sourceUploaded: "Zdroj {id} byl nahrán.",
@@ -1438,6 +1451,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Částečný úspěch: PDF a náhledy jsou uloženy. SVG selhalo. Pomocí jobs retry-svg zopakujte SVG bez opětovné kompilace PDF.",
   }),
   nl: () => ({
+    retryAnEntireJob: "de volledige taak opnieuw uitvoeren met de oorspronkelijke invoer en instellingen",
     configuredIntegration: "Geconfigureerd: {item}",
     preservedIntegration: "Behouden: {item}",
     sourceUploaded: "Bron {id} is geüpload.",
@@ -1551,6 +1565,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Gedeeltelijk geslaagd: PDF en voorbeelden zijn opgeslagen. SVG is mislukt. Probeer SVG opnieuw met jobs retry-svg zonder de PDF opnieuw te compileren.",
   }),
   sv: () => ({
+    retryAnEntireJob: "kör om hela jobbet med ursprungliga indata och inställningar",
     configuredIntegration: "Konfigurerat: {item}",
     preservedIntegration: "Bevarat: {item}",
     sourceUploaded: "Källa {id} laddades upp.",
@@ -1665,6 +1680,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Delvis lyckat: PDF och förhandsvisningar sparades. SVG misslyckades. Försök igen med jobs retry-svg utan att kompilera om PDF-filen.",
   }),
   no: () => ({
+    retryAnEntireJob: "kjør hele jobben på nytt med opprinnelige inndata og innstillinger",
     configuredIntegration: "Konfigurert: {item}",
     preservedIntegration: "Beholdt: {item}",
     sourceUploaded: "Kilden {id} ble lastet opp.",
@@ -1780,6 +1796,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Delvis vellykket: PDF og forhåndsvisninger ble lagret. SVG mislyktes. Prøv SVG på nytt med jobs retry-svg uten å kompilere PDF-en på nytt.",
   }),
   da: () => ({
+    retryAnEntireJob: "kør hele jobbet igen med de oprindelige input og indstillinger",
     configuredIntegration: "Konfigureret: {item}",
     preservedIntegration: "Bevaret: {item}",
     sourceUploaded: "Kilden {id} blev uploadet.",
@@ -1893,6 +1910,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Delvist gennemført: PDF og forhåndsvisninger er gemt. SVG mislykkedes. Prøv SVG igen med jobs retry-svg uden at kompilere PDF’en igen.",
   }),
   fi: () => ({
+    retryAnEntireJob: "suorita koko työ uudelleen alkuperäisillä syötteillä ja asetuksilla",
     configuredIntegration: "Määritetty: {item}",
     preservedIntegration: "Säilytetty: {item}",
     sourceUploaded: "Lähde {id} lähetettiin.",

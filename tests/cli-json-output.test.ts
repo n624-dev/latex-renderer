@@ -344,6 +344,36 @@ describe("CLI structured output", () => {
       });
     },
   );
+  it("returns exit 130 and the replay key when whole-Job retry is interrupted", () => {
+    const retryOfJobId = `job_${"a".repeat(32)}`;
+    const key = "fixture-retry-replay-key";
+    const path = `/api/v1/job-tickets/${retryOfJobId}/retry`;
+    const stub = `globalThis.fetch = (url, init) => {
+      if (url.pathname !== ${JSON.stringify(path)} || init.method !== "POST" ||
+          JSON.parse(init.body).idempotencyKey !== ${JSON.stringify(key)}) process.exit(99);
+      process.emit("SIGINT");
+      return new Promise(() => {});
+    };`;
+    const result = run(
+      ["jobs", "retry", retryOfJobId, "--idempotency-key", key, "--json"],
+      undefined,
+      {
+        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
+      },
+    );
+    expect(result.status).toBe(130);
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      success: false,
+      command: "jobs.retry",
+      error: {
+        code: "CLIENT_OPERATION_INTERRUPTED",
+        admissionUncertain: true,
+        idempotencyKey: key,
+        retryOfJobId,
+      },
+    });
+  });
   it("returns one JSON success envelope without human text", () => {
     const result = run(["auth", "status", "--json"]);
 
@@ -435,11 +465,18 @@ describe("CLI structured output", () => {
       error: { code: "CLI_USAGE_ERROR", status: 400 },
     });
   });
-  it("advertises early PDF download and independent SVG retry", () => {
+  it("advertises early PDF download and both Job retry commands", () => {
     const help = run(["jobs", "download", "--help"]),
+      wholeRetry = run(["jobs", "retry", "--help"], undefined, {
+        LC_ALL: "ja_JP.UTF-8",
+        LANGUAGE: "",
+      }),
       retry = run(["jobs", "retry-svg", "--help"]);
     expect(help.status).toBe(0);
     expect(help.stdout).toContain("--pdf-only");
+    expect(wholeRetry.status).toBe(0);
+    expect(wholeRetry.stdout).toContain("--idempotency-key <key>");
+    expect(wholeRetry.stdout).toContain("元の入力と設定でジョブ全体を再実行します");
     expect(retry.status).toBe(0);
     expect(retry.stdout).toContain("--output <directory>");
   });

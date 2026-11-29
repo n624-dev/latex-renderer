@@ -185,6 +185,7 @@ n624-latex projects delete <projectId> --yes
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -193,6 +194,7 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **Download and wait.** Job commands use the API key to refresh a short-lived token. `jobs download` waits for completion before replacing the saved artifacts. If it fails or is interrupted while waiting, the existing files remain intact. `delete` applies only to finished jobs.
+- **Retry the entire Job.** `jobs retry` queues a new Job with the finished Job’s Source, entrypoint, engine, and outputs. It requires the retained Source and the active render key for the Job (including a rotated successor) with `render:create` permission. Replay the same Job ID and `--idempotency-key` within 24 hours to recover the same new Job. Keys use 16–200 ASCII letters, digits, `.`, `_`, `:`, or `-`, starting with a letter or digit. If you omit the key, the CLI generates one and includes it in the error if it cannot confirm submission. With `--json`, the result contains `jobId`, `retryOfJobId`, and the current `status`. Exit code `0` indicates acceptance or successful replay, `1` indicates a CLI or API error, and `130` indicates Ctrl+C during submission. Use `jobs get` with the new ID to check completion.
 - **Operation deadline.** Rendering has a 30-minute deadline covering upload, rendering, and download. The server can keep processing an accepted job after this deadline. Use the same job ID with `jobs get` or `jobs download` to continue.
 - **Get additional PNG previews.** Only page 1 is generated initially. A normal download retrieves existing PNGs. A request such as `--preview-page 2 5` generates those pages, verifies their sizes and SHA-256 hashes, and saves them. It does not recompile the PDF or extend retention.
 - **Download the PDF early and retry SVG extraction.** For a PDF and SVG job, use `--pdf-only` to obtain the published PDF while SVG extraction continues. If only SVG extraction fails, the result is a partial success with a saved PDF. Use `retry-svg` to retry extraction while keeping the finalized PDF. The limit is 8 attempts including the first, and retries do not extend retention. Create a new job if the runtime has changed. See [Early PDF availability and SVG retries](/en/docs/api/#pdfの先行公開とsvgの再試行).

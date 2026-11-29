@@ -185,6 +185,7 @@ n624-latex projects delete <projectId> --yes
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -193,6 +194,7 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **ダウンロードと待機**：ジョブ操作時は API キーで短時間トークンを更新します。`jobs download` は完了まで待ってから成果物を切り替えます（待機中に中断・失敗した場合、既存の保存済み一式は変更されません）。`delete` は終了済みジョブのみ対象です。
+- **ジョブ全体の再実行**：`jobs retry` は、終了済みジョブの Source、エントリーポイント、エンジン、出力設定を使って新しいジョブを作成します。利用可能な元の Source と、ジョブを所有する `render:create` 権限付きの有効な API キー（交換後のキーを含む）が必要です。同じジョブ ID と `--idempotency-key` を 24 時間以内に再送すると、作成済みの再実行ジョブが返ります。キーは英数字で始まる 16〜200 文字で、英数字と `.`、`_`、`:`、`-` が使用できます。キーを省略すると自動生成され、受付応答を受け取れなかった場合はエラーに表示されます。`--json` の結果は `jobId`、`retryOfJobId`、`status` を含みます。終了コードは受付または再送成功で `0`、CLI・API エラーで `1`、送信中の Ctrl+C で `130` です。完了状態は新しい ID を `jobs get` に渡して確認できます。
 - **操作期限**：変換はアップロードから成果物取得まで全体で30分です。時間を超えても受付済みジョブはサーバーに残ります。同じジョブIDを使って `jobs get` や `jobs download` で確認を続けてください。
 - **PNG プレビューの追加取得**：PNG は初期状態で 1 ページ目のみ生成されます。通常のダウンロードは生成済み PNG のみを取得し、`--preview-page 2 5` のように指定すると追加ページを生成・検証（サイズと SHA-256 を確認）して保存します。PDF の再コンパイルや保持期限の延長は行いません。
 - **PDF の先行取得と SVG 再試行**：PDF＋SVG ジョブでは PDF が先に公開されるため、`--pdf-only` で SVG 完了を待たずに PDF を取得できます。SVG のみ失敗した場合は PDF を保存した上で部分成功となり、`retry-svg` で確定済み PDF を保ったまま SVG だけを再試行できます（初回を含め最大 8 回、保持期限の延長なし。Runtime が更新された場合は新規ジョブを作成してください。詳細：[PDFの先行公開とSVGの再試行](/docs/api/#pdfの先行公開とsvgの再試行)）。
