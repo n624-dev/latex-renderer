@@ -56,7 +56,7 @@ Si vous activez les mots de passe et OIDC lors d’une nouvelle installation, in
 sudo n624-latex server setup --cui
 ```
 
-Pour modifier un serveur existant, saisissez chaque réglage ou appuyez sur Entrée dans un champ vide pour conserver sa valeur. Pour configurer le HTTPS automatique sur le réseau local lors de l’installation, choisissez `LAN` et suivez les instructions.
+Ouvrez une catégorie et sélectionnez les réglages à modifier. Appuyez sur Entrée pour conserver une valeur. Revenez au menu pour vérifier les changements. Configurez le HTTPS automatique sur le réseau local dans la catégorie réseau et HTTPS.
 
 ### Configuration non interactive {#non-interactive-server-settings}
 
