@@ -22,6 +22,7 @@ import {
   createProjectDraftUpdateRequestSchema,
   projectDraftOpenRequestSchema,
   projectDocumentConditionsSchema,
+  projectRevisionChangeSchema,
   projectRevisionIdSchema,
   renderEngineSchema,
   renderOutputsSchema,
@@ -538,6 +539,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
             version: z.number().int().positive(),
             displayName,
             outputs: renderOutputsSchema.unwrap().optional(),
+            ...projectRevisionChangeSchema.shape,
           })
           .strict(),
         await readJson(c),
@@ -548,6 +550,8 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       input.version,
       input.displayName,
       input.outputs,
+      input.description,
+      input.conditionsVersion,
     );
     return c.json({ revisionId: revision.id });
   });

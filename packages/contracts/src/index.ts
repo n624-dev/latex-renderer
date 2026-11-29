@@ -234,6 +234,21 @@ export const projectDocumentConditionsSchema = z
       .strict(),
   )
   .max(50);
+export const projectRevisionChangeSchema = z.object({
+  description: z.string().trim().max(1000).optional(),
+  conditionsVersion: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe(
+      "The document conditions version used for the edit. Use null for no conditions. Omit to use the version current when the save starts.",
+    ),
+});
+export type ProjectRevisionChangeInput = z.infer<
+  typeof projectRevisionChangeSchema
+>;
 export const projectReviewChecksSchema = z
   .array(
     z
