@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
-import { RendererDatabase } from "@latex-renderer/database";
+import {
+  RendererDatabase,
+  type WorkerQueueStatus,
+} from "@latex-renderer/database";
 import { TicketService } from "@latex-renderer/ticket";
 import {
   apiKeyScopeSchema,
@@ -21,6 +27,7 @@ import { adminSource as adminScript } from "./helpers/admin-ui-source.js";
 import { styles } from "../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../apps/admin-web/src/browser-assets.js";
 import { createStatusProbe } from "../apps/admin-web/src/status-probe.js";
+import { startWorkerHeartbeat } from "../apps/renderer-worker/src/heartbeat.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 
 const databases: RendererDatabase[] = [];
@@ -532,6 +539,150 @@ describe("admin API cleanup", () => {
     },
   );
 
+  it("reports live per-kind queue depth and wait in Worker and Admin status", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "worker-queues-"));
+    const healthFile = join(directory, "state.json");
+    const { app, database } = adminApp();
+    const now = Date.parse("2026-11-27T00:00:00.000Z");
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const health = () =>
+      JSON.parse(readFileSync(healthFile, "utf8")) as {
+        queues: WorkerQueueStatus;
+      };
+    const status = async () => {
+      const response = await app.request("/admin/api/v1/system/status", {
+        headers: { "Cf-Access-Jwt-Assertion": "test" },
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()) as unknown;
+    };
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(now);
+    let stop: (() => void) | undefined;
+    try {
+      stop = startWorkerHeartbeat(database, "worker_test", healthFile);
+      const empty = { depth: 0, oldestWaitMs: null };
+      expect(health().queues).toEqual({
+        render: empty,
+        pdfInspection: empty,
+        preview: empty,
+        documentProbe: empty,
+      });
+      await expect(status()).resolves.toMatchObject({
+        rendering: { operational: true, queues: health().queues },
+      });
+
+      const insertJob = database.raw.prepare(`INSERT INTO jobs
+        (id,user_id,service_account_id,api_key_id,status,renderer_version,
+         source_size,source_sha256,created_at,updated_at,queued_at)
+        VALUES (?,'user_owner','sa_seed','key_seed',?,'test',1,?,?,?,?)`);
+      const hash = "a".repeat(64);
+      for (const [id, state, queuedAt] of [
+        ["queued_old", "queued", -5_000],
+        ["queued_new", "queued", 1_000],
+        ["working", "running", -90_000],
+        ["published", "succeeded", -90_000],
+      ] as const) {
+        insertJob.run(id, state, hash, at(-90_000), at(0), at(queuedAt));
+      }
+      database.artifacts.insert({
+        id: "pdf",
+        job_id: "published",
+        type: "pdf",
+        relative_path: "result.pdf",
+        size: 1,
+        sha256: hash,
+        storage_generation: 1,
+        created_at: at(-80_000),
+      });
+      database.previews.register({
+        job_id: "published",
+        pdf_artifact_id: "pdf",
+        pdf_sha256: hash,
+        page_count: 3,
+        runtime_image: "test",
+        created_at: at(-80_000),
+      });
+      const insertPreview = database.raw
+        .prepare(`INSERT INTO job_preview_requests
+        (job_id,page,status,attempt,created_at,updated_at)
+        VALUES ('published',?,?,?,?,?)`);
+      insertPreview.run(1, "queued", 1, at(-6_000), at(-1_000));
+      insertPreview.run(2, "queued", 3, at(-60_000), at(0));
+      insertPreview.run(3, "succeeded", 1, at(-60_000), at(0));
+
+      const insertInspection = database.raw.prepare(`INSERT INTO pdf_inspections
+        (id,job_id,artifact_id,pdf_sha256,inspector_version,request_key,
+         status,requested_at,expires_at,retry_at)
+        VALUES (?,'published','pdf',?,1,?,?,?,?,?)`);
+      for (const [id, state, requestedAt, expiresAt, retryAt] of [
+        ["first", "queued", -3_000, 60_000, null],
+        ["retry", "queued", -80_000, 60_000, -4_000],
+        ["backoff", "queued", -80_000, 60_000, 10_000],
+        ["expired", "queued", -80_000, 0, null],
+        ["running", "running", -80_000, 60_000, null],
+      ] as const) {
+        insertInspection.run(
+          id,
+          hash,
+          id,
+          state,
+          at(requestedAt),
+          at(expiresAt),
+          retryAt === null ? null : at(retryAt),
+        );
+      }
+
+      const insertProbe = database.raw.prepare(`INSERT INTO document_probes
+        (id,user_id,runtime_image,fingerprint,input_json,status,requested_at,expires_at)
+        VALUES (?,'user_owner',?,?,'{}',?,?,?)`);
+      for (const [id, state, requestedAt, expiresAt] of [
+        ["live", "queued", -7_000, 60_000],
+        ["expired", "queued", -70_000, 0],
+        ["ready", "ready", -70_000, 60_000],
+      ] as const) {
+        insertProbe.run(id, id, hash, state, at(requestedAt), at(expiresAt));
+      }
+
+      await expect(status()).resolves.toMatchObject({
+        rendering: {
+          queues: {
+            render: { depth: 2, oldestWaitMs: 5_000 },
+            pdfInspection: { depth: 2, oldestWaitMs: 4_000 },
+            preview: { depth: 1, oldestWaitMs: 6_000 },
+            documentProbe: { depth: 1, oldestWaitMs: 7_000 },
+          },
+        },
+      });
+      vi.advanceTimersByTime(10_000);
+      const queues = {
+        render: { depth: 2, oldestWaitMs: 15_000 },
+        pdfInspection: { depth: 3, oldestWaitMs: 14_000 },
+        preview: { depth: 1, oldestWaitMs: 16_000 },
+        documentProbe: { depth: 1, oldestWaitMs: 17_000 },
+      };
+      expect(health()).toMatchObject({ at: at(10_000), queues });
+      stop();
+      stop = undefined;
+      vi.advanceTimersByTime(1_000);
+      await expect(status()).resolves.toMatchObject({
+        rendering: {
+          operational: false,
+          queues: { render: { depth: 2, oldestWaitMs: 16_000 } },
+        },
+      });
+      await expect(
+        (await app.request("/health/rendering")).json(),
+      ).resolves.toEqual({
+        operational: false,
+      });
+    } finally {
+      stop?.();
+      vi.useRealTimers();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("pages audit logs and enforces ticket-key rotation safety", async () => {
     const { app, database } = adminApp(),
       headers = {
@@ -733,9 +884,11 @@ describe("public and administrative Web", () => {
     expect(admin).not.toContain("/cdn-cgi/access/logout");
     expect(admin).not.toContain("owner / admin 専用");
 
-    const adminDocs = await (await app.request("/admin/docs/", {
-      headers: { "Accept-Language": "ja" },
-    })).text();
+    const adminDocs = await (
+      await app.request("/admin/docs/", {
+        headers: { "Accept-Language": "ja" },
+      })
+    ).text();
     expect(adminDocs).toContain("管理API資料");
     expect(adminDocs).toContain("外部IDをissuerとsubject");
     expect(adminDocs).toContain("メールアドレスによる自動連携はありません");
@@ -773,7 +926,9 @@ describe("public and administrative Web", () => {
     expect(adminScript).toContain("watchAdminJob");
     expect(adminScript).toContain('esc(adminMessage("previousPage"))');
     expect(adminScript).toContain('esc(adminMessage("nextPage"))');
-    expect(adminScript).toContain('img.alt=adminMessage("previewPageNumber",{page})');
+    expect(adminScript).toContain(
+      'img.alt=adminMessage("previewPageNumber",{page})',
+    );
     expect(adminScript).toContain("数十分〜数時間");
     expect(adminScript).toContain("CPU・ディスク容量");
     expect(adminScript).toContain("responsive-table");
