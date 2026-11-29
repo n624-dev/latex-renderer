@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "Återställ osparade ändringar",
+    discardUnsaved: "Kassera osparade ändringar",
     reviewConflict: "Granska redigeringskonflikten",
     saveUnsavedCopy: "Spara en kopia",
     currentServerFile: "Version på servern",

@@ -1,4 +1,6 @@
 export const english = {
+  restoreUnsaved: "Restore unsaved edits",
+  discardUnsaved: "Discard unsaved edits",
   reviewConflict: "Review conflicting edits",
   saveUnsavedCopy: "Save a copy",
   currentServerFile: "Server version",

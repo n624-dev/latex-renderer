@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "Gendan ændringer, der ikke er gemt",
+    discardUnsaved: "Kassér ændringer, der ikke er gemt",
     reviewConflict: "Gennemgå redigeringskonflikten",
     saveUnsavedCopy: "Gem en kopi",
     currentServerFile: "Version på serveren",

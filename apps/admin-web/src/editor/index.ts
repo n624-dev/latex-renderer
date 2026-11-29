@@ -1,4 +1,4 @@
-import { Compartment, EditorState, type Text } from "@codemirror/state";
+import { Compartment, EditorState, Text } from "@codemirror/state";
 import {
   EditorView,
   highlightActiveLine,
@@ -27,7 +27,8 @@ import {
   type EditorChromeMessage,
 } from "./chrome-messages.js";
 import { EditorPreview } from "./preview.js";
-import { installDraftRecovery } from "./draft-recovery.js";
+import { downloadDraftCopy, installDraftRecovery } from "./draft-recovery.js";
+import { unsavedFileStorage, type UnsavedFile } from "./reload-recovery.js";
 import { editorTools } from "./tex-support.js";
 
 type Api = (url: string, init?: RequestInit) => Promise<unknown>;
@@ -89,9 +90,11 @@ function element(
 export async function installEditor(
   api: Api,
   accountLocale?: string,
+  userId?: string,
 ): Promise<void> {
   const section = element("app-editor");
   const projectId = section.dataset.projectId;
+  const recoveryStorage = unsavedFileStorage(userId, projectId);
   const language = element("editor-language", HTMLSelectElement);
   let locale =
     matchDisplayLocale(accountLocale ?? document.documentElement.lang) ?? "en";
@@ -291,6 +294,7 @@ export async function installEditor(
   let selected = "",
     timer: number | undefined;
   let savedDocument: Text | undefined;
+  let recoveredVersion: number | undefined;
   let saveRetries = 0;
   let retryDelay: number | undefined;
   let editor: EditorView | undefined,
@@ -397,6 +401,15 @@ export async function installEditor(
     return editor !== undefined && editor.state.doc !== savedDocument;
   }
 
+  function rememberUnsaved() {
+    if (!editor || !isAlive()) return;
+    recoveryStorage.remember({
+      path: selected,
+      version: recoveredVersion ?? current().version,
+      text: editor.state.sliceDoc(),
+    });
+  }
+
   function resetSaveRetries() {
     saveRetries = 0;
     retryDelay = undefined;
@@ -452,9 +465,11 @@ export async function installEditor(
       resetSaveRetries();
       retrySave.hidden = true;
       if (changed()) {
+        rememberUnsaved();
         schedule();
         return true;
       }
+      if (isAlive()) recoveryStorage.clear();
       setText(saveStatus, "saved");
       saveCopy.hidden = true;
       showVersion();
@@ -501,7 +516,7 @@ export async function installEditor(
     ).text;
   }
 
-  async function openFile(path: string) {
+  async function openFile(path: string, recovery?: UnsavedFile) {
     if (files.disabled && selected) return false;
     const previous = selected;
     const previousEditor = editor;
@@ -526,13 +541,13 @@ export async function installEditor(
       editor = new EditorView({
         parent: source,
         state: EditorState.create({
-          doc: value,
+          doc: recovery ? Text.of(value.split(/\r\n|\r|\n/)) : value,
           extensions: [
             EditorView.cspNonce.of(nonce),
             phrases.of(EditorState.phrases.of(catalog.phrases)),
             EditorView.contentAttributes.of({ "aria-label": path }),
             EditorState.lineSeparator.of(
-              value.includes("\r\n") ? "\r\n" : "\n",
+              (recovery?.text ?? value).includes("\r\n") ? "\r\n" : "\n",
             ),
             lineNumbers(),
             highlightActiveLine(),
@@ -553,6 +568,7 @@ export async function installEditor(
             }),
             EditorView.updateListener.of((update) => {
               if (!update.docChanged) return;
+              rememberUnsaved();
               resetSaveRetries();
               setText(saveStatus, "unsaved");
               updateTemplate();
@@ -565,6 +581,27 @@ export async function installEditor(
       savedDocument = editor.state.doc;
       setText(saveStatus, "saved");
       saveCopy.hidden = true;
+      if (recovery) {
+        if (recovery.text === value) {
+          if (isAlive()) recoveryStorage.clear();
+          return true;
+        }
+        if (recovery.version !== current().version) {
+          recoveredVersion = recovery.version;
+          conflicted = true;
+        }
+        editor.dispatch({
+          changes: {
+            from: 0,
+            to: editor.state.doc.length,
+            insert: recovery.text,
+          },
+        });
+        if (conflicted) {
+          setText(saveStatus, "conflict");
+          reviewConflict.hidden = saveCopy.hidden = false;
+        }
+      }
       return true;
     } catch (error) {
       showError(error, saveStatus);
@@ -977,10 +1014,15 @@ export async function installEditor(
     }),
     readDraft: (signal) => request<Draft | null>(base, { signal }),
     readText: readDraftFile,
-    writeText: writeTextFile,
+    writeText: async (path, version, content) => {
+      const latest = await writeTextFile(path, version, content);
+      if (isAlive()) recoveryStorage.clear();
+      return latest;
+    },
     resolve: async (latest, path) => {
       draft = latest;
       conflicted = false;
+      recoveredVersion = undefined;
       reviewConflict.hidden = false;
       await reloadChangedFile(path);
       reviewConflict.hidden = true;
@@ -1164,7 +1206,47 @@ export async function installEditor(
     void preview.destroy();
   });
 
-  await openFile(current().entrypoint);
+  async function recoverOnLoad(recovery: UnsavedFile): Promise<boolean> {
+    const dialog = element("editor-recovery-dialog", HTMLDialogElement);
+    const restore = element("editor-recovery-restore", HTMLButtonElement);
+    const discard = element("editor-recovery-discard", HTMLButtonElement);
+    const status = element("editor-recovery-status");
+    element("editor-recovery-path").textContent = recovery.path;
+    restore.hidden =
+      !editable.test(recovery.path) ||
+      !current().files.some(({ path }) => path === recovery.path);
+    if (restore.hidden) setText(status, "conflictFileMissing");
+    dialog.addEventListener("cancel", (event) => event.preventDefault());
+    element("editor-recovery-copy").addEventListener("click", () =>
+      downloadDraftCopy(recovery.path, recovery.text),
+    );
+    const decision = new Promise<boolean>((resolve) => {
+      restore.addEventListener("click", () => {
+        restore.disabled = discard.disabled = true;
+        setText(status, "loading");
+        void openFile(recovery.path, recovery).then((opened) => {
+          if (opened) {
+            dialog.close();
+            resolve(true);
+          } else {
+            status.textContent = saveStatus.textContent;
+            restore.disabled = discard.disabled = false;
+          }
+        });
+      });
+      discard.addEventListener("click", () => {
+        recoveryStorage.clear();
+        dialog.close();
+        resolve(false);
+      });
+    });
+    dialog.showModal();
+    return decision;
+  }
+
+  const recovery = recoveryStorage.read();
+  if (!recovery || !(await recoverOnLoad(recovery)))
+    await openFile(current().entrypoint);
   try {
     const activity = await request<PreviewActivity>(base + "/preview", {
       signal: pageController.signal,

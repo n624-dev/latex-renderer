@@ -2,6 +2,8 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsaved: "Palauta tallentamattomat muutokset",
+    discardUnsaved: "Hylkää tallentamattomat muutokset",
     reviewConflict: "Tarkista muokkausristiriita",
     saveUnsavedCopy: "Tallenna kopio",
     currentServerFile: "Palvelimella oleva versio",

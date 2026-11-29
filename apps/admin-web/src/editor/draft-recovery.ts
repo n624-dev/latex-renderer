@@ -30,14 +30,7 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
   saveCopy.addEventListener("click", () => {
     const { path, unsaved } = options.buffer();
     if (unsaved === undefined) return;
-    const url = URL.createObjectURL(
-      new Blob([unsaved], { type: "text/plain; charset=utf-8" }),
-    );
-    const download = document.createElement("a");
-    download.href = url;
-    download.download = path.split("/").at(-1) || "main.tex";
-    download.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    downloadDraftCopy(path, unsaved);
   });
 
   review.addEventListener("click", () => {
@@ -99,6 +92,17 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       applying = false;
     });
   });
+}
+
+export function downloadDraftCopy(path: string, text: string): void {
+  const url = URL.createObjectURL(
+    new Blob([text], { type: "text/plain; charset=utf-8" }),
+  );
+  const download = document.createElement("a");
+  download.href = url;
+  download.download = path.split("/").at(-1) || "main.tex";
+  download.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function changedLines(server: string, local: string): [string, string] {
