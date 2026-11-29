@@ -14,13 +14,13 @@ import {
   rendererRelayVersion,
   type RendererMcpScope,
   type RendererRelayDownloadTarget,
-} from "@latex-renderer/contracts";
+} from "../packages/contracts/src/index.js";
 import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
 import type { ResourceLimits } from "@latex-renderer/shared";
 import {
   RemoteOAuthService,
   RemoteRenderService,
-} from "@latex-renderer/remote-mcp-core";
+} from "../packages/remote-mcp-core/src/index.js";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
 import { zipStoredFiles } from "../apps/admin-web/src/assets/render-script.js";
 import { createGatewayAgentSockets } from "../apps/public-mcp-gateway/src/agent-sockets.js";

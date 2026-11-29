@@ -2,15 +2,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { RendererClient } from "@latex-renderer/api-client";
+import { RendererClient } from "../packages/api-client/src/index.js";
 import { ApiKeyService } from "@latex-renderer/auth";
 import {
   artifactStoragePath,
   RendererDatabase,
 } from "@latex-renderer/database";
-import { gatewayRoute, proxyGatewayJson } from "@latex-renderer/gateway-core";
-import { createMcpOperations } from "@latex-renderer/mcp-core";
-import { RemoteRenderService } from "@latex-renderer/remote-mcp-core";
+import { gatewayRoute, proxyGatewayJson } from "../packages/gateway-core/src/index.js";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
+import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { sha256Hex } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../apps/admin-api/src/app.js";

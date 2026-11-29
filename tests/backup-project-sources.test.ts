@@ -24,7 +24,7 @@ import {
   ProjectDocumentState,
   RendererDatabase,
 } from "@latex-renderer/database";
-import { RemoteRenderService } from "@latex-renderer/remote-mcp-core";
+import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import {
   claimUnprotectedSources,
