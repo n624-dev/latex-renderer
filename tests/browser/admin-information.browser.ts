@@ -230,7 +230,8 @@ async function fixture(
     undefined,
   );
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("**/*", async (route) => {
+  // WebKit routes blob URLs through wildcards. Let the browser resolve them locally.
+  await page.route(/^https?:\/\//, async (route) => {
     const request = route.request(),
       url = new URL(request.url());
     if (url.origin !== origin) {

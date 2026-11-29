@@ -58,10 +58,10 @@ export const renderOutputsSchema = z
   .min(1)
   .max(2)
   .refine((outputs) => new Set(outputs).size === outputs.length, {
-    message: "Render outputs must be unique",
+    error: "Render outputs must be unique",
   })
   .refine((outputs) => outputs.includes("pdf"), {
-    message: "PDF output is required",
+    error: "PDF output is required",
   })
   .default(["pdf"]);
 export const renderReproducibilitySchema = z.discriminatedUnion("mode", [
@@ -223,7 +223,7 @@ export const pdfCropRequestSchema = z
   })
   .strict()
   .refine(({ x, y, width, height }) => x + width <= 1 && y + height <= 1, {
-    message: "The crop must fit in the displayed page",
+    error: "The crop must fit in the displayed page",
   });
 export type PdfCropRequest = z.infer<typeof pdfCropRequestSchema>;
 export type JobPdfTarget = { jobId: string; pdfSha256: string };

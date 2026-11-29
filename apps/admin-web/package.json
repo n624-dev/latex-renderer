@@ -18,21 +18,21 @@
     "build": "tsc -p tsconfig.json && node build-editor.mjs"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.9",
+    "@hono/node-server": "^2.1.11",
     "@latex-renderer/contracts": "workspace:*",
     "@latex-renderer/shared": "workspace:*",
     "gray-matter": "4.0.3",
-    "hono": "^4.13.19",
-    "marked": "18.2.1"
+    "hono": "^4.13.22",
+    "marked": "18.3.0"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "6.20.4",
-    "@codemirror/commands": "6.11.1",
+    "@codemirror/commands": "6.11.2",
     "@codemirror/language": "6.13.1",
     "@codemirror/legacy-modes": "6.5.5",
-    "@codemirror/search": "6.7.2",
+    "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
-    "@codemirror/view": "6.43.15",
+    "@codemirror/view": "6.44.2",
     "pdfjs-dist": "6.5.438"
   }
 }

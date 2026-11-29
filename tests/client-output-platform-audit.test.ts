@@ -1,4 +1,3 @@
-import type { Stats } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { assertOutputDirectory } from "../packages/client-core/src/output-safety.js";
 
@@ -14,7 +13,7 @@ function check(platform: string, mode: number, link = false, uid = 123) {
     uid,
     isDirectory: () => true,
     isSymbolicLink: () => link,
-  } as Stats);
+  });
 }
 describe("platform-specific output directory permissions", () => {
   it("accepts Windows writable mode bits while retaining link rejection", () => {
