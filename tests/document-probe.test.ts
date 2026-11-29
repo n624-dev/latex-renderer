@@ -1,6 +1,8 @@
 import { documentProbeSchema } from "../packages/contracts/src/index.js";
+import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { RendererDatabase } from "@latex-renderer/database";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -10,6 +12,13 @@ import {
   documentProbeSource,
   processDocumentProbe,
 } from "../apps/renderer-worker/src/pdf-inspection.js";
+import {
+  RendererDocumentEnvironment,
+  RendererEnvironment,
+} from "../packages/renderer-core/src/index.js";
+
+const probeOperation = "probe_document_requirements";
+const { outputSchema } = rendererMcpToolDefinitions(1)[probeOperation];
 
 describe("isolated document requirements probe", () => {
   it("generates a bounded synthetic Japanese and mathematics fixture", () => {
@@ -43,7 +52,76 @@ describe("isolated document requirements probe", () => {
     ).toBe(false);
   });
 
-  it("records a probe timeout as unverified and clears its working files", async () => {
+  it.each([
+    {
+      name: "validated synthetic PDF",
+      exitCode: 0,
+      pdf: "%PDF-1.7\n",
+      outcome: "compiled",
+      code: "DOCUMENT_PROBE_COMPILED",
+    },
+    {
+      name: "missing class",
+      exitCode: 12,
+      log: "/work/input/main.tex:1: LaTeX Error: File `missing.cls' not found.\n",
+      outcome: "load_failed",
+      code: "DOCUMENT_PROBE_DID_NOT_COMPILE",
+    },
+    {
+      name: "missing package",
+      exitCode: 12,
+      log: "! LaTeX Error: File `missing.sty' not found.\n",
+      outcome: "load_failed",
+      code: "DOCUMENT_PROBE_DID_NOT_COMPILE",
+    },
+    {
+      name: "multiline font load error",
+      exitCode: 12,
+      log: '/work/input/main.tex:3: Package fontspec Error:\n(fontspec) The font "Missing Font"\n(fontspec) cannot be found.\n',
+      outcome: "load_failed",
+      code: "DOCUMENT_PROBE_DID_NOT_COMPILE",
+    },
+    {
+      name: "engine incompatible with fontspec",
+      exitCode: 12,
+      log: "/tex/fontspec.sty:1: Fatal Package fontspec Error: The fontspec package requires either XeTeX or\n(fontspec) LuaTeX.\n",
+      outcome: "load_failed",
+      code: "DOCUMENT_PROBE_DID_NOT_COMPILE",
+    },
+    {
+      name: "unrelated compile error",
+      exitCode: 12,
+      log: "/work/input/main.tex:4: Undefined control sequence.\n",
+      outcome: "not_checked",
+      code: "DOCUMENT_PROBE_DID_NOT_COMPILE",
+    },
+    {
+      name: "Docker start failure",
+      exitCode: 125,
+      outcome: "not_checked",
+      code: "DOCUMENT_PROBE_DID_NOT_COMPILE",
+    },
+    {
+      name: "invalid PDF after a successful exit",
+      exitCode: 0,
+      pdf: "invalid\n",
+      outcome: "not_checked",
+      code: "PDF_MAGIC_INVALID",
+    },
+    {
+      name: "Runtime compile timeout",
+      exitCode: 81,
+      outcome: "timeout",
+      code: "DOCUMENT_PROBE_TIMEOUT",
+    },
+    {
+      name: "worker timeout with a late successful exit",
+      exitCode: 0,
+      timedOut: true,
+      outcome: "timeout",
+      code: "DOCUMENT_PROBE_TIMEOUT",
+    },
+  ])("returns probe evidence for $name and cleans up", async (scenario) => {
     const root = await mkdtemp(join(tmpdir(), "document-probe-budget-"));
     const db = new RendererDatabase(":memory:");
     try {
@@ -68,34 +146,72 @@ describe("isolated document requirements probe", () => {
         vi.stubEnv(key, value);
       const config = { ...loadWorkerConfig(), minFreeStorageBytes: 0 };
       const input = documentProbeSchema.parse({ engine: "lualatex" });
-      const requested = db.documentProbes.request(
-        "user_probe",
+      const environment = new RendererDocumentEnvironment(
+        db,
+        root,
         image,
-        input,
-        timestamp,
+        new RendererEnvironment(root, image, DEFAULT_RESOURCE_LIMITS, 100),
+        () => {
+          throw new Error("Synthetic probes do not read saved sources");
+        },
       );
+      const poll = () => {
+        const result = environment.documentProbe("user_probe", input);
+        return outputSchema.parse({
+          success: true,
+          operation: probeOperation,
+          result,
+        }).result;
+      };
+      const queued = poll();
+      if (!queued) throw new Error("Probe result was not returned");
+      expect(queued).toMatchObject({
+        state: "queued",
+        code: null,
+        evidence: { version: 1, outcome: "not_checked", reason: "queued" },
+      });
       const claim = db.documentProbes.claim(config.workerId, timestamp);
       if (!claim) throw new Error("Probe was not claimed");
-      // A late successful exit must still be reported as a timeout.
+      expect(poll()?.evidence).toEqual({
+        version: 1,
+        outcome: "not_checked",
+        reason: "running",
+      });
       const run = vi
         .spyOn(rendererStage, "runRendererStage")
-        .mockResolvedValueOnce({
-          exitCode: 0,
-          timedOut: true,
-          stderr: "",
+        .mockImplementationOnce(async (_db, _config, _job, _input, output) => {
+          if (scenario.log !== undefined)
+            await writeFile(join(output, "compile.log"), scenario.log);
+          if (scenario.pdf !== undefined)
+            await writeFile(join(output, "result.pdf"), scenario.pdf);
+          return {
+            exitCode: scenario.exitCode,
+            timedOut: scenario.timedOut ?? false,
+            stderr: "",
+          };
         });
       await processDocumentProbe(db, config, claim);
       expect(run).toHaveBeenCalledTimes(1);
-      expect(
-        db.documentProbes.request("user_probe", image, input, timestamp),
-      ).toMatchObject({
-        id: requested.id,
-        status: "failed",
-        result_code: "DOCUMENT_PROBE_TIMEOUT",
+      const completed = poll();
+      expect(completed).toMatchObject({
+        probeId: queued.probeId,
+        requestFingerprint: queued.requestFingerprint,
+        runtimeDigest: image,
+        input,
+        scope: "isolated_synthetic_document",
+        state: scenario.outcome === "compiled" ? "ready" : "failed",
+        code: scenario.code,
+      });
+      expect(completed?.evidence).toEqual({
+        version: 1,
+        outcome: scenario.outcome,
+        ...(scenario.outcome === "not_checked"
+          ? { reason: scenario.code }
+          : {}),
       });
       expect(db.jobs.countActive()).toBe(0);
       await expect(
-        stat(join(root, "pdf-inspections", requested.id)),
+        stat(join(root, "pdf-inspections", queued.probeId)),
       ).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       db.close();
