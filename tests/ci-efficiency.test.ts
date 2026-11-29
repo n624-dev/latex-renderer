@@ -76,6 +76,9 @@ describe("cache-free CI validation", () => {
       workflowStepRun(read(".github/workflows/ci.yml"), buildStep),
     );
     expect(workflowStepRun(workflow, buildStep)).toContain(
+      "--filter '@latex-renderer/admin-api^...'",
+    );
+    expect(workflowStepRun(workflow, buildStep)).toContain(
       "--filter '@latex-renderer/remote-mcp^...' build",
     );
     expect(workflow).not.toContain("continue-on-error");

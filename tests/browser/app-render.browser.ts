@@ -5,6 +5,7 @@ import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createServer, type Server } from "node:http";
 import type { Browser, Locator, Page } from "playwright";
+import { previewPng } from "../fixtures/preview-png.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { assertion, createAppApiFixture, mutation } from "../helpers/app-api.js";
@@ -16,10 +17,6 @@ import { styles } from "../../apps/admin-web/src/assets/styles.js";
 
 // The tests use the shipped UI in a real browser with a simulated renderer.
 const expiresAt = "2099-01-01T00:00:00.000Z";
-const previewPng = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT1cAAAAASUVORK5CYII=",
-  "base64",
-);
 const previewSha = createHash("sha256").update(previewPng).digest("hex");
 const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
 let browser: Browser | undefined;

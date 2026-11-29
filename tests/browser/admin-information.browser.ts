@@ -4,6 +4,7 @@ import { adminLabels } from "../../apps/admin-web/src/admin-messages.js";
 import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-script.js";
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { previewPng } from "../fixtures/preview-png.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import {
@@ -89,10 +90,6 @@ type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
   preview_recovery?: PreviewRecovery & { retryUrl: string | null };
   previews: JobArtifactFixture[];
 };
-const previewPng = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
-  "base64",
-);
 type BackupPruneResponse =
   | BackupRetentionRun
   | { status: "failed"; warnings: string[] };
