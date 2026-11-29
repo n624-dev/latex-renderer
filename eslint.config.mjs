@@ -9,7 +9,7 @@ export default tseslint.config(
   { files: ["deploy/**/*.mjs"], languageOptions: { globals: { process: "readonly", console: "readonly", Buffer: "readonly" } } },
   {
     files: [
-      "apps/admin-web/src/browser/admin/*.js", "deploy/scripts/server-setup-browser.js",
+      "apps/admin-web/src/browser/admin/*.js",
       "packages/setup-web/src/setup-browser.js",
     ],
     languageOptions: {

@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -731,6 +732,32 @@ describe("short-lived loopback Web adapter", () => {
       ).status,
     ).toBe(403);
     expect((await f.post("/api/status", {}, f.headers)).status).toBe(200);
+  });
+  it("serves the built controller as a same-origin script with the setup CSP", async () => {
+    const { web } = await webFixture();
+    const page = await fetch(web.origin);
+    expect(await page.text()).toContain(
+      '<script src="/script.js" defer></script>',
+    );
+    const script = await fetch(`${web.origin}/script.js`);
+    expect(script.status).toBe(200);
+    expect(script.headers.get("content-type")).toMatch(/javascript/);
+    expect(script.headers.get("cache-control")).toBe("no-store");
+    expect(script.headers.get("content-security-policy")).toBe(
+      page.headers.get("content-security-policy"),
+    );
+    expect(script.headers.get("content-security-policy")).toContain(
+      "script-src 'self'",
+    );
+    expect(await script.text()).toBe(
+      await readFile(
+        new URL(
+          "../packages/setup-web/dist/browser-assets/server-setup.js",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
   });
   it.each([
     { Origin: "https://attacker.example.test" },

@@ -198,6 +198,6 @@ CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-l
 操作、選択肢、利用条件、設定キー、権限が変わる変更では、同じPRで該当行と確認基準を更新します。新設・削除されたコマンドや画面、設定は行も追加・削除します。**×** を **○** に変える場合は、対象経路で操作を確認します。
 
 - [管理CLI](../apps/admin-cli/src/index.ts) · [管理Webの操作](../apps/admin-web/src/browser/admin/) · [Admin API](../apps/admin-api/src/routes/)
-- [既存設定CUI](../deploy/scripts/server-setup-cui.mjs) · [初回・Ingress CUI](../deploy/scripts/server-setup-initial-cui.mjs) · [Webウィザード](../deploy/scripts/server-setup-browser.js)
+- [既存設定CUI](../deploy/scripts/server-setup-cui.mjs) · [初回・Ingress CUI](../deploy/scripts/server-setup-initial-cui.mjs) · [Webウィザード](../deploy/scripts/server-setup-browser.ts)
 - [管理APIの設定キー](../packages/database/src/runtime-settings.ts) · [サーバー構成の制限](../packages/server-setup-core/src/runtime-review.mjs)
 - [利用者CLI](../apps/cli/src/index.ts) · [接続メニュー](../apps/cli/src/connection-menu.ts) · [公開Web](../apps/admin-web/src/assets/app-script.ts)

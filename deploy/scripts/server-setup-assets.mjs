@@ -104,6 +104,9 @@ textarea { font-family:ui-monospace,monospace; }
 `;
 
 export const setupScript = readFileSync(
-  new URL("./server-setup-browser.js", import.meta.url),
+  new URL(
+    "../../packages/setup-web/dist/browser-assets/server-setup.js",
+    import.meta.url,
+  ),
   "utf8",
 );

@@ -3,11 +3,9 @@ import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 import { build } from "esbuild";
 
-export async function buildSetupBrowser() {
+async function buildBrowser(entry) {
   const { outputFiles } = await build({
-    entryPoints: [
-      fileURLToPath(new URL("./src/setup-browser.ts", import.meta.url)),
-    ],
+    entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
     bundle: true,
     platform: "browser",
     format: "iife",
@@ -18,8 +16,16 @@ export async function buildSetupBrowser() {
   return outputFiles[0].text;
 }
 
+export function buildSetupBrowser() {
+  return buildBrowser("./src/setup-browser.ts");
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const directory = new URL("./dist/browser-assets/", import.meta.url);
   await mkdir(directory, { recursive: true });
   await writeFile(new URL("setup.js", directory), await buildSetupBrowser());
+  await writeFile(
+    new URL("server-setup.js", directory),
+    await buildBrowser("../../deploy/scripts/server-setup-browser.ts"),
+  );
 }
