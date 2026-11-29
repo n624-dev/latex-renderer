@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "未保存の編集を破棄",
     reviewConflict: "編集の競合を確認",
     saveUnsavedCopy: "原稿のコピーを保存",
+    openLatestDraft: "最新の下書きを開く",
     currentServerFile: "サーバー上の版",
     applyMyEdits: "このファイルに自分の編集を反映",
     conflictFileMissing: "最新版にこのファイルがありません。編集内容はコピーとして保存できます。",
@@ -68,8 +69,7 @@ export default {
     saving: "保存中…",
     saved: "下書きを保存しました",
     unsaved: "未保存の変更があります",
-    conflict:
-      "別のタブや端末で下書きが変更されました。編集中の内容を控えてから再読み込みしてください。",
+    conflict: "別のタブや端末で下書きが変更されました。競合を確認して、編集中の内容を復元してください。",
     attachment: "このファイルはコンパイルで使用されます。",
     queued: "コンパイル待機中",
     validating: "入力ファイルを検証中",

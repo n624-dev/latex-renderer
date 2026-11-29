@@ -516,7 +516,11 @@ export async function installEditor(
     ).text;
   }
 
-  async function openFile(path: string, recovery?: UnsavedFile) {
+  async function openFile(
+    path: string,
+    recovery?: UnsavedFile,
+    prefetchedText?: string,
+  ) {
     if (files.disabled && selected) return false;
     const previous = selected;
     const previousEditor = editor;
@@ -533,7 +537,8 @@ export async function installEditor(
         setText(source, "attachment");
         return true;
       }
-      const value = await readDraftFile(path, current().version);
+      const value =
+        prefetchedText ?? (await readDraftFile(path, current().version));
       previousEditor?.destroy();
       selected = path;
       translated.delete(source);
@@ -988,7 +993,7 @@ export async function installEditor(
       if (auto.checked || (changed() && retryDelay !== undefined)) schedule();
     }
   };
-  const reloadChangedFile = async (path: string) => {
+  const reloadChangedFile = async (path: string, prefetchedText?: string) => {
     // The server has committed a new version. An old buffer cannot be edited
     // against that version even when fetching its replacement fails.
     editor?.destroy();
@@ -997,13 +1002,16 @@ export async function installEditor(
     selected = "";
     source.replaceChildren();
     refreshFileList(current());
-    await openFile(path);
+    return openFile(path, undefined, prefetchedText);
   };
   installDraftRecovery({
     review: reviewConflict,
     saveCopy,
     dialog: element("editor-conflict-dialog", HTMLDialogElement),
     apply: element("editor-conflict-apply", HTMLButtonElement),
+    diff: element("editor-conflict-diff"),
+    saveMissingCopy: element("editor-conflict-save-copy", HTMLButtonElement),
+    openLatest: element("editor-conflict-open-latest", HTMLButtonElement),
     pathLabel: element("editor-conflict-path"),
     status: element("editor-conflict-status"),
     serverText: element("editor-conflict-server"),
@@ -1019,13 +1027,22 @@ export async function installEditor(
       if (isAlive()) recoveryStorage.clear();
       return latest;
     },
-    resolve: async (latest, path) => {
+    resolve: async (latest, path, prefetchedText) => {
       draft = latest;
       conflicted = false;
       recoveredVersion = undefined;
-      reviewConflict.hidden = false;
-      await reloadChangedFile(path);
-      reviewConflict.hidden = true;
+      if (
+        !Array.from(engines.options).some(({ value }) => value === latest.engine)
+      )
+        engines.add(new Option(latest.engine, latest.engine));
+      engines.value = latest.engine;
+      revisionOutputs.value = latest.outputs?.includes("svg") ? "svg" : "pdf";
+      const opened = await reloadChangedFile(path, prefetchedText);
+      if (opened && prefetchedText !== undefined && isAlive())
+        recoveryStorage.clear();
+      reviewConflict.hidden = saveCopy.hidden = retrySave.hidden = true;
+      resetSaveRetries();
+      showVersion();
       schedule();
     },
     describe: setText,

@@ -1,5 +1,6 @@
 import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser } from "playwright";
@@ -843,6 +844,99 @@ describe("Project editor failure recovery", () => {
     }
   });
 
+  it.each(["deleted", "renamed"])(
+    "exports pending edits and opens the latest draft when the file was remotely %s",
+    async (change) => {
+      const path = "parts/chapter.tex";
+      const pending = "未保存 Original chapter";
+      const f = await editorRecoveryFixture({
+        pausedClock: true,
+        extraFiles: { [path]: "Original chapter" },
+      });
+      const files = f.page.locator("#editor-files");
+      const dialog = f.page.locator("#editor-conflict-dialog");
+      const saveCopy = dialog.getByRole("button", { name: "原稿のコピーを保存" });
+      const openLatest = dialog.getByRole("button", { name: "最新の下書きを開く" });
+      const navigations: string[] = [];
+      f.page.on("framenavigated", (frame) => {
+        if (frame === f.page.mainFrame()) navigations.push(frame.url());
+      });
+      try {
+        await files.selectOption(path);
+        await expect.poll(() => f.source.textContent()).toBe("Original chapter");
+        await f.source.press("Home");
+        await f.page.keyboard.insertText("未保存 ");
+        f.state.files.delete(path);
+        if (change === "renamed")
+          f.state.files.set("parts/renamed.tex", "Original chapter");
+        f.state.version++;
+        await f.page.clock.runFor(1500);
+        await f.page.locator("#editor-review-conflict").click();
+        await saveCopy.waitFor();
+        expect(await dialog.locator("#editor-conflict-path").textContent()).toBe(
+          path,
+        );
+        expect(await dialog.locator("#editor-conflict-apply").isHidden()).toBe(
+          true,
+        );
+        expect(await openLatest.isEnabled()).toBe(false);
+
+        const [download] = await Promise.all([
+          f.page.waitForEvent("download"),
+          saveCopy.click(),
+        ]);
+        expect(download.suggestedFilename()).toBe("chapter.tex");
+        expect(await readFile(await download.path(), "utf8")).toBe(pending);
+
+        // The draft can change again while the conflict dialog is open.
+        f.state.files.set("latest.tex", "Latest main");
+        f.state.entrypoint = "latest.tex";
+        f.state.version++;
+        if (change === "renamed") {
+          f.state.failRead = "latest.tex";
+          await openLatest.click();
+          await expect
+            .poll(() => dialog.locator("#editor-conflict-status").textContent())
+            .toBe("Draft file read failed");
+          expect(await f.source.textContent()).toBe(pending);
+          expect(await files.inputValue()).toBe(path);
+          expect(f.state.writes).toHaveLength(1);
+          f.state.failRead = undefined;
+        }
+        await openLatest.click();
+        await dialog.waitFor({ state: "hidden" });
+        expect(await files.inputValue()).toBe("latest.tex");
+        expect(await files.locator(`option[value="${path}"]`).count()).toBe(0);
+        expect(await f.source.textContent()).toBe("Latest main");
+        expect(await f.saveStatus.getAttribute("data-state")).toBe("saved");
+        expect(f.state.writes).toEqual([{ path, version: 1, text: pending }]);
+        expect(
+          await f.page.evaluate(() =>
+            Object.keys(sessionStorage).some((key) =>
+              key.startsWith("latex-renderer:editor:unsaved:"),
+            ),
+          ),
+        ).toBe(false);
+
+        await f.source.press("End");
+        await f.page.keyboard.insertText(" updated");
+        await f.page.clock.runFor(1500);
+        await expect
+          .poll(() => f.saveStatus.getAttribute("data-state"))
+          .toBe("saved");
+        expect(f.state.writes.slice(1)).toEqual([
+          { path: "latest.tex", version: 3, text: "Latest main updated" },
+        ]);
+        expect(f.state.files.has(path)).toBe(false);
+        if (change === "renamed")
+          expect(f.state.files.get("parts/renamed.tex")).toBe("Original chapter");
+        expect(navigations).toEqual([]);
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
+
   it("keeps edits made during an in-flight save on the newly saved version", async () => {
     const f = await editorRecoveryFixture({ pausedClock: true });
     const hold = holdEditorRequest();
@@ -1089,10 +1183,12 @@ function holdEditorRequest() {
 
 async function editorRecoveryFixture({
   autoCompile = false,
+  extraFiles = {},
   holdPdf,
   pausedClock = false,
 }: {
   autoCompile?: boolean;
+  extraFiles?: Record<string, string>;
   holdPdf?: Promise<void>;
   pausedClock?: boolean;
 } = {}) {
@@ -1111,7 +1207,7 @@ async function editorRecoveryFixture({
     userId: "fixture-user",
     version: 1,
     entrypoint: "main.tex",
-    files: new Map([["main.tex", "Original"]]),
+    files: new Map([["main.tex", "Original"], ...Object.entries(extraFiles)]),
     writes: [] as Array<{ version: number; path: string; text: string }>,
     failRead: undefined as string | undefined,
     failSaves: 0,
@@ -1141,11 +1237,13 @@ async function editorRecoveryFixture({
         path = url.pathname;
       if (url.origin !== origin) return route.abort();
       const json = (value: unknown) => route.fulfill({ json: value });
-      const error = (status: number, message: string) =>
+      const error = (status: number, message: string, code = "FIXTURE_FAILURE") =>
         route.fulfill({
           status,
-          json: { error: { code: "FIXTURE_FAILURE", message } },
+          json: { error: { code, message } },
         });
+      const staleDraft = () =>
+        error(409, "Stale Draft version", "DRAFT_VERSION_CONFLICT");
       if (path === "/app/assets/app.js")
         return route.fulfill({
           body: appScript,
@@ -1173,7 +1271,7 @@ async function editorRecoveryFixture({
             entrypoint: string;
           };
           if (edit.version !== state.version)
-            return error(409, "Stale Draft version");
+            return staleDraft();
           const content = state.files.get(state.entrypoint);
           if (content === undefined) return error(404, "Missing rename source");
           state.files.delete(state.entrypoint);
@@ -1193,12 +1291,14 @@ async function editorRecoveryFixture({
             return error(503, `Temporary save failure ${state.writes.length}`);
           }
           if (edit.version !== state.version)
-            return error(409, "Stale Draft version");
+            return staleDraft();
           state.files.set(edit.path, edit.text);
           state.version++;
           return json(draft());
         }
         const filePath = url.searchParams.get("path") ?? "";
+        if (Number(url.searchParams.get("version")) !== state.version)
+          return staleDraft();
         if (filePath === state.failRead)
           return error(503, "Draft file read failed");
         return json({

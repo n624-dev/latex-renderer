@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Kassér ændringer, der ikke er gemt",
     reviewConflict: "Gennemgå redigeringskonflikten",
     saveUnsavedCopy: "Gem en kopi",
+    openLatestDraft: "Åbn seneste kladde",
     currentServerFile: "Version på serveren",
     applyMyEdits: "Anvend mine ændringer på filen",
     conflictFileMissing: "Filen mangler i den aktuelle kladde. Gem en kopi for at beholde dine ændringer.",
@@ -69,7 +70,7 @@ export default {
     saved: "Udkast gemt",
     unsaved: "Ændringer ikke gemt",
     conflict:
-      "En anden fane eller enhed har ændret udkastet. Kopiér dine ændringer til et sikkert sted, og genindlæs siden.",
+      "En anden fane eller enhed har ændret kladden. Gennemgå konflikten for at gendanne dine ændringer.",
     attachment: "Filen er tilgængelig for compileren.",
     queued: "Venter på kompilering",
     validating: "Kontrollerer inputfiler",

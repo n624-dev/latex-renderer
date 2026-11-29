@@ -6,6 +6,7 @@ export default {
     discardUnsaved: "Ungespeicherte Änderungen verwerfen",
     reviewConflict: "Bearbeitungskonflikt prüfen",
     saveUnsavedCopy: "Kopie speichern",
+    openLatestDraft: "Neuesten Entwurf öffnen",
     currentServerFile: "Serverversion",
     applyMyEdits: "Meine Änderungen auf diese Datei anwenden",
     conflictFileMissing: "Diese Datei fehlt im aktuellen Entwurf. Speichern Sie eine Kopie, um Ihre Änderungen zu behalten.",
@@ -69,7 +70,7 @@ export default {
     saved: "Entwurf gespeichert",
     unsaved: "Ungespeicherte Änderungen",
     conflict:
-      "Ein anderer Tab oder ein anderes Gerät hat den Entwurf geändert. Sichern Sie Ihre Änderungen und laden Sie die Seite neu.",
+      "Ein anderer Tab oder ein anderes Gerät hat den Entwurf geändert. Prüfen Sie den Konflikt, um Ihre Änderungen wiederherzustellen.",
     attachment: "Diese Datei steht dem Compiler zur Verfügung.",
     queued: "Warten auf Kompilierung",
     validating: "Eingabedateien werden geprüft",
