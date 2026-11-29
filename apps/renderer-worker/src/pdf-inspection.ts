@@ -3,6 +3,7 @@ import { readSyncResult, syncArguments, syncProgram } from "./pdf-sync.js";
 import {
   documentProbeSchema,
   pdfInspectionInputSchema,
+  pdfObservationNames,
   type DocumentProbe,
 } from "@latex-renderer/contracts";
 import { pdfCropProgram, readPdfCrop } from "./pdf-crop.js";
@@ -19,6 +20,7 @@ import {
 import { dirname, join } from "node:path";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
+  PDF_QUALITY_INSPECTOR_VERSION,
   artifactStoragePath,
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
@@ -40,6 +42,8 @@ import { runRendererStage } from "./renderer-stage.js";
 import { readBoundedText } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
 
+const observationCaptureBytes = 128 * 1024;
+
 // The shell program is static. Neither document metadata nor MCP input is
 // substituted into it. Existing Runtime images contain the required tools.
 const inspect = String.raw`
@@ -56,9 +60,27 @@ if timeout -k 2 8 qpdf --check "$pdf" > /tmp/qpdf-check 2>&1; then
 else
   printf 'requires_review\n' > structure
 fi
-timeout -k 2 8 pdfinfo -f 1 -l 100 -box "$pdf" > page-info
-timeout -k 2 8 pdffonts -f 1 -l 100 "$pdf" > font-info || rm -f font-info
-timeout -k 2 8 pdftotext -f 1 -l 100 -enc UTF-8 "$pdf" extracted-text || rm -f extracted-text
+observe() {
+  name=$1
+  shift
+  if [ "$paged" = "paged" ]; then
+    (timeout -k 2 8 "$@" && touch "/tmp/$name.ok") |
+      head -c ${observationCaptureBytes + 1} > "$name"
+    if [ ! -f "/tmp/$name.ok" ] && [ "$(wc -c < "$name")" -le ${observationCaptureBytes} ]; then
+      rm -f "$name"
+    fi
+  else
+    timeout -k 2 8 "$@" > "$name" || rm -f "$name"
+  fi
+}
+paged=$1
+# Poppler clamps the requested last page to the document's length.
+last=100
+if [ "$paged" = "paged" ]; then last=2147483647; fi
+observe page-info pdfinfo -f 1 -l "$last" -box "$pdf"
+[ -f page-info ]
+observe font-info pdffonts -f 1 -l "$last" "$pdf"
+observe extracted-text pdftotext -f 1 -l "$last" -enc UTF-8 "$pdf" -
 timeout -k 2 8 qpdf --json --json-key=outlines --json-key=pages "$pdf" > navigation || rm -f navigation
 # Fixed-size samples are comparable only with the same rasterizer version.
 # Render at most 12 physical pages on explicit request. Never mark later
@@ -82,6 +104,12 @@ const resultLimits = {
 } as const;
 
 type ResultName = keyof typeof resultLimits;
+const noObservation = {
+  status: "not_checked",
+  text: null,
+  truncated: false,
+} as const;
+const pageableObservations: ReadonlySet<string> = new Set(pdfObservationNames);
 
 function paths(config: WorkerConfig, id: string) {
   if (!/^(?:inspect|probe)_[a-f0-9]{32}$/.test(id))
@@ -90,35 +118,97 @@ function paths(config: WorkerConfig, id: string) {
   return { work, input: join(work, "input"), output: join(work, "output") };
 }
 
-async function outputText(directory: string, name: ResultName) {
+async function outputText(directory: string, name: ResultName, paged: boolean) {
   const path = join(directory, name);
   const info = await lstat(path).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT")
       return undefined;
     throw error;
   });
-  if (info === undefined)
-    return { status: "not_checked" as const, text: null, truncated: false };
+  if (info === undefined) return [noObservation];
   if (!info.isFile() || info.nlink !== 1)
     throw new Error("Invalid PDF inspection output");
-  const size = Math.min(info.size, resultLimits[name]);
+  const partBytes = resultLimits[name];
+  const limit = paged ? observationCaptureBytes : partBytes;
+  const size = Math.min(info.size, limit + Number(paged));
   const file = await open(path, "r");
   try {
     const bytes = Buffer.alloc(size);
     const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
-    const text = bytes
-      .subarray(0, bytesRead)
-      .toString("utf8")
-      // eslint-disable-next-line no-control-regex -- PDF and inspection output are untrusted.
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
-    return {
-      status: "observed" as const,
-      text,
-      truncated: info.size > bytesRead,
+    const utf8End = (end: number) => {
+      for (
+        let i = 0;
+        i < 3 && end < bytesRead && ((bytes[end] ?? 0) & 0xc0) === 0x80;
+        i++
+      )
+        end--;
+      return end;
     };
+    const captured = utf8End(Math.min(limit, bytesRead));
+    const parts = [];
+    let start = 0;
+    do {
+      const end = utf8End(Math.min(start + partBytes, captured));
+      const text = bytes
+        .toString("utf8", start, end)
+        // eslint-disable-next-line no-control-regex -- PDF and inspection output are untrusted.
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+      parts.push({
+        status: "observed" as const,
+        text,
+        truncated: info.size > end,
+      });
+      start = end;
+    } while (start < captured);
+    return parts;
   } finally {
     await file.close();
   }
+}
+
+async function readQualityReport(
+  directory: string,
+  version: number,
+  runtimeImage: string,
+  paged: boolean,
+) {
+  const output = await Promise.all(
+    (Object.keys(resultLimits) as ResultName[]).map(async (name) => {
+      const pageable = paged && pageableObservations.has(name);
+      return [name, await outputText(directory, name, pageable)] as const;
+    }),
+  );
+  const checks = Object.fromEntries(
+    output.map(([name, parts]) => [name, parts[0] ?? noObservation]),
+  );
+  const pageCount = checks["page-info"]?.text?.match(
+    /^Pages:\s+([1-9]\d*)$/m,
+  )?.[1];
+  const totalPages = pageCount === undefined ? null : Number(pageCount);
+  return {
+    version,
+    runtimeImage,
+    checks,
+    coverage: {
+      totalPages,
+      pageDetailsThrough:
+        totalPages === null ? null : Math.min(totalPages, 100),
+      sampledPages:
+        checks["page-rasters"]?.text
+          ?.split("\n")
+          .filter((line) => /^[a-f0-9]{64}$/.test(line)).length ?? 0,
+      maxSampleSidePixels: 512,
+    },
+    visual: "not_checked",
+    sourceComparison: "not_checked",
+    continuations: paged
+      ? Object.fromEntries(
+          output
+            .filter(([, parts]) => parts.length > 1)
+            .map(([name, parts]) => [name, parts.slice(1)]),
+        )
+      : undefined,
+  };
 }
 
 async function removeInspectionDirectory(work: string) {
@@ -327,6 +417,10 @@ export async function processPdfInspection(
     const sync = params && "direction" in params ? params : null;
     const crop = params && "width" in params ? params : null;
     const sheet = params && "pages" in params ? params : null;
+    const paged =
+      jobId !== null &&
+      params === null &&
+      request.inspector_version === PDF_QUALITY_INSPECTOR_VERSION;
     const allowedPaths = new Set<string>();
     if (sync !== null) {
       if (jobId === null || artifact === undefined)
@@ -388,6 +482,7 @@ export async function processPdfInspection(
           ? {}
           : { inspectionArguments: sheet.pages.map(String) }),
         ...(sync === null ? {} : { inspectionArguments: syncArguments(sync) }),
+        ...(paged ? { inspectionArguments: ["paged"] } : {}),
       },
       50_000,
       { owns },
@@ -398,50 +493,21 @@ export async function processPdfInspection(
         "PDF inspection did not finish",
         409,
       );
-    const checks =
-      params !== null
-        ? null
-        : Object.fromEntries(
-            await Promise.all(
-              (Object.keys(resultLimits) as ResultName[]).map(
-                async (key) =>
-                  [key, await outputText(work.output, key)] as const,
-              ),
-            ),
-          );
-    const pageCount = checks?.["page-info"]?.text?.match(
-      /^Pages:\s+([1-9]\d*)$/m,
-    )?.[1];
-    const sampledPages =
-      checks?.["page-rasters"]?.text
-        ?.split("\n")
-        .filter((line) => /^[a-f0-9]{64}$/.test(line)).length ?? 0;
     const json = JSON.stringify(
       sync !== null
         ? await readSyncResult(work.output, sync, allowedPaths)
         : sheet !== null
           ? await readPdfSheet(work.output, sheet)
           : crop === null
-            ? {
-                version: request.inspector_version,
-                runtimeImage: config.image,
-                checks,
-                coverage: {
-                  totalPages:
-                    pageCount === undefined ? null : Number(pageCount),
-                  pageDetailsThrough:
-                    pageCount === undefined
-                      ? null
-                      : Math.min(Number(pageCount), 100),
-                  sampledPages,
-                  maxSampleSidePixels: 512,
-                },
-                visual: "not_checked",
-                sourceComparison: "not_checked",
-              }
+            ? await readQualityReport(
+                work.output,
+                request.inspector_version,
+                config.image,
+                paged,
+              )
             : await readPdfCrop(work.output, crop),
     );
-    if (Buffer.byteLength(json) > 65_536)
+    if (Buffer.byteLength(json) > (paged ? 1024 ** 2 : 65_536))
       throw new AppError(
         "PDF_INSPECTION_OUTPUT_LIMIT",
         "PDF inspection output exceeded its limit",
