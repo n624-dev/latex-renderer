@@ -493,15 +493,19 @@ export function mountAuthoringRoutes(
   });
 
   const pdfTarget = definitions.get_render_quality_report.inputSchema;
-  const inspectionRequest = pdfTarget.extend({
-    params: pdfInspectionInputSchema.optional(),
-  });
+  const inspectionRequest =
+    definitions.request_render_quality_report.inputSchema.extend({
+      params: pdfInspectionInputSchema.optional(),
+    });
   router.on(["GET", "POST"], `${jobRoute}/pdf-inspection`, async (c) => {
     const identity = renderKey(c, "render:pdf:inspect");
     const request = c.req.method === "POST";
     const jobId = c.req.param("jobId");
     const input = request
-      ? parse(inspectionRequest, { ...(await json(c)), jobId })
+      ? {
+          ...parse(inspectionRequest, { ...(await json(c)), jobId }),
+          cursor: undefined,
+        }
       : { ...parse(pdfTarget, { ...c.req.query(), jobId }), params: undefined };
     return c.json(
       inspectJobPdf(deps.database, input.jobId, input.pdfSha256, {
@@ -510,6 +514,7 @@ export function mountAuthoringRoutes(
         retentionHours,
         request,
         params: input.params,
+        cursor: input.cursor,
       }),
     );
   });
