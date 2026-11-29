@@ -12,6 +12,8 @@ export type OperationRequest = {
     | "render.retry"
     | "remote_mcp.render_project_revision"
     | "remote_mcp.apply_project_changes"
+    | "remote_mcp.update_project_file"
+    | "remote_mcp.delete_project_file"
     | "remote_mcp.import_source_attachment";
 };
 
@@ -70,6 +72,7 @@ export function recordOperationRequest(
   request: OperationRequest | undefined,
   resourceId: string,
   timestamp: string,
+  response?: object,
 ): void {
   if (!request) return;
   database.security.insertIdempotency({
@@ -78,6 +81,7 @@ export function recordOperationRequest(
     ...request,
     resourceId,
     responseCode: 202,
+    responseJson: response === undefined ? null : JSON.stringify(response),
     createdAt: timestamp,
     expiresAt: new Date(Date.parse(timestamp) + 86_400_000).toISOString(),
   });
