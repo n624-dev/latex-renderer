@@ -3,6 +3,7 @@ import type { MaintenanceMode } from "@latex-renderer/contracts";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import {
   runtimeSettingDefinitions,
+  resolveRuntimeSetting,
   runtimeSettingKeys,
   type AuditLogQuery,
   type RuntimeSettingKey,
@@ -32,36 +33,22 @@ export class AdminSystemService {
   }
   config() {
     const items = this.deps.database.settings.listMutable();
-    const definitions = runtimeSettingDefinitions(this.deps);
     return {
       items,
       effective: runtimeSettingKeys.map((key) => {
-        const row = items.find((item) => item.key === key),
-          definition = definitions[key],
-          value: unknown =
-            row === undefined
-              ? definition.fallback
-              : JSON.parse(row.value_json);
-        if (
-          typeof value !== "number" ||
-          !Number.isSafeInteger(value) ||
-          value <= 0
-        )
+        try {
+          return resolveRuntimeSetting(
+            key,
+            this.deps,
+            items.find((item) => item.key === key),
+          );
+        } catch {
           throw new AppError(
             "CONFIG_STATE_INVALID",
             "Current resource limit is invalid",
             409,
           );
-        return {
-          key,
-          value,
-          source: row
-            ? "database"
-            : definition.environment
-              ? "host"
-              : "default",
-          ...definition,
-        };
+        }
       }),
     };
   }

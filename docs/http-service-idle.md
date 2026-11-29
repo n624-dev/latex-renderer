@@ -15,41 +15,19 @@ available.
 
 ## Settings
 
-Set these non-secret values in `/etc/latex-renderer/renderer.env`:
+HTTP activation defaults to enabled with a 900-second timeout. Use
+`idle.httpEnabled` (`true` or `false`) and `idle.httpTimeoutSeconds`
+(integer seconds from 30 to 86400) to review changes.
 
-```dotenv
-HTTP_IDLE_ENABLED=true
-HTTP_IDLE_TIMEOUT_SECONDS=900
+```sh
+sudo n624-latex server config preview --set idle.httpTimeoutSeconds=600
+sudo n624-latex server config apply --approval "$approval" --set idle.httpTimeoutSeconds=600
 ```
 
-The default timeout is 900 seconds, with an accepted range of 30–86400 integer
-seconds. `HTTP_IDLE_ENABLED` accepts exactly `true` or `false`. Missing values
-use the defaults; invalid values fail preparation/startup. With `false`, managed
-services use ordinary service startup and stay running. Local development
-without inherited systemd descriptors also stays running.
-
-For an idle-setting change alone, edit the host environment file and explicitly
-reload the HTTP lifecycle configuration:
-
-```bash
-sudoedit /etc/latex-renderer/renderer.env
-sudo node /opt/latex-renderer/current/deploy/scripts/http-services.mjs reconcile
-```
-
-This command takes the existing deployment/image mutation lock, validates idle
-values before stopping anything, quiesces the five HTTP roles, and reconciles
-listeners, service boot links and the standalone gateway dependency together.
-It preserves the selected Web alias and restores an active standalone gateway.
-Worker and manager boot links follow their independently selected runtime mode.
-A busy mutation lock rejects the
-operation before stopping anything; retry after the active operation finishes.
-If interrupted, rerun the same command to finish reconciling the
-managed boot links; no database or user data is restored or rewritten.
-
-An unchanged [server settings](server-settings-wizard.md) review intentionally
-does not restart consumers. It is not an environment-only reload. Do not change
-only one boot link or restart a backend against its active listener. Check the
-read-only status command below after applying a change.
+Set `approval` to the reviewed ID. The transaction reconciles listeners,
+boot links and the standalone gateway dependency under the shared mutation lock.
+Use [server setup status and recovery](server-settings-wizard.md#non-interactive-server-settings)
+after an interruption. An unchanged review leaves services running as before.
 
 The timeout starts after the last real response and request body have finished.
 An active upload, download, or stream prevents sleep. An idle keep-alive

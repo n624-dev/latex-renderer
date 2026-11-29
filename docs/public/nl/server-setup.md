@@ -4,7 +4,7 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Schakel je bij een nieuwe installatie wachtwoorden en OIDC in, registreer de eig
 sudo n624-latex server setup --cui
 ```
 
-Geef bij een bestaande installatie voor elke instelling een waarde op of druk in een leeg veld op Enter om deze te behouden. Kies bij installatie voor automatische HTTPS op het LAN `LAN` en volg de aanwijzingen. Stel je voor het eerst eigen HTTPS in of configureer je een bestaande Cloudflare-route via de terminal, voer dan de JSON in het opgegeven formaat op één regel in. [Begin in de browser](#ブラウザで開く) als je dit voor het eerst doet.
+Geef bij een bestaande installatie voor elke instelling een waarde op of druk in een leeg veld op Enter om deze te behouden. Kies bij installatie voor automatische HTTPS op het LAN `LAN` en volg de aanwijzingen.
+
+### Niet-interactieve installatie {#non-interactive-server-settings}
+
+Gebruik deze opdrachten voor de eerste installatie met eigen HTTPS of Cloudflare en om aanmelding, publicatie, limieten of inactiviteit te wijzigen. Bekijk het schema en controleer wijzigingen en gevolgen. Zet `approval` op de ontvangen ID en herhaal dezelfde wijziging.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+De uitvoer is JSON. Afsluitcodes zijn 0 bij succes, 2 voor ongeldige invoer of goedkeuring, 3 voor authenticatie of rechten, 4 bij een fout en 5 als herstel nodig is. Controleer na een onderbreking `server config status` en gebruik zo nodig `server config recover`. Bereid de eigenaar voor met `server auth prepare-owner` voordat je van aanmeldmethode wisselt. Geef geheimen door via de standaardinvoer of privébestanden. [Eerste installatie, privé-invoer en JSON-specificatie](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Eerdere versies en handmatige installaties {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Geef bij een bestaande installatie voor elke instelling een waarde op of druk in
 >
 > Heb je zonder APT een server voorbereid met een afzonderlijke gebruiker, Node.js en rootless Docker, en een geverifieerde distributie in `/opt/latex-renderer/current` geplaatst, start dan rechtstreeks `server-setup.mjs`. Voor een nieuwe host zie je de [handmatige instructies](/nl/docs/self-hosting/#現在の提供状況).
 >
-> | Taak | Startargument | Voorwaarden |
-> | --- | --- | --- |
-> | Bestaande authenticatie of limieten wijzigen | `--existing` | Geregistreerde eigenaar en werkende diensten |
-> | Eerste eigenaar instellen en registreren | `--initial` | Distributie en omgeving voorbereid, nog geen operationele configuratie of bestaande database |
-> | Beheerde eigen HTTPS wijzigen | `--ingress` | Eigen standalone-HTTPS. Migratie vanaf een gedeelde Nginx-installatie is een aparte bewerking. |
+> | Taak                                         | Startargument | Voorwaarden                                                                                    |
+> | -------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+> | Bestaande authenticatie of limieten wijzigen | `--existing`  | Geregistreerde eigenaar en werkende diensten                                                   |
+> | Eerste eigenaar instellen en registreren     | `--initial`   | Distributie en omgeving voorbereid, nog geen operationele configuratie of bestaande database   |
+> | Beheerde eigen HTTPS wijzigen                | `--ingress`   | Eigen standalone-HTTPS. Migratie vanaf een gedeelde Nginx-installatie is een aparte bewerking. |
 >
 > - **Terminalinterface**
 >   ```bash

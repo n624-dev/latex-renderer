@@ -4,7 +4,7 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 sudo n624-latex server setup --cui
 ```
 
-既存サーバーの設定を変更するときは、項目ごとに入力します。値を維持する項目は空欄のまま Enter を押します。初回セットアップで LAN の自動 HTTPS を使うときは、入力欄で `LAN` を選ぶと端末の案内に沿って設定できます。初回の独自 HTTPS や既存の Cloudflare 公開経路を端末で設定する場合は、表示された形式の JSON を 1 行で入力します。この構成を初めて設定する場合は [ブラウザで開く](#ブラウザで開く)から始めてください。
+既存サーバーの設定を変更するときは、項目ごとに入力します。値を維持する項目は空欄のまま Enter を押します。初回セットアップで LAN の自動 HTTPS を使うときは、入力欄で `LAN` を選ぶと端末の案内に沿って設定できます。
+
+### 端末での非対話設定 {#non-interactive-server-settings}
+
+初回の独自 HTTPS、Cloudflare、既存の認証切替、公開設定、Runtime 制限、アイドル設定は非対話コマンドでも設定できます。スキーマを確認し、プレビューの差分と影響を確認してから、その承認 ID を `approval` に設定して同じ変更を適用します。
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+出力は JSON です。終了コードは成功 0、入力・承認の不備 2、認証・権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定・秘密情報の渡し方・JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### 稼働中のキュー上限を変更する
 
@@ -75,11 +87,11 @@ n624-latex admin system config set max_queue_length 50 --reason "Queue capacity 
 >
 > APT を使わず、専用ユーザー・Node.js・rootless Docker を用意して `/opt/latex-renderer/current` に検証済みリリースを手動配置したサーバーでは、`server-setup.mjs` を直接呼び出します（未構築サーバーの手動準備は[セルフホストの手動手順](/docs/self-hosting/#現在の提供状況)を参照）。
 >
-> | したいこと | 起動時の引数 | 条件 |
-> | --- | --- | --- |
-> | 既存の認証や実行制限を変更 | `--existing` | 所有者が登録済みで、サービスが正常稼働中 |
-> | 初めて設定と所有者を登録 | `--initial` | 準備済みリリースと Runtime があり、運用中の設定や DB が未作成 |
-> | 管理下の専用 HTTPS を変更 | `--ingress` | 専用の standalone HTTPS を使用中（既存の共有 Nginx からの移行は別作業） |
+> | したいこと                 | 起動時の引数 | 条件                                                                    |
+> | -------------------------- | ------------ | ----------------------------------------------------------------------- |
+> | 既存の認証や実行制限を変更 | `--existing` | 所有者が登録済みで、サービスが正常稼働中                                |
+> | 初めて設定と所有者を登録   | `--initial`  | 準備済みリリースと Runtime があり、運用中の設定や DB が未作成           |
+> | 管理下の専用 HTTPS を変更  | `--ingress`  | 専用の standalone HTTPS を使用中（既存の共有 Nginx からの移行は別作業） |
 >
 > - **端末（CUI）で開く場合**：
 >   ```bash

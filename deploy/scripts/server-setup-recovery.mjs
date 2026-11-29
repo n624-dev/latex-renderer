@@ -9,7 +9,11 @@ import { prepareServerSetupMutationLock } from "./server-setup-prepare.mjs";
 // recovery. It must finish before consumers and never starts them recursively
 // from inside their systemd Requires/After chain.
 async function main() {
-  if (process.geteuid?.() !== 0 || process.argv.length !== 2)
+  const finishIngress = process.argv[2] === "--finish-ingress-activation";
+  if (
+    process.geteuid?.() !== 0 ||
+    process.argv.length !== (finishIngress ? 3 : 2)
+  )
     throw new Error("Privileged boot recovery only");
   await prepareServerSetupMutationLock();
   const journal = await lstat(
@@ -18,6 +22,11 @@ async function main() {
     if (error.code === "ENOENT") return null;
     throw error;
   });
+  if (finishIngress) {
+    if (journal)
+      await (await createInitialServerSetupHost("auto")).recover(false, true);
+    return;
+  }
   if (journal) {
     const host = await createInitialServerSetupHost("auto");
     const result = await host.recover(true);

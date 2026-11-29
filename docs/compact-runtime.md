@@ -16,31 +16,20 @@ that the update operation completed before changing its runtime configuration.
 
 ```sh
 sudo node /usr/local/libexec/latex-renderer-updater-transport.mjs check
-sudoedit /etc/latex-renderer/renderer.env
 ```
 
-Select these settings:
-
-```dotenv
-HTTP_IDLE_ENABLED=true
-HTTP_IDLE_TIMEOUT_SECONDS=900
-WORKER_IDLE_ENABLED=true
-WORKER_IDLE_TIMEOUT_SECONDS=900
-RENDERER_RUNTIME_MODE=compact
-MANAGER_IDLE_TIMEOUT_SECONDS=900
-```
-
-Each timeout accepts an integer from 30 through 86400 seconds. Boolean settings
-accept exactly `true` or `false`; runtime mode accepts `classic` or `compact`.
-Compact requires both HTTP and Worker activation and rejects rootful Docker.
-The retained container CPU, PID, memory, swap, filesystem and network limits
-continue to apply. A starting-memory threshold does not replace those limits.
-
-Apply the environment-only change under the existing mutation lock:
+Review the mode and both activation policies in one change.
 
 ```sh
-sudo node /opt/latex-renderer/current/deploy/scripts/http-services.mjs reconcile
+sudo n624-latex server config preview \
+  --set idle.httpEnabled=true --set idle.workerEnabled=true --set idle.runtimeMode=compact
+sudo n624-latex server config apply --approval "$approval" \
+  --set idle.httpEnabled=true --set idle.workerEnabled=true --set idle.runtimeMode=compact
 ```
+
+Set `approval` to the reviewed ID. The HTTP, Worker and Manager timeouts
+default to 900 seconds and accept integers from 30 to 86400. Compact requires
+both HTTP and Worker activation and the dedicated rootless Docker engine.
 
 The operation closes the Standalone Gateway listener and process before backend
 listeners, preventing public requests from activating the previous dependencies
@@ -51,17 +40,16 @@ worker user's Docker autostart policy. The separate engine idle timer releases
 Docker after its consumers and containers have drained. It does not stop a
 system-wide Docker installation or remove images. A configured Gateway retains
 an enabled boot path and resumes on retry even if the previous attempt stopped
-its process and listener. An interrupted reconciliation can be rerun; it does
-not restore the database or discard user data. Worker engine history checks and
+its process and listener. For an interrupted transaction, check `server config status` and run
+`server config recover` if a journal is pending. Worker engine history checks and
 Image Manager cleanup use the same worker-owned Buildx metadata directory, so
 legacy metadata created by root-run builds need not be made writable.
 
 For Worker activation without compact managers/engine, use
-`WORKER_IDLE_ENABLED=true` with `RENDERER_RUNTIME_MODE=classic`. For ordinary
-Worker startup, set `WORKER_IDLE_ENABLED=false`. Switching back to `classic`
-through the same reconciliation restores ordinary manager startup and the
-dedicated Docker service's boot link. HTTP activation remains independently
-controlled by `HTTP_IDLE_ENABLED`.
+`idle.workerEnabled=true` with `idle.runtimeMode=classic`. For ordinary
+Worker startup, set `idle.workerEnabled=false`. Switching back to `classic`
+restores ordinary manager startup and the dedicated Docker service's boot
+link. HTTP activation remains independently controlled by `idle.httpEnabled`.
 
 ## Queue, recovery and shutdown
 

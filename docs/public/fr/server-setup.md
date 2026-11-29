@@ -4,7 +4,7 @@ category: Auto-hébergement
 title: Assistant de configuration du serveur
 description: Configurez l’authentification, HTTPS et les limites d’exécution sur un serveur préparé depuis un navigateur ou un terminal.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Si vous activez les mots de passe et OIDC lors d’une nouvelle installation, in
 sudo n624-latex server setup --cui
 ```
 
-Pour modifier un serveur existant, saisissez chaque réglage ou appuyez sur Entrée dans un champ vide pour conserver sa valeur. Pour configurer le HTTPS automatique sur le réseau local lors de l’installation, choisissez `LAN` et suivez les instructions. Pour configurer par terminal un premier HTTPS dédié ou une route Cloudflare existante, saisissez sur une seule ligne le JSON au format indiqué. Pour une première utilisation, [commencez dans le navigateur](#ブラウザで開く).
+Pour modifier un serveur existant, saisissez chaque réglage ou appuyez sur Entrée dans un champ vide pour conserver sa valeur. Pour configurer le HTTPS automatique sur le réseau local lors de l’installation, choisissez `LAN` et suivez les instructions.
+
+### Configuration non interactive {#non-interactive-server-settings}
+
+Utilisez ces commandes pour une première installation avec HTTPS dédié ou Cloudflare, et pour modifier l’authentification, la publication, les limites ou l’inactivité. Consultez le schéma et examinez les changements et leurs effets. Placez l’identifiant renvoyé dans `approval` et répétez la même modification.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+La sortie est en JSON. Les codes de sortie sont 0 pour le succès, 2 pour une saisie ou une approbation invalide, 3 pour l’authentification ou les droits, 4 pour un échec et 5 si une récupération est nécessaire. Après une interruption, consultez `server config status` et utilisez `server config recover` si nécessaire. Préparez le propriétaire avec `server auth prepare-owner` avant de changer de méthode. Transmettez les secrets via l’entrée standard ou des fichiers privés. [Première installation, entrées privées et contrat JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Anciennes versions et installations manuelles {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Pour modifier un serveur existant, saisissez chaque réglage ou appuyez sur Entr
 >
 > Si vous avez préparé votre serveur sans APT avec un utilisateur dédié, Node.js et Docker sans privilèges root, et placé une version vérifiée dans `/opt/latex-renderer/current`, appelez `server-setup.mjs` directement. Pour préparer un nouvel hôte, consultez les [instructions manuelles](/fr/docs/self-hosting/#現在の提供状況).
 >
-> | Tâche | Argument de lancement | Conditions |
-> | --- | --- | --- |
-> | Modifier l’authentification ou les limites existantes | `--existing` | Propriétaire inscrit et services opérationnels |
-> | Configurer et inscrire le premier propriétaire | `--initial` | Distribution et environnement préparés, sans configuration opérationnelle ni base de données antérieure |
-> | Modifier le HTTPS dédié géré | `--ingress` | HTTPS standalone dédié. La migration depuis un Nginx partagé est une opération distincte. |
+> | Tâche                                                 | Argument de lancement | Conditions                                                                                              |
+> | ----------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------- |
+> | Modifier l’authentification ou les limites existantes | `--existing`          | Propriétaire inscrit et services opérationnels                                                          |
+> | Configurer et inscrire le premier propriétaire        | `--initial`           | Distribution et environnement préparés, sans configuration opérationnelle ni base de données antérieure |
+> | Modifier le HTTPS dédié géré                          | `--ingress`           | HTTPS standalone dédié. La migration depuis un Nginx partagé est une opération distincte.               |
 >
 > - **Interface en terminal**
 >   ```bash

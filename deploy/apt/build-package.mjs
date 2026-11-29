@@ -8,6 +8,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -120,6 +121,11 @@ try {
   const server = join(library, "server");
   for (const name of [
     "n624-latex-server.mjs",
+    "server-config-cli.mjs",
+    "server-install-files.mjs",
+    "server-install-store.mjs",
+    "server-install-transaction.mjs",
+    "server-setup-units.mjs",
     "n624-setup-version.mjs",
     "published-release.mjs",
     "release-attestation.mjs",
@@ -133,6 +139,14 @@ try {
     await cp(join(repository, "deploy/scripts", name), path);
     // The root-only bootstrap rejects writable package code. Do not inherit
     // group write permissions from shared development checkouts.
+    await chmod(path, 0o644);
+  }
+  const setupCore = "packages/server-setup-core/src";
+  await mkdir(join(server, setupCore), { recursive: true });
+  for (const name of await readdir(join(repository, setupCore))) {
+    if (!name.endsWith(".mjs")) continue;
+    const path = join(server, setupCore, name);
+    await cp(join(repository, setupCore, name), path);
     await chmod(path, 0o644);
   }
   const runtimeMetadata = join(server, "node-runtime.json");

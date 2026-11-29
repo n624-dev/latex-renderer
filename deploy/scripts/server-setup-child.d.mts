@@ -6,5 +6,6 @@ export function runServerSetupChild(
     timeoutMs: number;
     maxOutputBytes?: number;
     killGraceMs?: number;
+    environment?: NodeJS.ProcessEnv;
   },
 ): Promise<string>;

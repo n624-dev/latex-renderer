@@ -2,8 +2,6 @@ import {
   createHash,
   createHmac,
   randomBytes,
-  scrypt,
-  scryptSync,
   timingSafeEqual,
 } from "node:crypto";
 import type {
@@ -24,6 +22,14 @@ import {
 } from "@latex-renderer/server-setup-core";
 import type { AccessJwtVerifier, ExternalIdentity } from "./access.js";
 import { OidcClient, safeReturnTo } from "./oidc.js";
+import {
+  DEFAULT_SCRYPT_LOG_N,
+  derivePassword,
+  derivePasswordSync,
+  encodePasswordHash,
+  parsePasswordHash,
+  passwordMeetsPolicy,
+} from "./password-kdf.mjs";
 
 export const SESSION_COOKIE = "__Host-latex_renderer_session";
 export const CSRF_COOKIE = "__Host-latex_renderer_csrf";
@@ -40,13 +46,6 @@ const MAXIMUM_LOGIN_ATTEMPT_ROWS = 10_000;
 const MAXIMUM_ACTIVE_SESSIONS_PER_USER = 20;
 const MAXIMUM_ACTIVE_SESSIONS_GLOBAL = 10_000;
 const MAXIMUM_PASSWORD_OPERATIONS = 8;
-const DEFAULT_SCRYPT_LOG_N = 17;
-const SCRYPT_R = 8;
-const SCRYPT_P = 1;
-const SCRYPT_KEY_BYTES = 32;
-// The supported N=2^18 boundary needs 256 MiB plus scrypt's overhead.
-// Keep a bounded budget without lowering password derivation parameters.
-const SCRYPT_MAX_MEMORY = 288 * 1024 * 1024;
 const LOGIN_NAME = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 
 export interface BrowserPrincipal {
@@ -180,10 +179,11 @@ export class BrowserAuthenticationService {
       this.dummyPasswordHash = encodePasswordHash(
         this.scryptLogN,
         salt,
-        this.derivePasswordSync(
+        derivePasswordSync(
           "invalid-dummy-password",
           salt,
           this.scryptLogN,
+          this.passwordPepper,
         ),
       );
     }
@@ -469,7 +469,7 @@ export class BrowserAuthenticationService {
     validatePassword(password, loginName);
     const salt = randomBytes(16);
     const derived = await this.withPasswordSlot(() =>
-      this.derivePassword(password, salt, this.scryptLogN),
+      derivePassword(password, salt, this.scryptLogN, this.passwordPepper),
     );
     return encodePasswordHash(this.scryptLogN, salt, derived);
   }
@@ -478,7 +478,7 @@ export class BrowserAuthenticationService {
     const parsed = parsePasswordHash(encoded);
     if (parsed === undefined || password.length > 1024) return false;
     const actual = await this.withPasswordSlot(() =>
-      this.derivePassword(password, parsed.salt, parsed.logN),
+      derivePassword(password, parsed.salt, parsed.logN, this.passwordPepper),
     );
     return (
       actual.length === parsed.hash.length &&
@@ -830,27 +830,6 @@ export class BrowserAuthenticationService {
       .digest("hex");
   }
 
-  private derivePassword(
-    password: string,
-    salt: Uint8Array,
-    logN: number,
-  ): Promise<Buffer> {
-    return new Promise((resolve, reject) => {
-      scrypt(
-        password,
-        this.passwordSalt(salt),
-        SCRYPT_KEY_BYTES,
-        {
-          N: 2 ** logN,
-          r: SCRYPT_R,
-          p: SCRYPT_P,
-          maxmem: SCRYPT_MAX_MEMORY,
-        },
-        (error, derived) => (error ? reject(error) : resolve(derived)),
-      );
-    });
-  }
-
   private async withPasswordSlot<T>(operation: () => Promise<T>): Promise<T> {
     if (this.passwordOperations >= MAXIMUM_PASSWORD_OPERATIONS)
       throw new AppError(
@@ -864,26 +843,6 @@ export class BrowserAuthenticationService {
     } finally {
       this.passwordOperations -= 1;
     }
-  }
-
-  private derivePasswordSync(
-    password: string,
-    salt: Uint8Array,
-    logN: number,
-  ): Buffer {
-    return scryptSync(password, this.passwordSalt(salt), SCRYPT_KEY_BYTES, {
-      N: 2 ** logN,
-      r: SCRYPT_R,
-      p: SCRYPT_P,
-      maxmem: SCRYPT_MAX_MEMORY,
-    });
-  }
-
-  private passwordSalt(salt: Uint8Array): Buffer {
-    return Buffer.concat([
-      Buffer.from(salt),
-      this.passwordPepper ?? Buffer.alloc(32),
-    ]);
   }
 
   private timestamp(): string {
@@ -914,13 +873,7 @@ export function normalizeLoginName(value: string): string {
 }
 
 export function validatePassword(password: string, loginName?: string): void {
-  if (
-    password.length < 12 ||
-    password.length > 1024 ||
-    Buffer.byteLength(password, "utf8") > 4096 ||
-    password.includes("\u0000") ||
-    (loginName !== undefined && password.toLowerCase().includes(loginName))
-  )
+  if (!passwordMeetsPolicy(password, loginName))
     throw new AppError(
       "PASSWORD_POLICY",
       "Password must be 12-1024 characters and must not contain the login name",
@@ -1033,27 +986,4 @@ function boundedDuration(
   if (!Number.isSafeInteger(value) || value < minimum || value > maximum)
     throw new Error(`${label} is invalid`);
   return value;
-}
-
-function encodePasswordHash(
-  logN: number,
-  salt: Uint8Array,
-  derived: Uint8Array,
-): string {
-  return `$scrypt$ln=${logN},r=${SCRYPT_R},p=${SCRYPT_P}$${Buffer.from(salt).toString("base64url")}$${Buffer.from(derived).toString("base64url")}`;
-}
-
-function parsePasswordHash(
-  value: string,
-): { logN: number; salt: Buffer; hash: Buffer } | undefined {
-  const match =
-    /^\$scrypt\$ln=(1[2-8]),r=8,p=1\$([A-Za-z0-9_-]{22})\$([A-Za-z0-9_-]{43})$/.exec(
-      value,
-    );
-  if (match === null) return undefined;
-  return {
-    logN: Number(match[1]),
-    salt: Buffer.from(String(match[2]), "base64url"),
-    hash: Buffer.from(String(match[3]), "base64url"),
-  };
 }

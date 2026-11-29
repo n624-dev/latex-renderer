@@ -26,10 +26,63 @@ prepare_root_directory() {
 }
 prepare_root_directory "$tmp_root"
 
+rootless_docker() {
+  /usr/sbin/runuser -u "$worker_user" -- env \
+    HOME="$worker_home" \
+    XDG_RUNTIME_DIR="$runtime_dir" \
+    DOCKER_HOST="$docker_host" \
+    docker "$@"
+}
+
+collect_runtime_inventory() {
+  inventory_tmp=$(mktemp -d "$tmp_root/managed-environment.XXXXXX")
+  trap 'rm -rf -- "$inventory_tmp"' EXIT HUP INT TERM
+  rootless_docker run --rm --pull never --network none --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+    --entrypoint /bin/sh "$runtime_image" -c '
+    { tlmgr info --only-installed --data name 2>/dev/null | sed "s/^name: //" | sed "/^$/d";
+      find /opt/texlive/2026/texmf-dist/tex -type f \
+        \( -name "*.sty" -o -name "*.cls" -o -name "*.tex" -o -name "*.lua" -o -name "*.bst" \) \
+        -printf "%f\n" | sed "s/\.[^.]*$//"; } | LC_ALL=C sort -fu
+  ' > "$inventory_tmp/packages.txt"
+  rootless_docker run --rm --pull never --network none --read-only \
+    --entrypoint /bin/sh "$runtime_image" -c '
+    { fc-list --format "%{family}\n";
+      find /opt/texlive/2026/texmf-dist/fonts -type f \
+        \( -name "*.otf" -o -name "*.ttf" \) -print0 \
+        | xargs -0 -r fc-scan --format "%{family}\n"; } \
+      | tr "," "\n" | sed "/^[[:space:]]*$/d" | LC_ALL=C sort -fu
+  ' > "$inventory_tmp/fonts.txt"
+  for file in "$inventory_tmp/packages.txt" "$inventory_tmp/fonts.txt"; do
+    if [ "$(wc -c < "$file")" -gt 8388608 ] || ! grep -q '[^[:space:]]' "$file"; then
+      echo "Managed TeX runtime inventory generation failed" >&2
+      exit 76
+    fi
+  done
+}
+
 # The manager owns recovery of an interrupted activation, including restarting
 # consumers. Do not rebuild or replace renderer.env from a partially written
 # state before it reads the journal.
-if [ -e "$state_root/activation-journal.json" ]; then
+if [ "$#" -eq 0 ] && [ -e "$state_root/activation-journal.json" ]; then
+  exit 0
+fi
+
+worker_uid=$(id -u "$worker_user")
+worker_home=$(getent passwd "$worker_user" | cut -d: -f6)
+runtime_dir="/run/user/$worker_uid"
+docker_host="unix://$runtime_dir/docker.sock"
+
+# Initial setup checks the selected image before publishing any inventory.
+if [ "$#" -ne 0 ]; then
+  if [ "$#" -ne 2 ] || [ "$1" != "--check-initial-image" ] ||
+     [ "${#2}" -ne 71 ] || ! printf '%s\n' "$2" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
+    echo "Initial Runtime must be one immutable image ID" >&2
+    exit 64
+  fi
+  runtime_image=$2
+  rootless_docker image inspect "$runtime_image" >/dev/null
+  collect_runtime_inventory
   exit 0
 fi
 
@@ -83,19 +136,6 @@ else
     exit 78
   }
 fi
-
-worker_uid=$(id -u "$worker_user")
-worker_home=$(getent passwd "$worker_user" | cut -d: -f6)
-runtime_dir="/run/user/$worker_uid"
-docker_host="unix://$runtime_dir/docker.sock"
-
-rootless_docker() {
-  runuser -u "$worker_user" -- env \
-    HOME="$worker_home" \
-    XDG_RUNTIME_DIR="$runtime_dir" \
-    DOCKER_HOST="$docker_host" \
-    docker "$@"
-}
 
 if ! rootless_docker image inspect "$runtime_image" >/dev/null 2>&1; then
   echo "Managed TeX runtime is configured but unavailable locally: $runtime_image" >&2
@@ -266,28 +306,7 @@ NODE
 
 fi # Managed state restoration; first install preserves renderer.env unchanged.
 
-inventory_tmp=$(mktemp -d "$tmp_root/managed-environment.XXXXXX")
-trap 'rm -rf -- "$inventory_tmp"' EXIT HUP INT TERM
-rootless_docker run --rm --network none --read-only \
-  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
-  --entrypoint /bin/sh "$runtime_image" -c '
-  { tlmgr info --only-installed --data name 2>/dev/null | sed "s/^name: //" | sed "/^$/d";
-    find /opt/texlive/2026/texmf-dist/tex -type f \
-      \( -name "*.sty" -o -name "*.cls" -o -name "*.tex" -o -name "*.lua" -o -name "*.bst" \) \
-      -printf "%f\n" | sed "s/\.[^.]*$//"; } | LC_ALL=C sort -fu
-' > "$inventory_tmp/packages.txt"
-rootless_docker run --rm --network none --read-only --entrypoint /bin/sh "$runtime_image" -c '
-  { fc-list --format "%{family}\n";
-    find /opt/texlive/2026/texmf-dist/fonts -type f \
-      \( -name "*.otf" -o -name "*.ttf" \) -print0 \
-      | xargs -0 -r fc-scan --format "%{family}\n"; } \
-    | tr "," "\n" | sed "/^[[:space:]]*$/d" | LC_ALL=C sort -fu
-' > "$inventory_tmp/fonts.txt"
-
-if [ ! -s "$inventory_tmp/packages.txt" ] || [ ! -s "$inventory_tmp/fonts.txt" ]; then
-  echo "Managed TeX runtime inventory generation failed" >&2
-  exit 76
-fi
+collect_runtime_inventory
 prepare_root_directory "$environment_root"
 install -o root -g latex-renderer -m 0640 \
   "$inventory_tmp/packages.txt" "$inventory_tmp/fonts.txt" "$environment_root/"

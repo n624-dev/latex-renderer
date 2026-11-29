@@ -12,6 +12,7 @@ function checkedReview(input) {
     "ingress",
     "deployment",
     "runtime",
+    "idle",
   ]);
   return record.format === 4
     ? validateServerSetupReview(record)

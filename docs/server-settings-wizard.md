@@ -9,12 +9,9 @@ firewalls, Cloudflare, partitions or quotas.
 ## Select scope and one frontend
 
 Managed HTTP services can wait without a Node process and restart on access.
-`HTTP_IDLE_ENABLED=true` and `HTTP_IDLE_TIMEOUT_SECONDS=900` are the defaults
-in `renderer.env`; see [HTTP idle settings and lifecycle](http-service-idle.md).
-The reviewed existing-settings apply reconciles listeners when applying an
-auth/runtime change. For changes to these environment-only idle settings, use
-the documented `http-services.mjs reconcile` command; unchanged reviews do not
-restart services.
+The [non-interactive commands](#non-interactive-server-settings) expose HTTP,
+Worker, and Manager idle policy alongside the Runtime and authentication settings.
+See [HTTP idle settings and lifecycle](http-service-idle.md).
 
 Run from a trusted root terminal. Replace `--web` with `--cui` to finish entirely
 in the terminal; no frontend handoff is required.
@@ -50,10 +47,8 @@ Tooling includes Node at `/usr/local/bin/node`, age, Nginx, Docker, ACL tools,
 runuser/flock, systemd, sudo/visudo and normal Updater verification/build tools.
 For first installation the worker's rootless Docker must be prepared/running,
 and the chosen immutable renderer image must already exist. On an existing
-compact host, ingress review wakes only the dedicated worker Docker service,
-checks readiness under an engine lease and releases that lease when inspection
-finishes, allowing normal idle collection to resume. Review does not pull/build
-an image. Choose an existing
+Compact host, Ingress apply checks the image under a dedicated worker engine
+lease and releases it after inspection. Choose an existing
 non-root deployment user with a non-root primary group for later Updater builds.
 The Docker worker must belong to the application service group. Missing
 prerequisites fail; the wizard never changes group membership to repair them.
@@ -68,9 +63,9 @@ scope; Cloudflare remains a separate deployment choice.
 
 ## Review and secrets
 
-Both frontends accept a full non-secret format-4 review. Web offers common
-fields and advanced JSON; CUI accepts complete JSON plus hidden secret prompts.
-Application limits use bytes/seconds, not OS quotas. Fixed DB/storage paths are
+The wizards use a shared format-4 review. Use the non-interactive commands
+for settings that lack dedicated wizard controls. Application limits use
+bytes and seconds and apply at the application level. Fixed DB/storage paths are
 `/var/lib/latex-renderer/renderer.sqlite3` and `/var/lib/latex-renderer/storage`.
 Worker timeout is at most 840 seconds within the existing drain budget.
 
@@ -86,7 +81,7 @@ Initial owner credentials, deployment user, enabled OIDC client secret and
 custom TLS are separate transient inputs. Web accepts PEM contents; CUI reads
 bounded regular PEM files without following symlinks. Password confirmation and
 the actual runtime hashing/password policy apply. TLS checks hostname, validity
-and matching certificate/key. Never put secrets in JSON, argv, URLs or logs.
+and matching certificate/key. Never put secrets in a settings patch, argv, URLs or logs.
 
 Automatic LAN HTTPS uses a non-secret provider/address/domain review and explicit
 CA terms acceptance for local ACME. It generates the installation's keys locally;
@@ -113,6 +108,166 @@ Initial peppers/ticket keys are random 32-byte keys; management bearer tokens
 are printable 64-digit hex. Valid existing keys are preserved, never rotated to
 repair restore failures. Backup age identity/recipient must match. Owner
 creation uses the actual atomic SQLite bootstrap, not a parallel implementation.
+
+## Non-interactive server settings
+
+Run on the managed host with sudo. The commands use the same review and local
+transactions as the setup wizards. `server setup --plan` checks fresh-host
+requirements. `server recovery status` is for application update recovery.
+
+| Command after `sudo n624-latex server`                 | Result                                                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `config schema`                                        | Setting names, types, units, ranges, defaults, applicable scopes and available LAN addresses                       |
+| `config list [--scope SCOPE]`                          | Current settings and their sources                                                                                 |
+| `config get NAME [--scope SCOPE]`                      | One setting by dotted name or EnvironmentFile name                                                                 |
+| `config preview [--scope SCOPE] [CHANGES]`             | Local validation, diff, impact, warnings and an approval ID                                                        |
+| `config apply --approval ID [--scope SCOPE] [CHANGES]` | Applies the approved candidate, or reports `unchanged`                                                             |
+| `config status`                                        | Setup journal type and phase, without journal contents                                                             |
+| `config recover`                                       | Recovers the pending setup transaction. An initial transaction waiting on credentials requires the original inputs |
+| `auth prepare-owner [OPTIONS]`                         | Previews separate Owner preparation. Repeat with `--approval ID` to confirm it                                     |
+
+The default scope is `existing` when a host environment is installed and
+`initial` otherwise. Use `--scope ingress` for existing managed Standalone HTTPS.
+Ingress preserves deployed authentication and the renderer image, and accepts
+Runtime and idle changes in the same transaction. Cloudflare and Standalone
+deployment modes are fixed after installation.
+
+Repeat `--set NAME=VALUE` for partial edits. Use lowercase `true` or `false`,
+base-10 integers, and comma-separated values for arrays. Automation may pass a
+nested JSON object of the same names with `--file PATCH.json`. JSON values
+retain their types. Use `--reset NAME` or JSON `null` to select a setting's
+advertised default. A setting can appear once per request. Omitted fields keep
+their current choices. This change sets an HTTP timeout and a host queue limit.
+
+```sh
+sudo n624-latex server config preview \
+  --set idle.httpTimeoutSeconds=600 --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" \
+  --set idle.httpTimeoutSeconds=600 --set runtime.maxQueueLength=70
+```
+
+Copy the ID into `approval` only after reviewing the preview. Preview reads
+local state without writing files, connecting to OIDC providers, waking
+services or starting Docker. Apply verifies the approval against the reviewed
+host and candidate, runs live checks, and uses the shared mutation lock and
+recovery journal. Typed settings that already match return `unchanged` without
+restarts. An unchanged result certifies settings equivalence. For queue and user-storage limits, `default` is built in, `host` is
+the host fallback, `hostConfigured` shows whether the host sets it explicitly,
+`override` is the Admin DB value or null, and `effective` gives the DB override
+priority. Preview reports `HOST_VALUE_SHADOWED` when a host change is overridden.
+
+### Initial installation and Ingress
+
+For initial custom HTTPS, provide the origin, deployment account, first Owner
+and PEM files. The local loopback binding and Native Password are the initial
+defaults. Prepare the host prerequisites before applying. `rendererImage=managed`
+selects the signed release's standard Runtime preparation. To use an existing
+prepared Runtime, pass its local immutable `sha256:…` image ID. A fresh APT
+install may select an eligible pre-release with `--release-candidate vX.Y.Z-rc.N`.
+
+```sh
+# Bash. Create the private key for approval once per reviewed change.
+umask 077
+openssl rand -hex 32 > approval-key
+setup_args=(
+  --scope initial --deployment-user deploy
+  --set publicOrigin=https://renderer.example.test
+  --owner-name 'Server Owner' --owner-login owner
+  --owner-password-file owner-password
+  --tls-cert-file cert.pem --tls-key-file key.pem
+  --approval-key-file approval-key
+)
+sudo n624-latex server config preview "${setup_args[@]}"
+sudo n624-latex server config apply --approval "$approval" "${setup_args[@]}"
+```
+
+Use existing private regular input files owned by root or the invoking account,
+with no group or other access. Pass an Owner's exact issuer subject with
+`--owner-subject-file` for Access or OIDC-only bootstrap. Supply
+`--oidc-client-secret-file` when enabling OIDC on the first installation.
+Automation can put the same private inputs in `--secrets-file PATH` or
+pipe a private JSON document into `--secrets-stdin`. The recognized keys are
+`approvalKey`, `owner` (with `displayName`, `email`, `loginName`, `password`
+or `subject` where applicable), `deploymentUser`, `oidcClientSecret`,
+`tls` (with PEM strings in `certificate` and `privateKey`), and
+`lanInvitation`. The same private inputs and approval key are required for
+preview and apply. The key for initial setup is 32 random bytes in lowercase
+hex. Every approval is bound to the host's machine ID. A configured host
+uses its protected management token for approvals unless a private approval
+key is supplied.
+
+Use `--set deploymentMode=cloudflare` on first installation to select an
+external HTTPS origin. For Access pass `authentication.backend=cloudflare-access`,
+`authentication.issuer` and both audiences from `config schema`. Preview lists
+the external DNS/HTTPS, Tunnel connector and Access application steps.
+
+For Standalone, choose `ingress.accessScope=local|lan|internet` with the
+appropriate `ingress.listenAddress`. LAN requires explicit private CIDRs in
+`ingress.allowedNetworks`. For Akebi use `ingress.tlsProvider=automatic` and
+`ingress.accessScope=lan`; the origin is derived from the selected address,
+domain and port. The schema lists provider, authority, terms and fallback fields.
+Use `--lan-invitation-file` if the authority requires an invitation. For
+Ingress on a custom TLS host, omit PEM flags to reuse installed material if it
+matches the proposed origin. To renew or replace it, pass both PEM files and
+review the same change with `--scope ingress`.
+
+### Existing Owner preparation
+
+Prepare an active Owner before reviewing a switch to an unprovisioned method.
+Pass the target authentication settings to `auth prepare-owner` so the issuer
+comes from the reviewed policy. These commands enable OIDC on a Native host.
+
+```sh
+# Bash. Owner ID and IdP details identify the already selected account.
+oidc_args=(
+  --set authentication.oidcEnabled=true
+  --set authentication.oidc.issuer=https://id.example.test/tenant
+  --set authentication.oidc.clientId=renderer
+)
+owner_args=(
+  --owner-id "$owner_id" --method oidc
+  --owner-subject-file owner-subject
+  --oidc-client-secret-file oidc-client-secret
+)
+sudo n624-latex server auth prepare-owner "${oidc_args[@]}" "${owner_args[@]}"
+sudo n624-latex server auth prepare-owner --approval "$owner_approval" "${oidc_args[@]}" "${owner_args[@]}"
+sudo n624-latex server config preview "${oidc_args[@]}"
+sudo n624-latex server config apply --approval "$approval" "${oidc_args[@]}"
+```
+
+Password provisioning uses `--method password --owner-login LOGIN` and a
+private password channel. Access provisioning uses an exact subject. To
+update an OIDC secret with an existing explicit link, use `--method oidc
+--secret-only` with the same Owner ID and a private client secret. Secret
+recovery restores the previous slot. Setup provisions the Owner through verified
+release source running as `latex-renderer`. It confirms the exact credential and
+session revocations in the database. Recovery preserves those committed changes.
+Authentication cutover checks Owner access against the target policy again after
+the credential-writing services stop. An active OIDC
+configuration must be disabled before staging a different secret for another
+issuer or client. Confirm sign-in and a representative render after cutover.
+
+### JSON results and exit codes
+
+Every invocation emits one JSON object to stdout. All results have `format: 1`
+and `ok`. A preview has `status: "previewed"`, `scope`, `approval`,
+`validation`, `diff`, and `impact`. Configuration previews also include
+`warnings` and `credentialChanges`. A successful apply has
+`status: "applied"` or `"unchanged"`. Status returns journal summaries.
+Recovery returns `status: "recovered"` or `"unchanged"` and the
+transaction result. Failure returns `ok: false` and `error.code` and
+`error.message`. Branch on the exit code and stable `error.code`.
+
+| Exit | Class                        | Error codes                                                                                                             |
+| ---: | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+|    0 | Success                      | Apply, unchanged, status, or completed recovery                                                                         |
+|    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER` |
+|    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`                                                    |
+|    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`                                                                                |
+|    5 | Recovery required            | `RECOVERY_REQUIRED`                                                                                                     |
+
+After an interrupted apply, inspect `config status` before retrying. Pending
+journal files may contain private data. Share only the error code and status.
 
 ## Dedicated HTTPS and application activation
 
@@ -183,8 +338,10 @@ scope after process termination. Boot recovery precedes all consumers.
   delete/restore DB. DB marker + audit identify owner commit even if the process
   died before updating its journal. Boot publishes files but retains the journal
   until explicit foreground recovery proves health.
-- Existing ingress failure: restore old file set, restart and verify old public
-  HTTPS and active services, then remove journal.
+- Existing Ingress failure: restore the validated prior file set. If that set
+  fails validation, setup validates the repair before stopping Ingress and
+  recovery completes the repair. In both cases recovery verifies public HTTPS
+  and active services before clearing the journal.
 - Committed cleanup/enabling interruption: keep the new files, retry finalization;
   never restore already-committed old settings.
 

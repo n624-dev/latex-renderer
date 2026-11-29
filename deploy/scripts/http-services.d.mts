@@ -48,6 +48,13 @@ export function prepareHttpActivation(
     validateCompact?: () => unknown;
   },
 ): { enabled: boolean };
+export function prepareIdleActivation(
+  source: string,
+  options?: NonNullable<Parameters<typeof prepareHttpActivation>[1]> & {
+    units?: readonly string[];
+    beforeStart?: boolean;
+  },
+): void;
 export function deploymentUpdater(
   action: string,
   expectedPid?: string,
@@ -61,8 +68,14 @@ export function deploymentUpdater(
 export function reconcileHttpServices(options?: {
   source?: string;
   run?: (...args: string[]) => string;
+  settingsRoot?: string;
   unitRoot?: string;
   values?: NodeJS.ProcessEnv;
   acquire?: () => Promise<{ release(): Promise<void> }>;
   configureEngine?: (compact: boolean) => void;
 }): Promise<{ enabled: boolean }>;
+export function verifyIdleActivation(options?: {
+  source?: string;
+  run?: (...args: string[]) => string;
+  values?: Record<string, string>;
+}): void;

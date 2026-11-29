@@ -4,7 +4,8 @@ import { Server } from "node:http";
 import { performance } from "node:perf_hooks";
 import { URL } from "node:url";
 import { clearTimeout, setTimeout } from "node:timers";
-import { boundedIntegerEnvironment } from "./environment.mjs";
+import { httpIdleConfiguration } from "./environment.mjs";
+export { httpIdleConfiguration };
 import { assertUnixListener } from "./activation-socket.mjs";
 
 function passiveRequest(method, url) {
@@ -46,24 +47,6 @@ export function createHttpActivity() {
         }
       };
     },
-  };
-}
-
-export function httpIdleConfiguration(environment = process.env) {
-  const enabled = environment.HTTP_IDLE_ENABLED ?? "true";
-  if (!["true", "false"].includes(enabled))
-    throw new Error("HTTP_IDLE_ENABLED must be true or false");
-  return {
-    enabled: enabled === "true",
-    timeoutMs:
-      1000 *
-      boundedIntegerEnvironment(
-        environment,
-        "HTTP_IDLE_TIMEOUT_SECONDS",
-        900,
-        30,
-        86_400,
-      ),
   };
 }
 

@@ -1,6 +1,28 @@
 import { URL } from "node:url";
+import { LAN_HTTPS_BACKEND_PORT } from "../../packages/server-setup-core/src/index.mjs";
 const internalPorts = [3100, 3101, 3102, 3103, 3104, 3105, 3110];
-/** Parse only numeric `ss -H -ltn` output; never trust forwarding headers,
+const httpsPort = (ingress) =>
+  Number(new URL(ingress.publicOrigin).port || 443);
+function address(value) {
+  if (!value.includes(":")) return value;
+  const ip = new URL(`http://[${value.split("%")[0]}]/`).hostname.slice(1, -1);
+  // Linux can report IPv4 listeners as IPv4-mapped IPv6 addresses.
+  const mapped = /^::ffff:([\da-f]+):([\da-f]+)$/.exec(ip);
+  if (!mapped) return ip;
+  const high = Number.parseInt(mapped[1], 16),
+    low = Number.parseInt(mapped[2], 16);
+  return [high >> 8, high & 255, low >> 8, low & 255].join(".");
+}
+
+export function ingressListenerChanged(before, after) {
+  return (
+    address(before.listenAddress) !== address(after.listenAddress) ||
+    httpsPort(before) !== httpsPort(after) ||
+    before.tlsProvider !== after.tlsProvider
+  );
+}
+
+/** Parse numeric `ss -H -ltn[e]` output; never trust forwarding headers,
  * process names or browser-supplied socket inventories. No state changes.
  */
 export function assertServerSetupSockets(output, ingress, options = {}) {
@@ -22,17 +44,16 @@ export function assertServerSetupSockets(output, ingress, options = {}) {
           )
             throw new Error("Cannot verify application socket exposure");
           return {
-            address: endpoint[1].replace(/^\[|\]$/g, ""),
+            address: address(endpoint[1].replace(/^\[|\]$/g, "")),
             port: Number(endpoint[2]),
+            cgroup: fields
+              .slice(5)
+              .find((field) => field.startsWith("cgroup:")),
           };
         })
     : [];
-  const ports =
-    ingress.tlsProvider === "automatic"
-      ? [...internalPorts, 3180]
-      : internalPorts;
   for (const listener of listeners.filter((entry) =>
-    ports.includes(entry.port),
+    internalPorts.includes(entry.port),
   )) {
     if (
       options.fresh ||
@@ -43,32 +64,49 @@ export function assertServerSetupSockets(output, ingress, options = {}) {
       );
   }
   if (options.requireInternal) {
-    const required = ports.filter(
-      (port) =>
-        (port !== 3105 || ingress.mode === "standalone") &&
-        (port !== 3180 || !options.checkLanBackendPort),
+    const required = internalPorts.filter(
+      (port) => port !== 3105 || ingress.mode === "standalone",
     );
     if (
       required.some((port) => !listeners.some((entry) => entry.port === port))
     )
       throw new Error("Internal application listener is unavailable");
   }
-  if (
-    options.checkLanBackendPort &&
-    ingress.tlsProvider === "automatic" &&
-    listeners.some((entry) => entry.port === 3180)
-  )
-    throw new Error("LAN HTTPS loopback backend port 3180 is occupied");
+  if (ingress.tlsProvider === "automatic") {
+    const backend = listeners.filter(
+      (entry) => entry.port === LAN_HTTPS_BACKEND_PORT,
+    );
+    const policy = options.lanBackend;
+    if (
+      backend.some(
+        (entry) =>
+          options.fresh ||
+          entry.address !== "127.0.0.1" ||
+          (policy &&
+            (!policy.managedCgroup ||
+              entry.cgroup !== `cgroup:${policy.managedCgroup}`)),
+      )
+    )
+      throw new Error(
+        `LAN HTTPS loopback backend port ${LAN_HTTPS_BACKEND_PORT} is occupied or publicly exposed`,
+      );
+    if (options.requireInternal && !policy?.allowMissing && !backend.length)
+      throw new Error("LAN HTTPS loopback backend listener is unavailable");
+  }
   if (options.checkIngressPort && ingress.mode === "standalone") {
-    const port = Number(new URL(ingress.publicOrigin).port || 443);
+    const port = httpsPort(ingress);
+    const requested = address(ingress.listenAddress);
     const wild = (address) => ["*", "0.0.0.0", "::"].includes(address);
+    // Only exempt sockets actually held by the managed service that will stop.
+    const managedGroup = options.stoppingIngressCgroup;
     if (
       listeners.some(
         (entry) =>
           entry.port === port &&
           (wild(entry.address) ||
-            wild(ingress.listenAddress) ||
-            entry.address === ingress.listenAddress),
+            wild(requested) ||
+            entry.address === requested) &&
+          !(managedGroup && entry.cgroup === `cgroup:${managedGroup}`),
       )
     )
       throw new Error("Requested HTTPS listener is already occupied");

@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { TextDecoder } from "node:util";
 import { validateInstallationJournal } from "./server-install-transaction.mjs";
 
 /** The root adapter supplies fixed slots, never a frontend pathname. Secure
@@ -12,11 +13,22 @@ export class ServerInstallStore {
     this.slots = slots;
     this.uid = uid;
   }
-  async parents(path) {
+  async parents(path, allowMissing = false) {
     if (!path.startsWith("/") || resolve(path) !== path)
       throw new Error("Non-canonical installation path");
+    const directories = [];
     for (let parent = dirname(path); ; parent = dirname(parent)) {
-      const info = await lstat(parent);
+      directories.unshift(parent);
+      if (parent === "/") break;
+    }
+    // Verify every existing ancestor before treating a missing directory as
+    // proof of absence. A symlink or an uncontrolled parent is never absence.
+    for (const parent of directories) {
+      const info = await lstat(parent).catch((error) => {
+        if (allowMissing && error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (!info) return false;
       if (
         !info.isDirectory() ||
         ![0, this.uid].includes(info.uid) ||
@@ -24,7 +36,6 @@ export class ServerInstallStore {
         (await realpath(parent)) !== parent
       )
         throw new Error("Installation path is not controlled");
-      if (parent === "/") break;
     }
   }
   async privateRoot() {
@@ -38,8 +49,9 @@ export class ServerInstallStore {
       throw new Error("Unsupported installation file slot");
     return this.slots[name];
   }
-  async read(slot) {
-    await this.parents(slot.path);
+  async read(slot, { allowMissingParents = false } = {}) {
+    if ((await this.parents(slot.path, allowMissingParents)) === false)
+      return null;
     let handle;
     try {
       handle = await open(
@@ -84,7 +96,9 @@ export class ServerInstallStore {
         )
       )
         throw new Error("Installation file changed while reading");
-      return bytes.subarray(0, count).toString("utf8");
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+        bytes.subarray(0, count),
+      );
     } finally {
       await handle.close();
     }
@@ -108,13 +122,6 @@ export class ServerInstallStore {
         Buffer.byteLength(contents) > slot.maximum)
     )
       throw new Error("Installation file exceeds bounds");
-    if (contents === null) {
-      await unlink(slot.path).catch((error) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      await this.sync(dirname(slot.path));
-      return;
-    }
     const temporary = `${slot.path}.server-setup-tmp`;
     // A killed writer can leave only our exact fixed private temporary slot.
     const stale = await lstat(temporary).catch((error) => {
@@ -140,6 +147,13 @@ export class ServerInstallStore {
       )
         throw new Error("Unsafe installation temporary entry");
       await unlink(temporary);
+    }
+    if (contents === null) {
+      await unlink(slot.path).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      await this.sync(dirname(slot.path));
+      return;
     }
     const handle = await open(
       temporary,
@@ -169,7 +183,12 @@ export class ServerInstallStore {
     };
   }
   async journal() {
-    await this.privateRoot();
+    try {
+      await this.privateRoot();
+    } catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    }
     const value = await this.read(this.journalSlot());
     if (value === null) return null;
     const journal = validateInstallationJournal(JSON.parse(value));
@@ -188,7 +207,7 @@ export class ServerInstallStore {
     await this.privateRoot();
     await this.write(this.journalSlot(), null);
   }
-  async snapshot(candidate) {
+  async snapshot(candidate, options) {
     const names =
       candidate.deployment.ingress?.mode === "standalone"
         ? [
@@ -204,21 +223,17 @@ export class ServerInstallStore {
             "oidcSecret",
             ...(Object.hasOwn(this.slots, "updateEnv") ? ["updateEnv"] : []),
           ];
-    if (
-      Object.hasOwn(this.slots, "lanConfig") &&
-      (candidate.deployment.ingress?.tlsProvider === "automatic" ||
-        (await this.read(this.slot("lanConfig"))) !== null)
-    ) {
+    if (Object.hasOwn(this.slots, "lanConfig"))
       names.push("lanConfig", "lanInvitation");
-    }
     return this.snapshotFiles(
       Object.fromEntries(names.map((name) => [name, null])),
+      options,
     );
   }
-  async snapshotFiles(entries) {
+  async snapshotFiles(entries, options) {
     const result = {};
     for (const name of Object.keys(entries))
-      result[name] = await this.read(this.slot(name));
+      result[name] = await this.read(this.slot(name), options);
     return result;
   }
   async replace(entries) {
@@ -229,7 +244,11 @@ export class ServerInstallStore {
     for (const [name, current] of Object.entries(
       await this.snapshotFiles(journal.after),
     ))
-      if (current !== journal.before[name] && current !== journal.after[name])
+      if (
+        current !== journal.before[name] &&
+        current !== journal.after[name] &&
+        current !== journal.rollback?.[name]
+      )
         throw new Error("Installation file changed outside transaction");
   }
 }

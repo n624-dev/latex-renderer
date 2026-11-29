@@ -4,7 +4,7 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Aktivieren Sie bei einer Neuinstallation Passwörter und OIDC, registrieren Sie 
 sudo n624-latex server setup --cui
 ```
 
-Bei einem bestehenden Server geben Sie die Werte einzeln ein oder übernehmen den aktuellen Wert mit der Eingabetaste bei leerem Feld. Für automatisches HTTPS im LAN bei der Ersteinrichtung wählen Sie `LAN` und folgen den Anweisungen. Für eigenes HTTPS bei der Erstinstallation oder eine vorhandene Cloudflare-Route geben Sie in der Terminaloberfläche das angezeigte JSON-Format einzeilig ein. Bei der ersten Einrichtung [beginnen Sie im Browser](#ブラウザで開く).
+Bei einem bestehenden Server geben Sie die Werte einzeln ein oder übernehmen den aktuellen Wert mit der Eingabetaste bei leerem Feld. Für automatisches HTTPS im LAN bei der Ersteinrichtung wählen Sie `LAN` und folgen den Anweisungen.
+
+### Nicht interaktive Einrichtung {#non-interactive-server-settings}
+
+Verwenden Sie die Befehle für die Ersteinrichtung mit eigenem HTTPS oder Cloudflare und für Änderungen an Anmeldung, Veröffentlichung, Grenzwerten und Leerlauf. Prüfen Sie das Schema sowie Änderungen und Auswirkungen in der Vorschau. Setzen Sie `approval` auf die zurückgegebene ID und wiederholen Sie dieselbe Änderung.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+Die Ausgabe erfolgt als JSON. Die Exitcodes sind 0 für Erfolg, 2 für ungültige Eingaben oder Freigabe, 3 für Authentifizierung oder Berechtigung, 4 für einen Fehler und 5 für erforderliche Wiederherstellung. Prüfen Sie nach einer Unterbrechung `server config status` und nutzen Sie bei Bedarf `server config recover`. Bereiten Sie den Eigentümer vor einem Anmeldewechsel mit `server auth prepare-owner` vor. Geben Sie Geheimnisse über die Standardeingabe oder private Dateien ein. [Ersteinrichtung, private Eingaben und JSON-Referenz](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Ältere Versionen und manuelle Installationen {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Bei einem bestehenden Server geben Sie die Werte einzeln ein oder übernehmen de
 >
 > Haben Sie den Server ohne APT mit eigenem Dienstkonto, Node.js und Rootless Docker vorbereitet und eine geprüfte Version in `/opt/latex-renderer/current` abgelegt, können Sie `server-setup.mjs` direkt aufrufen. Zum Vorbereiten eines neuen Hosts siehe [Manuelle Installation](/de/docs/self-hosting/#現在の提供状況).
 >
-> | Aufgabe | Startargument | Voraussetzungen |
-> | --- | --- | --- |
-> | Bestehende Anmeldung oder Grenzen ändern | `--existing` | Eigentümer registriert, Dienste betriebsbereit |
-> | Einrichten und ersten Eigentümer registrieren | `--initial` | Distribution und Umgebung vorbereitet, keine Betriebskonfiguration oder bestehende Datenbank |
-> | Verwaltetes dediziertes HTTPS ändern | `--ingress` | Dediziertes HTTPS im Standalone-Profil. Der Wechsel von gemeinsam genutztem Nginx ist ein separater Vorgang. |
+> | Aufgabe                                       | Startargument | Voraussetzungen                                                                                              |
+> | --------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------ |
+> | Bestehende Anmeldung oder Grenzen ändern      | `--existing`  | Eigentümer registriert, Dienste betriebsbereit                                                               |
+> | Einrichten und ersten Eigentümer registrieren | `--initial`   | Distribution und Umgebung vorbereitet, keine Betriebskonfiguration oder bestehende Datenbank                 |
+> | Verwaltetes dediziertes HTTPS ändern          | `--ingress`   | Dediziertes HTTPS im Standalone-Profil. Der Wechsel von gemeinsam genutztem Nginx ist ein separater Vorgang. |
 >
 > - **Terminaloberfläche**
 >   ```bash

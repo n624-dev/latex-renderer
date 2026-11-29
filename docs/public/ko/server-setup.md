@@ -4,7 +4,7 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 sudo n624-latex server setup --cui
 ```
 
-기존 서버는 항목별로 변경할 값을 입력합니다. 빈 상태로 Enter를 누르면 현재 값이 유지됩니다. 새 서버에서 자동 LAN HTTPS를 사용하려면 `LAN`을 선택하고 안내를 따릅니다. 초기 사용자 지정 HTTPS 또는 기존 Cloudflare 인그레스를 터미널에서 설정할 때는 표시된 형식대로 JSON 한 줄을 입력합니다. 처음 설정한다면 [브라우저에서 열기](#ブラウザで開く)부터 시작하세요.
+기존 서버는 항목별로 변경할 값을 입력합니다. 빈 상태로 Enter를 누르면 현재 값이 유지됩니다. 새 서버에서 자동 LAN HTTPS를 사용하려면 `LAN`을 선택하고 안내를 따릅니다.
+
+### 비대화형 설정 {#non-interactive-server-settings}
+
+이 명령으로 초기 사용자 지정 HTTPS 또는 Cloudflare를 설정하고 인증, 공개 범위, 실행 한도와 유휴 정책을 변경할 수 있습니다. 스키마를 확인한 뒤 미리보기에서 변경 사항과 영향을 검토하세요. 반환된 ID를 `approval`에 저장하고 같은 변경을 적용합니다.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+출력은 JSON입니다. 종료 코드는 성공 0, 잘못된 입력 또는 승인 2, 인증 또는 권한 문제 3, 작업 실패 4, 복구 필요 5입니다. 중단된 경우 `server config status`를 확인하고 필요하면 `server config recover`를 실행하세요. 인증 방식을 바꾸기 전에 `server auth prepare-owner`로 소유자를 준비합니다. 비밀 값은 표준 입력 또는 비공개 파일로 전달하세요. [초기 설치, 비공개 입력 및 JSON 명세](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### 이전 버전과 수동 배포 {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ sudo n624-latex server setup --cui
 >
 > APT를 사용하지 않고 전용 사용자, Node.js 및 rootless Docker를 준비하여 `/opt/latex-renderer/current`에 검증된 릴리스를 수동으로 배치했다면 `server-setup.mjs`를 직접 실행합니다. 미구축 서버는 [수동 준비 절차](/ko/docs/self-hosting/#現在の提供状況)를 참고하세요.
 >
-> | 작업 | 시작 인수 | 조건 |
-> | --- | --- | --- |
-> | 기존 인증 또는 실행 제한 변경 | `--existing` | 소유자가 등록되어 있고 서비스가 정상 실행 중 |
-> | 최초 설정 및 소유자 등록 | `--initial` | 릴리스와 런타임이 준비됐고 운영 설정이나 DB가 아직 없음 |
-> | 관리 중인 전용 HTTPS 변경 | `--ingress` | 전용 standalone HTTPS를 사용 중. 기존 공유 Nginx에서의 전환은 별도 작업입니다. |
+> | 작업                          | 시작 인수    | 조건                                                                           |
+> | ----------------------------- | ------------ | ------------------------------------------------------------------------------ |
+> | 기존 인증 또는 실행 제한 변경 | `--existing` | 소유자가 등록되어 있고 서비스가 정상 실행 중                                   |
+> | 최초 설정 및 소유자 등록      | `--initial`  | 릴리스와 런타임이 준비됐고 운영 설정이나 DB가 아직 없음                        |
+> | 관리 중인 전용 HTTPS 변경     | `--ingress`  | 전용 standalone HTTPS를 사용 중. 기존 공유 Nginx에서의 전환은 별도 작업입니다. |
 >
 > - **터미널에서 열기**
 >   ```bash

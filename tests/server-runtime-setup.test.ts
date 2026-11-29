@@ -89,11 +89,13 @@ async function fixture() {
     events: string[] = [];
   const host: AuthenticationChangeHost = {
     active: (unit) => active.has(unit),
+    queueRecoveryActivation: vi.fn(),
     run: (action, unit) => {
       events.push(`${action}:${unit}`);
       if (action === "stop") active.delete(unit);
       else active.add(unit);
     },
+    requireOwner: vi.fn(),
     preflight: (contents) => {
       importServerSetupReview(contents);
       events.push("preflight");
@@ -184,7 +186,7 @@ describe("server setup runtime review", () => {
       ),
     ).toThrow(/DEPLOYMENT_MODE/);
   });
-  it("does not restart or report an unchanged review as healthy with a stopped gateway", async () => {
+  it("reports unchanged settings without waking or certifying a stopped gateway", async () => {
     const f = await fixture();
     f.active.delete("latex-renderer-standalone-gateway.service");
     const identical = serverSetupChangeReview(
@@ -193,8 +195,11 @@ describe("server setup runtime review", () => {
     );
     await expect(
       applyServerSetupChange(f.store, f.host, identical.envelope),
-    ).rejects.toThrow(/every selected existing consumer/);
-    expect(f.events).toEqual(["preflight"]);
+    ).resolves.toEqual(importServerSetupReview(before));
+    expect(f.events).toEqual([]);
+    expect(f.active.has("latex-renderer-standalone-gateway.service")).toBe(
+      false,
+    );
     expect(await f.store.journal()).toBeNull();
   });
   it.each([false, true])(
@@ -790,7 +795,7 @@ describe("coordinated authentication and runtime settings transaction", () => {
     ).rejects.toThrow(/Invalid reviewed/);
     expect(f.events).toEqual([]);
   });
-  it("re-reviewed identical settings check readiness without restarting or journaling", async () => {
+  it("re-reviewed identical settings skip live checks, restarts and journaling", async () => {
     const f = await fixture();
     await applyServerSetupChange(f.store, f.host, f.envelope);
     f.events.length = 0;
@@ -801,7 +806,7 @@ describe("coordinated authentication and runtime settings transaction", () => {
     );
     expect(next.after).toBe(contents);
     await applyServerSetupChange(f.store, f.host, next.envelope);
-    expect(f.events).toEqual(["preflight", "health"]);
+    expect(f.events).toEqual([]);
     expect(await f.store.journal()).toBeNull();
   });
   it.each(["health", "ENOSPC", "stop", "start"])(
@@ -863,6 +868,11 @@ describe("coordinated authentication and runtime settings transaction", () => {
       );
       expect(await reopened.environment()).toBe(before);
       expect(f.events).toEqual([]);
+      expect(f.host.queueRecoveryActivation).toHaveBeenCalledOnce();
+      expect(await reopened.journal()).toMatchObject({
+        phase: "restoring-activation",
+      });
+      await recoverAuthenticationChange(reopened, f.host, false, true);
       expect(await reopened.journal()).toBeNull();
     },
   );
@@ -940,7 +950,7 @@ describe("coordinated authentication and runtime settings transaction", () => {
       import { AuthenticationChangeStore, applyServerSetupChange, serverSetupUnits } from ${JSON.stringify(module)};
       const store = new AuthenticationChangeStore(${JSON.stringify(f.environmentPath)}, ${JSON.stringify(f.root)}, process.getuid(), process.getgid());
       const active = new Set(serverSetupUnits);
-      await applyServerSetupChange(store, { active: u => active.has(u), preflight: () => {}, run: (a,u) => a === 'stop' ? active.delete(u) : active.add(u), health: t => { if(t !== ${JSON.stringify(before)}) process.kill(process.pid, 'SIGKILL'); } }, ${JSON.stringify(f.envelope)});
+      await applyServerSetupChange(store, { active: u => active.has(u), preflight: () => {}, requireOwner: () => {}, run: (a,u) => a === 'stop' ? active.delete(u) : active.add(u), health: t => { if(t !== ${JSON.stringify(before)}) process.kill(process.pid, 'SIGKILL'); } }, ${JSON.stringify(f.envelope)});
     `,
       ],
       { encoding: "utf8", timeout: 10000 },
@@ -950,6 +960,11 @@ describe("coordinated authentication and runtime settings transaction", () => {
     f.active.clear();
     await recoverAuthenticationChange(f.store, f.host, true);
     expect(await f.store.environment()).toBe(before);
+    expect(await f.store.journal()).toMatchObject({
+      phase: "restoring-activation",
+    });
+    await recoverAuthenticationChange(f.store, f.host, false, true);
+    expect(await f.store.journal()).toBeNull();
   });
   it("rejects a FIFO immediately instead of blocking on a substituted configuration file", async () => {
     const f = await fixture(),

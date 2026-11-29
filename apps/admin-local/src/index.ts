@@ -39,12 +39,14 @@ if (
   throw new Error("Must run as root or a configured recovery group member");
 const database = new RendererDatabase(required("DATABASE_PATH"));
 database.migrate();
-const pepperId = process.env.API_KEY_PEPPER_ID ?? "v1";
-const keys = new ApiKeyService(
-  database,
-  new Map([[pepperId, readFileSync(required("API_KEY_PEPPER_FILE"))]]),
-  pepperId,
-);
+function apiKeys() {
+  const pepperId = process.env.API_KEY_PEPPER_ID ?? "v1";
+  return new ApiKeyService(
+    database,
+    new Map([[pepperId, readFileSync(required("API_KEY_PEPPER_FILE"))]]),
+    pepperId,
+  );
+}
 const program = new Command().name("latex-renderer-admin-local");
 program
   .command("bootstrap")
@@ -301,10 +303,14 @@ program
   .requiredOption("--service-account <id>")
   .requiredOption("--yes")
   .action((o: { serviceAccount: string }) => {
-    const generated = keys.create("admin");
+    const generated = apiKeys().create("admin");
     database.transaction(() => {
       if (!database.serviceAccounts.activeExists(o.serviceAccount))
-        throw new AppError("SERVICE_ACCOUNT_NOT_FOUND", "Active service account does not exist", 404);
+        throw new AppError(
+          "SERVICE_ACCOUNT_NOT_FOUND",
+          "Active service account does not exist",
+          404,
+        );
 
       database.raw
         .prepare(
@@ -400,10 +406,14 @@ localKeys
   .requiredOption("--service-account <id>")
   .requiredOption("--yes")
   .action((o: { serviceAccount: string }) => {
-    const generated = keys.create("admin");
+    const generated = apiKeys().create("admin");
     database.transaction(() => {
       if (!database.serviceAccounts.activeExists(o.serviceAccount))
-        throw new AppError("SERVICE_ACCOUNT_NOT_FOUND", "Active service account does not exist", 404);
+        throw new AppError(
+          "SERVICE_ACCOUNT_NOT_FOUND",
+          "Active service account does not exist",
+          404,
+        );
 
       database.raw
         .prepare(
@@ -435,28 +445,43 @@ localKeys
 const internalPrincipals = program.command("internal-principals");
 internalPrincipals
   .command("diagnose")
-  .description("Check internal Web and Remote MCP rendering identities and list legacy external keys")
+  .description(
+    "Check internal Web and Remote MCP rendering identities and list legacy external keys",
+  )
   .action(() => {
-    process.stdout.write(`${JSON.stringify(diagnoseInternalPrincipals(database), null, 2)}\n`);
+    process.stdout.write(
+      `${JSON.stringify(diagnoseInternalPrincipals(database), null, 2)}\n`,
+    );
   });
 internalPrincipals
   .command("repair")
   .argument("<key-id>")
-  .description("Restore the existing internal rendering identity reported by diagnose")
+  .description(
+    "Restore the existing internal rendering identity reported by diagnose",
+  )
   .requiredOption("--yes")
   .action((keyId: string) => {
-    const repaired = repairInternalPrincipal(database, keyId, String(process.geteuid?.() ?? -1));
+    const repaired = repairInternalPrincipal(
+      database,
+      keyId,
+      String(process.geteuid?.() ?? -1),
+    );
     process.stdout.write(`${JSON.stringify({ keyId, repaired })}\n`);
   });
 internalPrincipals
   .command("retire-legacy-key")
   .argument("<key-id>")
-  .description("Revoke a legacy external key after verifying that its replacement works")
+  .description(
+    "Revoke a legacy external key after verifying that its replacement works",
+  )
   .requiredOption("--replacement-key <id>")
   .requiredOption("--yes")
-  .action((keyId: string, {replacementKey}: { replacementKey: string }) => {
+  .action((keyId: string, { replacementKey }: { replacementKey: string }) => {
     const revoked = retireLegacyInternalAccountKey(
-      database, keyId, replacementKey, String(process.geteuid?.() ?? -1),
+      database,
+      keyId,
+      replacementKey,
+      String(process.geteuid?.() ?? -1),
     );
     process.stdout.write(`${JSON.stringify({ keyId, revoked })}\n`);
   });
@@ -528,7 +553,7 @@ smokeKey
         404,
       );
     const serviceAccountId = newId("sa"),
-      generated = keys.create("render"),
+      generated = apiKeys().create("render"),
       timestamp = nowIso(),
       expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     database.transaction(() => {

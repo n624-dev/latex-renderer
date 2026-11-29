@@ -1,0 +1,368 @@
+import {
+  initialServerSetupDefaults,
+  SERVER_RUNTIME_LIMITS,
+  validateServerSetupReview,
+} from "./runtime-review.mjs";
+import { SERVER_IDLE_DEFAULTS, SERVER_IDLE_SETTINGS } from "./idle-review.mjs";
+import { LAN_HTTPS_COMMON, validateLanHttpsProvider } from "./lan-https.mjs";
+import { profileRecord } from "./profile-shape.mjs";
+
+const initial = initialServerSetupDefaults();
+const allScopes = ["initial", "existing", "ingress"];
+const publication = ["initial", "ingress"];
+const authentication = ["initial", "existing"];
+const field = (type, scopes, options = {}) => ({ type, scopes, ...options });
+const text = (scopes, options) => field("string", scopes, options);
+
+export const SERVER_SETUP_SETTINGS = Object.freeze({
+  deploymentMode: text(["initial"], {
+    values: ["standalone", "cloudflare"],
+    default: "standalone",
+  }),
+  publicOrigin: text(publication),
+  rendererImage: text(["initial"], { default: "managed" }),
+  "authentication.backend": text(authentication, {
+    values: ["native", "cloudflare-access"],
+    default: "native",
+  }),
+  "authentication.passwordEnabled": field("boolean", authentication, {
+    default: true,
+  }),
+  "authentication.oidcEnabled": field("boolean", authentication, {
+    default: false,
+  }),
+  "authentication.oidc.issuer": text(authentication),
+  "authentication.oidc.clientId": text(authentication),
+  "authentication.oidc.allowedAlgorithms": field("string[]", authentication, {
+    default: ["RS256", "ES256"],
+    values: ["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"],
+  }),
+  "authentication.oidc.displayName": text(authentication, { default: "OIDC" }),
+  "authentication.issuer": text(authentication),
+  "authentication.adminAudience": text(authentication),
+  "authentication.remoteMcpAudience": text(authentication),
+  "ingress.accessScope": text(publication, {
+    values: ["local", "lan", "internet"],
+  }),
+  "ingress.tlsProvider": text(publication, {
+    values: ["custom", "automatic", "cloudflare"],
+  }),
+  "ingress.listenAddress": text(publication, { default: "127.0.0.1" }),
+  "ingress.allowedNetworks": field("string[]", publication),
+  "ingress.lanHttps.issuerId": text(publication, {
+    default: LAN_HTTPS_COMMON.issuerId,
+  }),
+  "ingress.lanHttps.termsAccepted": field("boolean", publication, {
+    default: false,
+  }),
+  "ingress.lanHttps.provider.provider": text(publication, {
+    values: ["akebi-keyless", "akebi-local-acme"],
+    default: "akebi-keyless",
+  }),
+  "ingress.lanHttps.provider.serverOrigin": text(publication, {
+    default: LAN_HTTPS_COMMON.serverOrigin,
+  }),
+  "ingress.lanHttps.provider.lanDomain": text(publication, {
+    default: LAN_HTTPS_COMMON.lanDomain,
+  }),
+  "ingress.lanHttps.provider.port": field("integer", publication, {
+    minimum: 1,
+    maximum: 65535,
+    default: 443,
+  }),
+  "ingress.lanHttps.provider.keylessFallback": field("boolean", publication, {
+    default: true,
+  }),
+  ...Object.fromEntries(
+    Object.entries(SERVER_RUNTIME_LIMITS).map(
+      ([
+        name,
+        [environment, value, maximum = Number.MAX_SAFE_INTEGER, minimum = 1],
+      ]) => [
+        "runtime." + name,
+        field("integer", allScopes, {
+          environment,
+          default: value,
+          minimum: name === "maximumMemoryBytes" ? 128 * 1024 ** 2 : minimum,
+          maximum: name === "jobTimeoutSeconds" ? 840 : maximum,
+          unit: name.endsWith("Bytes")
+            ? "bytes"
+            : name.endsWith("Seconds")
+              ? "seconds"
+              : "count",
+          ...(["maximumMemoryBytes", "maximumSwapBytes"].includes(name)
+            ? { multipleOf: 64 * 1024 ** 2 }
+            : {}),
+        }),
+      ],
+    ),
+  ),
+  ...Object.fromEntries(
+    Object.entries(SERVER_IDLE_SETTINGS).map(([name, [environment, type]]) => [
+      "idle." + name,
+      field(type, allScopes, {
+        environment,
+        default: SERVER_IDLE_DEFAULTS[name],
+        ...(type === "integer"
+          ? { minimum: 30, maximum: 86400, unit: "seconds" }
+          : {}),
+        ...(name === "runtimeMode" ? { values: ["classic", "compact"] } : {}),
+      }),
+    ]),
+  ),
+});
+
+function readPath(root, name) {
+  return name.split(".").reduce((value, part) => value?.[part], root);
+}
+
+export function setupSettingsValues(review) {
+  const profile = review.deployment.authentication;
+  const values = {
+    deploymentMode: profile.deployment.mode,
+    publicOrigin: profile.deployment.publicOrigin,
+    rendererImage:
+      review.runtime.rendererImage === initial.runtime.rendererImage
+        ? "managed"
+        : review.runtime.rendererImage,
+    authentication: profile.authentication,
+    ingress: review.deployment.ingress,
+    runtime: review.runtime.limits,
+    idle: review.idle ?? SERVER_IDLE_DEFAULTS,
+  };
+  return Object.fromEntries(
+    Object.keys(SERVER_SETUP_SETTINGS).map((name) => [
+      name,
+      readPath(values, name) ?? null,
+    ]),
+  );
+}
+
+export function setupSettingsPatch(input, prefix = "") {
+  return Object.fromEntries(
+    Object.entries(
+      profileRecord(input, "settings patch", [
+        ...new Set(
+          Object.keys(SERVER_SETUP_SETTINGS)
+            .filter((name) => name.startsWith(prefix))
+            .map((name) => name.slice(prefix.length).split(".")[0]),
+        ),
+      ]),
+    ).flatMap(([key, value]) => {
+      const name = prefix + key;
+      return Object.hasOwn(SERVER_SETUP_SETTINGS, name)
+        ? [[name, value]]
+        : Object.entries(setupSettingsPatch(value, name + "."));
+    }),
+  );
+}
+
+export function patchServerSetupReview(
+  base,
+  patch,
+  scope,
+  { preserveOmittedIdle = false } = {},
+) {
+  const values = setupSettingsValues(base);
+  const supplied = (name) => Object.hasOwn(patch, name);
+  for (const [name, value] of Object.entries(patch)) {
+    const definition =
+      Object.hasOwn(SERVER_SETUP_SETTINGS, name) && SERVER_SETUP_SETTINGS[name];
+    if (!definition || !definition.scopes.includes(scope))
+      throw new Error(
+        name === "deploymentMode"
+          ? "Deployment migration between Cloudflare and Standalone is unsupported"
+          : "A setting is outside this setup scope",
+      );
+    if (value === null && Object.hasOwn(definition, "default")) {
+      values[name] = definition.default;
+      continue;
+    }
+    if (
+      !(definition.type === "integer"
+        ? Number.isSafeInteger(value)
+        : definition.type === "string[]"
+          ? Array.isArray(value) &&
+            value.every((item) => typeof item === "string")
+          : typeof value === definition.type) ||
+      (definition.values &&
+        (Array.isArray(value) ? value : [value]).some(
+          (item) => !definition.values.includes(item),
+        )) ||
+      (definition.maximum !== undefined && value > definition.maximum)
+    )
+      throw new Error(`Invalid type or value for ${name}`);
+    values[name] = value;
+  }
+  const reject = (prefix) => {
+    if (
+      Object.keys(patch).some(
+        (name) => name === prefix || name.startsWith(prefix + "."),
+      )
+    )
+      throw new Error(
+        "A setting does not apply to the selected authentication or HTTPS policy",
+      );
+  };
+  const group = (prefix) =>
+    Object.fromEntries(
+      Object.entries(values)
+        .filter(
+          ([name, value]) =>
+            value !== null &&
+            name.startsWith(prefix + ".") &&
+            !name.slice(prefix.length + 1).includes("."),
+        )
+        .map(([name, value]) => [name.slice(prefix.length + 1), value]),
+    );
+  const auth = group("authentication");
+  const authBefore = base.deployment.authentication;
+  if (auth.backend === "cloudflare-access") {
+    for (const key of ["passwordEnabled", "oidcEnabled", "oidc"]) {
+      reject("authentication." + key);
+      delete auth[key];
+    }
+  } else {
+    for (const key of ["issuer", "adminAudience", "remoteMcpAudience"]) {
+      reject("authentication." + key);
+      delete auth[key];
+    }
+    auth.passwordEnabled ??= true;
+    auth.oidcEnabled ??= false;
+    if (auth.oidcEnabled) auth.oidc = group("authentication.oidc");
+    else reject("authentication.oidc");
+  }
+  let ingress = base.deployment.ingress;
+  let publicOrigin = values.publicOrigin;
+  if (scope !== "existing") {
+    ingress = { format: 1, mode: values.deploymentMode, ...group("ingress") };
+    if (ingress.mode === "cloudflare") {
+      ingress.accessScope = supplied("ingress.accessScope")
+        ? ingress.accessScope
+        : "internet";
+      ingress.tlsProvider = supplied("ingress.tlsProvider")
+        ? ingress.tlsProvider
+        : "cloudflare";
+      for (const key of ["listenAddress", "allowedNetworks", "lanHttps"]) {
+        reject("ingress." + key);
+        delete ingress[key];
+      }
+    } else {
+      if (ingress.accessScope !== "lan") {
+        reject("ingress.allowedNetworks");
+        delete ingress.allowedNetworks;
+      }
+      if (ingress.tlsProvider === "automatic") {
+        const provider = validateLanHttpsProvider({
+          format: 1,
+          provider: "akebi-keyless",
+          serverOrigin: LAN_HTTPS_COMMON.serverOrigin,
+          lanDomain: LAN_HTTPS_COMMON.lanDomain,
+          keylessFallback: true,
+          ...group("ingress.lanHttps.provider"),
+          address: ingress.listenAddress,
+        });
+        ingress.lanHttps = {
+          format: 1,
+          issuerId: LAN_HTTPS_COMMON.issuerId,
+          termsAccepted: false,
+          ...group("ingress.lanHttps"),
+          provider,
+        };
+        if (!supplied("publicOrigin")) publicOrigin = provider.publicOrigin;
+      } else reject("ingress.lanHttps");
+    }
+    ingress.publicOrigin = publicOrigin;
+  }
+  if (
+    scope === "initial" &&
+    !supplied("publicOrigin") &&
+    publicOrigin === initial.deployment.ingress.publicOrigin
+  )
+    throw new Error("Initial setup requires an explicit public HTTPS origin");
+  const changedOrigin = publicOrigin !== authBefore.deployment.publicOrigin;
+  const includeIdle =
+    !preserveOmittedIdle ||
+    base.idle !== undefined ||
+    Object.keys(patch).some((name) => name.startsWith("idle."));
+  return validateServerSetupReview({
+    ...base,
+    deployment: {
+      ...base.deployment,
+      authentication: {
+        ...authBefore,
+        deployment: {
+          ...authBefore.deployment,
+          mode: values.deploymentMode,
+          publicOrigin,
+          ...(changedOrigin
+            ? {
+                rendererPublicUrl: publicOrigin,
+                ...(authBefore.deployment.adminApiUrl
+                  ? { adminApiUrl: publicOrigin }
+                  : {}),
+              }
+            : {}),
+        },
+        authentication: auth,
+      },
+      ingress,
+    },
+    runtime: {
+      ...base.runtime,
+      rendererImage:
+        values.rendererImage === "managed"
+          ? initial.runtime.rendererImage
+          : values.rendererImage,
+      limits: group("runtime"),
+    },
+    ...(includeIdle ? { idle: group("idle") } : {}),
+  });
+}
+
+export function setupSettingsView(
+  review,
+  overrides = {},
+  configuredEnvironment,
+) {
+  const values = setupSettingsValues(review);
+  return Object.entries(SERVER_SETUP_SETTINGS).map(([name, schema]) => {
+    const host = values[name];
+    const override = overrides[schema.environment] ?? null;
+    const fallback =
+      name === "authentication.oidc.displayName" &&
+      review.deployment.authentication.authentication.oidc
+        ? schema.default
+        : null;
+    return {
+      name,
+      ...schema,
+      host,
+      override,
+      effective: override ?? host ?? fallback,
+      ...(schema.environment
+        ? {
+            hostConfigured:
+              configuredEnvironment?.includes(schema.environment) ?? false,
+          }
+        : {}),
+    };
+  });
+}
+
+export function setupSettingsDiff(base, candidate, overrides = {}) {
+  const previous = base ? setupSettingsValues(base) : {};
+  return setupSettingsView(candidate, overrides)
+    .filter(
+      (item) =>
+        JSON.stringify(previous[item.name] ?? null) !==
+        JSON.stringify(item.host),
+    )
+    .map(({ name, host, effective, override }) => ({
+      name,
+      before: previous[name] ?? null,
+      after: host,
+      effective,
+      shadowed: override !== null,
+    }));
+}

@@ -1,5 +1,7 @@
 [Unit]
 Description=Check LaTeX Renderer LAN renewal schedule
+After=latex-renderer-authentication-recovery.service
+Requires=latex-renderer-authentication-recovery.service
 ConditionPathExists=/etc/latex-renderer/lan-https-client.json
 
 [Timer]

@@ -11,7 +11,7 @@ export async function runServerSetupChild(
   command,
   args,
   input,
-  { timeoutMs, maxOutputBytes = 0, killGraceMs = 2000 },
+  { timeoutMs, maxOutputBytes = 0, killGraceMs = 2000, environment = {} },
 ) {
   const managedRenewal =
     command === "/usr/bin/systemctl" &&
@@ -43,7 +43,11 @@ export async function runServerSetupChild(
     return await new Promise((resolve, reject) => {
       const child = spawn(command, args, {
         detached: true,
-        env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" },
+        env: {
+          PATH: "/usr/local/bin:/usr/bin:/bin",
+          LANG: "C.UTF-8",
+          ...environment,
+        },
         stdio: ["pipe", maxOutputBytes ? "pipe" : "ignore", "ignore"],
       });
       const chunks = [];

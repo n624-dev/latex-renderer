@@ -58,10 +58,9 @@ runuser(){
     spawnSync("sh", ["-s"], {
       input:
         mocks +
-        source.replaceAll(
-          "/usr/local/bin/node",
-          JSON.stringify(process.execPath),
-        ),
+        source
+          .replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath))
+          .replaceAll("/usr/sbin/runuser", "runuser"),
       encoding: "utf8",
       timeout: 10000,
       env: {

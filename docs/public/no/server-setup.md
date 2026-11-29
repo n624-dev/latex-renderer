@@ -4,7 +4,7 @@ category: Egen server
 title: Veiviser for serveroppsett
 description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort server fra nettleseren eller terminalen.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Aktiverer du både passord og OIDC i en ny installasjon, registrer først eieren
 sudo n624-latex server setup --cui
 ```
 
-Ved endring av en eksisterende server skriver du inn hver innstilling eller trykker på Enter i et tomt felt for å beholde verdien. For automatisk HTTPS i lokalnettet ved installasjon velger du `LAN` og følger anvisningene. Ved første oppsett av egen HTTPS eller ved konfigurering av en eksisterende Cloudflare-rute fra terminalen, oppgi JSON i det angitte formatet på én linje. Er dette første gang, [begynn i nettleseren](#ブラウザで開く).
+Ved endring av en eksisterende server skriver du inn hver innstilling eller trykker på Enter i et tomt felt for å beholde verdien. For automatisk HTTPS i lokalnettet ved installasjon velger du `LAN` og følger anvisningene.
+
+### Ikke-interaktivt oppsett {#non-interactive-server-settings}
+
+Bruk kommandoene til førstegangsoppsett med egen HTTPS eller Cloudflare og til å endre autentisering, publisering, grenser og inaktivitet. Sjekk skjemaet, og se gjennom endringer og konsekvenser. Sett `approval` til ID-en du fikk, og gjenta samme endring.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+Utdata er JSON. Returkodene er 0 for suksess, 2 for ugyldig inndata eller godkjenning, 3 for autentisering eller tillatelser, 4 for feil og 5 når gjenoppretting kreves. Etter et avbrudd sjekker du `server config status` og bruker `server config recover` ved behov. Klargjør eieren med `server auth prepare-owner` før du bytter metode. Oppgi hemmeligheter via standard inndata eller private filer. [Førstegangsoppsett, private inndata og JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Eldre versjoner og manuell installasjon {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Ved endring av en eksisterende server skriver du inn hver innstilling eller tryk
 >
 > Hvis du klargjorde serveren uten APT med en dedikert bruker, Node.js og Docker uten root-rettigheter, og plasserte en verifisert distribusjon i `/opt/latex-renderer/current`, kan du kjøre `server-setup.mjs` direkte. For klargjøring av en ny vert, se [manuell installasjon](/no/docs/self-hosting/#現在の提供状況).
 >
-> | Oppgave | Startargument | Vilkår |
-> | --- | --- | --- |
-> | Endre eksisterende autentisering eller grenser | `--existing` | Registrert eier og fungerende tjenester |
-> | Konfigurere og registrere første eier | `--initial` | Klargjort distribusjon og miljø, uten driftsoppsett eller tidligere database |
-> | Endre administrert, dedikert HTTPS | `--ingress` | Dedikert standalone-HTTPS. Migrering fra en delt Nginx-installasjon er en separat operasjon. |
+> | Oppgave                                        | Startargument | Vilkår                                                                                       |
+> | ---------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------- |
+> | Endre eksisterende autentisering eller grenser | `--existing`  | Registrert eier og fungerende tjenester                                                      |
+> | Konfigurere og registrere første eier          | `--initial`   | Klargjort distribusjon og miljø, uten driftsoppsett eller tidligere database                 |
+> | Endre administrert, dedikert HTTPS             | `--ingress`   | Dedikert standalone-HTTPS. Migrering fra en delt Nginx-installasjon er en separat operasjon. |
 >
 > - **Terminalgrensesnitt**
 >   ```bash

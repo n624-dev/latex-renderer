@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { ServerInstallStore } from "./server-install-store.mjs";
+import { oidcSecretSlot } from "./server-install-files.mjs";
+import { setupManagerUnits } from "./server-setup-units.mjs";
 import {
   parseEnvironmentFile,
   productionAuthenticationPlan,
@@ -10,6 +13,10 @@ import {
   importServerSetupReview,
   validateServerSetupReview,
   serverRuntimeReviewEnvironment,
+  serverIdleReviewEnvironment,
+  serverIdleChanged,
+  sameServerSetupReview,
+  validateServerOidcClientSecret,
 } from "../../packages/server-setup-core/src/index.mjs";
 
 export const authenticationUnits = Object.freeze([
@@ -37,6 +44,13 @@ export function serverSetupConsumerUnits(contents) {
     .deploymentMode === "standalone"
     ? serverSetupUnits
     : cloudflareServerSetupUnits;
+}
+export const serverSetupManagerUnits = setupManagerUnits;
+export function serverSetupChangeUnits(before, after) {
+  const units = serverSetupConsumerUnits(before);
+  return serverIdleChanged(before, after)
+    ? [...serverSetupManagerUnits, ...units]
+    : units;
 }
 const authKeys = new Set([
   "AUTH_MODE",
@@ -99,9 +113,20 @@ export function authenticationChangeReview(contents, input) {
   };
 }
 
-export function serverSetupChangeReview(contents, input) {
+export function serverSetupChangeReview(
+  contents,
+  input,
+  preserveLegacyRendering = false,
+) {
   const review = validateServerSetupReview(input);
   const previous = importServerSetupReview(contents);
+  if (
+    previous.deployment.authentication.deployment.mode !==
+    review.deployment.authentication.deployment.mode
+  )
+    throw new Error(
+      "Deployment migration between Cloudflare and Standalone is unsupported",
+    );
   if (
     JSON.stringify(previous.deployment.ingress) !==
     JSON.stringify(review.deployment.ingress)
@@ -128,12 +153,24 @@ export function serverSetupChangeReview(contents, input) {
     review.deployment.authentication,
   );
   const values = serverRuntimeReviewEnvironment(review.runtime);
+  if (review.idle) {
+    const idleValues = serverIdleReviewEnvironment(review.idle, contents);
+    if (
+      serverIdleChanged(
+        contents,
+        [...idleValues].map(([key, value]) => `${key}=${value}`).join("\n"),
+      )
+    )
+      for (const entry of idleValues) values.set(...entry);
+  }
+  const unchanged = sameServerSetupReview(previous, review);
   const lines = authentication.after
     .split("\n")
     .filter((line) => !values.has(/^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1]));
   while (lines.at(-1) === "") lines.pop();
   for (const [key, value] of values) lines.push(`${key}=${value}`);
-  const after = `${lines.join("\n")}\n`;
+  const after =
+    unchanged && !preserveLegacyRendering ? contents : `${lines.join("\n")}\n`;
   importServerSetupReview(after);
   return {
     envelope: Object.freeze({
@@ -143,6 +180,7 @@ export function serverSetupChangeReview(contents, input) {
       review,
     }),
     after,
+    unchanged,
   };
 }
 
@@ -155,12 +193,56 @@ function checkedEnvironment(contents) {
     throw new Error("Invalid authentication EnvironmentFile size");
   parseEnvironmentFile(contents); // validates even excluded/secret-bearing lines
 }
+function ownerPreparationUnits(journal) {
+  return journal.secretBefore !== journal.secretAfter &&
+    productionAuthenticationPlan(parseEnvironmentFile(journal.before))
+      .oidcEnabled
+    ? authenticationUnits
+    : [];
+}
+
+const ownerConsumerUnits = authenticationUnits.flatMap((unit) => [
+  unit.replace(/\.service$/, ".socket"),
+  unit,
+]);
+
+function checkedOwnerConsumerStates(states, units) {
+  if (
+    !states ||
+    typeof states !== "object" ||
+    Array.isArray(states) ||
+    Object.entries(states).some(
+      ([unit, state]) =>
+        !ownerConsumerUnits.includes(unit) ||
+        !units.includes(unit.replace(/\.socket$/, ".service")) ||
+        !state ||
+        Object.keys(state).sort().join(",") !== "active,enabled" ||
+        typeof state.active !== "boolean" ||
+        ![
+          "enabled",
+          "enabled-runtime",
+          "disabled",
+          "static",
+          "masked",
+          "masked-runtime",
+        ].includes(state.enabled),
+    ) ||
+    units.some((unit) => !Object.hasOwn(states, unit))
+  )
+    throw new Error("Invalid Owner consumer recovery state");
+}
+
 function checkedJournal(value) {
   if (
     !value ||
-    Object.keys(value).sort().join(",") !== "after,before,format,phase" ||
-    ![1, 2].includes(value.format) ||
-    !["pending", "committed"].includes(value.phase)
+    Object.keys(value).sort().join(",") !==
+      (value.format === 3
+        ? Object.hasOwn(value, "consumerStates")
+          ? "after,before,consumerStates,format,phase,secretAfter,secretBefore"
+          : "after,before,format,phase,secretAfter,secretBefore"
+        : "after,before,format,phase") ||
+    ![1, 2, 3].includes(value.format) ||
+    !["pending", "committed", "restoring-activation"].includes(value.phase)
   )
     throw new Error("Invalid authentication recovery journal");
   for (const text of [value.before, value.after]) {
@@ -168,10 +250,30 @@ function checkedJournal(value) {
     productionAuthenticationPlan(parseEnvironmentFile(text));
     if (value.format === 2) importServerSetupReview(text);
   }
+  if (value.format === 3) {
+    if (
+      value.before !== value.after ||
+      !(
+        value.secretBefore === null ||
+        (typeof value.secretBefore === "string" &&
+          Buffer.byteLength(value.secretBefore) <= 16 * 1024)
+      )
+    )
+      throw new Error("Invalid Owner preparation journal");
+    validateServerOidcClientSecret(value.secretAfter);
+    if (Object.hasOwn(value, "consumerStates"))
+      checkedOwnerConsumerStates(
+        value.consumerStates,
+        ownerPreparationUnits(value),
+      );
+  }
   if (
     value.format === 2 &&
-    serverSetupChangeReview(value.before, importServerSetupReview(value.after))
-      .after !== value.after
+    serverSetupChangeReview(
+      value.before,
+      importServerSetupReview(value.after),
+      true,
+    ).after !== value.after
   )
     throw new Error("Invalid server setup recovery journal");
   return value;
@@ -287,6 +389,17 @@ export class AuthenticationChangeStore {
       await file.close();
     }
   }
+  async oidcSecret() {
+    return new ServerInstallStore(this.root, {}, this.uid).read(
+      oidcSecretSlot(this.environmentPath, this.gid),
+    );
+  }
+  async replaceOidcSecret(value) {
+    return new ServerInstallStore(this.root, {}, this.uid).write(
+      oidcSecretSlot(this.environmentPath, this.gid),
+      value,
+    );
+  }
   async environment() {
     const contents = await this.read(this.environmentPath, 0o640, this.gid);
     checkedEnvironment(contents);
@@ -375,13 +488,27 @@ export class AuthenticationChangeStore {
 }
 
 async function stopConsumers(host, units = authenticationUnits) {
-  for (const unit of units) await host.run("stop", unit);
+  const gateway = "latex-renderer-standalone-gateway.service";
+  for (const unit of [
+    ...units.filter((unit) => unit === gateway),
+    ...units.filter(
+      (unit) => unit !== gateway && !serverSetupManagerUnits.includes(unit),
+    ),
+    ...units.filter((unit) => serverSetupManagerUnits.includes(unit)),
+  ])
+    await host.run("stop", unit);
   for (const unit of units)
     if (await host.active(unit))
       throw new Error("Authentication consumers did not stop");
 }
-async function startConsumers(host, contents, units = authenticationUnits) {
-  await host.prepareServices?.(units);
+async function startConsumers(
+  host,
+  contents,
+  units = authenticationUnits,
+  bootPrepared = false,
+) {
+  if (!bootPrepared) await host.prepareServices?.(units, contents);
+  await host.activateEngine?.(units, contents);
   // Attempt every consumer; one failed service must not hide the others.
   let failed = false;
   for (const unit of units) {
@@ -395,23 +522,124 @@ async function startConsumers(host, contents, units = authenticationUnits) {
   for (const unit of units)
     if (!(await host.active(unit)))
       throw new Error("Authentication consumer is not active");
+  await host.finishServices?.(units, contents);
   await host.health(contents);
+  if (bootPrepared) {
+    for (const unit of units)
+      if (!(await (host.operational ?? host.active)(unit)))
+        throw new Error("Restored authentication consumer is not operational");
+    await host.verifyActivation?.(units, contents);
+  }
+}
+
+const activationPhase = "restoring-activation";
+
+async function ownerConsumerStates(host, units) {
+  const states = {};
+  for (const unit of ownerConsumerUnits)
+    if (units.includes(unit.replace(/\.socket$/, ".service"))) {
+      const state = await host.ownerUnitStatus(unit);
+      if (state)
+        states[unit] = { active: state.active, enabled: state.enabled };
+    }
+  checkedOwnerConsumerStates(states, units);
+  return states;
+}
+
+async function restoreOwnerConsumers(host, states, contents) {
+  // Start/stop the exact native units. The logical start adapter can change
+  // boot links and can replace a running service with a socket-only listener.
+  for (const active of [false, true])
+    for (const unit of ownerConsumerUnits) {
+      if (states[unit]?.active !== active) continue;
+      await host.runOwnerUnit(active ? "start" : "stop", unit);
+    }
+  const healthy = [];
+  for (const [unit, expected] of Object.entries(states)) {
+    const current = await host.ownerUnitStatus(unit);
+    const listeningSocket =
+      unit.endsWith(".service") &&
+      states[unit.replace(/\.service$/, ".socket")]?.active;
+    if (
+      !current ||
+      current.enabled !== expected.enabled ||
+      (listeningSocket && current.failed) ||
+      (!listeningSocket && current.active !== expected.active)
+    )
+      throw new Error("Owner consumer state was not restored");
+    // An idle backend needs no probe. If traffic has already activated it,
+    // check readiness just as for a service that was running before rotation.
+    if (unit.endsWith(".service") && current.active) healthy.push(unit);
+  }
+  await host.ownerHealth?.(contents, healthy);
+}
+
+async function queueRestoredActivation(store, host, journal, units) {
+  if (journal.format !== 3)
+    await host.prepareServices?.(units, journal.before, true);
+  if (journal.phase !== activationPhase)
+    await store.saveJournal({ ...journal, phase: activationPhase });
+  await host.queueRecoveryActivation();
 }
 
 export async function recoverAuthenticationChange(
   store,
   host,
   beforeStart = false,
+  activationOnly = false,
 ) {
   await store.initialize();
   const journal = await store.journal();
-  if (!journal) return false;
+  if (!journal || (activationOnly && journal.phase !== activationPhase))
+    return false;
+  const restoring = journal.phase === activationPhase;
+  if (journal.format === 3) {
+    const secret = await store.oidcSecret();
+    if (
+      (await store.environment()) !== journal.before ||
+      (secret !== journal.secretBefore && secret !== journal.secretAfter) ||
+      (journal.phase === "committed" && secret !== journal.secretAfter) ||
+      (restoring && secret !== journal.secretBefore)
+    )
+      throw new Error("Owner preparation changed outside the transaction");
+    if (journal.phase !== "committed") {
+      const units = ownerPreparationUnits(journal);
+      if (!restoring) {
+        if (beforeStart) {
+          for (const unit of units)
+            if (await host.active(unit))
+              throw new Error(
+                "Boot preparation recovery requires stopped consumers",
+              );
+        } else await stopConsumers(host, units);
+        await store.replaceOidcSecret(journal.secretBefore);
+      }
+      if (units.length) {
+        if (beforeStart) {
+          await queueRestoredActivation(store, host, journal, units);
+          return true;
+        }
+        if (journal.consumerStates)
+          await restoreOwnerConsumers(
+            host,
+            journal.consumerStates,
+            journal.before,
+          );
+        else await startConsumers(host, journal.before, units, restoring);
+      }
+    }
+    await store.clear();
+    return true;
+  }
   const units =
     journal.format === 2
-      ? serverSetupConsumerUnits(journal.before)
+      ? serverSetupChangeUnits(journal.before, journal.after)
       : authenticationUnits;
   const current = await store.environment();
-  if (current !== journal.before && current !== journal.after)
+  if (
+    (current !== journal.before && current !== journal.after) ||
+    (restoring && current !== journal.before)
+  )
     throw new Error(
       "AUTHENTICATION_REVIEW_REQUIRED: configuration changed outside the transaction",
     );
@@ -423,19 +651,78 @@ export async function recoverAuthenticationChange(
     await store.clear();
     return true;
   }
-  if (beforeStart) {
-    for (const unit of units)
-      if (await host.active(unit))
-        throw new Error(
-          "Boot authentication recovery requires stopped consumers",
-        );
-  } else await stopConsumers(host, units);
-  await store.replaceEnvironment(journal.before);
+  if (!restoring || beforeStart) {
+    if (beforeStart) {
+      for (const unit of units)
+        if (await host.active(unit))
+          throw new Error(
+            "Boot authentication recovery requires stopped consumers",
+          );
+    } else await stopConsumers(host, units);
+  }
+  if (!restoring) await store.replaceEnvironment(journal.before);
   // Do NOT restore a DB backup: retired cookies must remain permanently revoked.
-  if (!beforeStart) await startConsumers(host, journal.before, units);
-  else await host.prepareServices?.(units);
+  if (beforeStart) {
+    await queueRestoredActivation(store, host, journal, units);
+    return true;
+  }
+  await startConsumers(host, journal.before, units, restoring);
   await store.clear();
   return true;
+}
+
+// Owner credentials are committed by the local provisioner. Recovery restores only the
+// secret slot and service policy, since links and session revocations are audited
+// database operations that must never be replayed or rolled back here.
+export async function applyOwnerPreparation(store, host, plan, provision) {
+  await store.initialize();
+  if (await store.journal())
+    throw new Error("Recover the previous transaction first");
+  if (
+    (await store.environment()) !== plan.before ||
+    (await store.oidcSecret()) !== plan.secretBefore
+  )
+    throw new Error("Owner preparation review is stale");
+  if (
+    plan.secretAfter === undefined ||
+    plan.secretAfter === plan.secretBefore
+  ) {
+    await provision();
+    return;
+  }
+  const change = {
+    format: 3,
+    phase: "pending",
+    before: plan.before,
+    after: plan.before,
+    secretBefore: plan.secretBefore,
+    secretAfter: plan.secretAfter,
+  };
+  const units = ownerPreparationUnits(change);
+  if (
+    units.length &&
+    !(await host.active("latex-renderer-authentication-recovery.service"))
+  )
+    throw new Error(
+      "Activate the recovery service before rotating the OIDC secret",
+    );
+  const consumerStates = units.length
+    ? await ownerConsumerStates(host, units)
+    : {};
+  const journal = checkedJournal({ ...change, consumerStates });
+  await store.saveJournal(journal);
+  try {
+    await stopConsumers(host, units);
+    await store.replaceOidcSecret(journal.secretAfter);
+    if (units.length)
+      await restoreOwnerConsumers(host, consumerStates, journal.before);
+    await provision();
+    await store.saveJournal({ ...journal, phase: "committed" });
+  } catch (error) {
+    await recoverAuthenticationChange(store, host);
+    throw error;
+  }
+  await store.clear();
 }
 
 export async function applyAuthenticationChange(store, host, envelope) {
@@ -456,7 +743,7 @@ export async function applyServerSetupChange(store, host, envelope) {
     envelope,
     2,
     serverSetupChangeReview,
-    serverSetupConsumerUnits,
+    serverSetupChangeUnits,
   );
   return importServerSetupReview(await store.environment());
 }
@@ -469,7 +756,6 @@ async function applyReviewedEnvironment(
   prepare,
   units,
 ) {
-  await store.initialize();
   if (await store.journal())
     throw new Error(
       "AUTHENTICATION_REVIEW_REQUIRED: recover the previous transaction first",
@@ -484,17 +770,23 @@ async function applyReviewedEnvironment(
   )
     throw new Error("Invalid reviewed authentication change");
   const before = await store.environment();
-  units = typeof units === "function" ? units(before) : units;
   const prepared = prepare(before, envelope.review);
   if (
     envelope.baseSha256 !== prepared.envelope.baseSha256 ||
     envelope.candidateSha256 !== prepared.envelope.candidateSha256
   )
-    throw new Error(
-      "Authentication review is stale or has been edited; review again",
+    throw Object.assign(
+      new Error(
+        "Authentication review is stale or has been edited; review again",
+      ),
+      { code: "STALE_APPROVAL" },
     );
   const after = prepared.after;
-  await host.preflight(after); // secrets + existing active owner; no mutation
+  if (format === 2 && prepared.unchanged)
+    return productionAuthenticationPlan(parseEnvironmentFile(before));
+  await store.initialize();
+  units = typeof units === "function" ? units(before, after) : units;
+  await host.preflight(after, units); // secrets + existing active owner; no mutation
   for (const unit of units)
     if (!(await host.active(unit)))
       throw new Error(
@@ -503,16 +795,13 @@ async function applyReviewedEnvironment(
   await host.health(before);
   if ((await store.environment()) !== before)
     throw new Error("Authentication configuration changed during preflight");
-  // Re-reviewed unchanged runtime choices need no outage or recovery record.
-  // Preflight, current health and the full-file concurrency check still run.
-  if (format === 2 && after === before)
-    return productionAuthenticationPlan(parseEnvironmentFile(after));
   const journal = { format, phase: "pending", before, after };
   await store.saveJournal(journal); // durable BEFORE stopping or publishing
   try {
     await stopConsumers(host, units);
     if ((await store.environment()) !== before)
       throw new Error("Authentication configuration changed during cutover");
+    await host.requireOwner(after);
     await store.replaceEnvironment(after);
     await startConsumers(host, after, units);
     if ((await store.environment()) !== after)

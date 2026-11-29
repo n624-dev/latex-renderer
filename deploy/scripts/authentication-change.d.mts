@@ -21,6 +21,7 @@ export function serverSetupChangeReview(
 ): {
   envelope: Readonly<ServerSetupChangeEnvelope>;
   after: string;
+  unchanged: boolean;
 };
 export function authenticationEnvironmentHash(contents: string): string;
 export interface AuthenticationChangeEnvelope {
@@ -36,9 +37,16 @@ export function authenticationChangeReview(
   envelope: Readonly<AuthenticationChangeEnvelope>;
   after: string;
 };
+interface OwnerConsumerState {
+  active: boolean;
+  enabled: string;
+}
 export interface AuthenticationJournal {
-  format: 1 | 2;
-  phase: "pending" | "committed";
+  format: 1 | 2 | 3;
+  phase: "pending" | "committed" | "restoring-activation";
+  consumerStates?: Record<string, OwnerConsumerState>;
+  secretBefore?: string | null;
+  secretAfter?: string;
   before: string;
   after: string;
 }
@@ -62,6 +70,8 @@ export class AuthenticationChangeStore {
     minimum?: number,
   ): Promise<string>;
   environment(): Promise<string>;
+  oidcSecret(): Promise<string | null>;
+  replaceOidcSecret(value: string | null): Promise<void>;
   journal(): Promise<AuthenticationJournal | null>;
   sync(path: string): Promise<void>;
   saveJournal(journal: AuthenticationJournal): Promise<void>;
@@ -69,16 +79,61 @@ export class AuthenticationChangeStore {
   clear(): Promise<void>;
 }
 export interface AuthenticationChangeHost {
-  prepareServices?(this: void, units: readonly string[]): void | Promise<void>;
+  prepareServices?(
+    this: void,
+    units: readonly string[],
+    contents: string,
+    beforeStart?: boolean,
+  ): void | Promise<void>;
+  activateEngine?(
+    this: void,
+    units: string[],
+    contents: string,
+  ): unknown | Promise<unknown>;
+  finishServices?(
+    this: void,
+    units: readonly string[],
+    contents: string,
+  ): void | Promise<void>;
+  queueRecoveryActivation?(this: void): void | Promise<void>;
+  operational?(this: void, unit: string): boolean | Promise<boolean>;
+  verifyActivation?(
+    this: void,
+    units: readonly string[],
+    contents: string,
+  ): void | Promise<void>;
+  ownerUnitStatus?(
+    this: void,
+    unit: string,
+  ):
+    | (OwnerConsumerState & { failed?: boolean })
+    | null
+    | Promise<(OwnerConsumerState & { failed?: boolean }) | null>;
+  runOwnerUnit?(
+    this: void,
+    action: string,
+    unit: string,
+  ): unknown | Promise<unknown>;
+  ownerHealth?(
+    this: void,
+    contents: string,
+    units: readonly string[],
+  ): void | Promise<void>;
   active(this: void, unit: string): boolean | Promise<boolean>;
   run(this: void, action: string, unit: string): void | Promise<void>;
   health(this: void, contents: string): void | Promise<void>;
-  preflight(this: void, contents: string): void | Promise<void>;
+  requireOwner(this: void, contents: string): void | Promise<void>;
+  preflight(
+    this: void,
+    contents: string,
+    units: readonly string[],
+  ): void | Promise<void>;
 }
 export function recoverAuthenticationChange(
   store: AuthenticationChangeStore,
   host: AuthenticationChangeHost,
   beforeStart?: boolean,
+  activationOnly?: boolean,
 ): Promise<boolean>;
 export function applyAuthenticationChange(
   store: AuthenticationChangeStore,
@@ -90,3 +145,9 @@ export function applyServerSetupChange(
   host: AuthenticationChangeHost,
   envelope: unknown,
 ): Promise<ServerSetupReview>;
+export function applyOwnerPreparation(
+  store: AuthenticationChangeStore,
+  host: AuthenticationChangeHost,
+  plan: { before: string; secretBefore: string | null; secretAfter?: string },
+  provision: () => Promise<void>,
+): Promise<void>;

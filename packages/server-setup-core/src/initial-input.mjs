@@ -17,6 +17,11 @@ function text(value, maximum, minimum = 1) {
     throw new Error("Invalid initial credential value");
   return value;
 }
+export function validateServerOidcClientSecret(value) {
+  const checked = text(value, 4096, 16);
+  if (checked.trim() !== checked) throw new Error("Invalid OIDC client secret");
+  return checked;
+}
 /** Credentials are transient input, never part of format 4 or its summary.
  * Plain records are inspected before any property value is used.
  */
@@ -67,7 +72,9 @@ export function validateServerInitialInput(reviewInput, input) {
       throw new Error("Prepared non-root deployment user required");
   }
   if (auth.backend === "native" && auth.oidcEnabled) {
-    result.oidcClientSecret = text(model.oidcClientSecret, 4096, 16);
+    result.oidcClientSecret = validateServerOidcClientSecret(
+      model.oidcClientSecret,
+    );
   } else if (Object.hasOwn(model, "oidcClientSecret"))
     throw new Error("OIDC is not enabled");
   const ingress = review.deployment.ingress;

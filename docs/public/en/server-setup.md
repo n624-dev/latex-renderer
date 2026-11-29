@@ -4,7 +4,7 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ To enable both password and OIDC sign-in on a new installation, first register t
 sudo n624-latex server setup --cui
 ```
 
-To update an existing installation, enter each setting when prompted. Leave a field empty and press Enter to keep the current value. For automatic LAN HTTPS during initial setup, choose `LAN` and follow the prompts. To configure custom HTTPS on first installation or an existing Cloudflare route in the terminal, enter one line of JSON in the format shown. If this is your first time configuring that setup, [start in a browser](#ブラウザで開く).
+To update an existing installation, enter each setting when prompted. Leave a field empty and press Enter to keep the current value. For automatic LAN HTTPS during initial setup, choose `LAN` and follow the prompts.
+
+### Non-interactive setup {#non-interactive-server-settings}
+
+Use the non-interactive commands for initial custom HTTPS or Cloudflare setup and to change authentication, publication, Runtime limits or idle policy. Check the schema, review the diff and impact, then set `approval` to the returned ID and repeat the same change.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+Output is JSON. Exit codes are 0 for success, 2 for invalid input or approval, 3 for authentication or permission, 4 for operation failure and 5 when recovery is required. After an interruption, check `server config status` and use `server config recover` if needed. Use `server auth prepare-owner` to prepare the Owner before switching methods. Supply secrets through stdin or private files. [Initial setup, private input and JSON reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Change the queue limit on a running server {#稼働中のキュー上限を変更する}
 
@@ -75,11 +87,11 @@ Changing a setting requires write access to the admin API. The `system config` o
 >
 > For a server prepared without APT using a dedicated user, Node.js, rootless Docker, and a verified release manually installed at `/opt/latex-renderer/current`, invoke `server-setup.mjs` directly. See [manual self-hosting instructions](/en/docs/self-hosting/#現在の提供状況) for an unprepared server.
 >
-> | Task | Startup argument | Requirements |
-> | --- | --- | --- |
-> | Change existing authentication or execution limits | `--existing` | Registered owner and healthy running services |
-> | Configure the installation and register its first owner | `--initial` | Prepared release and runtime, with no production configuration or database yet |
-> | Change managed dedicated HTTPS | `--ingress` | Existing dedicated standalone HTTPS. Migration from shared Nginx is a separate operation. |
+> | Task                                                    | Startup argument | Requirements                                                                              |
+> | ------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------- |
+> | Change existing authentication or execution limits      | `--existing`     | Registered owner and healthy running services                                             |
+> | Configure the installation and register its first owner | `--initial`      | Prepared release and runtime, with no production configuration or database yet            |
+> | Change managed dedicated HTTPS                          | `--ingress`      | Existing dedicated standalone HTTPS. Migration from shared Nginx is a separate operation. |
 >
 > - **Open the terminal interface**
 >   ```bash

@@ -4,7 +4,7 @@ category: Hospedagem própria
 title: Assistente de configuração do servidor
 description: Configure autenticação, HTTPS e limites de execução em um servidor preparado usando um navegador ou terminal.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Se habilitar senhas e OIDC em uma instalação nova, cadastre primeiro o proprie
 sudo n624-latex server setup --cui
 ```
 
-Para alterar um servidor existente, informe cada configuração ou pressione Enter com o campo vazio para manter o valor atual. Para HTTPS automático na LAN durante a instalação, selecione `LAN` e siga as instruções. Para configurar pelo terminal o HTTPS próprio pela primeira vez ou uma rota Cloudflare existente, digite em uma linha o JSON no formato indicado. Se for sua primeira configuração, [comece pelo navegador](#ブラウザで開く).
+Para alterar um servidor existente, informe cada configuração ou pressione Enter com o campo vazio para manter o valor atual. Para HTTPS automático na LAN durante a instalação, selecione `LAN` e siga as instruções.
+
+### Configuração não interativa {#non-interactive-server-settings}
+
+Use estes comandos para a primeira instalação com HTTPS próprio ou Cloudflare e para alterar autenticação, publicação, limites e inatividade. Consulte o esquema e confira as mudanças e seus efeitos. Guarde o ID retornado em `approval` e repita a mesma alteração.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+A saída é JSON. Os códigos de saída são 0 para sucesso, 2 para entrada ou aprovação inválida, 3 para autenticação ou permissões, 4 para falha e 5 quando é necessária recuperação. Após uma interrupção, consulte `server config status` e use `server config recover` se necessário. Prepare o proprietário com `server auth prepare-owner` antes de mudar de método. Forneça segredos pela entrada padrão ou por arquivos privados. [Primeira instalação, entradas privadas e referência JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Versões anteriores e instalações manuais {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Para alterar um servidor existente, informe cada configuração ou pressione Ent
 >
 > Se você preparou o servidor sem APT, com usuário dedicado, Node.js e Docker sem root, e colocou uma versão verificada em `/opt/latex-renderer/current`, chame `server-setup.mjs` diretamente. Para preparar um novo host, consulte as [instruções manuais](/pt/docs/self-hosting/#現在の提供状況).
 >
-> | Tarefa | Argumento de inicialização | Condições |
-> | --- | --- | --- |
-> | Alterar autenticação ou limites existentes | `--existing` | Proprietário registrado e serviços em funcionamento |
-> | Configurar e registrar o primeiro proprietário | `--initial` | Distribuição e ambiente preparados, sem configuração operacional nem banco anterior |
-> | Alterar o HTTPS dedicado gerenciado | `--ingress` | HTTPS standalone dedicado. A migração de um Nginx compartilhado é uma operação à parte. |
+> | Tarefa                                         | Argumento de inicialização | Condições                                                                               |
+> | ---------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------- |
+> | Alterar autenticação ou limites existentes     | `--existing`               | Proprietário registrado e serviços em funcionamento                                     |
+> | Configurar e registrar o primeiro proprietário | `--initial`                | Distribuição e ambiente preparados, sem configuração operacional nem banco anterior     |
+> | Alterar o HTTPS dedicado gerenciado            | `--ingress`                | HTTPS standalone dedicado. A migração de um Nginx compartilhado é uma operação à parte. |
 >
 > - **Interface de terminal**
 >   ```bash

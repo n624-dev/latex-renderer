@@ -1,0 +1,924 @@
+import { Buffer } from "node:buffer";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import { parseArgs, TextDecoder } from "node:util";
+import { setTimeout, clearTimeout } from "node:timers";
+import {
+  initialServerSetupDefaults,
+  lanHttpsInterfaceChoices,
+  patchServerSetupReview,
+  reviewServerSetupReadiness,
+  SERVER_SETUP_SETTINGS,
+  setupSettingsDiff,
+  setupSettingsPatch,
+  setupSettingsView,
+  validateServerInitialInput,
+  validateServerOidcClientSecret,
+} from "../../packages/server-setup-core/src/index.mjs";
+import { networkInterfaces } from "node:os";
+import { installationSetupUnits } from "./server-setup-units.mjs";
+
+const errorClasses = {
+  INVALID_INPUT: [
+    2,
+    "Check the command, setting types and applicable scope with server config schema.",
+  ],
+  UNSUPPORTED_DEPLOYMENT_MIGRATION: [
+    2,
+    "Existing setup preserves the deployment mode. Migration between Cloudflare and Standalone is unsupported.",
+  ],
+  STALE_APPROVAL: [
+    2,
+    "The host or candidate changed. Preview again before applying.",
+  ],
+  PERMISSION_DENIED: [
+    3,
+    "Run with sudo on the server and use regular private secret files owned by root or the invoking account.",
+  ],
+  OWNER_NOT_READY: [
+    3,
+    "Prepare an active Owner on the target sign-in method first.",
+  ],
+  AUTH_CREDENTIALS_NOT_READY: [
+    3,
+    "Prepare the required authentication secrets first.",
+  ],
+  OWNER_ALREADY_PREPARED: [
+    2,
+    "The Owner has this login method. Use --secret-only for an OIDC secret update.",
+  ],
+  ACTIVE_OIDC_PROVIDER: [
+    2,
+    "Disable the active OIDC provider before staging a secret for a different issuer or client.",
+  ],
+  MUTATION_LOCK_BUSY: [
+    4,
+    "Another host operation is running. Check status before retrying.",
+  ],
+  OPERATION_FAILED: [
+    4,
+    "Setup failed. Check server config status and the local service state before retrying.",
+  ],
+  RECOVERY_REQUIRED: [
+    5,
+    "Inspect server config status, then run server config recover.",
+  ],
+};
+
+const maxSecrets = 600 * 1024;
+const approvals = /^v1\.[a-f0-9]{64}$/;
+const commands = [
+  "schema",
+  "list",
+  "get",
+  "preview",
+  "apply",
+  "status",
+  "recover",
+];
+const usage = [
+  "server config schema",
+  "server config list [--scope initial|existing|ingress]",
+  "server config get NAME [--scope initial|existing|ingress]",
+  "server config preview|apply [--scope initial|existing|ingress] --set NAME=VALUE [--set ...] [--reset NAME] [--file PATCH.json] [--approval ID]",
+  "server config status|recover",
+  "server auth prepare-owner --owner-id ID --method password|oidc|cloudflare-access [--set NAME=VALUE] [--approval ID]",
+];
+
+function fail(code, message) {
+  throw Object.assign(new Error(message ?? errorClasses[code][1]), {
+    setupCode: code,
+    publicMessage: message,
+  });
+}
+
+const fileFields = {
+  "approval-key-file": "approvalKey",
+  "owner-password-file": "password",
+  "owner-subject-file": "subject",
+  "oidc-client-secret-file": "oidcClientSecret",
+  "tls-cert-file": "certificate",
+  "tls-key-file": "privateKey",
+  "lan-invitation-file": "lanInvitation",
+};
+
+export function parseServerConfigArgs(args) {
+  const owner = args[0] === "auth";
+  const action = args[1];
+  if (args.length === 2 && action === "--help") return { action: "help" };
+  if (
+    args.length === 3 &&
+    args[2] === "--help" &&
+    (owner ? action === "prepare-owner" : commands.includes(action))
+  )
+    return { action: "help" };
+  if (
+    !(owner
+      ? action === "prepare-owner"
+      : args[0] === "config" && commands.includes(action))
+  )
+    fail("INVALID_INPUT");
+  const change = ["preview", "apply", "prepare-owner"].includes(action);
+  const string = { type: "string" };
+  const boolean = { type: "boolean" };
+  const options = {
+    ...(["get", "list", "preview", "apply"].includes(action)
+      ? { scope: string }
+      : {}),
+    ...(change
+      ? {
+          set: { ...string, multiple: true },
+          reset: { ...string, multiple: true },
+          file: string,
+          "secrets-file": string,
+          "secrets-stdin": boolean,
+          ...Object.fromEntries(
+            Object.keys(fileFields).map((name) => [name, string]),
+          ),
+        }
+      : {}),
+    ...(action === "apply" || owner ? { approval: string } : {}),
+    ...(owner
+      ? {
+          "owner-id": string,
+          method: string,
+          "secret-only": boolean,
+          "owner-login": string,
+        }
+      : {}),
+    ...(change && !owner
+      ? {
+          "release-candidate": string,
+          "deployment-user": string,
+          "owner-name": string,
+          "owner-login": string,
+          "owner-email": string,
+        }
+      : {}),
+  };
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: args.slice(2),
+      options,
+      tokens: true,
+      allowPositionals: action === "get",
+    });
+  } catch {
+    fail("INVALID_INPUT");
+  }
+  const { positionals, tokens, values } = parsed;
+  const single = tokens.filter(
+    (token) =>
+      token.kind === "option" && !["reset", "set"].includes(token.name),
+  );
+  if (
+    new Set(single.map((token) => token.name)).size !== single.length ||
+    (action === "get" && positionals.length !== 1) ||
+    (values.scope &&
+      !["initial", "existing", "ingress"].includes(values.scope)) ||
+    (action === "apply" && !values.approval) ||
+    (values.approval && !approvals.test(values.approval)) ||
+    (values["secrets-file"] && values["secrets-stdin"]) ||
+    ((values["secrets-file"] || values["secrets-stdin"]) &&
+      Object.keys(fileFields).some((name) => Object.hasOwn(values, name)))
+  )
+    fail("INVALID_INPUT");
+  return { action, values, name: positionals[0] };
+}
+
+async function readFileInput(path, maximum, secret, invokingUid) {
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  const bytes = Buffer.alloc(maximum + 1);
+  try {
+    const info = await handle.stat();
+    if (
+      !info.isFile() ||
+      info.size > maximum ||
+      (secret &&
+        (![0, invokingUid].includes(info.uid) ||
+          (info.mode & 0o7077) !== 0 ||
+          info.nlink !== 1))
+    )
+      fail(secret ? "PERMISSION_DENIED" : "INVALID_INPUT");
+    let length = 0;
+    while (length < bytes.length) {
+      const read = await handle.read(
+        bytes,
+        length,
+        bytes.length - length,
+        null,
+      );
+      if (!read.bytesRead) break;
+      length += read.bytesRead;
+    }
+    const after = await handle.stat();
+    if (
+      length !== info.size ||
+      after.mtimeMs !== info.mtimeMs ||
+      after.ctimeMs !== info.ctimeMs
+    )
+      fail(secret ? "PERMISSION_DENIED" : "INVALID_INPUT");
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      bytes.subarray(0, length),
+    );
+  } finally {
+    bytes.fill(0);
+    await handle.close();
+  }
+}
+
+async function readStdin(input) {
+  if (input.isTTY)
+    fail(
+      "INVALID_INPUT",
+      "Pipe a private input document into --secrets-stdin.",
+    );
+  const chunks = [];
+  let length = 0;
+  let timer;
+  try {
+    return await Promise.race([
+      (async () => {
+        for await (const bytes of input) {
+          const chunk = Buffer.from(bytes);
+          chunks.push(chunk);
+          length += chunk.length;
+          if (length > maxSecrets)
+            fail("INVALID_INPUT", "Secret input exceeds the size limit.");
+        }
+        const bytes = Buffer.concat(chunks);
+        try {
+          return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        } finally {
+          bytes.fill(0);
+        }
+      })(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          input.destroy();
+          reject(Object.assign(new Error(), { setupCode: "INVALID_INPUT" }));
+        }, 30_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    for (const chunk of chunks) chunk.fill(0);
+  }
+}
+
+function privateRecord(value, fields) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.keys(value).some((key) => !fields.includes(key))
+  )
+    fail(
+      "INVALID_INPUT",
+      "The private input document contains unsupported fields.",
+    );
+  return value;
+}
+
+async function readCredentials(values, input, uid) {
+  if (values["secrets-stdin"]) return JSON.parse(await readStdin(input));
+  if (values["secrets-file"])
+    return JSON.parse(
+      await readFileInput(values["secrets-file"], maxSecrets, true, uid),
+    );
+  const result = {};
+  for (const [option, field] of Object.entries(fileFields)) {
+    if (!Object.hasOwn(values, option)) continue;
+    let content = await readFileInput(
+      values[option],
+      field === "certificate" ? 512 * 1024 : 16 * 1024,
+      true,
+      uid,
+    );
+    if (["certificate", "privateKey"].includes(field))
+      (result.tls ??= {})[field] = content;
+    else {
+      content = content.replace(/\r?\n$/, "");
+      if (field === "password" || field === "subject")
+        (result.owner ??= {})[field] = content;
+      else result[field] = content;
+    }
+  }
+  return result;
+}
+
+function parseFlagValue(name, raw) {
+  if (!Object.hasOwn(SERVER_SETUP_SETTINGS, name)) fail("INVALID_INPUT");
+  switch (SERVER_SETUP_SETTINGS[name].type) {
+    case "boolean":
+      if (["true", "false"].includes(raw)) return raw === "true";
+      break;
+    case "integer":
+      if (/^(?:0|[1-9][0-9]*)$/.test(raw)) return Number(raw);
+      break;
+    case "string[]":
+      return raw.split(",");
+    default:
+      return raw;
+  }
+  fail("INVALID_INPUT", `Invalid type for ${name}.`);
+}
+
+async function readPatch(values, uid) {
+  const patch = values.file
+    ? setupSettingsPatch(
+        JSON.parse(await readFileInput(values.file, 128 * 1024, false, uid)),
+      )
+    : {};
+  const set = (name, value) => {
+    if (
+      !Object.hasOwn(SERVER_SETUP_SETTINGS, name) ||
+      Object.hasOwn(patch, name)
+    )
+      fail("INVALID_INPUT");
+    patch[name] = value;
+  };
+  for (const item of values.set ?? []) {
+    const equals = item.indexOf("=");
+    if (equals < 1) fail("INVALID_INPUT");
+    const name = item.slice(0, equals);
+    set(name, parseFlagValue(name, item.slice(equals + 1)));
+  }
+  for (const name of values.reset ?? []) set(name, null);
+  return patch;
+}
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, canonical(value[key])]),
+  );
+}
+
+export function setupApprovalId(key, binding) {
+  return (
+    "v1." +
+    createHmac("sha256", key)
+      .update("n624-latex server setup approval v1\0")
+      .update(JSON.stringify(canonical(binding)))
+      .digest("hex")
+  );
+}
+
+export function assertSetupApproval(expected, actual) {
+  if (
+    !approvals.test(actual ?? "") ||
+    !timingSafeEqual(Buffer.from(expected), Buffer.from(actual))
+  )
+    fail("STALE_APPROVAL");
+}
+
+function initialCredentials(values, candidate, privateInput) {
+  const owner = privateRecord(privateInput.owner ?? {}, [
+    "displayName",
+    "email",
+    "loginName",
+    "password",
+    "subject",
+  ]);
+  const input = { ...privateInput, owner: { ...owner } };
+  for (const [arg, name] of [
+    ["owner-name", "displayName"],
+    ["owner-email", "email"],
+    ["owner-login", "loginName"],
+  ]) {
+    if (!Object.hasOwn(values, arg)) continue;
+    if (Object.hasOwn(owner, name)) fail("INVALID_INPUT");
+    input.owner[name] = values[arg];
+  }
+  if (values["deployment-user"]) {
+    if (Object.hasOwn(input, "deploymentUser")) fail("INVALID_INPUT");
+    input.deploymentUser = values["deployment-user"];
+  }
+  const checked = validateServerInitialInput(candidate, input);
+  if (!checked.deploymentUser)
+    fail("INVALID_INPUT", "Specify an existing non-root --deployment-user.");
+  return checked;
+}
+
+function ownerRequest(values, credentials) {
+  const owner = privateRecord(credentials.owner ?? {}, ["password", "subject"]);
+  const {
+    method,
+    "owner-id": ownerId,
+    "owner-login": loginName,
+    "secret-only": secretOnly = false,
+  } = values;
+  const clean = (value, min, max) =>
+    typeof value === "string" &&
+    value.length >= min &&
+    Buffer.byteLength(value) <= max &&
+    ![...value].some(
+      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+    );
+  if (
+    !/^user_[a-f0-9]{32}$/.test(ownerId ?? "") ||
+    !["password", "oidc", "cloudflare-access"].includes(method) ||
+    (credentials.oidcClientSecret !== undefined && method !== "oidc")
+  )
+    fail(
+      "INVALID_INPUT",
+      "Specify an active Owner ID, target method and matching private inputs.",
+    );
+  if (credentials.oidcClientSecret !== undefined)
+    validateServerOidcClientSecret(credentials.oidcClientSecret);
+  if (
+    secretOnly
+      ? method !== "oidc" ||
+        !credentials.oidcClientSecret ||
+        Object.keys(owner).length ||
+        loginName !== undefined
+      : method === "password"
+        ? !/^[a-z0-9][a-z0-9._-]{2,63}$/i.test(loginName ?? "") ||
+          !clean(owner.password, 12, 1024) ||
+          Object.hasOwn(owner, "subject")
+        : !clean(owner.subject, 1, 500) ||
+          Object.hasOwn(owner, "password") ||
+          loginName !== undefined
+  )
+    fail(
+      "INVALID_INPUT",
+      "Supply an explicit Owner credential for the selected method.",
+    );
+  return {
+    method,
+    ownerId,
+    loginName,
+    secretOnly,
+    ...owner,
+    oidcClientSecret: credentials.oidcClientSecret,
+  };
+}
+
+function settingsResult(settings, scope) {
+  return {
+    scope,
+    managerIdleEnabled:
+      settings.find((setting) => setting.name === "idle.runtimeMode")
+        ?.effective === "compact",
+    settings,
+  };
+}
+
+function previewResult(
+  scope,
+  candidate,
+  reviewed,
+  retention,
+  id,
+  redact,
+  externalSteps,
+) {
+  const diff = setupSettingsDiff(
+    reviewed.current,
+    candidate,
+    reviewed.overrides,
+  );
+  return {
+    status: "previewed",
+    scope,
+    approval: id,
+    validation: {
+      valid: true,
+      ownerReady: reviewed.ownerReady ?? null,
+      hostPreflight: reviewed.unchanged ? "not-needed" : "deferred-until-apply",
+      requiredCredentialFiles: reviewServerSetupReadiness(
+        candidate,
+      ).requiredCredentialFiles.map((file) => file.id),
+    },
+    diff: reviewed.unchanged ? [] : diff,
+    credentialChanges: reviewed.credentialChanges ?? [],
+    ...(scope === "ingress"
+      ? { generatedConfigChanges: reviewed.generatedConfigChanges }
+      : {}),
+    warnings: (reviewed.unchanged ? [] : diff)
+      .filter(({ shadowed }) => shadowed)
+      .map(({ name }) => ({ code: "HOST_VALUE_SHADOWED", setting: name })),
+    impact: {
+      changes: !reviewed.unchanged,
+      services: reviewed.units,
+      cloudflareExternalSteps: externalSteps,
+      ...retention,
+      ...(redact ? { credentialsSubmitted: true } : {}),
+    },
+  };
+}
+
+async function execute(parsed, context, input, phase) {
+  const { action, values = {}, name } = parsed;
+  if (action === "help") return { usage };
+  if (action === "schema")
+    return {
+      usage,
+      settings: Object.entries(SERVER_SETUP_SETTINGS).map(([key, schema]) => ({
+        name: key,
+        ...schema,
+      })),
+      lanInterfaces: lanHttpsInterfaceChoices(networkInterfaces()),
+      secretOptions: [
+        "--secrets-stdin",
+        "--secrets-file",
+        ...Object.keys(fileFields).map((name) => "--" + name),
+      ],
+    };
+  phase.value = "host";
+  let state = await context.state();
+  let api = state.release ? await context.installed(state.release) : null;
+  phase.api = api;
+  if (action === "status")
+    return {
+      status: "inspected",
+      ...(api
+        ? await api.setupOperationStatus()
+        : { installation: null, authentication: null }),
+      preparationPending: state.preparation !== null,
+      installationPending: state.installationPending,
+      configured: state.configured,
+    };
+  if (action === "recover") {
+    if (state.installationPending && !api) fail("RECOVERY_REQUIRED");
+    phase.value = "apply";
+    const result = api
+      ? await api.recoverSetupOperation()
+      : { recovered: false };
+    if (result.awaitingCredentials)
+      fail(
+        "RECOVERY_REQUIRED",
+        "The initial transaction is waiting for the original inputs. Re-preview the original candidate and credentials to resume.",
+      );
+    if (
+      state.preparation &&
+      state.configured &&
+      state.hasDb &&
+      !state.installationPending &&
+      state.release &&
+      !result.recovered
+    ) {
+      await context.finish(state.release);
+      return { status: "recovered", recovered: true };
+    }
+    if (!result.recovered && state.preparation)
+      fail(
+        "RECOVERY_REQUIRED",
+        "Resume release preparation with the original release and deployment account.",
+      );
+    if (result.committed && state.preparation)
+      await context.finish(state.release);
+    return { status: result.recovered ? "recovered" : "unchanged", ...result };
+  }
+
+  const owner = action === "prepare-owner";
+  const scope = values.scope ?? (state.configured ? "existing" : "initial");
+  if (state.installationPending && !api) fail("RECOVERY_REQUIRED");
+  if (owner && scope !== "existing") fail("INVALID_INPUT");
+  if (!["get", "list"].includes(action))
+    await api?.requireSetupIdle({
+      allowInitialRetry: scope === "initial" && !state.configured,
+    });
+  if (
+    (scope === "initial") === Boolean(state.configured) ||
+    (scope !== "initial" && !api)
+  )
+    fail(
+      "INVALID_INPUT",
+      "The requested scope does not match the host's installation state.",
+    );
+  if (scope === "initial" && state.hasDb && !api) fail("RECOVERY_REQUIRED");
+  const resumed =
+    scope === "initial" ? await api?.setupInstallationResumeCandidate() : null;
+  const base =
+    scope === "initial"
+      ? {
+          current: resumed ?? initialServerSetupDefaults(),
+          overrides: {},
+        }
+      : await api.readSetupHost();
+  if (action === "list" || action === "get") {
+    const settings = setupSettingsView(
+      base.current,
+      base.overrides,
+      base.configuredEnvironment,
+    );
+    if (action === "list") return settingsResult(settings, scope);
+    const setting = settings.find(
+      (item) => item.name === name || item.environment === name,
+    );
+    if (!setting)
+      fail("INVALID_INPUT", "Unknown setting. Use server config schema.");
+    return { scope, setting };
+  }
+
+  if (
+    scope === "ingress" &&
+    base.current.deployment.authentication.deployment.mode === "cloudflare"
+  )
+    fail("UNSUPPORTED_DEPLOYMENT_MIGRATION");
+  phase.value = "input";
+  const patch = await readPatch(values, context.invokingUid);
+  if (
+    owner &&
+    Object.keys(patch).some((key) => !key.startsWith("authentication."))
+  )
+    fail("INVALID_INPUT");
+  if (
+    scope !== "initial" &&
+    [
+      "deployment-user",
+      "owner-name",
+      "owner-email",
+      "release-candidate",
+      ...(!owner ? ["owner-login"] : []),
+    ].some((key) => Object.hasOwn(values, key))
+  )
+    fail("INVALID_INPUT");
+  if (scope !== "initial" && Object.hasOwn(patch, "deploymentMode"))
+    fail("UNSUPPORTED_DEPLOYMENT_MIGRATION");
+
+  if (
+    resumed &&
+    Object.hasOwn(patch, "rendererImage") &&
+    (patch.rendererImage === "managed" || patch.rendererImage === null)
+  )
+    patch.rendererImage = resumed.runtime.rendererImage;
+  const candidate = patchServerSetupReview(base.current, patch, scope, {
+    preserveOmittedIdle: Boolean(resumed),
+  });
+  if (scope === "initial" && state.hasDb && !state.installationPending)
+    fail("RECOVERY_REQUIRED");
+  if (
+    scope === "initial" &&
+    !/^sha256:[a-f0-9]{64}$/.test(candidate.runtime.rendererImage)
+  )
+    fail(
+      "INVALID_INPUT",
+      "For first installation use rendererImage=managed or a prepared local sha256 image ID.",
+    );
+  if (
+    resumed &&
+    candidate.runtime.rendererImage !== resumed.runtime.rendererImage
+  )
+    fail(
+      "RECOVERY_REQUIRED",
+      "Resume setup with the original prepared Runtime image.",
+    );
+  const privateInput = privateRecord(
+    await readCredentials(values, input, context.invokingUid),
+    [
+      "approvalKey",
+      ...(owner
+        ? ["owner", "oidcClientSecret"]
+        : scope === "initial"
+          ? [
+              "owner",
+              "oidcClientSecret",
+              "tls",
+              "deploymentUser",
+              "lanInvitation",
+            ]
+          : scope === "ingress"
+            ? ["tls", "lanInvitation"]
+            : []),
+    ],
+  );
+  const { approvalKey, ...privateValues } = privateInput;
+  const credentials = owner
+    ? ownerRequest(values, privateValues)
+    : scope === "initial"
+      ? initialCredentials(values, candidate, privateValues)
+      : privateValues;
+  let key;
+  if (approvalKey !== undefined) {
+    if (typeof approvalKey !== "string" || !/^[a-f0-9]{64}$/.test(approvalKey))
+      fail(
+        "INVALID_INPUT",
+        "The private approval key must be 32 random bytes encoded as lowercase hex.",
+      );
+    key = Buffer.from(approvalKey, "hex");
+  } else if (scope === "initial")
+    fail(
+      "INVALID_INPUT",
+      "Initial setup needs a private --approval-key-file or an approvalKey in the private input.",
+    );
+  else key = await api.setupApprovalKey();
+
+  try {
+    const initialState =
+      scope === "initial"
+        ? await context.initialState(state, values, credentials)
+        : null;
+    const machineId = await context.machineIdentity();
+    const verifyMachine = async () => {
+      if (machineId !== (await context.machineIdentity()))
+        fail("STALE_APPROVAL");
+    };
+    const bind = (reviewed) => {
+      if (
+        (reviewed.current &&
+          JSON.stringify(base.current) !== JSON.stringify(reviewed.current)) ||
+        (reviewed.binding.hostId !== undefined &&
+          reviewed.binding.hostId !== machineId)
+      )
+        fail("STALE_APPROVAL");
+      return setupApprovalId(key, {
+        scope,
+        owner,
+        release: state.release,
+        candidate,
+        credentials,
+        initialState,
+        machineId,
+        host: reviewed.binding,
+        overrides: reviewed.overrides,
+      });
+    };
+    const inspect = async () =>
+      owner
+        ? api.prepareSetupOwner(candidate, credentials)
+        : api
+          ? api.inspectSetupOperation(scope, candidate, credentials)
+          : {
+              binding: await context.freshInstallationBinding(
+                candidate,
+                initialState,
+              ),
+              unchanged: false,
+              units: installationSetupUnits(scope, candidate),
+            };
+    const apply = action === "apply" || (owner && Boolean(values.approval));
+    if (!apply) {
+      const reviewed = await inspect();
+      const approval = bind(reviewed);
+      if (owner)
+        return {
+          status: "previewed",
+          scope,
+          approval,
+          validation: { valid: true },
+          diff: [
+            {
+              ownerId: credentials.ownerId,
+              method: credentials.method,
+              provisionIdentity: !credentials.secretOnly,
+              oidcSecret: reviewed.secretChanged ? "replace" : "unchanged",
+            },
+          ],
+          impact: {
+            changes: !reviewed.unchanged,
+            services: reviewed.units,
+            revokesOwnerSessions: !credentials.secretOnly,
+          },
+        };
+      const external =
+        candidate.deployment.ingress?.mode === "cloudflare"
+          ? [
+              "configure-public-dns-and-https",
+              "configure-and-run-tunnel-connector",
+              ...(candidate.deployment.authentication.authentication.backend ===
+              "cloudflare-access"
+                ? ["configure-access-applications-and-audiences"]
+                : []),
+            ]
+          : [];
+      return previewResult(
+        scope,
+        candidate,
+        reviewed,
+        {
+          ...(scope === "initial"
+            ? { preparesRelease: !state.release, registersFirstOwner: true }
+            : {}),
+          ...(scope === "ingress" &&
+          (credentials.tls || credentials.lanInvitation)
+            ? { mayReplaceIngressCredentials: true }
+            : {}),
+        },
+        approval,
+        Object.keys(privateValues).length > 0,
+        external,
+      );
+    }
+
+    const verify = (reviewed) =>
+      assertSetupApproval(bind(reviewed), values.approval);
+    // Installed operations call this only after acquiring the mutation lock.
+    const confirm = async (reviewed) => {
+      await verifyMachine();
+      verify(reviewed);
+    };
+    phase.value = "apply";
+    if (owner) {
+      const result = await api.prepareSetupOwner(
+        candidate,
+        credentials,
+        confirm,
+        state.release,
+      );
+      return { status: result.unchanged ? "unchanged" : "applied", scope };
+    }
+    if (scope === "initial") {
+      const reviewed = await inspect();
+      verify(reviewed);
+      const prepared = resumed
+        ? { release: state.release, candidate }
+        : await context.prepare(
+            state,
+            initialState,
+            candidate,
+            reviewed.binding,
+          );
+      state = { ...state, release: prepared.release };
+      api = await context.installed(state.release);
+      phase.api = api;
+      let expected = reviewed;
+      if (!resumed)
+        expected = await api.inspectSetupOperation(
+          scope,
+          prepared.candidate,
+          credentials,
+        );
+      if (
+        expected.binding.envelope.baseSha256 !==
+          (reviewed.binding.preparedBaseSha256 ??
+            reviewed.binding.envelope.baseSha256) ||
+        expected.binding.pendingId !== reviewed.binding.pendingId
+      )
+        fail("STALE_APPROVAL");
+      const result = await api.applySetupOperation(
+        scope,
+        prepared.candidate,
+        credentials,
+        async (actual) => {
+          await verifyMachine();
+          if (
+            JSON.stringify(expected.binding) !== JSON.stringify(actual.binding)
+          )
+            fail("STALE_APPROVAL");
+        },
+        state.release,
+      );
+      await context.finish(state.release);
+      return { status: result.unchanged ? "unchanged" : "applied", scope };
+    }
+    const result = await api.applySetupOperation(
+      scope,
+      candidate,
+      credentials,
+      confirm,
+      state.release,
+    );
+    return { status: result.unchanged ? "unchanged" : "applied", scope };
+  } finally {
+    key.fill(0);
+  }
+}
+
+export async function runServerConfigCommand(args, context, { input, output }) {
+  const phase = { value: "input" };
+  try {
+    if (!context.authorized) fail("PERMISSION_DENIED");
+    const result = await execute(
+      parseServerConfigArgs(args),
+      context,
+      input,
+      phase,
+    );
+    output({ format: 1, ok: true, ...result });
+    return 0;
+  } catch (error) {
+    let code =
+      error.setupCode ??
+      (Object.hasOwn(errorClasses, error.code ?? "") ? error.code : undefined);
+    if (["EACCES", "EPERM", "ELOOP"].includes(error.code))
+      code = "PERMISSION_DENIED";
+    if (!code && phase.value === "apply") {
+      try {
+        const status = await phase.api?.setupOperationStatus();
+        if (status?.installation || status?.authentication)
+          code = "RECOVERY_REQUIRED";
+      } catch {
+        code = "RECOVERY_REQUIRED";
+      }
+    }
+    code ??= phase.value === "input" ? "INVALID_INPUT" : "OPERATION_FAILED";
+    const [exit, message] = errorClasses[code];
+    output({
+      format: 1,
+      ok: false,
+      error: { code, message: error.publicMessage ?? message },
+    });
+    return exit;
+  }
+}

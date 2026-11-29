@@ -1,9 +1,7 @@
 # Reviewed authentication changes
 
-This feature is in development source. Use only a verified versioned release
-containing `configure-authentication.mjs` and the authentication recovery unit.
-It does not change existing settings automatically and is not the completed
-self-host CUI/Web wizard from issues #50/#51.
+Use a verified versioned release with the server settings CLI and authentication
+recovery unit. The authentication change runs locally with OS root privileges.
 
 ## Supported policies
 
@@ -29,72 +27,33 @@ identities; no switch resets an owner or regenerates existing credentials.
 
 ## Prepare and review
 
-First install a compatible verified release, provision required credentials and
-identities using existing owner tooling, and verify the new login independently
-where possible. Keep old credentials until private-window login succeeds. OIDC
-redirect URI remains `PUBLIC_ORIGIN/auth/oidc/callback`. Provider registration,
-Discovery, TLS and ingress changes are not performed by this auth-only command.
+Prepare an active Owner for the target method and stage any OIDC client secret
+with [the reviewed Owner preparation command](server-settings-wizard.md#existing-owner-preparation).
+Keep old credentials until private-window login succeeds. The OIDC redirect
+URI remains `PUBLIC_ORIGIN/auth/oidc/callback`.
 
-Store proposed **format-2** JSON as a root-owned `0600` file in a root-controlled
-directory such as `/etc/latex-renderer/proposed-authentication.json`. It contains
-non-secret metadata, never passwords, client secrets or pepper contents:
-
-```json
-{
-  "format": 2,
-  "deployment": {
-    "mode": "standalone",
-    "publicOrigin": "https://renderer.example.test",
-    "rendererPublicUrl": "https://renderer.example.test"
-  },
-  "authentication": {
-    "backend": "native",
-    "passwordEnabled": true,
-    "oidcEnabled": true,
-    "oidc": {
-      "issuer": "https://identity.example.test/tenant",
-      "clientId": "configured-client-id",
-      "allowedAlgorithms": ["RS256", "ES256"],
-      "displayName": "School Account"
-    }
-  }
-}
-```
-
-Use the existing deployment/origin, not the example. The transaction refuses to
-change deployment or origin. Format-1 JSON can be explicitly converted with
-`migrateServerSetupAuthenticationReview`; no installed file is silently migrated.
-
-As root, using the existing privileged operator session:
+The following target policy retains Password and enables OIDC on a Native
+deployment.
 
 ```sh
-umask 077
-/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs \
-  --review /etc/latex-renderer/proposed-authentication.json \
-  > /etc/latex-renderer/reviewed-authentication.json
+# Bash
+settings=(
+  --set authentication.oidcEnabled=true
+  --set authentication.oidc.issuer=https://identity.example.test/tenant
+  --set authentication.oidc.clientId=configured-client-id
+  --set 'authentication.oidc.displayName=School Account'
+)
+sudo n624-latex server config preview "${settings[@]}"
+sudo n624-latex server config apply --approval "$approval" "${settings[@]}"
 ```
 
-Read the output and confirm methods, issuer/client ID, label, hosting and origin.
-The envelope binds the **entire** current EnvironmentFile and candidate to SHA-256
-hashes. Unrelated renderer/storage settings, comments and secret references are
-preserved. Never replace `renderer.env` with the Core profile-key map. Regenerate
-review after any edit; do not modify the envelope directly. Strict unquoted
-EnvironmentFile output rejects quotes/backslashes rather than showing a value
-different from what systemd loads. Spaces in a plain display label are allowed.
-
-Required secrets retain their fixed paths and root/group `0440` permissions.
-Both enabled native methods require both files. This command does not generate,
-replace, rotate or store secret values in review output.
+Use the ID from the preview after reviewing the settings and impact. An existing
+Cloudflare host can switch between Access and Native. The existing-host cutover
+preserves deployment mode and public origin.
 
 ## Apply and confirm
 
-```sh
-/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs \
-  --apply /etc/latex-renderer/reviewed-authentication.json
-```
-
-This root-only command shares the application/TeX mutation lock. Both installed
-Admin API and Remote MCP must already be active. Before stopping anything it
+This root-only command shares the application/TeX mutation lock. The selected consumers must already be active or available through their activation sockets. Before stopping anything it
 verifies required secrets, an active owner with an explicitly registered enabled
 method, and both current local policy endpoints. These checks cannot prove an
 external provider or password is usable: verify real login yourself. Do not edit
@@ -116,16 +75,17 @@ the other enabled method's valid sessions are retained.
 
 ## Failure, interruption and restart
 
-The same recovery command handles authentication-only (journal format 1) and
-authentication+runtime-limit (journal format 2) changes. Do not downgrade to a
-release without format-2 recovery while a setup transaction journal exists.
+The setup recovery command handles authentication-only changes (journal
+format 1), settings changes (format 2), and OIDC secret staging (format 3).
+Keep the matching release installed while any setup journal exists.
 
 Ordinary failure attempts a coordinated stop, old config restore and restart with
 readiness checks. Incomplete recovery retains the private journal and refuses
 further apply/deployment. Inspect only private host state and run:
 
 ```sh
-/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs --recover
+sudo n624-latex server config status
+sudo n624-latex server config recover
 ```
 
 `latex-renderer-authentication-recovery.service` is required/ordered before both
@@ -141,8 +101,7 @@ with at most one bounded `0600` record and two bounded temporary files. It conta
 private before/after EnvironmentFile contents: never upload or commit it. Records
 are removed after commit/recovery and directory changes are fsynced. There is no
 accumulated history. Known interrupted temporary files are collected on the next
-operation, not by recursively deleting arbitrary directories. Finalized review
-files can be removed by the operator after successful login verification.
+operation, not by recursively deleting arbitrary directories.
 
 **Recovery never restores the database.** Cookies retired while trying the new
 policy stay revoked even when old config is restored. Log in again. A DB backup
@@ -155,42 +114,11 @@ release/legacy-format migration requires a separate reviewed operator procedure.
 
 ## Runtime settings on an existing host
 
-The same root-only entry point supports a format-4 **existing-host** setup review.
-It is not an initial installer. Use a verified release containing format-2 journal
-recovery and the updated API recovery dependency; keep that recovery unit active.
-First export a non-secret copy of the installed choices:
-
-```sh
-umask 077
-/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs \
-  --setup-export > /etc/latex-renderer/proposed-setup.json
-```
-
-Edit the explicit `runtime.limits` and/or `deployment.authentication` fields in
-that private JSON, then review and explicitly apply:
-
-```sh
-/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs \
-  --setup-review /etc/latex-renderer/proposed-setup.json \
-  > /etc/latex-renderer/reviewed-setup.json
-/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/configure-authentication.mjs \
-  --setup-apply /etc/latex-renderer/reviewed-setup.json
-```
-
-Both JSON files must be root-owned `0600`, single-link regular files, under
-root-controlled directories. `--setup-export` does not emit the full environment,
-secret references, deletion/retention policies or credentials. Read the complete
-review before applying; hashes bind the full private environment, not only the
-selected limits. Regenerate the review after any outside configuration change.
-
-Database/storage paths, managed renderer identity, deployment/public origin and
-ingress must remain unchanged. This avoids pretending that an env replacement
-migrates data, reconciles Image Manager, changes TLS or safely adjusts network
-exposure. The 16 limits use current runtime defaults for omitted env keys and
-must be positive bounded integers with valid cross-limit relationships. They do
-not set disk quotas or change retention. Job timeouts must remain at most 840
-seconds to leave grace within the existing 15-minute worker stop budget; changing
-that service policy is a separate operation.
+Use `server config schema` to list the 20 reviewed host limits and six idle
+settings. To apply a subset, pass only those flags to preview and repeat them
+with `config apply --approval`. The existing-host transaction preserves
+DB/storage paths, the renderer image and Ingress. Job timeouts are capped at
+840 seconds to retain the Worker drain margin.
 
 All selected limit consumers must already be active. Standalone selects the
 Gateway as well as the five common services; Cloudflare selects only the common

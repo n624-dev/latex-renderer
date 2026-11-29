@@ -4,7 +4,7 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 sudo n624-latex server setup --cui
 ```
 
-更改已有服务器时逐项输入，直接按 Enter 可保留现值。首次设置自动 LAN HTTPS 时选择 `LAN`，然后按终端提示操作。若要在终端配置首次自定义 HTTPS 或已有的 Cloudflare 入口，请按显示的格式输入单行 JSON。首次配置这类部署时，建议先[在浏览器中打开](#ブラウザで開く)。
+更改已有服务器时逐项输入，直接按 Enter 可保留现值。首次设置自动 LAN HTTPS 时选择 `LAN`，然后按终端提示操作。
+
+### 非交互式设置 {#non-interactive-server-settings}
+
+使用这些命令进行首次自定义 HTTPS 或 Cloudflare 安装，也可修改身份验证、公开范围、运行限制和空闲策略。查看设置架构，并检查预览中的差异和影响。将返回的审批 ID 保存到 `approval`，然后提交同样的变更。
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+输出为 JSON。退出代码为 0 成功，2 输入或审批无效，3 身份验证或权限不足，4 操作失败，5 需要恢复。中断后先检查 `server config status`，必要时运行 `server config recover`。切换身份验证方式前，用 `server auth prepare-owner` 为现有所有者准备新方式。通过标准输入或私有文件传递机密。 [首次安装、机密输入和 JSON 说明](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### 旧版本和手动部署 {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ sudo n624-latex server setup --cui
 >
 > 如果未使用 APT，而是自行准备专用用户、Node.js 和 rootless Docker，并将验证过的发行包放在 `/opt/latex-renderer/current`，可直接运行 `server-setup.mjs`。新服务器的准备过程见[手动部署说明](/zh-CN/docs/self-hosting/#現在の提供状況)。
 >
-> | 操作 | 启动参数 | 条件 |
-> | --- | --- | --- |
-> | 修改现有认证或运行限制 | `--existing` | 已注册所有者，服务运行正常 |
-> | 首次配置并注册所有者 | `--initial` | 已准备发行包和运行环境，尚无运行中的配置或数据库 |
-> | 修改受管理的专用 HTTPS | `--ingress` | 已使用专用 standalone HTTPS。从共享 Nginx 迁移需单独处理。 |
+> | 操作                   | 启动参数     | 条件                                                       |
+> | ---------------------- | ------------ | ---------------------------------------------------------- |
+> | 修改现有认证或运行限制 | `--existing` | 已注册所有者，服务运行正常                                 |
+> | 首次配置并注册所有者   | `--initial`  | 已准备发行包和运行环境，尚无运行中的配置或数据库           |
+> | 修改受管理的专用 HTTPS | `--ingress`  | 已使用专用 standalone HTTPS。从共享 Nginx 迁移需单独处理。 |
 >
 > - **在终端中打开**
 >   ```bash

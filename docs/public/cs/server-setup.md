@@ -4,7 +4,7 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Pokud v nové instalaci zapínáte hesla i OIDC, nejprve zaregistrujte vlastník
 sudo n624-latex server setup --cui
 ```
 
-Při změně stávajícího serveru zadejte každou hodnotu, nebo stiskněte Enter v prázdném poli pro její zachování. Pro automatické HTTPS v LAN při instalaci vyberte `LAN` a pokračujte podle pokynů. Při prvním nastavení vlastního HTTPS nebo nastavení stávající trasy Cloudflare v terminálu zadejte požadovaný JSON na jediném řádku. Pokud nastavení provádíte poprvé, [začněte v prohlížeči](#ブラウザで開く).
+Při změně stávajícího serveru zadejte každou hodnotu, nebo stiskněte Enter v prázdném poli pro její zachování. Pro automatické HTTPS v LAN při instalaci vyberte `LAN` a pokračujte podle pokynů.
+
+### Neinteraktivní nastavení {#non-interactive-server-settings}
+
+Neinteraktivními příkazy nastavíte vlastní HTTPS nebo Cloudflare při instalaci a změníte ověřování, zveřejnění, limity a režim nečinnosti. Zkontrolujte schéma a náhled změn a dopadu. Do proměnné `approval` vložte získané ID a použijte stejné parametry.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+Výstup je JSON. Návratové kódy jsou 0 pro úspěch, 2 pro neplatný vstup nebo schválení, 3 pro ověření či oprávnění, 4 pro selhání a 5 pro nutnou obnovu. Po přerušení zkontrolujte `server config status` a podle potřeby použijte `server config recover`. Před změnou ověřování připravte vlastníka příkazem `server auth prepare-owner`. Tajné údaje předávejte přes standardní vstup nebo soukromé soubory. [První instalace, soukromý vstup a formát JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Starší verze a ruční instalace {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Při změně stávajícího serveru zadejte každou hodnotu, nebo stiskněte Ent
 >
 > Pokud jste server připravili bez APT s vyhrazeným uživatelem, Node.js a Dockerem bez práv roota a ověřenou distribuci umístili do `/opt/latex-renderer/current`, spusťte přímo `server-setup.mjs`. Přípravu nového hostitele popisují [pokyny k ruční instalaci](/cs/docs/self-hosting/#現在の提供状況).
 >
-> | Úloha | Spouštěcí argument | Podmínky |
-> | --- | --- | --- |
-> | Změna současného přihlášení či limitů | `--existing` | Zaregistrovaný vlastník a fungující služby |
-> | Konfigurace a registrace prvního vlastníka | `--initial` | Připravená distribuce a prostředí, bez provozní konfigurace a původní databáze |
-> | Změna spravovaného vyhrazeného HTTPS | `--ingress` | Vyhrazené HTTPS v režimu standalone. Přechod ze sdíleného Nginx je samostatná operace. |
+> | Úloha                                      | Spouštěcí argument | Podmínky                                                                               |
+> | ------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------- |
+> | Změna současného přihlášení či limitů      | `--existing`       | Zaregistrovaný vlastník a fungující služby                                             |
+> | Konfigurace a registrace prvního vlastníka | `--initial`        | Připravená distribuce a prostředí, bez provozní konfigurace a původní databáze         |
+> | Změna spravovaného vyhrazeného HTTPS       | `--ingress`        | Vyhrazené HTTPS v režimu standalone. Přechod ze sdíleného Nginx je samostatná operace. |
 >
 > - **Terminálové rozhraní**
 >   ```bash

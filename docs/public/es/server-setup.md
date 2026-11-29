@@ -4,7 +4,7 @@ category: Alojamiento propio
 title: Asistente de configuración del servidor
 description: Configura la autenticación, HTTPS y los límites de ejecución en un servidor preparado desde un navegador o una terminal.
 navOrder: 64
-updated: "2026-11-22"
+updated: "2026-11-28"
 since: "v1.4.0"
 ---
 
@@ -56,7 +56,19 @@ Si habilitas contraseñas y OIDC en una instalación nueva, registra primero al 
 sudo n624-latex server setup --cui
 ```
 
-Para cambiar un servidor existente, introduce cada ajuste o pulsa Enter con el campo vacío para conservarlo. Para HTTPS automático en la LAN durante la instalación, elige `LAN` y sigue las indicaciones. Si configuras por terminal HTTPS propio por primera vez o una ruta Cloudflare existente, introduce en una sola línea el JSON del formato indicado. Si te estrenas con esta configuración, [empieza en el navegador](#ブラウザで開く).
+Para cambiar un servidor existente, introduce cada ajuste o pulsa Enter con el campo vacío para conservarlo. Para HTTPS automático en la LAN durante la instalación, elige `LAN` y sigue las indicaciones.
+
+### Configuración no interactiva {#non-interactive-server-settings}
+
+Usa estos comandos para configurar HTTPS propio o Cloudflare en la primera instalación y para cambiar la autenticación, la publicación, los límites o la inactividad. Consulta el esquema y revisa los cambios y su impacto. Guarda el ID devuelto en `approval` y repite el mismo cambio.
+
+```sh
+sudo n624-latex server config schema
+sudo n624-latex server config preview --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+```
+
+La salida es JSON. Los códigos de salida son 0 para éxito, 2 para entrada o aprobación no válida, 3 para autenticación o permisos, 4 para error y 5 si se requiere recuperación. Tras una interrupción, consulta `server config status` y usa `server config recover` si es necesario. Prepara al propietario con `server auth prepare-owner` antes de cambiar de método. Proporciona los secretos por la entrada estándar o en archivos privados. [Primera instalación, entradas privadas y referencia JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Versiones anteriores e instalaciones manuales {#旧版-手動配置の場合}
 
@@ -64,11 +76,11 @@ Para cambiar un servidor existente, introduce cada ajuste o pulsa Enter con el c
 >
 > Si preparaste tu servidor sin APT, con un usuario dedicado, Node.js y Docker sin root, y colocaste una versión verificada en `/opt/latex-renderer/current`, llama directamente a `server-setup.mjs`. Para preparar un host nuevo consulta las [instrucciones manuales](/es/docs/self-hosting/#現在の提供状況).
 >
-> | Tarea | Argumento de inicio | Condiciones |
-> | --- | --- | --- |
-> | Cambiar autenticación o límites existentes | `--existing` | Propietario registrado y servicios operativos |
-> | Configurar y registrar al primer propietario | `--initial` | Distribución y entorno preparados, sin configuración operativa ni base de datos previa |
-> | Cambiar HTTPS dedicado administrado | `--ingress` | HTTPS standalone dedicado. Migrar desde Nginx compartido es una operación aparte. |
+> | Tarea                                        | Argumento de inicio | Condiciones                                                                            |
+> | -------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------- |
+> | Cambiar autenticación o límites existentes   | `--existing`        | Propietario registrado y servicios operativos                                          |
+> | Configurar y registrar al primer propietario | `--initial`         | Distribución y entorno preparados, sin configuración operativa ni base de datos previa |
+> | Cambiar HTTPS dedicado administrado          | `--ingress`         | HTTPS standalone dedicado. Migrar desde Nginx compartido es una operación aparte.      |
 >
 > - **Interfaz de terminal**
 >   ```bash

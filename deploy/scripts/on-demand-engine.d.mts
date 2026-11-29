@@ -15,6 +15,7 @@ export function workerEngineCommand(
       options: ExecFileSyncOptionsWithStringEncoding,
     ) => string;
     timeout?: number;
+    startUserManager?: boolean;
   },
 ): string;
 export function withContainerEngine<T>(

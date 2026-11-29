@@ -8,9 +8,11 @@ export interface InstallationJournal {
   format: 1;
   kind: "initial" | "ingress";
   id: string;
-  phase: "pending" | "owner-ready" | "committed";
+  phase: "pending" | "owner-ready" | "committed" | "restoring-activation";
+  recoverForward?: true;
   before: InstallationFiles;
   after: InstallationFiles;
+  rollback?: InstallationFiles;
   units: string[];
 }
 export interface InstallationStore {
@@ -27,22 +29,55 @@ export interface InstallationHost {
   preflight(
     this: void,
     candidate: ServerSetupReview,
+    before?: InstallationFiles,
+    after?: InstallationFiles,
   ): unknown | Promise<unknown>;
   validateCredentials(
     this: void,
     candidate: ServerSetupReview,
     credentials: unknown,
+    before: InstallationFiles,
   ): unknown | Promise<unknown>;
   files(
     this: void,
     candidate: ServerSetupReview,
     credentials: unknown,
+    before: InstallationFiles,
   ): InstallationFiles | Promise<InstallationFiles>;
-  units(this: void, candidate: ServerSetupReview): string[];
+  validateReview?(
+    this: void,
+    candidate: ServerSetupReview,
+  ): unknown | Promise<unknown>;
+  unchanged?(
+    this: void,
+    before: InstallationFiles,
+    after: InstallationFiles,
+  ): boolean | Promise<boolean>;
+  units(
+    this: void,
+    candidate: ServerSetupReview,
+    before?: InstallationFiles,
+    after?: InstallationFiles,
+  ): string[];
   active(this: void, unit: string): boolean | Promise<boolean>;
   stop(this: void, unit: string): unknown | Promise<unknown>;
   start(this: void, unit: string): unknown | Promise<unknown>;
-  prepareServices?(this: void): unknown | Promise<unknown>;
+  prepareServices?(
+    this: void,
+    files: InstallationFiles,
+    units: string[],
+    beforeStart?: boolean,
+  ): unknown | Promise<unknown>;
+  activateEngine?(
+    this: void,
+    files: InstallationFiles,
+    units: string[],
+  ): unknown | Promise<unknown>;
+  finishServices?(
+    this: void,
+    files: InstallationFiles,
+    units: string[],
+  ): unknown | Promise<unknown>;
   ownerState(
     this: void,
     id: string,
@@ -63,9 +98,17 @@ export interface InstallationHost {
     files: InstallationFiles,
     beforeStart?: boolean,
   ): unknown | Promise<unknown>;
+  queueRecoveryActivation?(this: void): unknown | Promise<unknown>;
+  operational?(this: void, unit: string): boolean | Promise<boolean>;
+  verifyActivation?(
+    this: void,
+    files: InstallationFiles,
+    units: string[],
+  ): unknown | Promise<unknown>;
   health(this: void, files: InstallationFiles): unknown | Promise<unknown>;
   finalize?(this: void, units: string[]): unknown | Promise<unknown>;
 }
+export function installationSnapshotDigest(files: InstallationFiles): string;
 export function validateInstallationJournal(
   value: unknown,
 ): InstallationJournal;
@@ -73,7 +116,18 @@ export function reviewInstallation(
   store: InstallationStore,
   host: InstallationHost,
   candidate: ServerSetupReview,
+  options?: { readOnly?: boolean },
 ): Promise<{ candidate: ServerSetupReview; baseSha256: string }>;
+export function inspectInstallation(
+  store: InstallationStore,
+  host: InstallationHost,
+  candidate: ServerSetupReview,
+  options?: { readOnly?: boolean },
+): Promise<{
+  envelope: { candidate: ServerSetupReview; baseSha256: string };
+  before: InstallationFiles;
+  pending: InstallationJournal | null;
+}>;
 export function installationReadyForConsumerStart(
   store: InstallationStore,
   host: InstallationHost,
@@ -83,11 +137,12 @@ export function applyInstallation(
   host: InstallationHost,
   envelope: unknown,
   credentials: unknown,
-): Promise<{ installed: true }>;
+): Promise<{ installed: boolean; unchanged?: boolean }>;
 export function recoverInstallation(
   store: InstallationStore,
   host: InstallationHost,
   beforeStart?: boolean,
+  activationOnly?: boolean,
 ): Promise<{
   recovered: boolean;
   committed?: boolean;

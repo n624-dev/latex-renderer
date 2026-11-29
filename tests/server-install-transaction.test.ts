@@ -5,14 +5,20 @@ import {
   writeFile,
   readFile,
   lstat,
+  mkdir,
   symlink,
   link,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { createPrivateKey, createPublicKey } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:https";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { Script } from "node:vm";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ServerInstallStore } from "../deploy/scripts/server-install-store.mjs";
 import {
   applyInstallation,
@@ -22,20 +28,54 @@ import {
   installationReadyForConsumerStart,
   installationUnitActive,
   type InstallationHost,
+  type InstallationFiles,
 } from "../deploy/scripts/server-install-transaction.mjs";
 import {
   importServerSetupReview,
+  patchServerSetupReview,
   validateServerInitialInput,
   validateServerIngressInput,
   createServerSetupSession,
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
 import { createSetupOwner } from "../deploy/scripts/server-setup-owner.mjs";
-import { inspectInitialSetupDatabase } from "../deploy/scripts/server-setup-initial-host.mjs";
+import {
+  inspectInitialSetupDatabase,
+  installationSettingsUnchanged,
+  installationGeneratedConfigChanges,
+  installationIngressNeedsRepair,
+  preflightIngressRecovery,
+  preflightStagedInstallationIngress,
+  requireInitialRuntimeInventory,
+  serverSetupEnvironmentFile,
+} from "../deploy/scripts/server-setup-initial-host.mjs";
+import {
+  runtimeEnvironment,
+  runtimeMode,
+} from "../deploy/scripts/runtime-mode.mjs";
+import {
+  assertServerSetupSockets,
+  ingressListenerChanged,
+} from "../deploy/scripts/server-setup-network.mjs";
+import { checkIngressHttpsHealth } from "../deploy/scripts/server-ingress.mjs";
 import { runServerInitialCui } from "../deploy/scripts/server-setup-initial-cui.mjs";
-import { ingressTlsFixture } from "./fixtures/server-ingress.js";
+import {
+  ingressTlsFixture,
+  signedIngressTlsFixture,
+} from "./fixtures/server-ingress.js";
 
 const roots: string[] = [];
+function trustedIngressTlsFixture(options?: { intermediate?: boolean }) {
+  const tls = signedIngressTlsFixture(options);
+  const trust = getCACertificates("default");
+  setDefaultCACertificates([...trust, tls.ca.toString()]);
+  onTestFinished(() => {
+    setDefaultCACertificates(trust);
+    tls.cleanup();
+  });
+  return tls;
+}
+
 afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true });
 });
@@ -84,21 +124,36 @@ async function initialOwnerState(
     inspectInitialSetupDatabase,
   }) as (id: string) => Promise<"none" | "ours" | "foreign">;
 }
-async function fixture(kind: "initial" | "ingress" = "initial") {
+function isolateStoreParents(store: ServerInstallStore, root: string) {
+  vi.spyOn(store, "parents").mockImplementation((path) => {
+    // The fixture's private directory stands in for the system trust root.
+    // Worktree ancestors can be group-writable in shared checkouts.
+    if (dirname(path) !== root)
+      return Promise.reject(new Error("Path escaped test fixture"));
+    return Promise.resolve();
+  });
+}
+async function fixture(kind: "initial" | "ingress" = "initial", lan = false) {
   const root = await mkdtemp(join(process.cwd(), ".server-install-fixture-"));
   roots.push(root);
   await chmod(root, 0o700);
   const uid = process.getuid?.() ?? 0,
     gid = process.getgid?.() ?? 0;
   const slots = Object.fromEntries(
-    ["environment", "certificate", "privateKey", "nginx", "oidcSecret"].map(
-      (name) => [
-        name,
-        { path: join(root, name), mode: 0o600, maximum: 600 * 1024, gid },
-      ],
-    ),
+    [
+      "environment",
+      "certificate",
+      "privateKey",
+      "nginx",
+      "oidcSecret",
+      ...(lan ? ["lanConfig", "lanInvitation"] : []),
+    ].map((name) => [
+      name,
+      { path: join(root, name), mode: 0o600, maximum: 600 * 1024, gid },
+    ]),
   );
   const store = new ServerInstallStore(root, slots, uid);
+  isolateStoreParents(store, root);
   let owner: "none" | "ours" | "foreign" = kind === "initial" ? "none" : "ours";
   const active = new Set<string>();
   const host: InstallationHost = {
@@ -141,6 +196,8 @@ async function fixture(kind: "initial" | "ingress" = "initial") {
     });
   return {
     root,
+    slots,
+    uid,
     store,
     host,
     active,
@@ -149,6 +206,1170 @@ async function fixture(kind: "initial" | "ingress" = "initial") {
     },
   };
 }
+
+it("rejects a local image without TeX before journaling, then restores inventory during initial apply and recovery", async () => {
+  const f = await fixture();
+  const release = join(f.root, "release");
+  const scripts = join(release, "deploy", "scripts");
+  const inventory = join(f.root, "inventory");
+  await mkdir(scripts, { recursive: true });
+  await symlink(process.execPath, join(scripts, "node"));
+  await writeFile(
+    join(scripts, "runuser"),
+    `#!/bin/sh
+set -eu
+[ "$PATH" = /usr/local/bin:/usr/bin:/bin ]
+[ "$LANG" = C.UTF-8 ]
+[ "$1 $2 $3 $4 $5 $6 $7 $8" = "-u latex-render-worker -- env HOME=/home/latex-render-worker XDG_RUNTIME_DIR=/run/user/1980 DOCKER_HOST=unix:///run/user/1980/docker.sock docker" ]
+shift 8
+case "$1:$2" in
+  image:inspect) exit 0 ;;
+  run:--rm)
+    case "$*" in
+      *"tlmgr info"*) if [ -f "$(dirname "$0")/no-tex" ]; then exit 0; fi ;;
+    esac
+    printf 'fixture-inventory\\n' ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  const restore = await readFile(
+    new URL("../deploy/scripts/restore-managed-runtime.sh", import.meta.url),
+    "utf8",
+  );
+  // Relocate privileged paths and ownership changes on an unprivileged test host.
+  // Leave the production PATH intact, with the runuser fixture outside it.
+  await writeFile(
+    join(scripts, "restore-managed-runtime.sh"),
+    restore
+      .replace(
+        "set -eu",
+        `set -eu
+scripts=$(dirname "$0")
+fixture_root="$scripts/../../.."
+IMAGE_MANAGER_STATE_ROOT="$fixture_root/image-manager"
+RENDERER_ENV_FILE="$fixture_root/environment"
+RENDERER_ENVIRONMENT_ROOT="$fixture_root/inventory"
+TMPDIR="$fixture_root/restore-tmp"
+id() { if [ "$#" -eq 1 ]; then echo 0; else echo 1980; fi; }
+chown() { :; }
+runuser() { return 127; }
+getent() { echo 'latex-render-worker:x:1980:1980::/home/latex-render-worker:/bin/sh'; }`,
+      )
+      .replaceAll("/usr/local/bin/node", '"$scripts/node"')
+      .replaceAll("/usr/sbin/runuser", '"$scripts/runuser"')
+      .replaceAll("-o root -g latex-renderer ", ""),
+  );
+  const source = await readFile(
+    new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url),
+    "utf8",
+  );
+  const section = (start: string, end: string) => {
+    const from = source.indexOf(start);
+    const to = source.indexOf(end, from);
+    assert(from >= 0 && to > from);
+    return source.slice(from, to);
+  };
+  const runtime = new Script(
+    `(() => {
+      ${section("const childEnvironment =", "/** The boot restoration receipt")}
+      ${section("function command(", "const systemctl =")}
+      ${section("function preflightInitialRuntime(", "/** Fresh application setup")}
+      return {
+        ...({${section("    prepareServices:", "    finishServices:")}}),
+        preflightInitialRuntime,
+      };
+    })()`,
+  ).runInNewContext({
+    execFileSync,
+    kind: "initial",
+    managers: [],
+    prepareHttpActivation: vi.fn(),
+    release,
+    runtimeEnvironment,
+    runtimeMode,
+    verifyInitialRuntime: async (contents: string) => {
+      await requireInitialRuntimeInventory(
+        inventory,
+        importServerSetupReview(contents).runtime.rendererImage,
+        { uid: f.uid, gid: process.getgid?.() ?? 0 },
+      );
+    },
+  }) as {
+    prepareServices: NonNullable<InstallationHost["prepareServices"]>;
+    activateEngine: NonNullable<InstallationHost["activateEngine"]>;
+    preflightInitialRuntime: (release: string, image: string) => void;
+  };
+  f.host.prepareServices = runtime.prepareServices;
+  f.host.activateEngine = runtime.activateEngine;
+  f.host.preflight = (candidate, _before, after) => {
+    if (after)
+      runtime.preflightInitialRuntime(release, candidate.runtime.rendererImage);
+  };
+  const candidate = importServerSetupReview(
+    serverSetupEnvironmentFile("initial", "", model(), 1000) +
+      "RENDERER_RUNTIME_MODE=compact\nHTTP_IDLE_ENABLED=true\nWORKER_IDLE_ENABLED=true\n",
+  );
+  expect(candidate.idle?.runtimeMode).toBe("compact");
+  const environment = serverSetupEnvironmentFile(
+    "initial",
+    "",
+    candidate,
+    1000,
+  );
+  vi.mocked(f.host.files).mockReturnValue({
+    ...(await f.store.snapshot(candidate)),
+    environment,
+  });
+  vi.mocked(f.host.health).mockRejectedValueOnce(
+    new Error("interrupted health"),
+  );
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  const noTeX = join(scripts, "no-tex");
+  await writeFile(noTeX, "");
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).rejects.toMatchObject({ status: 76 });
+  expect(await f.store.journal()).toBeNull();
+  expect(f.host.stop).not.toHaveBeenCalled();
+  expect(f.host.ensureSecrets).not.toHaveBeenCalled();
+  expect(f.host.createOwner).not.toHaveBeenCalled();
+  await expect(lstat(inventory)).rejects.toMatchObject({ code: "ENOENT" });
+  await rm(noTeX);
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).rejects.toThrow("INSTALLATION_FAILED_RECOVERY_REQUIRED");
+  expect(f.host.health).toHaveBeenCalledOnce();
+  expect(await readFile(join(inventory, "runtime-image.txt"), "utf8")).toBe(
+    candidate.runtime.rendererImage + "\n",
+  );
+  await rm(inventory, { recursive: true });
+
+  await expect(recoverInstallation(f.store, f.host)).resolves.toEqual({
+    recovered: true,
+    committed: true,
+  });
+  expect(await readFile(join(inventory, "runtime-image.txt"), "utf8")).toBe(
+    candidate.runtime.rendererImage + "\n",
+  );
+  expect(f.host.createOwner).toHaveBeenCalledOnce();
+  expect(await f.store.journal()).toBeNull();
+});
+
+it("skips Ingress apply before preflight when only reviewed default bytes differ", async () => {
+  const f = await fixture("ingress");
+  const candidate = model();
+  const tls = ingressTlsFixture();
+  try {
+    await f.store.write(
+      f.store.slot("certificate"),
+      tls.certificate.toString(),
+    );
+    await f.store.write(f.store.slot("privateKey"), tls.key.toString());
+  } finally {
+    tls.cleanup();
+  }
+  const previous = serverSetupEnvironmentFile("initial", "", candidate, 1001)
+    .split("\n")
+    .filter((line) => !line.startsWith("MAX_QUEUE_LENGTH="))
+    .join("\n");
+  await f.store.write(f.store.slot("environment"), previous);
+  const files = await f.store.snapshot(candidate);
+  vi.mocked(f.host.files).mockReturnValue({
+    ...files,
+    environment: serverSetupEnvironmentFile(
+      "ingress",
+      previous,
+      candidate,
+      1001,
+    ),
+  });
+  f.host.unchanged = installationSettingsUnchanged;
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).resolves.toEqual({ installed: false, unchanged: true });
+  expect(f.host.preflight).not.toHaveBeenCalled();
+  expect(f.host.stop).not.toHaveBeenCalled();
+  expect(f.host.start).not.toHaveBeenCalled();
+  expect(await f.store.read(f.store.slot("environment"))).toBe(previous);
+});
+
+it.each([
+  { slot: "nginx", drift: null },
+  { slot: "nginx", drift: "older nginx allowlist" },
+  { slot: "lanConfig", drift: "older LAN allowlist" },
+])(
+  "reports and republishes drift in $slot ($drift)",
+  async ({ slot, drift }) => {
+    const f = await fixture("ingress", true);
+    const candidate = model();
+    const environment = serverSetupEnvironmentFile(
+      "initial",
+      "",
+      candidate,
+      1001,
+    );
+    await f.store.write(f.store.slot("environment"), environment);
+    const after = await f.store.snapshot(candidate);
+    if (slot === "lanConfig") after.lanConfig = "updated LAN allowlist";
+    await f.store.write(f.store.slot(slot), drift);
+    expect(
+      installationGeneratedConfigChanges(
+        await f.store.snapshot(candidate),
+        after,
+      ),
+    ).toEqual([slot]);
+    f.host.unchanged = installationSettingsUnchanged;
+    vi.mocked(f.host.files).mockReturnValue(after);
+    const envelope = await reviewInstallation(f.store, f.host, candidate, {
+      readOnly: true,
+    });
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {}),
+    ).resolves.toMatchObject({ installed: true });
+    expect(f.host.validatePublished).toHaveBeenCalledWith(after);
+    expect(await f.store.read(f.store.slot(slot))).toBe(after[slot] ?? null);
+  },
+);
+
+it.each(["nginx", "lanConfig"])(
+  "recovers forward after interruption while repairing malformed %s",
+  async (slot) => {
+    const f = await fixture("ingress", true);
+    const candidate = model();
+    const tls = signedIngressTlsFixture();
+    const trust = getCACertificates("default");
+    setDefaultCACertificates([...trust, tls.ca.toString()]);
+    onTestFinished(() => {
+      setDefaultCACertificates(trust);
+      tls.cleanup();
+    });
+    await f.store.replace({
+      environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+      certificate: tls.certificate.toString(),
+      privateKey: tls.key.toString(),
+    });
+    const after = await f.store.snapshot(candidate);
+    after.nginx = "events {}";
+    await f.store.write(f.store.slot("nginx"), after.nginx);
+    await f.store.write(f.store.slot(slot), "malformed {");
+    vi.mocked(f.host.files).mockReturnValue(after);
+    f.host.units = () => ["latex-renderer-ingress.service"];
+    f.active.add("latex-renderer-ingress.service");
+    const validate = vi.fn((_files: InstallationFiles, staged: boolean) => {
+      if (!staged && slot === "nginx")
+        throw new Error("nginx -t rejected baseline");
+    });
+    f.host.preflight = (_candidate, before, after) =>
+      before && after
+        ? preflightIngressRecovery(before, after, validate)
+        : undefined;
+    const envelope = await reviewInstallation(f.store, f.host, candidate, {
+      readOnly: true,
+    });
+
+    // Interrupt after the journal is durable and before the process can stop
+    // Ingress. Recovery reopens the journal just as a separate invocation does.
+    const save = f.store.saveJournal.bind(f.store);
+    vi.spyOn(f.store, "saveJournal").mockImplementationOnce(async (journal) => {
+      await save(journal);
+      throw new Error("interrupted after journal write");
+    });
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {}),
+    ).rejects.toThrow("interrupted after journal write");
+    expect(validate).toHaveBeenLastCalledWith(after, true);
+    expect(f.host.stop).not.toHaveBeenCalled();
+    expect(await f.store.journal()).toMatchObject({
+      phase: "pending",
+      recoverForward: true,
+    });
+    expect(await f.store.read(f.store.slot(slot))).toBe("malformed {");
+
+    const reopened = new ServerInstallStore(f.root, f.slots, f.uid);
+    isolateStoreParents(reopened, f.root);
+    f.host.queueRecoveryActivation = vi.fn();
+    f.active.clear(); // Restart reached the boot guard before its consumers.
+    await expect(recoverInstallation(reopened, f.host, true)).resolves.toEqual({
+      recovered: true,
+      pendingHealth: true,
+    });
+    expect(await reopened.snapshot(candidate)).toEqual(after);
+    expect(await reopened.journal()).toMatchObject({
+      phase: "restoring-activation",
+    });
+    await expect(
+      recoverInstallation(reopened, f.host, false, true),
+    ).resolves.toEqual({
+      recovered: true,
+      committed: true,
+    });
+    expect(f.host.validatePublished).toHaveBeenCalledWith(after, true);
+    expect(f.host.health).toHaveBeenCalledWith(after);
+    expect(await reopened.journal()).toBeNull();
+  },
+);
+
+it("leaves Ingress running when neither baseline nor repair validates", async () => {
+  const f = await fixture("ingress", true);
+  const candidate = model();
+  await f.store.write(
+    f.store.slot("environment"),
+    serverSetupEnvironmentFile("initial", "", candidate, 1000),
+  );
+  const before = await f.store.snapshot(candidate);
+  const after = { ...before, nginx: "candidate nginx" };
+  vi.mocked(f.host.files).mockReturnValue(after);
+  const validate = vi.fn(() => {
+    throw new Error("nginx -t failed");
+  });
+  f.host.preflight = () => preflightIngressRecovery(before, after, validate);
+  await expect(
+    applyInstallation(
+      f.store,
+      f.host,
+      await reviewInstallation(f.store, f.host, candidate, { readOnly: true }),
+      {},
+    ),
+  ).rejects.toThrow("nginx -t failed");
+  expect(validate.mock.calls).toHaveLength(2);
+  expect(await f.store.journal()).toBeNull();
+  expect(f.host.stop).not.toHaveBeenCalled();
+  expect(await f.store.snapshot(candidate)).toEqual(before);
+});
+
+it.each([
+  { change: "port", baseline: "malformed {", valid: false },
+  { change: "address", baseline: "malformed {", valid: false },
+  { change: "port", baseline: "valid config for port 9443", valid: true },
+])(
+  "keeps HTTPS on an occupied replacement $change and recovers from $baseline",
+  async ({ change, baseline, valid }) => {
+    const f = await fixture("ingress", true);
+    const tls = trustedIngressTlsFixture();
+    try {
+      const oldEnvironment = serverSetupEnvironmentFile(
+        "initial",
+        "",
+        model(),
+        1000,
+      );
+      const newEnvironment =
+        change === "port"
+          ? oldEnvironment.replaceAll(
+              "https://localhost",
+              "https://localhost:8443",
+            )
+          : oldEnvironment.replace(
+              "INGRESS_LISTEN_ADDRESS=127.0.0.1",
+              "INGRESS_LISTEN_ADDRESS=127.0.0.2",
+            );
+      const candidate = importServerSetupReview(newEnvironment);
+      const ingress = candidate.deployment.ingress;
+      const previousIngress = model().deployment.ingress;
+      assert(ingress && previousIngress);
+      await f.store.replace({
+        environment: oldEnvironment,
+        nginx: baseline,
+        certificate: tls.certificate.toString(),
+        privateKey: tls.key.toString(),
+      });
+      const before = await f.store.snapshot(candidate);
+      const after = {
+        ...before,
+        environment: newEnvironment,
+        nginx: "replacement config",
+      };
+      vi.mocked(f.host.files).mockReturnValue(after);
+      const unit = "latex-renderer-ingress.service";
+      f.host.units = () => [unit];
+      f.active.add(unit);
+      const managed = "/system.slice/latex-renderer-ingress.service";
+      const oldSocket = `LISTEN 0 512 127.0.0.1:443 *:* cgroup:${managed}`;
+      const occupied = change === "port" ? "0.0.0.0:8443" : "127.0.0.2:443";
+      let sockets = `${oldSocket}\nLISTEN 0 512 ${occupied} *:* cgroup:/system.slice/other.service`;
+      const validate = vi.fn((_files: InstallationFiles, staged: boolean) => {
+        if (!staged && !valid)
+          throw new Error("invalid on-disk Ingress config");
+      });
+      f.host.preflight = (_candidate, oldFiles, newFiles) => {
+        assert(oldFiles && newFiles);
+        expect(ingressListenerChanged(previousIngress, ingress)).toBe(true);
+        assertServerSetupSockets(sockets, ingress, {
+          checkIngressPort: true,
+          stoppingIngressCgroup: managed,
+        });
+        return preflightIngressRecovery(oldFiles, newFiles, validate);
+      };
+      const envelope = await reviewInstallation(f.store, f.host, candidate, {
+        readOnly: true,
+      });
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}),
+      ).rejects.toThrow("Requested HTTPS listener is already occupied");
+      expect(f.host.stop).not.toHaveBeenCalled();
+      expect(f.active.has(unit)).toBe(true);
+      expect(validate).not.toHaveBeenCalled();
+      expect(await f.store.journal()).toBeNull();
+      expect(await f.store.snapshot(candidate)).toEqual(before);
+
+      sockets = oldSocket;
+      f.host.health = vi.fn(async (files: InstallationFiles) => {
+        const journal = await f.store.journal();
+        expect(journal?.recoverForward).toBeUndefined();
+        expect(journal?.rollback).toMatchObject({
+          environment: oldEnvironment,
+        });
+        if (files.environment === newEnvironment)
+          throw new Error("new listener unavailable");
+        expect(files.nginx).toContain("listen 127.0.0.1:443 ssl");
+      });
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}),
+      ).rejects.toThrow("INGRESS_APPLY_FAILED_PREVIOUS_CONFIGURATION_RESTORED");
+      expect(validate).toHaveBeenNthCalledWith(2, after, true);
+      const [rollback, staged] = validate.mock.calls[2] ?? [];
+      expect(staged).toBe(true);
+      expect(rollback?.environment).toBe(oldEnvironment);
+      expect(rollback?.nginx).toContain("listen 127.0.0.1:443 ssl");
+      expect(f.host.health).toHaveBeenCalledTimes(2);
+      expect(f.active.has(unit)).toBe(true);
+      expect(await f.store.snapshot(candidate)).toEqual(rollback);
+      expect(await f.store.journal()).toBeNull();
+    } finally {
+      tls.cleanup();
+    }
+  },
+);
+
+it("restores the reviewed listener after a same-endpoint repair is interrupted", async () => {
+  const f = await fixture("ingress", true);
+  const candidate = model();
+  const tls = trustedIngressTlsFixture();
+  await f.store.replace({
+    environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+    nginx: "events {} http { server { listen 127.0.0.1:9443; } }",
+    certificate: tls.certificate.toString(),
+    privateKey: tls.key.toString(),
+  });
+  const before = await f.store.snapshot(candidate);
+  const after = {
+    ...before,
+    nginx: "events {} http { server { listen 127.0.0.1:443 ssl; } }",
+  };
+  vi.mocked(f.host.files).mockReturnValue(after);
+  const validate = vi.fn();
+  f.host.preflight = () => preflightIngressRecovery(before, after, validate);
+  const save = f.store.saveJournal.bind(f.store);
+  vi.spyOn(f.store, "saveJournal").mockImplementationOnce(async (journal) => {
+    await save(journal);
+    throw new Error("interrupted after journal write");
+  });
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).rejects.toThrow("interrupted after journal write");
+  const journal = await f.store.journal();
+  expect(journal?.recoverForward).toBeUndefined();
+  expect(journal?.rollback?.environment).toBe(before.environment);
+  expect(journal?.rollback?.nginx).toContain("listen 127.0.0.1:443 ssl");
+  expect(validate.mock.calls).toEqual([
+    [before, false],
+    [after, true],
+    [journal?.rollback, true],
+  ]);
+  expect(f.host.stop).not.toHaveBeenCalled();
+
+  f.host.health = vi.fn((files: InstallationFiles) => {
+    expect(files.nginx).toContain("listen 127.0.0.1:443 ssl");
+    expect(files.nginx).not.toContain(":9443");
+  });
+  await expect(recoverInstallation(f.store, f.host)).resolves.toEqual({
+    recovered: true,
+    rolledBack: true,
+  });
+  expect(f.host.health).toHaveBeenCalledWith(journal?.rollback);
+  expect(await f.store.snapshot(candidate)).toEqual(journal?.rollback);
+  expect(await f.store.journal()).toBeNull();
+});
+
+it("recovers with the complete chain after journaling a same-endpoint leaf-only repair", async () => {
+  const f = await fixture("ingress", true);
+  const candidate = model();
+  const tls = trustedIngressTlsFixture({ intermediate: true });
+  const complete: InstallationFiles = {
+    ...(await f.store.snapshot(candidate)),
+    environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+    certificate: tls.certificate.toString(),
+    privateKey: tls.key.toString(),
+  };
+  const leafOnly: InstallationFiles = {
+    ...complete,
+    certificate: tls.leaf.toString(),
+  };
+  // Generate the same Nginx configuration that the before and after snapshots
+  // share. Its contents alone cannot distinguish these two chains.
+  const rebuilt = await preflightIngressRecovery(complete, complete, () => {});
+  assert(typeof rebuilt.rollback?.nginx === "string");
+  complete.nginx = leafOnly.nginx = rebuilt.rollback.nginx;
+  await f.store.replace(leafOnly);
+  vi.mocked(f.host.files).mockReturnValue(complete);
+  f.host.preflight = (_candidate, before, after) => {
+    assert(before && after);
+    return preflightIngressRecovery(before, after, () => {});
+  };
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  const save = f.store.saveJournal.bind(f.store);
+  vi.spyOn(f.store, "saveJournal").mockImplementationOnce(async (journal) => {
+    await save(journal);
+    throw new Error("interrupted after journal write");
+  });
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).rejects.toThrow("interrupted after journal write");
+  expect(await f.store.journal()).toMatchObject({
+    phase: "pending",
+    recoverForward: true,
+    before: leafOnly,
+    after: complete,
+  });
+  expect(await f.store.snapshot(candidate)).toEqual(leafOnly);
+  f.host.health = (files) =>
+    preflightStagedInstallationIngress(files, () => {});
+  await expect(recoverInstallation(f.store, f.host)).resolves.toEqual({
+    recovered: true,
+    committed: true,
+  });
+  expect(await f.store.snapshot(candidate)).toEqual(complete);
+  expect(await f.store.journal()).toBeNull();
+});
+
+it.each(["initial", "ingress"] as const)(
+  "rejects a leaf-only %s candidate before journaling and applies the corrected chain",
+  async (kind) => {
+    const f = await fixture(kind, true);
+    const candidate = model();
+    const tls = trustedIngressTlsFixture({ intermediate: true });
+    const complete = {
+      ...(await f.store.snapshot(candidate)),
+      environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+      nginx: "events {}",
+      certificate: tls.certificate.toString(),
+      privateKey: tls.key.toString(),
+    };
+    if (kind === "ingress") await f.store.replace(complete);
+    const before = await f.store.snapshot(candidate);
+    const leafOnly = { ...complete, certificate: tls.leaf.toString() };
+    const checkNginx = vi.fn();
+    f.host.preflight = (_candidate, oldFiles, after) => {
+      if (!after) return;
+      assert(oldFiles);
+      return kind === "initial"
+        ? preflightStagedInstallationIngress(after, checkNginx)
+        : preflightIngressRecovery(oldFiles, after, checkNginx);
+    };
+    const envelope = await reviewInstallation(f.store, f.host, candidate);
+    vi.mocked(f.host.files).mockReturnValue(leafOnly);
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {}),
+    ).rejects.toThrow(
+      "Staged TLS certificate chain or hostname is not trusted",
+    );
+    expect(await f.store.journal()).toBeNull();
+    expect(await f.store.snapshot(candidate)).toEqual(before);
+    expect(f.host.createOwner).not.toHaveBeenCalled();
+    expect(f.host.ensureSecrets).not.toHaveBeenCalled();
+    expect(f.host.stop).not.toHaveBeenCalled();
+
+    vi.mocked(f.host.files).mockReturnValue(complete);
+    if (kind === "initial") {
+      checkNginx.mockImplementationOnce(() => {
+        throw new Error("staged nginx rejected");
+      });
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}),
+      ).rejects.toThrow("staged nginx rejected");
+      expect(await f.store.journal()).toBeNull();
+      expect(f.host.createOwner).not.toHaveBeenCalled();
+    }
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {}),
+    ).resolves.toEqual({
+      installed: true,
+    });
+    expect(f.host.createOwner).toHaveBeenCalledTimes(
+      kind === "initial" ? 1 : 0,
+    );
+    expect(await f.store.snapshot(candidate)).toEqual(complete);
+  },
+);
+
+it.each([
+  ["localhost:8443", true],
+  ["old.example.test", false],
+] as const)(
+  "tests a renewed rollback chain against the previous endpoint %s",
+  async (oldHost, safeRollback) => {
+    const f = await fixture("ingress", true);
+    const candidate = model();
+    const tls = trustedIngressTlsFixture({ intermediate: true });
+    const oldEnvironment = serverSetupEnvironmentFile(
+      "initial",
+      "",
+      candidate,
+      1000,
+    ).replaceAll("https://localhost", `https://${oldHost}`);
+    const before = {
+      ...(await f.store.snapshot(candidate)),
+      environment: oldEnvironment,
+      nginx: "events {}",
+      certificate: tls.leaf.toString(),
+      privateKey: tls.key.toString(),
+    };
+    await f.store.replace(before);
+    vi.mocked(f.host.files).mockReturnValue({
+      ...before,
+      environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+      certificate: tls.certificate.toString(),
+    });
+    f.host.preflight = (_candidate, oldFiles, after) => {
+      assert(oldFiles && after);
+      return preflightIngressRecovery(oldFiles, after, () => {});
+    };
+    const envelope = await reviewInstallation(f.store, f.host, candidate, {
+      readOnly: true,
+    });
+    if (safeRollback) {
+      const save = f.store.saveJournal.bind(f.store);
+      vi.spyOn(f.store, "saveJournal").mockImplementationOnce(
+        async (journal) => {
+          await save(journal);
+          throw new Error("interrupted after journal write");
+        },
+      );
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}),
+      ).rejects.toThrow("interrupted after journal write");
+      expect((await f.store.journal())?.rollback).toMatchObject({
+        environment: oldEnvironment,
+        certificate: tls.certificate.toString(),
+        privateKey: tls.key.toString(),
+      });
+    } else {
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}),
+      ).rejects.toThrow("Custom TLS certificate/key failed");
+      expect(await f.store.journal()).toBeNull();
+    }
+    expect(f.host.stop).not.toHaveBeenCalled();
+    expect(await f.store.snapshot(candidate)).toEqual(before);
+  },
+);
+
+it("requires live HTTPS before retaining an automatic LAN rollback endpoint", async () => {
+  const f = await fixture("ingress", true);
+  const automatic = patchServerSetupReview(
+    model(),
+    {
+      "ingress.accessScope": "lan",
+      "ingress.tlsProvider": "automatic",
+      "ingress.listenAddress": "192.168.5.4",
+      "ingress.allowedNetworks": ["192.168.5.0/24"],
+    },
+    "initial",
+  );
+  const { ingress } = automatic.deployment;
+  assert(ingress?.mode === "standalone" && ingress.lanHttps);
+  const before = {
+    ...(await f.store.snapshot(automatic)),
+    environment: serverSetupEnvironmentFile("initial", "", automatic, 1000),
+    nginx: "events {}",
+    lanConfig:
+      JSON.stringify({
+        format: 1,
+        role: "client",
+        stateDirectory: "/var/lib/latex-renderer-lan",
+        provider: ingress.lanHttps.provider,
+        issuerId: ingress.lanHttps.issuerId,
+        termsAccepted: ingress.lanHttps.termsAccepted,
+        allowedNetworks: ingress.allowedNetworks,
+        invitationFile: "/var/lib/latex-renderer-lan/invitation.json",
+      }) + "\n",
+  };
+  const repaired = {
+    ...before,
+    lanInvitation: JSON.stringify({ invitationCode: "x".repeat(43) }) + "\n",
+  };
+  const checkLiveHttps = vi.fn(() => {
+    throw new Error("LAN public HTTPS not healthy");
+  });
+  expect(installationIngressNeedsRepair(before, repaired)).toBe(true);
+  await expect(
+    preflightIngressRecovery(before, repaired, () => {}, checkLiveHttps),
+  ).rejects.toThrow("LAN public HTTPS not healthy");
+  expect(checkLiveHttps).toHaveBeenLastCalledWith(ingress.publicOrigin);
+
+  const tls = trustedIngressTlsFixture();
+  const newEndpoint = {
+    ...repaired,
+    environment: serverSetupEnvironmentFile("initial", "", model(), 1000),
+    lanConfig: null,
+    certificate: tls.certificate.toString(),
+    privateKey: tls.key.toString(),
+  };
+  await expect(
+    preflightIngressRecovery(before, newEndpoint, () => {}, checkLiveHttps),
+  ).rejects.toThrow("LAN public HTTPS not healthy");
+  expect(checkLiveHttps).toHaveBeenLastCalledWith(ingress.publicOrigin);
+});
+
+it("retains a validated previous authority when nginx is broken and a LAN repair changes authority", async () => {
+  const f = await fixture("ingress", true);
+  const original = patchServerSetupReview(
+    model(),
+    {
+      "ingress.accessScope": "lan",
+      "ingress.tlsProvider": "automatic",
+      "ingress.listenAddress": "192.168.5.4",
+      "ingress.allowedNetworks": ["192.168.5.0/24"],
+    },
+    "initial",
+  );
+  const candidate = patchServerSetupReview(
+    original,
+    {
+      "ingress.lanHttps.provider.serverOrigin":
+        "https://unreachable.example.test",
+    },
+    "ingress",
+  );
+  const { ingress } = original.deployment;
+  assert(ingress?.mode === "standalone" && ingress.lanHttps);
+  const candidateIngress = candidate.deployment.ingress;
+  assert(candidateIngress?.mode === "standalone" && candidateIngress.lanHttps);
+  expect(candidateIngress.publicOrigin).toBe(ingress.publicOrigin);
+  const lanConfig = {
+    format: 1,
+    role: "client",
+    stateDirectory: "/var/lib/latex-renderer-lan",
+    provider: ingress.lanHttps.provider,
+    issuerId: ingress.lanHttps.issuerId,
+    termsAccepted: ingress.lanHttps.termsAccepted,
+    allowedNetworks: ingress.allowedNetworks,
+    invitationFile: "/var/lib/latex-renderer-lan/invitation.json",
+  };
+  const before = {
+    ...(await f.store.snapshot(original)),
+    environment: serverSetupEnvironmentFile("initial", "", original, 1000),
+    nginx: "malformed nginx config",
+    lanConfig: JSON.stringify(lanConfig) + "\n",
+  };
+  const after = {
+    ...before,
+    environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+    nginx: "staged candidate",
+    lanConfig:
+      JSON.stringify({
+        ...lanConfig,
+        provider: candidateIngress.lanHttps.provider,
+      }) + "\n",
+  };
+  await f.store.replace(before);
+  vi.mocked(f.host.files).mockReturnValue(after);
+  const checkNginx = vi.fn((_files: InstallationFiles, staged: boolean) => {
+    if (!staged) throw new Error("nginx on disk is invalid");
+  });
+  const checkLiveHttps = vi.fn();
+  const checkAuthority = vi.fn<(files: InstallationFiles) => void>(() => {
+    throw new Error("previous authority unreachable");
+  });
+  f.host.preflight = (_candidate, before, after) => {
+    assert(before && after);
+    return preflightIngressRecovery(
+      before,
+      after,
+      checkNginx,
+      checkLiveHttps,
+      checkAuthority,
+    );
+  };
+  const review = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  await expect(applyInstallation(f.store, f.host, review, {})).rejects.toThrow(
+    "previous authority unreachable",
+  );
+  expect(await f.store.journal()).toBeNull();
+  expect(f.host.stop).not.toHaveBeenCalled();
+
+  checkAuthority.mockImplementation(() => {});
+  vi.mocked(f.host.health).mockRejectedValueOnce(
+    new Error("candidate authority unreachable"),
+  );
+  await expect(applyInstallation(f.store, f.host, review, {})).rejects.toThrow(
+    /PREVIOUS_CONFIGURATION_RESTORED/,
+  );
+  const restored = await f.store.snapshot(original);
+  expect(restored.environment).toBe(before.environment);
+  expect(restored.lanConfig).toBe(before.lanConfig);
+  expect(restored.nginx).toMatch(/^# Managed LaTeX Renderer HTTPS/);
+  expect(checkNginx).toHaveBeenCalledWith(restored, true);
+  expect(checkLiveHttps).toHaveBeenLastCalledWith(ingress.publicOrigin);
+  expect(checkAuthority).toHaveBeenLastCalledWith(restored);
+  expect(await f.store.journal()).toBeNull();
+});
+
+it("replaces an installed certificate with a truncated trailing PEM block", async () => {
+  const f = await fixture("ingress");
+  const tls = trustedIngressTlsFixture();
+  const candidate = model();
+  const after = {
+    ...(await f.store.snapshot(candidate)),
+    environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+    certificate: tls.certificate.toString(),
+    privateKey: tls.key.toString(),
+  };
+  const before = {
+    ...after,
+    certificate: after.certificate + "\n-----BEGIN CERTIFICATE-----\nYWJj\n",
+  };
+  await f.store.replace(before);
+  f.host.unchanged = installationSettingsUnchanged;
+  vi.mocked(f.host.files).mockReturnValue(after);
+  expect(installationIngressNeedsRepair(before, after)).toBe(true);
+  expect(
+    installationIngressNeedsRepair(
+      { ...after, certificate: after.certificate + "\n\t " },
+      after,
+    ),
+  ).toBe(false);
+  const review = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  await expect(applyInstallation(f.store, f.host, review, {})).resolves.toEqual(
+    { installed: true },
+  );
+  expect(await f.store.snapshot(candidate)).toEqual(after);
+});
+
+it("repairs a public-only key in the installed private-key slot", async () => {
+  const f = await fixture("ingress");
+  const tls = ingressTlsFixture();
+  try {
+    const candidate = model();
+    const publicKey = createPublicKey(tls.key).export({
+      type: "spki",
+      format: "pem",
+    });
+    await f.store.replace({
+      environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+      certificate: tls.certificate.toString(),
+      privateKey: publicKey,
+    });
+    const before = await f.store.snapshot(candidate);
+    const after = { ...before, privateKey: tls.key.toString() };
+    f.host.unchanged = installationSettingsUnchanged;
+    vi.mocked(f.host.files).mockReturnValue(after);
+    const envelope = await reviewInstallation(f.store, f.host, candidate, {
+      readOnly: true,
+    });
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {}),
+    ).resolves.toEqual({ installed: true });
+    expect(f.host.preflight).toHaveBeenCalledWith(candidate, before, after);
+    expect(await f.store.read(f.store.slot("privateKey"))).toBe(
+      after.privateKey,
+    );
+  } finally {
+    tls.cleanup();
+  }
+});
+
+it("requires private keys on both sides and accepts equivalent private key encodings", () => {
+  const tls = ingressTlsFixture();
+  try {
+    const installed = {
+      environment: serverSetupEnvironmentFile("initial", "", model(), 1000),
+      privateKey: tls.key.toString(),
+    };
+    const encoded = createPrivateKey(tls.key).export({
+      type: "sec1",
+      format: "pem",
+    });
+    expect(
+      installationSettingsUnchanged(installed, {
+        ...installed,
+        privateKey: encoded,
+      }),
+    ).toBe(true);
+    const publicKey = {
+      ...installed,
+      privateKey: createPublicKey(tls.key).export({
+        type: "spki",
+        format: "pem",
+      }),
+    };
+    expect(installationSettingsUnchanged(installed, publicKey)).toBe(false);
+    expect(installationSettingsUnchanged(publicKey, publicKey)).toBe(false);
+    const empty = { ...installed, privateKey: "" };
+    expect(installationSettingsUnchanged(empty, empty)).toBe(false);
+  } finally {
+    tls.cleanup();
+  }
+});
+
+it("rejects a certificate-only change that fails staged validation with a valid baseline", async () => {
+  const f = await fixture("ingress", true);
+  const candidate = model();
+  await f.store.write(
+    f.store.slot("environment"),
+    serverSetupEnvironmentFile("initial", "", candidate, 1000),
+  );
+  const before = await f.store.snapshot(candidate);
+  const after = { ...before, certificate: "replacement certificate" };
+  vi.mocked(f.host.files).mockReturnValue(after);
+  const validate = vi.fn((_files: InstallationFiles, staged: boolean) => {
+    if (staged) throw new Error("nginx rejected the staged replacement");
+  });
+  f.host.preflight = () => preflightIngressRecovery(before, after, validate);
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).rejects.toThrow("nginx rejected the staged replacement");
+  expect(validate.mock.calls).toEqual([
+    [before, false],
+    [after, true],
+  ]);
+  expect(f.host.stop).not.toHaveBeenCalled();
+  expect(await f.store.journal()).toBeNull();
+});
+
+it("rejects a forward-only renewal missing its intermediate and commits with the full chain", async () => {
+  const f = await fixture("ingress", true);
+  const tls = signedIngressTlsFixture({ intermediate: true });
+  const trust = getCACertificates("default");
+  const server = createServer(
+    { cert: tls.expiredCertificate, key: tls.key },
+    (_request, response) => {
+      response.end(JSON.stringify({ status: "ok" }));
+    },
+  );
+  try {
+    setDefaultCACertificates([...trust, tls.ca.toString()]);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing test HTTPS port");
+    const origin = `https://127.0.0.1:${address.port}`;
+    const environment = serverSetupEnvironmentFile(
+      "initial",
+      "",
+      model(),
+      1000,
+    ).replaceAll("https://localhost", origin);
+    const candidate = importServerSetupReview(environment);
+    await f.store.replace({
+      environment,
+      certificate: tls.expiredCertificate.toString(),
+      privateKey: tls.key.toString(),
+    });
+    const before = await f.store.snapshot(candidate);
+    const replacement = {
+      certificate: tls.certificate.toString(),
+      privateKey: tls.key.toString(),
+    };
+    const after = { ...before, ...replacement };
+    expect(installationGeneratedConfigChanges(before, after)).toEqual([]);
+    expect(installationIngressNeedsRepair(before, after)).toBe(true);
+    expect(installationSettingsUnchanged(before, after)).toBe(false);
+    await expect(checkIngressHttpsHealth(origin)).rejects.toThrow(
+      "Ingress HTTPS health failed",
+    );
+
+    f.host.unchanged = installationSettingsUnchanged;
+    f.host.validateCredentials = validateServerIngressInput;
+    vi.mocked(f.host.files).mockImplementation((_candidate, credentials) => {
+      const { tls } = credentials as { tls: typeof replacement };
+      return { ...before, ...tls };
+    });
+    const validate = vi.fn<(files: InstallationFiles, staged: boolean) => void>(
+      (files) => {
+        expect(f.host.stop).not.toHaveBeenCalled();
+        validateServerIngressInput(candidate, {
+          tls: { certificate: files.certificate, privateKey: files.privateKey },
+        });
+      },
+    );
+    f.host.preflight = (_candidate, oldFiles, newFiles) => {
+      assert(oldFiles && newFiles);
+      return preflightIngressRecovery(oldFiles, newFiles, validate);
+    };
+    f.host.validatePublished = async (files) => {
+      expect(await f.store.snapshot(candidate)).toEqual(after);
+      assert(files.certificate && files.privateKey);
+      server.setSecureContext({
+        cert: files.certificate,
+        key: files.privateKey,
+      });
+    };
+    f.host.health = vi.fn(async () => {
+      expect(await f.store.journal()).toMatchObject({
+        phase: "owner-ready",
+        recoverForward: true,
+      });
+      await checkIngressHttpsHealth(origin);
+    });
+    const envelope = await reviewInstallation(f.store, f.host, candidate, {
+      readOnly: true,
+    });
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {
+        tls: { ...replacement, certificate: before.certificate },
+      }),
+    ).rejects.toThrow("Custom TLS certificate/key failed");
+    const leafOnly = { ...replacement, certificate: tls.leaf.toString() };
+    await expect(
+      applyInstallation(f.store, f.host, envelope, { tls: leafOnly }),
+    ).rejects.toThrow(
+      "Staged TLS certificate chain or hostname is not trusted",
+    );
+    expect(validate.mock.calls).toEqual([
+      [before, false],
+      [{ ...before, ...leafOnly }, true],
+    ]);
+    expect(f.host.stop).not.toHaveBeenCalled();
+    expect(await f.store.journal()).toBeNull();
+    expect(await f.store.snapshot(candidate)).toEqual(before);
+    validate.mockClear();
+    await expect(
+      applyInstallation(f.store, f.host, envelope, { tls: replacement }),
+    ).resolves.toEqual({ installed: true });
+    expect(validate.mock.calls).toEqual([
+      [before, false],
+      [after, true],
+    ]);
+    expect(f.host.health).toHaveBeenCalledWith(after);
+    expect(await f.store.journal()).toBeNull();
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    setDefaultCACertificates(trust);
+    tls.cleanup();
+  }
+});
+
+it("holds Ingress boot rollback open until the queued activation is operational", async () => {
+  const f = await fixture("ingress");
+  const before = await f.store.snapshot(model());
+  const after = { ...before, nginx: "uncommitted nginx configuration" };
+  await f.store.saveJournal({
+    format: 1,
+    id: "a".repeat(48),
+    kind: "ingress",
+    phase: "pending",
+    before,
+    after,
+    units: f.host.units(model(), before, after),
+  });
+  await f.store.replace(after);
+  f.host.queueRecoveryActivation = vi.fn(async () => {
+    expect(await f.store.journal()).toMatchObject({
+      phase: "restoring-activation",
+    });
+  });
+  await expect(recoverInstallation(f.store, f.host, true)).resolves.toEqual({
+    recovered: true,
+    pendingHealth: true,
+  });
+  expect(f.host.queueRecoveryActivation).toHaveBeenCalledOnce();
+  expect(f.host.start).not.toHaveBeenCalled();
+  expect(await f.store.snapshot(model())).toEqual(before);
+  // Renewal cannot run inside the boot guard and must also be retried for a
+  // rollback when the restored LAN credentials need provisioning.
+  expect(f.host.validatePublished).toHaveBeenCalledExactlyOnceWith(
+    before,
+    true,
+  );
+  f.host.validatePublished = vi.fn(() => {
+    throw new Error("LAN renewal could not complete");
+  });
+  await expect(
+    recoverInstallation(f.store, f.host, false, true),
+  ).rejects.toThrow("LAN renewal could not complete");
+  expect(f.host.validatePublished).toHaveBeenCalledExactlyOnceWith(before);
+  expect(f.host.start).not.toHaveBeenCalled();
+  expect(await f.store.journal()).toMatchObject({
+    phase: "restoring-activation",
+  });
+  f.host.validatePublished = vi.fn();
+  f.host.operational = () => false;
+  await expect(
+    recoverInstallation(f.store, f.host, false, true),
+  ).rejects.toThrow(/not operational/);
+  expect(await f.store.journal()).toMatchObject({
+    phase: "restoring-activation",
+  });
+  f.host.operational = f.host.active;
+  await expect(
+    recoverInstallation(f.store, f.host, false, true),
+  ).resolves.toMatchObject({ rolledBack: true });
+  expect(await f.store.journal()).toBeNull();
+});
+
+it("restores Ingress idle policy and runtime settings together on rollback", async () => {
+  const f = await fixture("ingress");
+  const previous = model();
+  const candidate = {
+    ...previous,
+    idle: {
+      httpEnabled: true,
+      httpTimeoutSeconds: 600,
+      workerEnabled: false,
+      workerTimeoutSeconds: 900,
+      managerTimeoutSeconds: 900,
+      runtimeMode: "classic" as const,
+    },
+    runtime: {
+      ...previous.runtime,
+      limits: { ...previous.runtime.limits, maxQueueLength: 50 },
+    },
+  };
+  const before = serverSetupEnvironmentFile("initial", "", previous, 1001);
+  await f.store.write(f.store.slot("environment"), before);
+  const files = await f.store.snapshot(candidate);
+  const after = serverSetupEnvironmentFile("ingress", before, candidate, 1001);
+  vi.mocked(f.host.files).mockReturnValue({ ...files, environment: after });
+  f.host.unchanged = installationSettingsUnchanged;
+  const activation = vi.fn<(files: InstallationFiles) => void>();
+  f.host.prepareServices = activation;
+  vi.mocked(f.host.health).mockImplementationOnce(() => {
+    throw new Error("injected HTTPS failure");
+  });
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).rejects.toThrow(/PREVIOUS_CONFIGURATION_RESTORED/);
+  expect(activation.mock.calls.map(([files]) => files.environment)).toEqual([
+    after,
+    before,
+  ]);
+  expect(await f.store.read(f.store.slot("environment"))).toBe(before);
+  expect(await f.store.journal()).toBeNull();
+});
 
 describe("durable prepared-host installation", () => {
   it("includes the backup control socket in the initial installation transaction", async () => {
@@ -320,12 +1541,16 @@ describe("durable prepared-host installation", () => {
       import.meta.url,
     ).href;
     const script = `
+      const {dirname} = await import("node:path");
       const {ServerInstallStore} = await import(${JSON.stringify(fileStore)});
       const {applyInstallation,reviewInstallation} = await import(${JSON.stringify(transaction)});
       const {createSetupOwner} = await import(${JSON.stringify(ownerModule)});
       const root = process.argv[1];
       const slots = Object.fromEntries(["environment","certificate","privateKey","nginx","oidcSecret"].map(name=>[name,{path:root+"/"+name,mode:0o600,maximum:600*1024,gid:process.getgid()}]));
       const store = new ServerInstallStore(root,slots,process.getuid());
+      store.parents = async (path) => {
+        if (dirname(path) !== root) throw new Error("Path escaped test fixture");
+      };
       const review = ${JSON.stringify(model())};
       const host = { kind:"initial", preflight(){},validateCredentials(){},
         files:()=>({environment:"new-environment",certificate:"new-cert",privateKey:"new-key",nginx:"new-nginx",oidcSecret:null}),
@@ -724,6 +1949,7 @@ describe("durable prepared-host installation", () => {
         ),
         process.getuid?.() ?? 0,
       );
+      isolateStoreParents(restarted, f.root);
       f.host[step] = () => {};
       // start must report genuinely active state, not only a successful command.
       if (step === "start")

@@ -3,10 +3,26 @@ import {
   httpServiceStatus,
   httpSocketUnit,
   prepareHttpActivation,
+  prepareIdleActivation,
+  activateIdleEngine,
+  finishIdleActivation,
+  verifyIdleActivation,
 } from "./http-services.mjs";
+import { createPrivateKey, createPublicKey } from "node:crypto";
+import { parseCertificateChain } from "../../packages/server-setup-core/src/ingress-tls.mjs";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { lstat, mkdir, realpath, open } from "node:fs/promises";
+import {
+  chmod,
+  chown,
+  lstat,
+  mkdir,
+  mkdtemp,
+  realpath,
+  open,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { runServerSetupChild } from "./server-setup-child.mjs";
@@ -14,27 +30,44 @@ import {
   validateServerSetupReview,
   validateServerInitialInput,
   validateServerIngressInput,
+  validateServerIngressTls,
   serverSetupReviewEnvironment,
-  SERVER_RUNTIME_LIMITS,
+  initialServerSetupDefaults,
+  sameServerSetupReview,
+  serverIdleChanged,
+  serverIdleReviewEnvironment,
   renderServerIngressNginx,
   renderLanHttpsBackendNginx,
   INGRESS_PROFILE_KEYS,
+  SERVER_INGRESS_TLS_PATHS,
   checkServerSetupOidc,
   importServerSetupReview,
 } from "../../packages/server-setup-core/src/index.mjs";
+import {
+  installationSetupUnits,
+  setupRuntimeUnits as runtimeUnits,
+  setupMaintenanceUnits as maintenanceUnits,
+  setupManagerUnits as managers,
+  setupIngressUnit as ingressUnit,
+} from "./server-setup-units.mjs";
 import { ServerSetupSecrets } from "./server-setup-secrets.mjs";
-import { assertServerSetupSockets } from "./server-setup-network.mjs";
-import { ServerInstallStore } from "./server-install-store.mjs";
+import {
+  assertServerSetupSockets,
+  ingressListenerChanged,
+} from "./server-setup-network.mjs";
+
 import {
   reviewInstallation,
+  inspectInstallation,
   applyInstallation,
   recoverInstallation,
   installationReadyForConsumerStart,
   installationUnitActive,
 } from "./server-install-transaction.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
+import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
-import { runtimeEnvironment } from "./runtime-mode.mjs";
+import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import {
   prepareApplicationDatabase,
   applicationDatabaseIdentity,
@@ -42,55 +75,34 @@ import {
 import {
   verifyIngressInterface,
   verifyProductionIngressTls,
+  verifyStagedIngressTrust,
   checkIngressHttpsHealth,
 } from "./server-ingress.mjs";
 import {
+  authenticationChangeStatus,
   checkAuthenticationHealth,
+  requireAuthenticationOwner,
   requireServerSetupRecoveryOrdering,
 } from "./configure-authentication.mjs";
-import { requireAuthenticationOwner } from "./configure-authentication.mjs";
+import {
+  installationStore,
+  installationJournalRoot,
+} from "./server-install-files.mjs";
+import { readSetupDatabase } from "./server-setup-state.mjs";
+import { validateLanHttpsClientConfiguration } from "../lan-https/configuration.mjs";
 import {
   productionAuthenticationPlan,
   parseEnvironmentFile,
 } from "../../packages/server-setup-core/src/index.mjs";
 
 const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
-const environmentPath = "/etc/latex-renderer/renderer.env";
-const journalRoot = "/etc/latex-renderer/installation-transaction";
+const journalRoot = installationJournalRoot;
 const secretRoot = "/etc/latex-renderer/secrets";
-const runtimeUnits = [
-  "latex-renderer-status.socket",
-  "latex-renderer-api.service",
-  "latex-renderer-admin-api.service",
-  "latex-renderer-remote-mcp.service",
-  "latex-renderer-internal-api.service",
-  "latex-renderer-worker.service",
-  "latex-renderer-web.service",
-  "latex-renderer-standalone-gateway.service",
-];
-const ingressUnit = "latex-renderer-ingress.service";
 const lanUnit = "latex-renderer-lan-https.service";
 const lanTimer = "latex-renderer-lan-renew.timer";
 const lanRenew = "latex-renderer-lan-renew.service";
 const lanConfigPath = "/etc/latex-renderer/lan-https-client.json";
 const lanStateRoot = "/var/lib/latex-renderer-lan";
-const maintenanceUnits = [
-  "backup",
-  "audit-export",
-  "cleanup",
-  "image-log-cleanup",
-  "image-operation-watchdog",
-  "update-refresh",
-  "update-recovery-gc",
-  "worker-reconcile",
-  "engine-idle",
-]
-  .map((name) => `latex-renderer-${name}.timer`)
-  .concat("latex-renderer-backup-control.socket");
-const managers = [
-  "latex-renderer-image-manager.service",
-  "latex-renderer-update-manager.service",
-];
 const nginxPath = "/etc/latex-renderer/ingress-nginx.conf";
 const childEnvironment = {
   PATH: "/usr/local/bin:/usr/bin:/bin",
@@ -135,11 +147,78 @@ export async function requireInitialRuntimeInventory(root, image, identity) {
 /** Private replacement EnvironmentFile, not a public configuration review.
  * HTTPS-only changes preserve operator settings, comments and rotated key IDs.
  * Public/profile parsers intentionally continue to omit unrelated/secret keys. */
+function installationCredentialChanges(before, after) {
+  const certificateChanged = () => {
+    if (before.certificate == null || after.certificate == null)
+      return before.certificate !== after.certificate;
+    try {
+      return (
+        JSON.stringify(
+          parseCertificateChain(before.certificate).map(
+            (cert) => cert.fingerprint256,
+          ),
+        ) !==
+        JSON.stringify(
+          parseCertificateChain(after.certificate).map(
+            (cert) => cert.fingerprint256,
+          ),
+        )
+      );
+    } catch {
+      return true;
+    }
+  };
+  const privateKeyChanged = () => {
+    if (before.privateKey == null || after.privateKey == null)
+      return before.privateKey !== after.privateKey;
+    try {
+      return !createPublicKey(createPrivateKey(before.privateKey)).equals(
+        createPublicKey(createPrivateKey(after.privateKey)),
+      );
+    } catch {
+      return true;
+    }
+  };
+  return [
+    ...(certificateChanged() ? ["certificate"] : []),
+    ...(privateKeyChanged() ? ["privateKey"] : []),
+    ...(before.lanInvitation !== after.lanInvitation ? ["lanInvitation"] : []),
+  ];
+}
+
+export function installationGeneratedConfigChanges(before, after) {
+  return ["nginx", "lanConfig"].filter((slot) => before[slot] !== after[slot]);
+}
+
+export function installationIngressNeedsRepair(before, after) {
+  return (
+    installationGeneratedConfigChanges(before, after).length > 0 ||
+    installationCredentialChanges(before, after).some(
+      (slot) =>
+        slot === "certificate" ||
+        slot === "privateKey" ||
+        slot === "lanInvitation",
+    )
+  );
+}
+
+export function installationSettingsUnchanged(before, after) {
+  return (
+    sameServerSetupReview(
+      importServerSetupReview(before.environment),
+      importServerSetupReview(after.environment),
+    ) &&
+    installationCredentialChanges(before, after).length === 0 &&
+    installationGeneratedConfigChanges(before, after).length === 0
+  );
+}
+
 export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
   if (!["initial", "ingress"].includes(kind))
     throw new Error("Invalid setup environment mode");
   if (kind === "ingress") parseEnvironmentFile(contents);
   const env = serverSetupReviewEnvironment(review);
+  if (review.idle) serverIdleReviewEnvironment(review.idle, contents);
   if (kind === "initial")
     for (const [key, value] of Object.entries({
       CLIENT_DIST_ROOT: "/opt/latex-renderer/current/client-dist",
@@ -190,6 +269,8 @@ const systemctl = (...args) =>
       ? 16 * 60_000
       : 60_000,
   );
+const serviceCgroup = (unit) =>
+  systemctl("show", "--property=ControlGroup", "--value", unit).trim();
 export async function prepareServerSetupDirectory(path, gid, mode, uid = 0) {
   // Only application-owned fixed directories, never OS/account/Docker setup.
   if (
@@ -244,6 +325,9 @@ export async function controlledServerSetupRelease() {
     throw new Error("Verified prepared release required");
   for (const suffix of [
     "deploy/scripts/server-setup-owner.mjs",
+    "deploy/scripts/server-setup-provision-owner.mjs",
+    "deploy/scripts/is-main-module.mjs",
+    "packages/auth/src/password-kdf.mjs",
     "packages/database/dist/index.js",
     "packages/auth/dist/bootstrap-owner.js",
   ]) {
@@ -271,9 +355,7 @@ function account(name) {
   return value;
 }
 function ownerState(id, path = databasePath) {
-  let db;
-  try {
-    db = new DatabaseSync(path, { readOnly: true });
+  return readSetupDatabase(path, (db) => {
     if (
       !db
         .prepare(
@@ -305,9 +387,7 @@ function ownerState(id, path = databasePath) {
     return audit.length === 1 && audit[0].target_id === users[0].id
       ? "ours"
       : "foreign";
-  } finally {
-    db?.close();
-  }
+  });
 }
 /** Read-only initial recovery inspection. Zero bytes are recoverable only for
  * the exact pending initial journal, never an existing database or sidecar. */
@@ -359,13 +439,16 @@ export async function inspectInitialSetupDatabase(path, id, identity, journal) {
 }
 /** Fixed transient unit, matching the ingress service's non-root bind-only
  * identity. Never lower the host port threshold or run nginx validation root. */
-export function serverSetupIngressCheckArgs() {
+export function serverSetupIngressCheckArgs(
+  configuration = nginxPath,
+  unit = "latex-renderer-ingress-config-check",
+) {
   return [
     "--quiet",
     "--wait",
     "--pipe",
     "--collect",
-    "--unit=latex-renderer-ingress-config-check",
+    `--unit=${unit}`,
     "--property=Type=exec",
     "--property=User=latex-renderer",
     "--property=Group=latex-renderer",
@@ -389,9 +472,229 @@ export function serverSetupIngressCheckArgs() {
     "/usr/sbin/nginx",
     "-t",
     "-c",
-    nginxPath,
+    configuration,
   ];
 }
+function lanConfiguration(ingress) {
+  return {
+    format: 1,
+    role: "client",
+    stateDirectory: lanStateRoot,
+    provider: ingress.lanHttps.provider,
+    issuerId: ingress.lanHttps.issuerId,
+    termsAccepted: ingress.lanHttps.termsAccepted,
+    allowedNetworks: ingress.allowedNetworks,
+    invitationFile: lanStateRoot + "/invitation.json",
+  };
+}
+
+function renderIngressConfiguration(ingress) {
+  return `# Managed LaTeX Renderer HTTPS; independent of co-hosted nginx.service.
+# systemd sets the same non-root master/worker identity.
+worker_processes 1;
+pid /run/latex-renderer-ingress/nginx.pid;
+error_log stderr warn;
+events { worker_connections 256; }
+http {
+access_log off;
+include /etc/nginx/mime.types;
+client_body_temp_path /var/lib/latex-renderer/ingress/client;
+proxy_temp_path /var/lib/latex-renderer/ingress/proxy;
+${ingress.tlsProvider === "automatic" ? renderLanHttpsBackendNginx(ingress, ingress.lanHttps.provider) : renderServerIngressNginx(ingress)}
+}
+`;
+}
+
+function validateInstallationLanFiles(files) {
+  const { ingress } = importServerSetupReview(files.environment).deployment;
+  if (ingress.tlsProvider === "automatic") {
+    const config = validateLanHttpsClientConfiguration(
+      JSON.parse(files.lanConfig),
+    );
+    const expected = validateLanHttpsClientConfiguration(
+      lanConfiguration(ingress),
+    );
+    if (JSON.stringify(config) !== JSON.stringify(expected))
+      throw new Error("LAN configuration differs from the reviewed deployment");
+  } else if (files.lanConfig != null) {
+    throw new Error("Unexpected LAN HTTPS configuration");
+  }
+  if (files.lanInvitation != null) {
+    const invitation = JSON.parse(files.lanInvitation);
+    if (
+      !invitation ||
+      Object.keys(invitation).join(",") !== "invitationCode" ||
+      typeof invitation.invitationCode !== "string" ||
+      (invitation.invitationCode !== "" &&
+        !/^[A-Za-z0-9_-]{43}$/.test(invitation.invitationCode))
+    )
+      throw new Error("Invalid LAN HTTPS invitation");
+  }
+}
+
+async function verifyInstallationIngressTrust(ingress, files) {
+  if (ingress.tlsProvider !== "custom") return;
+  const certificate = Buffer.from(files.certificate ?? "");
+  const key = Buffer.from(files.privateKey ?? "");
+  validateServerIngressTls(ingress, certificate, key);
+  await verifyStagedIngressTrust(ingress.publicOrigin, certificate, key);
+}
+
+export async function preflightStagedInstallationIngress(files, checkNginx) {
+  const { ingress } = importServerSetupReview(files.environment).deployment;
+  validateInstallationLanFiles(files);
+  await checkNginx(files, true);
+  await verifyInstallationIngressTrust(ingress, files);
+}
+
+export async function preflightIngressRecovery(
+  before,
+  after,
+  checkNginx,
+  checkAutomaticHttps = checkIngressHttpsHealth,
+  checkRollbackAuthority,
+) {
+  const previous = importServerSetupReview(before.environment).deployment
+    .ingress;
+  const candidate = importServerSetupReview(after.environment).deployment
+    .ingress;
+  const sameEndpoint =
+    !ingressListenerChanged(previous, candidate) &&
+    previous.publicOrigin === candidate.publicOrigin;
+  let baselineValid = true;
+  try {
+    validateInstallationLanFiles(before);
+    await checkNginx(before, false);
+    await verifyInstallationIngressTrust(previous, before);
+    if (previous.tlsProvider === "automatic")
+      await checkAutomaticHttps(previous.publicOrigin);
+  } catch {
+    baselineValid = false;
+  }
+  if (
+    !baselineValid ||
+    !sameEndpoint ||
+    installationIngressNeedsRepair(before, after)
+  )
+    await preflightStagedInstallationIngress(after, checkNginx);
+
+  // A syntactically valid Nginx file can still bind a different listener.
+  const rollback = {
+    ...before,
+    nginx: renderIngressConfiguration(previous),
+    lanConfig:
+      previous.tlsProvider === "automatic"
+        ? JSON.stringify(lanConfiguration(previous)) + "\n"
+        : null,
+  };
+  if (
+    baselineValid &&
+    rollback.nginx === before.nginx &&
+    rollback.lanConfig === before.lanConfig
+  )
+    return { recoverForward: false };
+  // The staged custom certificate has already passed a trust check. An
+  // automatic candidate's authority is independent of its public endpoint,
+  // so retain the previous authority with a regenerated Nginx configuration.
+  if (!baselineValid && sameEndpoint && previous.tlsProvider === "custom")
+    return { recoverForward: true };
+  if (previous.tlsProvider === "custom") {
+    try {
+      await verifyInstallationIngressTrust(previous, rollback);
+    } catch {
+      // A renewed certificate can cover both the previous and new origins.
+      rollback.certificate = after.certificate;
+      rollback.privateKey = after.privateKey;
+    }
+  }
+  await preflightStagedInstallationIngress(rollback, checkNginx);
+  if (previous.tlsProvider === "automatic" && !baselineValid) {
+    await checkAutomaticHttps(previous.publicOrigin);
+    if (previous.lanHttps.provider.provider === "akebi-keyless") {
+      if (!checkRollbackAuthority)
+        throw new Error("Previous keyless authority could not be verified");
+      await checkRollbackAuthority(rollback);
+    }
+  }
+  return { recoverForward: false, rollback };
+}
+
+async function verifyRollbackKeylessAuthority(files, release, uid, gid) {
+  const directory = await mkdtemp("/run/latex-renderer-keyless-check-");
+  try {
+    await chown(directory, 0, gid);
+    await chmod(directory, 0o710);
+    const config = JSON.parse(files.lanConfig);
+    const configPath = `${directory}/client.json`;
+    delete config.invitationFile;
+    const invitationCode = files.lanInvitation
+      ? JSON.parse(files.lanInvitation).invitationCode
+      : "";
+    if (invitationCode) {
+      // The bridge only accepts private files inside an owner-only directory.
+      const privateDirectory = `${directory}/private`;
+      config.invitationFile = `${privateDirectory}/invitation.json`;
+      await mkdir(privateDirectory, { mode: 0o700 });
+      await writeFile(
+        config.invitationFile,
+        JSON.stringify({
+          format: 1,
+          serverOrigin: config.provider.serverOrigin,
+          invitationCode,
+        }),
+        { mode: 0o600 },
+      );
+      await chown(config.invitationFile, uid, gid);
+      await chown(privateDirectory, uid, gid);
+    }
+    await writeFile(configPath, JSON.stringify(config), { mode: 0o400 });
+    await chown(configPath, 0, gid);
+    await chmod(configPath, 0o440);
+    await runServerSetupChild(
+      "/usr/sbin/runuser",
+      [
+        "-u",
+        "latex-renderer",
+        "--",
+        "/usr/local/bin/node",
+        `${release}/deploy/lan-https/cli.mjs`,
+        "client",
+        "keyless-check",
+        "--config",
+        configPath,
+      ],
+      "",
+      { timeoutMs: 20000 },
+    );
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+}
+
+async function validateStagedIngress(files, gid, unit) {
+  const directory = await mkdtemp("/run/latex-renderer-ingress-check-");
+  try {
+    await chown(directory, 0, gid);
+    await chmod(directory, 0o710);
+    const path = `${directory}/nginx.conf`;
+    let nginx = files.nginx;
+    for (const slot of ["certificate", "privateKey"]) {
+      if (!nginx.includes(SERVER_INGRESS_TLS_PATHS[slot])) continue;
+      const staged = `${directory}/${slot}.pem`;
+      await writeFile(staged, files[slot], { mode: 0o400, flag: "wx" });
+      await chown(staged, 0, gid);
+      await chmod(staged, 0o440);
+      nginx = nginx.replaceAll(SERVER_INGRESS_TLS_PATHS[slot], staged);
+    }
+    await writeFile(path, nginx, { mode: 0o400, flag: "wx" });
+    await chown(path, 0, gid);
+    await chmod(path, 0o440);
+    command("/usr/bin/systemd-run", serverSetupIngressCheckArgs(path, unit));
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+}
+
 async function runOwner(release, input) {
   await runServerSetupChild(
     "/usr/sbin/runuser",
@@ -406,10 +709,26 @@ async function runOwner(release, input) {
     { timeoutMs: 60_000 },
   );
 }
+
+function preflightInitialRuntime(release, image) {
+  // Collect a scratch inventory before journaling or provisioning the Owner.
+  command(
+    "/bin/sh",
+    [
+      `${release}/deploy/scripts/restore-managed-runtime.sh`,
+      "--check-initial-image",
+      image,
+    ],
+    5 * 60_000,
+  );
+}
 /** Fresh application setup on prepared infrastructure. No OS installer, user
  * creation, Docker reconfiguration, downloads, Cloudflare API or shell input.
  */
-export async function createInitialServerSetupHost(kind = "initial") {
+export async function createInitialServerSetupHost(
+  kind = "initial",
+  { readOnly = false } = {},
+) {
   if (!["initial", "ingress", "auto"].includes(kind))
     throw new Error("Invalid setup scope");
   if (process.geteuid?.() !== 0) throw new Error("Initial setup requires root");
@@ -423,23 +742,14 @@ export async function createInitialServerSetupHost(kind = "initial") {
   account("latex-renderer-update");
   account("latex-renderer-backup");
   const release = await controlledServerSetupRelease();
-  await prepareServerSetupDirectory(journalRoot, 0, 0o700);
+  if (!readOnly) await prepareServerSetupDirectory(journalRoot, 0, 0o700);
   const file = (path, mode, maximum, group = gid) => ({
     path,
     mode,
     maximum,
     gid: group,
   });
-  const store = new ServerInstallStore(journalRoot, {
-    environment: file(environmentPath, 0o640, 128 * 1024),
-    certificate: file(`${secretRoot}/https-cert.pem`, 0o440, 512 * 1024),
-    privateKey: file(`${secretRoot}/https-key.pem`, 0o440, 16 * 1024),
-    nginx: file(nginxPath, 0o640, 64 * 1024),
-    oidcSecret: file(`${secretRoot}/oidc-client-secret`, 0o440, 16 * 1024),
-    updateEnv: file("/etc/latex-renderer/update-manager.env", 0o600, 4096, 0),
-    lanConfig: file(lanConfigPath, 0o640, 65536),
-    lanInvitation: file(`${secretRoot}/lan-registration.json`, 0o600, 4096, 0),
-  });
+  const store = installationStore(gid);
   const existingJournal = await store.journal();
   if (kind === "auto") kind = existingJournal?.kind ?? "initial";
   if (existingJournal && existingJournal.kind !== kind)
@@ -462,9 +772,25 @@ export async function createInitialServerSetupHost(kind = "initial") {
       await store.journal(),
     );
   }
+  async function verifyInitialRuntime(contents) {
+    await requireInitialRuntimeInventory(
+      "/var/lib/latex-renderer/environment",
+      importServerSetupReview(contents).runtime.rendererImage,
+      { uid: 0, gid },
+    );
+  }
+  async function activateInitialRecoveryGuard() {
+    const unit = "latex-renderer-authentication-recovery.service";
+    if (kind === "initial" && !(await adapter.active(unit)))
+      systemctl("start", unit);
+  }
   const adapter = {
     kind,
-    async preflight(candidate) {
+    async validateReview(candidate) {
+      if (await authenticationChangeStatus())
+        throw Object.assign(new Error("Recover authentication first"), {
+          code: "RECOVERY_REQUIRED",
+        });
       const review = validateServerSetupReview(candidate);
       if (
         review.runtime.databasePath !== databasePath ||
@@ -477,6 +803,13 @@ export async function createInitialServerSetupHost(kind = "initial") {
         );
       const pending = await store.journal();
       const env = await store.read(store.slot("environment"));
+      if (
+        kind === "initial" &&
+        !/^sha256:[a-f0-9]{64}$/.test(review.runtime.rendererImage)
+      )
+        throw new Error(
+          "First installation requires a local immutable Runtime image ID",
+        );
       if (kind === "initial" && !pending && env !== null)
         throw new Error(
           "Use existing-host setup; never replace an initialized environment",
@@ -506,6 +839,21 @@ export async function createInitialServerSetupHost(kind = "initial") {
           throw new Error(
             "Ingress setup preserves existing auth, deployment mode and image",
           );
+        if (review.idle) serverIdleReviewEnvironment(review.idle, env);
+      }
+    },
+    async preflight(review, before, after) {
+      const pending = await store.journal();
+      const env = await store.read(store.slot("environment"));
+      const previousIngress =
+        kind === "ingress"
+          ? importServerSetupReview(env).deployment.ingress
+          : null;
+      const automatic = review.deployment.ingress.tlsProvider === "automatic";
+      const previousAutomatic = previousIngress?.tlsProvider === "automatic";
+      const lanUnits =
+        automatic || previousAutomatic ? [lanUnit, lanTimer, lanRenew] : [];
+      if (kind === "ingress") {
         const database = new DatabaseSync(databasePath, { readOnly: true });
         try {
           requireAuthenticationOwner(
@@ -542,9 +890,13 @@ export async function createInitialServerSetupHost(kind = "initial") {
           "--value",
           "latex-renderer-api.service",
         ),
-        review.deployment.ingress.mode === "standalone"
-          ? [...runtimeUnits, ingressUnit]
-          : runtimeUnits,
+        [
+          ...runtimeUnits,
+          ...(review.deployment.ingress.mode === "standalone"
+            ? [ingressUnit]
+            : []),
+          ...lanUnits,
+        ],
       );
       // Prepare recovery before acquiring the mutation lock during apply; it
       // must not start recursively inside a service's Requires dependency.
@@ -567,6 +919,10 @@ export async function createInitialServerSetupHost(kind = "initial") {
           const socket = await lstat(`/run/user/${workerUid}/docker.sock`);
           if (!socket.isSocket() || socket.uid !== workerUid)
             throw new Error("Rootless Docker is not prepared");
+          if (kind === "initial" && after) {
+            preflightInitialRuntime(release, review.runtime.rendererImage);
+            return;
+          }
           const inspected = command("/usr/sbin/runuser", [
             "-u",
             "latex-render-worker",
@@ -585,33 +941,48 @@ export async function createInitialServerSetupHost(kind = "initial") {
         },
         kind === "ingress" ? runtimeEnvironment(env) : {},
       );
-      if (review.deployment.ingress.tlsProvider === "automatic") {
-        for (const unit of [lanUnit, lanTimer, lanRenew])
-          if (
-            systemctl(
-              "show",
-              "--property=LoadState",
-              "--value",
-              unit,
-            ).trim() !== "loaded"
-          )
-            throw new Error("LAN HTTPS units are not prepared");
-      }
+      for (const unit of lanUnits)
+        if (
+          systemctl("show", "--property=LoadState", "--value", unit).trim() !==
+            "loaded" ||
+          !systemctl("show", "--property=Requires", "--value", unit)
+            .split(/\s+/)
+            .includes("latex-renderer-authentication-recovery.service")
+        )
+          throw new Error("LAN HTTPS units with recovery ordering required");
       verifyIngressInterface(review.deployment.ingress);
-      assertServerSetupSockets(
-        command("/usr/bin/ss", ["-H", "-ltn"]),
-        review.deployment.ingress,
-        {
-          fresh: kind === "initial",
-          requireInternal: kind === "ingress",
-          checkIngressPort: kind === "initial",
-          checkLanBackendPort:
-            review.deployment.ingress.tlsProvider === "automatic" &&
-            (kind === "initial" ||
-              importServerSetupReview(env).deployment.ingress.tlsProvider !==
-                "automatic"),
-        },
-      );
+      const ingressRepair =
+        kind === "ingress" &&
+        after &&
+        installationIngressNeedsRepair(before, after);
+      const lanBackendCgroup = previousAutomatic
+        ? serviceCgroup(ingressUnit)
+        : undefined;
+      const listenerChanged =
+        previousIngress &&
+        ingressListenerChanged(previousIngress, review.deployment.ingress);
+      const checkIngressPort =
+        kind === "initial" || listenerChanged || ingressRepair;
+      const sockets = command("/usr/bin/ss", [
+        "-H",
+        checkIngressPort || automatic ? "-ltne" : "-ltn",
+      ]);
+      const stoppingIngressCgroup =
+        previousIngress && checkIngressPort
+          ? serviceCgroup(previousAutomatic ? lanUnit : ingressUnit)
+          : undefined;
+      assertServerSetupSockets(sockets, review.deployment.ingress, {
+        fresh: kind === "initial",
+        requireInternal: kind === "ingress",
+        checkIngressPort,
+        stoppingIngressCgroup,
+        lanBackend: automatic
+          ? {
+              allowMissing: !previousAutomatic || ingressRepair,
+              managedCgroup: lanBackendCgroup,
+            }
+          : undefined,
+      });
       if (review.deployment.ingress.mode === "standalone") {
         if (
           systemctl(
@@ -627,24 +998,96 @@ export async function createInitialServerSetupHost(kind = "initial") {
           throw new Error(
             "Dedicated managed HTTPS service with recovery ordering required",
           );
-        if (kind === "ingress") {
+        if (kind === "ingress" && !ingressRepair) {
           if (!(await adapter.active(ingressUnit)))
             throw new Error("Existing HTTPS service must be active");
-          command("/usr/sbin/nginx", ["-t", "-c", nginxPath]);
         }
       } else if (!(await adapter.active("cloudflared.service")))
         throw new Error("Existing Cloudflare connector required");
       await checkServerSetupOidc(review);
       await keys.directory();
       await tickets.directory();
+      if (after && review.deployment.ingress.mode === "standalone")
+        await prepareServerSetupDirectory(
+          "/run/latex-renderer-ingress",
+          gid,
+          0o750,
+          rendererUid,
+        );
+      if (
+        kind === "initial" &&
+        after &&
+        review.deployment.ingress.mode === "standalone"
+      )
+        await preflightStagedInstallationIngress(after, (files) =>
+          validateStagedIngress(
+            files,
+            gid,
+            "latex-renderer-ingress-staged-check",
+          ),
+        );
       if (kind === "ingress") {
         await checkAuthenticationHealth(env, true);
-        await checkIngressHttpsHealth(
-          productionAuthenticationPlan(parseEnvironmentFile(env)).publicOrigin,
-        );
+        if (!ingressRepair)
+          await checkIngressHttpsHealth(
+            productionAuthenticationPlan(parseEnvironmentFile(env))
+              .publicOrigin,
+          );
+        if (before && after) {
+          return preflightIngressRecovery(
+            before,
+            after,
+            (files, staged) => {
+              const ingress = importServerSetupReview(files.environment)
+                .deployment.ingress;
+              if (staged) {
+                if (files !== after) {
+                  verifyIngressInterface(ingress);
+                  assertServerSetupSockets(sockets, ingress, {
+                    checkIngressPort: true,
+                    stoppingIngressCgroup,
+                    lanBackend: previousAutomatic
+                      ? { managedCgroup: lanBackendCgroup }
+                      : undefined,
+                  });
+                }
+                return validateStagedIngress(
+                  files,
+                  gid,
+                  files === after
+                    ? "latex-renderer-ingress-staged-check"
+                    : "latex-renderer-ingress-rollback-check",
+                );
+              }
+              verifyProductionIngressTls(ingress, gid);
+              command(
+                "/usr/bin/systemd-run",
+                serverSetupIngressCheckArgs(
+                  nginxPath,
+                  "latex-renderer-ingress-baseline-check",
+                ),
+              );
+            },
+            checkIngressHttpsHealth,
+            (files) =>
+              verifyRollbackKeylessAuthority(files, release, rendererUid, gid),
+          );
+        }
       }
     },
-    validateCredentials: (candidate, credentials) => {
+    validateCredentials: async (candidate, credentials, before) => {
+      if (
+        kind === "ingress" &&
+        candidate.deployment.ingress.tlsProvider === "custom" &&
+        !Object.hasOwn(credentials ?? {}, "tls")
+      )
+        credentials = {
+          ...credentials,
+          tls: {
+            certificate: before.certificate,
+            privateKey: before.privateKey,
+          },
+        };
       const checked = (
         kind === "initial"
           ? validateServerInitialInput
@@ -663,13 +1106,14 @@ export async function createInitialServerSetupHost(kind = "initial") {
       }
       return checked;
     },
-    units: (candidate) => [
-      ...(kind === "initial" ? managers : []),
-      ...(candidate.deployment.ingress.mode === "standalone"
-        ? [...runtimeUnits, ingressUnit]
-        : runtimeUnits.filter((unit) => !unit.includes("standalone-gateway"))),
-      ...(kind === "initial" ? maintenanceUnits : []),
-    ],
+    unchanged: installationSettingsUnchanged,
+    units: (candidate, before, after) =>
+      installationSetupUnits(
+        kind,
+        candidate,
+        kind === "ingress" &&
+          serverIdleChanged(before.environment, after.environment),
+      ),
     finalize: async (units) => {
       // Persistent activation happens only AFTER health and durable commit.
       // A crash here keeps a committed journal and retries enable, not owner DB.
@@ -692,7 +1136,63 @@ export async function createInitialServerSetupHost(kind = "initial") {
             { run: systemctl },
           );
     },
-    prepareServices: () => prepareHttpActivation("/opt/latex-renderer/current"),
+    prepareServices: async (files, units, beforeStart) => {
+      const source = "/opt/latex-renderer/current";
+      const values = runtimeEnvironment(files.environment);
+      if (managers.some((unit) => units?.includes(unit)))
+        prepareIdleActivation(source, {
+          run: systemctl,
+          values,
+          units: units.filter(httpSocketUnit),
+          beforeStart: beforeStart && kind === "ingress",
+        });
+      else prepareHttpActivation(source);
+      if (
+        kind === "initial" &&
+        beforeStart &&
+        runtimeMode(values) === "compact"
+      )
+        await verifyInitialRuntime(files.environment);
+    },
+    activateEngine: async (files, units) => {
+      const values = runtimeEnvironment(files.environment);
+      if (managers.some((unit) => units.includes(unit)))
+        activateIdleEngine(values);
+      // Compact uses the manager socket without the classic restore ExecStartPre.
+      // Publish the same inventory before starting consumers on first install.
+      if (kind === "initial" && runtimeMode(values) === "compact") {
+        command(
+          "/bin/sh",
+          [`${release}/deploy/scripts/restore-managed-runtime.sh`],
+          5 * 60_000,
+        );
+        await verifyInitialRuntime(files.environment);
+      }
+    },
+    finishServices: (files, units) => {
+      if (kind === "ingress" && managers.some((unit) => units?.includes(unit)))
+        finishIdleActivation(units.filter(httpSocketUnit), {
+          run: systemctl,
+          values: runtimeEnvironment(files.environment),
+        });
+    },
+    queueRecoveryActivation: () => queueSetupRecoveryActivation("ingress"),
+    operational: (unit) =>
+      httpSocketUnit(unit)
+        ? httpServiceStatus(unit, { run: systemctl }).operational
+        : systemctl(
+            "show",
+            "--property=ActiveState",
+            "--value",
+            unit,
+          ).trim() === "active",
+    verifyActivation: (files, units) => {
+      if (managers.some((unit) => units.includes(unit)))
+        verifyIdleActivation({
+          run: systemctl,
+          values: runtimeEnvironment(files.environment),
+        });
+    },
     active(unit) {
       if (
         unit === ingressUnit &&
@@ -730,13 +1230,7 @@ export async function createInitialServerSetupHost(kind = "initial") {
       return controlService("stop", unit, { run: systemctl });
     },
     start: async (unit) => {
-      if (
-        kind === "initial" &&
-        !(await adapter.active(
-          "latex-renderer-authentication-recovery.service",
-        ))
-      )
-        systemctl("start", "latex-renderer-authentication-recovery.service");
+      await activateInitialRecoveryGuard();
       const result = controlService("start", unit, { run: systemctl });
       if (unit === ingressUnit) {
         const bytes = await store.read(store.slot("environment"));
@@ -827,53 +1321,57 @@ export async function createInitialServerSetupHost(kind = "initial") {
         pepper.fill(0);
       }
     },
-    async files(review, credentials) {
+    files(review, credentials, before) {
       const result = {
         environment: serverSetupEnvironmentFile(
           kind,
-          kind === "ingress" ? await store.read(store.slot("environment")) : "",
+          kind === "ingress" ? before.environment : "",
           review,
           workerUid,
         ),
         oidcSecret:
           kind === "ingress"
-            ? await store.read(store.slot("oidcSecret"))
+            ? before.oidcSecret
             : (credentials.oidcClientSecret ?? null),
         updateEnv:
           kind === "initial"
             ? `UPDATE_DEPLOY_USER=${credentials.deploymentUser}\n`
-            : await store.read(store.slot("updateEnv")),
+            : before.updateEnv,
       };
       const ingress = review.deployment.ingress;
       const automatic = ingress.tlsProvider === "automatic";
       if (ingress.mode === "standalone")
         Object.assign(result, {
           certificate: automatic
-            ? await store.read(store.slot("certificate"))
+            ? before.certificate
             : credentials.tls.certificate,
           privateKey: automatic
-            ? await store.read(store.slot("privateKey"))
+            ? before.privateKey
             : credentials.tls.privateKey,
-          nginx: `# Managed LaTeX Renderer HTTPS; independent of co-hosted nginx.service.\n# systemd sets the same non-root master/worker identity.\nworker_processes 1;\npid /run/latex-renderer-ingress/nginx.pid;\nerror_log stderr warn;\nevents { worker_connections 256; }\nhttp {\naccess_log off;\ninclude /etc/nginx/mime.types;\nclient_body_temp_path /var/lib/latex-renderer/ingress/client;\nproxy_temp_path /var/lib/latex-renderer/ingress/proxy;\n${automatic ? renderLanHttpsBackendNginx(ingress, ingress.lanHttps.provider) : renderServerIngressNginx(ingress)}\n}\n`,
+          nginx: renderIngressConfiguration(ingress),
         });
       if (automatic) {
-        result.lanConfig =
-          JSON.stringify({
-            format: 1,
-            role: "client",
-            stateDirectory: lanStateRoot,
-            provider: ingress.lanHttps.provider,
-            issuerId: ingress.lanHttps.issuerId,
-            termsAccepted: ingress.lanHttps.termsAccepted,
-            allowedNetworks: ingress.allowedNetworks,
-            invitationFile: lanStateRoot + "/invitation.json",
-          }) + "\n";
+        result.lanConfig = JSON.stringify(lanConfiguration(ingress)) + "\n";
+        const previous =
+          kind === "ingress"
+            ? importServerSetupReview(before.environment).deployment.ingress
+                .lanHttps
+            : undefined;
         result.lanInvitation =
-          JSON.stringify({ invitationCode: credentials.lanInvitation ?? "" }) +
-          "\n";
-      } else if ((await store.read(store.slot("lanConfig"))) !== null) {
+          kind === "ingress" &&
+          credentials.lanInvitation === undefined &&
+          previous?.issuerId === ingress.lanHttps.issuerId &&
+          previous?.provider?.provider === ingress.lanHttps.provider.provider &&
+          previous?.provider?.serverOrigin ===
+            ingress.lanHttps.provider.serverOrigin
+            ? before.lanInvitation
+            : JSON.stringify({
+                invitationCode: credentials.lanInvitation ?? "",
+              }) + "\n";
+      } else if (Object.hasOwn(before, "lanConfig")) {
         result.lanConfig = null;
-        result.lanInvitation = null;
+        result.lanInvitation =
+          before.lanConfig === null ? before.lanInvitation : null;
       }
       return result;
     },
@@ -920,13 +1418,17 @@ export async function createInitialServerSetupHost(kind = "initial") {
           files.lanInvitation ?? JSON.stringify({ invitationCode: "" }),
           { timeoutMs: 60000 },
         );
-        if (!beforeStart)
+        if (!beforeStart) {
+          // Renewal also requires the guard. On initial resume, hand off the
+          // published owner-ready state before queuing the first consumer.
+          await activateInitialRecoveryGuard();
           await runServerSetupChild(
             "/usr/bin/systemctl",
             ["start", lanRenew],
             "",
             { timeoutMs: 660000 },
           );
+        }
       }
       if (review.deployment.ingress.mode === "standalone") {
         verifyProductionIngressTls(review.deployment.ingress, gid);
@@ -946,12 +1448,7 @@ export async function createInitialServerSetupHost(kind = "initial") {
       // Type=simple is active before Node has opened its listeners. Allow the
       // bounded readiness checks to finish before verifying socket exposure.
       await checkAuthenticationHealth(files.environment, true);
-      if (kind === "initial")
-        await requireInitialRuntimeInventory(
-          "/var/lib/latex-renderer/environment",
-          review.runtime.rendererImage,
-          { uid: 0, gid },
-        );
+      if (kind === "initial") await verifyInitialRuntime(files.environment);
       if (review.deployment.ingress.tlsProvider === "automatic")
         for (const unit of [lanUnit, lanTimer])
           if (!(await adapter.active(unit)))
@@ -971,10 +1468,16 @@ export async function createInitialServerSetupHost(kind = "initial") {
       await checkIngressHttpsHealth(
         review.deployment.authentication.deployment.publicOrigin,
       );
+      const automatic = review.deployment.ingress.tlsProvider === "automatic";
       assertServerSetupSockets(
-        command("/usr/bin/ss", ["-H", "-ltn"]),
+        command("/usr/bin/ss", ["-H", automatic ? "-ltne" : "-ltn"]),
         review.deployment.ingress,
-        { requireInternal: true },
+        {
+          requireInternal: true,
+          lanBackend: automatic
+            ? { managedCgroup: serviceCgroup(ingressUnit) }
+            : undefined,
+        },
       );
     },
   };
@@ -986,48 +1489,34 @@ export async function createInitialServerSetupHost(kind = "initial") {
       await lock.release();
     }
   }
-  const defaults = validateServerSetupReview({
-    format: 4,
-    deployment: {
-      format: 3,
-      authentication: {
-        format: 2,
-        deployment: {
-          mode: "standalone",
-          publicOrigin: "https://renderer.example.test",
-          rendererPublicUrl: "https://renderer.example.test",
-        },
-        authentication: {
-          backend: "native",
-          passwordEnabled: true,
-          oidcEnabled: false,
-        },
+  async function inspect(candidate, credentials) {
+    const { envelope, before, pending } = await inspectInstallation(
+      store,
+      adapter,
+      candidate,
+      {
+        readOnly: true,
       },
-      ingress: {
-        format: 1,
-        mode: "standalone",
-        publicOrigin: "https://renderer.example.test",
-        accessScope: "local",
-        tlsProvider: "custom",
-        listenAddress: "127.0.0.1",
-      },
-    },
-    runtime: {
-      databasePath,
-      storageRoot: "/var/lib/latex-renderer/storage",
-      rendererImage: /^sha256:[a-f0-9]{64}$/.test(
-        process.env.N624_INITIAL_RUNTIME ?? "",
-      )
-        ? process.env.N624_INITIAL_RUNTIME
-        : `sha256:${"0".repeat(64)}`,
-      limits: Object.fromEntries(
-        Object.entries(SERVER_RUNTIME_LIMITS).map(([name, [, value]]) => [
-          name,
-          value,
-        ]),
-      ),
-    },
-  });
+    );
+    const checked = await adapter.validateCredentials(
+      candidate,
+      credentials,
+      before,
+    );
+    const after = adapter.files(candidate, checked, before);
+    const unchanged = kind === "ingress" && adapter.unchanged(before, after);
+    return {
+      envelope,
+      pendingId: pending?.id ?? null,
+      ...(kind === "ingress"
+        ? { current: importServerSetupReview(before.environment) }
+        : {}),
+      unchanged,
+      units: unchanged ? [] : adapter.units(candidate, before, after),
+      credentialChanges: installationCredentialChanges(before, after),
+      generatedConfigChanges: installationGeneratedConfigChanges(before, after),
+    };
+  }
   return Object.freeze({
     scope:
       kind === "initial" ? "initial-prepared-host" : "ingress-prepared-host",
@@ -1037,16 +1526,30 @@ export async function createInitialServerSetupHost(kind = "initial") {
         ? importServerSetupReview(pending.after.environment)
         : kind === "ingress"
           ? importServerSetupReview(await store.read(store.slot("environment")))
-          : defaults;
+          : initialServerSetupDefaults(process.env.N624_INITIAL_RUNTIME);
     },
     preview: (review) =>
-      locked(() => reviewInstallation(store, adapter, review)),
+      reviewInstallation(store, adapter, review, { readOnly: true }),
+    inspect,
     apply: (envelope, credentials) =>
       locked(() => applyInstallation(store, adapter, envelope, credentials)),
-    recover: async (beforeStart = false) => {
+    applyConfirmed: (candidate, credentials, confirm) =>
+      locked(async () => {
+        const reviewed = await inspect(candidate, credentials);
+        await confirm(reviewed);
+        if (!reviewed.unchanged)
+          await prepareServerSetupDirectory(journalRoot, 0, 0o700);
+        return applyInstallation(
+          store,
+          adapter,
+          reviewed.envelope,
+          credentials,
+        );
+      }),
+    recover: async (beforeStart = false, activationOnly = false) => {
       try {
         return await locked(() =>
-          recoverInstallation(store, adapter, beforeStart),
+          recoverInstallation(store, adapter, beforeStart, activationOnly),
         );
       } catch (error) {
         // Reactivating a failed boot guard during initial apply must not acquire

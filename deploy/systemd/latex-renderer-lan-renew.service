@@ -1,7 +1,8 @@
 [Unit]
 Description=Renew LaTeX Renderer installation LAN certificate
-After=network-online.target
+After=network-online.target latex-renderer-authentication-recovery.service
 Wants=network-online.target
+Requires=latex-renderer-authentication-recovery.service
 ConditionPathExists=/etc/latex-renderer/lan-https-client.json
 
 [Service]
