@@ -51,16 +51,16 @@
 | 実効値・設定元・ホスト既定値を表示                 |  ○   |      ○       |    ○    | `system config`。設定キーは下表。                                                                                                                                                           |
 | 実効設定を上書き                                   |  ○   |      ○       |    ○    | `system config set`、または管理Webの「編集」。                                                                                                                                              |
 | 上書きを解除してホスト既定値に戻す                 |  ○   |      ○       |    ○    | `system config reset <key> --reason <reason> --yes`、または管理Webの「ホスト既定値に戻す」。                                                                                                |
-| 保守モードの確認・開始・終了                       |  ○   |      ○       |    ○    | `maintenance status`、`enable`、`disable`。                                                                                                                                                 |
-| Workerの状態・pause・resume・drain                 |  ○   |      ○       |    ○    | `worker status`、`pause`、`resume`、`drain`。                                                                                                                                               |
-| チケット署名鍵の一覧・失効                         |  ○   |      ○       |    ○    | `ticket-keys list`、`revoke`。                                                                                                                                                              |
+| 保守モードの確認・開始・終了                       |  ○   |      ○       |    ○    | `maintenance status`、`maintenance enable`、`maintenance disable`。                                                                                                                                                 |
+| Workerの状態・pause・resume・drain                 |  ○   |      ○       |    ○    | `worker status`、`worker pause`、`worker resume`、`worker drain`。                                                                                                                                               |
+| チケット署名鍵の一覧・失効                         |  ○   |      ○       |    ○    | `ticket-keys list`、`ticket-keys revoke`。                                                                                                                                                              |
 | 監査ログの表示・検索                               |  ○   |      ○       |    ○    | `audit list`。両方で絞り込み・ページ送りが可能。                                                                                                                                            |
 | 定期バックアップの状態・最終検証の表示             |  ○   |      ○       |    ○    | `backup status`。                                                                                                                                                                           |
 | バックアップ作成・検証を要求                       |  ○   |      ○       |    ○    | `backup create`、`backup verify`。                                                                                                                                                          |
 | バックアップの保持日数・世代数・容量上限の確定     |  ○   |      ○       |    ○    | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップ保持」。確定時にローカルのバックアップを整理。                                                    |
 | バックアップの削除候補・容量予算・保持超過の確認   |  ○   |      ○       |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップ保持」。実行頻度、空き容量、最新のローカルバックアップ、前回の整理結果も表示。 |
 | バックアップから本番DBを復元                       |  ×   |      ×       |    ×    | 権限を持つ運用者向けの[復旧手順](public/backups.md)を使用。                                                                                                                                 |
-| TeX環境の状態・イメージ・言語一覧                  |  ○   |      ○       |    ○    | `tex status`、`images`、`languages`。                                                                                                                                                       |
+| TeX環境の状態・イメージ・言語一覧                  |  ○   |      ○       |    ○    | `tex status`、`tex images`、`tex languages`。                                                                                                                                                       |
 | TeX環境の国設定・解除                              |  ○   |      ○       |    ○    | `tex country set`、`tex country clear`。                                                                                                                                                    |
 | TeX環境のパッケージ・フォント検索                  |  ○   |      ○       |    ○    | `tex packages`、`tex fonts`。                                                                                                                                                               |
 | TeX環境の適用・ロールバック                        |  ○   |      ○       |    ○    | `tex apply`、`tex rollback`。                                                                                                                                                               |
@@ -72,6 +72,10 @@
 | アプリを更新・ロールバック                         |  ○   |      ○       |    ○    | `update apply`、`update rollback`。                                                                                                                                                         |
 | アプリ更新の操作結果・ログを確認                   |  ○   |      ○       |    ○    | `update operation`。                                                                                                                                                                        |
 | 管理対象Node.jsとCorepackの版・候補・切替結果      |  ○   |      ○       |    ○    | `update status` のツールチェーン情報。適用は対応するAPT更新で自動実行。                                                                                                                     |
+
+管理 CLI の各 HTTP 操作は [Admin OpenAPI](../openapi/admin.openapi.yaml) と
+[Renderer OpenAPI](../openapi/renderer.openapi.yaml) の `x-admin-cli` に対応します。CLI から使わない Admin API 操作には、その理由を記載しています。
+`auth login` はローカルに資格情報を保存するコマンドです。
 
 ### 管理Webと管理CLIで変更できる実効設定
 
