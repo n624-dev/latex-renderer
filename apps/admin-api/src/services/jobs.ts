@@ -8,6 +8,7 @@ import {
   registerReservedRender,
   registerWholeRenderRetry,
   requireReadyRenderSource,
+  assertMinimumFreeStorage,
   assertSourceWritable,
   createSourceReference,
   assertUserStorageQuota,
@@ -509,6 +510,11 @@ export class AdminJobsService {
     });
     try {
       this.deps.database.transaction(() => {
+        assertMinimumFreeStorage(
+          this.deps.storageRoot,
+          this.deps.minFreeStorageBytes,
+          this.deps.readFreeStorageBytes,
+        );
         assertUserStorageQuota(
           this.deps.database,
           identity.user_id,
