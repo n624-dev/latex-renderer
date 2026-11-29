@@ -27,8 +27,11 @@ identities; no switch resets an owner or regenerates existing credentials.
 
 ## Prepare and review
 
-Prepare an active Owner for the target method and stage any OIDC client secret
-with [the reviewed Owner preparation command](server-settings-wizard.md#existing-owner-preparation).
+Open existing-host Setup Web or CUI and choose a target sign-in method in the
+Authentication category. When the target policy requires Owner preparation,
+the wizard collects the explicit credential and runs preparation before the
+switch. For automation, use the
+[reviewed Owner preparation command](server-settings-wizard.md#existing-owner-preparation).
 Keep old credentials until private-window login succeeds. The OIDC redirect
 URI remains `PUBLIC_ORIGIN/auth/oidc/callback`.
 
@@ -171,4 +174,4 @@ real SIGKILL followed by reopened-store recovery. Native Password/signed OIDC
 login passes through the shared public environment factory and real Admin/Remote
 MCP routes. Existing browser tests check method visibility and escaping.
 No test certifies production root/systemd, a real external IdP, Cloudflare
-policy, TLS, or the unfinished CUI/Web server wizard.
+policy, or production TLS.
