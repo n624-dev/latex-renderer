@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { createDashboard } from "../apps/admin-web/src/browser/admin/dashboard.js";
+import { createSystem } from "../apps/admin-web/src/browser/admin/system.js";
 
 it(
   "reports a future database heartbeat as unavailable without a host status reader",
@@ -204,3 +205,55 @@ describe("admin system status and dashboard contract", () => {
     },
   );
 });
+
+it.each([
+  ["activation_wait", "起動待ち"],
+  ["service_failed", "サービス障害"],
+  [undefined, "利用不可"],
+  ["unknown", "利用不可"],
+] as const)(
+  "shows Worker reason %s on both admin views",
+  async (reason, label) => {
+    const status = {
+      maintenance: "normal",
+      worker: "running",
+      writeEnabled: true,
+      rendering: { operational: false, state: "unavailable", reason },
+    };
+    const view = {
+      adminMessage: japaneseAdminMessage,
+      locale: "ja",
+      me: { role: "admin" },
+      out: { innerHTML: "" },
+      request: (path: string) =>
+        Promise.resolve(
+          path === "/system/status"
+            ? status
+            : { items: [], total: 0, verificationKids: [] },
+        ),
+      esc: String,
+      displayLabel: String,
+      section: (_heading: string, content: string) => content,
+      table: () => "",
+      bindAction: () => {},
+      details: () => {},
+      fmt: String,
+      jobLabel: String,
+    };
+    await createDashboard(view).dashboard();
+    expect(view.out.innerHTML).toContain(`<dd>${label}</dd>`);
+    expect(view.out.innerHTML).toContain(">要確認</span>");
+
+    const systemJson = { textContent: "" };
+    vi.stubGlobal("document", {
+      querySelector: (selector: string) =>
+        selector === "#system-json" ? systemJson : null,
+    });
+    try {
+      await createSystem(view).system();
+      expect(view.out.innerHTML).toContain(`<dd>${label}</dd>`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
