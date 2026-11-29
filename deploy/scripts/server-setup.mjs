@@ -1,23 +1,44 @@
 #!/usr/bin/env node
 import { isMainModule } from "./is-main-module.mjs";
+import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
-import { validateServerSetupReview } from "../../packages/server-setup-core/src/index.mjs";
+import { promisify } from "node:util";
+import {
+  importServerSetupReview,
+  validateServerSetupReview,
+} from "../../packages/server-setup-core/src/index.mjs";
 import { runServerSetupCui } from "./server-setup-cui.mjs";
 import { startServerSetupWeb } from "./server-setup-web.mjs";
-import { createInitialServerSetupHost } from "./server-setup-initial-host.mjs";
+import {
+  controlledServerSetupRelease,
+  createInitialServerSetupHost,
+} from "./server-setup-initial-host.mjs";
 import { prepareServerApplication } from "./server-setup-prepare.mjs";
-import { importServerSetupReview } from "../../packages/server-setup-core/src/index.mjs";
-
 import {
   createExistingSetupWizardHost,
   readSetupHost,
 } from "./server-setup-operations.mjs";
-import { controlledServerSetupRelease } from "./server-setup-initial-host.mjs";
 import { createAuthenticationChangeHost } from "./configure-authentication.mjs";
+
+const command = promisify(execFile);
+const setupEntry = "deploy/scripts/server-setup.mjs";
+const maxPreparedHostMessageBytes = 1024 * 1024;
+const preparedHostActions = ["--inspect", "--setup-apply", "--recover"];
+const preparedHostErrorCodes = new Set([
+  "SETTINGS_CHANGED",
+  "RECOVERY_REQUIRED",
+  "OWNER_NOT_READY",
+  "OWNER_ALREADY_PREPARED",
+  "ACTIVE_OIDC_PROVIDER",
+  "OIDC_SECRET_PATH_MIGRATION_REQUIRED",
+  "OIDC_SECRET_REQUIRED",
+  "OWNER_PREPARATION_COMMITTED",
+  "OWNER_PREPARATION_INDETERMINATE",
+]);
 
 async function requireRootParents(path, uid = 0) {
   for (let parent = path; ; parent = dirname(parent)) {
@@ -60,8 +81,51 @@ export async function createPreparedServerSetupHost() {
   if (process.geteuid?.() !== 0)
     throw new Error("Server setup must run as root");
   await requireRootParents("/etc/latex-renderer");
-  await serverSetupChildEnvironment(process.env.NODE_EXTRA_CA_CERTS);
+  const environment = await serverSetupChildEnvironment(
+    process.env.NODE_EXTRA_CA_CERTS,
+  );
   const release = await controlledServerSetupRelease();
+  const entry = join(release, setupEntry);
+  const info = await lstat(entry);
+  if (!info.isFile() || info.uid !== 0 || info.mode & 0o022)
+    throw new Error("The installed setup entrypoint must be root controlled");
+
+  async function run(action, input) {
+    let reply;
+    try {
+      const request = JSON.stringify(input);
+      const operation = command(
+        process.execPath,
+        [entry, "--existing-operation", action],
+        {
+          // Recovery uses the same Worker drain/readiness budget as apply.
+          timeout: ["--setup-apply", "--recover"].includes(action)
+            ? 25 * 60_000
+            : 30_000,
+          maxBuffer: maxPreparedHostMessageBytes,
+          env: {
+            ...environment,
+            ...(process.env.NODE_USE_SYSTEM_CA === "1"
+              ? { NODE_USE_SYSTEM_CA: "1" }
+              : {}),
+          },
+        },
+      );
+      // The review and Owner credentials travel over the private pipe.
+      operation.child.stdin?.on("error", () => {}).end(request);
+      reply = JSON.parse((await operation).stdout);
+    } catch {
+      throw new Error(
+        "Prepared host operation failed; inspect private recovery state",
+      );
+    }
+    if (preparedHostErrorCodes.has(reply.code))
+      throw Object.assign(new Error("Prepared host operation failed"), {
+        code: reply.code,
+      });
+    return reply.result;
+  }
+
   async function current() {
     const { store } = createAuthenticationChangeHost();
     const journal = await store.journal();
@@ -70,11 +134,54 @@ export async function createPreparedServerSetupHost() {
       : (await readSetupHost()).current;
   }
   validateServerSetupReview(await current());
-  return createExistingSetupWizardHost(release, current);
+  const host = createExistingSetupWizardHost(release, current);
+  return Object.freeze({
+    ...host,
+    preview: (candidate, preparation) =>
+      run("--inspect", { candidate, preparation }),
+    apply: (review) => run("--setup-apply", review),
+    recover: () => run("--recover"),
+  });
+}
+
+async function runPreparedHostOperation(action) {
+  if (process.geteuid?.() !== 0 || !preparedHostActions.includes(action))
+    throw new Error("Invalid prepared host operation");
+  const release = await controlledServerSetupRelease();
+  if (import.meta.filename !== join(release, setupEntry))
+    throw new Error("Prepared host release changed");
+  const host = createExistingSetupWizardHost(release);
+  let result;
+  try {
+    if (action === "--recover") {
+      result = await host.recover();
+    } else {
+      const chunks = [];
+      let length = 0;
+      for await (const chunk of process.stdin) {
+        length += chunk.length;
+        if (length > maxPreparedHostMessageBytes)
+          throw new Error("Setup request too large");
+        chunks.push(chunk);
+      }
+      const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      result =
+        action === "--inspect"
+          ? await host.preview(input.candidate, input.preparation)
+          : await host.apply(input);
+    }
+  } catch (error) {
+    if (!preparedHostErrorCodes.has(error.code)) throw error;
+    process.stdout.write(JSON.stringify({ code: error.code }));
+    return;
+  }
+  process.stdout.write(JSON.stringify({ result }));
 }
 
 async function main() {
   const [mode, scope, ...rest] = process.argv.slice(2);
+  if (mode === "--existing-operation" && rest.length === 0)
+    return runPreparedHostOperation(scope);
   if (
     !["--cui", "--web"].includes(mode) ||
     !["--existing", "--initial", "--ingress"].includes(scope)
