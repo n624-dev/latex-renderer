@@ -36,7 +36,12 @@ import {
   structuredErrorsSchema,
   type StructuredErrors,
 } from "@latex-renderer/contracts";
-import { AppError, DEFAULT_RESOURCE_LIMITS, type ResourceLimits } from "@latex-renderer/shared";
+import {
+  abortable,
+  AppError,
+  DEFAULT_RESOURCE_LIMITS,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
 import {
   listValidatedSourceFiles,
   validateEntrypointPath,
@@ -47,8 +52,8 @@ import yazl from "yazl";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
 import { pollUntilTerminal } from "./polling.js";
+import { withClientOperationDeadline } from "./operation-deadline.js";
 import {
-  abortable,
   createJobTicketAccess,
   type JobTicketAccess,
 } from "./job-ticket-access.js";
@@ -62,14 +67,16 @@ export { ensureSecureDirectory } from "./output-safety.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";
 export { openLocalTarget } from "./open-local-target.js";
-export { withClientOperationDeadline } from "./operation-deadline.js";
+export { withClientOperationDeadline };
 export {
   renderEngineSchema,
   type RenderEngine,
 } from "@latex-renderer/contracts";
 
 export interface ClientTransport {
-  sourceLimits?(options?: { signal?: AbortSignal | undefined }): Promise<ResourceLimits | undefined>;
+  sourceLimits?(options?: {
+    signal?: AbortSignal | undefined;
+  }): Promise<ResourceLimits | undefined>;
   preparePreview?(
     jobId: string,
     page: number,
@@ -183,6 +190,9 @@ interface RenderSubmissionOptions extends ClientCoreOptions {
   /** Reuse with the same render inputs after a lost Job submission reply. */
   idempotencyKey?: string | undefined;
 }
+
+export const renderIdempotencyKeyPattern =
+  /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
 
 export interface RenderOptions extends RenderSubmissionOptions {
   entrypoint?: string;
@@ -385,13 +395,15 @@ export async function compileProjectPdf(
     }
   } catch (error) {
     if (jobId === undefined) throw error;
-    const reason: unknown = options.signal?.reason;
-    const cause = reason instanceof AppError ? reason : error;
+    const cause =
+      renderAbortReason(options.signal) ??
+      (error instanceof AppError ? error : undefined);
     throw new AppError(
-      cause instanceof AppError ? cause.code : "PDF_PUBLICATION_FAILED",
-      `${cause instanceof Error ? cause.message : "PDF could not be saved"} (job ${jobId})`,
-      cause instanceof AppError ? cause.status : 500,
-      { jobId },
+      cause?.code ?? "PDF_PUBLICATION_FAILED",
+      cause?.message ??
+        `${error instanceof Error ? error.message : "PDF could not be saved"} (job ${jobId})`,
+      cause?.status ?? 500,
+      { ...cause?.details, jobId },
     );
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
@@ -459,15 +471,42 @@ export async function readAcceptedJob(
   signal?: AbortSignal,
 ): Promise<JobResponse> {
   try {
-    signal?.throwIfAborted();
-    return await client.job(ticket.jobId, ticket.jobTicket, { signal });
-  } catch (cause) {
-    throw new AppError(
-      cause instanceof AppError ? cause.code : "RENDER_STATUS_UNAVAILABLE",
-      `Job ${ticket.jobId} was accepted. Check its status before submitting again.`,
-      cause instanceof AppError ? cause.status : 503,
-      { jobId: ticket.jobId, lastStatus: null },
+    return await abortable(signal, () =>
+      client.job(ticket.jobId, ticket.jobTicket, { signal }),
     );
+  } catch (error) {
+    const reason = renderAbortReason(signal);
+    const cause = reason ?? (error instanceof AppError ? error : undefined);
+    throw new AppError(
+      cause?.code ?? "RENDER_STATUS_UNAVAILABLE",
+      reason?.message ??
+        `Job ${ticket.jobId} was accepted. Check its status before submitting again.`,
+      cause?.status ?? 503,
+      { ...cause?.details, jobId: ticket.jobId, lastStatus: null },
+    );
+  }
+}
+
+function renderAbortReason(signal: AbortSignal | undefined) {
+  const reason: unknown = signal?.reason;
+  if (reason instanceof AppError) return reason;
+  // Callers can supply errors from a different copy of the shared package.
+  if (
+    reason instanceof Error &&
+    "code" in reason &&
+    typeof reason.code === "string"
+  ) {
+    const status =
+      "status" in reason && typeof reason.status === "number"
+        ? reason.status
+        : 499;
+    const details =
+      "details" in reason &&
+      typeof reason.details === "object" &&
+      reason.details !== null
+        ? { ...reason.details }
+        : undefined;
+    return new AppError(reason.code, reason.message, status, details);
   }
 }
 
@@ -478,6 +517,42 @@ export function acceptedJobRecovery(error: unknown) {
     return undefined;
   const status = JobStatusSchema.safeParse(details?.lastStatus);
   return { jobId, lastStatus: status.success ? status.data : null };
+}
+
+export function renderFailureRecovery(error: unknown) {
+  const accepted = acceptedJobRecovery(error);
+  const { admissionUncertain, idempotencyKey, sourceId } =
+    (error instanceof AppError ? error.details : undefined) ?? {};
+  if (
+    admissionUncertain !== true ||
+    typeof idempotencyKey !== "string" ||
+    !renderIdempotencyKeyPattern.test(idempotencyKey)
+  )
+    return accepted;
+  return {
+    ...accepted,
+    admissionUncertain: true as const,
+    idempotencyKey,
+    ...(typeof sourceId === "string" && /^source_[a-f0-9]{32}$/.test(sourceId)
+      ? { sourceId }
+      : {}),
+  };
+}
+
+export function renderRecoveryMessage(recovery?: {
+  admissionUncertain?: true | undefined;
+  idempotencyKey?: string | undefined;
+  sourceId?: string | undefined;
+  jobId?: string | undefined;
+}) {
+  const { admissionUncertain, idempotencyKey, sourceId, jobId } =
+    recovery ?? {};
+  if (admissionUncertain && idempotencyKey) {
+    const check = jobId ? `Check Job ${jobId}` : "Check by Job ID if known";
+    const source = sourceId ? ` for Source ${sourceId}` : "";
+    return `Job admission is uncertain. ${check}, or replay the same render request${source} with idempotency key ${idempotencyKey} within 24 hours of submission.`;
+  }
+  if (jobId) return `Check the status of Job ${jobId} before submitting again.`;
 }
 
 export async function renderSource(
@@ -531,15 +606,15 @@ async function completeAcceptedRender(
     );
     return { job, outputDirectory, artifacts };
   } catch (error) {
-    const reason: unknown = options.signal?.reason;
-    const cause = reason instanceof AppError ? reason : error;
+    const cause =
+      renderAbortReason(options.signal) ??
+      (error instanceof AppError ? error : undefined);
     throw new AppError(
-      cause instanceof AppError ? cause.code : "RENDER_INTERRUPTED",
-      cause instanceof AppError
-        ? cause.message
-        : "Local rendering workflow was interrupted after the server accepted the Job",
-      cause instanceof AppError ? cause.status : 500,
-      { jobId: ticket.jobId, lastStatus },
+      cause?.code ?? "RENDER_INTERRUPTED",
+      cause?.message ??
+        "Local rendering workflow was interrupted after the server accepted the Job",
+      cause?.status ?? 500,
+      { ...cause?.details, jobId: ticket.jobId, lastStatus },
     );
   }
 }
@@ -724,7 +799,10 @@ async function prepareInputArchive(
         maxDepth: 10,
         maxNameLength: 200,
       });
-      assertExtractedSize(files.reduce((total, file) => total + file.size, 0), limits);
+      assertExtractedSize(
+        files.reduce((total, file) => total + file.size, 0),
+        limits,
+      );
     }
     return {
       source: {
@@ -742,14 +820,28 @@ async function prepareInputArchive(
   );
 }
 
-function assertArchiveSize(bytes: number, limits: Readonly<ResourceLimits> | undefined): void {
+function assertArchiveSize(
+  bytes: number,
+  limits: Readonly<ResourceLimits> | undefined,
+): void {
   if (limits && bytes > limits.maxUploadBytes)
-    throw new AppError("ARCHIVE_TOO_LARGE", `Source ZIP exceeds ${limits.maxUploadBytes} bytes`, 400);
+    throw new AppError(
+      "ARCHIVE_TOO_LARGE",
+      `Source ZIP exceeds ${limits.maxUploadBytes} bytes`,
+      400,
+    );
 }
 
-function assertExtractedSize(bytes: number, limits: Readonly<ResourceLimits>): void {
+function assertExtractedSize(
+  bytes: number,
+  limits: Readonly<ResourceLimits>,
+): void {
   if (bytes > limits.maxExtractedBytes)
-    throw new AppError("PROJECT_TOO_LARGE", `Project files exceed ${limits.maxExtractedBytes} bytes`, 400);
+    throw new AppError(
+      "PROJECT_TOO_LARGE",
+      `Project files exceed ${limits.maxExtractedBytes} bytes`,
+      400,
+    );
 }
 
 async function reserveAndUploadSource(
@@ -759,17 +851,19 @@ async function reserveAndUploadSource(
   options: RenderSubmissionOptions,
   { forRender }: { forRender?: boolean } = {},
 ): Promise<UploadedSource> {
-  options.signal?.throwIfAborted();
-  const ticket = await client.createSource(
-    source.size,
-    source.sha256,
-    options.idempotencyKey ?? randomUUID(),
-    { signal: options.signal, ...(forRender ? { forRender } : {}) },
-  );
-  if (ticket.uploadRequired)
-    await client.uploadSource(ticket, zipPath, source.size, {
-      signal: options.signal,
-    });
+  const { signal } = options;
+  const ticket = await abortable(signal, async () => {
+    const ticket = await client.createSource(
+      source.size,
+      source.sha256,
+      options.idempotencyKey ?? randomUUID(),
+      { signal, ...(forRender ? { forRender } : {}) },
+    );
+    signal?.throwIfAborted();
+    if (ticket.uploadRequired)
+      await client.uploadSource(ticket, zipPath, source.size, { signal });
+    return ticket;
+  });
   options.onEvent?.({
     type: "source.ready",
     sourceId: ticket.sourceId,
@@ -782,7 +876,7 @@ async function reserveAndUploadSource(
   };
 }
 
-function startSourceJob(
+async function startSourceJob(
   client: ClientTransport,
   sourceId: string,
   entrypoint: string,
@@ -794,14 +888,49 @@ function startSourceJob(
   }: RenderSubmissionOptions,
 ): Promise<SourceRenderResponse> {
   signal?.throwIfAborted();
-  return client.createSourceJob(
-    sourceId,
-    entrypoint,
-    idempotencyKey,
-    outputs,
-    engine,
-    { signal },
-  );
+  if (!renderIdempotencyKeyPattern.test(idempotencyKey))
+    throw new AppError(
+      "INVALID_IDEMPOTENCY_KEY",
+      "Invalid render idempotency key",
+      400,
+    );
+  try {
+    return await abortable(signal, () =>
+      client.createSourceJob(
+        sourceId,
+        entrypoint,
+        idempotencyKey,
+        outputs,
+        engine,
+        { signal },
+      ),
+    );
+  } catch (error) {
+    const cause =
+      renderAbortReason(signal) ??
+      (error instanceof AppError ? error : undefined);
+    if (
+      !signal?.aborted &&
+      cause &&
+      cause.status < 500 &&
+      cause.status !== 408 &&
+      !["IDEMPOTENCY_INCOMPLETE", "IDEMPOTENCY_IN_PROGRESS"].includes(cause.code)
+    )
+      throw error;
+    const accepted = acceptedJobRecovery(error) ?? acceptedJobRecovery(cause);
+    throw new AppError(
+      cause?.code ?? "RENDER_ADMISSION_UNCERTAIN",
+      cause?.message ?? "The server did not return a Job admission reply.",
+      cause?.status ?? 503,
+      {
+        ...cause?.details,
+        ...accepted,
+        admissionUncertain: true,
+        idempotencyKey,
+        sourceId,
+      },
+    );
+  }
 }
 
 export async function createProjectArchive(
@@ -885,7 +1014,11 @@ export async function createProjectArchive(
           400,
         );
       if (limits && size > limits.maxUploadBytes)
-        throw new AppError("PROJECT_FILE_TOO_LARGE", `Project file exceeds ${limits.maxUploadBytes} bytes: ${name}`, 400);
+        throw new AppError(
+          "PROJECT_FILE_TOO_LARGE",
+          `Project file exceeds ${limits.maxUploadBytes} bytes: ${name}`,
+          400,
+        );
       sourceBytes += size;
       assertExtractedSize(sourceBytes, limits ?? DEFAULT_RESOURCE_LIMITS);
       zip.addFile(path, name, { mode: 0o600, mtime: new Date(0) });

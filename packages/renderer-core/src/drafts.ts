@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -13,9 +14,14 @@ import {
 import { AppError, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
 import type { RenderEngine, RenderOutput } from "@latex-renderer/contracts";
 import {
+  draftChangeResultSchema,
+  type DraftChangeResult,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
+import {
   extractValidatedSourceFiles,
   readValidatedSourceFile,
   validateSourceFilePath,
+  withValidatedSourceFile,
 } from "@latex-renderer/zip-validation";
 import {
   syncFile,
@@ -31,7 +37,16 @@ import { RendererSourceStore, SOURCE_UPLOAD_MS } from "./source-store.js";
 import { directSourceLimits } from "./environment.js";
 import { sourceFileKind, sourceTextPage } from "./saved-sources.js";
 import { decodeSourceBase64 } from "./source-content.js";
-import { findOperationRequest, operationRequest, recordOperationRequest } from "./operation-requests.js";
+import {
+  findOperationRequestRecord,
+  operationRequest,
+  recordOperationRequest,
+} from "./operation-requests.js";
+
+type DraftSnapshot = NonNullable<ReturnType<ProjectDraftOperations["get"]>>;
+type DraftFile = DraftSnapshot["files"][number];
+type DraftChangeSummary = NonNullable<DraftChangeResult["summary"]>;
+type DraftFileSummary = DraftChangeSummary["files"][number];
 
 type DraftFileChange =
   | { path: string; remove: true }
@@ -141,13 +156,29 @@ export class RendererDrafts {
       version,
       changedPaths: input.files.map(({ path }) => path),
     });
-    const replay = findOperationRequest(this.database, requestActor, request, nowIso());
-    if (replay !== undefined) return result(Number(replay));
+    const replayResult = (timestamp: string): DraftChangeResult | undefined => {
+      const accepted = findOperationRequestRecord(
+        this.database,
+        requestActor,
+        request,
+        timestamp,
+      );
+      if (accepted === undefined) return undefined;
+      return accepted.responseJson === null
+        ? result(Number(accepted.resourceId))
+        : draftChangeResultSchema.parse(JSON.parse(accepted.responseJson));
+    };
+    const replay = replayResult(nowIso());
+    if (replay !== undefined) return replay;
     if (draft.version !== input.version)
       throw draftVersionConflict(draft.version);
     const limits = directSourceLimits(this.sources.resourceLimits);
     const names = new Set<string>(),
       files: { path: string; bytes: Buffer }[] = [];
+    const baseFiles = new Map(draft.files.map((file) => [file.path, file]));
+    const fileChanges = new Map<string, DraftFileSummary>();
+    const deleted: DraftFile[] = [];
+    const addedSizes = new Set<number>();
     let totalBytes = 0;
     for (const change of input.files) {
       const path = validateSourceFilePath(
@@ -161,8 +192,16 @@ export class RendererDrafts {
           422,
         );
       names.add(path);
-      if ("remove" in change) continue;
+      const original = baseFiles.get(path);
+      if ("remove" in change) {
+        if (original !== undefined) {
+          fileChanges.set(path, { kind: "deleted", path });
+          deleted.push(original);
+        }
+        continue;
+      }
       let bytes: Buffer;
+      let originalSha256: string | undefined;
       if ("patch" in change) {
         if (sourceFileKind(path) === "binary")
           throw new AppError(
@@ -170,17 +209,9 @@ export class RendererDrafts {
             "Source file is binary",
             422,
           );
-        const original = await this.readDraftText(
-          actor,
-          input.projectId,
-          input.version,
-          path,
-        );
-        bytes = replaceExactDraftText(
-          original.text,
-          change.patch,
-          limits.fileBytes,
-        );
+        const text = await this.readDraftFileText(actor.userId, original);
+        bytes = replaceExactDraftText(text, change.patch, limits.fileBytes);
+        originalSha256 = change.patch.expectedSha256;
       } else {
         if ((change.text === undefined) === (change.base64 === undefined))
           throw new AppError(
@@ -207,18 +238,32 @@ export class RendererDrafts {
           422,
         );
       files.push({ path, bytes });
+      const sha256 = sha256Hex(bytes);
+      if (original === undefined) {
+        fileChanges.set(path, { kind: "added", path, sha256 });
+        addedSizes.add(bytes.length);
+      } else {
+        const previous =
+          originalSha256 ??
+          (await this.draftFileSha256(
+            actor.userId,
+            original,
+            (size) => size === bytes.length,
+          ));
+        if (sha256 !== previous)
+          fileChanges.set(path, { kind: "modified", path, sha256 });
+      }
     }
-    const apply = (sourceId: string, rollbackIfReplayed = false) => {
+    await this.summarizeRenames(actor.userId, fileChanges, deleted, addedSizes);
+    const apply = (
+      sourceId: string,
+      rollbackIfReplayed = false,
+    ): DraftChangeResult => {
       const timestamp = nowIso();
-      const accepted = findOperationRequest(
-        this.database,
-        requestActor,
-        request,
-        timestamp,
-      );
+      const accepted = replayResult(timestamp);
       if (accepted !== undefined) {
-        if (rollbackIfReplayed) throw new DraftEditReplayed(Number(accepted));
-        return result(Number(accepted));
+        if (rollbackIfReplayed) throw new DraftEditReplayed(accepted);
+        return accepted;
       }
       const current = this.database.drafts.getOwned(
         input.projectId,
@@ -237,14 +282,25 @@ export class RendererDrafts {
             : { path: change.path, sourceId, sourcePath: change.path },
         ),
       });
+      const buildSettings = summarizeBuildSettings(draft, updated);
+      const response = draftChangeResultSchema.parse({
+        ...result(updated.version),
+        summary: {
+          files: [...fileChanges.values()],
+          buildSettings,
+          noOp:
+            fileChanges.size === 0 && Object.keys(buildSettings).length === 0,
+        },
+      });
       recordOperationRequest(
         this.database,
         requestActor,
         request,
         String(updated.version),
         timestamp,
+        response,
       );
-      return result(updated.version);
+      return response;
     };
     if (files.length === 0) return this.database.transaction(() => apply(""));
     const archive = await zipFiles(files, this.sources.zipLimits());
@@ -259,11 +315,62 @@ export class RendererDrafts {
         },
       );
     } catch (error) {
-      if (error instanceof DraftEditReplayed) return result(error.version);
+      if (error instanceof DraftEditReplayed) return error.result;
       throw error;
     }
     if (accepted === undefined) throw new Error("Draft changes did not commit");
     return accepted;
+  }
+
+  private async summarizeRenames(
+    userId: string,
+    changes: Map<string, DraftFileSummary>,
+    deleted: readonly DraftFile[],
+    addedSizes: ReadonlySet<number>,
+  ) {
+    if (deleted.length === 0 || addedSizes.size === 0) return;
+    // A null path marks a digest shared by multiple additions or deletions.
+    const destinations = new Map<string, string | null>();
+    for (const file of changes.values())
+      if (file.kind === "added")
+        destinations.set(
+          file.sha256,
+          destinations.has(file.sha256) ? null : file.path,
+        );
+    const origins = new Map<string, string | null>();
+    for (const file of deleted) {
+      const sha256 = await this.draftFileSha256(userId, file, (size) =>
+        addedSizes.has(size),
+      );
+      if (sha256 !== undefined)
+        origins.set(sha256, origins.has(sha256) ? null : file.path);
+    }
+    for (const [sha256, path] of destinations) {
+      const fromPath = origins.get(sha256);
+      if (path === null || fromPath == null) continue;
+      changes.delete(fromPath);
+      changes.set(path, { kind: "renamed", path, fromPath, sha256 });
+    }
+  }
+
+  private draftFileSha256(
+    userId: string,
+    file: DraftFile,
+    matchesSize: (size: number) => boolean,
+  ) {
+    const source = this.sources.resolveOwnedSource(userId, file.sourceId);
+    return withValidatedSourceFile(
+      this.sources.sourcePath(source),
+      file.sourcePath,
+      this.sources.zipLimits(),
+      async (stream, size) => {
+        if (!matchesSize(size)) return undefined;
+        const hash = createHash("sha256");
+        for await (const bytes of stream as AsyncIterable<Buffer>)
+          hash.update(bytes);
+        return hash.digest("hex");
+      },
+    );
   }
 
   private operations() {
@@ -321,27 +428,33 @@ export class RendererDrafts {
       version,
       path,
     );
-    const file = draft.files.find((entry) => entry.path === target);
+    return {
+      path: target,
+      version,
+      text: await this.readDraftFileText(
+        actor.userId,
+        draft.files.find((entry) => entry.path === target),
+      ),
+    };
+  }
+
+  private async readDraftFileText(userId: string, file: DraftFile | undefined) {
     if (file === undefined)
       throw new AppError(
         "SOURCE_FILE_NOT_FOUND",
         "Draft file does not exist",
         404,
       );
-    const source = this.sources.resolveOwnedSource(actor.userId, file.sourceId);
+    const source = this.sources.resolveOwnedSource(userId, file.sourceId);
     const bytes = await readValidatedSourceFile(
       this.sources.sourcePath(source),
       file.sourcePath,
       this.sources.zipLimits(),
     );
     try {
-      return {
-        path: target,
-        version,
-        text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-          bytes,
-        ),
-      };
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+        bytes,
+      );
     } catch {
       throw new AppError(
         "DRAFT_TEXT_ENCODING",
@@ -734,6 +847,17 @@ export class RendererDrafts {
   }
 }
 
+function summarizeBuildSettings(before: DraftSnapshot, after: DraftSnapshot) {
+  const changes: DraftChangeSummary["buildSettings"] = {};
+  if (before.entrypoint !== after.entrypoint)
+    changes.entrypoint = { before: before.entrypoint, after: after.entrypoint };
+  if (before.engine !== after.engine)
+    changes.engine = { before: before.engine, after: after.engine };
+  if (before.outputs.includes("svg") !== after.outputs.includes("svg"))
+    changes.outputs = { before: before.outputs, after: after.outputs };
+  return changes;
+}
+
 function replaceExactDraftText(
   text: string,
   patch: Extract<DraftFileChange, { patch: unknown }>["patch"],
@@ -807,7 +931,7 @@ function countOverlappingMatches(
 }
 
 class DraftEditReplayed extends Error {
-  constructor(readonly version: number) {
+  constructor(readonly result: DraftChangeResult) {
     super("The edit was accepted by another request");
   }
 }

@@ -25,6 +25,7 @@ import {
   getRenderStatusOutputSchema,
   jobInputSchema,
   mcpFailure,
+  renderRecoveryMessage,
   renderProjectInputSchema,
   renderProjectOutputSchema,
   renderIdempotencyKeySchema,
@@ -679,10 +680,16 @@ async function runTool(
 }
 
 function shortSummary(output: McpToolOutput): string {
-  if (!output.success)
-    return output.error?.jobId
-      ? `${output.operation} failed (${output.error.code}). The server Job was not canceled by this client. Call get_render_status with jobId ${output.error.jobId} (last observed status: ${output.error.lastStatus ?? "unknown"}).`
-      : `${output.operation} failed (${output.error?.code ?? "UNKNOWN"}).`;
+  if (!output.success) {
+    const error = output.error;
+    const summary = `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`;
+    if (error?.jobId)
+      return `${summary} The server Job was not canceled by this client. Call get_render_status with jobId ${error.jobId} (last observed status: ${error.lastStatus ?? "unknown"}).`;
+    const recovery = renderRecoveryMessage(error);
+    return error && recovery
+      ? `${summary} ${error.message} ${recovery}`
+      : summary;
+  }
   switch (output.operation) {
     case "list_projects":
       return mcpText(locale, "foundValueProjectS", {

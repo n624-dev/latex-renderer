@@ -34,6 +34,7 @@ import {
   type RendererApiAuthoringTool,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
+  abortable,
   AppError,
   PUBLIC_API_PREFIX,
   credentialUrl,
@@ -148,20 +149,24 @@ export class RendererClient {
     idempotencyKey: string,
     options?: RendererRequestOptions & { forRender?: boolean },
   ): Promise<SourceTicketResponse> {
-    const response = await fetch(
-      new URL(`${PUBLIC_API_PREFIX}/source-tickets`, this.#baseUrl),
-      {
-        method: "POST",
-        headers: this.headers({
-          "Content-Type": "application/json",
-          "Idempotency-Key": idempotencyKey,
-        }),
-        body: JSON.stringify({ size, sha256, forRender: options?.forRender }),
-        redirect: "error",
-        ...(options?.signal === undefined ? {} : { signal: options.signal }),
-      },
-    );
-    return sourceTicketResponseSchema.parse(await responseJson(response));
+    const signal = options?.signal;
+    return abortable(signal, async () => {
+      const response = await fetch(
+        new URL(`${PUBLIC_API_PREFIX}/source-tickets`, this.#baseUrl),
+        {
+          method: "POST",
+          headers: this.headers({
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey,
+          }),
+          body: JSON.stringify({ size, sha256, forRender: options?.forRender }),
+          redirect: "error",
+          ...(signal === undefined ? {} : { signal }),
+        },
+      );
+      signal?.throwIfAborted();
+      return sourceTicketResponseSchema.parse(await responseJson(response));
+    });
   }
   async uploadSource(
     ticket: SourceTicketResponse,
@@ -181,19 +186,22 @@ export class RendererClient {
     signal?.throwIfAborted();
     const source = createReadStream(zipPath, signal ? { signal } : undefined);
     try {
-      const response = await fetch(url, {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${ticket.uploadTicket}`,
-          "Content-Type": "application/zip",
-          "Content-Length": String(size),
-        },
-        body: Readable.toWeb(source) as ReadableStream,
-        duplex: "half",
-        redirect: "error",
-        ...(signal === undefined ? {} : { signal }),
-      } as RequestInit & { duplex: "half" });
-      if (!response.ok) await throwResponse(response);
+      await abortable(signal, async () => {
+        const response = await fetch(url, {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${ticket.uploadTicket}`,
+            "Content-Type": "application/zip",
+            "Content-Length": String(size),
+          },
+          body: Readable.toWeb(source) as ReadableStream,
+          duplex: "half",
+          redirect: "error",
+          ...(signal === undefined ? {} : { signal }),
+        } as RequestInit & { duplex: "half" });
+        signal?.throwIfAborted();
+        if (!response.ok) await throwResponse(response);
+      });
     } finally {
       if (!source.closed) {
         await new Promise<void>((resolve) => {
@@ -229,7 +237,18 @@ export class RendererClient {
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
       },
     );
-    return sourceRenderResponseSchema.parse(await responseJson(response));
+    const value = await responseJson(response);
+    const result = sourceRenderResponseSchema.safeParse(value);
+    if (result.success) return result.data;
+    const identity = sourceRenderResponseSchema
+      .pick({ jobId: true })
+      .safeParse(value);
+    throw new AppError(
+      "INVALID_RESPONSE",
+      "Server returned an incomplete Job admission response",
+      502,
+      identity.success ? { jobId: identity.data.jobId } : undefined,
+    );
   }
   async listProjects(
     options: {
@@ -961,7 +980,7 @@ function throwFromValue(status: number, value: unknown): never {
               retryable: error.retryable,
             }
           : (error.code === "DRAFT_VERSION_CONFLICT" ||
-              error.code === "DOCUMENT_CONDITIONS_CONFLICT") &&
+                error.code === "DOCUMENT_CONDITIONS_CONFLICT") &&
               (error.currentVersion === null ||
                 (typeof error.currentVersion === "number" &&
                   Number.isSafeInteger(error.currentVersion) &&

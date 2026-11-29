@@ -8,6 +8,8 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it, vi } from "vitest";
+import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
+import type { ResourceLimits } from "@latex-renderer/shared";
 import {
   rendererRelayAgentPaths,
   rendererRelaySocketMessage,
@@ -15,8 +17,6 @@ import {
   type RendererMcpScope,
   type RendererRelayDownloadTarget,
 } from "../packages/contracts/src/index.js";
-import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
-import type { ResourceLimits } from "@latex-renderer/shared";
 import {
   RemoteOAuthService,
   RemoteRenderService,

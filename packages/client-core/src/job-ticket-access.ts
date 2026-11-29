@@ -1,5 +1,5 @@
 import type { SourceRenderResponse } from "@latex-renderer/contracts";
-import { AppError } from "@latex-renderer/shared";
+import { abortable, AppError } from "@latex-renderer/shared";
 import type { ClientTransport } from "./index.js";
 
 export function createJobTicketAccess(
@@ -46,24 +46,3 @@ export function createJobTicketAccess(
 }
 
 export type JobTicketAccess = ReturnType<typeof createJobTicketAccess>;
-
-export async function abortable<T>(
-  signal: AbortSignal | undefined,
-  operation: () => Promise<T>,
-): Promise<T> {
-  if (!signal) return operation();
-  signal.throwIfAborted();
-  let onAbort = () => {};
-  const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      const reason: unknown = signal.reason;
-      reject(reason instanceof Error ? reason : new Error("Client operation aborted", { cause: reason }));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([operation(), aborted]);
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-  }
-}
