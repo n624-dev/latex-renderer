@@ -2,7 +2,9 @@ import type { Stats } from "node:fs";
 import { lstat, mkdir } from "node:fs/promises";
 import { AppError } from "@latex-renderer/shared";
 
-export function assertOutputDirectory(info: Stats): void {
+export function assertOutputDirectory(
+  info: Pick<Stats, "isDirectory" | "isSymbolicLink" | "uid" | "mode">,
+): void {
   if (
     !info.isDirectory() ||
     info.isSymbolicLink() ||
