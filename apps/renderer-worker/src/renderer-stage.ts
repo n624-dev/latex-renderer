@@ -7,6 +7,7 @@ import { observeRendererTelemetry } from "./metadata.js";
 import {
   dockerStopVerified,
   RendererCleanupDeferred,
+  rendererContainerLimits,
   spawnRenderer,
   type RendererStageOptions,
 } from "./docker.js";
@@ -146,6 +147,11 @@ export async function runRendererStage(
     timedOut,
     stderr,
     observation: renderer.observation?.(),
-    ...(readTelemetry && { telemetry: readTelemetry() }),
+    ...(readTelemetry && {
+      telemetry: {
+        ...readTelemetry(),
+        containerLimits: rendererContainerLimits(config),
+      },
+    }),
   };
 }

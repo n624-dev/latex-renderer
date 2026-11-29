@@ -1,11 +1,30 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { createUserSchema } from "@latex-renderer/contracts";
+import {
+  adminMutationReasonRequestSchema,
+  createUserSchema,
+  roleSchema,
+} from "@latex-renderer/contracts";
 import { pageSize } from "@latex-renderer/shared";
 import { requireActor } from "../auth/actor.js";
 import { UsersService } from "../services/users.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
+
+export const resetPasswordRequestSchema = adminMutationReasonRequestSchema.extend({
+  loginName: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,63}$/),
+  password: z.string().min(12).max(1024),
+});
+export const updateUserRequestSchema = z.object({
+  email: z.email().max(320).nullable().optional(),
+  displayName: z.string().min(1).max(200).optional(),
+  role: roleSchema.optional(),
+}).refine(
+  (value) =>
+    value.email !== undefined ||
+    value.displayName !== undefined ||
+    value.role !== undefined,
+);
 
 export function createUsersRouter(deps: AdminDependencies): Hono {
   const router = new Hono();
@@ -46,7 +65,7 @@ export function createUsersRouter(deps: AdminDependencies): Hono {
   router.post("/:id/identities/:identityId/unlink", async (c) => {
     const actor = await requireActor(deps, c, "admin:users:write");
     const input = parse(
-      z.object({ reason: z.string().trim().min(1).max(500) }).strict(),
+      adminMutationReasonRequestSchema,
       await readJson(c),
     );
     return c.json(
@@ -62,13 +81,7 @@ export function createUsersRouter(deps: AdminDependencies): Hono {
   router.post("/:id/password", async (c) => {
     const actor = await requireActor(deps, c, "admin:users:write");
     const input = parse(
-      z
-        .object({
-          loginName: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,63}$/),
-          password: z.string().min(12).max(1024),
-          reason: z.string().trim().min(1).max(500),
-        })
-        .strict(),
+      resetPasswordRequestSchema,
       await readJson(c),
     );
     return c.json(await service.resetPassword(actor, c.req.param("id"), input));
@@ -77,16 +90,7 @@ export function createUsersRouter(deps: AdminDependencies): Hono {
   router.patch("/:id", async (c) => {
     const actor = await requireActor(deps, c, "admin:users:write");
     const input = parse(
-      z.object({
-        email: z.email().max(320).nullable().optional(),
-        displayName: z.string().min(1).max(200).optional(),
-        role: z.enum(["user", "admin", "owner"]).optional(),
-      }).refine(
-        (value) =>
-          value.email !== undefined ||
-          value.displayName !== undefined ||
-          value.role !== undefined,
-      ),
+      updateUserRequestSchema,
       await readJson(c),
     );
     service.update(actor, c.req.param("id"), input);

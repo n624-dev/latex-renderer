@@ -23,6 +23,7 @@ import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-
 import {
   RendererEnvironment,
   RendererDocumentEnvironment,
+  DocumentRequirementInventory,
   rendererCapabilities,
   type DocumentRequirement,
   type RenderJobSummary as RemoteJobSummary,
@@ -153,6 +154,7 @@ export class RemoteRenderService {
       publicOrigin,
       artifactRetentionHours,
       this.maxInlineArtifactBytes,
+      new DocumentRequirementInventory(environmentRoot, rendererVersion),
     );
     this.environment = new RendererEnvironment(
       environmentRoot,

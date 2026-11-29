@@ -63,7 +63,7 @@ export function registerJobResources(
       list: undefined,
     }),
     definitions["render-manifest"],
-    (uri, variables) => {
+    async (uri, variables) => {
       const id = resourceJobId(variables.jobId);
       const sha256 = resourceVariable(variables.pdfSha256);
       if (!/^[a-f0-9]{64}$/.test(sha256))
@@ -77,7 +77,7 @@ export function registerJobResources(
         "read_render_manifest_resource",
         60,
       );
-      const manifest = renders.renderManifest(identity, id);
+      const manifest = await renders.renderManifest(identity, id);
       if (manifest.pdfSha256 !== sha256)
         throw new AppError(
           "PDF_CHECKSUM_MISMATCH",

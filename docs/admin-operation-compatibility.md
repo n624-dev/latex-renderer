@@ -58,7 +58,7 @@
 | 定期バックアップの状態・最終検証の表示             |  ○   |      ○       |    ○    | `backup status`。                                                                                                                                                                           |
 | バックアップ作成・検証を要求                       |  ○   |      ○       |    ○    | `backup create`、`backup verify`。                                                                                                                                                          |
 | バックアップの保持日数・世代数・容量上限の確定     |  ○   |      ○       |    ○    | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップ保持」。確定時にローカルのバックアップを整理。                                                    |
-| バックアップの削除候補・容量予算・保持超過の確認   |  ○   |      ○       |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップ保持」。設定案のプレビュー、日次スケジュール、前回の整理結果も表示。実行頻度の変更は保持設定の対象外。 |
+| バックアップの削除候補・容量予算・保持超過の確認   |  ○   |      ○       |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップ保持」。実行頻度、空き容量、最新のローカルバックアップ、前回の整理結果も表示。 |
 | バックアップから本番DBを復元                       |  ×   |      ×       |    ×    | 権限を持つ運用者向けの[復旧手順](public/backups.md)を使用。                                                                                                                                 |
 | TeX環境の状態・イメージ・言語一覧                  |  ○   |      ○       |    ○    | `tex status`、`images`、`languages`。                                                                                                                                                       |
 | TeX環境の国設定・解除                              |  ○   |      ○       |    ○    | `tex country set`、`tex country clear`。                                                                                                                                                    |
@@ -117,6 +117,7 @@ CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-l
 | 初回・IngressでRuntime制限を個別入力                   |        ○        |   ○    |       ○       | 変更する制限を個別に選択。                                                           |
 | 対象項目を選んで部分変更                               |        ○        |   ○    |       ○       | 非対話は `config schema` と `--set`。                                                |
 | HTTP・Worker・Managerのアイドル設定、稼働モードを変更  |        ○        |   ○    |       ○       | 3スコープで対応。Managerの有効化はCompactに連動。                                    |
+| バックアップの実行頻度を設定 | ○ | ○ | ○ | 初回・既存のRuntime設定。毎日、12時間ごと、毎週。非対話は `--set backupSchedule=PRESET`。 |
 | バックアップの保持期間・世代・容量を確認して有効化     |        ×        |   ×    |       ×       | 初回・既存とも専用入力が未実装。セットアップ後は管理CLIまたは管理Webで設定。         |
 | 初回構築後のChatGPT連携をスキップ                      |        ×        |   ×    |       ○       | CUIでは連携案内を表示せずにセットアップを終了。                                      |
 | ChatGPT連携を登録・エージェント鍵を交換                |        ×        |   ○    |       ×       | `server chatgpt --connect`。鍵を交換する場合は `--rotate-agent-key`。                |

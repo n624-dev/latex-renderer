@@ -12,6 +12,8 @@ import {
   renderEngineSchema,
   renderManifestInputFilesSchema,
   runtimePhaseSecondsSchema,
+  runtimeBoundarySamplesSchema,
+  rendererContainerLimitsSchema,
   workCacheFallbackReasonSchema,
   renderReproducibilitySchema,
   diagnosticCoverageSchema,
@@ -1135,7 +1137,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_manifest"),
       title: "Get a render's input, Runtime and artifact identities",
       description:
-        "Read the manifest for one Job. Worker phase durations are wall-clock milliseconds. An optional last cgroup sample contains cumulative container counters, which can omit work after the sample and are not per-phase totals. The digest identifies the recorded PDF.",
+        "Read the manifest for one Job. Worker durations are wall-clock milliseconds. Runtime phase durations are seconds. Cgroup counters cover the container from startup through the sample. Canonical PDF identity can remain recorded after the download window ends.",
       inputSchema: z.object({ jobId }).strict(),
       outputSchema: operationOutput(
         "get_render_manifest",
@@ -1144,6 +1146,7 @@ function rendererMcpRenderToolDefinitions(
             schemaVersion: z.literal(1),
             jobId,
             status: jobStatus,
+            errorCode: z.string().nullable().optional(),
             projectRevisionId: projectRevisionIdSchema.nullable(),
             authoringProfile: authoringProfileSchema.optional(),
             sourceId: z.string().nullable(),
@@ -1162,8 +1165,34 @@ function rendererMcpRenderToolDefinitions(
             entrypoint: z.string(),
             engine: renderEngineSchema,
             runtimeDigest: z.string().nullable(),
+            runtimeInventory: z
+              .strictObject({
+                runtimeDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+                version: z.literal(1),
+                scope: z.literal("installed"),
+              })
+              .nullable()
+              .optional()
+              .describe("Reference to the installed inventory for the recorded Runtime. Null means no exact inventory is available."),
             outputs: z.array(z.enum(["pdf", "svg"])),
             pdfSha256: z.string().nullable(),
+            canonicalPdf: z
+              .strictObject({
+                sha256: z.string().regex(/^[a-f0-9]{64}$/),
+                generation: z.int().positive().nullable(),
+                downloadable: z.boolean().describe("Eligible for download under the recorded publication and retention state."),
+              })
+              .nullable()
+              .optional(),
+            svgAssociation: z
+              .strictObject({
+                pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
+                generation: z.int().positive(),
+                attempt: z.int().positive(),
+                captureMethod: z.literal("separate_tex_run"),
+              })
+              .nullable()
+              .optional(),
             artifacts: z.array(artifactSchema),
             stages: jobStagesSchema.nullable(),
             recordedTiming: z
@@ -1178,13 +1207,28 @@ function rendererMcpRenderToolDefinitions(
               z
                 .object({
                   stage: z.enum(["pdf", "svg"]),
-                  generation: z.number().int().positive(),
+                  generation: z.int().positive().describe(
+                    "Storage generation of the observed execution. Only the last retained observation per stage is returned.",
+                  ),
+                  queueWaitMs: z.int().nonnegative().nullable().optional().describe(
+                    "Wall time from enqueue to Worker claim for this execution. PDF and SVG can share a claim.",
+                  ),
+                  svgAttempt: z.int().positive().nullable().optional(),
+                  errorCode: z.string().nullable().optional().describe(
+                    "Error classified for the observed execution. Null denotes success and omission denotes unavailable evidence.",
+                  ),
                   rendererMs: z.number().int().nonnegative().nullable(),
                   validationMs: z.number().int().nonnegative().nullable(),
                   publicationMs: z.number().int().nonnegative().nullable(),
                   sourcePrepareMs: z.number().int().nonnegative().nullable(),
                   workCacheUsed: z.boolean().nullable(),
                   runtimePhaseSeconds: runtimePhaseSecondsSchema.optional(),
+                  runtimeBoundarySamples: runtimeBoundarySamplesSchema.optional().describe(
+                    "Samples emitted by the Runtime at phase boundaries. Missing phase entries mean no boundary sample was received. Null readings mean a counter was unavailable. CPU, I/O, OOM kills and memory high-water mark are container-wide through the sample. Memory breakdown is instantaneous and file memory includes shmem. Temporary usage is allocated blocks in /tmp and the output tree at the sample.",
+                  ),
+                  containerLimits: rendererContainerLimitsSchema.nullable().optional().describe(
+                    "Limits requested by the Worker for this container. The temporary limit applies only to the /tmp mount. Null means no allocation record was retained.",
+                  ),
                   workCacheFallbackReason: workCacheFallbackReasonSchema
                     .nullable()
                     .optional(),
@@ -1209,6 +1253,17 @@ function rendererMcpRenderToolDefinitions(
             ),
             pdfSvgMatch: z.literal("not_checked"),
             reproducibility: dateProfile.nullable(),
+            reproducibilityPolicy: z
+              .strictObject({
+                version: z.literal(1),
+                engine: z.literal("lualatex"),
+                timeZone: z.literal("UTC"),
+                dateMechanism: z.literal("SOURCE_DATE_EPOCH+FORCE_SOURCE_DATE"),
+                templateSeed: z.null(),
+              })
+              .nullable()
+              .optional()
+              .describe("Policy selected for this Job. The template seed has no recorded value."),
           })
           .strict(),
       ),
@@ -2187,7 +2242,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("plan_project_revision_cleanup"),
       title: "Plan cleanup of selected saved revisions",
       description:
-        "Read the reasons the selected revisions are kept and estimate which Source bytes can become eligible for cleanup. No files or revisions are deleted.",
+        "Read retention reasons for the selected revisions and estimate the Source archive bytes that can become eligible for later cleanup. A change to the retaining Project, Draft, or Job references requires a fresh plan.",
       inputSchema: cleanupSelection,
       outputSchema: operationOutput(
         "plan_project_revision_cleanup",
@@ -2195,7 +2250,9 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           .object({
             projectId,
             planHash: cleanupHash,
-            estimatedSourceBytes: bytes,
+            estimatedSourceBytes: bytes.describe(
+              "Logical archive bytes that would lose their last Project, Draft or Job reference. Reclamation follows the Source expiry and backup protection rules.",
+            ),
             entries: z.array(
               z
                 .object({
@@ -2203,7 +2260,9 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                   sourceId,
                   reasons: z.array(z.string()),
                   sourceBytes: bytes,
-                  references: bytes,
+                  references: bytes.describe(
+                    "The number of current archive-retaining references, including the selected revision.",
+                  ),
                 })
                 .strict(),
             ),

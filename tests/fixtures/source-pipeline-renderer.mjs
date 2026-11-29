@@ -100,6 +100,9 @@ if (mode === "svg") {
   process.exit(0);
 }
 console.log("RENDERER_METRIC stage=compile elapsed_seconds=2");
+console.log(
+  "RENDERER_BOUNDARY stage=compile epoch_seconds=1714998840 memory_peak_bytes=4096 oom_kill=0 cpu_usage_usec=123 io_read_write_bytes=0:16 sampled_temporary_bytes=1024 sampled_memory_anon_file_shmem_bytes=128:256:64",
+);
 console.log("RENDERER_METRIC stage=pdfinfo elapsed_seconds=1");
 await mkdir(join(output, "previews"), { recursive: true });
 await writeFile(join(output, "result.pdf"), "%PDF-1.7\n" + source);
@@ -110,7 +113,7 @@ if (mode === "pdf")
   );
 await writeFile(
   join(output, "compile.log"),
-  "Output written on result.pdf\nRENDERER_METRIC stage=preview elapsed_seconds=999\n",
+  "Output written on result.pdf\nRENDERER_METRIC stage=preview elapsed_seconds=999\nRENDERER_BOUNDARY stage=preview epoch_seconds=0 memory_peak_bytes=0 oom_kill=0 cpu_usage_usec=0 io_read_write_bytes=0:0 sampled_temporary_bytes=0 sampled_memory_anon_file_shmem_bytes=0:0:0\n",
 );
 if (lazyPreviews === "1")
   await writeFile(

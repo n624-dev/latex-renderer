@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
   jobResponseSchema,
   localMcpOperationAvailabilityPreference,
+  localMcpRenderManifestPreference,
   projectPageSchema,
   projectDetailSchema,
   projectRevisionJobsPageSchema,
@@ -404,6 +405,9 @@ export class RendererClient {
           ...(hasBody ? { "Content-Type": "application/json" } : {}),
           ...(operation === "get_renderer_capabilities"
             ? { Prefer: localMcpOperationAvailabilityPreference }
+            : {}),
+          ...(operation === "get_render_manifest"
+            ? { Prefer: localMcpRenderManifestPreference }
             : {}),
         }),
       ),

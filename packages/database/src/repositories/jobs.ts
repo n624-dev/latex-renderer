@@ -653,6 +653,9 @@ export class JobsRepository {
     jobId: string;
     stage: "pdf" | "svg";
     generation: number;
+    queueWaitMs?: number | null | undefined;
+    svgAttempt?: number;
+    errorCode?: string | null;
     rendererMs: number | null;
     validationMs?: number;
     publicationMs?: number;
@@ -664,13 +667,17 @@ export class JobsRepository {
     // Older rows contain a bare cgroup sample. New rows can carry the
     // additional Runtime observations in the same generation-fenced record.
     const sample =
-      input.telemetry &&
-      (Object.keys(input.telemetry.runtimePhaseSeconds).length > 0 ||
-        input.telemetry.workCacheFallbackReason !== undefined)
+      input.telemetry !== undefined ||
+      input.queueWaitMs !== undefined ||
+      input.svgAttempt !== undefined ||
+      input.errorCode !== undefined
         ? {
             version: 1,
             containerSample: input.containerSample ?? null,
-            telemetry: input.telemetry,
+            telemetry: input.telemetry ?? null,
+            queueWaitMs: input.queueWaitMs,
+            svgAttempt: input.svgAttempt,
+            errorCode: input.errorCode,
           }
         : input.containerSample;
     this.db
@@ -723,7 +730,10 @@ export class JobsRepository {
           "telemetry" in payload
             ? (payload as {
                 containerSample: unknown;
-                telemetry: RendererStageTelemetry;
+                telemetry: RendererStageTelemetry | null;
+                queueWaitMs?: number | null;
+                svgAttempt?: number;
+                errorCode?: string | null;
               })
             : undefined;
         return {
@@ -731,6 +741,11 @@ export class JobsRepository {
           workCacheUsed: cache === null ? null : cache === 1,
           containerSample: extended ? extended.containerSample : payload,
           telemetry: extended?.telemetry,
+          queueWaitMs: extended?.queueWaitMs ?? null,
+          svgAttempt: extended?.svgAttempt ?? null,
+          ...(extended?.errorCode !== undefined && {
+            errorCode: extended.errorCode,
+          }),
         };
       });
   }

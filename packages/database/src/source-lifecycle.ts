@@ -140,45 +140,91 @@ export function createSourceReference(
   });
 }
 
-/** SQL fragments accept only internal aliases, never request input. */
-export function sourceReferenceCountSql(
-  alias: "s" | "sources",
-  ownerScoped = false,
-): string {
+type SourceAlias = "s" | "sources";
+type ReferenceQuery = { id: string; from: string; distinct?: true };
+
+function projectReferences(
+  alias: SourceAlias,
+  ownerScoped: boolean,
+): ReferenceQuery[] {
   if (!["s", "sources"].includes(alias))
     throw new Error("Invalid Source SQL alias");
-  // Cleanup conservatively protects even malformed cross-owner references.
-  // Reuse may only be extended by the Source owner's own Jobs/Projects.
-  return `(
-    (SELECT COUNT(*) FROM jobs retained_job
+  return [
+    {
+      id: "retained_revision.id",
+      from: `FROM project_revisions retained_revision
+     JOIN projects retained_project ON retained_project.id=retained_revision.project_id
+     WHERE retained_revision.source_id=${alias}.id AND retained_project.deleted_at IS NULL
+      ${ownerScoped ? `AND retained_project.owner_user_id=${alias}.owner_user_id` : ""}`,
+    },
+    {
+      id: "draft_file.project_id",
+      distinct: true,
+      from: `FROM project_draft_files draft_file
+     JOIN projects draft_project ON draft_project.id=draft_file.project_id
+     WHERE draft_file.source_id=${alias}.id AND draft_project.deleted_at IS NULL
+      ${ownerScoped ? `AND draft_project.owner_user_id=${alias}.owner_user_id` : ""}`,
+    },
+  ];
+}
+
+function sourceReferences(
+  alias: SourceAlias,
+  ownerScoped: boolean,
+): ReferenceQuery[] {
+  return [
+    ...projectReferences(alias, ownerScoped),
+    {
+      id: "retained_job.id",
+      from: `FROM jobs retained_job
      WHERE retained_job.source_id=${alias}.id
        AND retained_job.status NOT IN ('deleted','expired')
-       ${ownerScoped ? `AND retained_job.user_id=${alias}.owner_user_id` : ""}) +
-    ${projectSourceReferenceCountSql(alias, ownerScoped)}
-    + (SELECT COUNT(DISTINCT df.job_id) FROM job_draft_input_files df
-      JOIN jobs pinned_job ON pinned_job.id=df.job_id
-      WHERE df.source_id=${alias}.id
-      AND (pinned_job.status IN ('queued','validating','running') OR pinned_job.lease_owner IS NOT NULL)
-      ${ownerScoped ? `AND pinned_job.user_id=${alias}.owner_user_id` : ""})
-  )`;
+      ${ownerScoped ? `AND retained_job.user_id=${alias}.owner_user_id` : ""}`,
+    },
+    {
+      id: "df.job_id",
+      distinct: true,
+      from: `FROM job_draft_input_files df
+     JOIN jobs pinned_job ON pinned_job.id=df.job_id
+     WHERE df.source_id=${alias}.id
+       AND (pinned_job.status IN ('queued','validating','running') OR pinned_job.lease_owner IS NOT NULL)
+      ${ownerScoped ? `AND pinned_job.user_id=${alias}.owner_user_id` : ""}`,
+    },
+  ];
+}
+
+function countReferences(queries: ReferenceQuery[]): string {
+  const counts = queries.map(
+    ({ id, from, distinct }) =>
+      `(SELECT COUNT(${distinct ? `DISTINCT ${id}` : "*"}) ${from})`,
+  );
+  return `(${counts.join(" + ")})`;
+}
+
+/** Cleanup protects even malformed cross-owner references. Only references
+ * belonging to the Source owner can extend reuse beyond the orphan deadline. */
+export function sourceReferenceCountSql(
+  alias: SourceAlias,
+  ownerScoped = false,
+): string {
+  return countReferences(sourceReferences(alias, ownerScoped));
 }
 
 export function projectSourceReferenceCountSql(
-  alias: "s" | "sources",
+  alias: SourceAlias,
   ownerScoped = false,
 ): string {
-  if (!["s", "sources"].includes(alias))
-    throw new Error("Invalid Source SQL alias");
-  return `(
-    (SELECT COUNT(*) FROM project_revisions retained_revision
-     JOIN projects retained_project ON retained_project.id=retained_revision.project_id
-     WHERE retained_revision.source_id=${alias}.id AND retained_project.deleted_at IS NULL
-       ${ownerScoped ? `AND retained_project.owner_user_id=${alias}.owner_user_id` : ""}) +
-    (SELECT COUNT(DISTINCT draft_file.project_id) FROM project_draft_files draft_file
-     JOIN projects draft_project ON draft_project.id=draft_file.project_id
-     WHERE draft_file.source_id=${alias}.id AND draft_project.deleted_at IS NULL
-       ${ownerScoped ? `AND draft_project.owner_user_id=${alias}.owner_user_id` : ""})
-  )`;
+  return countReferences(projectReferences(alias, ownerScoped));
+}
+
+/** Stable reference identities for the cleanup hash. Never return these IDs
+ * to the caller: even a malformed cross-owner reference can block collection. */
+export function sourceReferenceSetsSql(alias: SourceAlias): string {
+  const sets = sourceReferences(alias, false).map(
+    ({ id, from, distinct }) =>
+      `(SELECT json_group_array(${distinct ? "DISTINCT " : ""}${id} ORDER BY ${id}) ${from})`,
+  );
+  return `json_array(${sets.join(",")})`;
 }
 
 /** One timestamp parameter; neither references nor expiry revive a non-ready row. */

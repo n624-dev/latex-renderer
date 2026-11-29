@@ -70,6 +70,7 @@ if [ "${CI_RENDERER_AUTHORING:-0}" = 1 ]; then
   runtime_id=$(docker image inspect --format '{{.Id}}' "$validation_runtime")
   run_stage authoring-templates sh "$script_root/smoke-test-renderer-authoring.sh" "$runtime_id" templates || authoring_status=1
   run_stage authoring-date-and-synctex sh "$script_root/smoke-test-renderer-authoring.sh" "$runtime_id" date-profile || authoring_status=1
+  run_stage authoring-reproducibility sh "$script_root/smoke-test-renderer-reproducibility.sh" "$runtime_id" || authoring_status=1
   run_stage authoring-tagged-ja sh "$script_root/smoke-test-renderer-authoring.sh" "$runtime_id" tagged-ja || authoring_status=1
 fi
 run_stage font-cache sh "$script_root/ci-font-cache-benchmark.sh" "$validation_runtime"

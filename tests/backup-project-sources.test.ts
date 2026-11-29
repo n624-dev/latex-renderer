@@ -374,7 +374,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       });
     }, 20_000);
 
-    it("restores condition versions, provenance, adoption and an exact PDF review through MCP", async () => {
+    it("restores the surviving revision history and PDF review after explicit cleanup", async () => {
       const fixture = backupFixture();
       const { projectId } = fixture;
       const userId = "user_backup_owner";
@@ -394,6 +394,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           256 * 1024 * 1024, // Render admission reserves the 200 MiB output limit.
         );
       let reviewed: { id: string; sourceId: string };
+      let discarded: { id: string; sourceId: string };
       let secondParentId: string;
       let review: ReturnType<RemoteRenderService["recordProjectPdfReview"]>;
       const baseCondition = {
@@ -425,6 +426,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           });
         };
         secondParentId = (await addRevision("Second parent")).id;
+        discarded = await addRevision("Discarded draft");
         reviewed = await addRevision("Reviewed version");
         await addRevision("Later version");
         const state = new ProjectDocumentState(database);
@@ -483,6 +485,20 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           checks: [{ type: "visual", status: "not_checked" }],
           guideVersion: null,
         });
+        const selection = [discarded.id];
+        const plan = renders.planRevisionCleanup(
+          identity,
+          projectId,
+          selection,
+        );
+        expect(
+          renders.applyRevisionCleanup(
+            identity,
+            projectId,
+            selection,
+            plan.planHash,
+          ),
+        ).toMatchObject({ removed: selection });
       } finally {
         database.close();
       }
@@ -495,6 +511,26 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       const restored = new RendererDatabase(join(work, "renderer.sqlite3"));
       try {
         // The archive stores Source bundles under project-sources.
+        expect(
+          restored.projects.revisionOwned(discarded.id, userId),
+        ).toBeUndefined();
+        expect(
+          existsSync(
+            join(work, "project-sources", discarded.sourceId, "source.zip"),
+          ),
+        ).toBe(false);
+        expect(
+          restored.raw
+            .prepare(
+              "SELECT metadata_json FROM audit_logs WHERE action='project.revisions_removed' AND target_id=?",
+            )
+            .get(projectId),
+        ).toMatchObject({
+          metadata_json: JSON.stringify({ revisions: [discarded.id] }),
+        });
+        expect(restored.raw.prepare("PRAGMA foreign_key_check").all()).toEqual(
+          [],
+        );
         const storage = join(work, "restored-storage");
         mkdirSync(storage);
         renameSync(join(work, "project-sources"), join(storage, "sources"));
@@ -1292,8 +1328,8 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         writeFileSync(
           join(bin, "tar"),
           `#!${process.execPath}
-const { writeSync } = require("node:fs");
-const { spawnSync } = require("node:child_process");
+import { writeSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 if (process.argv.includes("-tf") || process.argv.includes("-tvf")) {
   const chunk = Buffer.alloc(65536, 120);
   for (let i = 0; i < 257; i += 1) {

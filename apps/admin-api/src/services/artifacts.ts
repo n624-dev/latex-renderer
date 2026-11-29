@@ -13,6 +13,7 @@ import {
 } from "@latex-renderer/database";
 import {
   assertRevisionJobMatch,
+  DocumentRequirementInventory,
   jobQualityReport,
   openVerifiedDownload,
   openVerifiedProjectSource,
@@ -147,7 +148,11 @@ export async function projectBundleResponse(
     const pdf = requireMatchingJobPdf(database, job.id, pdfSha256, retentionHours);
     return { source, job, pdf };
   };
-  const { source, pdf } = readTarget();
+  const { source, job, pdf } = readTarget();
+  const manifestInventory = await new DocumentRequirementInventory(
+    deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
+    deps.rendererVersion,
+  ).reference(job.runtime_digest);
   const pdfUnavailable = () =>
     new AppError("PDF_UNAVAILABLE", "The canonical PDF is not available", 410);
   const sourceFile = await openVerifiedProjectSource(storageRoot, source, signal);
@@ -169,6 +174,7 @@ export async function projectBundleResponse(
         current.job,
         retentionHours,
         deps.publicOrigin,
+        { inventory: manifestInventory },
       );
       const report = jobQualityReport(database, pdf);
       const lease = leaseArtifact(deps, pdf);

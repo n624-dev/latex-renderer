@@ -356,7 +356,7 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect(await readFile(join(destination, "notes.bib"), "utf8")).toBe(
         "frozen",
       );
-      expect(f.renders.renderManifest(identity, job.id)).toMatchObject({
+      expect(await f.renders.renderManifest(identity, job.id)).toMatchObject({
         inputKind: "draft_manifest",
         inputFiles: {
           files: [
@@ -528,10 +528,10 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
         ],
         truncated: false,
       };
-      expect(f.renders.renderManifest(identity, a.job.id).inputFiles).toEqual(
+      expect((await f.renders.renderManifest(identity, a.job.id)).inputFiles).toEqual(
         inputFiles,
       );
-      expect(f.renders.renderManifest(identity, b.job.id).inputFiles).toEqual(
+      expect((await f.renders.renderManifest(identity, b.job.id)).inputFiles).toEqual(
         inputFiles,
       );
     } finally {
@@ -590,11 +590,11 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
         );
         const next = await f.next("main.tex", source);
         expect(
-          f.renders.renderManifest(identity, next.job.id).inputFiles,
+          (await f.renders.renderManifest(identity, next.job.id)).inputFiles,
         ).toBeNull();
         await next.prepare();
         expect(
-          f.renders.renderManifest(identity, next.job.id).inputFiles,
+          (await f.renders.renderManifest(identity, next.job.id)).inputFiles,
         ).toEqual({
           files: files.map(({ path, text }) => ({
             path,

@@ -38,7 +38,10 @@ export {
   RendererDocumentEnvironment,
   rendererCapabilities,
 } from "./document-environment.js";
-export type { DocumentRequirement } from "./document-requirements.js";
+export {
+  DocumentRequirementInventory,
+  type DocumentRequirement,
+} from "./document-requirements.js";
 export { RendererArtifactReads } from "./render-artifacts.js";
 export { requestRenderPreviewPages } from "./render-preview-pages.js";
 export type {
@@ -50,6 +53,7 @@ export {
   previewPage,
   renderArtifactExpiry,
   renderJobManifest,
+  readRenderJobManifest,
   resourceUri,
   summarizeRenderJob,
   type RenderJobSummary,

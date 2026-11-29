@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { adminMutationReasonSchema } from "@latex-renderer/contracts";
+import { adminMutationReasonRequestSchema, adminMutationReasonSchema } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import { requireActor, requireOwnerActor } from "../auth/actor.js";
 import type { AdminActor, AdminDependencies } from "../types.js";
@@ -11,14 +11,11 @@ const versionSchema = z
   .regex(
     /^v?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-rc\.[1-9]\d*)?$/,
   );
-const requestSchema = z.object({ version: versionSchema.optional() }).strict();
-const mutationRequestSchema = requestSchema.extend({
+export const updateCheckRequestSchema = z.object({ version: versionSchema.optional() }).strict();
+export const updateApplyRequestSchema = updateCheckRequestSchema.extend({
   reason: adminMutationReasonSchema,
 });
-const reasonRequestSchema = z
-  .object({ reason: adminMutationReasonSchema })
-  .strict();
-const policySchema = z
+export const updatePolicyRequestSchema = z
   .object({
     channel: z.literal("stable").default("stable"),
     mode: z.enum(["notify", "automatic"]),
@@ -48,7 +45,7 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   });
   router.post("/check", async (context) => {
     const actor = await requireActor(deps, context, "admin:update:read");
-    const input = parse(requestSchema, await readJson(context));
+    const input = parse(updateCheckRequestSchema, await readJson(context));
     const result = await manager().check(input.version);
     audit(
       deps,
@@ -61,7 +58,7 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   });
   router.post("/policy", async (context) => {
     const actor = await requireOwnerActor(deps, context, "admin:update:write");
-    const input = parse(policySchema, await readJson(context));
+    const input = parse(updatePolicyRequestSchema, await readJson(context));
     const result = await manager().policy(input.mode);
     audit(
       deps,
@@ -75,7 +72,7 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   });
   router.post("/refresh", async (context) => {
     const actor = await requireOwnerActor(deps, context, "admin:update:write");
-    const input = parse(reasonRequestSchema, await readJson(context));
+    const input = parse(adminMutationReasonRequestSchema, await readJson(context));
     const result = await manager().refresh();
     audit(
       deps,
@@ -90,7 +87,7 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   router.post("/apply", async (context) => {
     const actor = await requireOwnerActor(deps, context, "admin:update:write");
     const input = parse(
-      mutationRequestSchema,
+      updateApplyRequestSchema,
       await readJson(context),
     );
     if (
@@ -115,7 +112,7 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   });
   router.post("/rollback", async (context) => {
     const actor = await requireOwnerActor(deps, context, "admin:update:write");
-    const input = parse(reasonRequestSchema, await readJson(context));
+    const input = parse(adminMutationReasonRequestSchema, await readJson(context));
     const result = (await manager().rollback()) as OperationResponse;
     audit(
       deps,

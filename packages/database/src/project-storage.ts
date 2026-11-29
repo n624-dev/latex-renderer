@@ -3,7 +3,7 @@ import type { RendererDatabase } from "./index.js";
 import type { ProjectActor } from "./project-operations.js";
 import {
   assertSourceWritable,
-  sourceReferenceCountSql,
+  sourceReferenceSetsSql,
 } from "./source-lifecycle.js";
 
 // Keep the reference list within the gateway's JSON response budget.
@@ -161,6 +161,14 @@ export class ProjectStorage {
         ? []
         : this.db.drafts.files(projectId).map((file) => file.source_id),
     );
+    const sourceById = new Map<
+      string,
+      { size: number; references: number; referenceHash: string }
+    >();
+    const selectSource = this.db.raw.prepare(
+      `SELECT s.size, ${sourceReferenceSetsSql("s")} AS referenceSets
+       FROM sources s WHERE s.id=? AND s.owner_user_id=? AND s.status!='deleted'`,
+    );
     const entries = [...requested].sort().map((revisionId) => {
       const revision = this.db.projects.revisionOwned(revisionId, actor.userId);
       if (revision?.project_id !== projectId)
@@ -205,19 +213,26 @@ export class ProjectStorage {
           ? ["draft_origin"]
           : []),
       ];
-      const source = this.db.raw
-        .prepare(
-          `SELECT s.size, ${sourceReferenceCountSql("s")} AS referenceCount
-        FROM sources s WHERE s.id=? AND s.owner_user_id=? AND s.status!='deleted'`,
-        )
-        .get(revision.source_id, actor.userId) as
-        { size: number; referenceCount: number } | undefined;
+      let source = sourceById.get(revision.source_id);
+      if (source === undefined) {
+        const row = selectSource.get(revision.source_id, actor.userId) as
+          { size: number; referenceSets: string } | undefined;
+        if (row !== undefined) {
+          const sets = JSON.parse(row.referenceSets) as string[][];
+          source = {
+            size: row.size,
+            references: sets.reduce((sum, ids) => sum + ids.length, 0),
+            referenceHash: sha256Hex(row.referenceSets),
+          };
+          sourceById.set(revision.source_id, source);
+        }
+      }
       return {
         revisionId,
         sourceId: revision.source_id,
         reasons,
         sourceBytes: source?.size ?? 0,
-        references: source?.referenceCount ?? 0,
+        references: source?.references ?? 0,
       };
     });
     const removable = entries.filter(({ reasons }) => reasons.length === 0);
@@ -230,7 +245,15 @@ export class ProjectStorage {
       if (row?.references === count) estimatedSourceBytes += row.sourceBytes;
     }
     const plan = { projectId, entries, estimatedSourceBytes };
-    return { ...plan, planHash: sha256Hex(JSON.stringify(plan)) };
+    // A new reference can take the place of an old one without changing the count.
+    const referenceHashes = [...sourceById].map(([sourceId, source]) => [
+      sourceId,
+      source.referenceHash,
+    ]);
+    return {
+      ...plan,
+      planHash: sha256Hex(JSON.stringify({ plan, referenceHashes })),
+    };
   }
 
   applyCleanup(

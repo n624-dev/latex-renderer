@@ -505,6 +505,12 @@ it("previews and confirms backup retention through the admin API", async () => {
   const previewToken = "a".repeat(64);
   const retentionStatus = {
     policy: null,
+    schedule: "weekly",
+    freeBytes: 4096,
+    latestBackup: {
+      archive: "latex-renderer-2026-11-28T00-00-00.000Z.tar.age",
+      modifiedAt: "2026-11-28T00:02:00.000Z",
+    },
     candidates: limits,
     plan: { delete: [] },
   };

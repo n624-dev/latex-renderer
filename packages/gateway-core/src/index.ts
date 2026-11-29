@@ -132,7 +132,10 @@ export async function proxyGatewayJson(input: {
   if (bodyRequired) headers.set("Content-Type", "application/json");
   if (idempotencyKey !== null) headers.set("Idempotency-Key", idempotencyKey);
   const upstreamUrl = new URL(input.upstreamPath, "http://internal-api.local");
-  if (upstreamUrl.pathname === "/internal/v1/environment") {
+  if (
+    upstreamUrl.pathname === "/internal/v1/environment" ||
+    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/manifest$/.test(upstreamUrl.pathname)
+  ) {
     const prefer = input.request.headers.get("Prefer");
     if (prefer !== null) headers.set("Prefer", prefer);
   }

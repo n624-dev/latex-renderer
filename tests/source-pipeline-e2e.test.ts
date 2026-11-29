@@ -63,8 +63,8 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         });
         const schema =
           rendererMcpToolDefinitions(1_000_000).get_render_manifest.outputSchema;
-        const manifest = () => {
-          const result = f.renders.renderManifest(identity, id);
+        const manifest = async () => {
+          const result = await f.renders.renderManifest(identity, id);
           schema.parse({
             operation: "get_render_manifest",
             success: true,
@@ -72,12 +72,15 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           });
           return result;
         };
-        expect(manifest().workerObservations).toEqual([]);
+        expect((await manifest()).workerObservations).toEqual([]);
         f.failNextSvg(83);
         await f.runNext();
-        const [pdf, failedSvg] = manifest().workerObservations;
+        const [pdf, failedSvg] = (await manifest()).workerObservations;
+        expect(pdf?.queueWaitMs).toBeTypeOf("number");
         expect(pdf).toMatchObject({
           stage: "pdf",
+          svgAttempt: null,
+          errorCode: null,
           runtimePhaseSeconds: {
             setup: 0,
             compile: 2,
@@ -85,24 +88,60 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
             preview: null,
           },
           workCacheFallbackReason: null,
+          runtimeBoundarySamples: {
+            compile: {
+              sampledAtEpochSeconds: 1714998840,
+              memoryPeakBytes: 4096,
+              oomKills: 0,
+              cpuUsageUs: 123,
+              ioReadBytes: 0,
+              ioWriteBytes: 16,
+              temporaryAllocatedBytes: 1024,
+              memoryAnonBytes: 128,
+              memoryFileBytes: 256,
+              memoryShmemBytes: 64,
+            },
+          },
+          containerLimits: {
+            temporaryBytes: 256 * MIB,
+            cpus: 1.5,
+            pids: 128,
+          },
           containerSample: null,
           containerSampleMissing: true,
         });
+        expect(pdf?.runtimeBoundarySamples).not.toHaveProperty("preview");
         expect(failedSvg).toMatchObject({
           stage: "svg",
+          svgAttempt: 1,
+          errorCode: "SVG_TIMEOUT",
           runtimePhaseSeconds: { setup: 0, svg_capture: 3, svg_export: null },
         });
         f.renders.retrySvgRender(identity, id, randomUUID());
+        const queued = await manifest();
+        expect(queued.stages?.svg.attempt).toBe(2);
+        expect(queued.workerObservations[1]?.svgAttempt).toBe(1);
+        expect(queued.svgAssociation).toBeNull();
         await f.runNext();
-        const [samePdf, retriedSvg] = manifest().workerObservations;
+        const retried = await manifest();
+        const [samePdf, retriedSvg] = retried.workerObservations;
         expect(samePdf).toEqual(pdf);
         expect(retriedSvg).toMatchObject({
           stage: "svg",
+          svgAttempt: 2,
+          errorCode: null,
           runtimePhaseSeconds: { setup: 0, svg_capture: 3, svg_export: 4 },
         });
         expect(defined(retriedSvg).generation).toBeGreaterThan(
           defined(failedSvg).generation,
         );
+        expect(retried.svgAssociation).toEqual({
+          captureMethod: "separate_tex_run",
+          pdfSha256: retried.pdfSha256,
+          generation: retriedSvg?.generation,
+          attempt: 2,
+        });
+        expect(retried.pdfSvgMatch).toBe("not_checked");
       } finally {
         await f.close();
       }

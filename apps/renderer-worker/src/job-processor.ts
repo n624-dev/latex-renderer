@@ -21,6 +21,7 @@ import {
   dockerStop,
   dockerStopVerified,
   RendererCleanupDeferred,
+  rendererContainerLimits,
   spawnRenderer,
 } from "./docker.js";
 import { generateMetadata, observeRendererTelemetry } from "./metadata.js";
@@ -481,13 +482,18 @@ export async function processJob(
           jobId: job.id,
           stage: "pdf",
           generation: job.lease_generation,
+          queueWaitMs: job.queueWaitMs,
+          errorCode: result.errorCode,
           rendererMs: compileMs,
           sourcePrepareMs,
           validationMs: Math.round(publishBegan - validationBegan),
           publicationMs: Math.round(performance.now() - publishBegan),
           workCacheUsed: warm,
           containerSample: spawned.observation?.(),
-          telemetry,
+          telemetry: {
+            ...telemetry,
+            containerLimits: rendererContainerLimits(config),
+          },
         });
         const total = publicBytes + (sourceMap?.size ?? 0);
         if (
