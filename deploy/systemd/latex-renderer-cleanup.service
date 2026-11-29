@@ -1,14 +1,17 @@
 [Unit]
-Description=Clean expired LaTeX render jobs
+Description=Clean expired LaTeX render jobs and Sources
 
 [Service]
-Type=oneshot
+Type=exec
 User=latex-renderer
 Group=latex-renderer
 WorkingDirectory=/opt/latex-renderer/current
 EnvironmentFile=/etc/latex-renderer/renderer.env
 Environment=BACKUP_SOURCE_COORDINATION_DIR=/run/latex-renderer-backup-coordination
-ExecStart=/usr/local/bin/node deploy/scripts/cleanup.mjs
+ExecStart=/usr/local/bin/node deploy/scripts/cleanup.mjs --schedule-source-follow-up
+SuccessExitStatus=75
+RestartForceExitStatus=75
+RestartSec=1min
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
