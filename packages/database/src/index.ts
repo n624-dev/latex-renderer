@@ -55,6 +55,7 @@ export {
   sourceRequestExpiresAt,
   assertSourceWritable,
   createSourceReference,
+  registerReservedSource,
 } from "./source-lifecycle.js";
 export { artifactRetentionExpiresAt } from "./artifact-availability.js";
 export { waitForPreview } from "./preview-wait.js";
