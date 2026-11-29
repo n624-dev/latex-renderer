@@ -66,6 +66,21 @@ export const renderReproducibilitySchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("latest") }).strict(),
 ]);
 export type RenderReproducibility = z.infer<typeof renderReproducibilitySchema>;
+export const renderManifestInputFileLimit = 100;
+export const renderManifestInputFilesSchema = z.strictObject({
+  files: z
+    .array(
+      z.strictObject({
+        path: z.string(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+    )
+    .max(renderManifestInputFileLimit),
+  truncated: z.boolean(),
+});
+export type RenderManifestInputFiles = z.infer<
+  typeof renderManifestInputFilesSchema
+>;
 export const sourceRenderTicketRequestSchema = z
   .object({
     sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
