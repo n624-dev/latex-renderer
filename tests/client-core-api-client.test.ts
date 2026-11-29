@@ -15,6 +15,7 @@ import { RendererClient } from "../packages/api-client/src/index.js";
 import {
   acceptedJobRecovery,
   createSourceRenderJob,
+  downloadJobArtifacts,
   renderFailureRecovery,
   renderProject,
   renderSource,
@@ -30,12 +31,14 @@ const wireAdmission = "POST /api/v1/render-tickets";
 const wireTicket = "initial-job-ticket-fixture";
 const wireJob = `GET /api/v1/jobs/${wireJobId}`;
 const wireRenew = `POST /api/v1/job-tickets/${wireJobId}`;
+const wirePdf = `${wireJob}/artifacts/result.pdf`;
 const wireLog = `${wireJob}/artifacts/compile.log`;
+const wirePreview = `${wireJob}/previews/page-1.png`;
 const wireSvg = "svg/objects/math-000001.svg";
 const wireArtifactFiles = new Map([
-  [`${wireJob}/artifacts/result.pdf`, "result.pdf"],
+  [wirePdf, "result.pdf"],
   [wireLog, "compile.log"],
-  [`${wireJob}/previews/page-1.png`, "page-1.png"],
+  [wirePreview, "page-1.png"],
   [`${wireJob}/artifacts/${wireSvg}`, wireSvg],
 ]);
 
@@ -48,6 +51,246 @@ afterEach(async () => {
     temporaryRoots
       .splice(0)
       .map((root) => rm(root, { recursive: true, force: true })),
+  );
+});
+
+describe("completed Job artifact download", () => {
+  it.each(["advertised expiry", "server rejects expired ticket"] as const)(
+    "renews across preview preparation and sequential downloads on %s",
+    async (expiry) => {
+      const output = join(await temporaryRoot(), "output");
+      const startedAt = Date.now();
+      let now = startedAt;
+      let expiresAt = 0;
+      let issued = 0;
+      let prepared = false;
+      const reads: string[] = [];
+      const rejected: string[] = [];
+      const client = renderWire((route, init) => {
+        const authorization = new Headers(init?.headers).get("Authorization");
+        if (route === wireRenew) {
+          expect(authorization).toBe("Bearer fixture-key");
+          expiresAt = now + 120_000;
+          return renewal(`ticket-${++issued}`, expiresAt);
+        }
+        const file = wireArtifactFiles.get(route);
+        if (file === undefined && route !== wireJob) return;
+        if (authorization !== `Bearer ticket-${issued}` || now >= expiresAt) {
+          rejected.push(route);
+          return wireError("INVALID_TICKET", 401);
+        }
+        if (file === undefined) {
+          reads.push(prepared ? "metadata" : "status");
+          if (!prepared) return jobBeforePreview();
+        } else if (route === wirePreview && !prepared) {
+          prepared = true;
+          reads.push("prepare preview");
+          now += 120_001;
+        } else {
+          reads.push(file);
+          now += 120_001;
+        }
+      });
+
+      const result = await withClientOperationDeadline((signal) =>
+        downloadJobArtifacts(client, wireJobId, output, {
+          signal,
+          previewPages: [1],
+          now: () => (expiry === "advertised expiry" ? now : startedAt),
+        }),
+      );
+
+      expect(issued).toBe(5);
+      expect(rejected).toEqual(
+        expiry === "advertised expiry"
+          ? []
+          : [wireJob, wireLog, wirePreview, `${wireJob}/artifacts/${wireSvg}`],
+      );
+      expect(reads).toEqual([
+        "status",
+        "prepare preview",
+        "metadata",
+        "result.pdf",
+        "compile.log",
+        "page-1.png",
+        wireSvg,
+      ]);
+      expect(result.job.id).toBe(wireJobId);
+      for (const file of [
+        "result.pdf",
+        "compile.log",
+        "previews/page-1.png",
+        wireSvg,
+      ])
+        expect(await readFile(join(output, file), "utf8")).toBe(
+          file.replace(/^previews\//, ""),
+        );
+    },
+  );
+
+  it.each([
+    ["HTTP_ERROR", 503],
+    ["INSUFFICIENT_SCOPE", 403],
+    ["API_KEY_INACTIVE", 401],
+  ] as const)(
+    "keeps the previous generation when renewal returns %s",
+    async (code, status) => {
+      const output = join(await temporaryRoot(), "output");
+      await mkdir(output, { mode: 0o700 });
+      await writeFile(join(output, "result.pdf"), "previous PDF");
+      const requests: string[] = [];
+      let renewals = 0;
+      const client = renderWire((route) => {
+        requests.push(route);
+        if (route === wireRenew)
+          return ++renewals === 1
+            ? renewal()
+            : code === "HTTP_ERROR"
+              ? Response.json({}, { status })
+              : wireError(code, status);
+        if (route === wireLog) return wireError("INVALID_TICKET", 401);
+      });
+
+      await expect(
+        withClientOperationDeadline((signal) =>
+          downloadJobArtifacts(client, wireJobId, output, { signal }),
+        ),
+      ).rejects.toMatchObject({ code, status });
+      expect(requests).toEqual([
+        wireRenew,
+        wireJob,
+        wirePdf,
+        wireLog,
+        wireRenew,
+      ]);
+      expect(await readdir(output)).toEqual(["result.pdf"]);
+      expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+        "previous PDF",
+      );
+    },
+  );
+
+  it.each(["deadline during renewal", "cancel during log"] as const)(
+    "keeps the previous generation on %s",
+    async (scenario) => {
+      const output = join(await temporaryRoot(), "output");
+      await mkdir(output, { mode: 0o700 });
+      await writeFile(join(output, "result.pdf"), "previous PDF");
+      const reached = deferred<AbortSignal | null | undefined>();
+      const canceledBody = deferred<undefined>();
+      const controller = new AbortController();
+      const requests: string[] = [];
+      let renewals = 0;
+      let operationSignal: AbortSignal | undefined;
+      const deadline = scenario === "deadline during renewal";
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const client = renderWire((route, init) => {
+        requests.push(route);
+        if (route === wireRenew) {
+          if (++renewals === 1) return renewal();
+          if (!deadline) return renewal("refreshed-ticket");
+          reached.resolve(init?.signal);
+          return new Promise<Response>(() => {});
+        }
+        if (route === wirePdf)
+          return vi
+            .advanceTimersByTimeAsync(75)
+            .then(() => new Response("result.pdf"));
+        if (route !== wireLog) return;
+        if (renewals === 1) return wireError("INVALID_TICKET", 401);
+        expect(new Headers(init?.headers).get("Authorization")).toBe(
+          "Bearer refreshed-ticket",
+        );
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(stream) {
+              stream.enqueue(new TextEncoder().encode("compile."));
+            },
+            pull() {
+              reached.resolve(init?.signal);
+            },
+            cancel() {
+              canceledBody.resolve(undefined);
+            },
+          }),
+        );
+      });
+      const result = withClientOperationDeadline(
+        (signal) => {
+          operationSignal = signal;
+          return downloadJobArtifacts(client, wireJobId, output, { signal });
+        },
+        { signal: controller.signal, timeoutMs: 100 },
+      ).catch((error: unknown) => error);
+
+      const requestSignal = await Promise.race([reached.promise, result]);
+      expect(requestSignal).toBeInstanceOf(AbortSignal);
+      expect(requestSignal).toBe(operationSignal);
+      if (deadline) await vi.advanceTimersByTimeAsync(25);
+      else
+        controller.abort(
+          new AppError("CLIENT_CANCELED", "Canceled locally", 499),
+        );
+      expect(await result).toMatchObject({
+        code: deadline ? "CLIENT_OPERATION_TIMEOUT" : "CLIENT_CANCELED",
+      });
+      if (!deadline) await canceledBody.promise;
+      expect(requests).toEqual([
+        wireRenew,
+        wireJob,
+        wirePdf,
+        wireLog,
+        wireRenew,
+        ...(deadline ? [] : [wireLog]),
+      ]);
+      expect(await readdir(output)).toEqual(["result.pdf"]);
+      expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+        "previous PDF",
+      );
+    },
+  );
+
+  it.each([
+    "initial ticket",
+    "preview preparation",
+    "preview metadata",
+  ] as const)(
+    "bounds unresponsive %s with the operation signal",
+    async (phase) => {
+      const output = join(await temporaryRoot(), "output");
+      const reached = deferred<AbortSignal | null | undefined>();
+      const stalled = new Promise<Response>(() => {});
+      let statusReads = 0;
+      const client = renderWire((route, init) => {
+        if (route === wireRenew && phase !== "initial ticket") return renewal();
+        if (route === wireJob && statusReads++ === 0) return jobBeforePreview();
+        if (
+          (route === wireRenew && phase === "initial ticket") ||
+          (route === wirePreview && phase === "preview preparation") ||
+          (route === wireJob && phase === "preview metadata")
+        ) {
+          reached.resolve(init?.signal);
+          return stalled;
+        }
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const result = withClientOperationDeadline(
+        (signal) =>
+          downloadJobArtifacts(client, wireJobId, output, {
+            signal,
+            previewPages: [1],
+          }),
+        { timeoutMs: 100 },
+      ).catch((error: unknown) => error);
+      const signal = await Promise.race([reached.promise, result]);
+      expect(signal).toBeInstanceOf(AbortSignal);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(signal).toHaveProperty("aborted", true);
+      expect(
+        await Promise.race([result, Promise.resolve("still pending")]),
+      ).toMatchObject({ code: "CLIENT_OPERATION_TIMEOUT" });
+      await expect(lstat(output)).rejects.toMatchObject({ code: "ENOENT" });
+    },
   );
 });
 
@@ -349,6 +592,26 @@ function deferred<T>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+function renewal(jobTicket = wireTicket, expiresAt = Date.now() + 3_600_000) {
+  return Response.json({
+    jobTicket,
+    expiresAt: new Date(expiresAt).toISOString(),
+  });
+}
+
+function wireError(code: string, status: number) {
+  return Response.json({ error: { code, message: code } }, { status });
+}
+
+function jobBeforePreview() {
+  return Response.json({
+    ...job("succeeded"),
+    id: wireJobId,
+    previewPageCount: 1,
+    previews: [],
+  });
 }
 
 function renderWire(
