@@ -5,6 +5,7 @@ import * as filesystem from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openBackupFile } from "./backup-boundary.mjs";
+import { readFreeFilesystemBytes } from "./disk-space.mjs";
 import {
   backupRetentionCandidates,
   isBackupRetentionProposal,
@@ -112,14 +113,14 @@ export async function handleBackupRequest(
     const { minFreeStorageBytes, proposedPolicy } =
       parseRetentionOptions(input);
     const { policy, warning } = readLiveBackupRetentionPolicy(databasePath);
-    const [archives, space, latestVerification, lastRun] = await Promise.all([
-      listBackupArchives(directory, fs),
-      statfs(directory, { bigint: true }),
-      readVerificationReceipt(receiptPath, { fs }),
-      readLastRetentionRun(statePath, { fs }),
-    ]);
+    const [archives, freeBytes, latestVerification, lastRun] =
+      await Promise.all([
+        listBackupArchives(directory, fs),
+        readFreeFilesystemBytes(directory, statfs),
+        readVerificationReceipt(receiptPath, { fs }),
+        readLastRetentionRun(statePath, { fs }),
+      ]);
     archives.sort((left, right) => right.name.localeCompare(left.name));
-    const freeBytes = space.bavail * space.bsize;
     const planOptions = {
       archives,
       now,
