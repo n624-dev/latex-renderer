@@ -155,7 +155,7 @@ describe("admin API cleanup", () => {
       "Content-Type": "application/json",
     };
 
-    const enable = await app.request("/admin/v1/users/user_disabled/enable", {
+    const enable = await app.request("/admin/api/v1/users/user_disabled/enable", {
       method: "POST",
       headers,
       body: "{}",
@@ -163,7 +163,7 @@ describe("admin API cleanup", () => {
     expect(enable.status).toBe(200);
     expect(database.users.get("user_disabled")?.status).toBe("active");
 
-    const unlock = await app.request("/admin/v1/users/user_disabled/unlock", {
+    const unlock = await app.request("/admin/api/v1/users/user_disabled/unlock", {
       method: "POST",
       headers,
       body: "{}",
@@ -186,13 +186,13 @@ describe("admin API cleanup", () => {
       "Content-Type": "application/json",
     };
 
-    const deletion = await app.request("/admin/v1/api-keys/key_seed", {
+    const deletion = await app.request("/admin/api/v1/api-keys/key_seed", {
       method: "DELETE",
       headers,
     });
     expect(deletion.status).toBe(404);
 
-    const revoke = await app.request("/admin/v1/api-keys/key_seed/revoke", {
+    const revoke = await app.request("/admin/api/v1/api-keys/key_seed/revoke", {
       method: "POST",
       headers,
       body: "{}",
@@ -519,7 +519,7 @@ describe("admin API cleanup", () => {
         state: "unavailable",
         ...(reason && { reason }),
       }));
-      const status = await app.request("/admin/v1/system/status", {
+      const status = await app.request("/admin/api/v1/system/status", {
         headers: { "Cf-Access-Jwt-Assertion": "test" },
       });
       expect(status.status).toBe(200);
@@ -711,7 +711,7 @@ describe("admin API cleanup", () => {
     );
     expect((await app.request("/health/rendering")).status).toBe(503);
     const audit = await app.request(
-      "/admin/v1/audit-logs?page=1&pageSize=1&action=api_key",
+      "/admin/api/v1/audit-logs?page=1&pageSize=1&action=api_key",
       { headers },
     );
     expect(audit.status).toBe(200);
@@ -722,13 +722,13 @@ describe("admin API cleanup", () => {
       totalPages: 0,
       items: [],
     });
-    const keys = await app.request("/admin/v1/system/ticket-keys", { headers });
+    const keys = await app.request("/admin/api/v1/system/ticket-keys", { headers });
     await expect(keys.json()).resolves.toEqual({
       activeKid: "v2",
       verificationKids: ["v1"],
       minRevocationSeconds: 2100,
     });
-    const active = await app.request("/admin/v1/system/ticket-keys/v2/revoke", {
+    const active = await app.request("/admin/api/v1/system/ticket-keys/v2/revoke", {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -737,7 +737,7 @@ describe("admin API cleanup", () => {
       }),
     });
     expect(active.status).toBe(409);
-    const short = await app.request("/admin/v1/system/ticket-keys/v1/revoke", {
+    const short = await app.request("/admin/api/v1/system/ticket-keys/v1/revoke", {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -746,7 +746,7 @@ describe("admin API cleanup", () => {
       }),
     });
     expect(short.status).toBe(400);
-    const old = await app.request("/admin/v1/system/ticket-keys/v1/revoke", {
+    const old = await app.request("/admin/api/v1/system/ticket-keys/v1/revoke", {
       method: "POST",
       headers,
       body: JSON.stringify({

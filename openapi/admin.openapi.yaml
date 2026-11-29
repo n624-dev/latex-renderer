@@ -7,11 +7,14 @@ info:
     Browser login endpoints are rooted at `/auth` on the same origin.
 
     Use `/admin/api/v1` on both Standalone and Cloudflare.
-    Standalone also serves `/admin/v1` as a compatibility alias.
+    Standalone serves `/admin/v1` as a deprecated compatibility alias and
+    includes the RFC 9745 `Deprecation` response header on that prefix.
     Cloudflare routes `/admin/v1` requests to the Web service, so the alias
     is unavailable on that deployment.
 servers:
   - url: /admin/api/v1
+    x-deprecated-aliases:
+      - /admin/v1
 security:
   - browserSession: []
   - adminKey: []
