@@ -246,6 +246,11 @@ describe("client core", () => {
             interruption === "cancel"
               ? "CLIENT_CANCELED"
               : "CLIENT_OPERATION_TIMEOUT",
+          message:
+            interruption === "cancel"
+              ? cancel.message
+              : "The local operation timed out. Check the status of any accepted Job before submitting again.",
+          status: interruption === "cancel" ? cancel.status : 504,
         });
         expect(acceptedJobRecovery(error)).toEqual(
           lastStatus === undefined
@@ -259,10 +264,6 @@ describe("client core", () => {
             idempotencyKey: admissionKeys[0],
             sourceId: wireSourceId,
           });
-          expect(error).toHaveProperty(
-            "message",
-            expect.stringContaining("Job admission is uncertain"),
-          );
         }
         expect(events.filter(({ type }) => type === "job.queued")).toEqual(
           lastStatus === undefined
@@ -303,6 +304,8 @@ describe("client core", () => {
       expect(signal).toHaveProperty("aborted", true);
       expect(await response).toMatchObject({
         code: "CLIENT_OPERATION_TIMEOUT",
+        message:
+          "The local operation timed out. Check the status of any accepted Job before submitting again.",
         details:
           phase === wireAdmission
             ? { admissionUncertain: true }

@@ -85,34 +85,42 @@ describe("CLI structured output", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-  it("reports an uncertain admission with the exact CLI replay key", () => {
-    const sourceId = `source_${"a".repeat(32)}`;
-    const key = "fixture-admission-replay-key";
-    const stub = `globalThis.fetch = (url, init) => {
+  it.each([false, true])(
+    "reports an uncertain admission with the exact CLI replay key (SIGINT: %s)",
+    (interrupt) => {
+      const sourceId = `source_${"a".repeat(32)}`;
+      const key = "fixture-admission-replay-key";
+      const stub = `globalThis.fetch = (url, init) => {
       if (url.pathname !== "/api/v1/render-tickets" || init.method !== "POST" ||
           new Headers(init.headers).get("Idempotency-Key") !== ${JSON.stringify(key)} ||
           JSON.parse(init.body).sourceId !== ${JSON.stringify(sourceId)}) process.exit(99);
-      return Promise.reject(new TypeError("fetch failed"));
+      ${interrupt ? 'process.emit("SIGINT"); return new Promise(() => {});' : 'return Promise.reject(new TypeError("fetch failed"));'}
     };`;
-    const result = run(
-      ["render", "--source", sourceId, "--idempotency-key", key, "--json"],
-      undefined,
-      {
-        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
-      },
-    );
-    expect(result.status).toBe(1);
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      success: false,
-      command: "render",
-      error: {
-        code: "RENDER_ADMISSION_UNCERTAIN",
-        admissionUncertain: true,
-        idempotencyKey: key,
-        sourceId,
-      },
-    });
-  });
+      const result = run(
+        ["render", "--source", sourceId, "--idempotency-key", key, "--json"],
+        undefined,
+        {
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
+        },
+      );
+      expect(result.status).toBe(interrupt ? 130 : 1);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        success: false,
+        command: "render",
+        error: {
+          code: interrupt
+            ? "CLIENT_OPERATION_INTERRUPTED"
+            : "RENDER_ADMISSION_UNCERTAIN",
+          message: interrupt
+            ? "Local operation interrupted. Check the status of any accepted Job before submitting again."
+            : "The server did not return a Job admission reply.",
+          admissionUncertain: true,
+          idempotencyKey: key,
+          sourceId,
+        },
+      });
+    },
+  );
   it("returns one JSON success envelope without human text", () => {
     const result = run(["auth", "status", "--json"]);
 

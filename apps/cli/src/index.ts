@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { RendererClient } from "@latex-renderer/api-client";
 import {
   renderFailureRecovery,
+  renderRecoveryMessage,
   compileProjectPdf,
   downloadJobArtifacts,
   openLocalTarget,
@@ -822,9 +823,11 @@ if (publicCommand && userArgs[0] === "admin") {
           error: normalized,
         });
       } else if (!(error instanceof CommanderError)) {
+        const recovery = renderRecoveryMessage(renderFailureRecovery(error));
         process.stderr.write(
           `${commandName}: ${error instanceof Error ? humanDiagnostic(error.message) : humanDiagnostic("Unknown error")}\n`,
         );
+        if (recovery) process.stderr.write(`${recovery}\n`);
       }
       process.exitCode =
         error instanceof CommanderError

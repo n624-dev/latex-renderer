@@ -48,6 +48,8 @@ import {
 } from "@latex-renderer/shared";
 import { z } from "zod";
 
+export { renderRecoveryMessage } from "@latex-renderer/client-core";
+
 export const MCP_TOOL_NAMES = [
   "upload_source",
   "create_render_job",
