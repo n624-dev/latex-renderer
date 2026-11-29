@@ -33,6 +33,7 @@ export {
 } from "./document-environment.js";
 export type { DocumentRequirement } from "./document-requirements.js";
 export { RendererArtifactReads } from "./render-artifacts.js";
+export { requestRenderPreviewPages } from "./render-preview-pages.js";
 export type {
   RemoteRenderDiagnostic,
   RemoteRenderDiagnostics,
