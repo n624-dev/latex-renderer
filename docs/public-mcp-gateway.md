@@ -61,6 +61,12 @@ To connect a user, choose a connection code in the gateway's approval flow, open
 
 Both transports appear under `/oauth/connection` in the browser that approved them. Disconnect takes effect at the gateway immediately. If an agent is unavailable, the gateway retries delivery of the revocation when that agent reconnects, up to the local grant's expiry. Use **Forget connection** after disconnecting to remove the approval and any now-unused profile information. A pending agent revocation retains only the identifiers necessary to deliver it. An HTTPS installation that cannot be reached during disconnect may still hold its original authorization. Revoke that authorization on the installation itself.
 
+## ZIP upload limits
+
+`get_renderer_capabilities` reports the selected Renderer's limits in `capabilities.sourceLimits`. `maxZipEntries` counts ZIP entries, including directories, and `maxExtractedBytes` limits the total extracted size in bytes. Older Renderers may omit these fields.
+
+When `GATEWAY_MAX_SOURCE_BYTES` is lower than the Renderer's `sourceLimits.uploadBytes`, Public MCP also returns `capabilities.transportLimits.maxChunkedUploadBytes`. This is the gateway's maximum compressed ZIP size in bytes for `begin_source_upload`. `GATEWAY_MAX_BODY_BYTES` applies separately to each HTTP request, including its JSON and base64 encoding.
+
 ## Interrupted operations
 
 | Operation                                                      | After a lost response                                                          |
