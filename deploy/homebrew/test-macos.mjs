@@ -26,7 +26,7 @@ import { validReleaseVersion } from "../scripts/release-version.mjs";
 import { renderHomebrewFormula } from "./formula.mjs";
 
 assert.equal(process.platform, "darwin");
-const [archive, legacyArchive] = process.argv
+const [archive, legacyArchive, publishedFormula] = process.argv
   .slice(2)
   .map((path) => resolve(path));
 assert(archive && legacyArchive);
@@ -144,10 +144,12 @@ try {
 
   const fixture = pathToFileURL(archive);
   const sha256 = digest(await readFile(archive));
-  await writeFile(
-    join(tapRoot, formulaName),
-    renderHomebrewFormula(version, sha256, { fixture }),
-  );
+  const formulaContents = publishedFormula
+    ? await readFile(publishedFormula, "utf8")
+    : renderHomebrewFormula(version, sha256, { fixture });
+  if (publishedFormula)
+    assert.equal(formulaContents, renderHomebrewFormula(version, sha256));
+  await writeFile(join(tapRoot, formulaName), formulaContents);
   await exec("git", ["init", "-q", "-b", "main"], { cwd: tapRoot });
   await exec("git", ["add", "."], { cwd: tapRoot });
   await exec(
@@ -199,15 +201,23 @@ try {
     await cli(join(prefixBin, "latex-render-admin"), ["--help"]),
     /Usage:/,
   );
-  const supportsProfiles = (await cli(publishedCli, ["--help"])).includes("--profile <name>");
+  const supportsProfiles = (await cli(publishedCli, ["--help"])).includes(
+    "--profile <name>",
+  );
   if (supportsProfiles) {
     await assert.rejects(
       cli(publishedCli, ["auth", "status", "--json"]),
-      (error) => JSON.parse(error.stdout).error.code === "CONNECTION_CONFIRMATION_REQUIRED",
+      (error) =>
+        JSON.parse(error.stdout).error.code ===
+        "CONNECTION_CONFIRMATION_REQUIRED",
     );
     await cli(publishedCli, [
-      "connection", "migrate", "default", `http://127.0.0.1:${server.address().port}`,
-      "--confirm-origin", "--json",
+      "connection",
+      "migrate",
+      "default",
+      `http://127.0.0.1:${server.address().port}`,
+      "--confirm-origin",
+      "--json",
     ]);
   }
   assert.equal(
@@ -255,7 +265,13 @@ try {
   await checkPackagedRender(join(stage, "render"), (cwd, endpoint) =>
     cli(publishedCli, ["main.tex"], {
       cwd,
-      env: { ...env, LATEX_RENDER_BASE_URL: endpoint, ...(supportsProfiles ? { LATEX_RENDER_API_KEY: fixtureCredential } : {}) },
+      env: {
+        ...env,
+        LATEX_RENDER_BASE_URL: endpoint,
+        ...(supportsProfiles
+          ? { LATEX_RENDER_API_KEY: fixtureCredential }
+          : {}),
+      },
     }),
   );
 
@@ -298,7 +314,13 @@ try {
     (cwd, endpoint) =>
       cli(publishedCli, ["main.tex"], {
         cwd,
-        env: { ...env, LATEX_RENDER_BASE_URL: endpoint, ...(supportsProfiles ? { LATEX_RENDER_API_KEY: fixtureCredential } : {}) },
+        env: {
+          ...env,
+          LATEX_RENDER_BASE_URL: endpoint,
+          ...(supportsProfiles
+            ? { LATEX_RENDER_API_KEY: fixtureCredential }
+            : {}),
+        },
       }),
   );
 
