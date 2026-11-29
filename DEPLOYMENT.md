@@ -165,6 +165,10 @@ Migrations through Migration 016 are required by the v1.3 authentication, lease-
 
 ## Host services
 
+Provision persistent host storage for the SQLite database, renderer storage,
+and Runtime activation files. See [storage durability](docs/storage-durability.md)
+for the filesystem baseline, mount checks, and publication guarantees.
+
 Install the units in `deploy/systemd/` and enable:
 
 ```bash

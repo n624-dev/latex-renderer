@@ -1,0 +1,166 @@
+# Storage durability
+
+## Host filesystem baseline
+
+Use a persistent local Linux filesystem for the live database, Source and
+artifact storage, and Runtime activation files. The documented baseline is
+**ext4 with the default `data=ordered` mode and write barriers enabled** on local
+block storage. Keep cache flushes enabled throughout the storage stack, including
+any hypervisor, controller, and drive caches. A successful `fsync` depends on
+that stack honoring flushes or protecting acknowledged writes against power
+loss. Keep the ext4 defaults and avoid `data=writeback`, `barrier=0`, and
+`nobarrier` for this baseline. An ext4 mount may omit options that use defaults
+from the displayed option list. [Linux ext4 mount options](https://docs.kernel.org/admin-guide/ext4.html)
+
+NFS, SMB/CIFS, and other network filesystems are outside this deployment
+baseline. SQLite WAL requires all clients to share the same host and use working
+file locks and shared memory. `tmpfs` is suitable for disposable render scratch
+space. Keep durable paths on the persistent host mount, outside container
+writable layers. XFS, Btrfs, and other local filesystems require verification of
+the same semantics and recovery on the intended kernel, mount options, and
+storage stack before relying on them for this guarantee. [SQLite WAL requirements](https://sqlite.org/wal.html)
+
+After provisioning, inspect the mount backing each existing parent directory.
+Substitute the actual configured paths if they differ from these defaults.
+
+| Data                       | Default path                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| `DATABASE_PATH`            | `/var/lib/latex-renderer/renderer.sqlite3` with sibling `-wal` and `-shm` files when in use |
+| `STORAGE_ROOT`             | `/var/lib/latex-renderer/storage`                                                           |
+| `IMAGE_MANAGER_STATE_ROOT` | `/var/lib/latex-renderer/image-manager` for the activation journal and state                |
+| `RENDERER_ENV_FILE`        | `/etc/latex-renderer/renderer.env`                                                          |
+
+```sh
+findmnt -T /var/lib/latex-renderer -o TARGET,SOURCE,FSTYPE,OPTIONS
+findmnt -T /var/lib/latex-renderer/storage -o TARGET,SOURCE,FSTYPE,OPTIONS
+findmnt -T /var/lib/latex-renderer/image-manager -o TARGET,SOURCE,FSTYPE,OPTIONS
+findmnt -T /etc/latex-renderer -o TARGET,SOURCE,FSTYPE,OPTIONS
+```
+
+Provision the storage root and the Runtime file parents before starting the
+services. Keep each staging-to-final rename within one mount. In particular, keep
+Worker attempt and output directories on the same mount, and mount Runtime
+configuration by directory so `renderer.env` can be replaced. The DB, storage
+root, and Runtime config can live on separate conforming mounts because each
+publication waits for its barriers in order.
+
+## Publication boundaries
+
+`rename` makes the new name visible atomically on the same mount. File `fsync`
+flushes file data and metadata. Directory `fsync` persists changes to entries
+such as rename and unlink. Newly created directory entries also need their
+parents synced up to the provisioned root. For moves between directories, sync
+each parent whose change needs to survive a crash. [Linux fsync](https://man7.org/linux/man-pages/man2/fsync.2.html), [Linux rename](https://man7.org/linux/man-pages/man2/rename.2.html)
+
+- **Source uploads.** The Renderer API verifies the temporary archive, syncs
+  it, renames it to `source.zip`, and syncs the destination directories from the
+  leaf through `STORAGE_ROOT`. Only then does it commit the Source as `ready`,
+  consume the upload claim, and queue an associated Job, when present. The
+  legacy direct Job upload also syncs the archive and destination directories
+  before queuing. A failed publication returns an error. Scheduled cleanup
+  reconciles expired upload claims and removes their unpublished files.
+  [Upload implementation](../apps/renderer-api/src/services/upload.ts), [Cleanup](../deploy/scripts/cleanup.mjs)
+- **Worker artifacts.** The Worker syncs validated files and their candidate
+  directories before renaming the candidate to a generation-specific output
+  directory. It then syncs the destination ancestors through `STORAGE_ROOT`
+  before the lease-fenced DB transaction publishes artifact rows and Job or stage
+  state. A file can be present on disk before publication. Only a committed row
+  selects a downloadable generation. Stale-lease recovery can remove the
+  unpublished generation after confirming the writer has stopped.
+  [Worker publication](../apps/renderer-worker/src/job-processor.ts), [Staged publication](../apps/renderer-worker/src/staged-job-processor.ts), [Recovery](../apps/renderer-worker/src/recovery.ts)
+- **Runtime activation.** The Image Manager writes each replacement to a
+  sibling temporary file, syncs it, renames it, and syncs its parent. It makes
+  `activation-journal.json` durable before changing `renderer.env`. After any
+  required consumer restart and verification, it persists `state.json`, unlinks
+  the journal, and syncs the journal's parent. On restart with a pending journal,
+  it checks the configured image, restores the previous image, verifies live
+  consumers, and durably records recovery before removing the journal. A mismatch
+  or failed verification keeps mutations blocked and reports
+  `image_manager.activation_recovery_required`. An invalid journal can fail
+  startup. Inspect the Image Manager service journal and preserve the activation
+  journal for recovery. [Image Manager](../deploy/scripts/image-manager.mjs)
+
+### SQLite
+
+Application schema initialization and migration set `journal_mode=WAL`.
+`RendererDatabase` sets `synchronous=FULL` on each writable connection and a
+5,000 ms busy timeout. `FULL` syncs the WAL at each write commit. `NORMAL` can lose
+commits after a system crash or power loss. `synchronous` is connection-local,
+so check it on the writer being investigated. A standalone `sqlite3` session
+reports its own value. `WAL` persists in the DB file. Keep the database and its
+sidecars together on local storage and use the documented backup procedure for
+a live database. [Application connection](../packages/database/src/index.ts), [Schema](../packages/database/src/schema.ts), [SQLite synchronous modes](https://www.sqlite.org/pragma.html#pragma_synchronous), [Backup and restore](../BACKUP_RESTORE.md)
+
+On the measurement host, a fresh `RendererDatabase` opened and migrated on the
+benchmark mount returned `journal_mode=wal`, `synchronous=2` (`FULL`),
+`busy_timeout=5000`, `foreign_keys=1`, and `wal_autocheckpoint=1000` pages.
+
+## Measure barrier cost
+
+Run this from a checkout with Node.js 24 or later. Choose `TMPDIR` on the mount
+you want to measure and use a writable scratch directory with no live app files.
+Record the kernel, mount options, storage medium, and Node/SQLite versions with
+the result. The script needs no Docker, service access, or package build and
+removes the scratch tree it creates.
+
+```sh
+uname -srmo
+findmnt -T "$TMPDIR" -o TARGET,SOURCE,FSTYPE,OPTIONS
+node deploy/ci/storage-barrier-benchmark.mjs "$TMPDIR" 200
+```
+
+Each workload runs serially with 20 warm-up and 200 measured samples per mode,
+alternating which mode runs first in each pair. The file workloads run the same
+mutations in both modes and add explicit sync calls only in the durable mode.
+Source and artifact cases use the production sync helpers. The Runtime case
+models three 4 KiB metadata writes and a journal unlink. The file timings
+exclude DB commits, fixture preparation and cleanup of the scratch tree, as well
+as ZIP/PDF validation, rendering, Docker, and service restarts. The separate
+SQLite workload times one implicit write transaction per inserted row in a
+scratch WAL database, with auto-checkpointing disabled in both modes to isolate
+per-commit WAL sync.
+The lower-durability comparison modes apply only to the scratch data.
+[Benchmark implementation](../deploy/ci/storage-barrier-benchmark.mjs)
+
+### Host result
+
+2026-11-30 JST, application baseline `dc3e3605`, Linux `7.0.14-31-pve` x86_64,
+Node.js `24.20.0`, SQLite `3.53.4`. The worktree's scratch directory was on
+an NVMe-backed ext4 mount with reported options
+`rw,nosuid,nodev,relatime,errors=remount-ro`. The values below are elapsed
+milliseconds per operation from one run, with no Docker or service workload
+included in the benchmark.
+
+| Workload                                         | Comparison p50 / p95 | Durable p50 / p95 | p50 increase |
+| ------------------------------------------------ | -------------------: | ----------------: | -----------: |
+| Source publication, 1 MiB                        |        0.665 / 5.131 |    3.271 / 29.963 |        2.606 |
+| Worker artifact publication, 16 × 64 KiB         |        2.540 / 3.518 |   12.606 / 18.235 |       10.066 |
+| Runtime journal, env, state, and journal removal |        0.894 / 2.595 |    5.777 / 14.485 |        4.883 |
+| SQLite WAL commit, `NORMAL` vs `FULL`            |        0.029 / 0.060 |     0.849 / 3.702 |        0.820 |
+
+These host-specific latencies include filesystem and scheduler effects. For
+deployment estimates, repeat on the target mounts with representative file
+counts, sizes, and writer load.
+
+## Recovery coverage
+
+The merged Source and Worker PDF tests inject errors and stop processes at
+write, file sync, rename, directory sync, and commit boundaries. They check
+recovery before commit and file/row consistency after commit. The Runtime tests
+model the loss of unsynced changes at journal, env, state, and unlink boundaries,
+and exercise errors and ambiguous recovery. The full file/DB fault matrix covers
+the ordinary Source and Worker PDF paths. A job-backed Source also has a
+rename-stop case. The legacy direct Job path and other Worker publishers are
+outside this fault matrix.
+[Source tests](../tests/source-sharing.test.ts), [Worker tests](../tests/renderer-artifact-publication-faults.test.ts), [Runtime tests](../tests/runtime-activation-journal.test.ts)
+
+### Physical power-loss validation (outstanding)
+
+Validate separately on a disposable deployment with the intended filesystem,
+mount options, and storage hardware. After each cut and reboot, check SQLite
+integrity, verify acknowledged Sources and published artifact hashes, confirm
+cleanup preserves committed generations, and reconcile Runtime env, state, and
+live consumers. Include a previously durable generation and both sides of each
+publication boundary. Record the hardware, storage configuration, cut point,
+and recovery outcome. Process termination, simulated storage loss, and the
+barrier benchmark leave the physical power-loss check open.
