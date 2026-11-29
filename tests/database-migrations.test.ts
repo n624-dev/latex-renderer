@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "../packages/database/src/index.js";
 import {
   applyDatabaseMigrations,
@@ -13,7 +14,7 @@ import { schemaSql } from "../packages/database/src/schema.js";
 const roots: string[] = [];
 const migrationsDirectory = new URL("../deploy/migrations/", import.meta.url);
 const numberedSql = readdirSync(migrationsDirectory)
-  .filter((name) => /^(00[1-9]|01[0-6])_.*\.sql$/.test(name))
+  .filter((name) => /^\d{3}_.+\.sql$/.test(name))
   .sort()
   .map((name) => readFileSync(new URL(name, migrationsDirectory), "utf8"));
 const initialSql = migrationSql(1);
@@ -694,10 +695,30 @@ describe("legacy migration schema parity", () => {
       AFTER INSERT ON schema_migrations
       BEGIN SELECT capture_schema(NEW.version); END;
     `);
+    const exec = vi.spyOn(runtime, "exec");
     applyRuntimeThrough16(runtime);
+    const statements = exec.mock.calls.map(([sql]) => sql);
+    exec.mockRestore();
+
+    // These hashes pin the exact UTF-8 payloads of the former TS literals.
+    for (const [version, hash] of [
+      [5, "2184f033b68c937096806efede74c141c472238d148f0717b2d311e39722b4d7"],
+      [6, "b34c057912bf565e1f3c7193843c8e9ff48f099374a0e0c37c21f44fe13a6034"],
+      [7, "da55c9c0f9a47e7426266464fde45a0be109e93600948a365f530ec0957e4af2"],
+    ] as const) {
+      const index = statements.findIndex((sql) =>
+        sql.includes(`VALUES (${version},strftime`),
+      );
+      const payload = statements[index];
+      expect(
+        payload && createHash("sha256").update(payload).digest("hex"),
+        `migration ${version}`,
+      ).toBe(hash);
+      expect(statements[index - 1]).toBe("BEGIN IMMEDIATE");
+    }
 
     expect([...schemas.keys()]).toEqual(checkpoints);
-    for (const [index, sql] of numberedSql.entries()) {
+    for (const [index, sql] of numberedSql.slice(0, 16).entries()) {
       const version = index + 1;
       numbered.exec(sql);
       const schema = schemas.get(version);
@@ -825,7 +846,7 @@ describe("legacy migration schema parity", () => {
 });
 
 function applyNumberedThrough16(db: DatabaseSync): void {
-  for (const sql of numberedSql) db.exec(sql);
+  for (const sql of numberedSql.slice(0, 16)) db.exec(sql);
 }
 
 function migrationSql(version: number): string {
@@ -912,14 +933,127 @@ function alignNumberedColumns(
 }
 
 describe("numbered SQL application lifecycle", () => {
+  it.each(
+    Array.from({ length: latestDatabaseMigration + 1 }, (_, version) => ({
+      version,
+      start: version === 0 ? "a fresh database" : `schema version ${version}`,
+    })),
+  )(
+    "migrates $start to latest",
+    ({ version }) => {
+      const database = new RendererDatabase(":memory:");
+      const db = database.raw;
+      try {
+        if (version > 0) {
+          db.exec(initialSql);
+          seedLegacyUsers(db);
+          db.exec(`
+            INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+              VALUES ('sa_legacy','user_owner','Legacy','generic','date','date');
+            INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
+              VALUES ('key_legacy','sa_legacy','Legacy','prefix','hash','v1','[]','date','test');
+            INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at)
+              VALUES ('job_legacy','user_owner','sa_legacy','key_legacy','succeeded','legacy',1,printf('%064d',0),'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+            INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
+              VALUES ('artifact_legacy','job_legacy','pdf','main.pdf',1,'hash','date');
+            INSERT INTO artifact_download_leases(id,job_id,artifact_id,expires_at,created_at)
+              VALUES ('lease_legacy','job_legacy','artifact_legacy','date','date');
+          `);
+          for (const sql of numberedSql.slice(1, version)) db.exec(sql);
+          db.exec("UPDATE schema_migrations SET applied_at='2026-01-01T00:00:00Z'");
+        }
+        const markerSql =
+          "SELECT version, applied_at FROM schema_migrations ORDER BY version";
+        const previousMarkers = version > 0 ? db.prepare(markerSql).all() : [];
+
+        database.migrate();
+
+        const markers = db.prepare(markerSql);
+        const applied = markers.all();
+        expect(applied.map(({ version }) => version)).toEqual(
+          Array.from(
+            { length: latestDatabaseMigration },
+            (_, index) => index + 1,
+          ),
+        );
+        expect(applied.slice(0, version)).toEqual(previousMarkers);
+        expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+        expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
+        expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+        expect(
+          db.prepare("PRAGMA table_info(project_revisions)").all(),
+        ).toContainEqual(
+          expect.objectContaining({
+            name: "outputs_json",
+            notnull: 1,
+            dflt_value: "'[\"pdf\"]'",
+          }),
+        );
+        if (version > 0) {
+          expect(
+            db.prepare("SELECT access_subject_generation FROM users WHERE id='user_owner'").get(),
+          ).toEqual({ access_subject_generation: 1 });
+          expect(
+            db.prepare(`
+              SELECT a.id, a.relative_path, l.id AS lease_id, j.outputs_json
+              FROM artifacts a
+              JOIN artifact_download_leases l ON l.artifact_id=a.id
+              JOIN jobs j ON j.id=a.job_id
+            `).get(),
+          ).toEqual({
+            id: "artifact_legacy",
+            relative_path: "main.pdf",
+            lease_id: "lease_legacy",
+            outputs_json: '["pdf"]',
+          });
+        }
+        database.migrate();
+        expect(markers.all()).toEqual(applied);
+      } finally {
+        database.close();
+      }
+    },
+  );
+
+  it.each([5, 6, 7])(
+    "rolls back migration %i on a foreign-key violation and can retry",
+    (version) => {
+      using db = new DatabaseSync(":memory:");
+      for (const sql of numberedSql.slice(0, version - 1)) db.exec(sql);
+      seedLegacyUsers(db);
+      db.exec(`
+        PRAGMA busy_timeout=1234;
+        PRAGMA foreign_keys=OFF;
+        INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+          VALUES ('sa_orphan','user_missing','Orphan','generic','date','date');
+        PRAGMA foreign_keys=ON;
+      `);
+      const schemaBefore = normalizedSchema(db);
+      const marker = db.prepare(
+        "SELECT applied_at FROM schema_migrations WHERE version=?",
+      );
+
+      expect(() => applyDatabaseMigrations(db)).toThrow(
+        `Database migration ${version} introduced 1 foreign-key violation(s)`,
+      );
+      expect(db.isTransaction).toBe(false);
+      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+      expect(marker.get(version)).toBeUndefined();
+      expect(normalizedSchema(db)).toEqual(schemaBefore);
+
+      db.exec("UPDATE service_accounts SET owner_user_id='user_owner'");
+      applyDatabaseMigrations(db);
+      expect(marker.get(version)).toBeDefined();
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+    },
+  );
+
   it("preserves saved Draft history when enabling direct revision history", () => {
     const { path, db } = legacyDatabase();
-    const directory = new URL("../deploy/migrations/", import.meta.url);
-    const migrations = readdirSync(directory)
-      .filter((name) => /^\d{3}_.+\.sql$/.test(name))
-      .sort();
-    for (const name of migrations.slice(1, 32))
-      db.exec(readFileSync(new URL(name, directory), "utf8"));
+    for (const sql of numberedSql.slice(1, 32)) db.exec(sql);
     seedLegacyUsers(db);
     db.exec(`
       INSERT INTO projects(id,owner_user_id,display_name,created_at,updated_at)

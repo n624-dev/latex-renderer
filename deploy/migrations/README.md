@@ -1,13 +1,13 @@
 # Database migrations
 
 Application startup applies pending migrations through `RendererDatabase.migrate()`.
-The server reads the numbered SQL files for migrations 2, 8–14, and 17 onward.
+The server reads the numbered SQL files for migrations 2, 5–14, and 17 onward.
 The signed server bundle includes these files. The server owns the transaction
 and checks `schema_migrations` while holding the write lock. Migrations 12 and
 14 check for columns already present in the bootstrap schema. Migration 23
 checks foreign-key references before committing the table change.
 
-Migrations 1, 3–7, and 15–16 use the historical bootstrap and compatibility checks
+Migrations 1, 3–4, and 15–16 use the historical bootstrap and compatibility checks
 in the database package. Use the application preflight for partially initialized
 databases or databases that were restored with older schema markers. The
 numbered SQL and recovery notes for those versions document their standalone
@@ -18,7 +18,8 @@ operations and remain available for manual inspection and compatibility tests.
 Startup runs `schemaSql` from `packages/database/src/schema.ts` before
 `applyDatabaseMigrations`. Both bootstrap forms record version 1 and seed
 `maintenance_mode`. Numbered `001` is the original schema. Startup also creates
-missing Sources, Remote MCP and Projects tables and their indexes, and creates
+missing Sources, Remote MCP and Projects tables and their indexes. It derives the
+Projects definitions from 005 and the revision output column from 014. It creates
 fresh `users` with the migration 2 layout. Existing tables keep their layouts
 until a migration alters or rebuilds them. The startup bootstrap creates Sources
 with the upload columns and fresh API keys with `kind`.
@@ -28,22 +29,29 @@ with the upload columns and fresh API keys with `kind`.
 | 002     | Runtime uses the numbered SQL to rebuild `users`, backfill subject link timestamps and generations, and create a partial unique subject index.                                                                                       |
 | 003     | Both add Job Source linkage and entrypoints, backfill Sources from Jobs, and seed orphan retention. Runtime can reuse tables and indexes created by bootstrap.                                                                       |
 | 004     | Both create Remote MCP tables and indexes. Runtime creates `remote_mcp_authorization_codes.user_security_version` inline. Numbered SQL adds it in 012.                                                                               |
-| 005     | Both create Web principals, Projects and revisions and link Jobs to revisions. Runtime creates `project_revisions.outputs_json` inline. Numbered SQL adds it in 014.                                                                 |
-| 006     | Both add Job output selection and rebuild `artifacts` to allow SVG. Runtime names the copied columns and numbered SQL uses `SELECT *` against the preceding layout.                                                                  |
-| 007     | Both rebuild `users` with nullable, non-unique email and add browser identities, credentials, sessions and login throttling.                                                                                                         |
+| 005     | Runtime uses the numbered SQL and makes table and index creation idempotent for bootstrap. Runtime keeps `project_revisions.outputs_json` inline using the definition from 014. Standalone databases add it in 014.                |
+| 006     | Runtime uses the numbered SQL to add Job output selection and rebuild `artifacts` for SVG. The copy names the same seven columns in the same order as the original standalone projection.                                             |
+| 007     | Runtime uses the numbered SQL to rebuild `users` with nullable, non-unique email and add browser identities, credentials, sessions and login throttling.                                                                              |
 | 015     | Numbered SQL adds three upload columns and backfills all ready Sources. Runtime checks each column independently, fills only zero offsets for ready Sources, and ensures the lease index exists even with a restored version marker. |
 | 016     | Numbered SQL adds `api_keys.kind` and backfills legacy `lra_*` keys as admin. Runtime backfills if the version marker or column is missing. When both exist it preserves the stored kind.                                            |
 
 Each historical migration checks its marker under `BEGIN IMMEDIATE`. Runtime
 002, 003, 006 and 007 disable foreign-key enforcement during the change and
 restore it afterward. Runtime 002–007 check foreign keys before committing.
+For 006 and 007, the runner also restores enforcement if lock acquisition fails.
 Numbered 002 and 007 report foreign-key violations after committing. Numbered
-003, 015 and 016 have no transaction wrapper.
+003, 015 and 016 have no transaction wrapper. Runtime strips standalone
+transaction and connection directives, so 007's standalone 30-second busy
+timeout leaves the application's connection timeout unchanged.
 
 The SQLite fixtures in `tests/database-migrations.test.ts` compare normalized
 `sqlite_master` at the historical checkpoints and through 016 after startup
-bootstrap. They account for the timing and placement of the 012 and 014 columns,
-as well as the placement of upload columns and key kind created by bootstrap.
+bootstrap. They also compare the bytes sent to SQLite for 005–007 against
+fingerprints of the former TypeScript statements, exercise fresh startup and
+upgrades from every numbered version, and test rollback and retry for 005–007.
+The schema comparisons account for the timing and placement of the 012 and 014
+columns, as well as the placement of upload columns and key kind created by
+bootstrap. The formatting of numbered 005 matches the former runtime body.
 Separate fixtures cover duplicate-column errors from raw 015 and 016 and verify
 that runtime reconciliation restores schema parity, preserves nonzero upload
 offsets, and handles restored markers.
