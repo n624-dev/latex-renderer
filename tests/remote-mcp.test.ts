@@ -47,7 +47,7 @@ import {
   pdfInspectionUploadResult,
 } from "@latex-renderer/database";
 import { AppError, type ResourceLimits } from "@latex-renderer/shared";
-import { rendererMcpToolDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import {
   RemoteOAuthService,
