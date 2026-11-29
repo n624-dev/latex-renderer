@@ -114,14 +114,8 @@ async function texEnvironment(){
     ['tex-revalidate','revalidate',adminMessage("verifyTheCurrentEnvironmentAgain"),false,adminMessage("runVerificationInTheCurrentEnvironment")],
     ['tex-cleanup','cleanup',adminMessage("cleanUpUnusedImages"),false,adminMessage("removeUnusedLocalImagesWhileProtecting")]
   ] as const){const button=document.querySelector<HTMLButtonElement>('#'+id);if(!button)continue;button.onclick=()=>confirmDialog({title,reason:true,summary:'<p>'+esc(description)+'</p>',submitLabel:title,danger,successMessage:adminMessage("operationStarted"),reload:false,onSubmit:f=>request('/tex-environment/'+path,{method:'POST',...jsonBody({reason:formText(f,'reason').trim()})}) as Promise<TexOperation>,afterSuccess:watchNewOperation})}
-  const inventoryForm = requireElement<HTMLFormElement>(
-    out,
-    "#tex-inventory-form",
-  );
-  const inventoryResult = requireElement<HTMLElement>(
-    out,
-    "#tex-inventory-result",
-  );
+  const inventoryForm = requireElement<HTMLFormElement>(document, "#tex-inventory-form");
+  const inventoryResult = requireElement<HTMLElement>(document, "#tex-inventory-result");
   inventoryForm.onsubmit = adminAction(async () => {
     if (watchSignal.aborted) return;
     const signal = watchSignal;
