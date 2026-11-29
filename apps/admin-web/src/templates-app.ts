@@ -1,16 +1,28 @@
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { appLabels } from "./app-messages.js";
-import { editorChrome, type EditorChromeMessage } from "./editor/chrome-messages.js";
-import { escapeHtml, siteLanguagePicker, siteMessageMetadata } from "./templates-shared.js";
+import {
+  editorChrome,
+  type EditorChromeMessage,
+} from "./editor/chrome-messages.js";
+import {
+  escapeHtml,
+  siteLanguagePicker,
+  siteMessageMetadata,
+} from "./templates-shared.js";
 
 function appHeader(page: string, locale: DisplayLocale): string {
   const t = appLabels(locale);
   const links = [
-  ["render", t("convertToPdf"), "/app/", "appRender"],
-  ["history", t("history"), "/app/history/", "appHistory"],
-  ["projects", t("projects"), "/app/projects/", "appProjects"],
-  ["environment", t("renderingEnvironment"), "/app/environment/", "appEnvironment"],
-] as const;
+    ["render", t("convertToPdf"), "/app/", "appRender"],
+    ["history", t("history"), "/app/history/", "appHistory"],
+    ["projects", t("projects"), "/app/projects/", "appProjects"],
+    [
+      "environment",
+      t("renderingEnvironment"),
+      "/app/environment/",
+      "appEnvironment",
+    ],
+  ] as const;
   return `<header class="site-header"><strong><a href="/app/">LaTeX Renderer</a></strong><nav class="admin-nav" aria-label="${escapeHtml(t("applicationNavigation"))}" data-editor-aria="appNavigation">${links.map(([id, label, url, key]) => `<a href="${url}" data-editor-message="${key}"${id === page ? ' aria-current="page"' : ""}>${escapeHtml(label)}</a>`).join("")}</nav><div class="header-meta">${siteLanguagePicker(locale, (choice) => `?locale=${choice}`)}<a id="admin-link" class="button secondary" href="/admin/" data-editor-message="appAdmin" hidden>${escapeHtml(t("administration"))}</a><button type="button" class="secondary" data-theme-toggle>${escapeHtml(t("themeSystem"))}</button><button id="app-logout" type="button" class="secondary" data-editor-message="appLogout">${escapeHtml(t("signOut"))}</button></div></header>`;
 }
 
@@ -98,7 +110,11 @@ export function appProjectEditorPage(
   const t = appLabels(locale);
   const chrome = editorChrome[locale];
   const label = (key: Parameters<typeof t>[0]) => escapeHtml(t(key));
-  const fileDialog = editorDialog("editor-file-dialog", "manageFiles", locale, `
+  const fileDialog = editorDialog(
+    "editor-file-dialog",
+    "manageFiles",
+    locale,
+    `
     <div class="editor-dialog-controls">
       <button id="editor-new-file" type="button" class="ghost" disabled data-editor-message="addFile">${label("addTextFile")}</button>
       <label><span data-editor-message="attachFile">${label("attachAFile")}</span><input id="editor-upload" type="file" accept=".png,.jpg,.jpeg,.pdf,.tex,.sty,.cls,.bib,.bst,.csv,.dat,.txt" disabled></label>
@@ -117,8 +133,13 @@ export function appProjectEditorPage(
         <button type="button" class="ghost" data-insert="$">$</button>
         <button type="button" class="ghost" data-insert="%">%</button>
       </div>
-    </div>`);
-  const settings = editorDialog("editor-settings-dialog", "editorSettings", locale, `
+    </div>`,
+  );
+  const settings = editorDialog(
+    "editor-settings-dialog",
+    "editorSettings",
+    locale,
+    `
     <div class="editor-dialog-controls">
       <label><span data-editor-message="engine">${label("engine")}</span><select id="editor-engine" disabled></select></label>
       <label><input id="editor-auto" type="checkbox" checked> <span data-editor-message="autoCompile">${label("autoCompile")}</span></label>
@@ -132,8 +153,13 @@ export function appProjectEditorPage(
       <button type="button" class="ghost" data-theme-toggle>${label("themeSystem")}</button>
       <label class="editor-split-control"><span data-editor-message="editorWidth">${label("editorWidth")}</span><input id="editor-split" type="range" min="30" max="70" value="50"></label>
       <a id="editor-build-detail" hidden data-editor-message="buildLog">${label("compileResultAndLog")}</a>
-    </div>`);
-  const previewSettings = editorDialog("editor-preview-dialog", "previewSettings", locale, `
+    </div>`,
+  );
+  const previewSettings = editorDialog(
+    "editor-preview-dialog",
+    "previewSettings",
+    locale,
+    `
     <div class="editor-dialog-controls">
       <label><span data-editor-message="format">${label("previewFormat")}</span>
         <select id="editor-preview-mode"><option value="pdf">PDF</option><option value="png" data-editor-message="lightweightPng">${label("pngLightweightPreview")}</option></select>
@@ -141,7 +167,8 @@ export function appProjectEditorPage(
       <label><span data-editor-message="zoom">${label("zoom")}</span>
         <select id="editor-zoom"><option value="" data-editor-message="fitWidth">${label("fitWidth")}</option><option value="125%">125%</option><option value="150%">150%</option><option value="200%">200%</option></select>
       </label>
-    </div>`);
+    </div>`,
+  );
   return shell(
     "editor",
     t("texEditor"),
@@ -158,6 +185,7 @@ export function appProjectEditorPage(
       <div class="editor-body">
         <div class="editor-feedback">
           <p id="editor-save-status" role="status" data-editor-message="loading">${label("loading")}</p>
+          <button id="editor-retry-save" type="button" class="ghost" data-editor-message="retrySave" hidden>${escapeHtml(chrome.retrySave)}</button>
           <button id="editor-review-conflict" type="button" class="ghost" data-editor-message="reviewConflict" hidden></button>
           <button id="editor-save-copy" type="button" class="ghost" data-editor-message="saveUnsavedCopy" hidden></button>
           <p id="editor-preview-status" role="status"></p>
