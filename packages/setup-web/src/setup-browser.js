@@ -71,7 +71,7 @@
           name +
           ": " +
           (labels[check.status] || setupMessage("unverified")) +
-          (check.status === "pass"
+          (check.status === "pass" && check.id !== "credential"
             ? ""
             : " — " + setupDiagnostic(check.message));
         list.append(item);

@@ -1,5 +1,15 @@
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import { Script } from "node:vm";
+import {
+  clientConnections,
+  type SetupStatus,
+} from "@latex-renderer/setup-core";
 import {
   createSetupWebServer,
   type SetupWebActions,
@@ -122,7 +132,140 @@ describe("Local Setup Web UI", () => {
     await expect(web.closed).resolves.toEqual({ reason: "requested" });
     web = undefined;
   });
+
+  it
+    .skipIf(process.platform === "win32")
+    .each(["standalone", "homebrew"] as const)(
+    "reports the CLI-selected connection in %s Setup diagnostics",
+    async (mode) => {
+      const home = await mkdtemp(join(tmpdir(), "setup-web-profile-"));
+      try {
+        const installDirectory = join(home, "install");
+        const binDirectory = join(home, "bin");
+        const origin = "https://work.example";
+        const savedKey = `lrk_${"a".repeat(32)}_${"A".repeat(43)}`;
+        const environmentKey = "environment-test-key";
+        const env = {
+          ...process.env,
+          HOME: home,
+          XDG_CONFIG_HOME: home,
+          // Keep the CLI's system browser opener out of the test.
+          PATH: binDirectory,
+          N624_LATEX_COMMAND: "1",
+          N624_LATEX_PACKAGE: mode === "homebrew" ? mode : undefined,
+          LATEX_RENDER_INSTALL_DIRECTORY: installDirectory,
+          LATEX_RENDER_BIN_DIRECTORY: binDirectory,
+          LATEX_RENDER_PROFILE: "standard",
+          LATEX_RENDER_BASE_URL: "https://override.example",
+          LATEX_RENDER_API_KEY: environmentKey,
+        };
+        const connections = clientConnections({ home, env });
+        await connections.save(
+          "standard",
+          "https://standard.example",
+          savedKey,
+        );
+        await connections.save("work", origin, savedKey);
+        if (mode === "homebrew") {
+          const appDirectory = join(installDirectory, "app");
+          await mkdir(appDirectory, { recursive: true });
+          await Promise.all(
+            [
+              "latex-render.cjs",
+              "latex-renderer-mcp.cjs",
+              "latex-render-admin.mjs",
+            ].map((file) => writeFile(join(appDirectory, file), "")),
+          );
+        }
+
+        const child = spawn(
+          process.execPath,
+          [
+            "--import",
+            "tsx",
+            "apps/cli/src/index.ts",
+            "--profile",
+            "work",
+            "setup",
+            "--gui",
+          ],
+          {
+            cwd: new URL("..", import.meta.url),
+            env,
+            stdio: ["ignore", "pipe", "pipe"],
+            timeout: 15_000,
+          },
+        );
+        const exited = new Promise<number | null>((resolve, reject) => {
+          child.once("error", reject);
+          child.once("close", resolve);
+        });
+        let stderr = "";
+        child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+          stderr += chunk;
+        });
+
+        try {
+          const bootstrapUrl = await readBootstrapUrl(child.stdout);
+          if (bootstrapUrl === undefined)
+            throw new Error(`Setup CLI did not start: ${stderr}`);
+          const server = { bootstrapUrl, origin: new URL(bootstrapUrl).origin };
+          const session = await bootstrap(server);
+          for (const check of [
+            {
+              status: "pass",
+              message: `Renderer connection: work · ${origin}`,
+            },
+            { status: "fail", message: "No renderer connection named work" },
+          ]) {
+            for (const endpoint of ["/api/status", "/api/doctor"]) {
+              const { response, body } = await jsonRequest(
+                server,
+                endpoint,
+                {},
+                session,
+              );
+              expect(response.status).toBe(200);
+              expect(body).toMatchObject({
+                success: true,
+                result: {
+                  status:
+                    mode === "standalone"
+                      ? "not_installed"
+                      : check.status === "pass"
+                        ? "healthy"
+                        : "degraded",
+                },
+              });
+              expect((body.result as SetupStatus).checks).toContainEqual({
+                id: "credential",
+                ...check,
+              });
+              expect(JSON.stringify(body)).not.toContain(savedKey);
+              expect(JSON.stringify(body)).not.toContain(environmentKey);
+            }
+            if (check.status === "pass") await connections.remove("work");
+          }
+          const closed = await jsonRequest(server, "/api/close", {}, session);
+          expect(closed.response.status).toBe(200);
+          expect(await exited, stderr).toBe(0);
+        } finally {
+          if (child.exitCode === null) child.kill();
+          await exited;
+        }
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+  );
 });
+
+async function readBootstrapUrl(output: Readable): Promise<string | undefined> {
+  const prefix = "Open this one-time local URL: ";
+  for await (const line of createInterface({ input: output })) {
+    if (line.startsWith(prefix)) return line.slice(prefix.length);
+  }
+}
 
 function actions(): SetupWebActions {
   return {
@@ -141,7 +284,9 @@ function actions(): SetupWebActions {
   };
 }
 
-async function bootstrap(web: SetupWebServer): Promise<{
+async function bootstrap(
+  web: Pick<SetupWebServer, "origin" | "bootstrapUrl">,
+): Promise<{
   sessionToken: string;
   csrfToken: string;
 }> {
@@ -152,7 +297,7 @@ async function bootstrap(web: SetupWebServer): Promise<{
 }
 
 async function jsonRequest(
-  web: SetupWebServer,
+  web: Pick<SetupWebServer, "origin">,
   path: string,
   body: Readonly<Record<string, unknown>>,
   credentials: {
