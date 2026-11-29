@@ -185,6 +185,21 @@ snapshot after any configured upload. All local archives are kept until an
 administrator confirms the policy. Retention protects the newest archive and the
 latest successfully verified archive. Uploaded copies are outside its scope.
 
+Before staging a backup, the runner estimates the SQLite snapshot, Source copy,
+plaintext tar and encrypted archive. The optional temporary and destination
+reserves are free bytes to leave beyond those estimates. A shared filesystem
+must accommodate both estimates plus the larger reserve. The estimate is a
+preflight check. Other writers can still consume free space during creation.
+
+Before measuring free space, a new run reclaims inactive `.pending-backup-*`
+directories with the backup account's ownership, private mode, and expected
+contents. A lock protects the staging directory through encryption and
+publication, including while an encryption child outlives a killed parent.
+Reclaiming a staging file linked to a published archive leaves the published
+name intact. Use the installed runner for backups sharing a destination so all
+writers take the staging lock. The managed backup's temporary workspace is
+under systemd `PrivateTmp`.
+
 Both backup and `restore-test.mjs` require Linux `/proc/self/fd`, GNU tar and age.
 Directory descriptors pin the Source path; symbolic links, hardlinks, special
 files, size/hash mismatches and SQLite integrity/foreign-key failures are errors.

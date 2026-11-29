@@ -47,6 +47,76 @@ afterEach(() => {
 
 describe("backup capacity preflight", () => {
   it.each([
+    {
+      filesystem: "temporary",
+      temporaryMiB: 12,
+      destinationMiB: 32,
+      reserveMiB: 12,
+    },
+    {
+      filesystem: "destination",
+      temporaryMiB: 32,
+      destinationMiB: 12,
+      reserveMiB: 12,
+    },
+    {
+      filesystem: "shared",
+      temporaryMiB: 20,
+      destinationMiB: 20,
+      reserveMiB: 20,
+    },
+  ])(
+    "adds the configured reserve on the $filesystem filesystem",
+    (capacity) => {
+      const fixture = backupFixture({ generateAgeKeys: false });
+      const profile = join(fixture.root, "renderer.env");
+      const temporaryReserve =
+        capacity.filesystem === "temporary" ? capacity.reserveMiB : 1;
+      const reserve = capacity.reserveMiB * 1024 ** 2;
+      writeFileSync(
+        profile,
+        [
+          `BACKUP_TEMPORARY_RESERVE_BYTES=${temporaryReserve * 1024 ** 2}`,
+          `BACKUP_DESTINATION_RESERVE_BYTES=${capacity.filesystem === "temporary" ? 0 : reserve}`,
+        ].join("\n"),
+      );
+      const result = runCapacityCheck(
+        fixture,
+        capacity,
+        fixture.backupDirectory,
+        {
+          BACKUP_PREFLIGHT_PROFILE: profile,
+        },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        `Insufficient space for backup on ${capacity.filesystem} filesystem`,
+      );
+      expect(result.stderr).toMatch(
+        new RegExp(`estimated \\d+, reserve ${reserve}\\)`),
+      );
+      expect(readdirSync(fixture.backupDirectory)).toEqual([]);
+      expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
+    },
+  );
+
+  it.each(["", "-1", "1e3", "9007199254740992"])(
+    "rejects invalid reserve %j before estimating or staging",
+    (value) => {
+      const fixture = backupFixture({ generateAgeKeys: false });
+      const result = runBackup(fixture, {
+        DATABASE_PATH: join(fixture.root, "missing.sqlite3"),
+        BACKUP_DESTINATION_RESERVE_BYTES: value,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        "BACKUP_DESTINATION_RESERVE_BYTES must be a non-negative safe integer",
+      );
+      expect(readdirSync(fixture.backupDirectory)).toEqual([]);
+    },
+  );
+
+  it.each([
     { filesystem: "temporary", temporaryMiB: 12, destinationMiB: 32 },
     { filesystem: "destination", temporaryMiB: 32, destinationMiB: 8 },
     { filesystem: "shared", temporaryMiB: 20, destinationMiB: 20 },
@@ -634,6 +704,122 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       ]);
       expect(readFileSync(retained, "utf8")).toBe("existing-valid-backup");
     });
+
+    it("reclaims only recognizable staging before preflight, leaving a linked archive intact", () => {
+      const fixture = backupFixture();
+      const created = runBackup(fixture);
+      expect(created.status, created.stderr).toBe(0);
+      const archive = backupArchive(fixture);
+      const bytes = readFileSync(archive);
+      const staged = (suffix: string, mode = 0o700) => {
+        const directory = join(
+          fixture.backupDirectory,
+          `.pending-backup-${suffix}`,
+        );
+        mkdirSync(directory, { mode });
+        return directory;
+      };
+      const empty = staged("Empty1");
+      const linked = staged("Linked");
+      linkSync(archive, join(linked, "encrypted.age"));
+      const unexpected = staged("Other1");
+      writeFileSync(join(unexpected, "operator-file"), "keep");
+      const publicMode = staged("Mode01", 0o755);
+      const unknown = staged("not-a-generated-suffix");
+      const symlink = join(fixture.backupDirectory, ".pending-backup-Link01");
+      symlinkSync(unexpected, symlink);
+      const linkCandidate = staged("SymAge");
+      symlinkSync(archive, join(linkCandidate, "encrypted.age"));
+
+      const capacity = {
+        filesystem: "shared",
+        temporaryMiB: 0,
+        destinationMiB: 0,
+      };
+      const result = runCapacityCheck(fixture, capacity);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Insufficient space for backup");
+      expect(existsSync(empty)).toBe(false);
+      expect(existsSync(linked)).toBe(false);
+      for (const preserved of [
+        unexpected,
+        publicMode,
+        unknown,
+        symlink,
+        linkCandidate,
+      ])
+        expect(existsSync(preserved)).toBe(true);
+      expect(readFileSync(archive)).toEqual(bytes);
+      const restored = runRestore(fixture, archive);
+      expect(restored.status, restored.stderr).toBe(0);
+    });
+
+    it("preserves live encryption staging after SIGKILL and reclaims it once the writer exits", async () => {
+      const fixture = backupFixture();
+      const bin = join(fixture.root, "paused-age-bin");
+      const ready = join(fixture.root, "age-ready.json");
+      const script = join(bin, "age.mjs");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "age"),
+        `#!/bin/sh\nexec "$TEST_NODE" "$TEST_AGE" "$@"\n`,
+        { mode: 0o700 },
+      );
+      writeFileSync(
+        script,
+        `
+import { writeFileSync } from "node:fs";
+const candidate = process.argv[5];
+writeFileSync(candidate, "partial");
+writeFileSync(process.env.TEST_AGE_READY, JSON.stringify({ candidate, pid: process.pid }));
+setTimeout(() => process.exit(1), 15_000);
+`,
+      );
+      const child = spawn(process.execPath, ["deploy/scripts/backup.mjs"], {
+        env: backupEnvironment(fixture, {
+          TMPDIR: fixture.root,
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
+          TEST_NODE: process.execPath,
+          TEST_AGE: script,
+          TEST_AGE_READY: ready,
+        }),
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+      const exited = once(child, "exit");
+      const closed = once(child, "close");
+      let writerPid;
+      try {
+        const writer = await vi.waitFor(
+          () =>
+            JSON.parse(readFileSync(ready, "utf8")) as {
+              candidate: string;
+              pid: number;
+            },
+          { timeout: 5_000 },
+        );
+        writerPid = writer.pid;
+        child.kill("SIGKILL");
+        expect(await exited).toEqual([null, "SIGKILL"]);
+
+        const overlapping = runBackup(fixture);
+        expect(overlapping.status, overlapping.stderr).toBe(0);
+        expect(readFileSync(writer.candidate, "utf8")).toBe("partial");
+        const retained = backupArchive(fixture);
+        const bytes = readFileSync(retained);
+
+        process.kill(writerPid, "SIGKILL");
+        writerPid = undefined;
+        await closed;
+        const retry = runBackup(fixture);
+        expect(retry.status, retry.stderr).toBe(0);
+        expect(existsSync(join(writer.candidate, ".."))).toBe(false);
+        expect(readFileSync(retained)).toEqual(bytes);
+      } finally {
+        if (writerPid !== undefined) process.kill(writerPid, "SIGKILL");
+        child.kill("SIGKILL");
+        await closed;
+      }
+    }, 20_000);
 
     it.runIf(existsSync("/dev/full"))(
       "cleans up a disk-full backup and preserves the last restorable archive",
@@ -1292,8 +1478,8 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         writeFileSync(
           join(bin, "tar"),
           `#!${process.execPath}
-const { writeSync } = require("node:fs");
-const { spawnSync } = require("node:child_process");
+import { writeSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 if (process.argv.includes("-tf") || process.argv.includes("-tvf")) {
   const chunk = Buffer.alloc(65536, 120);
   for (let i = 0; i < 257; i += 1) {
@@ -1498,6 +1684,7 @@ function runCapacityCheck(
     destinationMiB: number;
   },
   destination = fixture.backupDirectory,
+  environment: NodeJS.ProcessEnv = {},
 ) {
   const temporaryRoot = join(fixture.root, "tmp");
   const coordination = join(fixture.root, "coordination");
@@ -1532,6 +1719,7 @@ syncBuiltinESMExports();
     TMPDIR: temporaryRoot,
     BACKUP_DIRECTORY: destination,
     BACKUP_SOURCE_COORDINATION_DIR: coordination,
+    ...environment,
   });
 }
 

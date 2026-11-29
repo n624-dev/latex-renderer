@@ -10,6 +10,7 @@ WorkingDirectory=/opt/latex-renderer/current
 EnvironmentFile=/etc/latex-renderer/backup.env
 Environment=BACKUP_AGE_RECIPIENT_FILE=%d/age-recipient
 Environment=BACKUP_SOURCE_COORDINATION_DIR=/run/latex-renderer-backup-coordination
+Environment=BACKUP_PREFLIGHT_PROFILE=/etc/latex-renderer/renderer.env
 LoadCredential=age-recipient:/etc/latex-renderer/secrets/backup-age-recipient
 ExecStart=/usr/local/bin/node deploy/scripts/backup.mjs --create-only
 # The post-backup command needs root to write the verification state directory.

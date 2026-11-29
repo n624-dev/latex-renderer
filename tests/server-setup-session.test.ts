@@ -434,7 +434,7 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
-  it("accepts selected memory settings in MiB and permits disabling additional swap", async () => {
+  it("accepts selected memory limits and backup space reserves", async () => {
     const f = fixture();
     const answers = [
       "2",
@@ -446,6 +446,8 @@ describe("CUI adapter", () => {
       "0",
       "21",
       "3",
+      "22",
+      "4096",
       "",
       "4",
       "APPLY",
@@ -453,13 +455,16 @@ describe("CUI adapter", () => {
     const ask = vi.fn(() => Promise.resolve(answers.shift() ?? ""));
     await runServerSetupCui(f.host, { ask, print: () => {} });
     expect(f.preview.mock.calls[0]?.[0].backupSchedule).toBe("weekly");
+    expect(f.preview.mock.calls[0]?.[0].backupPreflight).toEqual({
+      temporaryReserveBytes: 4096,
+    });
     expect(f.preview.mock.calls[0]?.[0].runtime.limits).toMatchObject({
       minimumAvailableMemoryBytes: 500 * 1024 ** 2,
       maximumMemoryBytes: 2 * 1024 ** 3,
       maximumSwapBytes: 0,
     });
     expect(f.apply).toHaveBeenCalledOnce();
-    expect(ask).toHaveBeenCalledTimes(12);
+    expect(ask).toHaveBeenCalledTimes(14);
   });
   it.each(["APPLY", "cancel"])(
     "reviews only the selected limit and its impact before %s",

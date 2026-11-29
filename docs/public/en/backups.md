@@ -40,6 +40,8 @@ In the Runtime section of server setup, choose daily at 02:15 (the default), eve
 
 Use `n624-latex admin backup retention` to see the configured schedule, suggested limits, and current local retention plan. Supply `--max-age-days`, `--max-generations`, and `--max-total-bytes` together to preview the deletion list and warnings. After reviewing the preview, use `backup retention set` with the same limits, `--preview-token` set to the returned `previewToken`, `--reason`, and `--yes`. On upgrade, existing policies wait for this confirmation before pruning. Confirmation prunes immediately and enables pruning after successful backups. The newest archive and the latest restore-verified archive are protected. Uploaded copies follow their own retention policy.
 
+To leave free space for other workloads, open **Capacity and time limits** → **Advanced settings** in server setup. Set the backup temporary and destination reserves in bytes. Both default to `0` and are added to the estimated backup space. If both locations share one filesystem, the check adds the two space estimates and uses the larger reserve. The next backup uses the new settings. For the corresponding `sudo n624-latex server config` settings, see the [server configuration reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
 ### Verify on a separate host
 
 1. Copy the resulting `.tar.age` archive to a Linux verification host. Prepare GNU `tar`, `age`, a supported Node.js version (24 or 26) with `node:sqlite`, and the decryption key. For long-term storage, keep the archive and key separately.

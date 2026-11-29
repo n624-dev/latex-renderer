@@ -445,6 +445,92 @@ describe("shared typed setup settings", () => {
 });
 
 describe("non-interactive approval and secret channels", () => {
+  it("previews byte reserves through the shared schema with zero as an explicit reset", async () => {
+    const current = patchServerSetupReview(
+      initialServerSetupDefaults(),
+      {
+        "backupPreflight.temporaryReserveBytes": 4096,
+      },
+      "existing",
+    );
+    const inspect = vi.fn(() => ({
+      current,
+      binding: {},
+      unchanged: false,
+      units: [],
+    }));
+    const context = {
+      authorized: true,
+      invokingUid: 0,
+      machineIdentity: () => "1".repeat(32),
+      state: () => ({
+        configured: true,
+        release: "fixture",
+        preparation: null,
+      }),
+      installed: () => ({
+        requireSetupIdle: vi.fn(),
+        readSetupHost: () => ({ current }),
+        setupApprovalKey: () => Buffer.alloc(32, 11),
+        inspectSetupOperation: inspect,
+      }),
+    };
+    for (const scope of ["initial", "existing", "ingress"]) {
+      expect(
+        wizardSettings({ scope: `${scope}-prepared-host`, review: current }),
+      ).toContainEqual(
+        expect.objectContaining({
+          name: "backupPreflight.temporaryReserveBytes",
+          category: "runtime",
+          editable: true,
+          default: 0,
+          host: 4096,
+          minimum: 0,
+          unit: "bytes",
+        }),
+      );
+    }
+    const output = vi.fn();
+    const run = (...args: string[]) =>
+      runServerConfigCommand(["config", "preview", ...args], context, {
+        input: Readable.from([]),
+        output,
+      });
+    expect(
+      await run(
+        "--reset",
+        "backupPreflight.temporaryReserveBytes",
+        "--set",
+        "backupPreflight.destinationReserveBytes=65536",
+      ),
+    ).toBe(0);
+    expect(output.mock.lastCall?.[0]).toMatchObject({
+      diff: [
+        {
+          name: "backupPreflight.temporaryReserveBytes",
+          before: 4096,
+          after: 0,
+        },
+        {
+          name: "backupPreflight.destinationReserveBytes",
+          before: 0,
+          after: 65536,
+        },
+      ],
+      impact: { services: [] },
+    });
+    expect(
+      await run("--set", "backupPreflight.destinationReserveBytes=-1"),
+    ).toBe(2);
+    expect(
+      await run(
+        "--set",
+        "backupPreflight.destinationReserveBytes=9007199254740992",
+      ),
+    ).toBe(2);
+    expect(inspect).toHaveBeenCalledOnce();
+  });
+
   it("previews the same bounded backup schedule exposed to both wizards", async () => {
     const current = initialServerSetupDefaults();
     const inspect = vi.fn(() => ({

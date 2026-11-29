@@ -6,6 +6,14 @@ import { runtimeSettingDefinitions } from "../../packages/server-setup-core/src/
 
 const definitions = {
   backupSchedule: ["backupSchedule", "backupScheduleHelp"],
+  "backupPreflight.temporaryReserveBytes": [
+    "backupTemporaryReserve",
+    "backupSpaceReserveHelp",
+  ],
+  "backupPreflight.destinationReserveBytes": [
+    "backupDestinationReserve",
+    "backupSpaceReserveHelp",
+  ],
   deploymentMode: ["publicExposure", "deploymentHelp"],
   publicOrigin: ["publicUrl", "originHelp"],
   publishAdminApiUrl: ["publishAdminApiUrl", "publishAdminApiUrlHelp"],
@@ -152,7 +160,7 @@ export function wizardSettings(state) {
   ).map((item) => {
     const { name } = item;
     const [label, description] = definitions[name] ?? [name, ""];
-    const group = name === "backupSchedule" ? "runtime" : name.split(".")[0];
+    const group = name.startsWith("backup") ? "runtime" : name.split(".")[0];
     return {
       ...item,
       ...(name === "ingress.lanHttps.provider.keylessFallback" &&
