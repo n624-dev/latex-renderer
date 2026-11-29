@@ -139,7 +139,9 @@ export async function runUpdateRefresh({
 
     if (
       operation?.id !== id ||
-      !["running", "failed", "succeeded"].includes(operation.status)
+      !["running", "failed", "succeeded", "unconfirmed"].includes(
+        operation.status,
+      )
     )
       throw new Error(
         `Update Manager did not return the state of update ${id}`,
@@ -151,6 +153,10 @@ export async function runUpdateRefresh({
       }
       throw new Error(`Automatic application update ${id} failed`);
     }
+    if (operation.status === "unconfirmed")
+      throw new Error(
+        `Automatic application update ${id} requires recovery. ${operation.error}`,
+      );
     if (
       operation.status === "succeeded" &&
       operation.outcome?.complete === true

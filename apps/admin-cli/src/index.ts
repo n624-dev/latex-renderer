@@ -1281,6 +1281,14 @@ async function runUpdateMutation(path: string, body: unknown): Promise<void> {
   const final = await waitUpdateOperation(await request("POST", path, body));
   print(final);
   const value = asRecord(final);
+  if (value.status === "unconfirmed")
+    throw new AppError(
+      "UPDATE_OPERATION_UNCONFIRMED",
+      typeof value.error === "string"
+        ? value.error
+        : "Update result is unconfirmed",
+      503,
+    );
   if (value.status === "failed")
     throw new AppError(
       "UPDATE_OPERATION_FAILED",

@@ -17,6 +17,7 @@ interface UpdateState {
   previousReleaseId?: string | null;
   previousRollbackCompatible?: boolean;
   lastError?: string | null;
+  persistenceError?: string | null;
   activeOperationId?: string | null;
   lastOperationId?: string | null;
   lastOperationOutcome?: string | null;
@@ -42,6 +43,7 @@ function rememberUpdateLogView(){
 }
 function updateOperationLabel(operation: UpdateOperation) {
   if (operation.status === "running") return adminMessage("processing");
+  if (operation.status === "unconfirmed") return adminMessage("couldNotVerifyStatus");
   if (operation.status === "failed")
     return adminMessage(
       operation.outcome?.application === "interrupted"
@@ -99,6 +101,9 @@ async function updates(){
   const updater=state.updater||{},running=updater.running||{};
   const updaterCard=("<details><summary>"+esc(adminMessage("updaterDetails"))+"</summary><p>Updater: <strong>")+esc(updateVersion(running.version))+'</strong></p><p>'+esc(updater.status==='ready'?adminMessage("switchAndRunningStateVerified"):updater.status==='activating'?adminMessage("switchInProgressNotComplete"):adminMessage("couldNotVerifyStatus"))+'</p></details>';
   const unavailable=available&&available.unavailableReason?("<div class=\"notice warning\"><strong>"+esc(adminMessage("thisVersionCannotBeApplied"))+"</strong><p>")+esc(available.unavailableReason)+'</p></div>':'';
+  const persistenceWarning = state.persistenceError
+    ? `<div class="notice warning" role="alert"><p>${esc(state.persistenceError)}</p></div>`
+    : "";
   const stateCards=("<div class=\"grid\"><article class=\"card\"><h3>"+esc(adminMessage("currentVersion"))+"</h3><p><strong>")+esc(updateVersion(installed.version))+("</strong></p></article><article class=\"card\"><h3>"+esc(adminMessage("updateCandidate"))+"</h3><p><strong>")+esc(updateVersion(available&&available.version))+'</strong></p><p>'+(policy.mode==='automatic'?adminMessage("applyAutomatically"):adminMessage("notifyOnly"))+("</p></article></div><details><summary>"+esc(adminMessage("versionDetails"))+"</summary><p>"+esc(adminMessage("currentReleaseId"))+" <code>")+esc(installed.releaseId||'—')+("</code></p><p>"+esc(adminMessage("updateChannel"))+" <code>")+esc(policy.channel)+("</code></p><p>"+esc(adminMessage("recoveryTarget"))+" <code>")+esc(state.previousReleaseId||adminMessage("noPreviousWorkingVersion"))+'</code></p></details>';
   const policyForm=("<form id=\"update-policy-form\" class=\"form-grid\"><label>"+esc(adminMessage("stableUpdates"))+"<select name=\"mode\"><option value=\"notify\"")+(policy.mode==='notify'?' selected':'')+(">"+esc(adminMessage("checkAndNotifyOnlyDefault"))+"</option><option value=\"automatic\"")+(policy.mode==='automatic'?' selected':'')+((">"+esc(adminMessage("applyAutomaticallyAfterVerification"))+"</option></select></label><label class=\"wide\">")+esc(adminMessage("reasonForTheChangeSavedIn"))+"<textarea name=\"reason\" required minlength=\"1\" maxlength=\"500\"></textarea><small>"+esc(adminMessage("doNotEnterSecretsOrApi"))+"</small></label><p class=\"wide\">"+esc(adminMessage("withAutomaticUpdatesServicesRestartAfter"))+"</p><button>"+esc(adminMessage("savePolicy"))+"</button></form>");
   const operationForm=("<form id=\"update-version-form\" class=\"form-grid\"><label>"+esc(adminMessage("versionLeaveBlankForTheLatest"))+"<input name=\"version\" pattern=\"v?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-rc\\.[1-9]\\d*)?\" placeholder=\"vX.Y.Z\"></label><small class=\"wide\">"+esc(adminMessage("releaseCandidateVersionHint"))+"</small><div class=\"actions wide\"><button type=\"button\" id=\"update-check\" class=\"secondary\">"+esc(adminMessage("checkForUpdates"))+"</button><button type=\"button\" id=\"update-apply\">"+esc(adminMessage("downloadVerifyAndUpdate"))+"</button><button type=\"button\" id=\"update-rollback\" class=\"danger\"")+(state.previousReleaseId&&state.previousRollbackCompatible?'':' disabled')+(">"+esc(adminMessage("rollBackToPrevious"))+"</button></div></form><div id=\"update-operation\" class=\"stack\" aria-live=\"polite\"></div>");
@@ -107,7 +112,7 @@ async function updates(){
     state.lastOperationOutcome === "interrupted"
       ? "applicationUpdateInterrupted"
       : "applicationUpdatePreviousOperationFailed";
-  out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("applicationUpdate"))+"</h1></div>")+section(adminMessage("status"),stateCards+updaterCard+toolchainDetails(state.toolchain)+unavailable+(state.lastError?("<div class=\"notice warning\"><strong>"+esc(adminMessage(lastErrorHeading))+"</strong><p>")+esc(state.lastError)+'</p></div>':''))+section(adminMessage("updatePolicy"),policyForm)+section(adminMessage("actions"),operationForm);
+  out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("applicationUpdate"))+"</h1></div>")+section(adminMessage("status"),persistenceWarning+stateCards+updaterCard+toolchainDetails(state.toolchain)+unavailable+(state.lastError?("<div class=\"notice warning\"><strong>"+esc(adminMessage(lastErrorHeading))+"</strong><p>")+esc(state.lastError)+'</p></div>':''))+section(adminMessage("updatePolicy"),policyForm)+section(adminMessage("actions"),operationForm);
   const version=()=>formText(new FormData(requireElement<HTMLFormElement>(document,'#update-version-form')),'version','').trim();
   const form=requireElement<HTMLFormElement>(document,'#update-policy-form');
   form.onsubmit=adminAction(async (event: SubmitEvent)=>{event.preventDefault();const data=new FormData(form),mode=formText(data,'mode'),reason=formText(data,'reason','').trim();await request('/updates/policy',{method:'POST',...jsonBody({channel:'stable',mode,reason})});ok.textContent=adminMessage("applicationUpdatePolicySaved");await updates()});

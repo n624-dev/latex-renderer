@@ -12,6 +12,7 @@ export interface UpdaterStatus {
   pending: boolean;
 }
 export function expectedUpdater(envelope: UpdaterEnvelope): UpdaterIdentity;
+export function hasPendingUpdaterActivation(): Promise<boolean>;
 export function readExpectedUpdater(source: string): Promise<UpdaterIdentity>;
 export function updaterStatus(options?: {
   slots?: UpdaterSlots;
