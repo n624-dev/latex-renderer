@@ -1,3 +1,4 @@
+import console from "node:console";
 import { chmod, copyFile, lstat, mkdir, rename, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -543,7 +544,7 @@ export async function processJob(
           compileMs,
           validationMs: Math.round(publishBegan - validationBegan),
           publishMs: Math.round(performance.now() - publishBegan),
-          workCacheHit: warm === true,
+          workCacheHit: warm,
         });
       }
     })();

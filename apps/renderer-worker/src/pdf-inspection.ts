@@ -656,16 +656,18 @@ function documentProbeFontsSource(input: DocumentProbe) {
       const points = documentProbeCharacters(characters).map(
         ({ point, isolated }) => (isolated ? point : -1),
       );
+      // A failed definition has no usable font record. The empty log argument
+      // ends the marker line before TeX can append shipout output.
       return String.raw`\par\begingroup
 \suppressfontnotfounderror=1
 \font\DocumentProbeFont={name:${postScriptName}} at 10pt\relax
 \noindent\hbox{\directlua{
   local id = font.id("DocumentProbeFont")
-  local data = font.getfont(id)
+  local data = id and id > 0 and font.getfont(id)
   local report = "U"
-  if id == font.id("nullfont") then
+  if not data then
     report = "F"
-  elseif data and data.psname == "${postScriptName}" then
+  elseif data.psname == "${postScriptName}" then
     report = "L"
     for _, point in ipairs({${points.join(",")}}) do
       local entry = data.characters[point]
@@ -684,10 +686,8 @@ function documentProbeFontsSource(input: DocumentProbe) {
         report = report .. "G"
       end
     end
-  elseif data and data.psname then
-    report = "F"
   end
-  texio.write_nl("log", "${documentProbeFontMarker} ${index} " .. report)
+  texio.write_nl("log", "${documentProbeFontMarker} ${index} " .. report, "")
 }}\par\endgroup`;
     },
   );

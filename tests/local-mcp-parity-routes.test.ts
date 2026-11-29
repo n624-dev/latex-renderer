@@ -222,7 +222,7 @@ describe("Local MCP parity Internal API routes", () => {
       operations: expect.arrayContaining([
         "get_project_revision_file", "apply_project_changes", "render_project_draft",
         "download_render_artifacts", "get_render_preview_pages", "get_render_preview_sheet",
-      ]),
+      ]) as unknown,
       deliveryModes: ["local_file", "inline_image"],
       previewLimits: { selectedPagesPerRequest: 8, sheetPagesPerRequest: 4, downloadPagesPerRequest: 100, inspectionImageBytes: 40_000 },
     });
@@ -235,10 +235,12 @@ describe("Local MCP parity Internal API routes", () => {
     expect(combined).toMatchObject({
       capabilities: {
         connection: {
-          operations: expect.arrayContaining(["get_render_preview_crop"]),
+          operations: expect.arrayContaining([
+            "get_render_preview_crop",
+          ]) as unknown,
           deliveryModes: ["local_file", "inline_image"],
         },
-        sourceLimits: { maxZipEntries: expect.any(Number) },
+        sourceLimits: { maxZipEntries: expect.any(Number) as unknown },
       },
       operationAvailability: {
         get_render_preview_crop: { status: "available" },

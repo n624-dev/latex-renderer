@@ -1,6 +1,7 @@
 // Deterministic renderer boundary for ordinary tests. This is NOT TeX/PDF E2E.
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import console from "node:console";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";

@@ -179,7 +179,9 @@ describe.skipIf(process.platform !== "linux")(
       await expect(request("prune\n")).resolves.toMatchObject({
         status: "failed",
         deleted: [],
-        warnings: expect.arrayContaining(["RETENTION_CONFIRMATION_REQUIRED"]),
+        warnings: expect.arrayContaining([
+          "RETENTION_CONFIRMATION_REQUIRED",
+        ]) as unknown,
       });
       setPolicy({
         ...confirmed,

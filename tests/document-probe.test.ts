@@ -1,4 +1,5 @@
 import { documentProbeSchema } from "../packages/contracts/src/index.js";
+import { documentProbeFontReportPrefix } from "../packages/contracts/src/document-probe-fonts.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { RendererDatabase } from "@latex-renderer/database";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
@@ -16,6 +17,7 @@ import {
   RendererDocumentEnvironment,
   RendererEnvironment,
 } from "../packages/renderer-core/src/index.js";
+import { documentProbeEvidence } from "../packages/renderer-core/src/document-requirements.js";
 
 const probeOperation = "probe_document_requirements";
 const { outputSchema } = rendererMcpToolDefinitions(1)[probeOperation];
@@ -74,6 +76,34 @@ describe("isolated document requirements probe", () => {
       String.raw`\font\DocumentProbeFont={name:LMRoman10-Bold}`,
     );
     expect(source).toContain("ipairs({37,123,125,92,35,-1,128578})");
+  });
+
+  it("decodes failed and unverified face loads separately", () => {
+    const unverified = { postScriptName: "Unverified-Italic", characters: "A" };
+    const input = documentProbeSchema.parse({
+      engine: "lualatex",
+      fontFaces: [missing, unverified],
+    });
+    const evidence = documentProbeEvidence(
+      { status: "ready", result_code: `${documentProbeFontReportPrefix}F,U` },
+      input,
+    );
+    expect(evidence).toEqual({
+      version: 1,
+      outcome: "compiled",
+      fontFaces: [
+        {
+          postScriptName: missing.postScriptName,
+          load: "load_failed",
+          glyphs: [{ codePoint: "U+005A", outcome: "not_checked" }],
+        },
+        {
+          postScriptName: unverified.postScriptName,
+          load: "not_checked",
+          glyphs: [{ codePoint: "U+0041", outcome: "not_checked" }],
+        },
+      ],
+    });
   });
 
   it.each([
