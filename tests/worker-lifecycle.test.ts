@@ -1,4 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { RendererDatabase, type WorkerJobRow } from "@latex-renderer/database";
 import { AppError, DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import type { WorkerConfig } from "../apps/renderer-worker/src/config.js";
@@ -14,6 +17,8 @@ import * as inspections from "../apps/renderer-worker/src/pdf-inspection.js";
 import * as previews from "../apps/renderer-worker/src/preview-processor.js";
 import { documentProbeSchema } from "../packages/contracts/src/index.js";
 import { runWorker } from "../apps/renderer-worker/src/worker.js";
+import { replaceHostRuntimeLink } from "../deploy/scripts/host-runtime-generation.mjs";
+import { tryAcquireHostRuntimeActivation } from "../deploy/scripts/refresh-host-runtime.mjs";
 import {
   MIB,
   memoryProfileKey,
@@ -38,13 +43,13 @@ const job: WorkerJobRow = {
   outputs_json: '["pdf"]',
   lease_generation: 1,
 };
-function fixture() {
-  const database = new RendererDatabase(":memory:");
+function fixture(databasePath = ":memory:") {
+  const database = new RendererDatabase(databasePath);
   databases.push(database);
   database.migrate();
   const config: WorkerConfig = {
     ...DEFAULT_RESOURCE_LIMITS,
-    databasePath: ":memory:",
+    databasePath,
     storageRoot: "/unused",
     image: `sha256:${"a".repeat(64)}`,
     workerId: "worker-fixture",
@@ -83,6 +88,124 @@ function fixture() {
   };
 }
 describe("worker stop and orphan-recovery lifecycle", () => {
+  it.each(["confirmed", "interrupted"])(
+    "keeps a Job arriving at the toolchain switch queued until the runtime is %s or restored",
+    async (outcome) => {
+      const root = await mkdtemp(join(tmpdir(), "worker-toolchain-"));
+      const path = join(root, "renderer.sqlite3");
+      const f = fixture(path);
+      f.config.hostRuntimeRoot = root;
+      f.claimed.mockRestore();
+      const active = join(root, "active");
+      const confirmed = join(root, "confirmed");
+      const candidate = "node-24.20.1-corepack-0.34.6";
+      const candidateNode = join(root, candidate, "bin", "node");
+      const runUntilIdle = async () => {
+        const stop = new AbortController();
+        await runWorker(f.database, f.config, stop.signal, {
+          idleDelay: () => {
+            stop.abort();
+            return Promise.resolve();
+          },
+        });
+        expect(f.database.worker.runtimeState(job.id)).toMatchObject({
+          status: "queued",
+          lease_owner: null,
+        });
+        expect(f.processed).not.toHaveBeenCalled();
+      };
+      try {
+        await mkdir(join(root, "bin"));
+        await replaceHostRuntimeLink(
+          join(root, "bin", "node"),
+          process.execPath,
+        );
+        await mkdir(join(root, candidate, "bin"), { recursive: true });
+        await replaceHostRuntimeLink(candidateNode, "/usr/bin/true");
+        await replaceHostRuntimeLink(active, ".");
+        await replaceHostRuntimeLink(confirmed, ".");
+        const timestamp = new Date().toISOString();
+        const owner = "owner";
+        f.database.users.insertInvitation({
+          id: owner,
+          displayName: "Owner",
+          role: "user",
+          createdBy: "test",
+          timestamp,
+        });
+        const web = f.database.webPrincipals.ensure(owner);
+
+        const activation = await tryAcquireHostRuntimeActivation(root, path);
+        if (!activation) throw new Error("Toolchain activation was deferred");
+        try {
+          f.database.raw
+            .prepare(
+              `INSERT INTO jobs
+            (id,user_id,service_account_id,api_key_id,status,renderer_version,
+             source_size,source_sha256,created_at,updated_at,queued_at)
+            VALUES (?,?,?,?,'queued','test',1,?,?,?,?)`,
+            )
+            .run(
+              job.id,
+              owner,
+              web.service_account_id,
+              web.api_key_id,
+              job.source_sha256,
+              timestamp,
+              timestamp,
+              timestamp,
+            );
+          // Run a real claim attempt after the last busy check, just before
+          // the active link changes.
+          await runUntilIdle();
+          await replaceHostRuntimeLink(active, candidate);
+          if (outcome === "confirmed") {
+            await replaceHostRuntimeLink(confirmed, candidate);
+            await runUntilIdle();
+          }
+        } finally {
+          await activation.release();
+        }
+        if (outcome === "interrupted") {
+          await runUntilIdle();
+          const recovery = await tryAcquireHostRuntimeActivation(root, path);
+          if (!recovery) throw new Error("Toolchain recovery was deferred");
+          try {
+            await replaceHostRuntimeLink(active, ".");
+          } finally {
+            await recovery.release();
+          }
+        } else {
+          await expect(
+            runWorker(f.database, f.config, f.abort.signal),
+          ).rejects.toThrow("Worker requires a restart");
+          expect(f.processed).not.toHaveBeenCalled();
+          await replaceHostRuntimeLink(candidateNode, process.execPath);
+        }
+
+        f.processed.mockImplementation(() => {
+          f.abort.abort();
+          return Promise.resolve();
+        });
+        await runWorker(f.database, f.config, f.abort.signal, {
+          idleDelay: () => {
+            throw new Error("Job was not claimed");
+          },
+        });
+        expect(f.processed).toHaveBeenCalledOnce();
+        expect(f.database.worker.runtimeState(job.id)).toMatchObject({
+          status: "validating",
+          lease_owner: f.config.workerId,
+        });
+        await expect(
+          tryAcquireHostRuntimeActivation(root, path),
+        ).resolves.toBeUndefined();
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("gives aged probes, previews, and inspections a turn while renders remain queued", async () => {
     const f = fixture();
     const { database, config } = f;
