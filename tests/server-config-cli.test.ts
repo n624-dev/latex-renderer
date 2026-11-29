@@ -186,6 +186,7 @@ describe("shared typed setup settings", () => {
         "ingress.tlsProvider": "automatic",
         "ingress.listenAddress": "192.168.5.4",
         "ingress.allowedNetworks": ["192.168.5.0/24"],
+        "ingress.lanHttps.provider.provider": "akebi-keyless",
       },
       "initial",
     );
@@ -194,6 +195,63 @@ describe("shared typed setup settings", () => {
       lanHttps: { provider: { provider: "akebi-keyless" } },
     });
   });
+
+  it.each([
+    ["ingress.lanHttps.provider.serverOrigin", "https://ca.example.org"],
+    ["ingress.lanHttps.issuerId", "replacement-ca"],
+  ])(
+    "requires fresh ACME terms acceptance after changing %s",
+    (field, value) => {
+      const provider = "ingress.lanHttps.provider.provider";
+      const terms = "ingress.lanHttps.termsAccepted";
+      const original = patchServerSetupReview(
+        initialServerSetupDefaults(),
+        {
+          "ingress.accessScope": "lan",
+          "ingress.tlsProvider": "automatic",
+          "ingress.listenAddress": "192.168.5.4",
+          "ingress.allowedNetworks": ["192.168.5.0/24"],
+          [provider]: "akebi-local-acme",
+          [terms]: true,
+        },
+        "initial",
+      );
+      expect(
+        patchServerSetupReview(original, {}, "ingress").deployment.ingress,
+      ).toMatchObject({ lanHttps: { termsAccepted: true } });
+      expect(() =>
+        patchServerSetupReview(original, { [field]: value }, "ingress"),
+      ).toThrow(/explicit CA terms/);
+      const keyless = patchServerSetupReview(
+        original,
+        {
+          [field]: value,
+          [provider]: "akebi-keyless",
+        },
+        "ingress",
+      );
+      expect(keyless.deployment.ingress).toMatchObject({
+        lanHttps: { termsAccepted: false },
+      });
+      expect(() =>
+        patchServerSetupReview(
+          keyless,
+          { [provider]: "akebi-local-acme" },
+          "ingress",
+        ),
+      ).toThrow(/explicit CA terms/);
+      expect(
+        patchServerSetupReview(
+          keyless,
+          {
+            [provider]: "akebi-local-acme",
+            [terms]: true,
+          },
+          "ingress",
+        ).deployment.ingress,
+      ).toMatchObject({ lanHttps: { termsAccepted: true } });
+    },
+  );
 
   it("reads effective DB overrides from verified source with the same resolver as the app", async () => {
     const path = join(await directory(), "renderer.sqlite3");
@@ -227,6 +285,7 @@ describe("shared typed setup settings", () => {
     ["oidc", "different subject", 32],
     ["oidc", "unrevoked session", 32],
     ["oidc", "stdout only", 32],
+    ["oidc", "child fails after commit", 32],
   ])(
     "verifies the actual Owner %s and revocation after provisioning (%s, pepper: %s bytes)",
     async (method, result, pepperLength) => {
@@ -308,6 +367,8 @@ describe("shared typed setup settings", () => {
               databasePath,
               pepperPath,
             );
+            if (result === "child fails after commit")
+              throw new Error("Child interrupted after SQLite commit");
             if (result === "unrevoked session") {
               const db = new DatabaseSync(databasePath);
               try {
@@ -330,13 +391,31 @@ describe("shared typed setup settings", () => {
         pepperPath,
       });
       if (result === "success")
-        await expect(provisioned).resolves.toBeUndefined();
-      else if (result === "short pepper")
-        await expect(provisioned).rejects.toThrow("Invalid password pepper");
-      else
-        await expect(provisioned).rejects.toThrow(
-          /not committed|does not match/,
-        );
+        await expect(provisioned).resolves.toBe("committed");
+      else {
+        const indeterminate = [
+          "short pepper",
+          "stdout only",
+          "different subject",
+        ].includes(result);
+        await expect(provisioned).rejects.toMatchObject({
+          code: indeterminate
+            ? "OWNER_PREPARATION_INDETERMINATE"
+            : "OWNER_PREPARATION_COMMITTED",
+        });
+        if (result === "child fails after commit")
+          expect(
+            typeof readSetupDatabase(
+              databasePath,
+              (db) =>
+                db
+                  .prepare(
+                    "SELECT revoked_at FROM web_sessions WHERE token_hash=?",
+                  )
+                  .get(retired)?.revoked_at,
+            ),
+          ).toBe("string");
+      }
       expect(runChild).toHaveBeenCalledOnce();
     },
   );

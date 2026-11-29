@@ -38,7 +38,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 ## Preview and apply settings {#プレビューから適用まで}
 
 1. **Choose how to expose the service and sign in.** For a new installation, configure HTTPS and the first owner account. Enter passwords and OIDC client secrets in their dedicated hidden fields.
-2. **Review the preview.** Check the public URL and sign-in method. If you are switching methods, prepare the owner identity for the new method while you can still sign in.
+2. **Review the changes.** Check the changed settings, affected services and any sessions that will be invalidated. If the target sign-in method needs an Owner credential, the wizard prompts for it and prepares it before applying the switch.
 3. **Apply the settings.** Wait for services to start or restart.
 4. **Sign in and create a PDF.** Use a separate browser window to [verify the installation](/en/docs/self-hosting/#導入完了の確認).
 
@@ -47,7 +47,7 @@ To enable both password and OIDC sign-in on a new installation, first register t
 ## Review an interrupted change {#中断した変更を確認する}
 
 - If the browser or another connection drops after you start applying settings, first check the result of the same operation.
-- If the wizard process itself stopped, restart it for the same target and choose **Recover** in the browser or **`RECOVER`** in the terminal. If the owner is already registered, setup uses the existing registration and resumes at confirmation. Configuration recovery does not roll the database back to a previous backup.
+- If the wizard process itself stopped, restart it for the same target and choose **Recover** in the browser or from the terminal menu. If the owner is already registered, setup uses the existing registration and resumes at confirmation. Configuration recovery does not roll the database back to a previous backup.
 - Recovery files may contain TLS or OIDC secrets. Leave them unedited. When requesting support, provide only the displayed error code and the stage where it occurred.
 
 ## Open the wizard in a terminal {#端末で開く}
@@ -56,7 +56,7 @@ To enable both password and OIDC sign-in on a new installation, first register t
 sudo n624-latex server setup --cui
 ```
 
-To update an existing installation, enter each setting when prompted. Leave a field empty and press Enter to keep the current value. For automatic LAN HTTPS during initial setup, choose `LAN` and follow the prompts.
+Open a category and select the items you want to change. Press Enter to keep a value. Return to the menu to review your changes. To use automatic LAN HTTPS, select it in Network and HTTPS.
 
 ### Non-interactive setup {#non-interactive-server-settings}
 
