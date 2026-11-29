@@ -333,6 +333,7 @@ LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
   sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"
 if [ -f "$source_root/deploy/systemd/latex-renderer-backup-control.socket" ]; then
   install -o root -g root -m 0644 \
+    "$source_root/deploy/systemd/latex-renderer-backup.service" \
     "$source_root/deploy/systemd/latex-renderer-backup-control.socket" \
     "$source_root/deploy/systemd/latex-renderer-backup-control@.service" \
     "$source_root/deploy/systemd/latex-renderer-backup-verify.service" /etc/systemd/system/

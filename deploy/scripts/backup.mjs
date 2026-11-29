@@ -15,6 +15,11 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { parseEnv } from "node:util";
+import {
+  backupPreflightFromEnvironment,
+  DEFAULT_BACKUP_PREFLIGHT,
+} from "../../packages/server-setup-core/src/backup-preflight.mjs";
 import {
   assertBackupDatabase,
   openBackupFile,
@@ -25,6 +30,12 @@ import {
 } from "./backup-boundary.mjs";
 import { runPostBackupRetention } from "./backup-retention.mjs";
 import { protectBackupSources } from "./backup-source-protection.mjs";
+import {
+  closeBackupStaging,
+  encryptedCandidate,
+  openBackupStaging,
+  reclaimBackupStaging,
+} from "./backup-staging.mjs";
 import { readFreeFilesystemBytes } from "./disk-space.mjs";
 
 const databasePath = absolutePath(required("DATABASE_PATH"), "DATABASE_PATH");
@@ -55,7 +66,19 @@ async function createBackup(createOnly) {
   );
 
   const temporaryRoot = tmpdir();
-  await checkBackupCapacity(temporaryRoot);
+  const profile = process.env.BACKUP_PREFLIGHT_PROFILE;
+  const reserve = {
+    ...DEFAULT_BACKUP_PREFLIGHT,
+    ...backupPreflightFromEnvironment(
+      new Map(
+        Object.entries(
+          profile ? parseEnv(await readFile(profile, "utf8")) : process.env,
+        ),
+      ),
+    ),
+  };
+  await reclaimBackupStaging(destination);
+  await checkBackupCapacity(temporaryRoot, reserve);
   await mkdir(destination, { recursive: true, mode: 0o700 });
   const work = await mkdtemp(join(temporaryRoot, "latex-renderer-backup-"));
   const stamp = new Date().toISOString().replaceAll(":", "-");
@@ -147,10 +170,15 @@ async function createBackup(createOnly) {
     // Do not publish a backup that the shared restore boundary cannot inspect.
     await validateBackupArchive(tarPath);
     const output = join(destination, `${basename(tarPath)}.age`);
-    const pending = await mkdtemp(join(destination, ".pending-backup-"));
+    const pending = await openBackupStaging(destination);
     try {
-      const candidate = join(pending, "encrypted.age");
-      await run("age", ["-R", recipientFile, "-o", candidate, tarPath]);
+      const candidate = join(pending.path, encryptedCandidate);
+      // An encryption child that survives its parent has to keep the lock, too.
+      await run(
+        "age",
+        ["-R", recipientFile, "-o", candidate, tarPath],
+        [pending.handle.fd],
+      );
       const handle = await open(candidate, "r");
       try {
         if ((await handle.stat()).size === 0)
@@ -169,7 +197,7 @@ async function createBackup(createOnly) {
         await directory.close();
       }
     } finally {
-      await rm(pending, { recursive: true, force: true });
+      await closeBackupStaging(pending);
     }
     await uploadIfConfigured(output);
     console.log(
@@ -232,8 +260,10 @@ function estimateBackupBytes() {
   }
 }
 
-async function checkBackupCapacity(temporaryRoot) {
+async function checkBackupCapacity(temporaryRoot, reserve) {
   const { temporaryBytes, encryptedBytes } = estimateBackupBytes();
+  const temporaryReserve = BigInt(reserve.temporaryReserveBytes);
+  const destinationReserve = BigInt(reserve.destinationReserveBytes);
   // A new destination will use the filesystem of its nearest existing parent.
   let destinationProbe = destination;
   let destinationInfo;
@@ -257,25 +287,36 @@ async function checkBackupCapacity(temporaryRoot) {
       `shared filesystem (${temporaryRoot} and ${destination})`,
       temporaryBytes + encryptedBytes,
       temporaryFree < destinationFree ? temporaryFree : destinationFree,
+      temporaryReserve > destinationReserve
+        ? temporaryReserve
+        : destinationReserve,
     );
   } else {
     assertBackupSpace(
       `temporary filesystem (${temporaryRoot})`,
       temporaryBytes,
       temporaryFree,
+      temporaryReserve,
     );
     assertBackupSpace(
       `destination filesystem (${destination})`,
       encryptedBytes,
       destinationFree,
+      destinationReserve,
     );
   }
 }
 
-function assertBackupSpace(filesystem, requiredBytes, availableBytes) {
+function assertBackupSpace(
+  filesystem,
+  estimatedBytes,
+  availableBytes,
+  reserveBytes,
+) {
+  const requiredBytes = estimatedBytes + reserveBytes;
   if (availableBytes < requiredBytes)
     throw new Error(
-      `Insufficient space for backup on ${filesystem}: requires at least ${requiredBytes} free bytes, ${availableBytes} available`,
+      `Insufficient space for backup on ${filesystem}: requires at least ${requiredBytes} free bytes, ${availableBytes} available (estimated ${estimatedBytes}, reserve ${reserveBytes})`,
     );
 }
 
@@ -404,10 +445,10 @@ async function uploadIfConfigured(path) {
   await run(executable, [...args, path]);
 }
 
-function run(command, args) {
+function run(command, args, inherited = []) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, {
-      stdio: ["ignore", "ignore", "pipe"],
+      stdio: ["ignore", "ignore", "pipe", ...inherited],
       shell: false,
     });
     let error = "";

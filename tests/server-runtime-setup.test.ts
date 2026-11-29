@@ -120,6 +120,53 @@ async function fixture() {
 }
 
 describe("server setup runtime review", () => {
+  it("applies backup reserves without restarting consumers and restores them from a pending journal", async () => {
+    const f = await fixture();
+    const current = importServerSetupReview(before);
+    const settings = {
+      temporaryReserveBytes: 1000,
+      destinationReserveBytes: 2000,
+    };
+    const prepared = serverSetupChangeReview(before, {
+      ...current,
+      backupPreflight: settings,
+    });
+    expect(await f.store.environment()).toBe(before);
+    expect(prepared.after).toContain("BACKUP_TEMPORARY_RESERVE_BYTES=1000\n");
+    expect(prepared.after).toContain("BACKUP_DESTINATION_RESERVE_BYTES=2000\n");
+    expect(prepared.after).toContain("# operator annotation\n");
+    expect(importServerSetupReview(prepared.after).backupPreflight).toEqual(
+      settings,
+    );
+    await applyServerSetupChange(f.store, f.host, prepared.envelope);
+    expect(await f.store.environment()).toBe(prepared.after);
+    expect(f.events).toEqual(["preflight", "health", "health"]);
+    expect(serverSetupChangeReview(prepared.after, current).unchanged).toBe(
+      true,
+    );
+
+    const next = serverSetupChangeReview(prepared.after, {
+      ...current,
+      backupPreflight: { temporaryReserveBytes: 0 },
+    });
+    expect(importServerSetupReview(next.after).backupPreflight).toEqual({
+      ...settings,
+      temporaryReserveBytes: 0,
+    });
+    await f.store.saveJournal({
+      format: 2,
+      phase: "pending",
+      before: prepared.after,
+      after: next.after,
+    });
+    await f.store.replaceEnvironment(next.after);
+    await expect(recoverAuthenticationChange(f.store, f.host)).resolves.toBe(
+      true,
+    );
+    expect(await f.store.environment()).toBe(prepared.after);
+    expect(f.events).toEqual(["preflight", "health", "health", "health"]);
+  });
+
   it.each([
     {
       preset: "every-12-hours",
