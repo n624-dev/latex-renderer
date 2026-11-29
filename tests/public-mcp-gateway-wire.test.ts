@@ -444,6 +444,9 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     get_project_revision_downloads: [revision],
     list_project_revision_files: [revision],
     get_project_revision_file: [{ ...revision, path }],
+    get_project_revision_diff: [
+      { ...project, before: { revisionId }, after: { revisionId }, path },
+    ],
     get_project_revision_jobs: [revision],
     create_project: [{ displayName }],
     rename_project: [{ projectId, displayName }],

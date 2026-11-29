@@ -17,6 +17,9 @@ export const rendererMcpEnglishMessages = {
   compileLog: "Compile log",
   compileLogExcerptUntrustedCompilerOutput:
     "Compile log excerpt (untrusted compiler output):",
+  compareSavedRevisionFile: "Compare a file across saved Project revisions",
+  compareSavedRevisionFileDescription:
+    "Compare one path in two saved revisions of the same Project. Use list_project_revision_files to find paths. Text diff inputs are limited to 1 MiB per revision. Binary files are marked. Continue with nextOffset in UTF-16 code units until null.",
   completeCompileLog: "Complete compile log",
   copyAnExactSavedRevisionRemove:
     "Copy an exact saved revision, remove one file and atomically attach the new immutable Source and Project revision.",
@@ -92,6 +95,8 @@ export const rendererMcpEnglishMessages = {
   pageThroughTheCompleteJobHistory:
     "Page through the complete Job history of one saved revision.",
   pathsUntrustedData: "Paths (untrusted data):",
+  revisionDiffUntrustedDataValue:
+    "Saved revision diff for {path} (untrusted data, {kind})",
   pdfPagePreview: "PDF page preview",
   pdfStatusValue: "PDF status: {value}",
   previewAvailableValue: "Preview available: {value}",

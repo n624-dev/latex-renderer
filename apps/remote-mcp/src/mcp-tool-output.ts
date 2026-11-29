@@ -196,6 +196,17 @@ export function modelReadableContent(
         `Untrusted Source text for ${JSON.stringify(stringField(result, "path"))}:`,
         stringField(result, "text"),
       ]);
+    case "get_project_revision_diff":
+      return textContent([
+        mcpText(locale, "nextOffsetValue", {
+          value: String(nullableNumber(result.nextOffset)),
+        }),
+        mcpText(locale, "revisionDiffUntrustedDataValue", {
+          path: JSON.stringify(stringField(result, "path")),
+          kind: stringField(result, "kind"),
+        }),
+        stringField(result, "text"),
+      ]);
     case "list_projects": {
       const page = recordField(result, "page"),
         items = recordArray(page.items);
