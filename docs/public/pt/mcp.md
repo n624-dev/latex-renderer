@@ -40,19 +40,20 @@ Envie o texto ao assistente para gerar PDF e SVG, diagnosticar erros, visualizar
 
 > [!DETAILS] Ferramentas e detalhes para desenvolvedores
 >
-> | Categoria | Ferramentas |
-> | --- | --- |
-> | Perfil | `get_profile` |
-> | Entrada | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref` |
+> | Categoria       | Ferramentas                                                                                                                                                                                                           |
+> | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | Perfil          | `get_profile`                                                                                                                                                                                                         |
+> | Entrada         | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Projetos salvos | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
-> | Renderização | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render` |
-> | Inspeção | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts` |
-> | Ambiente | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts` |
+> | Renderização    | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
+> | Inspeção        | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
+> | Ambiente        | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identidade e permissões.** `get_profile` retorna apenas um ID opaco e estável do usuário autenticado. Ele é mantido ao renovar tokens ou reconectar e omite e-mail e nome de exibição. Cada ferramenta declara seus escopos OAuth na listagem e os verifica durante a execução.
 > - **Criação de entradas e limites**
 >   - Para entradas pequenas com vários arquivos, chame `create_source` com texto ou base64. Os limites são 4 MiB no total, 1 MiB por arquivo e 100 arquivos. Prevalecem os limites do servidor se forem menores. O ZIP final também é verificado.
 >   - Reserve um ZIP maior com `begin_source_upload`, envie fragmentos base64 de até 512 KiB com `upload_source_chunk` em ordem de deslocamento e finalize com `finalize_source_upload`. Os limites padrão são 20 MiB por ZIP, 100 MiB descompactados, 500 arquivos e 20 MiB por arquivo. Envios incompletos expiram em 10 minutos. Consulte `get_renderer_capabilities` para os limites diretos `directBytes`, `directFiles`, `directFileBytes` e os limites de ZIP `uploadBytes`, `files`, `fileBytes`.
+>   - Se a atualização de um arquivo em uma revisão exceder o limite de tamanho, o erro informa o limite em bytes e indica o envio em fragmentos. Se `finalize_source_upload` rejeitar um ZIP que excede um limite, a reserva e os fragmentos são removidos imediatamente.
 >   - `update_source_file` e `delete_source_file` preservam a entrada anterior e retornam uma nova revisão imutável. Entradas criadas no Remote MCP podem ser renderizadas diretamente com `sourceId`. Use `create_source_ref` para criar um `sourceRef` somente se precisar transferir o acesso a outra interface do mesmo proprietário durante 15 minutos.
 > - **Projetos e revisões.** Crie o destino com `create_project` e salve a entrada preparada como revisão fixa com `attach_project_revision`. Edite com `update_project_file` ou `delete_project_file` para registrar juntos uma entrada e uma revisão novas, preservando a anterior. `render_project_revision` cria uma conversão vinculada ao histórico. Os projetos do usuário são compartilhados com a web, a CLI e a API pública. Esse fluxo pode ser combinado com entradas e trabalhos temporários. Exclua somente a pedido explícito do usuário.
 > - **PDF antecipado e novas tentativas de SVG.** Baixe o PDF assim que estiver finalizado. `stages.pdf` e `stages.svg` informam o resultado de cada etapa e o estado do trabalho indica o resultado geral. Se apenas o SVG falhar, `retry_svg_render` repete a extração preservando o PDF, o ID do trabalho e a entrada. Use a mesma `idempotencyKey` para retransmitir uma solicitação e uma diferente para uma nova tentativa. O limite é de 8 tentativas, incluindo a inicial, sem prolongar a retenção do PDF. Para trabalhos antigos sem ponto de controle, use `retry_render`. Em `get_render_diagnostics`, informe `stage` como `pdf` ou `svg` para consultar o registro de cada etapa. Quando omitido, a falha de SVG tem prioridade.
@@ -87,18 +88,24 @@ Para reparar registros inalterados criados pelo instalador para download, use `n
 
 ## Ferramentas do Local MCP {#local-mcpのツール}
 
-| Ferramenta | Operação |
-| --- | --- |
-| `upload_source` | Preparar um diretório ou ZIP como entrada |
-| `create_render_job` | Criar um trabalho a partir de `sourceId + entrypoint` e solicitar SVG opcionalmente em `outputs` |
-| `render_project` | Preparar a entrada, converter e baixar em uma chamada, com SVG opcional em `outputs` |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | Consultar projetos, revisões e histórico de trabalhos |
-| `create_project` / `rename_project` / `delete_project` | Gerenciar projetos salvos |
-| `attach_project_revision` / `render_project_revision` | Salvar uma entrada enviada e criar um trabalho a partir de uma revisão fixa |
-| `get_render_status` | Consultar o estado do trabalho |
-| `download_render_artifacts` | Baixar PDF, SVG, registros e erros estruturados |
-| `cancel_render` | Cancelar um trabalho ativo |
-| `delete_render` | Excluir um trabalho concluído |
+| Ferramenta                                                                                                 | Operação                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | Preparar um diretório ou ZIP como entrada                                                                         |
+| `create_render_job`                                                                                        | Criar um trabalho a partir de `sourceId + entrypoint` e solicitar SVG opcionalmente em `outputs`                  |
+| `render_project`                                                                                           | Preparar a entrada, converter e baixar em uma chamada, com SVG opcional em `outputs`                              |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Consultar projetos, revisões e histórico de trabalhos                                                             |
+| `create_project` / `rename_project` / `delete_project`                                                     | Gerenciar projetos salvos                                                                                         |
+| `attach_project_revision` / `render_project_revision`                                                      | Salvar uma entrada enviada e criar um trabalho a partir de uma revisão fixa                                       |
+| `get_render_status`                                                                                        | Consultar o estado do trabalho                                                                                    |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | Consultar o ambiente de renderização e os perfis de autoria (`render:create`)                                     |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | Verificar ou pesquisar pacotes e fontes (`render:create`)                                                         |
+| `check_document_requirements` / `probe_document_requirements`                                              | Verificar os requisitos do documento ou enfileirar um teste (`render:create`)                                     |
+| `retry_render` / `retry_svg_render`                                                                        | Repetir o trabalho inteiro ou apenas a etapa SVG (`render:create`)                                                |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Ler diagnósticos, trechos do log e o manifesto de um trabalho da chave (`render:read:own`)                        |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Recortar ou agrupar prévias de PDF, consultar o SyncTeX ou comparar relatórios de inspeção (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | Baixar PDF, SVG, registros e erros estruturados                                                                   |
+| `cancel_render`                                                                                            | Cancelar um trabalho ativo                                                                                        |
+| `delete_render`                                                                                            | Excluir um trabalho concluído                                                                                     |
 
 > [!DETAILS] Convenções das ferramentas do Local MCP
 >

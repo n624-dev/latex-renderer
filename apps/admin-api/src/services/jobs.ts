@@ -1,16 +1,19 @@
 import { createHash, randomBytes } from "node:crypto";
-import { statfs } from "node:fs/promises";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import {
-  ProjectOperations,
   ProjectDraftOperations,
   SvgRetryOperations,
   sourceRequestExpiresAt,
-  assertRenderAdmission,
+  registerReadyRender,
+  registerReservedRender,
+  registerWholeRenderRetry,
+  requireReadyRenderSource,
+  assertMinimumFreeStorage,
   assertSourceWritable,
   createSourceReference,
   assertUserStorageQuota,
   type JobRow,
+  type RenderIdentityRow,
 } from "@latex-renderer/database";
 import {
   defaultRenderEngine,
@@ -18,6 +21,7 @@ import {
   type RenderOutput,
 } from "@latex-renderer/contracts";
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
+import type { JobTicketAuthScope } from "@latex-renderer/ticket";
 import type { AdminDependencies, AppActor } from "../types.js";
 import { artifactContentType, retentionExpiresAt } from "./artifacts.js";
 
@@ -38,30 +42,20 @@ export class AdminJobsService {
     version: number,
     principal: { api_key_id: string; service_account_id: string },
   ) {
-    const free = await statfs(this.deps.storageRoot);
     const drafts = new ProjectDraftOperations(
       this.deps.database,
       this.deps.maxFileCount,
       this.deps.maxZipEntries,
     );
-    const result = drafts.queuePreview(actor, projectId, version, {
-      apiKeyId: principal.api_key_id,
-      serviceAccountId: principal.service_account_id,
-      rendererVersion: this.deps.rendererVersion,
-      runtime: process.env.RENDERER_IMAGE ?? null,
-      retentionHours: this.deps.artifactRetentionHours,
-      reservedOutputBytes: this.deps.maxOutputBytes,
-      admit: () => {
-        if (free.bavail * free.bsize < this.deps.minFreeStorageBytes)
-          throw new AppError(
-            "STORAGE_PRESSURE",
-            "Insufficient free storage",
-            503,
-          );
-        this.assertAccepting(actor.userId, principal.service_account_id, 0);
-      },
-    });
-    return result;
+    return Promise.resolve(
+      drafts.queuePreview(actor, projectId, version, {
+        ...this.deps,
+        apiKeyId: principal.api_key_id,
+        serviceAccountId: principal.service_account_id,
+        runtime: process.env.RENDERER_IMAGE ?? null,
+        retentionHours: this.deps.artifactRetentionHours,
+      }),
+    );
   }
   list(
     filters: {
@@ -336,61 +330,26 @@ export class AdminJobsService {
         sha256: input.sha256,
         nonce,
       }),
-      config.tickets.issueJob(subject),
+      config.tickets.issueJob(subject, "render:create"),
     ]);
     try {
       this.deps.database.transaction(() => {
-        this.assertAccepting(
-          identity.user_id,
-          identity.service_account_id,
-          input.size,
-        );
-        this.deps.database.sources.insertReserved({
-          id: sourceId,
-          ownerUserId: identity.user_id,
-          size: input.size,
-          sha256: input.sha256,
-          storageKey: `sources/${sourceId}/source.zip`,
-          timestamp,
-          expiresAt,
-          dedupeEligible: false,
-        });
-        this.deps.database.jobs.insertReserved({
+        registerReservedRender(this.deps.database, this.deps, {
+          ...subject,
           id: jobId,
-          userId: identity.user_id,
-          serviceAccountId: identity.service_account_id,
-          apiKeyId: identity.api_key_id,
-          rendererVersion: this.deps.rendererVersion,
+          actor,
+          operation: "admin.render.create",
+          sourceId,
           sourceSize: input.size,
           sourceSha256: input.sha256,
-          timestamp,
-          sourceId,
           outputs: input.outputs,
           engine,
-          reservedOutputBytes: this.deps.maxOutputBytes,
-        });
-        this.deps.database.security.insertNonce(nonce, jobId, expiresAt);
-        this.deps.database.security.insertIdempotency({
-          actorType: actor.type,
-          actorId: actor.id,
-          operation: "admin.render.create",
+          nonce,
           keyHash,
           requestHash,
-          resourceId: jobId,
-          responseCode: 201,
+          timestamp,
           expiresAt,
-          createdAt: timestamp,
-        });
-        this.deps.database.audit({
-          actorType: actor.type,
-          actorId: actor.id,
-          action: "render.reserved",
-          targetType: "job",
-          targetId: jobId,
-          result: "success",
-          metadata: {
-            sourceSize: input.size,
-            sourceSha256: input.sha256,
+          auditMetadata: {
             apiKeyId: identity.api_key_id,
             serviceAccountId: identity.service_account_id,
           },
@@ -551,6 +510,11 @@ export class AdminJobsService {
     });
     try {
       this.deps.database.transaction(() => {
+        assertMinimumFreeStorage(
+          this.deps.storageRoot,
+          this.deps.minFreeStorageBytes,
+          this.deps.readFreeStorageBytes,
+        );
         assertUserStorageQuota(
           this.deps.database,
           identity.user_id,
@@ -709,90 +673,51 @@ export class AdminJobsService {
         value: await this.issueExistingSourceJob(existing.resource_id),
       };
     }
-    const source = this.deps.database.sources.getOwnedReady(
-      input.sourceId,
-      identity.user_id,
-      nowIso(),
-    );
-    if (source === undefined)
-      throw new AppError(
-        "SOURCE_NOT_READY",
-        "Source does not exist or is not ready",
-        409,
-      );
-    if (!this.deps.database.sources.paths(source).includes(entrypoint))
-      throw new AppError(
-        "ENTRYPOINT_MISSING",
-        "Source does not contain the requested entrypoint",
-        422,
-      );
+    requireReadyRenderSource(this.deps.database, {
+      sourceId: input.sourceId,
+      userId: identity.user_id,
+      serviceAccountId: identity.service_account_id,
+      entrypoint,
+      timestamp: nowIso(),
+    });
     const jobId = newId("job"),
       timestamp = nowIso(),
-      jobTicket = await this.renderTicketConfig().tickets.issueJob({
-        jobId,
-        userId: identity.user_id,
-        serviceAccountId: identity.service_account_id,
-        apiKeyId: identity.api_key_id,
-        userSecurityVersion: identity.user_security_version,
-        serviceAccountSecurityVersion:
-          identity.service_account_security_version,
-      });
+      jobTicket = await this.renderTicketConfig().tickets.issueJob(
+        {
+          jobId,
+          userId: identity.user_id,
+          serviceAccountId: identity.service_account_id,
+          apiKeyId: identity.api_key_id,
+          userSecurityVersion: identity.user_security_version,
+          serviceAccountSecurityVersion:
+            identity.service_account_security_version,
+        },
+        "render:create",
+      );
     let createdProjectRevisionId: string | undefined;
     try {
       this.deps.database.transaction(() => {
-        this.assertAccepting(identity.user_id, identity.service_account_id, 0);
-        const currentSource = this.deps.database.sources.getOwnedReady(
-          input.sourceId,
-          identity.user_id,
-          timestamp,
-        );
-        if (currentSource === undefined)
-          throw new AppError(
-            "SOURCE_NOT_READY",
-            "Source does not exist or is not ready",
-            409,
-          );
-        if (
-          !this.deps.database.sources.paths(currentSource).includes(entrypoint)
-        )
-          throw new AppError(
-            "ENTRYPOINT_MISSING",
-            "Source does not contain the requested entrypoint",
-            422,
-          );
-        const resolvedProject =
-            input.project === undefined
-              ? undefined
-              : this.resolveProjectRevision(
-                  actor,
-                  currentSource.id,
-                  entrypoint,
-                  engine,
-                  input.project,
-                ),
-          projectRevisionId = resolvedProject?.id;
-        createdProjectRevisionId = projectRevisionId;
-        if (
-          this.deps.database.jobs.insertQueued({
+        createdProjectRevisionId = registerReadyRender(
+          this.deps.database,
+          this.deps,
+          {
             id: jobId,
             userId: identity.user_id,
             serviceAccountId: identity.service_account_id,
             apiKeyId: identity.api_key_id,
-            rendererVersion: this.deps.rendererVersion,
-            sourceId: currentSource.id,
+            actor,
+            action: "render.queued",
+            sourceId: input.sourceId,
             entrypoint,
             outputs: input.outputs,
             engine,
-            ...(projectRevisionId === undefined ? {} : { projectRevisionId }),
+            project:
+              input.project && "revisionId" in input.project
+                ? { ...input.project, touch: true }
+                : input.project,
             timestamp,
-            reservedOutputBytes: this.deps.maxOutputBytes,
-          }) !== 1
-        )
-          throw new AppError(
-            "SOURCE_NOT_READY",
-            "Source changed while the Render Job was being created",
-            409,
-          );
+          },
+        );
         this.deps.database.security.insertIdempotency({
           actorType: actor.type,
           actorId: actor.id,
@@ -803,19 +728,6 @@ export class AdminJobsService {
           responseCode: 201,
           expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
           createdAt: timestamp,
-        });
-        this.deps.database.audit({
-          actorType: actor.type,
-          actorId: actor.id,
-          action: "render.queued",
-          targetType: "job",
-          targetId: jobId,
-          result: "success",
-          metadata: {
-            sourceId: currentSource.id,
-            entrypoint,
-            ...(projectRevisionId === undefined ? {} : { projectRevisionId }),
-          },
         });
         if (input.project !== undefined && "revisionId" in input.project)
           this.deps.database.audit({
@@ -856,63 +768,6 @@ export class AdminJobsService {
           : { projectRevisionId: createdProjectRevisionId }),
         expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
       },
-    };
-  }
-
-  private resolveProjectRevision(
-    actor: AppActor,
-    sourceId: string,
-    entrypoint: string,
-    engine: RenderEngine,
-    project:
-      | {
-          projectId: string;
-          displayName: string;
-          originalFilename: string;
-          outputs: RenderOutput[];
-        }
-      | { projectId: string; revisionId: string },
-  ): { id: string } {
-    const owned = this.deps.database.projects.getOwned(
-      project.projectId,
-      actor.userId,
-    );
-    if (owned === undefined)
-      throw new AppError("PROJECT_NOT_FOUND", "Project does not exist", 404);
-    if ("revisionId" in project) {
-      const revision = this.deps.database.projects.revisionOwned(
-        project.revisionId,
-        actor.userId,
-      );
-      if (
-        revision?.project_id !== owned.id ||
-        revision.source_id !== sourceId ||
-        revision.entrypoint !== entrypoint ||
-        revision.engine !== engine
-      )
-        throw new AppError(
-          "PROJECT_REVISION_NOT_FOUND",
-          "Project revision does not exist",
-          404,
-        );
-      this.deps.database.projects.touch(owned.id, nowIso());
-      return {
-        id: revision.id,
-      };
-    }
-    const revision = new ProjectOperations(
-      this.deps.database,
-    ).attachRevisionInTransaction(actor, {
-      projectId: owned.id,
-      sourceId,
-      entrypoint,
-      displayName: project.displayName,
-      originalFilename: project.originalFilename,
-      outputs: project.outputs,
-      engine,
-    });
-    return {
-      id: revision.id,
     };
   }
 
@@ -982,23 +837,61 @@ export class AdminJobsService {
     actor: AppActor,
     id: string,
     key: string,
-  ): Promise<{ id: string; reused: boolean }> {
+    options?: { accessTicket: true },
+  ) {
     const row = this.deps.database.jobs.getVisible(id);
-    if (!row) throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
-    const fs = await statfs(this.deps.storageRoot);
-    if (fs.bavail * fs.bsize < this.deps.minFreeStorageBytes)
-      throw new AppError("STORAGE_PRESSURE", "Insufficient free storage", 503);
-    return new SvgRetryOperations(this.deps.database, {
+    if (!row || (options?.accessTicket && row.user_id !== actor.userId))
+      throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+    const config = options?.accessTicket
+      ? this.renderTicketConfig()
+      : undefined;
+    if (config) this.assertJobAccessAvailable(row);
+    const identity =
+      config && this.requireActiveJobIdentity(row, "render:create");
+    const retried = new SvgRetryOperations(this.deps.database, {
       ...this.deps,
       runtimeImage: process.env.RENDERER_IMAGE,
     }).retry({ userId: row.user_id, type: actor.type, id: actor.id }, id, key);
+    const access =
+      config && identity
+        ? await this.issueAccessTicketForIdentity(
+            actor,
+            retried.id,
+            identity,
+            config,
+          )
+        : undefined;
+    return { ...retried, access };
   }
 
   async retry(
     actor: AppActor,
     sourceJobId: string,
     idempotencyKey: string,
-  ): Promise<{ id: string; retryOfJobId: string; reused: boolean }> {
+    options?: { accessTicket: true },
+  ) {
+    const config = options?.accessTicket
+      ? this.renderTicketConfig()
+      : undefined;
+    const { id, reused, identity } = this.queueRetry(
+      actor,
+      sourceJobId,
+      idempotencyKey,
+      config !== undefined,
+    );
+    const access =
+      config && identity
+        ? await this.issueAccessTicketForIdentity(actor, id, identity, config)
+        : undefined;
+    return { id, retryOfJobId: sourceJobId, reused, access };
+  }
+
+  private queueRetry(
+    actor: AppActor,
+    sourceJobId: string,
+    idempotencyKey: string,
+    accessTicket: boolean,
+  ) {
     if (idempotencyKey.length < 16 || idempotencyKey.length > 200)
       throw new AppError(
         "IDEMPOTENCY_KEY_REQUIRED",
@@ -1007,6 +900,25 @@ export class AdminJobsService {
       );
     const keyHash = createHash("sha256").update(idempotencyKey).digest("hex"),
       requestHash = createHash("sha256").update(sourceJobId).digest("hex");
+    const replay = (id: string) => {
+      const row = this.deps.database.jobs.getVisible(id);
+      if (row === undefined)
+        throw new AppError(
+          "IDEMPOTENT_RESOURCE_GONE",
+          "The idempotent Retry Job no longer exists",
+          410,
+        );
+      if (accessTicket) {
+        if (row.user_id !== actor.userId)
+          throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+        this.assertJobAccessAvailable(row);
+      }
+      return {
+        id,
+        reused: true,
+        identity: this.requireActiveJobIdentity(row, "render:create"),
+      };
+    };
     const existing = this.deps.database.security.idempotency(
       actor.type,
       actor.id,
@@ -1021,68 +933,32 @@ export class AdminJobsService {
           "Idempotency-Key was reused with another job",
           409,
         );
-      if (
-        this.deps.database.jobs.getVisible(existing.resource_id) === undefined
-      )
-        throw new AppError(
-          "IDEMPOTENT_RESOURCE_GONE",
-          "The idempotent Retry Job no longer exists",
-          410,
-        );
-      return {
-        id: existing.resource_id,
-        retryOfJobId: sourceJobId,
-        reused: true,
-      };
+      return replay(existing.resource_id);
     }
-    if (this.deps.database.jobs.getVisible(sourceJobId) === undefined)
-      throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
-    const source = this.deps.database.jobs.findRetrySource(sourceJobId);
-    if (source === undefined)
-      throw new AppError(
-        "JOB_NOT_RETRYABLE",
-        "Job does not exist or is not retryable",
-        409,
-      );
-    const fs = await statfs(this.deps.storageRoot);
-    if (fs.bavail * fs.bsize < this.deps.minFreeStorageBytes)
-      throw new AppError("STORAGE_PRESSURE", "Insufficient free storage", 503);
-    if (source.source_id === null)
-      throw new AppError(
-        "SOURCE_EXPIRED",
-        "The original source is unavailable",
-        410,
-      );
-    const sourceId = source.source_id;
-    const shared = this.deps.database.sources.getReady(sourceId, nowIso());
-    if (shared === undefined)
-      throw new AppError(
-        "SOURCE_EXPIRED",
-        "The original source is unavailable",
-        410,
-      );
-    const id = newId("job");
     try {
-      const timestamp = nowIso();
-      this.deps.database.transaction(() => {
-        this.assertAccepting(source.user_id, source.service_account_id, 0);
-        const currentSource = this.deps.database.sources.getReady(
-          sourceId,
-          timestamp,
+      return this.deps.database.transaction(() => {
+        const timestamp = nowIso();
+        const row = this.deps.database.jobs.getVisible(sourceJobId);
+        if (row === undefined || (accessTicket && row.user_id !== actor.userId))
+          throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+        const { id, authorization: identity } = registerWholeRenderRetry(
+          this.deps.database,
+          this.deps,
+          {
+            originalId: sourceJobId,
+            timestamp,
+            notRetryable: "Job does not exist or is not retryable",
+            checkSourceBeforeAdmission: true,
+            authorize: (source) =>
+              this.requireActiveJobIdentity(source, "render:create", timestamp),
+            sourceUnavailable: () =>
+              new AppError(
+                "SOURCE_EXPIRED",
+                "The original source is unavailable",
+                410,
+              ),
+          },
         );
-        if (currentSource === undefined)
-          throw new AppError(
-            "SOURCE_EXPIRED",
-            "The original source is unavailable",
-            410,
-          );
-        this.deps.database.jobs.insertRetry({
-          id,
-          source,
-          rendererVersion: this.deps.rendererVersion,
-          timestamp,
-          reservedOutputBytes: this.deps.maxOutputBytes,
-        });
         this.deps.database.security.insertIdempotency({
           actorType: actor.type,
           actorId: actor.id,
@@ -1103,8 +979,8 @@ export class AdminJobsService {
           result: "success",
           metadata: { retryOfJobId: sourceJobId },
         });
+        return { id, reused: false, identity };
       });
-      return { id, retryOfJobId: sourceJobId, reused: false };
     } catch (error) {
       const raced = this.deps.database.security.idempotency(
         actor.type,
@@ -1114,26 +990,9 @@ export class AdminJobsService {
         nowIso(),
       );
       if (raced?.resource_id && raced.request_hash === requestHash)
-        return {
-          id: raced.resource_id,
-          retryOfJobId: sourceJobId,
-          reused: true,
-        };
+        return replay(raced.resource_id);
       throw error;
     }
-  }
-
-  private assertAccepting(
-    userId: string,
-    serviceAccountId: string,
-    requestedBytes: number,
-  ): void {
-    assertRenderAdmission(
-      this.deps.database,
-      { userId, serviceAccountId },
-      this.deps,
-      requestedBytes + this.deps.maxOutputBytes,
-    );
   }
 
   private renderTicketConfig() {
@@ -1283,7 +1142,7 @@ export class AdminJobsService {
           sha256: row.source_sha256,
           nonce,
         }),
-        config.tickets.issueJob(subject),
+        config.tickets.issueJob(subject, "render:create"),
       ]);
     return {
       jobId,
@@ -1317,15 +1176,18 @@ export class AdminJobsService {
       );
     return {
       jobId,
-      jobTicket: await this.renderTicketConfig().tickets.issueJob({
-        jobId,
-        userId: identity.user_id,
-        serviceAccountId: identity.service_account_id,
-        apiKeyId: identity.api_key_id,
-        userSecurityVersion: identity.user_security_version,
-        serviceAccountSecurityVersion:
-          identity.service_account_security_version,
-      }),
+      jobTicket: await this.renderTicketConfig().tickets.issueJob(
+        {
+          jobId,
+          userId: identity.user_id,
+          serviceAccountId: identity.service_account_id,
+          apiKeyId: identity.api_key_id,
+          userSecurityVersion: identity.user_security_version,
+          serviceAccountSecurityVersion:
+            identity.service_account_security_version,
+        },
+        "render:create",
+      ),
       ...(row.project_revision_id === null
         ? {}
         : { projectRevisionId: row.project_revision_id }),
@@ -1350,10 +1212,16 @@ export class AdminJobsService {
     return this.issueAccessTicketForRow(actor, row);
   }
 
-  private async issueAccessTicketForRow(
-    actor: AppActor,
-    row: JobRow,
-  ): Promise<{ jobId: string; jobTicket: string; expiresAt: string }> {
+  private issueAccessTicketForRow(actor: AppActor, row: JobRow) {
+    this.assertJobAccessAvailable(row);
+    return this.issueAccessTicketForIdentity(
+      actor,
+      row.id,
+      this.requireActiveJobIdentity(row, "render:read:own"),
+    );
+  }
+
+  private assertJobAccessAvailable(row: JobRow): void {
     if (["deleted", "deleting", "expired"].includes(row.status))
       throw new AppError("JOB_UNAVAILABLE", "Job is no longer available", 410);
     if (
@@ -1367,38 +1235,72 @@ export class AdminJobsService {
         "Job artifact retention has expired",
         410,
       );
+  }
+
+  private requireActiveJobIdentity(
+    row: JobRow,
+    scope: "render:create" | "render:read:own",
+    timestamp = nowIso(),
+  ): RenderIdentityRow & { authScope: JobTicketAuthScope } {
     const identity = this.deps.database.apiKeys.activeJobIdentity(
       row.api_key_id,
-      nowIso(),
+      timestamp,
     );
     if (
-      identity === undefined ||
-      identity.user_id !== row.user_id ||
-      identity.service_account_id !== row.service_account_id
-    )
-      throw new AppError(
-        "JOB_IDENTITY_REVOKED",
-        "Job access is no longer authorized",
-        403,
-      );
+      identity !== undefined &&
+      identity.user_id === row.user_id &&
+      identity.service_account_id === row.service_account_id
+    ) {
+      const scopes: unknown = JSON.parse(identity.scopes_json);
+      if (Array.isArray(scopes)) {
+        if (scopes.includes(scope) || scopes.includes("admin:*"))
+          return { ...identity, authScope: scope };
+        // Browser and Admin access to Jobs created for a create-only target.
+        if (scope === "render:read:own" && scopes.includes("render:create"))
+          return { ...identity, authScope: "render:create" };
+        if (
+          scopes.includes("oauth:mcp") &&
+          this.deps.database.remoteMcp.principal(row.user_id)?.api_key_id ===
+            identity.api_key_id
+        )
+          return { ...identity, authScope: "oauth:mcp" };
+      }
+    }
+    throw new AppError(
+      "JOB_IDENTITY_REVOKED",
+      "Job access is no longer authorized",
+      403,
+    );
+  }
+
+  private async issueAccessTicketForIdentity(
+    actor: AppActor,
+    jobId: string,
+    identity: RenderIdentityRow & { authScope: JobTicketAuthScope },
+    config = this.renderTicketConfig(),
+  ) {
     const expiresAt = new Date(Date.now() + 1_800_000).toISOString();
-    const jobTicket = await this.renderTicketConfig().tickets.issueJob({
-      jobId: row.id,
-      userId: identity.user_id,
-      serviceAccountId: identity.service_account_id,
-      apiKeyId: identity.api_key_id,
-      userSecurityVersion: identity.user_security_version,
-      serviceAccountSecurityVersion: identity.service_account_security_version,
-    });
+    const jobTicket = await config.tickets.issueJob(
+      {
+        jobId,
+        userId: identity.user_id,
+        serviceAccountId: identity.service_account_id,
+        apiKeyId: identity.api_key_id,
+        userSecurityVersion: identity.user_security_version,
+        serviceAccountSecurityVersion:
+          identity.service_account_security_version,
+      },
+      identity.authScope,
+    );
     this.deps.database.audit({
       actorType: actor.type,
       actorId: actor.id,
       action: "web.job_ticket.issued",
       targetType: "job",
-      targetId: row.id,
+      targetId: jobId,
       result: "success",
       metadata: { expiresAt },
     });
-    return { jobId: row.id, jobTicket, expiresAt };
+    return { jobId, jobTicket, expiresAt };
   }
 }

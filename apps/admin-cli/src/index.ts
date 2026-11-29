@@ -19,11 +19,19 @@ import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Command } from "commander";
+import { RendererClient } from "@latex-renderer/api-client";
+import { uploadProjectSource } from "@latex-renderer/client-core";
+import {
+  sourceRenderResponseSchema,
+  sourceTicketResponseSchema,
+} from "@latex-renderer/contracts";
 import {
   ADMIN_API_PREFIX,
   AppError,
   CLIENT_VERSION,
   PUBLIC_ORIGIN,
+  credentialUrl,
+  type ResourceLimits,
 } from "@latex-renderer/shared";
 import { adminApiBaseUrl } from "./base-url.js";
 import { openAdminMenu } from "./menu.js";
@@ -188,7 +196,7 @@ users
   .requiredOption("--login-name <name>")
   .requiredOption(
     "--password-stdin",
-    humanText("readTheInitialPasswordFromStandard"),
+    humanText("readTheNewPasswordFromStandard"),
   )
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
@@ -467,6 +475,81 @@ for (const action of ["pause", "resume", "drain"] as const)
 const sources = program.command("sources");
 addReadCommands(sources, "/sources", ["--status <status>"]);
 sources
+  .command("create")
+  .description(humanText("registerAndOptionallyRenderSource"))
+  .argument("<path>")
+  .requiredOption("--key <apiKeyId>", humanText("sourceOwnerKey"))
+  .option("--render", humanText("renderSourceAfterRegistration"))
+  .option("--entrypoint <path>")
+  .option("--svg")
+  .option("--idempotency-key <key>")
+  .requiredOption("--yes")
+  .action(
+    async (
+      path: string,
+      options: SourceRenderOptions & { key: string; render?: boolean },
+    ) => {
+      const idempotencyKey = options.idempotencyKey ?? randomUUID();
+      const base = adminBaseUrl();
+      const renderer = new RendererClient(base.origin, "", {
+        trustedRendererOrigins: [PUBLIC_ORIGIN],
+      });
+      const { sourceId } = await uploadProjectSource(
+        {
+          async sourceLimits() {
+            const targets = asRecord(
+              await request("GET", "/jobs/render-targets"),
+            );
+            return targets.sourceLimits as ResourceLimits | undefined;
+          },
+          async createSource(size, sha256, key) {
+            return sourceTicketResponseSchema.parse(
+              await request(
+                "POST",
+                "/jobs/source-tickets",
+                { apiKeyId: options.key, size, sha256 },
+                { "Idempotency-Key": key },
+              ),
+            );
+          },
+          async uploadSource(ticket, zipPath, size) {
+            if (ticket.uploadUrl !== undefined) {
+              const url = credentialUrl(ticket.uploadUrl);
+              if (
+                url.pathname !== `/api/v1/sources/${ticket.sourceId}/content` ||
+                url.search ||
+                url.hash
+              )
+                throw new AppError(
+                  "INVALID_SOURCE_TICKET",
+                  "Invalid Source upload URL",
+                  502,
+                );
+            }
+            await renderer.uploadSource(ticket, zipPath, size);
+          },
+        },
+        path,
+        { idempotencyKey },
+      );
+      let jobId: string | undefined;
+      try {
+        if (options.render) {
+          const job = sourceRenderResponseSchema.parse(
+            await renderAdminSource(sourceId, {
+              ...options,
+              apiKeyId: options.key,
+              idempotencyKey,
+            }),
+          );
+          jobId = job.jobId;
+        }
+      } finally {
+        print({ sourceId, jobId });
+      }
+    },
+  );
+sources
   .command("render")
   .description("Render an existing source with the specified render API key ID")
   .argument("<id>")
@@ -476,27 +559,8 @@ sources
   .option("--idempotency-key <key>")
   .requiredOption("--yes")
   .action(
-    async (
-      id: string,
-      options: {
-        apiKeyId: string;
-        entrypoint?: string;
-        svg?: boolean;
-        idempotencyKey?: string;
-      },
-    ) =>
-      print(
-        await request(
-          "POST",
-          `/sources/${encodeURIComponent(id)}/render`,
-          {
-            apiKeyId: options.apiKeyId,
-            entrypoint: options.entrypoint,
-            outputs: options.svg ? ["pdf", "svg"] : ["pdf"],
-          },
-          { "Idempotency-Key": options.idempotencyKey ?? randomUUID() },
-        ),
-      ),
+    async (id: string, options: SourceRenderOptions & { apiKeyId: string }) =>
+      print(await renderAdminSource(id, options)),
   );
 sources
   .command("reference")
@@ -526,9 +590,49 @@ const system = program.command("system");
 system
   .command("status")
   .action(async () => print(await request("GET", "/system/status")));
-const systemConfig = system
-  .command("config")
-  .action(async () => print(await request("GET", "/system/config")));
+type EffectiveSetting = {
+  key: string;
+  value: number;
+  source: "database" | "host" | "default";
+  fallback: number;
+  unit: string;
+  minimum: number;
+  maximum: number;
+};
+const configSourceLabels = {
+  database: "adminOverride",
+  host: "hostSetting",
+  default: "builtInDefault",
+} as const;
+const systemConfig = system.command("config").action(async () => {
+  const response = await request("GET", "/system/config");
+  const config = asRecord(response);
+  const effective = config.effective as EffectiveSetting[] | undefined;
+  if (!Array.isArray(effective)) {
+    print(response);
+    return;
+  }
+  if (program.opts<{ json?: boolean }>().json) {
+    print({
+      ...config,
+      effective: effective.map((entry) => ({
+        ...entry,
+        hostDefault: entry.fallback,
+        adminOverride: entry.source === "database" ? entry.value : null,
+      })),
+    });
+    return;
+  }
+  for (const entry of effective) {
+    const source = humanText(configSourceLabels[entry.source]);
+    process.stdout.write(
+      entry.key +
+        "\n  " +
+        humanText("runtimeSettingSummary", { ...entry, source }) +
+        "\n",
+    );
+  }
+});
 systemConfig
   .command("set")
   .argument("<key>")
@@ -551,6 +655,20 @@ systemConfig
       }),
     );
   });
+systemConfig
+  .command("reset")
+  .description(humanText("returnToHostDefault"))
+  .argument("<key>")
+  .requiredOption("--reason <reason>", humanText("reasonRecordedInTheAuditLog"))
+  .requiredOption("--yes")
+  .action(async (key: string, options: { reason: string }) =>
+    print(
+      await request("POST", "/system/config/reset", {
+        key,
+        reason: options.reason,
+      }),
+    ),
+  );
 
 const backup = program.command("backup");
 backup
@@ -560,6 +678,46 @@ for (const action of ["create", "verify"] as const)
   backup
     .command(action)
     .action(async () => print(await request("POST", `/backups/${action}`)));
+
+const retention = backup
+  .command("retention")
+  .description(humanText("showOrPreviewBackupRetention"))
+  .option("--max-age-days <days>", humanText("backupRetentionMaxAge"))
+  .option(
+    "--max-generations <count>",
+    humanText("backupRetentionMaxGenerations"),
+  )
+  .option("--max-total-bytes <bytes>", humanText("backupRetentionMaxBytes"))
+  .action(async (options: BackupRetentionOptions) => {
+    const path = "/backups/retention";
+    const preview = Object.keys(options).length > 0;
+    if (preview) parseBackupRetentionLimits(options);
+    print(
+      await request("GET", preview ? withQuery(path, { ...options }) : path),
+    );
+  });
+retention
+  .command("set")
+  .description(humanText("confirmBackupRetention"))
+  .configureHelp({ showGlobalOptions: true })
+  .requiredOption("--reason <reason>", humanText("reasonRecordedInTheAuditLog"))
+  .requiredOption("--yes")
+  .action(async (_options: unknown, command: Command) => {
+    const options = command.optsWithGlobals<
+      BackupRetentionOptions & { reason: string }
+    >();
+    const result = await request("POST", "/backups/retention", {
+      ...parseBackupRetentionLimits(options),
+      reason: options.reason,
+    });
+    print(result);
+    if (asRecord(asRecord(result).prune).status === "failed")
+      throw new AppError(
+        "BACKUP_PRUNE_FAILED",
+        humanText("backupRetentionSavedPruneFailed"),
+        503,
+      );
+  });
 
 program
   .command("audit")
@@ -869,6 +1027,37 @@ function withQuery(
   return query ? `${path}?${query}` : path;
 }
 
+interface BackupRetentionOptions {
+  maxAgeDays?: string;
+  maxGenerations?: string;
+  maxTotalBytes?: string;
+}
+
+function parseBackupRetentionLimits(options: BackupRetentionOptions) {
+  const { maxAgeDays, maxGenerations, maxTotalBytes } = options;
+  const days = Number(maxAgeDays);
+  const generations = Number(maxGenerations);
+  const bytes = Number(maxTotalBytes);
+  if (
+    ![maxAgeDays, maxGenerations, maxTotalBytes].every(
+      (value) => value !== undefined && /^\d+$/.test(value),
+    ) ||
+    ![days, generations, bytes].every(Number.isSafeInteger) ||
+    days < 1 ||
+    generations < 1
+  )
+    throw new AppError(
+      "INVALID_OPTION",
+      humanText("backupRetentionLimitsRequired"),
+      400,
+    );
+  return {
+    maxAgeDays: days,
+    maxGenerations: generations,
+    maxTotalBytes: bytes,
+  };
+}
+
 async function request(
   method: string,
   path: string,
@@ -887,6 +1076,36 @@ async function request(
   return value;
 }
 
+interface SourceRenderOptions {
+  entrypoint?: string;
+  svg?: boolean;
+  idempotencyKey?: string;
+}
+
+function renderAdminSource(
+  id: string,
+  options: SourceRenderOptions & { apiKeyId: string },
+) {
+  return request(
+    "POST",
+    `/sources/${encodeURIComponent(id)}/render`,
+    {
+      apiKeyId: options.apiKeyId,
+      entrypoint: options.entrypoint,
+      outputs: options.svg ? ["pdf", "svg"] : ["pdf"],
+    },
+    { "Idempotency-Key": options.idempotencyKey ?? randomUUID() },
+  );
+}
+
+function adminBaseUrl(): URL {
+  return adminApiBaseUrl(
+    process.env.LATEX_RENDER_BASE_URL ?? process.env.LATEX_RENDER_ADMIN_API_URL,
+    PUBLIC_ORIGIN,
+    process.env.LATEX_RENDER_TRUSTED_ADMIN_ORIGINS,
+  );
+}
+
 async function adminFetch(
   method: string,
   path: string,
@@ -894,11 +1113,7 @@ async function adminFetch(
   extraHeaders: Readonly<Record<string, string>> = {},
   signal?: AbortSignal,
 ): Promise<Response> {
-  const base = adminApiBaseUrl(
-    process.env.LATEX_RENDER_BASE_URL ?? process.env.LATEX_RENDER_ADMIN_API_URL,
-    PUBLIC_ORIGIN,
-    process.env.LATEX_RENDER_TRUSTED_ADMIN_ORIGINS,
-  );
+  const base = adminBaseUrl();
   const accessId = process.env.CF_ACCESS_CLIENT_ID,
     accessSecret = process.env.CF_ACCESS_CLIENT_SECRET;
   if (Boolean(accessId) !== Boolean(accessSecret))

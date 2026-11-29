@@ -40,19 +40,20 @@ PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir 
 
 > [!DETAILS] Geliştiriciler için araçlar ve ayrıntılar
 >
-> | Kategori | Araçlar |
-> | --- | --- |
-> | Profil | `get_profile` |
-> | Kaynak | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref` |
+> | Kategori         | Araçlar                                                                                                                                                                                                               |
+> | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | Profil           | `get_profile`                                                                                                                                                                                                         |
+> | Kaynak           | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Kayıtlı projeler | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
-> | Derleme | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render` |
-> | İnceleme | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts` |
-> | Ortam | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts` |
+> | Derleme          | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
+> | İnceleme         | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
+> | Ortam            | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Kimlik ve izinler.** `get_profile` yalnızca giriş yapan kullanıcının sabit, içeriği anlam taşımayan kimliğini döndürür. Belirteç yenilenince veya yeniden bağlanılınca değişmez, e-posta ve görünen adı içermez. Her araç OAuth kapsamlarını listede bildirir ve çağrıldığında denetler.
 > - **Girdi oluşturma ve sınırlar**
 >   - Birden fazla dosyalı küçük girdiler için `create_source` aracını metin veya base64 ile çağırın. Sınır toplam 4 MiB, dosya başına 1 MiB ve 100 dosyadır. Sunucu sınırı daha düşükse o geçerlidir. Son ZIP de denetlenir.
 >   - Daha büyük ZIP için `begin_source_upload` ile yer ayırın, en fazla 512 KiB’lik base64 parçalarını `upload_source_chunk` ile konum sırasına göre gönderip `finalize_source_upload` ile bitirin. Varsayılan sınırlar ZIP başına 20 MiB, açıldıktan sonra toplam 100 MiB, 500 dosya ve dosya başına 20 MiB’dir. Tamamlanmamış yüklemeler 10 dakikada sona erer. `get_renderer_capabilities` aracından doğrudan gönderim sınırlarını (`directBytes`, `directFiles`, `directFileBytes`) ve ZIP sınırlarını (`uploadBytes`, `files`, `fileBytes`) öğrenebilirsiniz.
+>   - Bir revizyondaki dosya güncellemesi boyut sınırını aşarsa hata, sınırı bayt olarak belirtir ve parçalı yüklemeye yönlendirir. `finalize_source_upload` bir sınırı aşan ZIP dosyasını reddederse rezervasyon ve yüklenen parçalar hemen silinir.
 >   - `update_source_file` ve `delete_source_file` önceki girdiyi koruyup yeni bir değişmez revizyon döndürür. Remote MCP’de oluşturulan girdiler `sourceId` ile doğrudan işlenebilir. Yalnızca erişimi aynı sahibin başka bir arayüzüne 15 dakika için devredecekseniz `create_source_ref` ile bir `sourceRef` oluşturun.
 > - **Projeler ve revizyonlar.** Hedefi `create_project` ile oluşturun ve hazırlanmış girdiyi `attach_project_revision` ile sabit revizyon olarak kaydedin. `update_project_file` veya `delete_project_file` ile düzenleyerek önceki revizyonu koruyup yeni girdiyle revizyonu birlikte kaydedin. `render_project_revision` geçmişe bağlanan dönüştürme işini oluşturur. Kullanıcının projeleri web, CLI ve genel API ile ortaktır. Bu akışı geçici girdiler ve işlerle birlikte kullanabilirsiniz. Yalnızca kullanıcı açıkça isterse silin.
 > - **Erken PDF ve SVG’yi yeniden deneme.** PDF kesinleştiğinde indirin. `stages.pdf` ve `stages.svg` aşamaları, iş durumu da genel sonucu bildirir. Yalnızca SVG başarısızsa `retry_svg_render` PDF’yi, iş kimliğini ve girdiyi koruyarak çıkarmayı yineler. Bir isteği yeniden gönderirken aynı `idempotencyKey`, yeni bir denemede farklı bir değer kullanın. İlk deneme dahil en fazla 8 deneme yapılabilir, PDF’nin saklama süresi uzamaz. Denetim noktası olmayan eski işler için `retry_render` kullanın. `get_render_diagnostics` içinde `stage` değerini `pdf` veya `svg` yaparak her aşamanın günlüğünü okuyun. Belirtilmezse SVG hatası önceliklidir.
@@ -87,18 +88,24 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 
 ## Local MCP araçları {#local-mcpのツール}
 
-| Araç | İşlem |
-| --- | --- |
-| `upload_source` | Klasör veya ZIP’i girdi olarak hazırlama |
-| `create_render_job` | `sourceId + entrypoint` ile iş oluşturma ve isteğe bağlı olarak `outputs` içinde SVG isteme |
-| `render_project` | Tek çağrıda girdiyi hazırlama, dönüştürme ve indirme; isteğe bağlı SVG için `outputs` |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | Projeleri, revizyonları ve iş geçmişini inceleme |
-| `create_project` / `rename_project` / `delete_project` | Kayıtlı projeleri yönetme |
-| `attach_project_revision` / `render_project_revision` | Yüklenmiş girdiyi kaydetme ve sabit revizyondan iş oluşturma |
-| `get_render_status` | İş durumunu sorgulama |
-| `download_render_artifacts` | PDF, SVG, günlük ve yapılandırılmış hataları indirme |
-| `cancel_render` | Etkin işi iptal etme |
-| `delete_render` | Tamamlanmış işi silme |
+| Araç                                                                                                       | İşlem                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | Klasör veya ZIP’i girdi olarak hazırlama                                                                                        |
+| `create_render_job`                                                                                        | `sourceId + entrypoint` ile iş oluşturma ve isteğe bağlı olarak `outputs` içinde SVG isteme                                     |
+| `render_project`                                                                                           | Tek çağrıda girdiyi hazırlama, dönüştürme ve indirme; isteğe bağlı SVG için `outputs`                                           |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Projeleri, revizyonları ve iş geçmişini inceleme                                                                                |
+| `create_project` / `rename_project` / `delete_project`                                                     | Kayıtlı projeleri yönetme                                                                                                       |
+| `attach_project_revision` / `render_project_revision`                                                      | Yüklenmiş girdiyi kaydetme ve sabit revizyondan iş oluşturma                                                                    |
+| `get_render_status`                                                                                        | İş durumunu sorgulama                                                                                                           |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | İşleme ortamını ve yazım profillerini görüntüleme (`render:create`)                                                             |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | Paketleri ve yazı tiplerini denetleme veya arama (`render:create`)                                                              |
+| `check_document_requirements` / `probe_document_requirements`                                              | Belge gereksinimlerini denetleme veya bir denemeyi kuyruğa alma (`render:create`)                                               |
+| `retry_render` / `retry_svg_render`                                                                        | İşin tamamını veya yalnızca SVG aşamasını yeniden deneme (`render:create`)                                                      |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Anahtarın sahibi olduğu işin tanılarını, günlük aralıklarını ve manifestosunu okuma (`render:read:own`)                         |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF önizlemelerini kırpma veya gruplama, SyncTeX ile konum arama veya inceleme raporlarını karşılaştırma (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | PDF, SVG, günlük ve yapılandırılmış hataları indirme                                                                            |
+| `cancel_render`                                                                                            | Etkin işi iptal etme                                                                                                            |
+| `delete_render`                                                                                            | Tamamlanmış işi silme                                                                                                           |
 
 > [!DETAILS] Local MCP araçlarının kullanım kuralları
 >

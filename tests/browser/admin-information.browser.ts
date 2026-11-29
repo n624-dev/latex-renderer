@@ -9,6 +9,7 @@ import {
 } from "../../apps/admin-web/src/templates-admin.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
+import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.mjs";
 
 const script = localizedAdminScript("ja");
 const origin = "https://renderer.invalid";
@@ -16,9 +17,17 @@ const userId = `user_${"a".repeat(32)}`;
 const accountId = `sa_${"a".repeat(32)}`;
 const requestedId = `sa_${"b".repeat(32)}`;
 const fixtureCredential = "issued-credential-fixture-not-a-key";
+const rotatedCredential = "rotated-credential-fixture-not-a-key";
+const fixtureIssuancePath = `/admin/api/v1/service-accounts/${requestedId}/api-keys`;
 const jobId = `job_${"c".repeat(32)}`;
 const retryId = `job_${"f".repeat(32)}`;
 const sourceId = `source_${"d".repeat(32)}`;
+const retentionPath = "/admin/api/v1/backups/retention";
+const latestBackup = "latex-renderer-2026-11-28T02-15-00.000Z.tar.age";
+const verifiedBackup = "latex-renderer-2026-11-27T02-15-00.000Z.tar.age";
+const olderBackup = "latex-renderer-2026-11-26T02-15-00.000Z.tar.age";
+const previouslyDeletedBackup =
+  "latex-renderer-2026-11-25T02-15-00.000Z.tar.age";
 const user = {
   id: userId,
   display_name: "検証ユーザー",
@@ -59,6 +68,9 @@ type JobFixture = Omit<typeof job, "previews"> & {
     sha256: string;
   }>;
 };
+type BackupPruneResponse =
+  | BackupRetentionRun
+  | { status: "failed"; warnings: string[] };
 let browser: Browser | undefined;
 const pages: Page[] = [];
 beforeAll(async () => {
@@ -71,12 +83,29 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function fixture(kind: string, query = "", pagedOwners = false, pagedAccounts = false) {
+async function fixture(
+  kind: string,
+  query = "",
+  pagedOwners = false,
+  pagedAccounts = false,
+  denyStorage = false,
+) {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser, {
     viewport: { width: 390, height: 844 },
   });
   pages.push(page);
+  if (denyStorage) {
+    await page.addInitScript(() => {
+      for (const name of ["localStorage", "sessionStorage"]) {
+        Object.defineProperty(window, name, {
+          get() {
+            throw new DOMException("Fixture denies storage", "SecurityError");
+          },
+        });
+      }
+    });
+  }
   const errors: string[] = [],
     mutations: Array<{
       path: string;
@@ -84,7 +113,59 @@ async function fixture(kind: string, query = "", pagedOwners = false, pagedAccou
       body: string | null;
     }> = [];
   const ownerState = { disabled: false };
+  const identity = { userId, displayName: user.display_name, role: "owner" };
+  const keyResponse: { wait?: Promise<void> } = {};
   const jobState: { current: JobFixture } = { current: job };
+  const retention = {
+    failPrune: false,
+    previews: [] as Record<string, string>[],
+  };
+  const initialPlan = {
+    configured: false,
+    keep: [latestBackup, verifiedBackup, olderBackup],
+    delete: [],
+    protected: [latestBackup, verifiedBackup],
+    keptBytes: 6000,
+    deletedBytes: 0,
+    warnings: [],
+  };
+  const proposedPlan = {
+    ...initialPlan,
+    configured: true,
+    keep: initialPlan.protected,
+    delete: [olderBackup],
+    keptBytes: 4000,
+    deletedBytes: 2000,
+    warnings: [
+      "PROTECTED_OVER_GENERATIONS",
+      "PROTECTED_OVER_BYTES",
+      "PROTECTED_OVER_AGE",
+    ],
+  };
+  const retentionStatus: {
+    policy: unknown;
+    plan: typeof initialPlan | typeof proposedPlan;
+    lastRun: BackupRetentionRun;
+  } = {
+    policy: null,
+    plan: initialPlan,
+    lastRun: {
+      at: "2026-11-27T02:22:00.000Z",
+      status: "succeeded",
+      deleted: [previouslyDeletedBackup],
+      warnings: [],
+    },
+  };
+  const queueSetting = {
+    key: "max_queue_length",
+    value: 12,
+    source: "database",
+    fallback: 32,
+    minimum: 2,
+    maximum: 345,
+    unit: "jobs",
+    environment: "MAX_QUEUE_LENGTH",
+  };
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
     const request = route.request(),
@@ -100,18 +181,93 @@ async function fixture(kind: string, query = "", pagedOwners = false, pagedAccou
         csrf: request.headers()["x-csrf-token"],
         body: request.postData(),
       });
+      if (url.pathname === retentionPath) {
+        const limits = request.postDataJSON() as Record<string, unknown>;
+        retentionStatus.policy = {
+          maxAgeDays: limits.maxAgeDays,
+          maxGenerations: limits.maxGenerations,
+          maxTotalBytes: limits.maxTotalBytes,
+          confirmedAt: "2026-11-28T09:00:00.000Z",
+          confirmedBy: userId,
+        };
+        retentionStatus.plan = proposedPlan;
+        const prune: BackupPruneResponse = retention.failPrune
+          ? { status: "failed", warnings: ["BACKUP_CONTROL_UNAVAILABLE"] }
+          : {
+              at: "2026-11-28T09:00:00.000Z",
+              status: "succeeded",
+              deleted: [olderBackup],
+              warnings: proposedPlan.warnings,
+            };
+        if ("deleted" in prune) {
+          retentionStatus.lastRun = prune;
+          retentionStatus.plan = {
+            ...proposedPlan,
+            delete: [],
+            deletedBytes: 0,
+          };
+        }
+        await route.fulfill({
+          json: { policy: retentionStatus.policy, prune },
+        });
+        return;
+      }
+      if (url.pathname === "/admin/api/v1/system/config/reset") {
+        queueSetting.source = "host";
+        queueSetting.value = queueSetting.fallback;
+        await route.fulfill({ json: queueSetting });
+        return;
+      }
+      if (
+        url.pathname === "/admin/api/v1/api-keys/key-fixture/rotate" ||
+        url.pathname === fixtureIssuancePath
+      ) {
+        await keyResponse.wait;
+        await route.fulfill({
+          json: {
+            apiKey: url.pathname.endsWith("/rotate")
+              ? rotatedCredential
+              : fixtureCredential,
+          },
+        });
+        return;
+      }
       await route.fulfill({
         json:
           url.pathname === `/admin/api/v1/jobs/${jobId}/retry`
             ? { id: retryId, retryOfJobId: jobId }
-            : url.pathname.includes("/service-accounts/") && url.pathname.endsWith("/api-keys")
-              ? { apiKey: fixtureCredential }
-              : {},
+            : {},
       });
       return;
     }
     if (url.pathname === "/admin/assets/styles.css") {
       await route.fulfill({ contentType: "text/css", body: styles });
+      return;
+    }
+    if (url.pathname === retentionPath) {
+      if (url.search)
+        retention.previews.push(Object.fromEntries(url.searchParams));
+      await route.fulfill({
+        json: {
+          ...retentionStatus,
+          archives: retentionStatus.plan.keep.map((name) => ({
+            name,
+            bytes: 2000,
+          })),
+          freeBytes: 1000000,
+          latestVerification: {
+            archive: verifiedBackup,
+            verifiedAt: "2026-11-27T03:00:00.000Z",
+          },
+          schedule: "daily",
+          candidates: {
+            maxAgeDays: 30,
+            maxGenerations: 30,
+            maxTotalBytes: 60000,
+          },
+          proposedPlan: url.search ? proposedPlan : null,
+        },
+      });
       return;
     }
     if (url.pathname === "/admin/assets/site.js") {
@@ -189,7 +345,7 @@ async function fixture(kind: string, query = "", pagedOwners = false, pagedAccou
       return;
     }
     const values: Record<string, unknown> = {
-      "/me": { userId, displayName: "検証ユーザー", role: "owner" },
+      "/me": identity,
       "/users": { items: [user], nextCursor: null },
       "/service-accounts": { items: [account], nextCursor: "more" },
       [`/service-accounts/${requestedId}`]: {
@@ -269,7 +425,32 @@ async function fixture(kind: string, query = "", pagedOwners = false, pagedAccou
           ],
         },
       },
-      "/system/config": { items: [] },
+      "/system/config": {
+        items: [],
+        effective: [
+          queueSetting,
+          {
+            key: "max_user_storage_bytes",
+            value: 524288001,
+            source: "host",
+            fallback: 524288001,
+            minimum: 104857600,
+            maximum: 107374182400,
+            unit: "bytes",
+            environment: "MAX_USER_STORAGE_BYTES",
+          },
+          {
+            key: "max_user_active_jobs",
+            value: 20,
+            source: "default",
+            fallback: 20,
+            minimum: 1,
+            maximum: 1000,
+            unit: "jobs",
+            environment: null,
+          },
+        ],
+      },
       "/system/ticket-keys": { activeKid: "fixture", verificationKids: [] },
       "/backups/status": {
         backup: { active: "inactive", result: "success" },
@@ -311,8 +492,118 @@ async function fixture(kind: string, query = "", pagedOwners = false, pagedAccou
     expect(await page.locator("#error").textContent()).toBe("");
     expect(errors).toEqual([]);
   }
-  return { page, errors, mutations, ownerState, jobState };
+  return {
+    page,
+    errors,
+    mutations,
+    ownerState,
+    jobState,
+    identity,
+    keyResponse,
+    retention,
+  };
 }
+
+it.each([false, true])(
+  "previews and confirms backup retention, with immediate pruning failure=%s",
+  async (failPrune) => {
+    const { page, errors, mutations, retention } = await fixture("system");
+    retention.failPrune = failPrune;
+    const summary = page.locator("#retention-summary");
+    expect(await summary.textContent()).toContain("毎日");
+    expect(await summary.textContent()).toContain("前回の整理");
+    expect(await summary.textContent()).toContain(previouslyDeletedBackup);
+    const form = page.locator("#retention-form");
+    const age = form.locator('[name="maxAgeDays"]');
+    const generations = form.locator('[name="maxGenerations"]');
+    const bytes = form.locator('[name="maxTotalBytes"]');
+    const previewButton = form.locator('button[type="submit"]');
+    const preview = page.locator("#retention-preview");
+    const confirmButton = page.locator("#retention-confirm");
+    expect(await age.inputValue()).toBe("30");
+    expect(await generations.inputValue()).toBe("30");
+    expect(await bytes.inputValue()).toBe("60000");
+    expect(await confirmButton.isDisabled()).toBe(true);
+
+    await age.fill("1");
+    await generations.fill("1");
+    await bytes.fill("0");
+    await previewButton.click();
+    await expect.poll(() => preview.textContent()).toContain(olderBackup);
+    expect(
+      await preview.locator("ul").first().locator("li").allTextContents(),
+    ).toEqual([olderBackup]);
+    expect(await preview.textContent()).toContain(latestBackup);
+    expect(await preview.textContent()).toContain(verifiedBackup);
+    expect(await preview.locator(".warning li").allTextContents()).toEqual([
+      "保護されたバックアップの世代数が上限を超えています。",
+      "保護されたバックアップの合計サイズが上限を超えています。",
+      "保護されたバックアップが保持日数の上限を超えています。",
+    ]);
+    await age.fill("2");
+    expect(await confirmButton.isDisabled()).toBe(true);
+    expect(await preview.textContent()).toBe("");
+    await previewButton.click();
+    await expect.poll(() => confirmButton.isEnabled()).toBe(true);
+    expect(retention.previews).toEqual([
+      { maxAgeDays: "1", maxGenerations: "1", maxTotalBytes: "0" },
+      { maxAgeDays: "2", maxGenerations: "1", maxTotalBytes: "0" },
+    ]);
+
+    await confirmButton.click();
+    const dialog = page.locator("dialog");
+    expect(await dialog.locator(".warning").textContent()).toContain(
+      "すぐに削除されます",
+    );
+    await dialog.locator("[data-dialog-cancel]").click();
+    expect(mutations).toEqual([]);
+
+    await confirmButton.click();
+    const reason = dialog.locator('[name="reason"]');
+    const submit = dialog.locator('button[type="submit"]');
+    await reason.fill("   ");
+    await submit.click();
+    await expect
+      .poll(() => dialog.locator(".dialog-error").textContent())
+      .toContain("理由を入力");
+    expect(mutations).toEqual([]);
+    await reason.fill("  容量制限のため  ");
+    await submit.click();
+    const result = page.locator("#retention-result");
+    await expect
+      .poll(() => result.textContent())
+      .toContain(failPrune ? "整理は失敗しました" : "整理が完了しました");
+    expect(mutations).toEqual([
+      {
+        path: retentionPath,
+        csrf: "fixture-csrf",
+        body: JSON.stringify({
+          maxAgeDays: 2,
+          maxGenerations: 1,
+          maxTotalBytes: 0,
+          reason: "容量制限のため",
+        }),
+      },
+    ]);
+    if (failPrune) {
+      expect(await result.textContent()).toContain(
+        "BACKUP_CONTROL_UNAVAILABLE",
+      );
+      expect(await summary.textContent()).toContain(previouslyDeletedBackup);
+    } else {
+      expect(await result.textContent()).toContain(olderBackup);
+      await expect.poll(() => summary.textContent()).toContain(olderBackup);
+      expect(await summary.textContent()).not.toContain(
+        previouslyDeletedBackup,
+      );
+    }
+    expect(await summary.locator("[data-retention-policy]").textContent()).toBe(
+      "2 日 / 1 世代 / 0 バイト",
+    );
+    expect(await confirmButton.isDisabled()).toBe(true);
+    expect(errors).toEqual([]);
+  },
+);
 
 it.each([false, true])(
   "selects an owner beyond the first page without silently changing it after search: disabled=%s",
@@ -407,6 +698,61 @@ it.each([
   },
 );
 
+it("shows effective system limits and resets an override after confirmation", async () => {
+  const { page, errors, mutations } = await fixture("system");
+  const queue = page.getByRole("row").filter({
+    has: page.locator('[data-config="max_queue_length"]'),
+  });
+  const reset = queue.getByRole("button", { name: "ホスト既定値に戻す" });
+  expect(await queue.getByRole("cell").allTextContents()).toEqual([
+    expect.any(String),
+    "12",
+    "管理者による上書き",
+    "32",
+    expect.stringContaining("ホスト既定値に戻す"),
+  ]);
+  expect(await page.getByText("524288001 B", { exact: true }).count()).toBe(2);
+  expect(await page.getByText("ホスト設定", { exact: true }).count()).toBe(1);
+  expect(
+    await page.getByText("組み込みの既定値", { exact: true }).count(),
+  ).toBe(1);
+  expect(await page.locator("[data-config-reset]").count()).toBe(1);
+
+  await queue.locator("[data-config]").click();
+  const dialog = page.getByRole("dialog");
+  const value = dialog.locator('input[name="value"]');
+  expect(await value.inputValue()).toBe("12");
+  expect(await value.getAttribute("min")).toBe("2");
+  expect(await value.getAttribute("max")).toBe("345");
+  await dialog.locator("[data-dialog-cancel]").click();
+
+  await reset.click();
+  expect(await dialog.locator("dd").allTextContents()).toEqual(["12", "32"]);
+  const reason = dialog.locator('textarea[name="reason"]');
+  expect(await reason.getAttribute("required")).not.toBeNull();
+  expect(mutations).toEqual([]);
+  await reason.fill("設定を見直したため");
+  await dialog.getByRole("button", { name: "ホスト既定値に戻す" }).click();
+  await page
+    .locator("#success")
+    .filter({ hasText: "ホスト既定値に戻しました。" })
+    .waitFor();
+  await reset.waitFor({ state: "detached" });
+  expect(await queue.getByText("32", { exact: true }).count()).toBe(2);
+  expect(await queue.getByText("ホスト設定", { exact: true }).count()).toBe(1);
+  expect(mutations).toEqual([
+    {
+      path: "/admin/api/v1/system/config/reset",
+      csrf: "fixture-csrf",
+      body: JSON.stringify({
+        key: "max_queue_length",
+        reason: "設定を見直したため",
+      }),
+    },
+  ]);
+  expect(errors).toEqual([]);
+});
+
 it("selects an explicit account outside the first page and keeps scope labels aligned", async () => {
   const { page, errors, mutations } = await fixture(
     "keys",
@@ -458,6 +804,292 @@ it("selects an explicit account outside the first page and keeps scope labels al
   await value.waitFor({ state: "detached" });
   expect(errors).toEqual([]);
 });
+
+it.each([
+  ["dismiss", "#dismiss-issued"],
+  ["X", ".dialog-close"],
+  ["copy", "#copy-issued"],
+])(
+  "clears a rotated credential with %s even when storage is denied",
+  async (exit, selector) => {
+    const { page, errors, mutations } = await fixture(
+      "keys",
+      "",
+      false,
+      false,
+      true,
+    );
+    const copied: string[] = [];
+    await page.exposeFunction("recordFixtureCopy", (value: string) => {
+      copied.push(value);
+    });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: Reflect.get(window, "recordFixtureCopy") as (
+            value: string,
+          ) => Promise<void>,
+        },
+      });
+    });
+    await page.locator("[data-k-rotate]").click();
+    await page.locator('dialog button[type="submit"]').click();
+    const credentialDialog = page.getByRole("dialog", {
+      name: "APIキーを発行しました",
+      exact: true,
+    });
+    const credential = page.locator("[data-issued-credential]");
+    await expect.poll(() => credential.textContent()).toBe(rotatedCredential);
+    expect(await page.locator("dialog[open]").count()).toBe(1);
+    const element = await credential.elementHandle();
+    await credentialDialog.locator(selector).click();
+    await credential.waitFor({ state: "detached" });
+    expect(await element.evaluate((node) => node.textContent)).toBe("");
+    expect(copied).toEqual(exit === "copy" ? [rotatedCredential] : []);
+    expect(mutations).toEqual([
+      {
+        path: "/admin/api/v1/api-keys/key-fixture/rotate",
+        csrf: "fixture-csrf",
+        body: "{}",
+      },
+    ]);
+    expect(page.url()).not.toContain(rotatedCredential);
+    expect(await page.locator("body").textContent()).not.toContain(
+      rotatedCredential,
+    );
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["reload", "back", "logout"])(
+  "discards a displayed credential on %s",
+  async (exit) => {
+    const keysPage = `${origin}/admin/api-keys/?account=${requestedId}`;
+    const { page, errors, mutations } = await fixture(
+      "keys",
+      `?account=${requestedId}`,
+      false,
+      false,
+      exit === "reload",
+    );
+    const issueButton = page.locator("#key-create");
+    const originalIssueButton = await issueButton.elementHandle();
+    await issueButton.click();
+    await page.locator('dialog [name="name"]').fill("Fixture");
+    await page.locator('dialog button[type="submit"]').click();
+    const credential = page.locator("[data-issued-credential]");
+    await expect.poll(() => credential.textContent()).toBe(fixtureCredential);
+    if (exit !== "logout") {
+      // Finish the intercepted background refresh before unloading the page.
+      await page.waitForFunction(
+        (button) => !button.isConnected,
+        originalIssueButton,
+      );
+    }
+    switch (exit) {
+      case "reload":
+        await page.reload();
+        break;
+      case "back":
+        await page.goto(`${origin}/admin/api-keys/`);
+        await issueButton.waitFor();
+        await page.goBack();
+        expect(page.url()).toBe(keysPage);
+        break;
+      case "logout":
+        // The modal makes the toolbar inert to pointer events.
+        await page
+          .locator("#logout")
+          .evaluate((button: HTMLElement) => button.click());
+        await page.waitForURL(`${origin}/login/`);
+        expect(mutations.at(-1)).toMatchObject({
+          path: "/auth/logout",
+          csrf: "fixture-csrf",
+        });
+        break;
+    }
+    if (exit !== "logout") await issueButton.waitFor();
+    expect(await credential.count()).toBe(0);
+    expect(await page.locator("body").textContent()).not.toContain(
+      fixtureCredential,
+    );
+    expect(page.url()).not.toContain(fixtureCredential);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("keeps the new administrator's list when a post-issuance refresh arrives late", async () => {
+  const { page, errors, identity } = await fixture(
+    "keys",
+    `?account=${requestedId}`,
+  );
+  let releasePreviousRefresh = () => {};
+  const previousRefresh = new Promise<void>((resolve) => {
+    releasePreviousRefresh = resolve;
+  });
+  const pendingPaths = new Set<string>();
+  await page.route(/\/admin\/api\/v1\/(?:api-keys|service-accounts)$/, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const previous = identity.userId === userId;
+    if (previous) {
+      pendingPaths.add(path);
+      await previousRefresh;
+    }
+    const owner = previous ? "Previous administrator" : "New administrator";
+    await route.fulfill({
+      ...(previous ? { headers: { "x-fixture-previous-refresh": "1" } } : {}),
+      json: {
+        items: path.endsWith("/api-keys")
+          ? [{
+              id: "key-fixture",
+              name: owner + " key",
+              prefix: "lrk_example",
+              service_account_id: requestedId,
+            }]
+          : [{ ...account, id: requestedId, name: owner + " account" }],
+        nextCursor: null,
+      },
+    });
+  });
+  await page.evaluate(() => {
+    const fetchResponse = window.fetch.bind(window);
+    let previousBodiesRead = 0;
+    window.fetch = async (input, init) => {
+      const response = await fetchResponse(input, init);
+      if (response.headers.has("x-fixture-previous-refresh")) {
+        const read = response.text.bind(response);
+        response.text = async () => {
+          const body = await read();
+          // Wait for the view's promise continuations before checking its DOM.
+          requestAnimationFrame(() => {
+            document.body.dataset.previousKeyRefreshReads = String(++previousBodiesRead);
+          });
+          return body;
+        };
+      }
+      return response;
+    };
+  });
+  try {
+    await page.locator("#key-create").click();
+    await page.locator('dialog [name="name"]').fill("Fixture");
+    await page.locator('dialog button[type="submit"]').click();
+    const credential = page.locator("[data-issued-credential]");
+    await expect.poll(() => credential.textContent()).toBe(fixtureCredential);
+    const issued = await credential.elementHandle();
+    await expect.poll(() => [...pendingPaths].sort()).toEqual([
+      "/admin/api/v1/api-keys",
+      "/admin/api/v1/service-accounts",
+    ]);
+
+    identity.userId = "other-fixture-user";
+    identity.displayName = "Different fixture administrator";
+    await page.locator("#refresh").evaluate((button: HTMLElement) => button.click());
+    await expect.poll(() => page.locator("#identity").textContent()).toContain(
+      identity.displayName,
+    );
+    const newKey = page.getByText("New administrator key", { exact: true });
+    const newAccount = page.getByText("New administrator account", { exact: true });
+    await newKey.waitFor({ timeout: 5000 });
+    await newAccount.waitFor({ timeout: 5000 });
+    await credential.waitFor({ state: "detached", timeout: 5000 });
+
+    releasePreviousRefresh();
+    await expect.poll(() => page.locator("body").getAttribute("data-previous-key-refresh-reads"), {
+      timeout: 5000,
+    }).toBe("2");
+    expect(await newKey.count()).toBe(1);
+    expect(await newAccount.count()).toBe(1);
+    expect(await page.locator("#content").textContent()).not.toContain("Previous administrator");
+    expect(await credential.count()).toBe(0);
+    expect(await issued.evaluate((node) => node.textContent)).toBe("");
+    expect(await page.locator("body").textContent()).not.toContain(fixtureCredential);
+    expect(errors).toEqual([]);
+  } finally {
+    releasePreviousRefresh();
+  }
+});
+
+it("discards an in-flight issuance response after the administrator changes", async () => {
+  const { page, errors, identity, mutations, keyResponse } = await fixture(
+    "keys",
+    `?account=${requestedId}`,
+  );
+  let releaseResponse = () => {};
+  keyResponse.wait = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  await page.evaluate((issuancePath) => {
+    const fetchResponse = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await fetchResponse(input, init);
+      if (new URL(response.url).pathname === issuancePath) {
+        const text = response.text.bind(response);
+        response.text = async () => {
+          const body = await text();
+          document.body.dataset.fixtureResponseRead = "true";
+          return body;
+        };
+      }
+      return response;
+    };
+  }, fixtureIssuancePath);
+  try {
+    await page.locator("#key-create").click();
+    await page.locator('dialog [name="name"]').fill("Fixture");
+    await page.locator('dialog button[type="submit"]').click();
+    await expect.poll(() => mutations.length).toBe(1);
+    identity.userId = "other-fixture-user";
+    identity.displayName = "Different fixture administrator";
+    await page
+      .locator("#refresh")
+      .evaluate((button: HTMLElement) => button.click());
+    await expect
+      .poll(() => page.locator("#identity").textContent())
+      .toContain(identity.displayName);
+    await page.locator("dialog").waitFor({ state: "detached" });
+    const response = page.waitForResponse(
+      (value) =>
+        value.url().endsWith(fixtureIssuancePath) &&
+        value.request().method() === "POST",
+    );
+    releaseResponse();
+    expect(await (await response).finished()).toBeNull();
+    await page.waitForFunction(
+      () => document.body.dataset.fixtureResponseRead === "true",
+    );
+    expect(await page.locator("[data-issued-credential]").count()).toBe(0);
+    expect(await page.locator("body").textContent()).not.toContain(
+      fixtureCredential,
+    );
+    expect(errors).toEqual([]);
+  } finally {
+    releaseResponse();
+  }
+});
+
+it.each([
+  ["keys", "[data-k-revoke]", "/admin/api/v1/api-keys/key-fixture/revoke"],
+  [
+    "accounts",
+    "[data-a-status]",
+    `/admin/api/v1/service-accounts/${accountId}/disable`,
+  ],
+])(
+  "uses the guarded management request on the %s page",
+  async (kind, selector, path) => {
+    const { page, errors, mutations } = await fixture(kind);
+    if (kind === "accounts") await page.locator(".row-options summary").click();
+    await page.locator(selector).click();
+    expect(mutations).toEqual([]);
+    await page.locator('dialog button[type="submit"]').click();
+    await expect
+      .poll(() => page.locator("#success").textContent())
+      .not.toBe("");
+    expect(mutations).toEqual([{ path, csrf: "fixture-csrf", body: "{}" }]);
+    expect(errors).toEqual([]);
+  },
+);
 
 it("pages and searches API key accounts beyond the first 50 results", async () => {
   const { page, errors } = await fixture("keys", "", false, true);

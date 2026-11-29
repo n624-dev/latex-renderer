@@ -1,4 +1,9 @@
 export const english = {
+  renderNow: "Render now",
+  selectSourceOwnerKey: "Select a render key",
+  noSourceOwnerKeys: "No render keys available",
+  sourceRegistered: "Source registered.",
+  includeSvgOutput: "Include SVG output",
   aNewJobWillBeCreated: "A new job will be created with the original input.",
   aShortLivedReferenceForPassing:
     "A short-lived reference for passing the same input to Remote MCP.",
@@ -21,6 +26,7 @@ export const english = {
   adminCliAuthentication:
     "The admin CLI uses an lra_ admin API key. Sign in to use the browser interface.",
   adminKeyOwnersOnly: "Admin key (owners only)",
+  adminOverride: "Admin override",
   administration: "Administration",
   administrationLatexRenderer: "Administration | LaTeX Renderer",
   administrationNavigation: "Administration navigation",
@@ -87,6 +93,7 @@ export const english = {
   buildingTheEnvironmentCanTakeTens:
     "Building the environment can take tens of minutes to several hours and use substantial CPU and disk space. The switch takes place only after successful verification.",
   builtAndVerifiedOnThisServer: "Built and verified on this server",
+  builtInDefault: "Built-in default",
   bulkDeleteSelectedJobs: "Bulk delete selected jobs",
   bulkDeletionRequested: "Bulk deletion requested.",
   cancel: "Cancel",
@@ -115,6 +122,7 @@ export const english = {
   compileLog: "Compile log",
   completedSuccessfully: "Completed successfully",
   concurrentConversionLimitPerUser: "Concurrent conversion limit per user",
+  configurationSource: "Configuration source",
   confirmRoleChange: "The role will change from {oldRole} to {newRole}.",
   confirmUserAction: "Action on the selected user: {action}.",
   confirmWorkerState: "The worker state will change to {state}.",
@@ -201,6 +209,7 @@ export const english = {
   editServiceAccount: "Edit service account",
   editSetting: "Edit {setting}",
   editUser: "Edit user",
+  effectiveValue: "Effective value",
   email: "Email",
   emailNotSet: "Email not set",
   emailOptional: "Email (optional)",
@@ -236,6 +245,8 @@ export const english = {
   generalPurposeCli: "General-purpose CLI",
   getSvgLog: "Get SVG log",
   healthy: "Healthy",
+  hostDefault: "Host default",
+  hostSetting: "Host setting",
   httpServices: "HTTP services",
   iUnderstandTheImpact: "I understand the impact",
   identifier: "Identifier",
@@ -407,6 +418,11 @@ export const english = {
   readSharedDrafts: "Read shared project drafts",
   editSharedDrafts: "Open, edit and save shared project drafts",
   inspectOwnedPdfs: "Inspect PDFs from jobs owned by this key",
+  readProjectDocumentState:
+    "View document conditions, adopted revisions, and PDF reviews",
+  writeProjectDocumentState:
+    "Change document conditions, adopt revisions, and record PDF reviews",
+  applyProjectRevisionCleanup: "Apply saved revision cleanup",
   renderReadScope:
     "{scope}: Renew a short-lived token for your own job. Use it to check status, retrieve results, cancel or delete the job.",
   renderTarget: "Render target",
@@ -431,9 +447,43 @@ export const english = {
     "Restore the previous working environment",
   result: "Result",
   resume: "Resume",
+  retentionConfirm: "Confirm retention limits",
+  retentionCurrentPlan: "Current retention plan",
+  retentionCurrentPolicy: "Current limits",
+  retentionDaily: "Daily",
   retentionDeadline: "Retention deadline:",
   retentionDeadline2: "Retention deadline",
+  retentionDeletedArchives: "Deleted backups",
+  retentionDeletionList: "Backups marked for deletion",
+  retentionFirstBackupRequired:
+    "Create the first backup to get suggested limits.",
   retentionForUnusedInputFiles: "Retention for unused input files",
+  retentionImmediateDeletion:
+    "Confirming saves these limits and immediately deletes eligible local backups. Deletion is permanent.",
+  retentionLastRun: "Last prune run",
+  retentionLimitsSummary:
+    "{maxAgeDays} days / {maxGenerations} generations / {maxTotalBytes} bytes",
+  retentionMaxAge: "Maximum age (days)",
+  retentionMaxBytes: "Maximum total size (bytes)",
+  retentionMaxGenerations: "Maximum generations",
+  retentionNoDeletedArchives: "No backups were deleted.",
+  retentionNoDeletions: "No backups would be deleted.",
+  retentionProtectedOverAge: "A protected backup exceeds the age limit.",
+  retentionProtectedOverBytes: "Protected backups exceed the total size limit.",
+  retentionProtectedOverGenerations:
+    "Protected backups exceed the generation limit.",
+  retentionProtection:
+    "The newest backup and the latest restore-verified backup are protected.",
+  retentionReasonRequired: "Enter a reason for changing retention limits.",
+  retentionSaveAndPrune: "Save limits and prune now",
+  retentionSavedPruneFailed:
+    "Retention limits saved. Immediate pruning failed.",
+  retentionSavedPruneSucceeded: "Retention limits saved and pruning completed.",
+  retentionSchedule: "Backup schedule",
+  retentionSuggestedLimits: "Suggested limits",
+  retentionTitle: "Backup retention",
+  retentionUnavailable: "Could not load backup retention status.",
+  retentionUnconfirmed: "No retention limits confirmed",
   retriedFrom: "Retried from:",
   retryFailedJobsOnly: "Retry failed jobs only",
   retryJob: "Retry job",
@@ -441,6 +491,7 @@ export const english = {
   retryPreview: "Retry preview",
   retrySvgOnly: "Retry SVG only",
   retryWithTheSameInput: "Retry with the same input",
+  returnToHostDefault: "Return to host default",
   returnToNormalOperation: "Return to normal operation.",
   returnToNormalOperation2: "Return to normal operation",
   review: "Review",
@@ -504,6 +555,7 @@ export const english = {
     "Services restart after backup and verification. They are temporarily unavailable during the operation.",
   setTicketSigningKidToThe:
     "Set TICKET_SIGNING_KID to the new ID and redeploy the internal API and renderer API.",
+  settingReset: "Host default restored.",
   settings: "Settings",
   settingsUpdated: "Settings updated.",
   showDetailedLog: "Show detailed log",

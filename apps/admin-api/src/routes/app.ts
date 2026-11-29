@@ -9,6 +9,7 @@ import {
   RendererDrafts,
   RendererEnvironment,
   RendererSourceStore,
+  downloadProjectSource,
   inlineArtifactLimit,
 } from "@latex-renderer/renderer-core";
 import {
@@ -39,7 +40,6 @@ import {
   adminPreviewResponse,
 } from "../services/artifacts.js";
 import { AdminJobsService } from "../services/jobs.js";
-import { downloadProjectSource } from "../services/project-source.js";
 import { AppProjectsService } from "../services/app-projects.js";
 import type { AdminDependencies, AppActor } from "../types.js";
 import { parse, readJson } from "./helpers.js";
@@ -209,18 +209,19 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       id = parse(jobId, c.req.param("id")),
       key = idempotencyKey(c.req.header("Idempotency-Key"));
     assertOwnedJob(deps, actor, id);
-    const retried = await jobs.retrySvg(actor, id, key),
-      access = await jobs.issueAccessTicket(actor, retried.id);
-    return c.json(access, retried.reused ? 200 : 202);
+    const retried = await jobs.retrySvg(actor, id, key, { accessTicket: true });
+    return c.json(retried.access, retried.reused ? 200 : 202);
   });
   router.post("/jobs/:id/retry", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(jobId, c.req.param("id")),
       key = idempotencyKey(c.req.header("Idempotency-Key"));
     assertOwnedJob(deps, actor, id);
-    const retried = await jobs.retry(actor, id, key),
-      access = await jobs.issueAccessTicket(actor, retried.id);
-    return c.json({ ...access, retryOfJobId: id }, retried.reused ? 200 : 202);
+    const retried = await jobs.retry(actor, id, key, { accessTicket: true });
+    return c.json(
+      { ...retried.access, retryOfJobId: retried.retryOfJobId },
+      retried.reused ? 200 : 202,
+    );
   });
   router.delete("/jobs/:id", async (c) => {
     const actor = await requireAppActor(deps, c),
@@ -366,7 +367,8 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.get("/projects/:id/revisions/:revisionId/source.zip", async (c) =>
     downloadProjectSource(
-      deps,
+      deps.database,
+      deps.storageRoot,
       await requireAppActor(deps, c),
       parse(projectId, c.req.param("id")),
       parse(projectRevisionIdSchema, c.req.param("revisionId")),

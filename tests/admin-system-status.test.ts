@@ -1,8 +1,72 @@
 import { japaneseAdminMessage } from "./helpers/admin-message.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { createDashboard } from "../apps/admin-web/src/browser/admin/dashboard.js";
+
+it(
+  "reports a future database heartbeat as unavailable without a host status reader",
+  () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      database.migrate();
+      const at = new Date(Date.now() + 60_000).toISOString();
+      database.settings.upsert(
+        "worker_heartbeat",
+        { workerId: "test", at },
+        "test",
+        at,
+      );
+      const service = new AdminSystemService({
+        database,
+        writeEnabled: true,
+      } as never);
+      expect(service.status().rendering).toMatchObject({
+        operational: false,
+        state: "unavailable",
+        fresh: false,
+        lastHeartbeatAt: at,
+      });
+    } finally {
+      database.close();
+    }
+  },
+);
+
+it.each([
+  { offset: 1_000, fresh: true, state: "running" },
+  { offset: 1_001, fresh: false, state: "unavailable" },
+  { offset: 60_000, fresh: false, state: "unavailable" },
+])(
+  "reports a database heartbeat $offset ms ahead as $state without a host status reader",
+  ({ offset, fresh, state }) => {
+    const database = new RendererDatabase(":memory:");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      database.migrate();
+      const at = new Date(Date.now() + offset).toISOString();
+      database.settings.upsert(
+        "worker_heartbeat",
+        { workerId: "test", at },
+        "test",
+        at,
+      );
+      const service = new AdminSystemService({
+        database,
+        writeEnabled: true,
+      } as never);
+      expect(service.status().rendering).toMatchObject({
+        operational: fresh,
+        state,
+        fresh,
+        lastHeartbeatAt: at,
+      });
+    } finally {
+      clock.mockRestore();
+      database.close();
+    }
+  },
+);
 
 describe("admin system status and dashboard contract", () => {
   it.each([
@@ -20,7 +84,15 @@ describe("admin system status and dashboard contract", () => {
     ],
     ["lockdown", "running", true, "要確認", "緊急停止", "稼働中", undefined],
     ["normal", "paused", true, "要確認", "通常運転", "停止中", undefined],
-    ["normal", "draining", true, "要確認", "通常運転", "処理の終了待ち", undefined],
+    [
+      "normal",
+      "draining",
+      true,
+      "要確認",
+      "通常運転",
+      "処理の終了待ち",
+      undefined,
+    ],
     ["normal", "running", false, "要確認", "通常運転", "稼働中", undefined],
     [
       "normal",

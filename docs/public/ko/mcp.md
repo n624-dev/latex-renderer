@@ -40,19 +40,20 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 
 > [!DETAILS] 도구 목록과 개발자 규격
 >
-> | 분류 | 도구 |
-> | --- | --- |
-> | 프로필 | `get_profile` |
-> | 소스 | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref` |
+> | 분류          | 도구                                                                                                                                                                                                                  |
+> | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | 프로필        | `get_profile`                                                                                                                                                                                                         |
+> | 소스          | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | 저장 프로젝트 | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
-> | 렌더링 | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render` |
-> | 검사 | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts` |
-> | 환경 | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts` |
+> | 렌더링        | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
+> | 검사          | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
+> | 환경          | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **사용자 식별과 범위.** `get_profile`은 인증된 사용자를 식별하는 불투명한 고정 ID만 반환합니다. 토큰 갱신이나 재연결 후에도 같으며 이메일과 표시 이름은 반환하지 않습니다. 각 도구는 필요한 OAuth 범위를 도구 목록에 선언하고 실행 시 검사합니다.
 > - **소스 생성 및 제한**
 >   - 작은 다중 파일 소스는 텍스트나 base64를 포함하는 `create_source`로 직접 생성합니다. 합계 4 MiB, 파일당 1 MiB, 최대 100개 파일까지입니다. 서버 설정이 더 작으면 그 제한이 적용되며 완성된 ZIP도 서버 제한으로 검증합니다.
 >   - 큰 ZIP은 `begin_source_upload`로 예약한 후 최대 512 KiB의 base64 청크를 오프셋 순서대로 `upload_source_chunk`로 전송하고 `finalize_source_upload`를 호출합니다. 기본 한도는 ZIP 20 MiB, 압축 해제 후 100 MiB, 최대 500개 파일, 파일당 20 MiB입니다. 미완료 업로드는 10분 후 만료됩니다. `get_renderer_capabilities`에서 직접 생성 제한은 `directBytes`, `directFiles`, `directFileBytes`로, ZIP 업로드 제한은 `uploadBytes`, `files`, `fileBytes`로 확인합니다.
+>   - 리비전의 파일을 갱신하다 크기 제한을 초과하면 오류에 바이트 단위의 한도와 청크 업로드 방법이 표시됩니다. `finalize_source_upload`가 한도 초과로 ZIP을 거부하면 예약과 전송된 청크가 즉시 삭제됩니다.
 >   - `update_source_file`과 `delete_source_file`은 원본을 유지하고 변경 불가능한 새 소스 버전을 반환합니다. Remote MCP에서 만든 소스는 `sourceId`로 바로 렌더링할 수 있습니다. 다른 인터페이스로 넘길 때만 `create_source_ref`로 15분간 유효한 소유자 전용 `sourceRef`를 만듭니다.
 > - **저장 프로젝트와 버전.** 계속 사용할 문서는 `create_project`로 프로젝트를 만들고 `attach_project_revision`로 준비된 소스를 고정 버전으로 저장합니다. `update_project_file` 또는 `delete_project_file`로 편집하면 기존 버전을 유지하며 새 소스와 버전을 함께 등록합니다. `render_project_revision`으로 렌더링하면 작업이 기록에 연결됩니다. 웹, CLI, 공개 API와 같은 사용자 소유 프로젝트를 공유합니다. 임시 소스와 작업도 사용할 수 있습니다. 사용자가 명시적으로 요청한 경우에만 삭제합니다.
 > - **PDF 먼저 받기 및 SVG 재시도.** PDF 확정 후 먼저 다운로드할 수 있습니다. `stages.pdf`와 `stages.svg`는 개별 상태를, 작업 상태는 전체 결과를 나타냅니다. SVG만 실패하면 `retry_svg_render`로 같은 확정 PDF, 작업 ID, 소스를 유지하며 SVG만 재시도합니다. 같은 요청 재전송에는 동일한 `idempotencyKey`를, 별도 시도에는 새 키를 사용합니다. 처음을 포함해 최대 8회이며 PDF 보관 기한은 늘어나지 않습니다. 이전 버전의 완료 작업에는 별도 재시도 체크포인트가 없으므로 `retry_render`를 사용하세요. `get_render_diagnostics`의 `stage`에 `pdf` 또는 `svg`를 지정하면 단계별 로그를 확인할 수 있습니다. 생략하면 SVG 실패를 우선합니다.
@@ -87,18 +88,24 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 
 ## Local MCP 도구 {#local-mcpのツール}
 
-| 도구 | 기능 |
-| --- | --- |
-| `upload_source` | 폴더나 ZIP을 하나의 소스로 준비 |
-| `create_render_job` | `sourceId + entrypoint`로 한 작업 생성. `outputs`에서 SVG 선택 가능 |
-| `render_project` | 소스 준비부터 결과 다운로드까지 한 번에 실행. `outputs`에서 SVG 선택 가능 |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | 저장 프로젝트, 버전, 작업 기록 조회 |
-| `create_project` / `rename_project` / `delete_project` | 저장 프로젝트 관리 |
-| `attach_project_revision` / `render_project_revision` | 업로드한 소스를 저장하고 고정 버전에서 작업 생성 |
-| `get_render_status` | 작업 상태 확인 |
-| `download_render_artifacts` | PDF, SVG, 로그 및 구조화된 오류를 로컬로 다운로드 |
-| `cancel_render` | 진행 중인 작업 취소 |
-| `delete_render` | 종료된 작업 삭제 |
+| 도구                                                                                                       | 기능                                                                                         |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | 폴더나 ZIP을 하나의 소스로 준비                                                              |
+| `create_render_job`                                                                                        | `sourceId + entrypoint`로 한 작업 생성. `outputs`에서 SVG 선택 가능                          |
+| `render_project`                                                                                           | 소스 준비부터 결과 다운로드까지 한 번에 실행. `outputs`에서 SVG 선택 가능                    |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | 저장 프로젝트, 버전, 작업 기록 조회                                                          |
+| `create_project` / `rename_project` / `delete_project`                                                     | 저장 프로젝트 관리                                                                           |
+| `attach_project_revision` / `render_project_revision`                                                      | 업로드한 소스를 저장하고 고정 버전에서 작업 생성                                             |
+| `get_render_status`                                                                                        | 작업 상태 확인                                                                               |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | 렌더링 환경과 작성 프로필 확인 (`render:create`)                                             |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | 패키지와 글꼴 확인 또는 검색 (`render:create`)                                               |
+| `check_document_requirements` / `probe_document_requirements`                                              | 문서 요구사항 확인 또는 시험 문서 렌더링 예약 (`render:create`)                              |
+| `retry_render` / `retry_svg_render`                                                                        | 전체 작업 또는 SVG 단계만 재시도 (`render:create`)                                           |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | 키가 소유한 작업의 진단 정보, 로그 범위, 매니페스트 읽기 (`render:read:own`)                 |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF 미리보기 영역과 모아보기, SyncTeX 위치 조회 또는 검사 보고서 비교 (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | PDF, SVG, 로그 및 구조화된 오류를 로컬로 다운로드                                            |
+| `cancel_render`                                                                                            | 진행 중인 작업 취소                                                                          |
+| `delete_render`                                                                                            | 종료된 작업 삭제                                                                             |
 
 > [!DETAILS] Local MCP 도구 호출 규칙
 >

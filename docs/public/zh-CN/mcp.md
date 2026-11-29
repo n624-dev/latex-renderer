@@ -40,19 +40,20 @@ since: "v1.0.0"
 
 > [!DETAILS] 工具列表与开发者规范
 >
-> | 类别 | 工具 |
-> | --- | --- |
-> | 用户 | `get_profile` |
-> | 输入 | `create_source`、`update_source_file`、`delete_source_file`、`begin_source_upload`、`upload_source_chunk`、`finalize_source_upload`、`create_source_ref` |
+> | 类别         | 工具                                                                                                                                                                                                                  |
+> | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | 用户         | `get_profile`                                                                                                                                                                                                         |
+> | 输入         | `create_source`、`update_source_file`、`delete_source_file`、`begin_source_upload`、`upload_source_chunk`、`finalize_source_upload`、`create_source_ref`                                                              |
 > | 已保存的项目 | `list_projects`、`get_project`、`get_project_revision_jobs`、`create_project`、`rename_project`、`delete_project`、`attach_project_revision`、`update_project_file`、`delete_project_file`、`render_project_revision` |
-> | 渲染 | `create_render`、`retry_render`、`retry_svg_render`、`get_render_status`、`cancel_render`、`delete_render` |
-> | 检查 | `get_render_diagnostics`、`get_render_preview`、`get_render_artifacts` |
-> | 环境 | `get_renderer_capabilities`、`check_packages`、`search_packages`、`check_fonts`、`search_fonts` |
+> | 渲染         | `create_render`、`retry_render`、`retry_svg_render`、`get_render_status`、`cancel_render`、`delete_render`                                                                                                            |
+> | 检查         | `get_render_diagnostics`、`get_render_preview`、`get_render_artifacts`                                                                                                                                                |
+> | 环境         | `get_renderer_capabilities`、`check_packages`、`search_packages`、`check_fonts`、`search_fonts`                                                                                                                       |
 >
 > - **用户标识和权限范围。** `get_profile` 仅返回已认证用户的固定、不透明 ID，刷新令牌或重新连接均不会改变该 ID。响应不含邮箱或显示名称。每个工具都会在工具列表中声明 OAuth 权限范围，并在调用时检查。
 > - **创建输入包及其限制**
 >   - 小型多文件输入可通过 `create_source` 直接以文本或 base64 创建。总计最多 4 MiB，每个文件最多 1 MiB，最多 100 个文件。服务器配置更低时以服务器为准，生成的 ZIP 也会按配置验证。
 >   - 较大的 ZIP 先通过 `begin_source_upload` 预约，再用 `upload_source_chunk` 按偏移量顺序发送最大 512 KiB 的 base64 分块，最后调用 `finalize_source_upload`。默认 ZIP 上限 20 MiB，解压后 100 MiB，最多 500 个文件，单文件 20 MiB。未完成的上传在 10 分钟后失效。调用 `get_renderer_capabilities` 可查看直接创建的上限 `directBytes`、`directFiles`、`directFileBytes` 和 ZIP 上传的上限 `uploadBytes`、`files`、`fileBytes`。
+>   - 更新修订版文件时若超出大小上限，错误信息会给出字节上限并提示使用分块上传。如果 `finalize_source_upload` 因 ZIP 超出上限而拒绝上传，预约和已上传的分块会立即删除。
 >   - `update_source_file` 和 `delete_source_file` 会返回新的不可变输入版本，原输入不变。在 Remote MCP 内创建的输入可直接用 `sourceId` 渲染。仅当需要交给其他接口继续处理时，才通过 `create_source_ref` 创建 `sourceRef`，该引用仅限同一所有者，有效期为 15 分钟。
 > - **已保存的项目和版本。** 对反复使用的文档，可用 `create_project` 建立项目，用 `attach_project_revision` 将就绪的输入保存为固定版本。使用 `update_project_file` 或 `delete_project_file` 编辑时，系统同时注册新输入和新版本，旧版本不变。调用 `render_project_revision` 编译后，作业会关联到版本历史。与 Web、CLI 和公开 API 共享同一用户的项目，也支持临时输入和作业。删除前需取得用户明确指示。
 > - **提前发布 PDF 与重试 SVG。** PDF 完成后即可下载。`stages.pdf` 和 `stages.svg` 返回各阶段状态，作业状态表示总体结果。若仅 SVG 提取失败，可用 `retry_svg_render` 在保留已定稿的 PDF、作业 ID 和输入的情况下重试。重发同一请求使用相同的 `idempotencyKey`，另一次尝试则使用新键。含首次在内最多 8 次，不延长 PDF 保留期。旧版作业缺少独立重试检查点，应使用 `retry_render`。调用 `get_render_diagnostics` 时将 `stage` 设为 `pdf` 或 `svg` 可查看各阶段日志，默认优先显示 SVG 错误。
@@ -87,18 +88,24 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 
 ## Local MCP 工具 {#local-mcpのツール}
 
-| 工具 | 操作 |
-| --- | --- |
-| `upload_source` | 将目录或 ZIP 准备为一个输入包 |
-| `create_render_job` | 从 `sourceId + entrypoint` 创建一个作业，可在 `outputs` 中同时选择 SVG |
-| `render_project` | 从准备输入到获取输出一次完成，可在 `outputs` 中选择 SVG |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | 查看已保存的项目、版本和作业历史 |
-| `create_project` / `rename_project` / `delete_project` | 管理已保存的项目 |
-| `attach_project_revision` / `render_project_revision` | 保存已上传的输入，并从固定版本创建作业 |
-| `get_render_status` | 查看作业状态 |
-| `download_render_artifacts` | 将 PDF、SVG、日志和结构化错误下载至本地 |
-| `cancel_render` | 取消运行中的作业 |
-| `delete_render` | 删除已结束的作业 |
+| 工具                                                                                                       | 操作                                                                            |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | 将目录或 ZIP 准备为一个输入包                                                   |
+| `create_render_job`                                                                                        | 从 `sourceId + entrypoint` 创建一个作业，可在 `outputs` 中同时选择 SVG          |
+| `render_project`                                                                                           | 从准备输入到获取输出一次完成，可在 `outputs` 中选择 SVG                         |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | 查看已保存的项目、版本和作业历史                                                |
+| `create_project` / `rename_project` / `delete_project`                                                     | 管理已保存的项目                                                                |
+| `attach_project_revision` / `render_project_revision`                                                      | 保存已上传的输入，并从固定版本创建作业                                          |
+| `get_render_status`                                                                                        | 查看作业状态                                                                    |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | 查看渲染环境和文档编写配置 (`render:create`)                                    |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | 检查或搜索宏包和字体 (`render:create`)                                          |
+| `check_document_requirements` / `probe_document_requirements`                                              | 检查文档要求或将测试文档加入渲染队列 (`render:create`)                          |
+| `retry_render` / `retry_svg_render`                                                                        | 重试整个任务或仅重试 SVG 阶段 (`render:create`)                                 |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | 读取密钥所属任务的诊断、日志片段和清单 (`render:read:own`)                      |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | 获取 PDF 局部或多页预览、查询 SyncTeX 位置或比较检查报告 (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | 将 PDF、SVG、日志和结构化错误下载至本地                                         |
+| `cancel_render`                                                                                            | 取消运行中的作业                                                                |
+| `delete_render`                                                                                            | 删除已结束的作业                                                                |
 
 > [!DETAILS] Local MCP 工具的调用规则
 >

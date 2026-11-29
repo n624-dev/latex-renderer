@@ -1,15 +1,60 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
+import { isWorkerHeartbeatFresh } from "../../../../deploy/scripts/worker-health.mjs";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import {
   runtimeSettingDefinitions,
-  resolveRuntimeSetting,
   runtimeSettingKeys,
   type AuditLogQuery,
   type RuntimeSettingKey,
+  type SettingRow,
 } from "@latex-renderer/database";
 
 export const ticketRevocationMinimumSeconds = 35 * 60;
+
+function invalidConfigState(): AppError {
+  return new AppError(
+    "CONFIG_STATE_INVALID",
+    "Current resource limit is invalid",
+    409,
+  );
+}
+
+function configValue(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)
+    throw invalidConfigState();
+  return value;
+}
+
+function effectiveConfigEntry(
+  key: RuntimeSettingKey,
+  definition: ReturnType<typeof runtimeSettingDefinitions>[RuntimeSettingKey],
+  row?: SettingRow,
+) {
+  let value: unknown = definition.fallback;
+  if (row !== undefined) {
+    try {
+      value = JSON.parse(row.value_json);
+    } catch {
+      throw invalidConfigState();
+    }
+  }
+  const source = row ? "database" : definition.environment ? "host" : "default";
+  return { key, value: configValue(value), source, ...definition };
+}
+
+function requireOwnerToRaiseLimit(
+  actor: AdminActor,
+  previous: number,
+  value: number,
+): void {
+  if (value > previous && actor.role !== "owner")
+    throw new AppError(
+      "OWNER_REQUIRED",
+      "Only an owner can relax resource limits",
+      403,
+    );
+}
 
 export class AdminSystemService {
   constructor(private readonly deps: AdminDependencies) {}
@@ -33,23 +78,16 @@ export class AdminSystemService {
   }
   config() {
     const items = this.deps.database.settings.listMutable();
+    const definitions = runtimeSettingDefinitions(this.deps);
     return {
       items,
-      effective: runtimeSettingKeys.map((key) => {
-        try {
-          return resolveRuntimeSetting(
-            key,
-            this.deps,
-            items.find((item) => item.key === key),
-          );
-        } catch {
-          throw new AppError(
-            "CONFIG_STATE_INVALID",
-            "Current resource limit is invalid",
-            409,
-          );
-        }
-      }),
+      effective: runtimeSettingKeys.map((key) =>
+        effectiveConfigEntry(
+          key,
+          definitions[key],
+          items.find((item) => item.key === key),
+        ),
+      ),
     };
   }
   audit(query: AuditLogQuery) {
@@ -72,10 +110,8 @@ export class AdminSystemService {
         "worker_mode",
         "running",
       ),
-      age =
-        heartbeat === null ? Infinity : Date.now() - Date.parse(heartbeat.at),
       fresh =
-        Number.isFinite(age) && age <= 30_000 && heartbeat?.stopping !== true;
+        isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true;
     const status = this.deps.workerStatus?.();
     return {
       operational: (status?.operational ?? fresh) && mode === "running",
@@ -104,42 +140,60 @@ export class AdminSystemService {
         400,
       );
     this.deps.database.transaction(() => {
-      const previous = this.deps.database.settings.value<number>(
-        input.key,
-        fallback,
+      const previous = configValue(
+        this.deps.database.settings.value<unknown>(input.key, fallback),
       );
-      if (!Number.isSafeInteger(previous) || previous <= 0)
-        throw new AppError(
-          "CONFIG_STATE_INVALID",
-          "Current resource limit is invalid",
-          409,
-        );
-      if (input.value > previous && actor.role !== "owner")
-        throw new AppError(
-          "OWNER_REQUIRED",
-          "Only an owner can relax resource limits",
-          403,
-        );
+      requireOwnerToRaiseLimit(actor, previous, input.value);
       this.deps.database.settings.upsert(
         input.key,
         input.value,
         actor.id,
         nowIso(),
       );
-      this.deps.database.audit({
-        actorType: actor.type,
-        actorId: actor.id,
-        action: "system.config_updated",
-        targetType: "system_setting",
-        targetId: input.key,
-        result: "success",
-        metadata: {
-          oldValue: previous,
-          newValue: input.value,
-          reason: input.reason,
-          restartRequired: false,
-        },
+      this.auditConfigChange(actor, "system.config_updated", input.key, {
+        oldValue: previous,
+        newValue: input.value,
+        reason: input.reason,
       });
+    });
+  }
+
+  resetConfig(
+    actor: AdminActor,
+    { key, reason }: { key: RuntimeSettingKey; reason: string },
+  ) {
+    const { database } = this.deps;
+    const definition = runtimeSettingDefinitions(this.deps)[key];
+    return database.transaction(() => {
+      const previous = configValue(
+        database.settings.value<unknown>(key, definition.fallback),
+      );
+      const entry = effectiveConfigEntry(key, definition);
+      requireOwnerToRaiseLimit(actor, previous, entry.value);
+      database.settings.delete(key);
+      this.auditConfigChange(actor, "system.config.reset", key, {
+        oldValue: previous,
+        newValue: entry.value,
+        reason,
+      });
+      return entry;
+    });
+  }
+
+  private auditConfigChange(
+    actor: AdminActor,
+    action: "system.config_updated" | "system.config.reset",
+    key: RuntimeSettingKey,
+    metadata: { oldValue: number; newValue: number; reason: string },
+  ): void {
+    this.deps.database.audit({
+      actorType: actor.type,
+      actorId: actor.id,
+      action,
+      targetType: "system_setting",
+      targetId: key,
+      result: "success",
+      metadata: { ...metadata, restartRequired: false },
     });
   }
 

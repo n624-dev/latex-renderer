@@ -10,6 +10,7 @@ import {
   projectDetailSchema,
   projectRevisionJobsPageSchema,
   projectIdSchema,
+  projectRevisionIdSchema,
   attachProjectRevisionResponseSchema,
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
@@ -78,7 +79,7 @@ export class RendererClient {
     jobId: string,
     idempotencyKey: string,
     options?: RendererRequestOptions,
-  ): Promise<SourceRenderResponse> {
+  ): Promise<SourceRenderResponse & { job?: unknown }> {
     const response = await fetch(
       new URL(`${PUBLIC_API_PREFIX}/render-tickets`, this.#baseUrl),
       {
@@ -92,7 +93,9 @@ export class RendererClient {
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
       },
     );
-    return sourceRenderResponseSchema.parse(await responseJson(response));
+    return sourceRenderResponseSchema
+      .extend({ job: z.unknown().optional() })
+      .parse(await responseJson(response));
   }
   async upload(
     ticket: TicketResponse,
@@ -112,7 +115,9 @@ export class RendererClient {
     } as RequestInit & { duplex: "half" });
     if (!response.ok) await throwResponse(response);
   }
-  async sourceLimits(options?: RendererRequestOptions): Promise<ResourceLimits | undefined> {
+  async sourceLimits(
+    options?: RendererRequestOptions,
+  ): Promise<ResourceLimits | undefined> {
     const response = await fetch(
       new URL(`${PUBLIC_API_PREFIX}/source-tickets`, this.#baseUrl),
       {
@@ -125,14 +130,20 @@ export class RendererClient {
       await response.body?.cancel();
       return undefined;
     }
-    const limits = z.object({
-      maxUploadBytes: z.int().positive(),
-      maxExtractedBytes: z.int().positive(),
-      maxFileCount: z.int().positive(),
-      maxZipEntries: z.int().positive(),
-    }).safeParse(await responseJson(response));
+    const limits = z
+      .object({
+        maxUploadBytes: z.int().positive(),
+        maxExtractedBytes: z.int().positive(),
+        maxFileCount: z.int().positive(),
+        maxZipEntries: z.int().positive(),
+      })
+      .safeParse(await responseJson(response));
     if (!limits.success)
-      throw new AppError("INVALID_RESPONSE", "Server returned invalid Source limits", 502);
+      throw new AppError(
+        "INVALID_RESPONSE",
+        "Server returned invalid Source limits",
+        502,
+      );
     return limits.data;
   }
 
@@ -291,45 +302,141 @@ export class RendererClient {
   async listProjectRevisionFiles(
     projectId: string,
     revisionId: string,
-    options: RendererRequestOptions & { offset?: number | undefined; limit?: number | undefined } = {},
+    options: RendererRequestOptions & {
+      offset?: number | undefined;
+      limit?: number | undefined;
+    } = {},
   ) {
     const query = new URLSearchParams();
-    if (options.offset !== undefined) query.set("offset", String(options.offset));
+    if (options.offset !== undefined)
+      query.set("offset", String(options.offset));
     if (options.limit !== undefined) query.set("limit", String(options.limit));
     return savedRevisionFilesPageSchema.parse(
-      await this.#readProjectRevisionFiles(projectId, revisionId, query, options.signal),
+      await this.#readProjectRevisionFiles(
+        projectId,
+        revisionId,
+        query,
+        options.signal,
+      ),
     );
   }
   async runAuthoringOperation(
     operation: RendererApiAuthoringTool,
-    { projectId, jobId, ...parameters }: Readonly<Record<string, unknown>>,
+    input: Readonly<Record<string, unknown>>,
     options: RendererRequestOptions = {},
   ): Promise<unknown> {
     const route = rendererApiAuthoringRoutes[operation];
-    const id = route.resource === "project" ? projectId : jobId;
-    const pattern = route.resource === "project" ? /^project_[a-f0-9]{32}$/ : /^job_[a-f0-9]{32}$/;
-    if (typeof id !== "string" || !pattern.test(id))
-      throw new AppError("INVALID_REQUEST", "A valid Project or Job ID is required", 400);
-    const collection = route.resource === "project" ? "projects" : "job-tickets";
-    const url = new URL(
-      `${PUBLIC_API_PREFIX}/${collection}/${encodeURIComponent(id)}${route.suffix}`,
-      this.#baseUrl,
-    );
+    let path: string = route.suffix;
+    let parameters = input;
+    if (route.resource !== "collection") {
+      const idKey = route.resource === "project" ? "projectId" : "jobId";
+      const { [idKey]: id, ...resourceParameters } = input;
+      const pattern =
+        route.resource === "project"
+          ? /^project_[a-f0-9]{32}$/
+          : /^job_[a-f0-9]{32}$/;
+      if (typeof id !== "string" || !pattern.test(id))
+        throw new AppError(
+          "INVALID_REQUEST",
+          "A valid Project or Job ID is required",
+          400,
+        );
+      if (route.resource === "render-ticket") {
+        const { idempotencyKey } = resourceParameters;
+        if (typeof idempotencyKey !== "string")
+          throw new AppError(
+            "INVALID_REQUEST",
+            "An Idempotency-Key is required",
+            400,
+          );
+        const { job } = await this.retrySvgJob(id, idempotencyKey, options);
+        if (job === undefined)
+          throw new AppError(
+            "AUTHORING_UNAVAILABLE",
+            `SVG retry was accepted for ${id}. Read its state with get_render_status.`,
+            501,
+          );
+        return { job };
+      }
+      const collection =
+        route.resource === "project" ? "projects" : "job-tickets";
+      path = `/${collection}/${encodeURIComponent(id)}${route.suffix}`;
+      parameters = resourceParameters;
+    }
+    const url = new URL(`${PUBLIC_API_PREFIX}${path}`, this.#baseUrl);
+    const body =
+      "inspectionParam" in route
+        ? {
+            pdfSha256: parameters.pdfSha256,
+            params: parameters[route.inspectionParam],
+          }
+        : parameters;
     if (route.method === "GET")
       for (const [key, value] of Object.entries(parameters)) {
         if (typeof value === "number" || typeof value === "string")
           url.searchParams.set(key, String(value));
+        else if (
+          operation === "get_project_document_state" &&
+          key === "history" &&
+          value !== undefined
+        )
+          url.searchParams.set(key, JSON.stringify(value));
       }
+    const hasBody = route.method !== "GET";
     const response = await fetch(url, {
       method: route.method,
-      headers: noStoreRequestHeaders(this.headers(route.method === "POST"
-        ? { "Content-Type": "application/json" } : undefined)),
+      headers: noStoreRequestHeaders(
+        this.headers(
+          hasBody ? { "Content-Type": "application/json" } : undefined,
+        ),
+      ),
       cache: "no-store",
       redirect: "error",
-      ...(route.method === "POST" ? { body: JSON.stringify(parameters) } : {}),
+      ...(hasBody ? { body: JSON.stringify(body) } : {}),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     return await authoringResponse(response, route.resource === "job");
+  }
+  async downloadProjectRevisionSource(
+    projectId: string,
+    revisionId: string,
+    destination: string,
+    options: RendererRequestOptions = {},
+  ): Promise<{ size: number; sha256: string }> {
+    const path = `${PUBLIC_API_PREFIX}/projects/${projectIdSchema.parse(projectId)}/revisions/${projectRevisionIdSchema.parse(revisionId)}/source.zip`;
+    const response = await fetch(new URL(path, this.#baseUrl), {
+      headers: noStoreRequestHeaders(this.headers()),
+      cache: "no-store",
+      redirect: "error",
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    if (!response.ok) await authoringResponse(response);
+    const length = response.headers.get("X-Source-Zip-Size") ?? "";
+    const size = Number(length);
+    const sha256 = /^"([a-f0-9]{64})"$/.exec(
+      response.headers.get("ETag") ?? "",
+    )?.[1];
+    if (
+      response.status !== 200 ||
+      response.headers.get("Content-Type") !== "application/zip" ||
+      !/^\d+$/.test(length) ||
+      !Number.isSafeInteger(size) ||
+      sha256 === undefined
+    ) {
+      await response.body?.cancel();
+      throw new AppError(
+        "INVALID_ARTIFACT_METADATA",
+        "Saved Source ZIP size and SHA-256 are required",
+        502,
+      );
+    }
+    await this.#saveDownload(
+      response,
+      destination,
+      { size, sha256 },
+      options.signal,
+    );
+    return { size, sha256 };
   }
   async getProjectRevisionFile(
     projectId: string,
@@ -338,9 +445,15 @@ export class RendererClient {
     options: RendererRequestOptions & { offset?: number | undefined } = {},
   ) {
     const query = new URLSearchParams({ path });
-    if (options.offset !== undefined) query.set("offset", String(options.offset));
+    if (options.offset !== undefined)
+      query.set("offset", String(options.offset));
     return savedRevisionFileTextSchema.parse(
-      await this.#readProjectRevisionFiles(projectId, revisionId, query, options.signal),
+      await this.#readProjectRevisionFiles(
+        projectId,
+        revisionId,
+        query,
+        options.signal,
+      ),
     );
   }
   async #readProjectRevisionFiles(
@@ -410,15 +523,18 @@ export class RendererClient {
     );
     await responseJson(response);
   }
-  async attachProjectRevision(input: {
-    projectId: string;
-    sourceId: string;
-    entrypoint: string;
-    displayName: string;
-    originalFilename: string;
-    outputs?: readonly RenderOutput[];
-    engine?: RenderEngine | undefined;
-  }, options?: RendererRequestOptions): Promise<AttachProjectRevisionResponse> {
+  async attachProjectRevision(
+    input: {
+      projectId: string;
+      sourceId: string;
+      entrypoint: string;
+      displayName: string;
+      originalFilename: string;
+      outputs?: readonly RenderOutput[];
+      engine?: RenderEngine | undefined;
+    },
+    options?: RendererRequestOptions,
+  ): Promise<AttachProjectRevisionResponse> {
     const response = await fetch(
       new URL(
         `${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(input.projectId)}/revisions`,
@@ -668,6 +784,14 @@ export class RendererClient {
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
     });
     if (!response.ok) await throwResponse(response);
+    await this.#saveDownload(response, destination, expected, options?.signal);
+  }
+  async #saveDownload(
+    response: Response,
+    destination: string,
+    expected: { size: number; sha256: string },
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
     if (response.body === null)
       throw new AppError("EMPTY_DOWNLOAD", "Artifact response body is empty");
     const temporary = `${destination}.part-${randomUUID()}`;
@@ -711,12 +835,12 @@ export class RendererClient {
         ),
         verifier,
         createWriteStream(temporary, { flags: "wx", mode: 0o600 }),
-        options?.signal === undefined ? {} : { signal: options.signal },
+        signal === undefined ? {} : { signal },
       );
       if (size !== expected.size || hash.digest("hex") !== expected.sha256)
         throw new AppError(
           "ARTIFACT_INTEGRITY_MISMATCH",
-          "Artifact size or SHA-256 does not match Job metadata",
+          "Download size or SHA-256 does not match its metadata",
           502,
         );
       const current = await lstat(destination).catch((error: unknown) => {
@@ -733,7 +857,7 @@ export class RendererClient {
           "Artifact destination changed while downloading",
           400,
         );
-      options?.signal?.throwIfAborted();
+      signal?.throwIfAborted();
       await rename(temporary, destination);
     } catch (error) {
       await rm(temporary, { force: true }).catch(() => undefined);
@@ -788,11 +912,17 @@ async function authoringResponse(
   try {
     return await responseJson(response);
   } catch (error) {
-    if (error instanceof AppError && (
-      error.status === 405 ||
-      (error.status === 404 && ["NOT_FOUND", "INVALID_RESPONSE", "HTTP_ERROR"].includes(error.code)) ||
-      (legacyJobRoute && error.status === 400 && error.code === "INVALID_JOB_ID")
-    ))
+    if (
+      error instanceof AppError &&
+      (error.status === 405 ||
+        (error.status === 404 &&
+          ["NOT_FOUND", "INVALID_RESPONSE", "HTTP_ERROR"].includes(
+            error.code,
+          )) ||
+        (legacyJobRoute &&
+          error.status === 400 &&
+          error.code === "INVALID_JOB_ID"))
+    )
       throw new AppError(
         "AUTHORING_UNAVAILABLE",
         "This server does not support the requested Local MCP authoring operation. Update the server or use its Web editor or Remote MCP.",
@@ -832,9 +962,12 @@ function throwFromValue(status: number, value: unknown): never {
               previewErrorCode: error.previewErrorCode,
               retryable: error.retryable,
             }
-          : error.code === "DRAFT_VERSION_CONFLICT" &&
-              (error.currentVersion === null || typeof error.currentVersion === "number" &&
-                Number.isSafeInteger(error.currentVersion) && error.currentVersion >= 0)
+          : (error.code === "DRAFT_VERSION_CONFLICT" ||
+              error.code === "DOCUMENT_CONDITIONS_CONFLICT") &&
+              (error.currentVersion === null ||
+                (typeof error.currentVersion === "number" &&
+                  Number.isSafeInteger(error.currentVersion) &&
+                  error.currentVersion >= 0))
             ? { currentVersion: error.currentVersion }
             : undefined,
       );

@@ -40,19 +40,20 @@ Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoek
 
 > [!DETAILS] Tools en technische details
 >
-> | Categorie | Tools |
-> | --- | --- |
-> | Profiel | `get_profile` |
-> | Bron | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref` |
+> | Categorie            | Tools                                                                                                                                                                                                                 |
+> | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | Profiel              | `get_profile`                                                                                                                                                                                                         |
+> | Bron                 | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Opgeslagen projecten | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
-> | Renderen | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render` |
-> | Controle | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts` |
-> | Omgeving | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts` |
+> | Renderen             | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
+> | Controle             | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
+> | Omgeving             | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identiteit en rechten.** `get_profile` retourneert alleen een stabiel, ondoorzichtig ID van de aangemelde gebruiker. Dit blijft hetzelfde bij tokenvernieuwing en opnieuw verbinden en bevat geen e-mailadres of weergavenaam. Elke tool vermeldt zijn OAuth-scopes in de lijst en controleert ze bij uitvoering.
 > - **Invoer maken en limieten**
 >   - Roep voor een kleine set bestanden `create_source` aan met tekst of base64. De maxima zijn 4 MiB totaal, 1 MiB per bestand en 100 bestanden. Lagere serverlimieten hebben voorrang. Ook de uiteindelijke ZIP wordt gecontroleerd.
 >   - Reserveer een grotere ZIP met `begin_source_upload`, stuur base64-delen van maximaal 512 KiB met `upload_source_chunk` op volgorde van offset en sluit af met `finalize_source_upload`. De standaardlimieten zijn 20 MiB per ZIP, 100 MiB uitgepakt, 500 bestanden en 20 MiB per bestand. Onvoltooide uploads verlopen na 10 minuten. Raadpleeg `get_renderer_capabilities` voor de directe limieten `directBytes`, `directFiles`, `directFileBytes` en de ZIP-limieten `uploadBytes`, `files`, `fileBytes`.
+>   - Als een bestandswijziging in een revisie de groottelimiet overschrijdt, vermeldt de fout de limiet in bytes en verwijst deze naar uploaden in delen. Als `finalize_source_upload` een ZIP weigert wegens overschrijding van een limiet, worden de reservering en de delen direct verwijderd.
 >   - `update_source_file` en `delete_source_file` behouden de eerdere invoer en geven een nieuwe onveranderlijke revisie terug. Invoer uit Remote MCP is rechtstreeks te renderen met `sourceId`. Gebruik `create_source_ref` alleen om een `sourceRef` te maken als je toegang voor dezelfde eigenaar gedurende 15 minuten wilt overdragen aan een andere interface.
 > - **Projecten en revisies.** Maak het doelproject met `create_project` en sla de voorbereide invoer als vaste revisie op met `attach_project_revision`. Bewerk met `update_project_file` of `delete_project_file` om nieuwe invoer en een nieuwe revisie samen op te slaan en de vorige te behouden. `render_project_revision` maakt een conversie die in de geschiedenis verschijnt. De gebruiker deelt deze projecten met de webapp, CLI en openbare API. Dit is te combineren met tijdelijke invoer en taken. Verwijder alleen op uitdrukkelijk verzoek van de gebruiker.
 > - **Vroege PDF en nieuwe SVG-pogingen.** Download de PDF zodra deze definitief is. `stages.pdf` en `stages.svg` beschrijven de afzonderlijke fasen, de taakstatus het totale resultaat. Mislukt alleen SVG, dan herhaalt `retry_svg_render` de extractie met behoud van de PDF, het taak-ID en de invoer. Gebruik dezelfde `idempotencyKey` bij het nogmaals versturen van hetzelfde verzoek en een andere voor een nieuwe poging. Er zijn maximaal 8 pogingen inclusief de eerste en de bewaartermijn van de PDF wordt niet verlengd. Gebruik `retry_render` voor oudere taken zonder controlepunt. Geef in `get_render_diagnostics` voor `stage` de waarde `pdf` of `svg` op om het logboek van die fase te lezen. Zonder instelling krijgt de SVG-fout voorrang.
@@ -87,18 +88,24 @@ Gebruik `n624-latex setup repair` om ongewijzigde registraties van het downloadb
 
 ## Local MCP-tools {#local-mcpのツール}
 
-| Tool | Bewerking |
-| --- | --- |
-| `upload_source` | Een map of ZIP als invoer voorbereiden |
-| `create_render_job` | Een taak maken met `sourceId + entrypoint` en eventueel SVG aanvragen via `outputs` |
-| `render_project` | Invoer voorbereiden, converteren en downloaden in één aanroep, met optionele SVG via `outputs` |
-| `list_projects` / `get_project` / `get_project_revision_jobs` | Projecten, revisies en taakgeschiedenis opvragen |
-| `create_project` / `rename_project` / `delete_project` | Opgeslagen projecten beheren |
-| `attach_project_revision` / `render_project_revision` | Geüploade invoer opslaan en een taak maken vanuit een vaste revisie |
-| `get_render_status` | Taakstatus opvragen |
-| `download_render_artifacts` | PDF, SVG, logboeken en gestructureerde fouten downloaden |
-| `cancel_render` | Een actieve taak annuleren |
-| `delete_render` | Een voltooide taak verwijderen |
+| Tool                                                                                                       | Bewerking                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `upload_source`                                                                                            | Een map of ZIP als invoer voorbereiden                                                                                          |
+| `create_render_job`                                                                                        | Een taak maken met `sourceId + entrypoint` en eventueel SVG aanvragen via `outputs`                                             |
+| `render_project`                                                                                           | Invoer voorbereiden, converteren en downloaden in één aanroep, met optionele SVG via `outputs`                                  |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Projecten, revisies en taakgeschiedenis opvragen                                                                                |
+| `create_project` / `rename_project` / `delete_project`                                                     | Opgeslagen projecten beheren                                                                                                    |
+| `attach_project_revision` / `render_project_revision`                                                      | Geüploade invoer opslaan en een taak maken vanuit een vaste revisie                                                             |
+| `get_render_status`                                                                                        | Taakstatus opvragen                                                                                                             |
+| `get_renderer_capabilities` / `list_authoring_profiles`                                                    | De renderomgeving en auteursprofielen bekijken (`render:create`)                                                                |
+| `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | Pakketten en lettertypen controleren of zoeken (`render:create`)                                                                |
+| `check_document_requirements` / `probe_document_requirements`                                              | Documentvereisten controleren of een testrun inplannen (`render:create`)                                                        |
+| `retry_render` / `retry_svg_render`                                                                        | De hele taak of alleen de SVG-stap opnieuw uitvoeren (`render:create`)                                                          |
+| `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Diagnostiek, logfragmenten en het manifest van een eigen taak lezen (`render:read:own`)                                         |
+| `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF-voorbeelden bijsnijden of groeperen, posities opzoeken met SyncTeX of inspectierapporten vergelijken (`render:pdf:inspect`) |
+| `download_render_artifacts`                                                                                | PDF, SVG, logboeken en gestructureerde fouten downloaden                                                                        |
+| `cancel_render`                                                                                            | Een actieve taak annuleren                                                                                                      |
+| `delete_render`                                                                                            | Een voltooide taak verwijderen                                                                                                  |
 
 > [!DETAILS] Conventies voor Local MCP-tools
 >

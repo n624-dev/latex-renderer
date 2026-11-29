@@ -1,4 +1,3 @@
-import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import { synchronizeDisplayLocale } from "../../browser-locale.js";
@@ -10,13 +9,15 @@ import { createSystem } from "./system.js";
 import { createTex } from "./tex.js";
 import { createUpdates } from "./updates.js";
 import { createUsers } from "./users.js";
+import type { AdminIdentity, AdminInput, AdminView } from "./view.js";
 
 type AdminCatalog = Readonly<Record<AdminMessage, string>>;
-type Identity = {
-  role: "admin" | "owner";
-  displayName?: string;
-  displayLocale?: DisplayLocale | null;
-};
+
+// Give the legacy JavaScript factory the same typed boundary as the other views.
+const createSystemView: (view: AdminView) => {
+  system: () => Promise<void>;
+  audit: () => Promise<void>;
+} = createSystem;
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -52,8 +53,9 @@ export function installAdmin(catalog: AdminCatalog): void {
   const updated = document.querySelector<HTMLElement>("#updated");
   if (!out || !err || !ok || !identity || !updated) return;
 
-  const me: Identity = { role: "admin" };
+  const me: AdminIdentity = { role: "admin" };
   let csrfToken = "";
+  let loadGeneration = 0;
 
   const showError = (error: unknown) => {
     err.textContent = error instanceof Error ? error.message : String(error);
@@ -93,10 +95,11 @@ export function installAdmin(catalog: AdminCatalog): void {
     return value;
   }
 
-  const input = { adminMessage, out, err, ok, me, request };
+  const input: AdminInput = { adminMessage, out, err, ok, me, request };
   const controls = createControls({ ...input, refreshPage: () => load() });
-  const context = { ...input, ...controls };
+  const context: AdminView = { ...input, ...controls };
   const jobs = createJobs(context);
+  const { keys, invalidateKeys } = createKeys(context);
   const pages: Readonly<Record<string, () => Promise<void>>> = {
     dashboard: createDashboard({
       ...context,
@@ -104,21 +107,24 @@ export function installAdmin(catalog: AdminCatalog): void {
       jobLabel: jobs.jobLabel,
     }).dashboard,
     ...createUsers(context),
-    ...createKeys(context),
+    keys,
     jobs: jobs.jobs,
     sources: jobs.sources,
     tex: createTex(context).texEnvironment,
     ...createUpdates(context),
-    ...createSystem(context),
+    ...createSystemView(context),
   };
 
   const load = async () => {
+    const generation = ++loadGeneration;
+    invalidateKeys();
     err.textContent = "";
     try {
       const response = await fetch("/auth/session", {
         credentials: "same-origin",
         cache: "no-store",
       });
+      if (generation !== loadGeneration) return;
       if (response.status === 401) {
         location.replace(
           "/login/?return_to=" +
@@ -127,11 +133,13 @@ export function installAdmin(catalog: AdminCatalog): void {
         return;
       }
       const session: unknown = await response.json();
+      if (generation !== loadGeneration) return;
       const token = asRecord(session)?.csrfToken;
       if (!response.ok || typeof token !== "string" || !token)
         throw new Error(messageFrom(session, adminMessage("couldNotSignIn")));
       csrfToken = token;
       const person = asRecord(await request("/me"));
+      if (generation !== loadGeneration) return;
       if (person?.role !== "admin" && person?.role !== "owner")
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       me.role = person.role;
@@ -168,16 +176,19 @@ export function installAdmin(catalog: AdminCatalog): void {
       const page = document.body.dataset.page ?? "dashboard";
       const render = Object.hasOwn(pages, page) ? pages[page] : pages.dashboard;
       await render?.();
+      if (generation !== loadGeneration) return;
       updated.textContent =
         adminMessage("refresh") +
         " " +
         new Date().toLocaleTimeString(document.documentElement.lang || "en");
     } catch (error) {
-      showError(error);
+      if (generation === loadGeneration) showError(error);
     }
   };
 
   const stop = () => {
+    loadGeneration++;
+    invalidateKeys();
     controls.stopManagerWatch();
     controls.closeAdminDialog();
   };
