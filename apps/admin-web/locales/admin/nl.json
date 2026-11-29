@@ -45,6 +45,7 @@
   "apiKeys": "API-sleutels",
   "appUpdateScope": "{scope}: app-updates bekijken of handelingen aanvragen. Alleen eigenaren mogen het beleid wijzigen, verversen, updates toepassen of terugdraaien. De reden wordt altijd vastgelegd.",
   "applicationUpdate": "Applicatie-update",
+  "applicationUpdateInterrupted": "De applicatie-update is onderbroken",
   "applicationUpdateOperationFailed": "Applicatie-update: bewerking mislukt.",
   "applicationUpdateOperationStarted": "Applicatie-update: bewerking gestart.",
   "applicationUpdatePolicySaved": "Het updatebeleid van de applicatie is opgeslagen.",
