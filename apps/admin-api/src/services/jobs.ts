@@ -8,10 +8,9 @@ import {
   registerReservedRender,
   registerWholeRenderRetry,
   requireReadyRenderSource,
-  assertMinimumFreeStorage,
   assertSourceWritable,
   createSourceReference,
-  assertUserStorageQuota,
+  registerReservedSource,
   type JobRow,
   type RenderIdentityRow,
 } from "@latex-renderer/database";
@@ -516,54 +515,29 @@ export class AdminJobsService {
       nonce,
     });
     try {
-      this.deps.database.transaction(() => {
-        assertMinimumFreeStorage(
-          this.deps.storageRoot,
-          this.deps.minFreeStorageBytes,
-          this.deps.readFreeStorageBytes,
-        );
-        assertUserStorageQuota(
-          this.deps.database,
-          identity.user_id,
-          this.deps.maxUserStorageBytes,
-          input.size,
-        );
-        assertSourceWritable(this.deps.database);
-        this.deps.database.sources.insertReserved({
-          id: sourceId,
+      registerReservedSource(
+        this.deps.database,
+        {
+          maxUserStorageBytes: this.deps.maxUserStorageBytes,
+          freeStorage: this.deps,
+        },
+        {
+          sourceId,
           ownerUserId: identity.user_id,
           size: input.size,
           sha256: input.sha256,
-          storageKey: `sources/${sourceId}/source.zip`,
+          nonce,
           timestamp,
           expiresAt,
-        });
-        this.deps.database.security.insertSourceNonce(
-          nonce,
-          sourceId,
-          expiresAt,
-        );
-        this.deps.database.security.insertIdempotency({
-          actorType: actor.type,
-          actorId: actor.id,
-          operation: "admin.source.create",
-          keyHash,
-          requestHash,
-          resourceId: sourceId,
-          responseCode: 201,
-          expiresAt,
-          createdAt: timestamp,
-        });
-        this.deps.database.audit({
-          actorType: actor.type,
-          actorId: actor.id,
-          action: "source.reserved",
-          targetType: "source",
-          targetId: sourceId,
-          result: "success",
-          metadata: { size: input.size, sha256: input.sha256 },
-        });
-      });
+          idempotency: {
+            actorType: actor.type,
+            actorId: actor.id,
+            operation: "admin.source.create",
+            keyHash,
+            requestHash,
+          },
+        },
+      );
     } catch (caught) {
       const raced = this.deps.database.security.idempotency(
         actor.type,
