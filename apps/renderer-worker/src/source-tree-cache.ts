@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
+import { renderManifestInputFileLimit } from "@latex-renderer/contracts";
 import type {
   RendererDatabase,
   SourceTreeRow,
@@ -19,6 +20,7 @@ import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import {
   captureValidatedSourceTree,
   extractValidatedSourceFiles,
+  hashValidatedSourceFile,
   validateAndExtract,
   verifyValidatedSourceTree,
   type VerifiedSourceTree,
@@ -64,15 +66,63 @@ export async function recoverSourceTreeReaders(db: RendererDatabase) {
   }
 }
 
-/** Uses a fully validated per-attempt input on a miss. Promotion is a same-FS
- * rename, never another full copy; only published, owner-bound trees can hit. */
+type PreparedSource = { input: string; release: () => void; hit: boolean };
+type PreparedSourceTree = PreparedSource & {
+  files: readonly { path: string; sha256?: string }[];
+};
+
 export async function prepareSourceInput(
   db: RendererDatabase,
   config: WorkerConfig,
   job: WorkerJobRow,
   archive: string,
   destination: string,
-): Promise<{ input: string; release: () => void; hit: boolean }> {
+): Promise<PreparedSource> {
+  const { input, release, hit, files } = await prepareSourceTree(
+    db,
+    config,
+    job,
+    archive,
+    destination,
+  );
+  try {
+    if (db.jobs.inputFileHashes(job.id) === null) {
+      const limit = renderManifestInputFileLimit;
+      const selected = files
+        .toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+        .slice(0, limit);
+      const hashes: { path: string; sha256: string }[] = [];
+      for (const { path, sha256 } of selected)
+        hashes.push({
+          path,
+          sha256: sha256 ?? (await hashValidatedSourceFile(input, path)),
+        });
+      db.jobs.recordInputFileHashes(
+        job.id,
+        config.workerId,
+        job.lease_generation,
+        {
+          files: hashes,
+          truncated: files.length > limit,
+        },
+      );
+    }
+    return { input, release, hit };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+/** Uses a fully validated per-attempt input on a miss. Promotion is a same-FS
+ * rename, never another full copy; only published, owner-bound trees can hit. */
+async function prepareSourceTree(
+  db: RendererDatabase,
+  config: WorkerConfig,
+  job: WorkerJobRow,
+  archive: string,
+  destination: string,
+): Promise<PreparedSourceTree> {
   const canonicalRoot = await realpath(config.storageRoot);
   const limits = limitsFor(config);
   const owner = db.jobs.get(job.id)?.user_id;
@@ -159,7 +209,12 @@ export async function prepareSourceInput(
         { ...limits, maxExtractedBytes: remaining },
       );
     }
-    return { input: destination, release: () => {}, hit: false };
+    return {
+      input: destination,
+      release: () => {},
+      hit: false,
+      files: draft.files.map(({ path }) => ({ path })),
+    };
   }
   const source =
     job.source_id === null
@@ -226,13 +281,19 @@ export async function prepareSourceInput(
           (await realpath(input)) !== input
         )
           throw new Error("Unsafe Source tree path");
+        const manifest = JSON.parse(row.manifest_json) as VerifiedSourceTree;
         await verifyValidatedSourceTree(
           input,
-          JSON.parse(row.manifest_json) as VerifiedSourceTree,
+          manifest,
           limits,
           job.entrypoint,
         );
-        return { input, release: releaseFor(row), hit: true };
+        return {
+          input,
+          release: releaseFor(row),
+          hit: true,
+          files: manifest.files,
+        };
       } catch {
         db.sourceTrees.invalidate(row.id);
         releaseFor(row)();
@@ -251,14 +312,17 @@ export async function prepareSourceInput(
       limits,
       job.entrypoint,
     ),
-    fallback = { input: destination, release: () => {}, hit: false };
-  if (!eligible) return fallback;
-  let manifest: VerifiedSourceTree;
-  try {
-    manifest = await captureValidatedSourceTree(destination, extracted, limits);
-  } catch {
-    return fallback;
-  }
+    privateInput = { input: destination, release: () => {}, hit: false };
+  const manifest = eligible
+    ? await captureValidatedSourceTree(destination, extracted, limits).catch(
+        () => undefined,
+      )
+    : undefined;
+  const fallback = {
+    ...privateInput,
+    files: manifest?.files ?? extracted.paths.map((path) => ({ path })),
+  };
+  if (manifest === undefined || !eligible) return fallback;
   const manifestJson = JSON.stringify(manifest),
     fs = await statfs(destination),
     block = fs.bsize;
@@ -330,7 +394,12 @@ export async function prepareSourceInput(
     await rename(destination, input);
     moved = true;
     db.sourceTrees.publish(row.id);
-    return { input, release: releaseFor(row), hit: false };
+    return {
+      input,
+      release: releaseFor(row),
+      hit: false,
+      files: manifest.files,
+    };
   } catch (error) {
     try {
       if (moved) await rename(input, destination);

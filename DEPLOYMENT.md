@@ -15,9 +15,10 @@ adds temporary, owner-scoped PDF attachment inspection. Migration 030 pins the
 inputs used for Draft PDF positioning. Migration 031 tracks pending PDF
 inspection retries. Migration 032 records the API key identity across routine
 rotations. Migration 033 records direct saved-file edits in revision history.
+Migration 034 stores bounded per-file hashes for the render manifest.
 Run the backup, restore test and migration preflight before deploying all
-application services together. Verify schema 33 after startup. See
-[the migration notes](MIGRATIONS.md#migration-033-direct-revision-change-history).
+application services together. Verify schema 34 after startup. See
+[the migration notes](MIGRATIONS.md#migration-034-render-manifest-input-hashes).
 
 Draft previews are subject to the regular artifact lifetime. The cleanup timer
 keeps up to three completed previews and targets 32 MiB of retained preview

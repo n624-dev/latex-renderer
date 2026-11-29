@@ -4,6 +4,7 @@ import {
   type JobRow,
   type RendererDatabase,
 } from "@latex-renderer/database";
+import { sha256Hex } from "@latex-renderer/shared";
 
 export interface RenderJobSummary {
   id: string;
@@ -134,6 +135,17 @@ export function renderJobManifest(
     retentionHours,
     publicOrigin,
   );
+  const reproducibility = database.jobs.reproducibility(jobId) ?? null;
+  const settingsFingerprint = sha256Hex(
+    JSON.stringify([
+      "render-settings-v1",
+      row.engine,
+      [...summary.outputs].sort(),
+      reproducibility && [reproducibility.mode, reproducibility.epochSeconds],
+      row.runtime_digest,
+      row.entrypoint,
+    ]),
+  );
   return {
     schemaVersion: 1 as const,
     jobId,
@@ -146,6 +158,8 @@ export function renderJobManifest(
       : database.drafts.isPreviewJob(jobId)
         ? ("draft_manifest" as const)
         : ("unknown" as const),
+    inputFiles: database.jobs.inputFileHashes(jobId),
+    settingsFingerprint,
     entrypoint: row.entrypoint,
     engine: row.engine,
     runtimeDigest: row.runtime_digest,
@@ -163,7 +177,7 @@ export function renderJobManifest(
       finishedAt: row.completed_at,
     },
     workerObservations: database.jobs.stageObservations(jobId),
-    reproducibility: database.jobs.reproducibility(jobId) ?? null,
+    reproducibility,
     pdfSvgMatch: "not_checked" as const,
   };
 }

@@ -9,6 +9,7 @@ import {
   projectRevisionChangeSchema,
   projectReviewChecksSchema,
   renderEngineSchema,
+  renderManifestInputFilesSchema,
   renderReproducibilitySchema,
   diagnosticCoverageSchema,
   pdfCropRequestSchema,
@@ -932,6 +933,19 @@ function rendererMcpRenderToolDefinitions(
             sourceId: z.string().nullable(),
             inputSha256: z.string(),
             inputKind: z.enum(["source_zip", "draft_manifest", "unknown"]),
+            inputFiles: renderManifestInputFilesSchema
+              .nullable()
+              .optional()
+              .describe(
+                "Recorded input file hashes in path order, or null when unavailable.",
+              ),
+            settingsFingerprint: z
+              .string()
+              .regex(/^[a-f0-9]{64}$/)
+              .optional()
+              .describe(
+                "SHA-256 of the recorded engine, outputs, date profile, Runtime digest and entrypoint.",
+              ),
             entrypoint: z.string(),
             engine: renderEngineSchema,
             runtimeDigest: z.string().nullable(),
