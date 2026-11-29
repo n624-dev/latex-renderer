@@ -191,6 +191,26 @@ describe("documentation implementation contracts", () => {
     );
   });
 
+  it("documents the Admin Web limits for ZIPs generated from grouped files", () => {
+    const row = read("RESOURCE_LIMITS.md")
+      .split("\n")
+      .find((line) => line.startsWith("| Admin Web, ZIP,"));
+    const transportLimits = row?.split("|")[3];
+
+    expect(transportLimits).toContain(
+      "Deflate-compressed ZIP with one entry per file.",
+    );
+    expect(transportLimits).toContain(
+      "The count must fit `maxFileCount`, `maxZipEntries`, and the browser ceiling of 65,534 entries.",
+    );
+    expect(transportLimits).toContain(
+      "Uncompressed bytes are capped at `maxUploadBytes` per file and `maxExtractedBytes` in total.",
+    );
+    expect(transportLimits).toContain(
+      "The generated archive, including ZIP headers, must fit `maxUploadBytes` and the browser ceiling of 4,294,967,294 bytes.",
+    );
+  });
+
   it("keeps the operations service list aligned with deployment", () => {
     const deployment = read("DEPLOYMENT.md");
     const blockStart = deployment.indexOf("sudo systemctl enable --now");
