@@ -15,6 +15,7 @@ import yauzl, { type Entry, type ZipFile } from "yauzl";
 import { AppError } from "@latex-renderer/shared";
 export {
   captureValidatedSourceTree,
+  hashValidatedSourceFile,
   verifyValidatedSourceTree,
   type VerifiedSourceTree,
 } from "./verified-tree.js";

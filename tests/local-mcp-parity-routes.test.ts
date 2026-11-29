@@ -380,6 +380,7 @@ describe("Local MCP parity Internal API routes", () => {
           sourceId,
           pdfSha256,
           inputKind: "source_zip",
+          inputFiles: null,
           schemaVersion: 1,
         },
       ],
@@ -414,6 +415,58 @@ describe("Local MCP parity Internal API routes", () => {
         )
       ).status,
     ).toBe(400);
+  });
+
+  it("fingerprints recorded settings independently of input identity and output order", async () => {
+    const f = await fixture();
+    async function fingerprint() {
+      const response = await f.request(
+        f.successor.token,
+        "GET",
+        `/jobs/${jobId}/manifest`,
+      );
+      expect(response.status).toBe(200);
+      const { settingsFingerprint } = (await response.json()) as {
+        settingsFingerprint: string;
+      };
+      return settingsFingerprint;
+    }
+    const original = await fingerprint();
+    expect(original).toMatch(/^[a-f0-9]{64}$/);
+    f.database.raw
+      .prepare("UPDATE jobs SET outputs_json=?,source_sha256=? WHERE id=?")
+      .run('["svg","pdf"]', "c".repeat(64), jobId);
+    expect(await fingerprint()).toBe(original);
+
+    for (const [update, before, after] of [
+      ["engine=?", "lualatex", "xelatex"],
+      ["outputs_json=?", '["svg","pdf"]', '["pdf"]'],
+      ["runtime_digest=?", null, runtimeDigest],
+      ["entrypoint=?", "main.tex", "chapter.tex"],
+    ] as const) {
+      const statement = f.database.raw.prepare(
+        `UPDATE jobs SET ${update} WHERE id=?`,
+      );
+      statement.run(after, jobId);
+      expect(await fingerprint()).not.toBe(original);
+      statement.run(before, jobId);
+      expect(await fingerprint()).toBe(original);
+    }
+
+    f.database.jobs.setReproducibility(jobId, "fixed", 1_700_000_000);
+    const fixed = await fingerprint();
+    expect(fixed).not.toBe(original);
+    f.database.raw
+      .prepare("UPDATE job_reproducibility SET mode='latest' WHERE job_id=?")
+      .run(jobId);
+    const latest = await fingerprint();
+    expect(latest).not.toBe(fixed);
+    f.database.raw
+      .prepare(
+        "UPDATE job_reproducibility SET epoch_seconds=epoch_seconds+1 WHERE job_id=?",
+      )
+      .run(jobId);
+    expect(await fingerprint()).not.toBe(latest);
   });
 
   it("queues distinct PDF crops, sheets and SyncTeX queries and compares reports only after authorizing both jobs", async () => {
