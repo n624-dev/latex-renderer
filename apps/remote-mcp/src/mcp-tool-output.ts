@@ -53,10 +53,14 @@ export function modelReadableContent(
         ...(typeof changes.revisionId === "string"
           ? [
               `Saved changes for ${changes.revisionId}. Next offset ${String(nullableNumber(changes.nextOffset))}.`,
-              ...recordArray(changes.items).map(
-                (change) =>
-                  `Draft version ${numberField(change, "draftVersion")}, parent ${nullableString(change.parentRevisionId) ?? "none"}. ${quoted(stringField(change, "description"))}`,
-              ),
+              ...recordArray(changes.items).map((change) => {
+                const draftVersion = nullableNumber(change.draftVersion);
+                const edit =
+                  draftVersion === null
+                    ? "Direct file edit"
+                    : `Draft version ${draftVersion}`;
+                return `${edit}, parent ${nullableString(change.parentRevisionId) ?? "none"}, conditions version ${nullableNumber(change.conditionsVersion) ?? "none"}. ${quoted(stringField(change, "description"))}`;
+              }),
             ]
           : []),
       ]);
