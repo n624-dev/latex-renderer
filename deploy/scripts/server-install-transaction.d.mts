@@ -137,6 +137,7 @@ export function applyInstallation(
   host: InstallationHost,
   envelope: unknown,
   credentials: unknown,
+  verifyQuiesced?: (before: InstallationFiles) => void | Promise<void>,
 ): Promise<{ installed: boolean; unchanged?: boolean }>;
 export function recoverInstallation(
   store: InstallationStore,
