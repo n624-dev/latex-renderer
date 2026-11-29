@@ -31,6 +31,7 @@ import {
   CLIENT_VERSION,
   PUBLIC_ORIGIN,
   credentialUrl,
+  readApiKeyReceipt,
   type ResourceLimits,
 } from "@latex-renderer/shared";
 import { adminApiBaseUrl } from "./base-url.js";
@@ -397,10 +398,11 @@ keys
   .action(
     async (o: { serviceAccount: string; name: string; scope: string[] }) =>
       print(
-        await request(
-          "POST",
-          `/service-accounts/${o.serviceAccount}/api-keys`,
+        await issueApiKey(
+          `/service-accounts/${encodeURIComponent(o.serviceAccount)}/api-keys`,
           { name: o.name, scopes: o.scope },
+          "created",
+          `Match the key name ${JSON.stringify(o.name)}, service account ${JSON.stringify(o.serviceAccount)}, and creation time.`,
         ),
       ),
   );
@@ -416,7 +418,14 @@ keys
   .argument("<id>")
   .requiredOption("--yes")
   .action(async (id: string) =>
-    print(await request("POST", `/api-keys/${id}/rotate`, {})),
+    print(
+      await issueApiKey(
+        `/api-keys/${encodeURIComponent(id)}/rotate`,
+        {},
+        "rotated",
+        `Match the audit metadata field replaces to the original key ID ${JSON.stringify(id)}. Use the entry's target ID for the new key.`,
+      ),
+    ),
   );
 
 const maintenance = program.command("maintenance");
@@ -1064,8 +1073,17 @@ async function request(
   body?: unknown,
   extraHeaders: Readonly<Record<string, string>> = {},
   signal?: AbortSignal,
+  receiptGuidance?: string,
 ): Promise<unknown> {
-  const response = await adminFetch(method, path, body, extraHeaders, signal);
+  const pending = fetch(
+    ...(await prepareAdminRequest(method, path, body, extraHeaders, signal)),
+  );
+  return receiptGuidance === undefined
+    ? readAdminResponse(await pending)
+    : readApiKeyReceipt(pending, readAdminResponse, receiptGuidance);
+}
+
+async function readAdminResponse(response: Response): Promise<unknown> {
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok)
     throw new AppError(
@@ -1074,6 +1092,19 @@ async function request(
       response.status,
     );
   return value;
+}
+
+function issueApiKey(
+  path: string,
+  body: unknown,
+  action: "created" | "rotated",
+  match: string,
+) {
+  const guidance =
+    "API key receipt is uncertain. The server may have issued a key. Before retrying, use an active admin credential to check recent entries with " +
+    `audit list --action api_key.${action} --result success. ${match} ` +
+    "Verify the new key with api-keys get <id>, revoke it with api-keys revoke <id> --yes, then issue a fresh key with api-keys create.";
+  return request("POST", path, body, {}, undefined, guidance);
 }
 
 interface SourceRenderOptions {
@@ -1106,13 +1137,13 @@ function adminBaseUrl(): URL {
   );
 }
 
-async function adminFetch(
+async function prepareAdminRequest(
   method: string,
   path: string,
   body?: unknown,
   extraHeaders: Readonly<Record<string, string>> = {},
   signal?: AbortSignal,
-): Promise<Response> {
+): Promise<[URL, RequestInit]> {
   const base = adminBaseUrl();
   const accessId = process.env.CF_ACCESS_CLIENT_ID,
     accessSecret = process.env.CF_ACCESS_CLIENT_SECRET;
@@ -1122,23 +1153,27 @@ async function adminFetch(
       "Configure both Cloudflare Access service-token fields, or neither for Standalone",
       400,
     );
-  return fetch(new URL(`${ADMIN_API_PREFIX}${path}`, base), {
-    method,
-    headers: {
-      Authorization: `Bearer ${await loadKey()}`,
-      ...(accessId && accessSecret
-        ? {
-            "CF-Access-Client-Id": accessId,
-            "CF-Access-Client-Secret": accessSecret,
-          }
-        : {}),
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      ...extraHeaders,
+  const url = new URL(`${ADMIN_API_PREFIX}${path}`, base);
+  return [
+    url,
+    {
+      method,
+      headers: {
+        Authorization: `Bearer ${await loadKey()}`,
+        ...(accessId && accessSecret
+          ? {
+              "CF-Access-Client-Id": accessId,
+              "CF-Access-Client-Secret": accessSecret,
+            }
+          : {}),
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...extraHeaders,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      redirect: "error",
+      ...(signal === undefined ? {} : { signal }),
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    redirect: "error",
-    ...(signal === undefined ? {} : { signal }),
-  });
+  ];
 }
 
 async function download(path: string, destination: string): Promise<void> {
@@ -1146,12 +1181,14 @@ async function download(path: string, destination: string): Promise<void> {
     join(dirname(destination), ".latex-renderer-download-"),
   );
   try {
-    const response = await adminFetch(
-      "GET",
-      path,
-      undefined,
-      {},
-      AbortSignal.timeout(30 * 60_000),
+    const response = await fetch(
+      ...(await prepareAdminRequest(
+        "GET",
+        path,
+        undefined,
+        {},
+        AbortSignal.timeout(30 * 60_000),
+      )),
     );
     if (!response.ok) {
       const value: unknown = await response.json().catch(() => null);
