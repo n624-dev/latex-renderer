@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
 import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-script.js";
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -58,17 +60,25 @@ const job = {
   created_at: "2026-10-19T00:00:00Z",
   retention_expires_at: "2026-10-20T00:00:00Z",
 };
-type JobFixture = Omit<typeof job, "previews"> & {
+type JobArtifactFixture = {
+  open_url: string;
+  download_url?: string;
+  relative_path: string;
+  type: string;
+  size: number;
+  sha256: string;
+};
+type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
+  artifacts: JobArtifactFixture[];
   error_message?: string;
   preview_page_count?: number;
-  previews: Array<{
-    open_url: string;
-    relative_path: string;
-    type: string;
-    size: number;
-    sha256: string;
-  }>;
+  preview_recovery?: PreviewRecovery & { retryUrl: string | null };
+  previews: JobArtifactFixture[];
 };
+const previewPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
+  "base64",
+);
 type BackupPruneResponse =
   | BackupRetentionRun
   | { status: "failed"; warnings: string[] };
@@ -1320,10 +1330,6 @@ it("logs out from the static API documentation with session-specific CSRF", asyn
 it("navigates ungenerated pages, retries a pending PNG and does not fetch untouched pages", async () => {
   const { page, errors, jobState } = await fixture("jobs", `?job=${jobId}`);
   const requested: number[] = [];
-  const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
-    "base64",
-  );
   await page.route("**/admin/api/v1/jobs/*/previews/*", async (route) => {
     const number = Number(/page-(\d+)\.png/.exec(route.request().url())?.[1]);
     requested.push(number);
@@ -1333,7 +1339,7 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
         json: { error: { code: "PREVIEW_PENDING" } },
         headers: { "Retry-After": "2" },
       });
-    else await route.fulfill({ contentType: "image/png", body: png });
+    else await route.fulfill({ contentType: "image/png", body: previewPng });
   });
   jobState.current = {
       ...job,
@@ -1344,7 +1350,7 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
           open_url: `/admin/api/v1/jobs/${jobId}/previews/page-1.png`,
           relative_path: "previews/page-1.png",
           type: "preview",
-          size: png.length,
+          size: previewPng.length,
           sha256: "a".repeat(64),
         },
       ],
@@ -1372,3 +1378,107 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
   expect(await page.locator("#preview-count").textContent()).toBe("2 / 3");
   expect(errors).toEqual([]);
 });
+
+it.each([
+  ["missing", true, "1ページ目のプレビューがありません。"],
+  ["failed", false, "1ページ目のプレビューを生成できませんでした。"],
+  ["failed", true, "1ページ目のプレビューを生成できませんでした。"],
+] as const)(
+  "shows a %s first-page preview (retry available: %s) alongside the PDF",
+  async (state, retryable, notice) => {
+    const { page, errors, mutations, jobState } = await fixture(
+      "jobs",
+      `?job=${jobId}`,
+    );
+    const jobPath = `/admin/api/v1/jobs/${jobId}`;
+    const pdfUrl = `${jobPath}/artifacts/result.pdf`;
+    const previewUrl = `${jobPath}/previews/page-1.png`;
+    const retryUrl = previewUrl + "?retry=fixture";
+    const requested: string[] = [];
+    await page.route(`**${jobPath}/previews/*`, async (route) => {
+      const request = route.request();
+      requested.push(request.url());
+      expect(request.method()).toBe("GET");
+      if (requested.length === 1) {
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: "PREVIEW_PENDING" } },
+          headers: { "Retry-After": "2" },
+        });
+        return;
+      }
+      delete jobState.current.preview_recovery;
+      jobState.current.previews = [
+        {
+          open_url: previewUrl,
+          download_url: previewUrl,
+          relative_path: "previews/page-1.png",
+          type: "preview",
+          size: previewPng.length,
+          sha256: createHash("sha256").update(previewPng).digest("hex"),
+        },
+      ];
+      await route.fulfill({ contentType: "image/png", body: previewPng });
+    });
+    jobState.current = {
+      ...job,
+      status: "succeeded",
+      artifacts: [
+        {
+          type: "pdf",
+          relative_path: "result.pdf",
+          size: 100,
+          sha256: "a".repeat(64),
+          download_url: pdfUrl,
+          open_url: pdfUrl + "?disposition=inline",
+        },
+      ],
+      preview_page_count: 1,
+      preview_recovery: {
+        page: 1,
+        state,
+        retryable,
+        errorCode: state === "failed" ? "PREVIEW_CONVERSION_FAILED" : null,
+        retryUrl: retryable ? retryUrl : null,
+      },
+    };
+    await page.locator("#refresh").click();
+
+    const message = page.locator("#preview-message");
+    const img = page.locator("#job-preview");
+    const retry = page.getByRole("button", { name: "プレビューを再試行" });
+    const pdf = page.getByRole("link", { name: "PDFを開く" });
+    const save = page.getByRole("button", { name: "PDFを保存" });
+    await expect.poll(() => message.textContent()).toBe(notice);
+    expect(await img.isHidden()).toBe(true);
+    expect(await pdf.isVisible()).toBe(true);
+    expect(await pdf.getAttribute("href")).toBe(pdfUrl + "?disposition=inline");
+    expect(await save.isEnabled()).toBe(true);
+    expect(requested).toEqual([]);
+    expect(await page.locator("body").innerHTML()).not.toContain(retryUrl);
+
+    if (retryable) {
+      await retry.click();
+      await expect
+        .poll(() => message.textContent())
+        .toBe("プレビュー生成を待っています…");
+      expect(await retry.isDisabled()).toBe(true);
+      expect(await pdf.isVisible()).toBe(true);
+
+      await img.waitFor({ state: "visible", timeout: 5_000 });
+      expect(
+        await img.evaluate((node: HTMLImageElement) => node.naturalWidth),
+      ).toBeGreaterThan(0);
+      expect(await img.getAttribute("src")).toMatch(/^blob:/);
+      expect(await message.textContent()).toBe("");
+      expect(await retry.count()).toBe(0);
+      expect(await pdf.isVisible()).toBe(true);
+      expect(requested).toEqual([origin + retryUrl, origin + retryUrl]);
+      expect(page.url()).toBe(`${origin}/admin/jobs/?job=${jobId}`);
+    } else {
+      expect(await retry.count()).toBe(0);
+    }
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
