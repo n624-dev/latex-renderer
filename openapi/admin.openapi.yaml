@@ -755,6 +755,8 @@ paths:
         candidateSlotId and pending. Application and Updater versions are independent.
         lastOperationOutcome reports the application outcome of the last retained
         operation, including interrupted, or null when the record is unavailable.
+        A non-null persistenceError explains why the Update Manager requires
+        recovery before accepting further changes.
         The optional toolchain field reports the Updater's Node.js version and the installed Corepack version when the package metadata is available.
       responses:
         "200": { description: Application update state }
@@ -769,6 +771,8 @@ paths:
             schema: { $ref: "#/components/schemas/ApplicationUpdateRequest" }
       responses:
         "200": { description: Verified release metadata }
+        "409": { description: Updater activation is in progress }
+        "503": { description: Update state could not be saved or requires recovery }
   /updates/policy:
     post:
       summary: Select notification-only or opt-in automatic stable application updates
@@ -786,8 +790,9 @@ paths:
                 mode: { type: string, enum: [notify, automatic] }
                 reason: { $ref: "#/components/schemas/AdminMutationReason" }
       responses:
-        "200": { description: Persisted update policy }
-        "409": { description: An application update operation is active }
+        "200": { description: Durably committed update policy }
+        "409": { description: An application update operation or Updater activation is active }
+        "503": { description: Update state could not be saved or requires recovery }
   /updates/refresh:
     post:
       summary: Check the stable channel and start an update only when automatic mode is enabled
@@ -800,6 +805,8 @@ paths:
       responses:
         "200":
           { description: Up-to-date, unavailable, available, or started result }
+        "409": { description: An application update operation or Updater activation is active }
+        "503": { description: Update state could not be saved or requires recovery }
   /updates/apply:
     post:
       summary: Download, verify, stage, and transactionally deploy an immutable application release
@@ -812,7 +819,8 @@ paths:
               { $ref: "#/components/schemas/ApplicationUpdateApplyRequest" }
       responses:
         "202": { description: Application update operation accepted }
-        "409": { description: Another application update operation is active }
+        "409": { description: A conflicting host mutation or Updater activation is active }
+        "503": { description: Update state could not be saved or requires recovery }
   /updates/rollback:
     post:
       summary: Back up current state and redeploy the previous known-good application release
@@ -824,7 +832,8 @@ paths:
             schema: { $ref: "#/components/schemas/AdminMutationReasonRequest" }
       responses:
         "202": { description: Application rollback operation accepted }
-        "409": { description: Another application update operation is active }
+        "409": { description: A conflicting host mutation or Updater activation is active }
+        "503": { description: Update state could not be saved or requires recovery }
   /updates/operations/{id}:
     get:
       summary: Read application update progress and retained redacted log output
@@ -834,8 +843,10 @@ paths:
         requested controller slot when recorded by a new controller. outcome
         contains application, updater and complete; only complete=true confirms
         both parts of a new update. Interrupted operations retain status=failed
-        and report outcome.application=interrupted. Legacy and historical records
-        are explicitly unconfirmed. Activation waits at most ten minutes before needs-attention.
+        and report outcome.application=interrupted. A journal write failure may
+        report status=unconfirmed with recovery details in error. Legacy and
+        historical records are explicitly unconfirmed. Activation waits at most
+        ten minutes before needs-attention.
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "200": { description: Application update operation and log }

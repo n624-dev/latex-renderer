@@ -15,7 +15,7 @@ import {
 import { RelayReferences, isRecord } from "./relay-references.js";
 import { DispatchFailure } from "./renderer-dispatch.js";
 
-const linkLifetimeMs = 10 * 60_000;
+export const downloadLinkLifetimeMs = 10 * 60_000;
 const chunkBytes = 512 * 1024;
 const prefix = "/downloads/";
 
@@ -25,6 +25,7 @@ export function createDownloads(options: {
   store: Pick<ConnectionStore, "authorization" | "transport">;
   maxBytes: number;
   capacity: number;
+  lifetimeMs?: number;
   clock?: () => number;
   pull: (
     auth: ConnectionAuthorization,
@@ -34,6 +35,7 @@ export function createDownloads(options: {
   ) => Promise<unknown>;
 }) {
   const now = options.clock ?? Date.now;
+  const lifetimeMs = options.lifetimeMs ?? downloadLinkLifetimeMs;
   let active = 0;
 
   function link(
@@ -44,7 +46,7 @@ export function createDownloads(options: {
     const ticket = options.references.seal(
       auth,
       `download:${auth.id}`,
-      JSON.stringify({ target, expires: now() + linkLifetimeMs }),
+      JSON.stringify({ target, expires: now() + lifetimeMs }),
     );
     return new URL(`${prefix}${auth.id}/${ticket}`, options.origin).href;
   }

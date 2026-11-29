@@ -8,6 +8,8 @@ export default defineConfig({
     include: [
       "tests/source-pipeline-e2e.test.ts",
       "tests/independent-svg-pipeline.test.ts",
+      "tests/staged-preview-failure.test.ts",
+      "tests/saved-pdf-inspection-retry.test.ts",
     ],
     testTimeout: 180_000,
     hookTimeout: 30_000,

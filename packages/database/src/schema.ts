@@ -1,3 +1,5 @@
+import { webAppProjectsBootstrapSql } from "./migrations.js";
+
 export const schemaSql = `
 PRAGMA foreign_keys=ON;
 PRAGMA journal_mode=WAL;
@@ -249,35 +251,7 @@ CREATE TABLE IF NOT EXISTS remote_mcp_rate_limits (
   PRIMARY KEY(user_id, tool_name, window_start)
 );
 
-CREATE TABLE IF NOT EXISTS web_principals (
-  user_id TEXT PRIMARY KEY REFERENCES users(id),
-  service_account_id TEXT NOT NULL UNIQUE REFERENCES service_accounts(id),
-  api_key_id TEXT NOT NULL UNIQUE REFERENCES api_keys(id),
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS projects (
-  id TEXT PRIMARY KEY,
-  owner_user_id TEXT NOT NULL REFERENCES users(id),
-  display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 200),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  deleted_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS project_revisions (
-  id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL REFERENCES projects(id),
-  source_id TEXT NOT NULL REFERENCES sources(id),
-  revision_number INTEGER NOT NULL CHECK(revision_number > 0),
-  display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 200),
-  original_filename TEXT NOT NULL CHECK(length(original_filename) BETWEEN 1 AND 240),
-  entrypoint TEXT NOT NULL CHECK(length(entrypoint) BETWEEN 1 AND 240),
-  outputs_json TEXT NOT NULL DEFAULT '["pdf"]' CHECK(json_valid(outputs_json)),
-  created_at TEXT NOT NULL,
-  UNIQUE(project_id, revision_number),
-  UNIQUE(project_id, source_id, entrypoint)
-);
+${webAppProjectsBootstrapSql.tables}
 
 CREATE INDEX IF NOT EXISTS idx_jobs_status_lease ON jobs(status, lease_expires_at, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_access_subject_unique ON users(access_subject) WHERE access_subject IS NOT NULL;
@@ -300,9 +274,7 @@ CREATE INDEX IF NOT EXISTS idx_remote_mcp_tokens_expiry ON remote_mcp_tokens(exp
 CREATE INDEX IF NOT EXISTS idx_remote_mcp_tokens_family ON remote_mcp_tokens(family_id,token_type,sequence);
 CREATE INDEX IF NOT EXISTS idx_source_refs_owner_expiry ON source_refs(owner_user_id,expires_at);
 CREATE INDEX IF NOT EXISTS idx_remote_mcp_rate_window ON remote_mcp_rate_limits(window_start);
-CREATE INDEX IF NOT EXISTS idx_projects_owner_updated ON projects(owner_user_id,updated_at DESC) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_project_revisions_project_number ON project_revisions(project_id,revision_number DESC);
-CREATE INDEX IF NOT EXISTS idx_project_revisions_source ON project_revisions(source_id);
+${webAppProjectsBootstrapSql.indexes}
 
 INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT OR IGNORE INTO system_settings(key, value_json, updated_by, updated_at)

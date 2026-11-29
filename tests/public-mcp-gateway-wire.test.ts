@@ -1480,7 +1480,7 @@ describe("public gateway wire", () => {
     }
   });
 
-  it("serves range requests and rejects expired or revoked download URLs", async () => {
+  it.each([undefined, 75_000])("serves ranges and expires download URLs with a lifetime override of %s", async (lifetimeMs) => {
     const store = new SqliteConnectionStore(":memory:");
     try {
       const { auth } = authorization(store, "agent");
@@ -1491,6 +1491,7 @@ describe("public gateway wire", () => {
         references: new RelayReferences(key),
         capacity: 2,
         maxBytes: 1024,
+        ...(lifetimeMs === undefined ? {} : { lifetimeMs }),
         clock: () => now,
         pull: async (_authorization, _transport, request) =>
           Promise.resolve({
@@ -1524,7 +1525,7 @@ describe("public gateway wire", () => {
           await downloads.handle(new Request(url, { method: "HEAD" }))
         )?.headers.get("ETag"),
       ).toBe(`"sha256-${target.sha256}"`);
-      now += 600_001;
+      now += lifetimeMs ?? 600_000;
       expect((await downloads.handle(new Request(url)))?.status).toBe(410);
       const refreshed = downloads.link(auth, target) ?? "";
       store.revokeAuthorization(auth.id, now);

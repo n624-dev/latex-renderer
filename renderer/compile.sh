@@ -133,7 +133,8 @@ publish_renderer_log() {
   trap - EXIT
   record_stage || true
   case "$renderer_oom_start:$renderer_oom" in *unknown*|:*|*:) ;; *)
-    if [ "$renderer_oom" -gt "$renderer_oom_start" ]; then
+    if [ "$renderer_oom" -gt "$renderer_oom_start" ] &&
+       [ "${preview_failure_oom_baseline:-unknown}" != "$renderer_oom_start" ]; then
       printf '%s\n' 'renderer: memory limit exceeded' >> "$renderer_log"
       status=84
     fi ;;
@@ -300,18 +301,33 @@ case "${LATEX_FIRST_PREVIEW:-eager}" in
   *) exit 78 ;;
 esac
 
-set +e
-record_stage
+record_stage || true
 renderer_stage=preview
+if [ "$render_stage" = pdf ] && [ "$svg_requested" = true ]; then
+  # Keep incomplete PNG data out of the artifact path. The staging bind mount
+  # supplies the ACL the Worker needs to read a successfully published PNG.
+  preview_file=/work/output/previews/page-1.png
+  if preview_tmp=$(mktemp /work/output/previews/.renderer-page-1.XXXXXXXX) &&
+     timeout -s TERM -k 2 60 pdftoppm -f 1 -l 1 -singlefile -png -r 150 \
+       "$canonical_pdf" > "$preview_tmp" 2>> "$renderer_log" &&
+     [ "$(od -An -tx1 -N8 "$preview_tmp")" = ' 89 50 4e 47 0d 0a 1a 0a' ] &&
+     chmod 0660 "$preview_tmp" &&
+     mv -fT -- "$preview_tmp" "$preview_file" 2>> "$renderer_log"; then
+    printf '{"schemaVersion":1,"pages":%s,"dpi":150}\n' "$pages" > /work/output/.preview-info.json
+  else
+    if [ -n "$preview_tmp" ]; then rm -f -- "$preview_tmp" || true; fi
+    printf '%s\n' 'renderer: initial PNG preview unavailable; this page can be requested again' >> "$renderer_log"
+    printf '{"schemaVersion":2,"pages":%s,"dpi":150,"firstPage":"on-demand"}\n' "$pages" > /work/output/.preview-info.json
+    # The OOM count was sampled after PDF validation and before rasterization.
+    # Leave any earlier OOM failure to the EXIT trap.
+    preview_failure_oom_baseline=$renderer_oom
+  fi
+  exit 0
+fi
+set +e
 timeout -s TERM -k 2 60 pdftoppm -f 1 -l 1 -singlefile -png -r 150 /work/output/result.pdf /work/output/previews/page-1 >> "$renderer_log"
 preview_status=$?
 set -e
-if [ "$preview_status" -ne 0 ] && [ "$render_stage" = pdf ] && [ "$svg_requested" = true ]; then
-  rm -f /work/output/previews/page-1.png
-  printf '%s\n' 'renderer: initial PNG preview unavailable; this page can be requested again' >> "$renderer_log"
-  printf '{"schemaVersion":2,"pages":%s,"dpi":150,"firstPage":"on-demand"}\n' "$pages" > /work/output/.preview-info.json
-  exit 0
-fi
 if [ "$preview_status" -eq 124 ] || [ "$preview_status" -eq 137 ]; then
   printf '%s\n' 'renderer: PDF preview timed out' >> "$renderer_log"
   exit 82

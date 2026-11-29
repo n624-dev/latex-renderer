@@ -4,6 +4,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UpdaterSlots } from "./updater-slots.mjs";
 
+export async function hasPendingUpdaterActivation() {
+  const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+  return (await slots.state()).pending !== null;
+}
+
 export function expectedUpdater(envelope) {
   if (
     envelope?.schemaVersion !== 1 ||

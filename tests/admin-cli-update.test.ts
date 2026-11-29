@@ -165,6 +165,20 @@ it("preserves terminal application failure and its nonzero exit", async () => {
   expect(result.requests).toHaveLength(2);
 });
 
+it("exits nonzero with the original operation ID when persistence is unconfirmed", async () => {
+  const operation = {
+    id,
+    status: "unconfirmed",
+    error: "Restart the Update Manager and inspect the active release before retrying",
+    outcome: { application: "unconfirmed", complete: false },
+  };
+  const result = await run("apply", [operation]);
+  expect(result.code).toBe(1);
+  expect(JSON.parse(result.stdout)).toEqual(operation);
+  expect(result.stderr).toContain(operation.error);
+  expect(result.requests.map(({ method }) => method)).toEqual(["POST", "GET"]);
+});
+
 it("reports interrupted updates in CLI status and operation details", async () => {
   const status = await run("status", [
     { lastOperationId: id, lastOperationOutcome: "interrupted" },
@@ -195,9 +209,18 @@ it.each([
     code: "UPDATE_OPERATION_ACTIVE",
     message: "Update policy cannot change while an operation is running",
   },
-  { status: 500, code: "ENOENT", message: "Update state rename failed" },
+  {
+    status: 503,
+    code: "UPDATE_STATE_WRITE_FAILED",
+    message: "Update Manager could not commit the change",
+  },
+  {
+    status: 503,
+    code: "UPDATE_STATE_RECOVERY_REQUIRED",
+    message: "Update Manager could not confirm durable storage. Restart the Update Manager and verify its state before retrying",
+  },
 ])(
-  "reports the $code policy error and reads the last confirmed policy",
+  "reports the $code policy error and reads back manager state",
   async (failure) => {
     const rejected = await run("policy", [], failure);
     expect(rejected.code).toBe(1);
@@ -213,6 +236,7 @@ it.each([
     const persisted = {
       policy: { channel: "stable", mode: "automatic" },
       lastOperationId: id,
+      persistenceError: failure.code === "UPDATE_STATE_RECOVERY_REQUIRED" ? failure.message : null,
     };
     const status = await run("status", [persisted]);
     expect(status.code).toBe(0);

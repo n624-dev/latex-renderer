@@ -16,6 +16,7 @@ export class DispatchFailure extends Error {
       | "insufficient_scope"
       | "connection_revoked"
       | "connection_offline"
+      | "operation_expired"
       | "outcome_unknown"
       | "renderer_upgrade_required"
       | "reauthentication_required"

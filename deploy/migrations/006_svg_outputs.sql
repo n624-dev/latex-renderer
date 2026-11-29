@@ -11,7 +11,8 @@ CREATE TABLE artifacts_v6 (
   created_at TEXT NOT NULL,
   UNIQUE(job_id, relative_path)
 );
-INSERT INTO artifacts_v6 SELECT * FROM artifacts;
+INSERT INTO artifacts_v6(id,job_id,type,relative_path,size,sha256,created_at)
+SELECT id,job_id,type,relative_path,size,sha256,created_at FROM artifacts;
 DROP TABLE artifacts;
 ALTER TABLE artifacts_v6 RENAME TO artifacts;
 CREATE INDEX idx_artifacts_job ON artifacts(job_id);

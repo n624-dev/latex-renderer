@@ -30,11 +30,16 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
       code: "UPDATE_OPERATION_ACTIVE",
       message: "Update policy cannot change while an operation is running",
     },
-    { status: 500, code: "ENOENT", message: "Update state rename failed" },
+    {
+      status: 503,
+      code: "UPDATE_STATE_WRITE_FAILED",
+      message: "Update Manager could not commit the change",
+    },
   ];
+  const recovery = "Update Manager could not durably record the operation. Restart the Update Manager and inspect the active release before retrying";
   let policyRequests = 0,
     applyRequests = 0,
-    restarted = false;
+    persistenceFailed = false;
   const script = localizedAdminScript("en");
   try {
     await page.route("**/*", async (route) => {
@@ -69,7 +74,8 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
           return route.fulfill({
             json: {
               policy: { channel: "stable", mode: "automatic" },
-              lastOperationId: restarted ? id : null,
+              lastOperationId: persistenceFailed ? id : null,
+              persistenceError: persistenceFailed ? recovery : null,
             },
           });
         case "/admin/api/v1/updates/policy": {
@@ -86,7 +92,7 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
           });
         case `/admin/api/v1/updates/operations/${id}`:
           return route.fulfill({
-            json: { id, status: restarted ? "failed" : "running" },
+            json: { id, status: persistenceFailed ? "unconfirmed" : "running" },
           });
         default:
           return route.fulfill({ status: 404, body: "" });
@@ -111,10 +117,12 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
       `#update-operation [data-operation-id="${id}"]`,
     );
     await operation.waitFor();
-    restarted = true;
+    persistenceFailed = true;
     await page.reload();
     await operation.waitFor();
+    await operation.getByText("Could not verify status", { exact: true }).waitFor();
     expect(await mode.inputValue()).toBe("automatic");
+    await page.getByRole("alert").getByText(recovery, { exact: true }).waitFor();
     expect(await page.locator("#error").textContent()).toBe("");
     expect([policyRequests, applyRequests]).toEqual([2, 1]);
   } finally {

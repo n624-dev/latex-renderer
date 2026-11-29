@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { appendFile, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { parseJobStatus } from "../apps/admin-web/src/assets/render-script.js";
@@ -31,16 +31,29 @@ async function createStagedJob(
   ]);
 }
 
-it.skipIf(realPipelineImage !== undefined)(
+it(
   "serves the staged PDF and its diagnostic after eager PNG failure, then retries page 1 without replacing the PDF",
   async () => {
     const f = await sourcePipelineFixture();
     const render = stage.runRendererStage;
+    const real = realPipelineImage !== undefined;
+    const failureCode = real
+      ? "INSUFFICIENT_STORAGE"
+      : "PREVIEW_CONVERSION_FAILED";
     let failPreview = true;
     const boundary = vi
       .spyOn(stage, "runRendererStage")
       .mockImplementation(async (...args) => {
         const [, , , , output, options] = args;
+        if (real) {
+          if (options.mode === "pdf") {
+            // Run the unmodified Runtime and Poppler with a blocked PNG destination.
+            await mkdir(join(output, "previews/page-1.png"), {
+              recursive: true,
+            });
+          }
+          return render(...args);
+        }
         if (options.mode === "preview" && failPreview) {
           failPreview = false;
           return { exitCode: 82, timedOut: true, stderr: "" };
@@ -64,7 +77,7 @@ it.skipIf(realPipelineImage !== undefined)(
       });
     try {
       const { id: jobId } = await f.renders.createRender(identity, {
-        inlineSource: pipelineDocument(),
+        inlineSource: pipelineDocument(1, String.raw`Equation: \(a^2+b^2=c^2\).`),
         outputs: ["pdf", "svg"],
       });
       const row = defined(f.database.jobs.get(jobId));
@@ -136,14 +149,24 @@ it.skipIf(realPipelineImage !== undefined)(
         defined(status.previewRecovery?.retryUrl),
         f.client.previewUrl(jobId, "page-1.png"),
       );
-      const first = await f.withPreviewWorker(() =>
-        fetch(url, { headers: { Authorization: `Bearer ${jobTicket}` } }),
-      );
+      await expect(f.outsider.renewJobTicket(jobId)).rejects.toMatchObject({
+        code: "JOB_NOT_FOUND",
+      });
+      expect(f.database.previews.get(jobId, 1)).toBeUndefined();
+      const minFreeStorage = defined(f.config.minFreeStorageBytes);
+      if (real) f.config.minFreeStorageBytes = Number.MAX_SAFE_INTEGER;
+      const first = await f
+        .withPreviewWorker(() =>
+          fetch(url, { headers: { Authorization: `Bearer ${jobTicket}` } }),
+        )
+        .finally(() => {
+          f.config.minFreeStorageBytes = minFreeStorage;
+        });
       expect(first.status).toBe(409);
       expect(await first.json()).toMatchObject({
         error: {
           code: "PREVIEW_FAILED",
-          previewErrorCode: "PREVIEW_CONVERSION_FAILED",
+          previewErrorCode: failureCode,
           retryable: true,
         },
       });
@@ -158,7 +181,7 @@ it.skipIf(realPipelineImage !== undefined)(
         previewRecovery: {
           page: 1,
           state: "failed",
-          errorCode: "PREVIEW_CONVERSION_FAILED",
+          errorCode: failureCode,
           retryable: true,
           retryUrl,
         },
@@ -177,7 +200,7 @@ it.skipIf(realPipelineImage !== undefined)(
             previewRecovery: {
               page: 1,
               state: "failed",
-              errorCode: "PREVIEW_CONVERSION_FAILED",
+              errorCode: failureCode,
               retryable: true,
               retryTool: "get_render_preview",
             },
@@ -197,6 +220,17 @@ it.skipIf(realPipelineImage !== undefined)(
       expect(
         recovered.previews.map(({ relativePath }) => relativePath),
       ).toEqual(["previews/page-1.png"]);
+      const png = defined(recovered.previews[0]);
+      const pngPath = join(f.root, "download.png");
+      await f.client.download(
+        f.client.previewUrl(jobId, "page-1.png"),
+        jobTicket,
+        pngPath,
+        png,
+      );
+      expect((await readFile(pngPath)).subarray(0, 8).toString("hex")).toBe(
+        "89504e470d0a1a0a",
+      );
       expect(f.database.previews.get(jobId, 1)).toMatchObject({
         status: "succeeded",
         attempt: 2,

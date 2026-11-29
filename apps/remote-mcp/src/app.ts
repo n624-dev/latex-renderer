@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { Hono } from "hono";
-import { rendererRelayAgentDownloadPath, rendererRelayAgentOperationPath, rendererRelayAgentRevokePath, rendererRelayDownloadPath, rendererRelayDownloadRequestSchema, rendererRelayOperationPath, rendererRelayPublicIdentityPath, rendererRelayRequestSchema, rendererRelayRevokePath } from "@latex-renderer/contracts";
+import { rendererRelayAcceptBeforeHeader, rendererRelayAgentDownloadPath, rendererRelayAgentOperationPath, rendererRelayAgentRevokePath, rendererRelayDownloadPath, rendererRelayDownloadRequestSchema, rendererRelayOperationPath, rendererRelayPublicIdentityPath, rendererRelayRequestSchema, rendererRelayRevokePath } from "@latex-renderer/contracts";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import {
@@ -487,6 +487,16 @@ export function createRemoteMcpApp(
       const input = parsed.data;
       if (input.instanceId !== identity.instance.id || input.grant !== access.grantId || access.scopes.includes("mcp"))
         throw new AppError("INVALID_RELAY_GRANT", "Renderer relay grant is not authorized", 403);
+      const acceptBefore = c.req.header(rendererRelayAcceptBeforeHeader);
+      if (acceptBefore !== undefined) {
+        const deadline = Number(acceptBefore);
+        if (!/^\d+$/.test(acceptBefore) || !Number.isSafeInteger(deadline))
+          throw new AppError("INVALID_RELAY_REQUEST", "Invalid Renderer relay deadline", 400);
+        if (Date.now() >= deadline)
+          return c.json({ error: "RELAY_ACCEPTANCE_EXPIRED" }, 412, {
+            [rendererRelayAcceptBeforeHeader]: acceptBefore,
+          });
+      }
       return dispatchRelayOperation({ handler: deps.mcp, publicOrigin: deps.publicOrigin, operation: input.operation,
         userId: access.userId, clientId: access.clientId, scopes: input.scopes.filter((scope) => access.scopes.includes(scope)),
         signal: c.req.raw.signal });

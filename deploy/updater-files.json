@@ -19,6 +19,7 @@
   "deploy/scripts/update-log-retention.mjs",
   "deploy/scripts/release-assembly.mjs",
   "deploy/scripts/release-runtime.mjs",
+  "deploy/scripts/durable-storage.mjs",
   "deploy/scripts/durable-file-batch.mjs",
   "deploy/scripts/release-archive.mjs",
   "deploy/scripts/release-extraction.mjs",

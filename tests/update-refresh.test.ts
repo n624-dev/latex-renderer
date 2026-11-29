@@ -130,6 +130,21 @@ describe.skipIf(process.platform === "win32")(
       );
     }, 10_000);
 
+    it("exits with recovery information when persistence is unconfirmed", async () => {
+      await withManager(
+        [accepted, { id: operationId, status: "unconfirmed", error: "Inspect the active release" }],
+        async (execute, requests) => {
+          await expect(execute()).rejects.toMatchObject({
+            code: 1,
+            stderr: expect.stringContaining(
+              `Automatic application update ${operationId} requires recovery. Inspect the active release`,
+            ) as unknown,
+          });
+          expect(requests).toEqual(["POST /v1/refresh", check]);
+        },
+      );
+    }, 10_000);
+
     it("reports an interrupted update with its own event and nonzero exit status", async () => {
       await withManager(
         [

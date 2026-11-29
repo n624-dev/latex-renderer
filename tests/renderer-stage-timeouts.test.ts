@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -18,11 +18,16 @@ describe("renderer stage timeout exit codes", () => {
     ["pdfinfo", "pdf", 82, "PDF preview inspection timed out"],
     ["preview", "pdf", 82, "PDF preview timed out"],
     ["preview", "pdf,svg", 0, "initial PNG preview unavailable"],
+    ["preview-memory", "pdf,svg", 0, "initial PNG preview unavailable"],
+    ["missing-preview", "pdf,svg", 0, "initial PNG preview unavailable"],
+    ["blocked-preview", "pdf,svg", 0, "initial PNG preview unavailable"],
+    ["valid-preview", "pdf,svg", 0, "stage=preview"],
     ["svg", "pdf,svg", 83, "SVG capture timed out"],
     ["svg-export", "pdf,svg", 83, "SVG conversion timed out"],
     ["memory", "pdf", 84, "memory limit exceeded"],
+    ["memory-before-preview", "pdf,svg", 84, "memory limit exceeded"],
   ])(
-    "maps %s/%s timeout to stage exit %i",
+    "handles %s for %s with stage exit %i",
     async (stage, outputs, code, message) => {
       const root = await mkdtemp(join(tmpdir(), "renderer-timeout-fixture-"));
       try {
@@ -45,7 +50,9 @@ describe("renderer stage timeout exit codes", () => {
         await writeFile(join(work, "input/main.tex"), "fixture");
         await executable(
           join(bin, "timeout"),
-          `const {spawnSync}=require('node:child_process');
+          `import {spawnSync} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 const args=process.argv.slice(2);
 let i=0;
 while (i<args.length && args[i].startsWith('-')) {
@@ -55,9 +62,11 @@ while (i<args.length && args[i].startsWith('-')) {
 i++;
 const command=args[i], commandArgs=args.slice(i+1);
 const stage=process.env.TEST_TIMEOUT_STAGE;
-if(stage==='memory' && command==='latexmk') {
-  require('node:fs').writeFileSync(require('node:path').join(process.env.TEST_CGROUP_ROOT,'memory.events'),'oom_kill 1\\n');
-  process.exit(12);
+if ((stage==='memory' && command==='latexmk') ||
+    (stage==='preview-memory' && command==='pdftoppm') ||
+    (stage==='memory-before-preview' && command==='pdfinfo')) {
+  writeFileSync(join(process.env.TEST_CGROUP_ROOT,'memory.events'),'oom_kill 1\\n');
+  if (stage!=='memory-before-preview') process.exit(137);
 }
 if ((stage==='compile' && command==='latexmk' && !commandArgs.includes('-jobname=objects')) ||
     (stage==='pdfinfo' && command==='pdfinfo') ||
@@ -70,18 +79,24 @@ process.exit(result.status??125);`,
         );
         await executable(
           join(bin, "latexmk"),
-          `const fs=require('node:fs'), path=require('node:path');
+          `import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 const args=process.argv.slice(2);
 const out=args.find(x=>x.startsWith('-outdir=')).slice(8);
 const name=args.find(x=>x.startsWith('-jobname='))?.slice(9)??'main';
-fs.writeFileSync(path.join(out,name+'.pdf'),'%PDF-1.4\\n');
-fs.writeFileSync(path.join(out,name+'.synctex.gz'),'map');
-if(name==='objects') fs.writeFileSync(path.join(out,'objects.meta'),'capture metadata');`,
+writeFileSync(join(out,name+'.pdf'),'%PDF-1.4\\n');
+writeFileSync(join(out,name+'.synctex.gz'),'map');
+if(name==='objects') writeFileSync(join(out,'objects.meta'),'capture metadata');`,
         );
         await executable(join(bin, "pdfinfo"), "console.log('Pages: 1');");
         await executable(
           join(bin, "pdftoppm"),
-          "require('node:fs').writeFileSync(process.argv.at(-1)+'.png','preview');",
+          `import {writeFileSync} from 'node:fs';
+if (process.env.TEST_TIMEOUT_STAGE === 'memory-before-preview') process.exit(1);
+if (process.env.TEST_TIMEOUT_STAGE === 'missing-preview') process.exit(0);
+const png = Buffer.from('89504e470d0a1a0a', 'hex'), target = process.argv.at(-1);
+if (target.endsWith('.pdf')) process.stdout.write(png);
+else writeFileSync(target+'.png', png);`,
         );
         await executable(
           join(opt, "renderer/export-svg.pl"),
@@ -103,6 +118,9 @@ if(name==='objects') fs.writeFileSync(path.join(out,'objects.meta'),'capture met
         );
         const scriptPath = join(root, "compile.sh");
         await writeFile(scriptPath, script);
+        const output = join(work, "output");
+        if (stage === "blocked-preview")
+          await mkdir(join(output, "previews/page-1.png"), { recursive: true });
         const render = execute("sh", [scriptPath], {
             timeout: 10_000,
             env: {
@@ -110,15 +128,30 @@ if(name==='objects') fs.writeFileSync(path.join(out,'objects.meta'),'capture met
               PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
               LATEX_ENTRYPOINT: "main.tex",
               LATEX_OUTPUTS: outputs,
-              ...(code === 0 ? { LATEX_RENDER_STAGE: "pdf" } : {}),
+              ...(code === 0 || stage === "memory-before-preview"
+                ? { LATEX_RENDER_STAGE: "pdf" }
+                : {}),
               TEST_TIMEOUT_STAGE: stage,
               TEST_CGROUP_ROOT: cgroup,
             },
           });
         if (code === 0) {
           await render;
-          expect(await readFile(join(work, "output/result.pdf"), "utf8")).toMatch(/^%PDF-/);
-          expect(await readFile(join(work, "output/.preview-info.json"), "utf8")).toContain('"firstPage":"on-demand"');
+          expect(await readFile(join(output, "result.pdf"), "utf8")).toMatch(/^%PDF-/);
+          expect(JSON.parse(await readFile(join(output, ".preview-info.json"), "utf8"))).toEqual(
+            stage === "valid-preview"
+              ? { schemaVersion: 1, pages: 1, dpi: 150 }
+              : { schemaVersion: 2, pages: 1, dpi: 150, firstPage: "on-demand" },
+          );
+          if (stage === "valid-preview")
+            expect(await readFile(join(output, "previews/page-1.png"), "hex")).toBe(
+              "89504e470d0a1a0a",
+            );
+          expect(await readdir(join(output, "previews"))).toEqual(
+            stage === "blocked-preview" || stage === "valid-preview"
+              ? ["page-1.png"]
+              : [],
+          );
         } else await expect(render).rejects.toMatchObject({ code });
         expect(
           await readFile(join(work, "output/compile.log"), "utf8"),

@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { expect, it, vi } from "vitest";
 import { defined } from "./helpers/assert-defined.js";
@@ -12,6 +12,10 @@ const version = "7.8.9";
 const token = "fixture-update-manager-token-00000000";
 const notify = { channel: "stable", mode: "notify" };
 const automatic = { ...notify, mode: "automatic" };
+const stateRecovery =
+  "Update Manager could not confirm durable storage. Restart the Update Manager and verify its state before retrying";
+const operationRecovery =
+  "Update Manager could not durably record the operation. Restart the Update Manager and inspect the active release before retrying";
 type Reply = { status: number; body: unknown };
 
 function deferred() {
@@ -48,7 +52,10 @@ async function managerFixture() {
     if (path === tokenPath) return path;
     throw new Error(`Unexpected Update Manager path: ${path}`);
   }
-  const rename = vi.fn(fs.rename);
+  const rename = vi.fn((source: string, destination: string) =>
+    fs.rename(source, destination),
+  );
+  const sync = vi.fn((_path: string, perform: () => Promise<void>) => perform());
   vi.doMock("node:fs/promises", () => ({
     ...fs,
     chmod: (path: string, mode: number) => fs.chmod(local(path), mode),
@@ -76,8 +83,13 @@ async function managerFixture() {
       contents: string,
       options: Parameters<typeof fs.writeFile>[2],
     ) => fs.writeFile(local(path), contents, options),
-    open: (path: string, flags: string, mode?: number) =>
-      fs.open(local(path), flags, mode),
+    open: async (path: string, flags: string | number, mode?: number) => {
+      const mapped = local(path);
+      const handle = await fs.open(mapped, flags, mode);
+      const perform = handle.sync.bind(handle);
+      vi.spyOn(handle, "sync").mockImplementation(() => sync(mapped, perform));
+      return handle;
+    },
   }));
 
   const latest = deferred();
@@ -116,10 +128,12 @@ async function managerFixture() {
   vi.doMock("../deploy/scripts/server-toolchain-status.mjs", () => ({
     serverToolchainStatus: () => ({}),
   }));
+  const hasPendingActivation = vi.fn(() => Promise.resolve(false));
   vi.doMock("../deploy/scripts/updater-status.mjs", async (original) => ({
     ...(await original<
       typeof import("../deploy/scripts/updater-status.mjs")
     >()),
+    hasPendingUpdaterActivation: hasPendingActivation,
     updaterStatus: () => ({ status: "ready" }),
   }));
   const intervals: ReturnType<typeof setInterval>[] = [];
@@ -166,6 +180,7 @@ async function managerFixture() {
     intervals.splice(0).forEach((interval) => clearInterval(interval));
   const start = async () => {
     clearIntervals();
+    await vi.waitFor(() => expect(activity?.pending ?? 0).toBe(0));
     vi.resetModules();
     if (process.getuid?.() === 0)
       vi.spyOn(process, "getuid").mockReturnValueOnce(1000);
@@ -175,10 +190,12 @@ async function managerFixture() {
     root,
     start,
     rename,
+    sync,
     statePath,
     latest,
     refreshStarted,
     apply,
+    hasPendingActivation,
     async disk(): Promise<Record<string, unknown>> {
       return JSON.parse(await fs.readFile(statePath, "utf8")) as Record<
         string,
@@ -230,15 +247,26 @@ async function managerFixture() {
   };
 }
 
-it("confirms policy requests only after atomic rename and reloads the last confirmed policy", async () => {
+it("serializes policy writes through file sync, rename and directory sync", async () => {
   const f = await managerFixture();
   const held = deferred();
   const entered = deferred();
+  const directorySyncEntered = deferred();
+  const directorySyncHeld = deferred();
   const pending: Promise<Reply>[] = [];
   try {
     await f.start();
+    f.sync.mockClear().mockImplementation(async (path, perform) => {
+      if (path === f.root) {
+        directorySyncEntered.resolve();
+        await directorySyncHeld.promise;
+      }
+      await perform();
+    });
     f.rename.mockClear().mockImplementationOnce(async (source, destination) => {
       expect(destination).toBe(f.statePath);
+      expect(dirname(source)).toBe(dirname(destination));
+      expect(f.sync.mock.calls.map(([path]) => path)).toEqual([source]);
       expect(JSON.parse(await fs.readFile(source, "utf8"))).toMatchObject({
         policy: automatic,
       });
@@ -266,6 +294,16 @@ it("confirms policy requests only after atomic rename and reloads the last confi
     expect(await f.disk()).toMatchObject({ policy: notify });
     expect(f.rename).toHaveBeenCalledTimes(1);
     held.resolve();
+    await Promise.race([
+      directorySyncEntered.promise,
+      first.then((response) => {
+        throw new Error(`Policy returned before directory sync: ${JSON.stringify(response)}`);
+      }),
+    ]);
+    expect(await f.disk()).toMatchObject({ policy: automatic });
+    expect(await f.request("state")).toMatchObject({ body: { policy: notify } });
+    expect(f.rename).toHaveBeenCalledTimes(1);
+    directorySyncHeld.resolve();
     expect(await Promise.all(pending)).toEqual([
       { status: 200, body: automatic },
       { status: 200, body: notify },
@@ -285,6 +323,7 @@ it("confirms policy requests only after atomic rename and reloads the last confi
     });
   } finally {
     held.resolve();
+    directorySyncHeld.resolve();
     await Promise.allSettled(pending);
     await f.close();
   }
@@ -385,21 +424,23 @@ it("preserves policy through refresh, apply bookkeeping and a failed persistence
       status: 200,
       body: automatic,
     });
-    const applied = await f.request("apply", { version });
+    const [applied, repeatedApply] = await Promise.all([
+      f.request("apply", { version }),
+      f.request("apply", { version }),
+    ]);
     expect(applied).toMatchObject({
       status: 202,
       body: { status: "running" },
     });
     const id = (applied.body as { id: string }).id;
     expect(id).toMatch(/^updop_/);
-    expect(await f.request("policy", notify)).toMatchObject({
+    expect(repeatedApply).toMatchObject({
       status: 409,
       body: { error: { code: "UPDATE_OPERATION_ACTIVE" } },
     });
-    f.latest.resolve();
-    expect(await refresh).toMatchObject({
-      status: 200,
-      body: { status: "up-to-date" },
+    expect(await f.request("policy", notify)).toMatchObject({
+      status: 409,
+      body: { error: { code: "UPDATE_OPERATION_ACTIVE" } },
     });
     f.apply.resolve();
     // The fixture release is already installed. This executes the apply
@@ -413,6 +454,11 @@ it("preserves policy through refresh, apply bookkeeping and a failed persistence
         },
       });
     });
+    f.latest.resolve();
+    expect(await refresh).toMatchObject({
+      status: 200,
+      body: { status: "up-to-date" },
+    });
     expect(await f.request(`operations/${id}?includeLog=0`)).toMatchObject({
       status: 200,
       body: { id, status: "failed", outcome: { application: "failed" } },
@@ -422,6 +468,7 @@ it("preserves policy through refresh, apply bookkeeping and a failed persistence
       policy: automatic,
       available: { version },
       lastOperationId: id,
+      lastError: `v${version} is already installed`,
     });
     f.rename.mockImplementationOnce(async (source, destination) => {
       expect(destination).toBe(f.statePath);
@@ -429,8 +476,8 @@ it("preserves policy through refresh, apply bookkeeping and a failed persistence
       return fs.rename(source, destination); // Exercise the real ENOENT path.
     });
     expect(await f.request("policy", notify)).toMatchObject({
-      status: 500,
-      body: { error: { code: "ENOENT" } },
+      status: 503,
+      body: { error: { code: "UPDATE_STATE_WRITE_FAILED" } },
     });
     expect(await f.disk()).toEqual(committed);
     expect(await f.request("state")).toMatchObject({
@@ -462,6 +509,182 @@ it("preserves policy through refresh, apply bookkeeping and a failed persistence
     expect(await f.disk()).toMatchObject({
       policy: notify,
       lastOperationId: id,
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+it("keeps the old policy after a file sync failure and permits a retry", async () => {
+  const f = await managerFixture();
+  try {
+    await f.start();
+    const committed = await f.disk();
+    f.rename.mockClear();
+    f.sync.mockImplementationOnce((path) => {
+      expect(path).toContain(`${f.statePath}.part-`);
+      return Promise.reject(new Error("Injected file sync failure"));
+    });
+    expect(await f.request("policy", automatic)).toMatchObject({
+      status: 503,
+      body: { error: { code: "UPDATE_STATE_WRITE_FAILED" } },
+    });
+    expect(f.rename).not.toHaveBeenCalled();
+    expect(await fs.readdir(f.root)).not.toContainEqual(expect.stringContaining(".part-"));
+    expect(await f.disk()).toEqual(committed);
+    expect(await f.request("state")).toMatchObject({
+      body: { ...committed, persistenceError: null },
+    });
+    expect(await f.request("policy", automatic)).toEqual({ status: 200, body: automatic });
+    await f.start();
+    expect(await f.disk()).toMatchObject({ policy: automatic });
+    expect(await f.request("state")).toMatchObject({
+      body: { policy: automatic, persistenceError: null },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+it("keeps the candidate controller read-only until bootstrap commits activation", async () => {
+  const f = await managerFixture();
+  try {
+    await f.start();
+    expect(await f.request("policy", automatic)).toEqual({ status: 200, body: automatic });
+    const committed = await f.disk();
+    f.hasPendingActivation.mockResolvedValue(true);
+    await f.start();
+    expect(await f.request("state")).toMatchObject({ status: 200, body: committed });
+    for (const [route, body] of [["policy", notify], ["refresh", {}], ["rollback", {}]] as const) {
+      expect(await f.request(route, body)).toMatchObject({
+        status: 409,
+        body: { error: { code: "UPDATE_ACTIVATION_PENDING" } },
+      });
+    }
+    expect(await f.disk()).toEqual(committed);
+    f.hasPendingActivation.mockResolvedValue(false);
+    expect(await f.request("policy", notify)).toEqual({ status: 200, body: notify });
+    expect(await f.disk()).toMatchObject({ policy: notify });
+  } finally {
+    await f.close();
+  }
+});
+
+it("reports an unconfirmed policy after rename and rejects further writes until restart", async () => {
+  const f = await managerFixture();
+  try {
+    await f.start();
+    f.sync.mockImplementation(async (path, perform) => {
+      if (path === f.root) throw new Error("Injected directory sync failure");
+      await perform();
+    });
+    const [failed, queued] = await Promise.all([
+      f.request("policy", automatic),
+      f.request("policy", notify),
+    ]);
+    expect(failed).toMatchObject({
+      status: 503,
+      body: { error: { code: "UPDATE_STATE_RECOVERY_REQUIRED" } },
+    });
+    expect(queued).toEqual(failed);
+    const visible = await f.disk();
+    expect(visible).toMatchObject({ policy: automatic });
+    expect(await f.request("state")).toMatchObject({
+      body: { ...visible, persistenceError: stateRecovery },
+    });
+    expect(await f.request("refresh", {})).toEqual(failed);
+    expect(await f.request("apply", { version })).toEqual(failed);
+
+    f.sync.mockImplementation((_path, perform) => perform());
+    await f.start();
+    expect(await f.request("state")).toMatchObject({
+      body: { ...visible, persistenceError: null },
+    });
+    expect(await f.request("policy", notify)).toEqual({ status: 200, body: notify });
+  } finally {
+    await f.close();
+  }
+});
+
+it("retains the admission journal when its state pointer is visible but unconfirmed", async () => {
+  const f = await managerFixture();
+  try {
+    await f.start();
+    f.sync.mockImplementation(async (path, perform) => {
+      if (path === f.root) throw new Error("Injected admission sync failure");
+      await perform();
+    });
+    expect(await f.request("apply", { version })).toMatchObject({
+      status: 503,
+      body: { error: { code: "UPDATE_STATE_RECOVERY_REQUIRED" } },
+    });
+    const { lastOperationId: id, available } = await f.disk();
+    expect(id).toMatch(/^updop_/);
+    expect(available).toBeNull();
+    const journal = join(f.root, "operations", `${String(id)}.json`);
+    expect(JSON.parse(await fs.readFile(journal, "utf8"))).toMatchObject({
+      id,
+      status: "running",
+    });
+    f.sync.mockImplementation((_path, perform) => perform());
+    await f.start();
+    expect(await f.request("state")).toMatchObject({
+      body: { lastOperationId: id, lastOperationOutcome: "interrupted" },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+it("preserves the operation ID when its terminal journal write fails", async () => {
+  const f = await managerFixture();
+  try {
+    await f.start();
+    const applied = await f.request("apply", { version });
+    expect(applied.status).toBe(202);
+    const id = (applied.body as { id: string }).id;
+    const journal = join(f.root, "operations", `${id}.json`);
+    const journalSyncHeld = deferred();
+    let journalSyncEntered = false;
+    f.sync.mockImplementation(async (path, perform) => {
+      if (path.startsWith(`${journal}.part-`)) {
+        journalSyncEntered = true;
+        await journalSyncHeld.promise;
+        throw new Error("Injected journal sync failure");
+      }
+      await perform();
+    });
+    f.apply.resolve();
+    try {
+      await vi.waitFor(() => expect(journalSyncEntered).toBe(true));
+      expect(await f.request(`operations/${id}?includeLog=0`)).toMatchObject({
+        body: { id, status: "running" },
+      });
+    } finally {
+      journalSyncHeld.resolve();
+    }
+    await vi.waitFor(async () => {
+      expect(await f.request(`operations/${id}?includeLog=0`)).toMatchObject({
+        body: {
+          id,
+          status: "unconfirmed",
+          error: operationRecovery,
+          outcome: { application: "unconfirmed", complete: false },
+        },
+      });
+    });
+    expect(await f.request("state")).toMatchObject({
+      body: { lastOperationId: id, persistenceError: operationRecovery },
+    });
+    expect(await f.request("rollback", {})).toMatchObject({
+      status: 503,
+      body: { error: { code: "UPDATE_STATE_RECOVERY_REQUIRED" } },
+    });
+    expect(JSON.parse(await fs.readFile(journal, "utf8"))).toMatchObject({ id, status: "running" });
+    f.sync.mockImplementation((_path, perform) => perform());
+    await f.start();
+    expect(await f.request("state")).toMatchObject({
+      body: { lastOperationId: id, persistenceError: null, lastOperationOutcome: "interrupted" },
     });
   } finally {
     await f.close();
