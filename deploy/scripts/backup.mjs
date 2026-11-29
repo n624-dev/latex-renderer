@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -25,6 +25,7 @@ import {
 } from "./backup-boundary.mjs";
 import { runPostBackupRetention } from "./backup-retention.mjs";
 import { protectBackupSources } from "./backup-source-protection.mjs";
+import { readFreeFilesystemBytes } from "./disk-space.mjs";
 
 const databasePath = absolutePath(required("DATABASE_PATH"), "DATABASE_PATH");
 const destination = absolutePath(
@@ -53,8 +54,10 @@ async function createBackup(createOnly) {
     "BACKUP_AGE_RECIPIENT_FILE",
   );
 
+  const temporaryRoot = tmpdir();
+  await checkBackupCapacity(temporaryRoot);
   await mkdir(destination, { recursive: true, mode: 0o700 });
-  const work = await mkdtemp(join(tmpdir(), "latex-renderer-backup-"));
+  const work = await mkdtemp(join(temporaryRoot, "latex-renderer-backup-"));
   const stamp = new Date().toISOString().replaceAll(":", "-");
   const snapshot = join(work, "renderer.sqlite3");
 
@@ -183,8 +186,8 @@ async function createBackup(createOnly) {
   }
 }
 
-async function copyProjectSources(database, sources, work, storageRoot) {
-  const revisions = database
+function projectRevisionRows(database) {
+  return database
     .prepare(
       `SELECT r.id AS revision_id,r.project_id,r.source_id
        FROM project_revisions r
@@ -193,6 +196,91 @@ async function copyProjectSources(database, sources, work, storageRoot) {
        ORDER BY r.project_id,r.revision_number,r.id`,
     )
     .all();
+}
+
+function estimateBackupBytes() {
+  const database = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    database.exec("PRAGMA busy_timeout=30000; BEGIN");
+    const sources = projectSourceRows(database);
+    const revisions = projectRevisionRows(database);
+    // The live page count includes committed pages still in the WAL.
+    const databaseBytes =
+      BigInt(database.prepare("PRAGMA page_count").get().page_count) *
+      BigInt(database.prepare("PRAGMA page_size").get().page_size);
+    let dataBytes = databaseBytes;
+    for (const source of sources) {
+      // Invalid metadata is handled by the existing snapshot validation.
+      if (Number.isSafeInteger(source.size) && source.size >= 0)
+        dataBytes += BigInt(source.size);
+    }
+
+    // Allow for the manifest, tar framing, and allocation of Source files
+    // and directories. The staging tree and plaintext tar coexist.
+    const metadataBytes =
+      64n * 1024n +
+      BigInt(sources.length) * 16n * 1024n +
+      BigInt(revisions.length) * 512n;
+    const tarBytes = dataBytes + metadataBytes;
+    return {
+      temporaryBytes: 2n * tarBytes,
+      // age adds a recipient header and a 16-byte tag per 64 KiB chunk.
+      encryptedBytes: tarBytes + 64n * 1024n + 16n * (tarBytes / 65_536n + 1n),
+    };
+  } finally {
+    database.close();
+  }
+}
+
+async function checkBackupCapacity(temporaryRoot) {
+  const { temporaryBytes, encryptedBytes } = estimateBackupBytes();
+  // A new destination will use the filesystem of its nearest existing parent.
+  let destinationProbe = destination;
+  let destinationInfo;
+  for (;;) {
+    try {
+      destinationInfo = await stat(destinationProbe);
+      break;
+    } catch (error) {
+      const parent = dirname(destinationProbe);
+      if (error.code !== "ENOENT" || parent === destinationProbe) throw error;
+      destinationProbe = parent;
+    }
+  }
+  const [temporaryInfo, temporaryFree, destinationFree] = await Promise.all([
+    stat(temporaryRoot),
+    readFreeFilesystemBytes(temporaryRoot),
+    readFreeFilesystemBytes(destinationProbe),
+  ]);
+  if (temporaryInfo.dev === destinationInfo.dev) {
+    assertBackupSpace(
+      `shared filesystem (${temporaryRoot} and ${destination})`,
+      temporaryBytes + encryptedBytes,
+      temporaryFree < destinationFree ? temporaryFree : destinationFree,
+    );
+  } else {
+    assertBackupSpace(
+      `temporary filesystem (${temporaryRoot})`,
+      temporaryBytes,
+      temporaryFree,
+    );
+    assertBackupSpace(
+      `destination filesystem (${destination})`,
+      encryptedBytes,
+      destinationFree,
+    );
+  }
+}
+
+function assertBackupSpace(filesystem, requiredBytes, availableBytes) {
+  if (availableBytes < requiredBytes)
+    throw new Error(
+      `Insufficient space for backup on ${filesystem}: requires at least ${requiredBytes} free bytes, ${availableBytes} available`,
+    );
+}
+
+async function copyProjectSources(database, sources, work, storageRoot) {
+  const revisions = projectRevisionRows(database);
   const copied = [];
   for (const source of sources) {
     const storageKey = projectSourceStorageKey(source);
