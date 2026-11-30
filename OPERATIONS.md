@@ -170,6 +170,7 @@ eligible items.
 
 When deletion made progress and reclaimable items of the same kind remain,
 cleanup sets `jobCleanupFollowUp` or `sourceCleanupFollowUp` in its completion log.
+Moving a Job to a scheduled retry or terminal deletion failure counts as progress.
 The systemd service uses `--schedule-cleanup-follow-up` to return status 75 in
 either case and arm `latex-renderer-cleanup-follow-up.timer` for one minute.
 This timer requires the hourly cleanup timer to be active. Update recovery stops
@@ -178,6 +179,12 @@ queued cleanup. The hourly timer also covers work waiting on backup coordination
 active leases or a future retry. Direct invocations opt in to status 75 with
 `--schedule-cleanup-follow-up`. The legacy `--schedule-source-follow-up` option
 still returns 75 for Source follow-ups.
+
+Each pass marks up to 100 eligible Draft previews for deletion, taking a turn
+across owners before selecting more from the same owner. A full Draft batch can
+trigger a Job follow-up even when all marked Jobs were deleted during that pass.
+The Job backlog counts Draft previews once marked for deletion or eligible under
+the general artifact retention policy.
 
 Completed-Source request deduplication is remembered for a fixed 24 hours in
 Web/Internal API; an unfinished upload reservation still lasts ten minutes.
