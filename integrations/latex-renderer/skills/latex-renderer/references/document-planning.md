@@ -1,0 +1,7 @@
+# Planning a document or revision
+
+1. Read the conversation and source material for the document's purpose, audience, and requested deliverables. Note where each required section, formula, or figure comes from. Keep explicit exclusions visible through later revisions.
+2. Record the requested paper size, font and layout choices, and the parts the user wants to keep. For a revision, read the exact saved Source or local files, including the entrypoint, referenced chapters, and local styles. Where the connection offers `get_project_document_state`, read the stored conditions and identify the adopted revision separately from the latest saved revision.
+3. Check which edits the user requested and which settings come from the existing document. Apply template defaults only to unspecified choices for a new document. An A6 handout or a particular font, palette, or worked example belongs to the document that calls for it.
+4. Keep a short comparison list for the final PDF. For mathematics, check signs, brackets, indices, exponents, integration bounds, and theorem assumptions against the original. Follow references to numbered items before retaining, removing, or renumbering them. Correct clear typos within the requested scope. Flag ambiguous text or a proposed change in mathematical meaning and retain the available wording until resolved.
+5. If a necessary file or reference is unavailable, record the gap and limit work and verification to the accessible material. Reuse decisions already recorded. Ask only about gaps whose resolution is needed to proceed.

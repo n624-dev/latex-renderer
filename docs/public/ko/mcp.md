@@ -111,7 +111,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 >
 > - **단일 문서와 여러 문서.** 단일 문서는 `render_project`로 한 번에 처리할 수 있습니다. `entrypoint`의 기본값은 `main.tex`이고 `outputs`의 기본값은 `["pdf"]`이며 SVG도 필요하면 `["pdf","svg"]`를 요청합니다. 사용자가 여러 본문을 지정했다면 `upload_source`를 한 번 호출하고 반환된 `sourceId`로 문서마다 `create_render_job`을 호출합니다. 대상을 지정하지 않았을 때 모든 `.tex` 파일을 임의로 실행하지 않습니다.
 > - **저장 프로젝트.** 버전을 저장할 때는 `upload_source` 후 `attach_project_revision`을 호출합니다. 프로젝트를 저장하지 않는 임시 `render_project` 작업과 병행할 수 있습니다.
-> - **미리 보기.** `download_render_artifacts`는 기본적으로 이미 생성된 PNG만 저장합니다. 필요한 경우에만 `previewPages: [2, 5]`처럼 추가 페이지를 지정합니다. 모든 페이지를 암묵적으로 생성하지 않으며 생성 대기가 실패해도 기존 결과를 그대로 둡니다.
+> - **미리 보기.** `download_render_artifacts`는 기본적으로 이미 생성된 PNG만 저장합니다. 필요한 경우에만 `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`처럼 추가 페이지를 지정합니다. 모든 페이지를 암묵적으로 생성하지 않으며 생성 대기가 실패해도 기존 결과를 그대로 둡니다.
 > - **응답 형식.** 각 도구는 객체를 루트로 하는 `outputSchema`를 공개하고, 기계 처리용 `structuredContent`(상태, 소스 ID, 작업 ID, 결과 경로, 구조화된 오류 등) 및 구형 클라이언트를 위한 짧은 TextContent를 반환합니다.
 > - **파괴적 작업.** `cancel_render` 및 `delete_render`는 사용자가 명시적으로 요청한 경우에만 호출하세요.
 

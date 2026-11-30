@@ -111,7 +111,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 >
 > - **Tek veya birden fazla belge.** Tek belge için `render_project` tüm işlemi yapar. `entrypoint` için varsayılan `main.tex`, `outputs` için `["pdf"]` şeklindedir. SVG de almak için `["pdf","svg"]` kullanın. Kullanıcı birden fazla ana belge belirtiyorsa `upload_source` aracını bir kez çağırın ve dönen `sourceId` ile her belge için `create_render_job` çağırın. Klasördeki tüm `.tex` dosyalarını kendiliğinizden derlemeyin.
 > - **Kayıtlı projeler.** `upload_source` sonrasında `attach_project_revision` ile revizyon kaydedin. Bunu proje kaydetmeden yapılan geçici `render_project` işlemleriyle birleştirebilirsiniz.
-> - **Önizlemeler.** `download_render_artifacts` normalde yalnızca üretilmiş PNG’leri kaydeder. Ek sayfalar için örneğin `previewPages: [2, 5]` belirtin. Tüm sayfalar örtük olarak üretilmez. Bekleme başarısız olursa kayıtlı yerel dosyalar korunur.
+> - **Önizlemeler.** `download_render_artifacts` normalde yalnızca üretilmiş PNG’leri kaydeder. Ek sayfalar için örneğin `outputDirectory: "<job-output-directory>", previewPages: [2, 5]` belirtin. Tüm sayfalar örtük olarak üretilmez. Bekleme başarısız olursa kayıtlı yerel dosyalar korunur.
 > - **Yanıt.** Her araç kökünde nesne olan bir `outputSchema` yayımlar. İşlenebilir `structuredContent` (durum, girdi ve iş kimlikleri, yollar, yapılandırılmış hatalar vb.) ve eski istemcilere kısa bir TextContent döndürür.
 > - **Yıkıcı işlemler.** `cancel_render` ve `delete_render` araçlarını yalnızca kullanıcı açıkça isterse çağırın.
 
