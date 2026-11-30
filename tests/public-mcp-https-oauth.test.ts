@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
 import {
   HttpsAcceptanceExpired,
   HttpsResponseError,
@@ -7,12 +8,19 @@ import {
 } from "../apps/public-mcp-gateway/src/https-json.js";
 import { createHttpsDispatch } from "../apps/public-mcp-gateway/src/https-dispatch.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
+import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
 import type { RendererHttpsConnection } from "../apps/public-mcp-gateway/src/renderer-https-discovery.js";
 import { RendererHttpsOAuth } from "../apps/public-mcp-gateway/src/renderer-https-oauth.js";
+import {
+  rendererRelayDownloadPath,
+  rendererRelayDownloadRequestSchema,
+  type RendererRelayDownloadTarget,
+} from "../packages/contracts/src/renderer-relay.js";
 
 const origin = "https://renderer.example.com";
-const redirect = "https://gateway.example.com/callback";
+const gatewayOrigin = "https://gateway.example.com";
+const redirect = `${gatewayOrigin}/callback`;
 const clientId = "mcp_client_local";
 const signal = new AbortController().signal;
 const connection: RendererHttpsConnection = {
@@ -32,6 +40,13 @@ const approved = {
 };
 
 const originalExpiry = 50_000;
+const pdf = Buffer.from("%PDF-fixture");
+const downloadTarget = {
+  kind: "artifact",
+  jobId: `job_${"a".repeat(32)}`,
+  path: "result.pdf",
+  sha256: createHash("sha256").update(pdf).digest("hex"),
+} satisfies RendererRelayDownloadTarget;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -47,9 +62,10 @@ function dispatchFixture(
   monotonicClock = () => 0,
 ) {
   const store = new SqliteConnectionStore(":memory:");
-  store.putVerifiedInstance({ id: "instance", publicKey: "fixture" });
-  const profile = store.profileFor("instance", "user");
-  const transport = store.addTransport("instance", {
+  const instanceId = `instance_${"a".repeat(32)}`;
+  store.putVerifiedInstance({ id: instanceId, publicKey: "fixture" });
+  const profile = store.profileFor(instanceId, "user");
+  const transport = store.addTransport(instanceId, {
     kind: "https",
     mcpUrl: connection.resource,
   });
@@ -82,6 +98,16 @@ function dispatchFixture(
     clock,
     monotonicClock,
   });
+  const downloads = createDownloads({
+    origin: gatewayOrigin,
+    store,
+    references: new RelayReferences(key),
+    capacity: 1,
+    maxBytes: 8192,
+    clock,
+    pull: (auth, transport, input, signal) =>
+      dispatcher.download(auth.id, transport, input, signal),
+  });
   return {
     store,
     authorization,
@@ -93,6 +119,12 @@ function dispatchFixture(
         signal,
         operation: { method: "tools/call", name, arguments: {} },
       }),
+    downloads,
+    issueDownload: () => {
+      const url = downloads.link(authorization, downloadTarget);
+      if (!url) throw new Error("Missing fixture download link");
+      return url;
+    },
     credentials: () => {
       const stored = store.httpsCredentials(authorization.id, clock());
       if (!stored) throw new Error("Missing stored HTTPS credentials");
@@ -152,7 +184,7 @@ describe("downstream HTTPS OAuth", () => {
       .mockImplementationOnce(() => {
         elapsed += refreshTime;
         wallTime -= 5_000;
-        return Promise.resolve(approved);
+        return Promise.resolve({ ...approved, scope: "mcp:read mcp:render" });
       })
       .mockImplementationOnce(({ acceptance }) => {
         expect(acceptance?.before).toBe(originalExpiry + 2_000);
@@ -296,13 +328,16 @@ describe("downstream HTTPS OAuth", () => {
     ).toBe(false);
   });
 
-  it.each([400, 401])(
-    "requires reauthentication after a rejected refresh (HTTP %i) without another dispatch",
-    async (status) => {
+  it.each([
+    [400, "invalid_grant"],
+    [401, "invalid_client"],
+  ] as const)(
+    "requires reauthentication after a rejected refresh (HTTP %i, %s) without another dispatch",
+    async (status, code) => {
       const request = vi
         .fn<HttpsJsonClient>()
         .mockRejectedValueOnce(new HttpsResponseError(401))
-        .mockRejectedValueOnce(new HttpsResponseError(status));
+        .mockRejectedValueOnce(new HttpsResponseError(status, code));
       using fixture = dispatchFixture(request, () => 1000);
       await expect(fixture.call()).rejects.toMatchObject({
         code: "reauthentication_required",
@@ -362,17 +397,19 @@ describe("downstream HTTPS OAuth", () => {
     ).toBe(true);
   });
 
-  it("keeps the refresh grant after a transient token endpoint failure", async () => {
+  it.each([400, 401, 503])("keeps the refresh grant after an unclassified token endpoint HTTP %i", async (status) => {
     const request = vi
       .fn<HttpsJsonClient>()
-      .mockRejectedValueOnce(new HttpsResponseError(503))
+      .mockRejectedValueOnce(new HttpsResponseError(401))
+      .mockRejectedValueOnce(new HttpsResponseError(status))
+      .mockRejectedValueOnce(new HttpsResponseError(401))
       .mockResolvedValueOnce(approved)
       .mockResolvedValueOnce({ accepted: true });
-    using fixture = dispatchFixture(request, () => originalExpiry);
+    using fixture = dispatchFixture(request, () => originalExpiry - 1);
     await expect(fixture.call()).rejects.toMatchObject({
       code: "connection_offline",
     });
-    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(2);
     expect(fixture.credentials()).toMatchObject({
       generation: 1,
       refreshToken: "test-refresh",
@@ -382,6 +419,125 @@ describe("downstream HTTPS OAuth", () => {
     ).toBe(false);
     await expect(fixture.call()).resolves.toEqual({ accepted: true });
     expect(fixture.credentials().generation).toBe(2);
+  });
+
+  it("applies narrowed permissions before retrying a read and only forwards the remaining scopes", async () => {
+    const request = vi
+      .fn<HttpsJsonClient>()
+      .mockRejectedValueOnce(new HttpsResponseError(401))
+      .mockResolvedValueOnce({ ...approved, scope: "mcp:render" })
+      .mockResolvedValueOnce({ accepted: true });
+    using fixture = dispatchFixture(request, () => 1000);
+    await expect(fixture.call()).rejects.toMatchObject({ code: "insufficient_scope" });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(fixture.credentials()).toMatchObject({ generation: 2, scopes: ["mcp:render"] });
+    expect(fixture.store.authorization(fixture.authorization.id)?.reauthRequired).toBe(false);
+
+    await expect(fixture.call("create_project")).resolves.toEqual({ accepted: true });
+    expect(request.mock.calls[2]?.[0].bearer).toBe(approved.access_token);
+    expect(JSON.parse(request.mock.calls[2]?.[0].body?.text ?? "{}")).toMatchObject({
+      scopes: ["mcp:render"],
+    });
+  });
+
+  it("returns 404 for GET and HEAD on an issued link after renewal removes read access", async () => {
+    const request = vi
+      .fn<HttpsJsonClient>()
+      .mockRejectedValueOnce(new HttpsResponseError(401))
+      .mockResolvedValueOnce({ ...approved, scope: "mcp:render" });
+    using fixture = dispatchFixture(request, () => 1000);
+    const url = fixture.issueDownload();
+    for (const method of ["GET", "HEAD"]) {
+      const response = await fixture.downloads.handle(
+        new Request(url, { method }),
+      );
+      expect(response?.status).toBe(404);
+    }
+    expect(request.mock.calls.map(([input]) => input.url.pathname)).toEqual([
+      rendererRelayDownloadPath,
+      "/oauth/token",
+    ]);
+    expect(fixture.credentials()).toMatchObject({
+      generation: 2,
+      scopes: ["mcp:render"],
+    });
+    expect(
+      fixture.store.authorization(fixture.authorization.id)?.reauthRequired,
+    ).toBe(false);
+  });
+
+  it.each([true, false])(
+    "keeps an issued link usable after a temporary token-endpoint 401 (local expiry: %s)",
+    async (expired) => {
+      let now = originalExpiry - 1;
+      let refreshUnavailable = true;
+      const request = vi.fn<HttpsJsonClient>(({ url, bearer, body }) => {
+        if (url.href === connection.tokenEndpoint) {
+          expect(new URLSearchParams(body?.text).get("refresh_token")).toBe(
+            "test-refresh",
+          );
+          return refreshUnavailable
+            ? Promise.reject(new HttpsResponseError(401))
+            : Promise.resolve({ ...approved, refresh_token: "rotated-refresh" });
+        }
+        expect(url.pathname).toBe(rendererRelayDownloadPath);
+        if (bearer === "stale-token")
+          return Promise.reject(new HttpsResponseError(401));
+        expect(bearer).toBe(approved.access_token);
+        const { offset, limit } = rendererRelayDownloadRequestSchema.parse(
+          JSON.parse(body?.text ?? "{}"),
+        );
+        return Promise.resolve({
+          sha256: downloadTarget.sha256,
+          mimeType: "application/pdf",
+          size: pdf.length,
+          offset,
+          data: pdf.subarray(offset, offset + limit).toString("base64"),
+        });
+      });
+      using fixture = dispatchFixture(request, () => now);
+      const url = fixture.issueDownload();
+      if (expired) now = originalExpiry;
+
+      const unavailable = await fixture.downloads.handle(new Request(url));
+      expect(unavailable?.status).toBe(503);
+      expect(request.mock.calls.map(([input]) => input.url.pathname)).toEqual(
+        expired
+          ? ["/oauth/token"]
+          : [rendererRelayDownloadPath, "/oauth/token"],
+      );
+      expect(fixture.credentials()).toMatchObject({
+        generation: 1,
+        refreshToken: "test-refresh",
+      });
+      expect(
+        fixture.store.authorization(fixture.authorization.id)?.reauthRequired,
+      ).toBe(false);
+
+      refreshUnavailable = false;
+      const recovered = await fixture.downloads.handle(new Request(url));
+      expect(recovered?.status).toBe(200);
+      expect(await recovered?.text()).toBe(pdf.toString("utf8"));
+      expect(fixture.credentials()).toMatchObject({
+        generation: 2,
+        refreshToken: "rotated-refresh",
+      });
+    },
+  );
+
+  it.each([
+    [403, "insufficient_scope"],
+    [404, "renderer_upgrade_required"],
+  ])("keeps the operation error after refreshing and retrying a read (HTTP %i)", async (status, code) => {
+    const request = vi
+      .fn<HttpsJsonClient>()
+      .mockRejectedValueOnce(new HttpsResponseError(401))
+      .mockResolvedValueOnce(approved)
+      .mockRejectedValueOnce(new HttpsResponseError(status));
+    using fixture = dispatchFixture(request, () => 1000);
+    await expect(fixture.call()).rejects.toMatchObject({ code });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(fixture.store.authorization(fixture.authorization.id)?.reauthRequired).toBe(false);
   });
 
   it("registers the gateway callback and exchanges a bound code for scoped credentials", async () => {
