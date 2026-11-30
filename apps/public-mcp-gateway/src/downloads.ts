@@ -3,6 +3,7 @@ import {
   rendererRelayDownloadChunkSchema,
   rendererRelayDownloadTargetSchema,
   rendererRelayVersion,
+  staleExportDescriptor,
   type RendererRelayDownloadRequest,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
@@ -16,11 +17,18 @@ import { RelayReferences, isRecord } from "./relay-references.js";
 import { DispatchFailure } from "./renderer-dispatch.js";
 
 export const downloadLinkLifetimeMs = 10 * 60_000;
+export interface BrowserDownloadLink {
+  url: string;
+  linkExpiresAt: string;
+}
+
 const chunkBytes = 512 * 1024;
 const prefix = "/downloads/";
+const browserPrefix = "/oauth/downloads/";
 
 export function downloadMimeType(target: RendererRelayDownloadTarget) {
   if (target.kind === "source") return "application/zip";
+  if (target.kind === "production") return "application/json";
   return target.path === "result.pdf" ? "application/pdf" : "image/png";
 }
 
@@ -30,6 +38,10 @@ export function createDownloads(options: {
   store: Pick<ConnectionStore, "authorization" | "transport">;
   maxBytes: number;
   capacity: number;
+  approveBrowser?: (
+    request: Request,
+    authorizationId: string,
+  ) => ConnectionAuthorization | undefined;
   lifetimeMs?: number;
   clock?: () => number;
   pull: (
@@ -43,35 +55,48 @@ export function createDownloads(options: {
   const lifetimeMs = options.lifetimeMs ?? downloadLinkLifetimeMs;
   let active = 0;
 
-  function link(
+  function issue(
     auth: ConnectionAuthorization,
     target: RendererRelayDownloadTarget,
-  ): string | undefined {
+    browser: boolean,
+  ): BrowserDownloadLink | undefined {
     if (!auth.scopes.includes("mcp:read")) return undefined;
+    const expires = now() + lifetimeMs;
     const ticket = options.references.seal(
       auth,
-      `download:${auth.id}`,
-      JSON.stringify({ target, expires: now() + lifetimeMs }),
+      downloadPurpose(auth, browser),
+      JSON.stringify({ target, expires }),
     );
-    return new URL(`${prefix}${auth.id}/${ticket}`, options.origin).href;
+    return {
+      url: new URL(
+        `${browser ? browserPrefix : prefix}${auth.id}/${ticket}`,
+        options.origin,
+      ).href,
+      linkExpiresAt: new Date(expires).toISOString(),
+    };
   }
 
   async function handle(request: Request): Promise<Response | undefined> {
     const { pathname } = new URL(request.url);
-    if (!pathname.startsWith(prefix)) return undefined;
+    const browser = pathname.startsWith(browserPrefix);
+    if (!browser && !pathname.startsWith(prefix)) return undefined;
     if (request.method !== "GET" && request.method !== "HEAD")
       return response(405, { Allow: "GET, HEAD" });
-    const [id, ticket, ...extra] = pathname.slice(prefix.length).split("/");
+    const [id, ticket, ...extra] = pathname
+      .slice((browser ? browserPrefix : prefix).length)
+      .split("/");
     const auth =
       id && /^authorization_[a-f0-9]{32}$/.test(id)
-        ? options.store.authorization(id)
+        ? browser
+          ? options.approveBrowser?.(request, id)
+          : options.store.authorization(id)
         : undefined;
     if (!auth || !ticket || extra.length || !isActiveAuthorization(auth, now()))
       return response(404);
     let target: RendererRelayDownloadTarget, expires: number;
     try {
       const payload: unknown = JSON.parse(
-        options.references.open(auth, `download:${auth.id}`, ticket),
+        options.references.open(auth, downloadPurpose(auth, browser), ticket),
       );
       if (
         !isRecord(payload) ||
@@ -164,10 +189,14 @@ export function createDownloads(options: {
           : information.mimeType === "application/pdf"
             ? "pdf"
             : "png";
+      const filename =
+        target.kind === "production"
+          ? target.filename
+          : `latex-renderer.${suffix}`;
       const headers = {
         ...protectedHeaders,
         "Content-Type": information.mimeType,
-        "Content-Disposition": `attachment; filename="latex-renderer.${suffix}"`,
+        "Content-Disposition": `attachment; filename="${filename}"`,
         "Content-Length": String(span.to - span.from + 1),
         "Accept-Ranges": "bytes",
         ETag: etag,
@@ -216,6 +245,9 @@ export function createDownloads(options: {
       );
     } catch (error) {
       release();
+      if (target.kind === "production" &&
+          error instanceof HttpsResponseError && error.status === 409)
+        return Response.json({ error: staleExportDescriptor }, { status: 409, headers: protectedHeaders });
       if (
         error instanceof HttpsResponseError &&
         [401, 403, 404].includes(error.status)
@@ -230,7 +262,21 @@ export function createDownloads(options: {
     }
   }
 
-  return { link, handle };
+  return {
+    link: (
+      auth: ConnectionAuthorization,
+      target: RendererRelayDownloadTarget,
+    ) => issue(auth, target, false)?.url,
+    browserLink: (
+      auth: ConnectionAuthorization,
+      target: RendererRelayDownloadTarget,
+    ) => (options.approveBrowser ? issue(auth, target, true) : undefined),
+    handle,
+  };
+}
+
+function downloadPurpose(auth: ConnectionAuthorization, browser: boolean) {
+  return `${browser ? "browser-download" : "download"}:${auth.id}`;
 }
 
 export function parseRange(

@@ -24,6 +24,7 @@ interface Channel {
   close(): void;
   rpc: RelayRpc;
   generation: string;
+  productionDownloads: boolean;
 }
 
 const pairClaim = z
@@ -204,6 +205,8 @@ export function createGatewayAgentSockets(options: {
         const channel: Channel = {
           rpc,
           generation: proof.generation ?? "",
+          productionDownloads:
+            kind === "files" && proof.productionDownloads === true,
           close: () => {
             rpc.close();
             ws.terminate();
@@ -266,7 +269,18 @@ export function createGatewayAgentSockets(options: {
         ws.close(1008, "agent handshake rejected");
       }
     });
-    ws.send(JSON.stringify({ nonce, version: rendererRelayVersion }));
+    ws.send(
+      JSON.stringify({
+        nonce,
+        version: rendererRelayVersion,
+        ...(kind === "files" ? { productionDownloads: true } : {}),
+      }),
+    );
+  }
+
+  function fileChannel(transportId: string) {
+    const control = agents.control(transportId);
+    return control && agents.files(transportId, control.generation);
   }
 
   const dispatch: DispatchTransport = async ({
@@ -275,11 +289,10 @@ export function createGatewayAgentSockets(options: {
     operation,
     signal,
   }) => {
-    const control = agents.control(transport.id);
     const channel =
       operation.method === "tools/call" && operation.name === "cancel_render"
-        ? control
-        : control && agents.files(transport.id, control.generation);
+        ? agents.control(transport.id)
+        : fileChannel(transport.id);
     if (!channel) throw new DispatchFailure("connection_offline");
     const result = await channel.rpc
       .call(
@@ -323,18 +336,20 @@ export function createGatewayAgentSockets(options: {
     listen,
     dispatch,
     online(transportId: string): boolean {
-      const control = agents.control(transportId);
-      return Boolean(control && agents.files(transportId, control.generation));
+      return Boolean(fileChannel(transportId));
     },
+    supportsProductionDownloads: (transportId: string) =>
+      fileChannel(transportId)?.productionDownloads === true,
     deliverRevocations,
     async download(
       transportId: string,
       request: RendererRelayDownloadRequest,
       signal: AbortSignal,
     ) {
-      const control = agents.control(transportId);
-      const files = control && agents.files(transportId, control.generation);
+      const files = fileChannel(transportId);
       if (!files) throw new DispatchFailure("connection_offline");
+      if (request.target.kind === "production" && !files.productionDownloads)
+        throw new DispatchFailure("renderer_upgrade_required");
       return files.rpc.call(
         "renderer.download",
         request,

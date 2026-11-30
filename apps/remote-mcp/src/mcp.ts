@@ -112,7 +112,7 @@ export function createRemoteMcpHandler(
           ),
       );
       registerJobResources(server, renders, identity, resourceDefinitions);
-      registerProjectTools(server, renders, identity, definitions);
+      registerProjectTools(server, renders, identity, definitions, relayed);
       server.registerTool("get_profile", definitions.get_profile, () => {
         const profile = { id: identity.userId };
         return {
@@ -605,6 +605,7 @@ function registerProjectTools(
   renders: RemoteRenderService,
   identity: LocalizedMcpIdentity,
   definitions: ReturnType<typeof rendererMcpToolDefinitions>,
+  relayed: boolean,
 ): void {
   server.registerTool(
     "list_projects",
@@ -824,13 +825,12 @@ function registerProjectTools(
     definitions.get_project_revision_downloads,
     (input) =>
       execute("get_project_revision_downloads", identity, renders, 30, () =>
-        Promise.resolve(
-          renders.projectDelivery(
-            identity,
-            input.projectId,
-            input.revisionId,
-            input.jobId,
-          ),
+        renders.projectDelivery(
+          identity,
+          input.projectId,
+          input.revisionId,
+          input.jobId,
+          relayed,
         ),
       ),
   );

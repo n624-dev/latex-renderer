@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Não foi possível recuperar suas alterações. Tente novamente ou salve uma cópia.",
+    recoveryFile: "Arquivo: {path}",
     restoreUnsaved: "Recuperar alterações não guardadas",
     discardUnsaved: "Descartar alterações não guardadas",
     reviewConflict: "Revisar conflito de edição",

@@ -1,5 +1,7 @@
 export const english = {
   restoreUnsaved: "Restore unsaved edits",
+  restoreUnsavedFailed: "Could not restore your edits. Try again or save a copy.",
+  recoveryFile: "File: {path}",
   discardUnsaved: "Discard unsaved edits",
   reviewConflict: "Review conflicting edits",
   saveUnsavedCopy: "Save a copy",
