@@ -5762,6 +5762,154 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("describes delivery for each saved revision component and protects the evidence digest", async () => {
+    const f = await createFixture();
+    const { identity, projectId, revisionId, token } = await draftProject(
+      f,
+      "saved",
+    );
+    const { id: jobId } = await f.renders.renderProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+    );
+    const download = () =>
+      callTool(f.app, token, 2, "get_project_revision_downloads", {
+        projectId,
+        revisionId,
+        jobId,
+      });
+    expect(structuredResult(await download())).toMatchObject({
+      pdf: { availability: "pending", expiresAt: null, deliveryModes: [] },
+      manifest: { availability: "pending", deliveryModes: [] },
+      report: { availability: "pending", deliveryModes: [] },
+    });
+    const timestamp = new Date().toISOString();
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(timestamp, jobId);
+    await mkdir(join(f.storage, "jobs", jobId, "output"), { recursive: true });
+    const limit = f.renders.capabilities(identity).maxInlineArtifactBytes;
+    await seedRemoteArtifact(
+      f,
+      jobId,
+      "pdf",
+      "result.pdf",
+      Buffer.alloc(limit + 1),
+    );
+    const artifact = f.database.artifacts.getDownloadable(jobId, "result.pdf", {
+      retentionHours: 100,
+    });
+    if (!artifact) throw new Error("Missing PDF fixture");
+    const report = '{"checks":{}}';
+    const reportExpiry = new Date(Date.now() + 60_000).toISOString();
+    f.database.pdfInspections.request(artifact, reportExpiry, timestamp);
+    const inspection = f.database.pdfInspections.claim("worker", timestamp);
+    if (!inspection) throw new Error("Missing inspection fixture");
+    f.database.pdfInspections.finish(
+      inspection.id,
+      "worker",
+      { json: report },
+      timestamp,
+    );
+    const response = await download();
+    expect(structuredResult(response)).toMatchObject({
+      entrypoint: "main.tex",
+      sourceZip: {
+        expiresAt: null,
+        inlineMaxBytes: null,
+        deliveryModes: ["protected_web_download"],
+        protectedFallback: { access: "renderer_sign_in" },
+      },
+      pdf: {
+        availability: "available",
+        size: limit + 1,
+        inlineMaxBytes: limit,
+        resourceUri: null,
+        deliveryModes: ["protected_web_download"],
+        protectedFallback: { access: "renderer_sign_in" },
+      },
+      manifest: {
+        availability: "available",
+        deliveryModes: ["mcp_resource", "protected_web_download"],
+        protectedFallback: {
+          access: "renderer_sign_in",
+          archiveEntry: "production-manifest.json",
+        },
+      },
+      report: {
+        availability: "available",
+        size: Buffer.byteLength(report),
+        sha256: digest(report),
+        expiresAt: reportExpiry,
+        deliveryModes: ["protected_web_download"],
+        protectedFallback: {
+          access: "renderer_sign_in",
+          archiveEntry: "quality-report.json",
+        },
+      },
+    });
+    const manifest = structuredObject(response, "manifest");
+    const relayed = await f.renders.projectDelivery(identity, projectId, revisionId, jobId, true);
+    for (const file of [relayed.sourceZip, relayed.pdf, relayed.manifest, relayed.report])
+      expect(file).not.toHaveProperty("protectedFallback");
+    if (typeof manifest.sha256 !== "string")
+      throw new Error("Missing manifest SHA-256");
+    const manifestTarget = {
+      kind: "production",
+      jobId,
+      pdfSha256: artifact.sha256,
+      filename: "production-manifest.json",
+      sha256: manifest.sha256,
+    } as const;
+    const reportTarget = {
+      ...manifestTarget,
+      filename: "quality-report.json",
+      sha256: digest(report),
+    } as const;
+    const bytes = await f.renders.relayDownload(
+      identity,
+      manifestTarget,
+      0,
+      512 * 1024,
+    );
+    const decoded = Buffer.from(bytes.data, "base64");
+    expect(digest(decoded)).toBe(manifest.sha256);
+    expect(decoded.length).toBe(manifest.size);
+    expect(JSON.parse(decoded.toString())).toMatchObject({
+      jobId,
+      pdfSha256: artifact.sha256,
+      projectRevisionId: revisionId,
+    });
+    const partial = await f.renders.relayDownload(identity, reportTarget, 2, 4);
+    expect(Buffer.from(partial.data, "base64").toString()).toBe(
+      report.slice(2, 6),
+    );
+    await expect(
+      f.renders.relayDownload(
+        identity,
+        { ...reportTarget, sha256: "0".repeat(64) },
+        0,
+        1,
+      ),
+    ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND" });
+    f.database.raw
+      .prepare("UPDATE jobs SET completed_at=?,updated_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z", jobId);
+    expect(structuredResult(await download())).toMatchObject({
+      pdf: {
+        availability: "expired",
+        inlineMaxBytes: limit,
+        deliveryModes: [],
+      },
+      manifest: { availability: "expired", deliveryModes: [] },
+      report: { availability: "expired", deliveryModes: [] },
+    });
+    await expect(
+      f.renders.relayDownload(identity, reportTarget, 0, 1),
+    ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND" });
+  });
+
   it("keeps a saved PDF downloadable during inspection retry and terminal failure until PDF retention expires", async () => {
     const f = await createFixture();
     const { identity, projectId, revisionId, token } = await draftProject(

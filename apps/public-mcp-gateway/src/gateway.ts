@@ -134,6 +134,7 @@ export function createGateway(options: {
     store,
     maxBytes: limits.maxDownloadBytes,
     capacity: limits.concurrency,
+    approveBrowser: browser.managedAuthorization,
     ...(limits.downloadLinkLifetimeMs === undefined
       ? {}
       : { lifetimeMs: limits.downloadLinkLifetimeMs }),
@@ -166,6 +167,7 @@ export function createGateway(options: {
     maxDownloadBytes: limits.maxDownloadBytes,
     transport: (id) => store.transport(id),
     download: downloads.link,
+    browserDownload: downloads.browserLink,
     uploads,
   });
 

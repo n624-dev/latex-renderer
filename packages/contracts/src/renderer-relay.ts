@@ -35,6 +35,13 @@ export const rendererRelayDownloadTargetSchema = z.discriminatedUnion("kind", [
       sha256: z.string().regex(/^[a-f0-9]{64}$/),
     })
     .strict(),
+  z.strictObject({
+    kind: z.literal("production"),
+    jobId: z.string().regex(/^job_[a-f0-9]{32}$/),
+    pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    filename: z.enum(["production-manifest.json", "quality-report.json"]),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
 ]);
 export const rendererRelayDownloadRequestSchema = z
   .object({
@@ -55,7 +62,12 @@ export const rendererRelayDownloadChunkSchema = z
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     size: z.number().int().nonnegative(),
     offset: z.number().int().nonnegative(),
-    mimeType: z.enum(["application/pdf", "application/zip", "image/png"]),
+    mimeType: z.enum([
+      "application/pdf",
+      "application/zip",
+      "application/json",
+      "image/png",
+    ]),
     data: z.string().max(699_052),
   })
   .strict();

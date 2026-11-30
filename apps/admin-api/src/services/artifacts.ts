@@ -200,7 +200,7 @@ export async function projectBundleResponse(
           "production-manifest.json",
         );
         if (report !== null)
-          archive.addBuffer(Buffer.from(report), "quality-report.json");
+          archive.addBuffer(Buffer.from(report.json), "quality-report.json");
       },
       signal,
     );

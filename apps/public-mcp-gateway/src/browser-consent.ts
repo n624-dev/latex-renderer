@@ -639,7 +639,7 @@ export function createBrowserConsent(options: {
     return response;
   }
 
-  return { showConsent, submitConsent, handle };
+  return { showConsent, submitConsent, handle, managedAuthorization };
 }
 
 function equal(left: string, right: string): boolean {

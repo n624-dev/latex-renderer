@@ -20,6 +20,7 @@ import {
   previewPage,
   renderArtifactExpiry,
   readRenderJobManifest,
+  requireMatchingJobPdf,
   requestJobPdfCropPair,
   requestRenderPreviewPages,
   resourceUri,
@@ -27,7 +28,7 @@ import {
   type RendererSourceStore,
   type DocumentRequirementInventory,
 } from "@latex-renderer/renderer-core";
-import { AppError, nowIso } from "@latex-renderer/shared";
+import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
 import { assertReadableJob } from "./job-access.js";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { enforceRateLimit, projectActor } from "./operation-policy.js";
@@ -241,8 +242,10 @@ export class RemoteArtifacts {
     const mime =
       target.kind === "source"
         ? "application/zip"
-        : artifactMimeType(target.path === "result.pdf" ? "pdf" : "preview");
-    const readSegment = async (path: string, size: number) => {
+        : target.kind === "production"
+          ? "application/json"
+          : artifactMimeType(target.path === "result.pdf" ? "pdf" : "preview");
+    const rangeLength = (size: number) => {
       if (
         !Number.isSafeInteger(size) ||
         size < 0 ||
@@ -258,6 +261,17 @@ export class RemoteArtifacts {
           "Artifact range is invalid",
           416,
         );
+      return Math.min(limit, size - offset);
+    };
+    const chunk = (size: number, bytes: Buffer) => ({
+      sha256: target.sha256,
+      size,
+      offset,
+      mimeType: mime,
+      data: bytes.toString("base64"),
+    });
+    const readSegment = async (path: string, size: number) => {
+      const length = rangeLength(size);
       const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const metadata = await file.stat();
@@ -267,8 +281,7 @@ export class RemoteArtifacts {
             "Artifact does not match its stored metadata",
             409,
           );
-        const length = Math.min(limit, size - offset),
-          bytes = Buffer.alloc(length);
+        const bytes = Buffer.alloc(length);
         let received = 0;
         while (received < length) {
           const { bytesRead } = await file.read(
@@ -285,13 +298,7 @@ export class RemoteArtifacts {
             );
           received += bytesRead;
         }
-        return {
-          sha256: target.sha256,
-          size,
-          offset,
-          mimeType: mime,
-          data: bytes.toString("base64"),
-        };
+        return chunk(size, bytes);
       } finally {
         await file.close();
       }
@@ -310,6 +317,42 @@ export class RemoteArtifacts {
         );
       return readSegment(path, source.size);
     }
+    if (target.kind === "production") {
+      const readTarget = () => {
+        const job = assertReadableJob(
+          this.database,
+          identity.userId,
+          target.jobId,
+        );
+        const pdf = this.database.artifacts.getDownloadable(job.id, "result.pdf", {
+          retentionHours: this.artifactRetentionHours,
+        });
+        if (pdf?.sha256 !== target.pdfSha256)
+          throw new AppError(
+            "ARTIFACT_NOT_FOUND",
+            "Artifact does not exist",
+            404,
+          );
+        return { job, pdf };
+      };
+      let bytes: Buffer | null;
+      if (target.filename === "production-manifest.json") {
+        bytes = await this.productionManifestBytes(() => readTarget().job);
+      } else {
+        const report = jobQualityReport(this.database, readTarget().pdf);
+        bytes = report === null ? null : Buffer.from(report.json);
+      }
+      if (!bytes || sha256Hex(bytes) !== target.sha256)
+        throw new AppError(
+          "ARTIFACT_NOT_FOUND",
+          "Export changed; request fresh downloads",
+          404,
+        );
+      return chunk(
+        bytes.length,
+        bytes.subarray(offset, offset + rangeLength(bytes.length)),
+      );
+    }
     assertReadableJob(this.database, identity.userId, target.jobId);
     const artifact = this.database.artifacts.getDownloadable(
       target.jobId,
@@ -323,11 +366,12 @@ export class RemoteArtifacts {
     );
   }
 
-  projectDelivery(
+  async projectDelivery(
     identity: RemoteMcpIdentity,
     projectId: string,
     revisionId: string,
     jobId?: string,
+    relayed = false,
   ) {
     const { source, revision, entrypoint, engine } = this.savedRevisionSource(
       identity,
@@ -336,71 +380,178 @@ export class RemoteArtifacts {
     );
     const url = (path: string) =>
       new URL(`/app/api/v1/${path}`, this.publicOrigin).href;
+    const delivery = (
+      url: string,
+      resource?: string | null,
+      archiveEntry?: string,
+    ) => ({
+      deliveryModes: [
+        ...(resource ? ["mcp_resource"] : []),
+        ...(relayed ? [] : ["protected_web_download"]),
+      ],
+      ...(relayed ? {} : {
+        protectedFallback: {
+          url,
+          access: "renderer_sign_in" as const,
+          ...(archiveEntry === undefined ? {} : { archiveEntry }),
+        },
+      }),
+    });
+    const sourceUrl = url(
+      `projects/${projectId}/revisions/${revisionId}/source.zip`,
+    );
     const sourceZip = {
       size: source.size,
       sha256: source.sha256,
       filename: `${revisionId}.zip`,
       availability: "available" as const,
       mimeType: "application/zip",
-      downloadUrl: url(
-        `projects/${projectId}/revisions/${revisionId}/source.zip`,
-      ),
+      // A saved revision retains the Source independently of its orphan deadline.
+      expiresAt: null,
+      inlineMaxBytes: null,
+      ...delivery(sourceUrl),
+      downloadUrl: sourceUrl,
     };
-    if (jobId === undefined) return { ...revision, sourceZip, pdf: null };
-    const job = assertReadableJob(this.database, identity.userId, jobId);
-    assertRevisionJobMatch(job, { id: revisionId, entrypoint, engine }, source);
+    const result = { ...revision, entrypoint, engine, sourceZip };
+    if (jobId === undefined) return { ...result, pdf: null, manifest: null, report: null };
+    const readJob = () => {
+      const job = assertReadableJob(this.database, identity.userId, jobId);
+      assertRevisionJobMatch(
+        job,
+        { id: revisionId, entrypoint, engine },
+        source,
+      );
+      return job;
+    };
+    const job = readJob();
     const pdf = this.database.artifacts.getDownloadable(jobId, "result.pdf", {
       retentionHours: this.artifactRetentionHours,
     });
     const expiresAt =
-      pdf !== undefined || job.completed_at !== null
+      pdf || job.completed_at !== null
         ? renderArtifactExpiry(this.database, job, this.artifactRetentionHours)
         : null;
+    const unavailable = { expiresAt, inlineMaxBytes: null, deliveryModes: [] };
+    if (!pdf) {
+      const availability =
+        job.status === "expired" ||
+        (expiresAt !== null && expiresAt <= nowIso())
+          ? "expired"
+          : ["queued", "validating", "running"].includes(job.status)
+            ? "pending"
+            : "unavailable";
+      const production = { ...unavailable, availability, reason: "pdf_unavailable" };
+      return {
+        ...result,
+        pdf: {
+          ...unavailable,
+          jobId,
+          status: job.status,
+          availability,
+          inlineMaxBytes: this.maxInlineArtifactBytes,
+        },
+        manifest: production,
+        report: production,
+      };
+    }
+
+    const manifestBytes = await this.productionManifestBytes(() => {
+      const current = readJob();
+      requireMatchingJobPdf(
+        this.database,
+        jobId,
+        pdf.sha256,
+        this.artifactRetentionHours,
+      );
+      return current;
+    });
+    this.savedRevisionSource(identity, projectId, revisionId);
+    const report = jobQualityReport(this.database, pdf);
+    const inspection =
+      report === null
+        ? this.database.pdfInspections.forArtifact(pdf, undefined, true)
+        : undefined;
+    const inspectionExpiry = report?.expiresAt ?? inspection?.expires_at;
+    const reportExpiresAt = inspectionExpiry && (expiresAt === null || inspectionExpiry < expiresAt)
+      ? inspectionExpiry
+      : expiresAt;
+    const bundleUrl = url(
+      `projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdf.sha256}`,
+    );
+    const pdfUrl = url(`jobs/${jobId}/artifacts/result.pdf`);
+    const pdfResource =
+      pdf.size <= this.maxInlineArtifactBytes
+        ? resourceUri(jobId, "result.pdf")
+        : null;
+    const manifestResourceUri = `latex-renderer://jobs/${jobId}/manifest/${pdf.sha256}`;
+    const productionFile = (
+      filename: string,
+      bytes: Buffer,
+      resource?: string,
+    ) => ({
+      ...unavailable,
+      availability: "available",
+      filename,
+      mimeType: "application/json",
+      size: bytes.length,
+      sha256: sha256Hex(bytes),
+      ...delivery(bundleUrl, resource, filename),
+      ...(resource === undefined ? {} : { resourceUri: resource }),
+    });
     return {
-      ...revision,
-      sourceZip,
-      pdf:
-        pdf === undefined
+      ...result,
+      pdf: {
+        jobId,
+        availability: "available",
+        status: job.status,
+        size: pdf.size,
+        sha256: pdf.sha256,
+        filename: "result.pdf",
+        mimeType: "application/pdf",
+        expiresAt,
+        inlineMaxBytes: this.maxInlineArtifactBytes,
+        manifestResourceUri,
+        downloadUrl: pdfUrl,
+        ...delivery(pdfUrl, pdfResource),
+        bundle: {
+          downloadUrl: bundleUrl,
+          qualityReportAvailable: report !== null,
+        },
+        resourceUri: pdfResource,
+      },
+      manifest: productionFile("production-manifest.json", manifestBytes, manifestResourceUri),
+      report:
+        report === null
           ? {
-              jobId,
+              ...unavailable,
+              expiresAt: reportExpiresAt,
               availability:
-                job.status === "expired" ||
-                (expiresAt !== null && expiresAt <= nowIso())
-                  ? ("expired" as const)
-                  : ["queued", "validating", "running"].includes(job.status)
-                    ? ("pending" as const)
-                    : ("unavailable" as const),
-              status: job.status,
+                inspection && inspection.expires_at <= nowIso()
+                  ? "expired"
+                  : inspection?.status === "queued" ||
+                      inspection?.status === "running"
+                    ? "pending"
+                    : "unavailable",
+              reason: "quality_report_not_available",
             }
           : {
-              jobId,
-              availability: "available" as const,
-              status: job.status,
-              size: pdf.size,
-              sha256: pdf.sha256,
-              filename: "result.pdf",
-              mimeType: "application/pdf",
-              expiresAt: renderArtifactExpiry(
-                this.database,
-                job,
-                this.artifactRetentionHours,
-              ),
-              inlineMaxBytes: this.maxInlineArtifactBytes,
-              manifestResourceUri: `latex-renderer://jobs/${jobId}/manifest/${pdf.sha256}`,
-              downloadUrl: url(`jobs/${jobId}/artifacts/result.pdf`),
-              bundle: {
-                downloadUrl: url(
-                  `projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdf.sha256}`,
-                ),
-                qualityReportAvailable:
-                  jobQualityReport(this.database, pdf) !== null,
-              },
-              resourceUri:
-                pdf.size <= this.maxInlineArtifactBytes
-                  ? resourceUri(jobId, "result.pdf")
-                  : null,
+              ...productionFile("quality-report.json", Buffer.from(report.json)),
+              expiresAt: reportExpiresAt,
             },
     };
+  }
+
+  private async productionManifestBytes(
+    readJob: Parameters<typeof readRenderJobManifest>[1],
+  ) {
+    const manifest = await readRenderJobManifest(
+      this.database,
+      readJob,
+      this.artifactRetentionHours,
+      this.publicOrigin,
+      this.manifestInventory,
+    );
+    return Buffer.from(JSON.stringify(manifest));
   }
 
   private savedRevisionSource(

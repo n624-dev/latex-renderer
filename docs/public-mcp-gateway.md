@@ -40,6 +40,10 @@ For ChatGPT with the gateway's exact issuer identification enabled, confirm the 
 
 For hosted Claude, add `https://claude.ai/api/mcp/auth_callback` as an exact entry in the `dcr` list in `GATEWAY_CLIENTS_FILE`. Select dynamic client registration for the directory listing or **Register automatically** when testing a custom connector. The gateway challenges for `mcp:read mcp:render` on the first request. Claude Code continues to use the installation's direct MCP connection.
 
+`get_project_revision_downloads` reports the delivery modes for the exact revision's TeX ZIP, matching PDF, production manifest and any saved quality report. Open `protectedFallback.url` in the browser that approved the Renderer connection. Both HTTPS and agent connections use that browser's approval and recheck Renderer access during the download. The link has its own `linkExpiresAt`. Repeat the tool call for a fresh link while the underlying component is still available. `get_renderer_capabilities` reports the gateway byte limit. If a file exceeds that limit, use the Renderer Web app.
+
+Direct Remote MCP links use the installation's owner sign-in. Its manifest and quality report fallbacks identify the corresponding entry in the protected bundle ZIP. A saved Source ZIP is retained by the revision and has no fixed expiry while that revision exists. Production evidence can change, for example when an inspection completes, so request the descriptor again when its digest changes.
+
 ## Hosted Claude release
 
 - Update the version in [the Claude manifest](../integrations/latex-renderer/.claude-plugin/plugin.json) with the root package version before tagging. `pnpm build:authoring-plugin` builds the Claude ZIP from the checked-in [plugin folder](../integrations/latex-renderer/README.md), uses its manifest and connector URL for the public ChatGPT ZIP, and builds the existing direct-connection authoring ZIP. The release workflow checksums and attests each archive.

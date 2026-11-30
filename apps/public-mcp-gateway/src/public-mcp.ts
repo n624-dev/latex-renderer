@@ -22,7 +22,9 @@ import type {
   ConnectionTransport,
 } from "./connections.js";
 import type { GatewayOAuthTokens } from "./oauth-tokens.js";
+import type { BrowserDownloadLink } from "./downloads.js";
 import {
+  declaresFiles,
   filesExtension,
   withNativeDownloads,
   type GatewayDownload,
@@ -45,6 +47,12 @@ const nativeDownloadTools = new Set([
   "get_render_artifacts",
   "get_render_preview",
 ]);
+const revisionDownloadNames = {
+  sourceZip: "Source ZIP",
+  pdf: "PDF",
+  manifest: "Production manifest",
+  report: "Quality report",
+};
 
 export function createPublicMcp(options: {
   version: string;
@@ -60,6 +68,10 @@ export function createPublicMcp(options: {
     authorization: ConnectionAuthorization,
     target: RendererRelayDownloadTarget,
   ) => string | undefined;
+  browserDownload?: (
+    authorization: ConnectionAuthorization,
+    target: RendererRelayDownloadTarget,
+  ) => BrowserDownloadLink | undefined;
 }) {
   const definitions = rendererMcpToolDefinitions(options.maxSourceBytes);
   const tools: Tool[] = Object.entries(definitions).flatMap(([name, definition]) => {
@@ -143,15 +155,40 @@ export function createPublicMcp(options: {
             if (!isRecord(result.structuredContent))
               return failure("renderer_unavailable");
             const links: GatewayDownload[] = [];
+            const revisionBrowserLinks = new Map<Record<string, unknown>, BrowserDownloadLink>();
+            const revisionDownloads = name === "get_project_revision_downloads";
+            const nativeFiles = declaresFiles(ctx.mcpReq.envelope, "download");
             const structuredContent = options.references.result(
               authorization,
               result.structuredContent,
               (target, file) => {
+                if (revisionDownloads) {
+                  const { size } = file;
+                  if (
+                    typeof size !== "number" ||
+                    !Number.isSafeInteger(size) ||
+                    size < 0 ||
+                    size > (options.maxDownloadBytes ?? Infinity)
+                  )
+                    return undefined;
+                  const browserLink = options.browserDownload?.(authorization, target);
+                  if (browserLink) revisionBrowserLinks.set(file, browserLink);
+                  if (target.kind === "production") return undefined;
+                  if (browserLink && !nativeFiles) return browserLink.url;
+                }
                 const url = options.download?.(authorization, target);
-                if (url && nativeDownloadTools.has(name)) links.push({ target, file, url });
-                return url;
+                if (url && nativeDownloadTools.has(name))
+                  links.push({ target, file, url });
+                return revisionBrowserLinks.get(file)?.url ?? url;
               },
             );
+            const revisionDetails = revisionDownloads
+              ? describeRevisionDownloads(
+                  structuredContent.result,
+                  revisionBrowserLinks,
+                  options.maxDownloadBytes,
+                )
+              : [];
             if (
               name === "get_renderer_capabilities" &&
               isRecord(structuredContent.result)
@@ -174,6 +211,8 @@ export function createPublicMcp(options: {
                 text: "See the structured result from the selected LaTeX Renderer.",
               },
             ];
+            if (revisionDetails.length)
+              content.push({ type: "text", text: revisionDetails.join("\n") });
             if (name === "get_renderer_capabilities") {
               const body = structuredContent.result;
               if (isRecord(body) && isRecord(body.capabilities)) {
@@ -188,8 +227,15 @@ export function createPublicMcp(options: {
                   connection.deliveryModes = connection.deliveryModes.filter(
                     (mode) => mode !== "protected_web_download",
                   );
-                  if (options.download)
+                  if (options.download || options.browserDownload)
                     connection.deliveryModes.push("gateway_download");
+                  if (options.browserDownload)
+                    connection.deliveryModes.push("protected_web_download");
+                  if (options.download && nativeFiles)
+                    connection.deliveryModes.push("native_file_download");
+                  if (options.maxDownloadBytes !== undefined)
+                    connection.gatewayMaxDownloadBytes =
+                      options.maxDownloadBytes;
                   body.capabilities.connection = connection;
                   content.push({
                     type: "text",
@@ -374,6 +420,47 @@ export function createPublicMcp(options: {
       },
     });
   };
+}
+
+function describeRevisionDownloads(
+  result: unknown,
+  browserLinks: Map<Record<string, unknown>, BrowserDownloadLink>,
+  maxDownloadBytes: number | undefined,
+): string[] {
+  if (!isRecord(result)) return [];
+  return Object.entries(revisionDownloadNames).flatMap(([key, label]) => {
+    const file = result[key];
+    if (!isRecord(file)) return [];
+    delete file.protectedFallback;
+    delete file.fallbackUnavailableReason;
+    const modes = [];
+    if (typeof file.resourceUri === "string") modes.push("mcp_resource");
+    const link = browserLinks.get(file);
+    if (link) {
+      modes.push("protected_web_download");
+      file.protectedFallback = {
+        ...link,
+        access: "gateway_approved_browser",
+        renewWith: "get_project_revision_downloads",
+      };
+    } else if (typeof file.downloadUrl === "string") {
+      modes.push("gateway_download");
+    }
+    const exceedsLimit = typeof file.size === "number" && file.size > (maxDownloadBytes ?? Infinity);
+    if (exceedsLimit) file.fallbackUnavailableReason = "gateway_size_limit";
+    file.deliveryModes = modes;
+    const status =
+      typeof file.availability === "string" ? file.availability : "available";
+    return [
+      `${label} is ${status}.` +
+        (link
+          ? ` Open in the browser that approved this Renderer connection: ${link.url}`
+          : "") +
+        (exceedsLimit
+          ? " This file exceeds the gateway download limit. Use the Renderer Web app."
+          : ""),
+    ];
+  });
 }
 
 function failure(
