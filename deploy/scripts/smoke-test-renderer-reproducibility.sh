@@ -45,6 +45,7 @@ render() {
     --env LATEX_RENDER_TELEMETRY=1 \
     --env LATEX_RENDER_STAGE=pdf --env LATEX_FIRST_PREVIEW=deferred \
     --env SOURCE_DATE_EPOCH=1714998840 --env FORCE_SOURCE_DATE=1 --env TZ=UTC \
+    --mount "type=bind,src=$repo_root/deploy/scripts/smoke-test-renderer-reproducibility-outlines.pl,dst=/work/reproducibility-outlines.pl,readonly" \
     --mount "type=bind,src=$root/input,dst=/work/input,readonly" "$@" \
     --entrypoint /bin/sh "$image" -ec '
       /opt/renderer/compile.sh
@@ -59,10 +60,8 @@ render() {
       pdfinfo -f 1 -l 2 -box result.pdf > /tmp/page-info
       grep -Eq "^Pages:[[:space:]]+2$" /tmp/page-info
       sed -n "/^Pages:/p; /^Tagged:/p; /^Page[[:space:]]\\{1,\\}[12][[:space:]]/p" /tmp/page-info > structure
-      qpdf --json --json-key=outlines result.pdf > /tmp/outlines
-      # Keep the outline titles and physical destination pages.
-      grep -Eq "\"destpageposfrom1\":[[:space:]]+2" /tmp/outlines
-      grep -E "\"(title|destpageposfrom1)\"" /tmp/outlines >> structure
+      qpdf --json --json-key=pages --json-key=outlines result.pdf > /tmp/outlines
+      perl /work/reproducibility-outlines.pl < /tmp/outlines >> structure
       pdftoppm -r 150 -cropbox result.pdf /tmp/page
       set -- /tmp/page-*.ppm
       [ "$#" -eq 2 ]
