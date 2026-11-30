@@ -55,3 +55,7 @@ rollback have remained stable through the Phase 2 compatibility window.
 ## Architecture
 
 - [Package dependencies and shared document operations](architecture/package-dependencies.md)
+
+## Evaluation
+
+- [AIによるTeX制作のE2E採点シート](ai-tex-evaluation.md)
