@@ -267,10 +267,13 @@ unset LATEX_REUSE_INPUT_CHECKS
 record_stage
 renderer_stage=compile
 compile_status=0
+run_latex() {
+  timeout -s TERM -k 2 "$1" latexmk -norc -r /opt/renderer/latexmkrc "$latexmk_mode" -interaction=nonstopmode -halt-on-error \
+    -file-line-error -recorder -synctex=1 -outdir=/work/output ${2:+-g} "/work/input/$entrypoint"
+}
+
 # Let latexmk discover dependencies from this revision's fresh auxiliary files.
-timeout -s TERM -k 2 300 latexmk -norc -r /opt/renderer/latexmkrc "$latexmk_mode" -interaction=nonstopmode -halt-on-error \
-  -file-line-error -recorder -synctex=1 -outdir=/work/output "/work/input/$entrypoint" \
-  >> "$renderer_log" 2>&1 || compile_status=$?
+run_latex 300 "" >> "$renderer_log" 2>&1 || compile_status=$?
 
 if [ "$compile_status" -ne 0 ]; then
   if [ "$compile_status" -eq 124 ] || [ "$compile_status" -eq 137 ]; then
