@@ -60,6 +60,18 @@ SVG本体とmanifestの検証や外部参照の禁止は緩めません。
 `runtimeInventory` は記録済みRuntimeと一致する既存のインストール一覧への参照です。
 現在の一覧が別のRuntimeに属する場合と、記録がない場合はnullです。
 
+LuaLaTeXの任意の日時profileでは、`fixed` は指定日時を使います。新規JobとJob全体の
+再実行で選んだ `latest` は、PDFやSVGの起動直前にUTCのUnix秒で日時を決めます。
+移行前に受理されたJobでは `latest` に受理時の日時を使い、そのJobのSVG再試行にも適用します。
+`reproducibilityPolicy.latestDatePolicy` は、受理時 `job_admission` と実行開始時
+`execution_start` を区別します。確定済みPDFの日時は元のPDF世代に紐づきます。
+各工程に渡した値は `workerObservations[].appliedReproducibility` で確認できます。
+旧Jobなどで実行時の記録が無い場合はnullです。従来のJob単位の `reproducibility` は、
+`latest` の場合に互換性のため受理時の日時を返します。
+どの拡張形式でも `settingsFingerprint` は同じJob設定を表します。確定PDFの実行日時が
+記録されていれば、版付きの `appliedPdfSettingsFingerprint` でそのPDFの実行設定を確認できます。
+Local MCPのHTTP経路では `Prefer: render-manifest-stage-dates` で、資源の観測と工程の日時を取得できます。
+
 `workerObservations[].recorderResources` は、各工程の最終TeXパスでrecorderに記録された
 入力パスです。Runtime内のパスは、イメージ構築時にTeX Liveのインストール済み
 データベースから作った索引と完全一致した場合に、パッケージIDとTeX Liveのrevisionを返します。
@@ -81,6 +93,10 @@ Local MCPのHTTP経路では `Prefer: render-manifest-resources` で資源の観
 `pageInfo` は物理ページ数・サイズ・回転・ボックスを比較します。
 旧版の検査にPDFメタデータの記録が無い場合は `not_checked` を返します。
 Local MCPのHTTP経路では `Prefer: split-pdf-comparison` でこの2項目を取得できます。
+`renderSettingsDiff.dateProfile` は受理時の設定差を示します。実行日時の比較は
+`appliedDateComparison` に表示され、記録のない側の日時はnull、比較状態は
+`not_checked` になります。Local MCPのHTTP経路では
+`Prefer: compare-pdf-execution-dates` で実行日時の比較も取得できます。
 
 完成した世代を移動し、同じDBトランザクションで所有leaseと世代を再確認して成果物を
 登録します。未確定世代は公開しません。SVGの失敗、OOM、時間超過、キャンセル、

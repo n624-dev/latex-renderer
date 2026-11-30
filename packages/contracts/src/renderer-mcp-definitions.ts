@@ -21,6 +21,7 @@ import {
   recorderResourcesSchema,
   workCacheFallbackReasonSchema,
   renderReproducibilitySchema,
+  recordedDateProfileSchema,
   diagnosticCoverageSchema,
   texPassSchema,
   pdfCropRequestSchema,
@@ -60,6 +61,12 @@ export {
   safeMcpTextValue,
   sanitizeMcpTextControls,
 } from "./render-diagnostics-text.js";
+
+const dateProfileInput = renderReproducibilitySchema
+  .optional()
+  .describe(
+    "LuaLaTeX only. Fixed uses the supplied UTC date. Latest uses each PDF or SVG execution’s start time, including retries.",
+  );
 
 const deliveryModeSchema = z.enum([
   "inline_image",
@@ -684,10 +691,7 @@ function rendererMcpRenderToolDefinitions(
     state: inspectionStatus.shape.state,
   });
   const inputFile = renderManifestInputFilesSchema.shape.files.element;
-  const dateProfile = z.strictObject({
-    mode: z.enum(["fixed", "latest"]),
-    epochSeconds: z.number().int().nonnegative(),
-  });
+  const dateProfile = recordedDateProfileSchema;
   const settingChange = <T extends z.ZodType>(value: T) =>
     z.strictObject({ before: value, after: value }).optional();
   const requirementName = z.string().trim().min(1).max(160);
@@ -1002,11 +1006,7 @@ function rendererMcpRenderToolDefinitions(
             .optional()
             .describe("PDF is required; no duplicates. Defaults to PDF only."),
           idempotencyKey,
-          reproducibility: renderReproducibilitySchema
-            .optional()
-            .describe(
-              "LuaLaTeX only. Fixed uses the supplied UTC date. Latest uses this Job’s acceptance time.",
-            ),
+          reproducibility: dateProfileInput,
         }),
         z.xor([
           z.object({ inlineSource: specified }),
@@ -1295,10 +1295,19 @@ function rendererMcpRenderToolDefinitions(
                 engine: settingChange(renderEngineSchema),
                 outputs: settingChange(renderOutputsSchema.unwrap()),
                 entrypoint: settingChange(z.string()),
-                dateProfile: settingChange(dateProfile.nullable()),
+                dateProfile: settingChange(dateProfile.nullable()).describe(
+                  "Differences in the requested date profiles. For latest, epochSeconds is the admission time.",
+                ),
                 authoringProfile: settingChange(z.string().nullable()),
               })
               .optional(),
+            appliedDateComparison: z.strictObject({
+              status: inspectionComparison,
+              beforeEpochSeconds: z.int().nonnegative().nullable(),
+              afterEpochSeconds: z.int().nonnegative().nullable(),
+            }).optional().describe(
+              "Execution dates recorded for the exact PDFs. A null epoch means no applied date was recorded for that side.",
+            ),
             documentMeaning: z.literal("not_checked"),
             sameEngine: z.boolean(),
             sameRuntime: z.boolean().nullable(),
@@ -1340,7 +1349,14 @@ function rendererMcpRenderToolDefinitions(
             settingsFingerprint: z
               .string()
               .regex(/^[a-f0-9]{64}$/)
-              .optional(),
+              .optional()
+              .describe("Fingerprint of recorded Job settings, including the requested date profile."),
+            appliedPdfSettingsFingerprint: z.strictObject({
+              version: z.literal(1),
+              sha256: z.string().regex(/^[a-f0-9]{64}$/),
+            }).optional().describe(
+              "Fingerprint of the canonical PDF settings using the recorded execution date. Included when that date is available.",
+            ),
             entrypoint: z.string(),
             engine: renderEngineSchema,
             runtimeDigest: z.string().nullable(),
@@ -1408,6 +1424,9 @@ function rendererMcpRenderToolDefinitions(
                     "Wall time from enqueue to Worker claim for this execution. PDF and SVG can share a claim.",
                   ),
                   svgAttempt: z.int().positive().nullable().optional(),
+                  appliedReproducibility: dateProfile.nullable().optional().describe(
+                    "Date profile and UTC epoch seconds passed to this renderer execution. Null means no application record was retained. See the Job-level reproducibility field for the configured mode.",
+                  ),
                   errorCode: z.string().nullable().optional().describe(
                     "Error classified for the observed execution. Null denotes success and omission denotes unavailable evidence.",
                   ),
@@ -1449,7 +1468,9 @@ function rendererMcpRenderToolDefinitions(
                 .strict(),
             ),
             pdfSvgMatch: z.literal("not_checked"),
-            reproducibility: dateProfile.nullable(),
+            reproducibility: dateProfile.nullable().describe(
+              "Job-level selection. For latest, epochSeconds is the Job acceptance time retained for compatibility. Use the stage observation for the epoch passed to that execution.",
+            ),
             reproducibilityPolicy: z
               .strictObject({
                 version: z.literal(1),
@@ -1457,6 +1478,7 @@ function rendererMcpRenderToolDefinitions(
                 timeZone: z.literal("UTC"),
                 dateMechanism: z.literal("SOURCE_DATE_EPOCH+FORCE_SOURCE_DATE"),
                 templateSeed: z.null(),
+                latestDatePolicy: z.enum(["job_admission", "execution_start"]).optional(),
               })
               .nullable()
               .optional()
@@ -2848,7 +2870,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
               "Optional override. PDF is required and duplicates are rejected. Omit to use the saved outputs.",
             ),
           idempotencyKey,
-          reproducibility: renderReproducibilitySchema.optional(),
+          reproducibility: dateProfileInput,
         })
         .strict(),
       outputSchema: operationOutput(

@@ -262,7 +262,11 @@ async function establishSession(fetcher: Fetcher) {
   return me;
 }
 
-async function createSource(fetcher: Fetcher, bytes: Uint8Array, key: string) {
+async function createSource(
+  fetcher: Fetcher,
+  bytes: Uint8Array<ArrayBuffer>,
+  key: string,
+) {
   const sha256 = await sha256Hex(bytes),
     value = await json(fetcher, "/app/api/v1/source-tickets", {
       method: "POST",
@@ -274,7 +278,7 @@ async function createSource(fetcher: Fetcher, bytes: Uint8Array, key: string) {
     await uploadSourceZip(
       fetcher,
       ticket,
-      new Blob([bytes.slice().buffer], { type: "application/zip" }),
+      new Blob([bytes], { type: "application/zip" }),
     );
   return ticket.sourceId;
 }
@@ -947,7 +951,7 @@ function installRender(
     label: string;
     original: string;
     entrypoint: string;
-    bytes: Uint8Array;
+    bytes: Uint8Array<ArrayBuffer>;
     selected: boolean;
   };
   let fileNotices: ChildNode[] = [];
@@ -1142,7 +1146,7 @@ function installRender(
     });
     // Every entrypoint from a ZIP retains the same immutable byte array.
     // Share even a rejected promise, so a failed upload cannot cause a storm.
-    const sources = new Map<Uint8Array, Promise<string>>();
+    const sources = new Map<Uint8Array<ArrayBuffer>, Promise<string>>();
     let trackingLost = false;
     void runBoundedBatch(cards, 3, async ({ task, container }) => {
       if (trackingLost) {

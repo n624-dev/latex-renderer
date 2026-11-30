@@ -26,6 +26,7 @@ import {
 } from "./docker.js";
 import { generateMetadata, observeRendererTelemetry } from "./metadata.js";
 import { classifyRenderResult } from "./render-result.js";
+import { resolveRenderDate } from "./render-date.js";
 import { processStagedJob } from "./staged-job-processor.js";
 import { previewPageCount } from "./preview-metadata.js";
 import { rendererRuntimeDigest } from "./config.js";
@@ -40,10 +41,6 @@ export async function processJob(
   config: WorkerConfig,
   job: WorkerJobRow,
 ): Promise<void> {
-  const profile = database.jobs.reproducibility(job.id);
-  if (profile !== undefined)
-    config = { ...config, reproducibilityEpoch: profile.epochSeconds };
-
   const subject = database.worker.subjectState(job.id);
   if (
     subject === undefined ||
@@ -186,8 +183,11 @@ export async function processJob(
           workSeed,
         ));
       const warm = seed === "loaded";
+      const appliedReproducibility = resolveRenderDate(database, job);
       const spawned = spawnRenderer(
-        config,
+        appliedReproducibility
+          ? { ...config, reproducibilityEpoch: appliedReproducibility.epochSeconds }
+          : config,
         job.id,
         job.lease_generation,
         rendererInput,
@@ -492,6 +492,7 @@ export async function processJob(
           containerSample: spawned.observation?.(),
           telemetry: {
             ...telemetry,
+            ...(appliedReproducibility && { appliedReproducibility }),
             containerLimits: rendererContainerLimits(config),
           },
         });
