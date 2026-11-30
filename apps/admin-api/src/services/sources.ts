@@ -1,6 +1,6 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import type { SourceListRow } from "@latex-renderer/database";
-import type { RenderOutput } from "@latex-renderer/contracts";
+import type { RenderEngine, RenderOutput } from "@latex-renderer/contracts";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import { AdminJobsService } from "./jobs.js";
 
@@ -41,6 +41,7 @@ export class AdminSourcesService {
     input: {
       apiKeyId: string;
       entrypoint?: string | undefined;
+      engine?: RenderEngine | undefined;
       outputs: RenderOutput[];
     },
     idempotencyKey: string,
@@ -51,6 +52,7 @@ export class AdminSourcesService {
         apiKeyId: input.apiKeyId,
         sourceId: id,
         entrypoint: input.entrypoint,
+        engine: input.engine,
         outputs: input.outputs,
       },
       idempotencyKey,

@@ -1,0 +1,21 @@
+{
+  "zipRootMain": "Nella radice dello ZIP manca main.tex.",
+  "zipSize": "Il file ZIP non deve superare {limit} B.",
+  "zipTruncated": "Il file ZIP è incompleto.",
+  "zipInvalid": "Seleziona un file ZIP valido.",
+  "zipDirectory": "La directory centrale dello ZIP è mancante o non valida.",
+  "zipSplit": "Gli ZIP suddivisi in più parti non sono supportati.",
+  "zip64": "Gli archivi ZIP64 non sono supportati.",
+  "zipEntries": "Lo ZIP può contenere fino a {limit} voci.",
+  "zipEntryUnreadable": "Impossibile leggere una voce dello ZIP.",
+  "zipEncrypted": "Gli ZIP cifrati non sono supportati.",
+  "zipNameEncoding": "I nomi dei file nello ZIP devono essere codificati in UTF-8.",
+  "fileCount": "L’input può contenere fino a {limit} file.",
+  "zipMemberSize": "Ogni file nello ZIP non deve superare {limit} B.",
+  "zipExpandedSize": "Il contenuto estratto dallo ZIP non deve superare {limit} B.",
+  "noTex": "I file selezionati non contengono documenti TeX.",
+  "zipPackCount": "Per creare uno ZIP, seleziona da 1 a {limit} file.",
+  "zipPackFile": "Impossibile aggiungere uno o più file allo ZIP.",
+  "mixedZipSelection": "Seleziona un solo ZIP, senza altri file.",
+  "candidatesReady": "Documenti disponibili per la selezione ({count})"
+}

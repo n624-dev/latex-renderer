@@ -61,6 +61,8 @@ it.each([true, false])(
         });
       if (url.pathname === "/auth/session")
         return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
+      if (url.pathname === "/app/api/v1/environment")
+        return route.fulfill({ json: { engines: ["lualatex"] } });
       if (url.pathname.endsWith("/render-targets"))
         return route.fulfill({
           json: {

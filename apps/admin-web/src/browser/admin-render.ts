@@ -3,10 +3,14 @@ import {
   responseError,
 } from "../assets/render-script.js";
 import type { AdminRenderMessage } from "../assets/admin-render-messages.js";
+import { uploadMessages, type UploadCatalog } from "../assets/upload-messages.js";
 
-type RenderCatalog = Readonly<Record<AdminRenderMessage, string>>;
+interface RenderConfig {
+  messages: Readonly<Record<AdminRenderMessage, string>>;
+  upload: UploadCatalog;
+}
 
-async function startRenderPage(catalog: RenderCatalog): Promise<void> {
+async function startRenderPage(config: RenderConfig): Promise<void> {
   const response = await fetch("/auth/session", {
     credentials: "same-origin",
     cache: "no-store",
@@ -25,12 +29,16 @@ async function startRenderPage(catalog: RenderCatalog): Promise<void> {
     !("csrfToken" in session) ||
     typeof session.csrfToken !== "string"
   )
-    throw new Error(catalog.couldNotSignIn);
-  installRenderWorkflow(session.csrfToken, (key) => catalog[key]);
+    throw new Error(config.messages.couldNotSignIn);
+  installRenderWorkflow(
+    session.csrfToken,
+    (key) => config.messages[key],
+    uploadMessages(config.upload, document.documentElement.lang || "en"),
+  );
 }
 
-export function installAdminRender(catalog: RenderCatalog): void {
-  void startRenderPage(catalog).catch((error: unknown) => {
+export function installAdminRender(config: RenderConfig): void {
+  void startRenderPage(config).catch((error: unknown) => {
     const output = document.querySelector("#render-error");
     if (output)
       output.textContent =

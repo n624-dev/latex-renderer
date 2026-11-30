@@ -2,6 +2,7 @@ import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { adminCatalog } from "../admin-messages.js";
 import { browserMessages, readBrowserAsset } from "../browser-assets.js";
 import type { AdminBrowserPage } from "../browser-pages.js";
+import { uploadCatalog } from "../upload-catalog.js";
 import { adminRenderMessageKeys } from "./admin-render-messages.js";
 
 export function localizedAdminScript(
@@ -23,6 +24,6 @@ export function localizedAdminRenderScript(locale: DisplayLocale): string {
   );
   return `(() => {
 ${readBrowserAsset("admin-render")}
-rendererAdminRenderController.installAdminRender(${JSON.stringify(messages)});
+rendererAdminRenderController.installAdminRender(${JSON.stringify({ messages, upload: uploadCatalog(locale) })});
 })();\n`;
 }
