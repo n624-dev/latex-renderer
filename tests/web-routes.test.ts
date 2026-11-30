@@ -4,6 +4,7 @@ import { createWebApp } from "../apps/admin-web/src/app.js";
 import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { adminRenderMessageKeys } from "../apps/admin-web/src/assets/admin-render-messages.js";
 import { adminPageRoutes } from "../apps/admin-web/src/browser-pages.js";
+import { uploadCatalog, validateUploadCatalogs } from "../apps/admin-web/src/upload-catalog.js";
 import { displayLocales } from "../packages/shared/src/locale.js";
 const bytes = new TextEncoder().encode("test"),
   dist = {
@@ -223,7 +224,10 @@ describe("unified web", () => {
       if (!json) throw new Error(`Missing controller data for ${path}`);
       const config = JSON.parse(json) as Record<string, unknown>;
       const isApp = path.startsWith("/app/");
-      const labels = isApp ? config.messages as Record<string, unknown> : config;
+      const hasUpload = view === "admin-render" || view === "render";
+      const labels = isApp || hasUpload ? config.messages as Record<string, unknown> : config;
+      if (hasUpload) expect(config.upload).toEqual(uploadCatalog(locale));
+      else expect(config).not.toHaveProperty("upload");
       const catalog: Readonly<Record<string, string>> = isApp ? appCatalog(locale) : adminCatalog(locale);
       const keys = Object.keys(labels);
       expect(keys.length).toBeGreaterThan(0);
@@ -231,6 +235,16 @@ describe("unified web", () => {
       expect(labels).toEqual(Object.fromEntries(keys.map((key) => [key, catalog[key]])));
       if (view === "admin-render") expect(keys).toEqual(adminRenderMessageKeys);
       if (isApp && locale !== "en") expect(script).not.toContain(appCatalog("en").theServerReturnedHttpStatus);
+    }
+  });
+  it("ships complete ZIP catalogs with matching parameters and no English fallbacks", () => {
+    expect(validateUploadCatalogs()).toEqual([]);
+    const english = uploadCatalog("en");
+    for (const locale of displayLocales) {
+      if (locale === "en") continue;
+      for (const [key, value] of Object.entries(uploadCatalog(locale))) {
+        expect(value, `${locale}/${key}`).not.toBe(english[key as keyof typeof english]);
+      }
     }
   });
   it("uses English for an unsupported locale in the view script", async () => {

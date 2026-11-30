@@ -1,4 +1,5 @@
 import type { AdminRenderMessage } from "./admin-render-messages.js";
+import { UploadDiagnostic, type UploadMessages } from "./upload-messages.js";
 import type { JobResponse, JobRetryResponse } from "@latex-renderer/contracts";
 import {
   DEFAULT_RESOURCE_LIMITS,
@@ -163,7 +164,7 @@ export async function runBoundedBatch<T>(
 export function inspectZip(bytes: Uint8Array): ZipInspection {
   const inspected = inspectZipCandidates(bytes);
   if (!inspected.hasMainTex)
-    throw new Error("ZIPのルートに main.tex がありません。");
+    throw UploadDiagnostic.create("zipRootMain");
   return { entries: inspected.entries, files: inspected.files, mainTex: true };
 }
 
@@ -172,23 +173,23 @@ export function inspectZipCandidates(
   limits: Readonly<ResourceLimits> = DEFAULT_RESOURCE_LIMITS,
 ): ZipCandidateInspection {
   if (bytes.byteLength > limits.maxUploadBytes)
-    throw new Error(`ZIPは${limits.maxUploadBytes} B以下にしてください。`);
+    throw UploadDiagnostic.create("zipSize", { limit: limits.maxUploadBytes });
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const uint16 = (offset: number): number => {
     if (offset < 0 || offset + 2 > view.byteLength)
-      throw new Error("ZIPの構造が途中で切れています。");
+      throw UploadDiagnostic.create("zipTruncated");
     return view.getUint16(offset, true);
   };
   const uint32 = (offset: number): number => {
     if (offset < 0 || offset + 4 > view.byteLength)
-      throw new Error("ZIPの構造が途中で切れています。");
+      throw UploadDiagnostic.create("zipTruncated");
     return view.getUint32(offset, true);
   };
   const signature = (offset: number, expected: number): boolean =>
     offset >= 0 && offset + 4 <= view.byteLength && uint32(offset) === expected;
 
   if (bytes.byteLength < 22)
-    throw new Error("有効なZIPファイルではありません。");
+    throw UploadDiagnostic.create("zipInvalid");
   const minimum = Math.max(0, bytes.byteLength - 65_557);
   let eocd = -1;
   for (let offset = bytes.byteLength - 22; offset >= minimum; offset -= 1) {
@@ -200,7 +201,7 @@ export function inspectZipCandidates(
       break;
     }
   }
-  if (eocd < 0) throw new Error("ZIPの中央ディレクトリを確認できません。");
+  if (eocd < 0) throw UploadDiagnostic.create("zipDirectory");
 
   const disk = uint16(eocd + 4);
   const directoryDisk = uint16(eocd + 6);
@@ -209,20 +210,20 @@ export function inspectZipCandidates(
   const directorySize = uint32(eocd + 12);
   const directoryOffset = uint32(eocd + 16);
   if (disk !== 0 || directoryDisk !== 0 || entriesOnDisk !== entries) {
-    throw new Error("分割ZIPには対応していません。");
+    throw UploadDiagnostic.create("zipSplit");
   }
   if (
     entries === 0xffff ||
     directorySize === 0xffffffff ||
     directoryOffset === 0xffffffff
   ) {
-    throw new Error("ZIP64形式には対応していません。");
+    throw UploadDiagnostic.create("zip64");
   }
   if (entries > limits.maxZipEntries)
-    throw new Error(`ZIPエントリは${limits.maxZipEntries}件までです。`);
+    throw UploadDiagnostic.create("zipEntries", { limit: limits.maxZipEntries });
   const directoryEnd = directoryOffset + directorySize;
   if (directoryEnd > eocd || directoryEnd > bytes.byteLength) {
-    throw new Error("ZIPの中央ディレクトリが不正です。");
+    throw UploadDiagnostic.create("zipDirectory");
   }
 
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -233,40 +234,36 @@ export function inspectZipCandidates(
   const texFiles: string[] = [];
   for (let index = 0; index < entries; index += 1) {
     if (!signature(cursor, 0x02014b50) || cursor + 46 > directoryEnd) {
-      throw new Error("ZIPエントリを読み取れません。");
+      throw UploadDiagnostic.create("zipEntryUnreadable");
     }
     const flags = uint16(cursor + 8);
-    if ((flags & 0x1) !== 0) throw new Error("暗号化ZIPは利用できません。");
+    if ((flags & 0x1) !== 0) throw UploadDiagnostic.create("zipEncrypted");
     const nameLength = uint16(cursor + 28);
     const extraLength = uint16(cursor + 30);
     const commentLength = uint16(cursor + 32);
     const next = cursor + 46 + nameLength + extraLength + commentLength;
     if (next > directoryEnd)
-      throw new Error("ZIPエントリ名が途中で切れています。");
+      throw UploadDiagnostic.create("zipTruncated");
     const nameBytes = bytes.subarray(cursor + 46, cursor + 46 + nameLength);
     if ((flags & 0x800) === 0 && nameBytes.some((value) => value > 0x7f)) {
-      throw new Error("UTF-8ではないファイル名を含むZIPは利用できません。");
+      throw UploadDiagnostic.create("zipNameEncoding");
     }
     let name: string;
     try {
       name = decoder.decode(nameBytes);
     } catch {
-      throw new Error("ZIPエントリ名をUTF-8として読み取れません。");
+      throw UploadDiagnostic.create("zipNameEncoding");
     }
     if (!name.endsWith("/")) {
       files += 1;
       if (files > limits.maxFileCount)
-        throw new Error(`ZIP内のファイルは${limits.maxFileCount}件までです。`);
+        throw UploadDiagnostic.create("fileCount", { limit: limits.maxFileCount });
       const fileBytes = uint32(cursor + 24);
       if (fileBytes > limits.maxUploadBytes)
-        throw new Error(
-          `ZIP内の各ファイルは${limits.maxUploadBytes} B以下にしてください。`,
-        );
+        throw UploadDiagnostic.create("zipMemberSize", { limit: limits.maxUploadBytes });
       extractedBytes += fileBytes;
       if (extractedBytes > limits.maxExtractedBytes)
-        throw new Error(
-          `ZIPの展開後サイズは${limits.maxExtractedBytes} B以下にしてください。`,
-        );
+        throw UploadDiagnostic.create("zipExpandedSize", { limit: limits.maxExtractedBytes });
       if (name === "main.tex") mainTex = true;
       if (name.toLowerCase().endsWith(".tex"))
         // The extractor preserves ZIP spelling. Normalize only duplicate keys,
@@ -276,8 +273,8 @@ export function inspectZipCandidates(
     cursor = next;
   }
   if (cursor !== directoryEnd)
-    throw new Error("ZIPの中央ディレクトリ長が一致しません。");
-  if (texFiles.length === 0) throw new Error("ZIPにTeXファイルがありません。");
+    throw UploadDiagnostic.create("zipDirectory");
+  if (texFiles.length === 0) throw UploadDiagnostic.create("noTex");
   return { entries, files, texFiles, hasMainTex: mainTex };
 }
 
@@ -314,10 +311,10 @@ function zipBrowserFiles(
 ): Uint8Array {
   const entryLimit = Math.min(maxFiles, 65_534);
   if (files.length === 0 || files.length > entryLimit)
-    throw new Error(`ZIPへ格納できるファイルは1〜${entryLimit}件です。`);
+    throw UploadDiagnostic.create("zipPackCount", { limit: entryLimit });
   const writer = new SourceZipWriter(
     Math.min(limit?.maxBytes ?? 0xfffffffe, 0xfffffffe),
-    limit?.error ?? (() => new Error("ZIPへ格納できないファイルがあります。")),
+    limit?.error ?? (() => UploadDiagnostic.create("zipPackFile")),
   );
   const entries = compress
     ? sortZipFiles(files, (file) => file.name)
@@ -325,7 +322,7 @@ function zipBrowserFiles(
   const chunks: Uint8Array[] = [];
   for (const { file, name } of entries) {
     if (name.length === 0 || name.length > 0xffff)
-      throw new Error("ZIPへ格納できないファイルがあります。");
+      throw UploadDiagnostic.create("zipPackFile");
     const member = writer.member(compress);
     member.push(file.bytes);
     for (const chunk of writer.add(name, member)) chunks.push(chunk);
@@ -1143,6 +1140,7 @@ function jobStatusLabel(status: string): string {
 export function installRenderWorkflow(
   csrfToken: string,
   message: (key: AdminRenderMessage) => string,
+  upload: UploadMessages,
 ): void {
   const form = document.querySelector<HTMLFormElement>("#render-preflight"),
     input = document.querySelector<HTMLInputElement>("#project-files"),
@@ -1354,14 +1352,12 @@ export function installRenderWorkflow(
         ),
         tex = files.filter((file) => file.name.toLowerCase().endsWith(".tex"));
       if (zips.length > 0 && files.length > 1)
-        throw new Error("ZIPと他のファイルは同時に選択できません。");
-      if (zips.length > 1) throw new Error("ZIPは1件だけ選択してください。");
+        throw UploadDiagnostic.create("mixedZipSelection");
       if (zips.length === 1) {
         const file = zips[0] as File;
-        if (file.size <= 0 || file.size > sourceLimits.maxUploadBytes)
-          throw new Error(
-            `ZIPは1 B以上${sourceLimits.maxUploadBytes} B以下にしてください。`,
-          );
+        if (file.size === 0) throw UploadDiagnostic.create("zipInvalid");
+        if (file.size > sourceLimits.maxUploadBytes)
+          throw UploadDiagnostic.create("zipSize", { limit: sourceLimits.maxUploadBytes });
         const bytes = new Uint8Array(await file.arrayBuffer()),
           found = inspectZipCandidates(bytes, sourceLimits),
           sha = await sha256Hex(bytes);
@@ -1418,7 +1414,7 @@ export function installRenderWorkflow(
           65_534,
         );
         if (files.length > maxFiles)
-          throw new Error(`プロジェクトのファイルは${maxFiles}件までです。`);
+          throw UploadDiagnostic.create("fileCount", { limit: maxFiles });
         const firstSegments = files.map(
             (file) => file.webkitRelativePath.split("/")[0],
           ),
@@ -1444,16 +1440,12 @@ export function installRenderWorkflow(
           return { name, size: file.size, file };
         });
         if (entries.some(({ size }) => size > sourceLimits.maxUploadBytes))
-          throw new Error(
-            `ZIP内の各ファイルは${sourceLimits.maxUploadBytes} B以下にしてください。`,
-          );
+          throw UploadDiagnostic.create("zipMemberSize", { limit: sourceLimits.maxUploadBytes });
         if (
           entries.reduce((total, { size }) => total + size, 0) >
           sourceLimits.maxExtractedBytes
         )
-          throw new Error(
-            `ZIPの展開後サイズは${sourceLimits.maxExtractedBytes} B以下にしてください。`,
-          );
+          throw UploadDiagnostic.create("zipExpandedSize", { limit: sourceLimits.maxExtractedBytes });
         const archived: { name: string; bytes: Uint8Array }[] = [];
         for (const { name, file } of entries) {
           archived.push({
@@ -1463,16 +1455,13 @@ export function installRenderWorkflow(
         }
         const archive = zipSourceFiles(archived, maxFiles, {
           maxBytes: sourceLimits.maxUploadBytes,
-          error: () =>
-            new Error(
-              `プロジェクトのZIP化後の送信上限は${sourceLimits.maxUploadBytes} Bです。`,
-            ),
+          error: () => UploadDiagnostic.create("zipSize", { limit: sourceLimits.maxUploadBytes }),
         });
         const entrypoints = archived
           .map((file) => file.name)
           .filter((name) => name.toLowerCase().endsWith(".tex"));
         if (entrypoints.length === 0)
-          throw new Error("プロジェクトにTeXファイルがありません。");
+          throw UploadDiagnostic.create("noTex");
         sharedBlob = new Blob([archive.slice().buffer], {
           type: "application/zip",
         });
@@ -1506,16 +1495,17 @@ export function installRenderWorkflow(
       selection.append(details);
       prepared.forEach(addChoice);
       summary.hidden = false;
-      status.textContent = `${prepared.length}件の候補を確認しました。`;
+      status.textContent = upload.text("candidatesReady", { count: prepared.length });
       document.dispatchEvent(
         new CustomEvent("latex-renderer:preflight-ready", {
           detail: { count: prepared.length },
         }),
       );
     } catch (caught) {
-      if (current === generation)
-        error.textContent =
-          caught instanceof Error ? caught.message : String(caught);
+      if (current === generation) {
+        status.textContent = "";
+        error.textContent = upload.error(caught);
+      }
     } finally {
       if (current === generation) {
         inspect.disabled = false;
@@ -2033,8 +2023,7 @@ export function installRenderWorkflow(
         anchor.remove();
         globalThis.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       } catch (caught) {
-        error.textContent =
-          caught instanceof Error ? caught.message : String(caught);
+        error.textContent = upload.error(caught);
       } finally {
         renderRows();
       }

@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
+import type { DisplayLocale } from "../../packages/shared/src/locale.js";
+import {
+  effectiveResourceLimits,
+  type ResourceLimits,
+} from "@latex-renderer/shared/resource-limits";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createServer, type Server } from "node:http";
@@ -16,7 +21,10 @@ import {
 import { readFixtureBody } from "../helpers/fixture-http.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import yazl from "yazl";
-import { zipSingleTex } from "../../apps/admin-web/src/assets/render-script.js";
+import {
+  zipSingleTex,
+  zipStoredFiles,
+} from "../../apps/admin-web/src/assets/render-script.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 
 // The tests use the shipped UI in a real browser with a simulated renderer.
@@ -49,7 +57,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function fixture(beforeSession?: (page: Page) => Promise<void>) {
+async function fixture(
+  beforeSession?: (page: Page) => Promise<void>,
+  locale: DisplayLocale = "ja",
+  sourceLimits?: ResourceLimits,
+) {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser);
   pages.push(page);
@@ -155,7 +167,7 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
     }
     if (request.isNavigationRequest() || path === "/app/assets/app.js") {
       const response = await web.request(request.url(), {
-        headers: { "Accept-Language": "ja" },
+        headers: { "Accept-Language": locale },
       });
       await route.fulfill({
         status: response.status,
@@ -178,7 +190,7 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
     }
     if (path === "/app/api/v1/me") {
       await sessionReady;
-      await json({ isAdmin: false });
+      await json({ isAdmin: false, sourceLimits });
       return;
     }
     if (request.method() === "POST")
@@ -989,6 +1001,74 @@ describe("Owned Job detail actions in the selected browser", () => {
 });
 
 describe("App render in the selected browser", () => {
+  it.each([
+    [false, "Les fichiers sélectionnés ne contiennent aucun document TeX."],
+    [true, "L'archive ZIP ne doit pas dépasser 1.0 KiB."],
+  ] as const)(
+    "clears the French ZIP alert after reselection (oversized=%s)",
+    async (oversized, message) => {
+      const { page, state, errors } = await fixture(
+        undefined,
+        "fr",
+        effectiveResourceLimits({ maxUploadBytes: 1024 }),
+      );
+      const files = page.locator("#app-files");
+      const error = page.getByRole("alert").and(page.locator("#app-error"));
+      const rejected = oversized
+        ? Buffer.from(
+            zipStoredFiles([{ name: "main.tex", bytes: Buffer.alloc(1024) }]),
+          )
+        : await zip(["README.md"]);
+      await files.setInputFiles({
+        name: "rejected.zip",
+        mimeType: "application/zip",
+        buffer: rejected,
+      });
+      await expect.poll(() => error.textContent()).toContain(message);
+      if (oversized)
+        expect(await error.locator("details code").textContent()).toBe(message);
+      expect(await start(page).isDisabled()).toBe(true);
+      expect(state.sources).toHaveLength(0);
+
+      await files.setInputFiles({
+        name: "valid.zip",
+        mimeType: "application/zip",
+        buffer: await zip(["main.tex"]),
+      });
+      await ready(page);
+      expect(await error.textContent()).toBe("");
+      expect(errors).toEqual([]);
+    },
+  );
+
+  it("keeps a newer conversion alert when reselecting after an inspection failure", async () => {
+    const { page, state, errors } = await fixture();
+    const files = page.locator("#app-files");
+    const error = page.locator("#app-error");
+    let release = () => {};
+    state.sourceGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    state.sourceError = true;
+    try {
+      await files.setInputFiles(tex("submitted.tex"));
+      await ready(page);
+      await start(page).click();
+      await expect.poll(() => state.sources.length).toBe(1);
+      await files.setInputFiles(tex("README.md"));
+      await expect.poll(() => error.textContent()).toContain("TeX");
+    } finally {
+      release();
+    }
+    await expect.poll(() => error.textContent()).toContain("SOURCE_NOT_READY");
+    const conversionAlert = await error.textContent();
+
+    await files.setInputFiles(tex("replacement.tex"));
+    await ready(page);
+    expect(await error.textContent()).toBe(conversionAlert);
+    expect(errors).toEqual([]);
+  });
+
   it.each(["tex", "zip"])(
     "inspects the %s selected before session initialization completes",
     async (kind) => {

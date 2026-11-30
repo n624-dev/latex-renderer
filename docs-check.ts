@@ -15,6 +15,7 @@ import {
 import { validateSiteCatalogs } from "./apps/admin-web/src/site-messages.js";
 import { validateAppCatalogs } from "./apps/admin-web/src/app-messages.js";
 import { validateAdminCatalogs } from "./apps/admin-web/src/admin-messages.js";
+import { validateUploadCatalogs } from "./apps/admin-web/src/upload-catalog.js";
 import {
   parseReleaseVersion,
   validStableVersion,
@@ -54,6 +55,7 @@ export function checkRepositoryDocs(): void {
     ...validateSiteCatalogs(),
     ...validateAppCatalogs(),
     ...validateAdminCatalogs(),
+    ...validateUploadCatalogs(),
   ];
   if (catalogProblems.length) throw new Error(catalogProblems.join("\n"));
   assertPublicDocsValid(repositoryDocsValidationInput());

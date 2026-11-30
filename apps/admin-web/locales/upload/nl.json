@@ -1,0 +1,21 @@
+{
+  "zipRootMain": "In de hoofdmap van het ZIP-bestand ontbreekt main.tex.",
+  "zipSize": "Het ZIP-bestand mag maximaal {limit} B groot zijn.",
+  "zipTruncated": "Het ZIP-bestand is onvolledig.",
+  "zipInvalid": "Selecteer een geldig ZIP-bestand.",
+  "zipDirectory": "De centrale directory van het ZIP-bestand ontbreekt of is ongeldig.",
+  "zipSplit": "ZIP-bestanden die uit meerdere delen bestaan worden niet ondersteund.",
+  "zip64": "ZIP64-archieven worden niet ondersteund.",
+  "zipEntries": "Het ZIP-bestand mag maximaal {limit} vermeldingen bevatten.",
+  "zipEntryUnreadable": "Een vermelding in het ZIP-bestand kon niet worden gelezen.",
+  "zipEncrypted": "Versleutelde ZIP-bestanden worden niet ondersteund.",
+  "zipNameEncoding": "Bestandsnamen in het ZIP-bestand moeten UTF-8 gebruiken.",
+  "fileCount": "De invoer mag maximaal {limit} bestanden bevatten.",
+  "zipMemberSize": "Elk bestand in het ZIP-bestand mag maximaal {limit} B groot zijn.",
+  "zipExpandedSize": "Na het uitpakken mag de inhoud van het ZIP-bestand maximaal {limit} B groot zijn.",
+  "noTex": "De geselecteerde bestanden bevatten geen TeX-document.",
+  "zipPackCount": "Selecteer 1 tot {limit} bestanden om een ZIP-bestand te maken.",
+  "zipPackFile": "Een of meer bestanden konden niet aan het ZIP-bestand worden toegevoegd.",
+  "mixedZipSelection": "Selecteer één ZIP-bestand zonder andere bestanden.",
+  "candidatesReady": "Beschikbare documenten ({count})"
+}
