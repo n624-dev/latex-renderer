@@ -10,6 +10,7 @@ on:
       - "deploy/scripts/ci-*.sh"
       - "deploy/texlive-mirror/**"
       - "deploy/scripts/build-language-runtime.sh"
+      - "deploy/scripts/document-requirements-inventory.mjs"
       - "deploy/scripts/smoke-test-renderer-*.sh"
       - "deploy/scripts/smoke-test-renderer-*.pl"
       - "deploy/scripts/verify-renderer-pdf-svg.mjs"
@@ -35,6 +36,7 @@ on:
       - "deploy/scripts/ci-*.sh"
       - "deploy/texlive-mirror/**"
       - "deploy/scripts/build-language-runtime.sh"
+      - "deploy/scripts/document-requirements-inventory.mjs"
       - "deploy/scripts/smoke-test-renderer-*.sh"
       - "deploy/scripts/smoke-test-renderer-*.pl"
       - "deploy/scripts/verify-renderer-pdf-svg.mjs"
@@ -240,10 +242,17 @@ jobs:
       - name: Validate Base and temporary English/Japanese Runtime
         env:
           CI_RENDERER_AUTHORING: "1"
+          DOCUMENT_REQUIREMENTS_EVIDENCE_PATH: ${{ runner.temp }}/document-requirements.json
           TEXLIVE_DOWNLOAD_REPOSITORY: ${{ steps.mirror.outputs.repository }}
           TEXLIVE_REPOSITORY: ${{ steps.snapshot.outputs.repository }}
           BUILDX_BUILDER: ${{ steps.renderer-builder.outputs.name }}
         run: sh deploy/scripts/ci-validate-texlive-base.sh latex-renderer:ci "$TEXLIVE_DOWNLOAD_REPOSITORY" "$TEXLIVE_REPOSITORY"
+      - name: Upload pinned Runtime document requirements evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: document-requirements-${{ env.CI_ARCHITECTURE }}
+          path: ${{ runner.temp }}/document-requirements.json
+          if-no-files-found: error
       - name: Scan renderer image for known vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
