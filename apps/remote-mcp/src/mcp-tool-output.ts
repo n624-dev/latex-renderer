@@ -183,6 +183,13 @@ export function modelReadableContent(
       const source = recordField(result, "sourceZip"),
         pdf = recordField(result, "pdf"),
         bundle = recordField(pdf, "bundle");
+      const production = (name: string, key: "manifest" | "report") => {
+        const file = recordField(result, key);
+        const { url, archiveEntry } = recordField(file, "protectedFallback");
+        return typeof url === "string" && typeof archiveEntry === "string"
+          ? `${name} (owner sign-in required): ${archiveEntry} in ${url}.`
+          : `${name} ${stringField(file, "availability")}.`;
+      };
       return textContent([
         `Saved revision: ${stringField(result, "revisionId")}.`,
         `Source ZIP (owner sign-in required): ${stringField(source, "downloadUrl")}. SHA-256: ${stringField(source, "sha256")}.`,
@@ -208,6 +215,12 @@ export function modelReadableContent(
             : [
                 `PDF ${stringField(pdf, "availability")}. Job: ${stringField(pdf, "jobId")}. Status: ${stringField(pdf, "status")}.`,
               ]),
+        ...(result.manifest === null
+          ? []
+          : [production("Production manifest", "manifest")]),
+        ...(result.report === null
+          ? []
+          : [production("Quality report", "report")]),
       ]);
     }
     case "list_project_revision_files":

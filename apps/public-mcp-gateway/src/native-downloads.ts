@@ -49,7 +49,9 @@ export function withNativeDownloads(
           name:
             target.kind === "source"
               ? "source.zip"
-              : target.path.slice(target.path.lastIndexOf("/") + 1),
+              : target.kind === "production"
+                ? target.filename
+                : target.path.slice(target.path.lastIndexOf("/") + 1),
           mimeType,
           size,
           digest: {
@@ -70,6 +72,19 @@ export function withNativeDownloads(
       )
       .slice(0, 10);
     if (downloads.length) {
+      const selected = new Set(downloads.map(({ url }) => url));
+      const restore = links.map(({ file, url }) => {
+        const { downloadUrl, deliveryModes } = file;
+        if (selected.has(url) && Array.isArray(deliveryModes))
+          file.deliveryModes = [
+            ...deliveryModes.filter(
+              (mode): mode is string =>
+                typeof mode === "string" && mode !== "gateway_download",
+            ),
+            "native_file_download",
+          ];
+        return { file, downloadUrl, deliveryModes };
+      });
       // Claude rejects results that repeat signed URLs outside the extension.
       for (const { file } of links) delete file.downloadUrl;
       const native = {
@@ -93,7 +108,10 @@ export function withNativeDownloads(
       if (Buffer.byteLength(JSON.stringify(native)) > 950_000)
         native.content = native.content.filter(({ type }) => type !== "image");
       if (Buffer.byteLength(JSON.stringify(native)) <= 950_000) return native;
-      for (const { file, url } of links) file.downloadUrl = url;
+      for (const { file, downloadUrl, deliveryModes } of restore) {
+        if (downloadUrl !== undefined) file.downloadUrl = downloadUrl;
+        if (deliveryModes !== undefined) file.deliveryModes = deliveryModes;
+      }
     }
   }
   result.content.push({

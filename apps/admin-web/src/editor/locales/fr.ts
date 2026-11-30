@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Impossible de récupérer vos modifications. Réessayez ou enregistrez une copie.",
+    recoveryFile: "Fichier : {path}",
     restoreUnsaved: "Récupérer les modifications non enregistrées",
     discardUnsaved: "Abandonner les modifications non enregistrées",
     reviewConflict: "Examiner le conflit de modification",

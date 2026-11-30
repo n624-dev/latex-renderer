@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Je wijzigingen konden niet worden hersteld. Probeer het opnieuw of sla een kopie op.",
+    recoveryFile: "Bestand: {path}",
     restoreUnsaved: "Niet-opgeslagen wijzigingen herstellen",
     discardUnsaved: "Niet-opgeslagen wijzigingen wissen",
     reviewConflict: "Bewerkingsconflict bekijken",

@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Muutoksia ei voitu palauttaa. Yritä uudelleen tai tallenna kopio.",
+    recoveryFile: "Tiedosto: {path}",
     restoreUnsaved: "Palauta tallentamattomat muutokset",
     discardUnsaved: "Hylkää tallentamattomat muutokset",
     reviewConflict: "Tarkista muokkausristiriita",

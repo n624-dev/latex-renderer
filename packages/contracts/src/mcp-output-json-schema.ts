@@ -68,8 +68,45 @@ function compactOutput(schema: JsonSchema): JsonSchema {
   };
   const result = mapSubschemas(schema, replace);
   if (refs.size === 0) return schema;
+
+  // Replacing a repeated parent can leave its children with fewer references
+  // than the original count. Inline definitions whose references now cost more.
+  const uses = new Map<string, number>();
+  const collectUses = (child: JsonSchema): JsonSchema => {
+    const ref = child.$ref;
+    if (ref) uses.set(ref, (uses.get(ref) ?? 0) + 1);
+    mapSubschemas(child, collectUses);
+    return child;
+  };
+  collectUses(result);
+  Object.values(defs).forEach(collectUses);
+  const inline = new Map<string, JsonSchema>();
+  for (const [key, body] of Object.entries(defs)) {
+    const ref = `#/$defs/${key}`;
+    const count = uses.get(ref) ?? 0;
+    const bodyLength = JSON.stringify(body).length;
+    const refLength = JSON.stringify({ $ref: ref }).length;
+    if ((count - 1) * bodyLength <= count * refLength + key.length + 4)
+      inline.set(ref, body);
+  }
+  const expand = (child: JsonSchema): JsonSchema => {
+    const body = child.$ref && inline.get(child.$ref);
+    return mapSubschemas(body || child, expand);
+  };
+  const expanded = expand(result);
+  const retained = Object.entries(defs).filter(
+    ([key]) => !inline.has(`#/$defs/${key}`),
+  );
+  if (retained.length)
+    expanded.$defs = Object.fromEntries(
+      retained.map(([key, body]) => [key, expand(body)]),
+    );
   result.$defs = defs;
-  return JSON.stringify(result).length < original.length ? result : schema;
+  const compacted =
+    JSON.stringify(expanded).length < JSON.stringify(result).length
+      ? expanded
+      : result;
+  return JSON.stringify(compacted).length < original.length ? compacted : schema;
 }
 
 export function compactMcpOutputJsonSchema<T extends z.ZodType>(schema: T): T {

@@ -20,6 +20,7 @@ it("installs templates without querying a bare template as an instance", () => {
   expect(INITIAL_APPLICATION_UNITS).toContain("latex-renderer-status@.service");
   expect(queried).not.toContain("latex-renderer-status@.service");
   expect(queried).toContain("latex-renderer-status.socket");
+  expect(queried).toContain("latex-renderer-cleanup-follow-up.timer");
   for (const state of ["active", "activating", "deactivating"])
     expect(() => requireInitialApplicationStopped(() => state)).toThrow(
       "must be stopped",

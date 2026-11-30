@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Не удалось восстановить правки. Попробуйте ещё раз или сохраните копию.",
+    recoveryFile: "Файл: {path}",
     restoreUnsaved: "Восстановить несохранённые изменения",
     discardUnsaved: "Отбросить несохранённые изменения",
     reviewConflict: "Проверить конфликт правок",

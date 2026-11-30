@@ -767,12 +767,14 @@ export class RemoteRenderService {
     projectId: string,
     revisionId: string,
     jobId?: string,
+    relayed = false,
   ) {
     return this.artifacts.projectDelivery(
       identity,
       projectId,
       revisionId,
       jobId,
+      relayed,
     );
   }
 

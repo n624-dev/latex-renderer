@@ -23,6 +23,7 @@ import {
 const root = "/var/lib/latex-renderer-update-recovery";
 const timers = [
   "backup",
+  // Stopping the hourly timer also stops its dependent cleanup follow-up.
   "cleanup",
   "audit-export",
   "update-refresh",
@@ -88,19 +89,25 @@ const active = (unit) => {
   if (httpSocketUnit(unit))
     return httpServiceStatus(unit, { run: rawSystemctl, aliases: false })
       .active;
-  const state = systemctl(
+  const properties = systemctl(
     "show",
     "--property=ActiveState",
-    "--value",
+    ...(maintenance.includes(unit) ? ["--property=Job"] : []),
     unit,
-  ).trim();
+  );
+  const state = /^ActiveState=(\w+)$/m.exec(properties)?.[1];
   if (
     !["active", "inactive", "failed", "activating", "deactivating"].includes(
       state,
     )
   )
     throw new Error("Cannot determine recovery unit state");
-  return ["active", "activating", "deactivating"].includes(state);
+  // A timer can queue a start just before the stop takes effect. The queued
+  // service may still be inactive, so look for its Job in the same snapshot.
+  return (
+    ["active", "activating", "deactivating"].includes(state) ||
+    /^Job=[1-9]\d*$/m.test(properties)
+  );
 };
 async function privateJson(path) {
   const info = await lstat(path);

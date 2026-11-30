@@ -26,15 +26,16 @@ import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import type { RendererSourceStore } from "./source-store.js";
 
 export function jobQualityReport(database: RendererDatabase, pdf: ArtifactRow) {
-  return (
-    database.pdfInspections.forArtifact(
-      pdf,
-      undefined,
-      true,
-      undefined,
-      nowIso(),
-    )?.result_json ?? null
+  const report = database.pdfInspections.forArtifact(
+    pdf,
+    undefined,
+    true,
+    undefined,
+    nowIso(),
   );
+  return report?.result_json == null
+    ? null
+    : { json: report.result_json, expiresAt: report.expires_at };
 }
 
 export function requireMatchingJobPdf(
@@ -88,7 +89,7 @@ export function observedPdfFonts(
   database: RendererDatabase,
   pdf: ArtifactRow | undefined,
 ) {
-  const json = pdf && jobQualityReport(database, pdf);
+  const json = pdf && jobQualityReport(database, pdf)?.json;
   const report = json ? (JSON.parse(json) as StoredReport) : null;
   const sample = report && fullTextObservation(report, "font-info");
   const lines = sample?.text?.split("\n");

@@ -355,10 +355,17 @@ export const maxLocalPreviewDownloadPages = 100;
 export const maxInspectionImageBytes = 40_000;
 export const maxRenderLogWindowBytes = 8_192;
 
+export const staleExportDescriptor = {
+  code: "EXPORT_DESCRIPTOR_STALE",
+  message: "Export evidence changed or expired. Call get_project_revision_downloads again.",
+} as const;
+
 export const rendererMcpResourceUris = {
   "remote-mcp-guide": "latex-renderer://remote-mcp/guide",
   "rendered-pdf": "latex-renderer://jobs/{jobId}/output.pdf",
   "render-manifest": "latex-renderer://jobs/{jobId}/manifest/{pdfSha256}",
+  "saved-revision-manifest":
+    "latex-renderer://jobs/{jobId}/manifest/{pdfSha256}/{manifestSha256}",
   "compile-log": "latex-renderer://jobs/{jobId}/build.log",
   "render-preview": "latex-renderer://jobs/{jobId}/preview/{page}",
   "render-metadata-artifact": "latex-renderer://jobs/{jobId}/artifact/{name}",

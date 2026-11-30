@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "編集内容を復元できませんでした。もう一度試すか、原稿のコピーを保存してください。",
+    recoveryFile: "ファイル：{path}",
     restoreUnsaved: "未保存の編集を復元",
     discardUnsaved: "未保存の編集を破棄",
     reviewConflict: "編集の競合を確認",
