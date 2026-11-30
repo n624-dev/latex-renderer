@@ -134,7 +134,17 @@ db.prepare(
   "DELETE FROM source_upload_nonces WHERE expires_at<? AND state!='claimed'",
 ).run(now);
 db.prepare("DELETE FROM revoked_tickets WHERE expires_at<?").run(now);
-new SecurityRepository(db).deleteExpiredIdempotency(now);
+const security = new SecurityRepository(db);
+for (;;) {
+  if (performance.now() >= cleanupDeadline) {
+    budgetStopped = true;
+    break;
+  }
+  if (
+    security.deleteExpiredIdempotency(now, cleanupBatchSize) < cleanupBatchSize
+  )
+    break;
+}
 const remoteLoginContinuationsDeleted = Number(
   db
     .prepare("DELETE FROM remote_mcp_login_continuations WHERE expires_at<=?")

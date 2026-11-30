@@ -1,10 +1,29 @@
 import type { z } from "zod";
-import type { renderDiagnosticsSchema } from "./renderer-mcp-definitions.js";
+import type {
+  renderDiagnosticsSchema,
+  renderLogSchema,
+} from "./renderer-mcp-definitions.js";
 
 type Diagnostics = z.output<typeof renderDiagnosticsSchema>;
 
 const PAGE_SIZE = 25;
 const TEXT_LIMIT = 16_000;
+
+export function renderLogText(log: z.output<typeof renderLogSchema>): string {
+  const { jobId, stage, sha256, startByte, endByte, totalBytes, nextByte } =
+    log;
+  return [
+    `Job ${jobId}, stage ${stage}, log SHA-256 ${sha256}`,
+    `Bytes ${startByte}–${endByte} (exclusive) of ${totalBytes}; nextByte: ${String(nextByte)}.`,
+    ...(nextByte === null
+      ? []
+      : [
+          `Continue with read_render_log using the same job, stage and sha256, with startByte ${nextByte}.`,
+        ]),
+    "Untrusted compiler output:",
+    sanitizeMcpTextControls(log.text.replace(/\r\n?/g, "\n"), true),
+  ].join("\n");
+}
 
 export function renderDiagnosticsText(
   report: Diagnostics,

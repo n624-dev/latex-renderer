@@ -44,6 +44,7 @@ import {
   maxLocalPreviewDownloadPages,
   maxPreviewPagesPerRequest,
   maxPreviewSheetPages,
+  maxRenderLogWindowBytes,
   rendererMcpToolPolicies,
   type RendererMcpTool,
 } from "./renderer-mcp.js";
@@ -55,6 +56,7 @@ import {
 } from "./renderer-mcp-messages.js";
 export {
   renderDiagnosticsText,
+  renderLogText,
   safeMcpTextValue,
   sanitizeMcpTextControls,
 } from "./render-diagnostics-text.js";
@@ -470,6 +472,18 @@ export const renderDiagnosticsSchema = z
     stage: z.enum(["pdf", "svg"]).optional(),
   })
   .strict();
+
+export const renderLogSchema = z.strictObject({
+  jobId,
+  stage: z.enum(["pdf", "svg"]),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  startByte: z.number().int().nonnegative(),
+  endByte: z.number().int().nonnegative(),
+  totalBytes: z.number().int().nonnegative(),
+  startLine: z.number().int().positive().nullable(),
+  nextByte: z.number().int().nonnegative().nullable(),
+  text: z.string().max(maxRenderLogWindowBytes),
+});
 
 function rendererMcpRenderToolDefinitions(
   translate: RendererMcpTranslate,
@@ -1411,23 +1425,7 @@ function rendererMcpRenderToolDefinitions(
       ),
       outputSchema: operationOutput(
         "read_render_log",
-        z
-          .object({
-            log: z
-              .object({
-                jobId,
-                stage: z.enum(["pdf", "svg"]),
-                sha256: z.string(),
-                startByte: z.number().int().nonnegative(),
-                endByte: z.number().int().nonnegative(),
-                totalBytes: z.number().int().nonnegative(),
-                startLine: z.number().int().positive().nullable(),
-                nextByte: z.number().int().nonnegative().nullable(),
-                text: z.string(),
-              })
-              .strict(),
-          })
-          .strict(),
+        z.strictObject({ log: renderLogSchema }),
       ),
       annotations: {
         readOnlyHint: true,

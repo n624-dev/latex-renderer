@@ -10,6 +10,7 @@ import {
   pdfInspectionToolResult,
   rendererApiAuthoringTools,
   renderDiagnosticsText,
+  renderLogText,
   savedRevisionFileTools,
   type RendererApiAuthoringTool,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -399,6 +400,11 @@ function registerAuthoringTools(
             structuredContent.result !== undefined
               ? renderDiagnosticsText(structuredContent.result.diagnostics)
               : undefined;
+          const renderLog =
+            structuredContent.operation === "read_render_log" &&
+            structuredContent.result !== undefined
+              ? renderLogText(structuredContent.result.log)
+              : undefined;
           return {
             content: [
               {
@@ -423,6 +429,7 @@ function registerAuthoringTools(
                       ].join("\n")
                     : (pageStates ??
                       diagnostics ??
+                      renderLog ??
                       (requirementsSummary || `${definition.title} completed.`)),
               },
               ...(connection === undefined

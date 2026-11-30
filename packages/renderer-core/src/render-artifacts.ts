@@ -1,4 +1,5 @@
 import { open } from "node:fs/promises";
+import { maxRenderLogWindowBytes } from "@latex-renderer/contracts";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
   artifactStoragePath,
@@ -152,7 +153,12 @@ export class RendererArtifactReads {
       jobId,
       stage,
       sha256: artifact.sha256,
-      ...(await this.logWindow(artifact, startByte, startLine, 8192)),
+      ...(await this.logWindow(
+        artifact,
+        startByte,
+        startLine,
+        maxRenderLogWindowBytes,
+      )),
     };
   }
 

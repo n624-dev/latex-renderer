@@ -6,6 +6,16 @@ const remoteRenderOperations = [
   "remote_mcp.render_project_revision",
   "remote_mcp.retry_render",
 ];
+const remoteRenderPredicate = `actor_type='oauth' AND operation IN (${remoteRenderOperations.map((operation) => `'${operation}'`).join(", ")})`;
+const remoteRenderRetentionMs = 7 * 24 * 60 * 60 * 1_000;
+
+function isRemoteRenderRequest(actorType: string, operation: string): boolean {
+  return actorType === "oauth" && remoteRenderOperations.includes(operation);
+}
+
+function remoteRenderCutoff(now: string): string {
+  return new Date(Date.parse(now) - remoteRenderRetentionMs).toISOString();
+}
 
 export class SecurityRepository {
   constructor(private readonly db: DatabaseSync) {}
@@ -26,7 +36,7 @@ export class SecurityRepository {
     | undefined {
     const record = this.db
       .prepare(
-        `SELECT resource_id,request_hash,response_code,response_json,expires_at FROM idempotency_records WHERE actor_type=? AND actor_id=? AND operation=? AND key_hash=?`,
+        `SELECT resource_id,request_hash,response_code,response_json,expires_at,created_at FROM idempotency_records WHERE actor_type=? AND actor_id=? AND operation=? AND key_hash=?`,
       )
       .get(actorType, actorId, operation, keyHash) as
       | {
@@ -35,10 +45,15 @@ export class SecurityRepository {
           response_code: number | null;
           response_json: string | null;
           expires_at: string;
+          created_at: string;
         }
       | undefined;
-    if (!record || record.expires_at > now) return record;
-    if (actorType === "oauth" && remoteRenderOperations.includes(operation))
+    if (!record) return undefined;
+    const remoteRender = isRemoteRenderRequest(actorType, operation);
+    const { created_at: createdAt, ...receipt } = record;
+    if (remoteRender && createdAt <= remoteRenderCutoff(now)) return undefined;
+    if (receipt.expires_at > now) return receipt;
+    if (remoteRender)
       throw new AppError(
         "IDEMPOTENCY_EXPIRED",
         "The render request replay window has expired. Use a new key to start a new Job.",
@@ -46,14 +61,27 @@ export class SecurityRepository {
       );
     return undefined;
   }
-  deleteExpiredIdempotency(now: string): void {
-    // Remote renders must still recognize used keys after their replay window.
-    this.db
+  deleteExpiredIdempotency(now: string, batchSize: number): number {
+    // Keep cleanup on the expiry indexes even when SQLite prefers the actor key.
+    const remote = this.db
       .prepare(
-        `DELETE FROM idempotency_records WHERE expires_at<?
-         AND NOT (actor_type='oauth' AND operation IN (${remoteRenderOperations.map(() => "?").join(",")}))`,
+        `DELETE FROM idempotency_records WHERE rowid IN (
+           SELECT rowid FROM idempotency_records INDEXED BY idx_idempotency_remote_render_created_at
+           WHERE ${remoteRenderPredicate} AND created_at<=?
+           ORDER BY created_at LIMIT ?
+         )`,
       )
-      .run(now, ...remoteRenderOperations);
+      .run(remoteRenderCutoff(now), batchSize);
+    const other = this.db
+      .prepare(
+        `DELETE FROM idempotency_records WHERE rowid IN (
+           SELECT rowid FROM idempotency_records INDEXED BY idx_idempotency_other_expires_at
+           WHERE NOT (${remoteRenderPredicate}) AND expires_at<?
+           ORDER BY expires_at LIMIT ?
+         )`,
+      )
+      .run(now, batchSize);
+    return Number(remote.changes) + Number(other.changes);
   }
   insertIdempotency(input: {
     actorType: string;
@@ -69,6 +97,13 @@ export class SecurityRepository {
   }): void {
     if (!(input.expiresAt > input.createdAt))
       throw new Error("Idempotency lifetime must be positive");
+    const remoteRender = isRemoteRenderRequest(
+      input.actorType,
+      input.operation,
+    );
+    const cutoff = remoteRender
+      ? remoteRenderCutoff(input.createdAt)
+      : input.createdAt;
     const result = this.db
       .prepare(
         `INSERT INTO idempotency_records(actor_type,actor_id,operation,key_hash,request_hash,resource_id,response_code,response_json,expires_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)
@@ -76,7 +111,7 @@ export class SecurityRepository {
            request_hash=excluded.request_hash,resource_id=excluded.resource_id,
            response_code=excluded.response_code,response_json=excluded.response_json,expires_at=excluded.expires_at,
            created_at=excluded.created_at
-         WHERE idempotency_records.expires_at<=excluded.created_at`,
+         WHERE idempotency_records.${remoteRender ? "created_at" : "expires_at"}<=?`,
       )
       .run(
         input.actorType,
@@ -89,6 +124,7 @@ export class SecurityRepository {
         input.responseJson ?? null,
         input.expiresAt,
         input.createdAt,
+        cutoff,
       );
     if (result.changes !== 1)
       throw new AppError(

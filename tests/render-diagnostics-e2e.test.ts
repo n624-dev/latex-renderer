@@ -29,19 +29,25 @@ describe("compile diagnostics through MCP", () => {
         const message = `fixture-error-${index + 1}`;
         const file = index < 25 ? `${"d".repeat(300)}.tex` : "main.tex";
         const detail =
-          index === 0 ? "x".repeat(2_100) : index < 25 ? "\\".repeat(600) : "";
+          index === 0
+            ? `${"x".repeat(2_100)} recovered-diagnostic-detail`
+            : index < 25
+              ? "\\".repeat(600)
+              : "";
         return `/work/input/${file}:${index + 1}: ${message} ${detail}`;
       });
       const warnings = Array.from(
         { length: 500 + warningsOmitted },
         (_, index) => `LaTeX Warning: fixture-warning-${index + 1}`,
       );
+      const preamble = "Compiler fixture preamble\n";
+      const compileLog = preamble + [...errors, ...warnings].join("\n");
       const f = await sourcePipelineFixture(
         {},
         {
           authoringScopes: [],
           inProcess: true,
-          compileLog: [...errors, ...warnings].join("\n"),
+          compileLog,
         },
       );
       try {
@@ -63,11 +69,11 @@ describe("compile diagnostics through MCP", () => {
             const entries = (text: string) =>
               Array.from(
                 text.matchAll(
-                /^- severity=(error|warning);.*?\bfixture-\1-(\d+)\b/gm,
+                  /^- severity=(error|warning);.*?\bfixture-\1-(\d+)\b/gm,
                 ),
-              ([, severity, number]) => [severity, number].join("-"),
+                ([, severity, number]) => [severity, number].join("-"),
               );
-            const first = await call({ jobId });
+            const first = await call("get_render_diagnostics", { jobId });
             expect(first, surface).toContain("Status: failed");
             expect(first, surface).toContain("Offset: 0; nextOffset: 25.");
             expect(first, surface).toContain("with offset 25 and limit 25");
@@ -77,18 +83,55 @@ describe("compile diagnostics through MCP", () => {
             expect(first, surface).toContain(
               "Additional stored entries omitted: 0.",
             );
-            expect(first, surface).toMatch(
-              /^- severity=error;.*logLine=1;.*fixture-error-1 .* \[clipped\]$/m,
+            const clipped =
+              /^- severity=error;.*logLine=(\d+);.*fixture-error-1 .* \[clipped\]$/m.exec(
+                first,
+              );
+            expect(clipped?.[1], surface).toBe("2");
+            expect(clipped?.[0], surface).not.toContain(
+              "recovered-diagnostic-detail",
             );
             expect(first, surface).toContain("[log excerpt truncated]");
             expect(entries(first), surface).toEqual(expected.slice(0, 25));
             expect(first.length, surface).toBeLessThanOrEqual(16_000);
 
+            const log = await call("read_render_log", {
+              jobId,
+              stage: "pdf",
+              startLine: Number(clipped?.[1]),
+            });
+            expect(log, surface).toContain(
+              `Job ${jobId}, stage pdf, log SHA-256`,
+            );
+            const sha256 = /log SHA-256 ([a-f0-9]{64})/.exec(log)?.[1];
+            expect(sha256, surface).toBeDefined();
+            const nextByte = Number(/\bnextByte: (\d+)\./.exec(log)?.[1]);
+            expect(nextByte, surface).toBe(preamble.length + 8_192);
+            expect(log, surface).toContain(`with startByte ${nextByte}.`);
+            const compilerOutput = "Untrusted compiler output:\n";
+            expect(log, surface).toContain("recovered-diagnostic-detail");
+            expect(log.split(compilerOutput)[1], surface).toBe(
+              compileLog.slice(preamble.length, nextByte),
+            );
+            const continued = await call("read_render_log", {
+              jobId,
+              stage: "pdf",
+              sha256,
+              startByte: nextByte,
+            });
+            expect(continued.split(compilerOutput)[1], surface).toBe(
+              compileLog.slice(nextByte, nextByte + 8_192),
+            );
+
             let offset: number | null = 0;
             for (let page = 0; page < 28; page++) {
               if (offset === null)
                 throw new Error(`${surface} ended paging at page ${page}`);
-              const text = await call({ jobId, offset, limit: 25 });
+              const text = await call("get_render_diagnostics", {
+                jobId,
+                offset,
+                limit: 25,
+              });
               const end = offset + 25;
               const next = /\bnextOffset: (\d+|null)\./.exec(text)?.[1];
               expect(next, surface).toBe(
@@ -111,7 +154,11 @@ describe("compile diagnostics through MCP", () => {
               offset = next === "null" ? null : Number(next);
             }
             expect(offset, surface).toBeNull();
-            const boundary = await call({ jobId, offset: 199, limit: 2 });
+            const boundary = await call("get_render_diagnostics", {
+              jobId,
+              offset: 199,
+              limit: 2,
+            });
             expect(entries(boundary), surface).toEqual([
               "error-200",
               "warning-1",
@@ -167,7 +214,7 @@ describe("compile diagnostics through MCP", () => {
           f.database.artifacts.getDownloadable(jobId, "result.pdf"),
           surface,
         ).toBeDefined();
-        const text = await call({ jobId });
+        const text = await call("get_render_diagnostics", { jobId });
         expect(text, surface).toContain("Status: succeeded");
         expect(text, surface).toMatch(
           /^- severity=warning; type=biber-warning;.*Duplicate entry key: 'qa'.*refs\.bib/m,
@@ -180,11 +227,10 @@ describe("compile diagnostics through MCP", () => {
 });
 
 type Fixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
-type DiagnosticCall = (args: {
-  jobId: string;
-  limit?: number;
-  offset?: number;
-}) => Promise<string>;
+type DiagnosticCall = (
+  name: "get_render_diagnostics" | "read_render_log",
+  args: Record<string, unknown>,
+) => Promise<string>;
 
 async function withDiagnosticTools(
   f: Fixture,
@@ -201,10 +247,9 @@ async function withDiagnosticTools(
   );
   const local = await connectLocalMcp(server);
   const remote = createRemoteMcpHandler(f.renders, "0.2.0-test");
-  const name = "get_render_diagnostics";
   let id = 0;
   try {
-    const callRemote: DiagnosticCall = async (args) => {
+    const callRemote: DiagnosticCall = async (name, args) => {
       const response = await remote.fetch(
         new Request("https://renderer.example.test/mcp", {
           method: "POST",
@@ -243,7 +288,7 @@ async function withDiagnosticTools(
     );
     await check(
       "Local MCP",
-      async (args) =>
+      async (name, args) =>
         diagnosticText(await local("tools/call", { name, arguments: args })),
       async () =>
         (await f.client.createSourceJob(sourceId, "main.tex", randomUUID()))
