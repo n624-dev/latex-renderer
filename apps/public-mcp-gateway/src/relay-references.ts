@@ -133,6 +133,17 @@ export class RelayReferences {
         path: "result.pdf",
         sha256: source.pdf.sha256,
       });
+      for (const key of ["manifest", "report"]) {
+        const file = source[key];
+        if (!isRecord(file) || file.availability !== "available") continue;
+        attach(result[key], {
+          kind: "production",
+          jobId: source.pdf.jobId,
+          pdfSha256: source.pdf.sha256,
+          filename: file.filename,
+          sha256: file.sha256,
+        });
+      }
     }
     if (
       isRecord(source.preview) &&

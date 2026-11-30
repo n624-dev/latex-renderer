@@ -212,6 +212,11 @@ export class AgentGatewayConnection {
               instanceId,
               transportId,
               generation,
+              ...(kind === "files" &&
+              "productionDownloads" in frame &&
+              frame.productionDownloads === true
+                ? { productionDownloads: true as const }
+                : {}),
             } as const;
             const signature = sign(
               null,
