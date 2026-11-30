@@ -45,6 +45,10 @@ function shell(
   return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale, page === "editor")}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="${editorAssets ? editorAssets + "styles.css" : "/app/assets/styles.css"}"><script data-cfasync="false" src="/app/assets/site.js"></script></head><body data-app-page="${escapeHtml(page)}"><a class="skip-link" href="#main-content" data-editor-message="skipContent">${escapeHtml(t("skipToContent"))}</a>${page === "editor" ? "" : appHeader(page, locale)}<main id="main-content"><p id="app-error" role="alert"></p><p id="app-status" role="status" aria-live="polite"></p>${content}</main><script${editorNonce} data-cfasync="false" type="module" src="/app/assets/app.js?locale=${locale}&amp;page=${escapeHtml(page)}"></script></body></html>`;
 }
 
+function loadingStatus(message: string): string {
+  return `<span role="status" data-app-loading>${escapeHtml(message)}</span>`;
+}
+
 export function appRenderPage(locale: DisplayLocale = "ja"): string {
   const t = appLabels(locale);
   return shell(
@@ -60,7 +64,7 @@ export function appHistoryPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "history",
     t("conversionHistory"),
-    `<div class="hero"><h1>${escapeHtml(t("conversionHistory"))}</h1></div><section><div id="app-history">${escapeHtml(t("loading"))}</div></section>`,
+    `<div class="hero"><h1>${escapeHtml(t("conversionHistory"))}</h1></div><section><div id="app-history">${loadingStatus(t("loading"))}</div></section>`,
     locale,
   );
 }
@@ -70,7 +74,7 @@ export function appProjectsPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "projects",
     t("projects"),
-    `<div class="hero"><h1>${escapeHtml(t("projects"))}</h1></div><section><form id="app-project-create" class="inline-form"><label>${escapeHtml(t("newProjectName"))}<input name="displayName" maxlength="200" required></label><button type="submit">${escapeHtml(t("create"))}</button></form></section><section><div id="app-projects">${escapeHtml(t("loading"))}</div></section>`,
+    `<div class="hero"><h1>${escapeHtml(t("projects"))}</h1></div><section><form id="app-project-create" class="inline-form"><label>${escapeHtml(t("newProjectName"))}<input name="displayName" maxlength="200" required></label><button type="submit">${escapeHtml(t("create"))}</button></form></section><section><div id="app-projects">${loadingStatus(t("loading"))}</div></section>`,
     locale,
   );
 }
@@ -80,7 +84,7 @@ export function appProjectPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "projects",
     t("projectDetails"),
-    `<div id="app-project-detail">${escapeHtml(t("loading"))}</div>`,
+    `<div id="app-project-detail">${loadingStatus(t("loading"))}</div>`,
     locale,
   );
 }
@@ -281,7 +285,7 @@ export function appEnvironmentPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "environment",
     t("renderingEnvironment"),
-    `<div class="hero"><h1>${escapeHtml(t("renderingEnvironment"))}</h1></div><section id="app-environment-summary">${escapeHtml(t("loading"))}</section><div class="grid"><section><h2>${escapeHtml(t("checkPackages"))}</h2><form id="app-package-search" class="inline-form"><label>${escapeHtml(t("name"))}<input name="query" maxlength="100" placeholder="tikz" required></label><button type="submit">${escapeHtml(t("search"))}</button></form><div id="app-package-results"></div></section><section><h2>${escapeHtml(t("checkFonts"))}</h2><form id="app-font-search" class="inline-form"><label>${escapeHtml(t("name"))}<input name="query" maxlength="100" placeholder="Harano Aji" required></label><button type="submit">${escapeHtml(t("search"))}</button></form><div id="app-font-results"></div></section></div>`,
+    `<div class="hero"><h1>${escapeHtml(t("renderingEnvironment"))}</h1></div><section id="app-environment-summary">${loadingStatus(t("loading"))}</section><div class="grid"><section><h2>${escapeHtml(t("checkPackages"))}</h2><form id="app-package-search" class="inline-form"><label>${escapeHtml(t("name"))}<input name="query" maxlength="100" placeholder="tikz" required></label><button type="submit">${escapeHtml(t("search"))}</button></form><div id="app-package-results" role="status"></div></section><section><h2>${escapeHtml(t("checkFonts"))}</h2><form id="app-font-search" class="inline-form"><label>${escapeHtml(t("name"))}<input name="query" maxlength="100" placeholder="Harano Aji" required></label><button type="submit">${escapeHtml(t("search"))}</button></form><div id="app-font-results" role="status"></div></section></div>`,
     locale,
   );
 }
