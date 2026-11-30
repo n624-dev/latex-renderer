@@ -1415,6 +1415,7 @@ function seedSource(
     timestamp,
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     dedupeEligible: true,
+    oneOffDownload: true,
   });
   database.raw
     .prepare(

@@ -53,6 +53,8 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/source-tickets`                                     | 描画用APIキーで現在のZIP上限を取得                                                             |
 | `POST`                     | `/api/v1/source-tickets`                                     | Source を予約、または同一ユーザー内で既存 ZIP を再利用                                         |
 | `PUT`                      | `/api/v1/sources/{sourceId}/content`                         | Source ZIP を検証してアップロード                                                              |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 単発 Source の原本 ZIP を取得 |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | `path` を指定し、個別ファイルを原本バイトで取得 |
 | `POST`                     | `/api/v1/render-tickets`                                     | 既存 Source から Job 作成、SVG 再試行、または 1 ジョブ従来フローの予約                         |
 | `POST`                     | `/api/v1/job-tickets/{jobId}`                                | 所有ジョブの操作用 `jobTicket` を再発行                                                        |
 | `PUT`                      | `/api/v1/jobs/{jobId}/source`                                | 1 ジョブ従来フローで ZIP を直接アップロード                                                    |
@@ -106,6 +108,14 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 > - **保守モード時の制限**：
 >   - `reject-new-jobs`：Project の閲覧・改名・削除・改訂保存と Source 準備は可能ですが、新規 Job 作成は拒否されます。
 >   - `read-only` / `lockdown`：Project 変更に加え、Source の予約・アップロード・改訂・参照作成もすべて拒否されます（予約済みアップロードも公開直前に保守モードを再確認し、変更されていれば完成扱いにしません）。
+
+## 単発 Source のダウンロード
+
+`render:read:own` スコープのレンダリング API キーと、Source 予約または Job 状態の `sourceId` を使用します。所有者は、単発ダウンロードの対象となる保持中の ready Source を Job の作成前や失敗後にも取得できます。対象かどうかは Source の作成時に記録されます。Project の編集や保存で作成された Source は Project API を使用してください。
+
+個別ファイルは ZIP 内の相対パスを、大文字小文字や Unicode 表記を維持したまま `path` クエリ値として URL エンコードします。両方のレスポンスは添付ファイルとして返り、`Content-Digest` に SHA-256、`ETag` に引用符付きの SHA-256 の16進表記、`X-Source-Download-Size` にバイト数を含みます。ZIP はそのまま再アップロードできます。
+
+存在しない Source、権限外の Source、存在しないファイルは `404` です。アップロード未完了は `409 SOURCE_NOT_READY`、期限切れ・削除・原本の欠落または整合性エラーは、それぞれ `410 SOURCE_EXPIRED`・`SOURCE_DELETED`・`SOURCE_ARCHIVE_UNAVAILABLE` です。所有者またはサービスの同時ダウンロード上限に達すると `429 SOURCE_DOWNLOAD_LIMIT` が返ります。転送の終了後に再試行してください。
 
 ## ジョブ作成
 

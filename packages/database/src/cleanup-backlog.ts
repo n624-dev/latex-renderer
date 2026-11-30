@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { artifactAvailabilityCutoff } from "./artifact-availability.js";
-import { sourceReferenceCountSql } from "./source-lifecycle.js";
+import { noSourceDownloadLeaseSql, sourceReferenceCountSql } from "./source-lifecycle.js";
 
 export const cleanupTerminalJobStatuses =
   "'succeeded','failed','timeout','canceled','rejected','expired'";
@@ -23,7 +23,7 @@ export const sourceCleanupEligibleSql = `(
   OR (s.status='deleting' AND s.deletion_status IN ('retained','pending','deleting'))
   OR (s.deletion_status IN ('pending','deleting','retry')
       AND (s.deletion_next_attempt_at IS NULL OR s.deletion_next_attempt_at<=:now))
-) AND ${sourceReferenceCountSql("s")}=0`;
+) AND ${sourceReferenceCountSql("s")}=0 AND ${noSourceDownloadLeaseSql("s", ":now")}`;
 
 export const sourceCleanupEligibleAtSql = `CASE
   WHEN s.deletion_status='retained' AND s.status<>'deleting' THEN s.expires_at

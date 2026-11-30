@@ -446,6 +446,7 @@ export class AdminJobsService {
       input.sha256,
       input.size,
       nowIso(),
+      { oneOffDownload: true },
     );
     if (ready !== undefined) {
       try {

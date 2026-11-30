@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { userJobSql } from "../user-visible.js";
 import {
   readySourceSql,
+  noSourceDownloadLeaseSql,
   sourceReferenceCountSql,
   projectSourceReferenceCountSql,
 } from "../source-lifecycle.js";
@@ -11,6 +12,9 @@ import {
   encodePageCursor,
   type Page,
 } from "@latex-renderer/shared";
+
+const MAX_SOURCE_DOWNLOADS_PER_OWNER = 2;
+const MAX_SOURCE_DOWNLOADS = 8;
 
 export type SourceStatus =
   "reserved" | "uploading" | "ready" | "deleting" | "deleted" | "expired";
@@ -29,6 +33,7 @@ export interface SourceRow {
   paths_json: string | null;
   dedupe_eligible: number;
   native_attachment: 0 | 1;
+  one_off_download: 0 | 1;
   deleted_at: string | null;
   upload_received_bytes: number;
   upload_lease_owner: string | null;
@@ -105,10 +110,13 @@ export class SourcesRepository {
     id: string,
     ownerUserId: string,
     serviceAccountId = "",
+    includeUnavailable = false,
   ): SourceRow | undefined {
     return this.db
       .prepare(
-        "SELECT * FROM sources WHERE id=? AND owner_user_id=? AND purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user') AND status NOT IN ('deleted','expired')",
+        `SELECT * FROM sources WHERE id=? AND owner_user_id=?
+         AND purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
+         ${includeUnavailable ? "" : "AND status NOT IN ('deleted','expired')"}`,
       )
       .get(id, ownerUserId, serviceAccountId) as unknown as
       SourceRow | undefined;
@@ -135,16 +143,6 @@ export class SourcesRepository {
         `SELECT * FROM sources WHERE id=? AND purpose='user' AND ${readySourceSql("sources")}`,
       )
       .get(id, timestamp) as unknown as SourceRow | undefined;
-  }
-
-  isProjectRetained(id: string): boolean {
-    return (
-      this.db
-        .prepare(
-          `SELECT 1 FROM sources s WHERE s.id=? AND ${projectSourceReferenceCountSql("s", true)}>0`,
-        )
-        .get(id) !== undefined
-    );
   }
 
   isRetained(id: string): boolean {
@@ -199,7 +197,7 @@ export class SourcesRepository {
     const rows = this.db
       .prepare(
         `SELECT s.id,s.owner_user_id,s.size,s.sha256,s.storage_key,s.status,s.created_at,s.updated_at,
-           s.expires_at,s.uploaded_at,s.paths_json,s.dedupe_eligible,s.native_attachment,s.deleted_at,
+           s.expires_at,s.uploaded_at,s.paths_json,s.dedupe_eligible,s.native_attachment,s.one_off_download,s.deleted_at,
            s.upload_received_bytes,s.upload_lease_owner,s.upload_lease_expires_at,
            COUNT(j.id) AS job_count,
            ${sourceReferenceCountSql("s")} AS blocking_reference_count,
@@ -251,10 +249,50 @@ export class SourcesRepository {
           `UPDATE sources SET status='deleting',deletion_status='pending',deletion_attempts=0,
            deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
            WHERE id=? AND status IN ('ready','expired')
-        AND ${sourceReferenceCountSql("sources")}=0`,
+        AND ${sourceReferenceCountSql("sources")}=0
+        AND ${noSourceDownloadLeaseSql("sources", "?")}`,
         )
-        .run(timestamp, id).changes,
+        .run(timestamp, id, timestamp).changes,
     );
+  }
+
+  createLease(
+    id: string,
+    source: SourceRow,
+    timestamp: string,
+    expiresAt: string,
+  ): void {
+    if (!this.db.isTransaction)
+      throw new Error("Source download lease requires a write transaction");
+    const active = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total, COUNT(CASE WHEN s.owner_user_id=? THEN 1 END) AS owner
+         FROM source_download_leases l JOIN sources s ON s.id=l.source_id
+         WHERE l.expires_at>?`,
+      )
+      .get(source.owner_user_id, timestamp) as { total: number; owner: number };
+    if (
+      active.owner >= MAX_SOURCE_DOWNLOADS_PER_OWNER ||
+      active.total >= MAX_SOURCE_DOWNLOADS
+    )
+      throw new AppError(
+        "SOURCE_DOWNLOAD_LIMIT",
+        "Too many active Source downloads. Retry when a transfer finishes",
+        429,
+      );
+    this.db
+      .prepare("INSERT INTO source_download_leases(id,source_id,expires_at) VALUES (?,?,?)")
+      .run(id, source.id, expiresAt);
+  }
+
+  deleteLease(id: string): void {
+    this.db.prepare("DELETE FROM source_download_leases WHERE id=?").run(id);
+  }
+
+  renewLease(id: string, timestamp: string, expiresAt: string): boolean {
+    return this.db
+      .prepare("UPDATE source_download_leases SET expires_at=? WHERE id=? AND expires_at>?")
+      .run(expiresAt, id, timestamp).changes === 1;
   }
 
   findReady(
@@ -262,15 +300,23 @@ export class SourcesRepository {
     sha256: string,
     size: number,
     now: string,
-    serviceAccountId = "",
+    options: { serviceAccountId?: string; oneOffDownload?: boolean } = {},
   ): SourceRow | undefined {
+    const eligible = options.oneOffDownload === undefined
+      ? null
+      : Number(options.oneOffDownload);
     return this.db
       .prepare(
         `SELECT * FROM sources WHERE owner_user_id=? AND sha256=? AND size=? AND dedupe_eligible=1
       AND purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
+      AND (? IS NULL OR one_off_download=?)
       AND ${readySourceSql("sources")} ORDER BY created_at DESC LIMIT 1`,
       )
-      .get(ownerUserId, sha256, size, serviceAccountId, now) as unknown as
+      .get(
+        ownerUserId, sha256, size, options.serviceAccountId ?? "",
+        eligible, eligible,
+        now,
+      ) as unknown as
       SourceRow | undefined;
   }
 
@@ -284,12 +330,13 @@ export class SourcesRepository {
     expiresAt: string;
     dedupeEligible?: boolean;
     nativeAttachment?: boolean;
+    oneOffDownload?: boolean;
     serviceAccountId?: string;
   }): void {
     this.db
       .prepare(
-        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,dedupe_eligible,native_attachment,purpose)
-      VALUES (?,?,?,?,?,'reserved',?,?,?,?,?,COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user'))`,
+        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,dedupe_eligible,native_attachment,one_off_download,purpose)
+      VALUES (?,?,?,?,?,'reserved',?,?,?,?,?,?,COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user'))`,
       )
       .run(
         input.id,
@@ -302,6 +349,7 @@ export class SourcesRepository {
         input.expiresAt,
         input.dedupeEligible === false ? 0 : 1,
         input.nativeAttachment === true ? 1 : 0,
+        input.oneOffDownload === true ? 1 : 0,
         input.serviceAccountId ?? "",
       );
   }

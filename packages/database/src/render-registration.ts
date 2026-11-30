@@ -193,6 +193,7 @@ export function registerReservedRender(
     timestamp,
     expiresAt,
     dedupeEligible: false,
+    oneOffDownload: true,
   });
   db.jobs.insertReserved({
     ...input,

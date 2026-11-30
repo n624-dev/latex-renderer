@@ -36,6 +36,39 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });
 });
 
+it("migration 040 recognizes only established one-off Source origins", () => {
+  const db = new RendererDatabase(":memory:");
+  try {
+    for (const sql of numberedSql.slice(0, 39)) db.raw.exec(sql);
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const user = "old-source-owner";
+    db.users.insertInvitation({
+      id: user, displayName: user, role: "user", createdBy: "fixture", timestamp,
+    });
+    const insert = db.raw.prepare(
+      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+       VALUES (?,?,?,?,?,'ready',?,?,?)`,
+    );
+    insert.run("source_uploaded", user, 1, "a".repeat(64), "sources/source_uploaded/source.zip", timestamp, timestamp, timestamp);
+    insert.run("source_legacy", user, 1, "b".repeat(64), "jobs/job_legacy/input/source.zip", timestamp, timestamp, timestamp);
+    insert.run("source_unknown", user, 1, "c".repeat(64), "sources/source_unknown/source.zip", timestamp, timestamp, timestamp);
+    db.audit({
+      actorType: "user",
+      actorId: user,
+      action: "source.reserved",
+      targetType: "source",
+      targetId: "source_uploaded",
+      result: "success",
+    });
+    db.migrate();
+    expect(db.sources.get("source_uploaded")?.one_off_download).toBe(1);
+    expect(db.sources.get("source_legacy")?.one_off_download).toBe(1);
+    expect(db.sources.get("source_unknown")?.one_off_download).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
 describe("database migration 002", () => {
   it("preserves legacy users and dependent rows through the runtime migration", () => {
     const { path, db: legacy } = legacyDatabase();

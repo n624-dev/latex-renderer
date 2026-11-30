@@ -274,26 +274,29 @@ export class RemoteAttachments {
           identity.userId,
           archive,
           validated.paths,
-          (sourceId) => {
-            const timestamp = nowIso();
-            accepted = replayStaged()?.source.id ?? findReplay(timestamp)?.id;
-            if (accepted !== undefined && accepted !== sourceId)
-              throw new AppError(
-                "ATTACHMENT_REPLAY",
-                "The attachment was already accepted",
-                409,
-              );
-            if (accepted === undefined)
-              recordRemoteOperationRequest(
-                this.database,
-                identity.userId,
-                stagedRequest ?? request,
-                sourceId,
-                timestamp,
-                loose,
-              );
+          {
+            oneOffDownload: true,
+            expectedSha256: sha256,
+            onReady: (sourceId) => {
+              const timestamp = nowIso();
+              accepted = replayStaged()?.source.id ?? findReplay(timestamp)?.id;
+              if (accepted !== undefined && accepted !== sourceId)
+                throw new AppError(
+                  "ATTACHMENT_REPLAY",
+                  "The attachment was already accepted",
+                  409,
+                );
+              if (accepted === undefined)
+                recordRemoteOperationRequest(
+                  this.database,
+                  identity.userId,
+                  stagedRequest ?? request,
+                  sourceId,
+                  timestamp,
+                  loose,
+                );
+            },
           },
-          sha256,
         )
         .catch((error: unknown) => {
           if (

@@ -259,6 +259,18 @@ Deploy after the backup, restore test and migration preflight. Verify schema
 38. Previous versions reject this schema, so downgrades require restoring the
 pre-migration backup.
 
+## Migration 040: Source download leases
+
+Adds temporary leases that protect Source archives during owner downloads.
+Existing Sources keep their identifiers, archives and retention deadlines.
+One-off download eligibility is recorded at Source creation. For existing
+data, the migration recognizes recorded upload reservations and the legacy
+Job input path. Sources whose upload origin cannot be established remain
+available through their existing operations.
+Deploy the API and scheduled cleanup together after the backup, restore test
+and migration preflight. Verify schema 40 after startup. Previous versions
+reject this schema. Restore the pre-migration backup for downgrade.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

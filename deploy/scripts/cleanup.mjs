@@ -130,6 +130,7 @@ db.prepare(
    WHERE expires_at<? AND state IN ('unused','released')`,
 ).run(now);
 db.prepare("DELETE FROM artifact_download_leases WHERE expires_at<=?").run(now);
+db.prepare("DELETE FROM source_download_leases WHERE expires_at<=?").run(now);
 db.prepare(
   "DELETE FROM used_nonces WHERE expires_at<? AND state!='claimed'",
 ).run(now);
