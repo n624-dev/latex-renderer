@@ -16,6 +16,7 @@ import type { RendererStageTelemetry } from "@latex-renderer/contracts";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import {
   syncArtifactTree,
+  syncDirectory,
   syncPublishedAncestors,
 } from "../../../deploy/scripts/durable-storage.mjs";
 import { prepareSourceInput } from "./source-tree-cache.js";
@@ -579,6 +580,11 @@ export async function processStagedJob(
     await rename(candidate, output);
     published.add(output);
     await syncPublishedAncestors(output, config.storageRoot);
+    // A terminal Job no longer has a lease that can recover this attempt.
+    await rm(attempt, { recursive: true, force: true });
+    await syncDirectory(join(root, "attempts"));
+    releaseInput();
+    releaseInput = () => {};
     const timestamp = nowIso();
     const committed = db.transaction(() => {
       if (

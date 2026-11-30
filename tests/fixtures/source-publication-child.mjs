@@ -8,13 +8,19 @@ import { Buffer } from "node:buffer";
 
 const [archive, sourceId, jobId, ticket, mode, phase] = process.argv.slice(2);
 const storageRoot = process.env.STORAGE_ROOT;
-const ioError = (at) =>
-  Object.assign(new Error(`Injected ${at} failure`), { code: "EIO" });
+const ioError = (at) => {
+  const message = `Injected ${at} failure`;
+  fs.writeSync(2, `${message}\n`);
+  return Object.assign(new Error(message), { code: "EIO" });
+};
 const fail = (at) => {
   if (mode === "error" && phase === at) throw ioError(at);
 };
 const stop = (at) => {
-  if (mode === "stop" && phase === at) process.kill(process.pid, "SIGKILL");
+  if (mode === "stop" && phase === at) {
+    fs.writeSync(2, `Stopped at ${at}\n`);
+    process.kill(process.pid, "SIGKILL");
+  }
 };
 
 const createWriteStream = fs.createWriteStream;
@@ -72,8 +78,11 @@ const exec = DatabaseSync.prototype.exec;
 DatabaseSync.prototype.exec = function (sql) {
   const publishing =
     sql === "COMMIT" &&
-    this.prepare("SELECT status FROM sources WHERE id=?").get(sourceId)
-      ?.status === "ready";
+    (sourceId
+      ? this.prepare("SELECT status FROM sources WHERE id=?").get(sourceId)
+          ?.status === "ready"
+      : this.prepare("SELECT status FROM jobs WHERE id=?").get(jobId)
+          ?.status === "queued");
   if (publishing) {
     fail("commit");
     stop("commit");

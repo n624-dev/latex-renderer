@@ -615,17 +615,21 @@ async function discardStaleSourceUpload(sourceId, owner) {
   const storageKey = String(source.storage_key);
   if (isAbsolute(storageKey) || storageKey.split("/").includes(".."))
     throw new Error("Unsafe source storage key");
+  await discardStaleUpload(join(storageRoot, storageKey), owner, true);
+}
+
+async function discardStaleUpload(finalPath, owner, inspect = false) {
   if (!/^[\w-]+$/.test(owner)) throw new Error("Unsafe upload claim owner");
-  const finalPath = join(storageRoot, storageKey),
-    directory = dirname(finalPath);
+  const directory = dirname(finalPath);
   // Remove the claim's staging ZIP first so a late rename cannot republish
   // it. Keep the database write lock until the cleanup is durable.
   try {
     await rm(`${finalPath}.${owner}.tmp`, { force: true });
-    await rm(join(directory, `.inspect-${owner}`), {
-      recursive: true,
-      force: true,
-    });
+    if (inspect)
+      await rm(join(directory, `.inspect-${owner}`), {
+        recursive: true,
+        force: true,
+      });
     await rm(finalPath, { force: true });
     await syncDirectory(directory);
   } catch (error) {
@@ -658,10 +662,17 @@ async function recoverStaleJobUploads(timestamp) {
         .run(timestamp, nonce, owner, timestamp);
       if (changed.changes === 1) {
         const job = db
-          .prepare("SELECT source_id FROM jobs WHERE id=?")
+          .prepare("SELECT source_id, status FROM jobs WHERE id=?")
           .get(jobId);
         if (typeof job?.source_id === "string")
           await discardStaleSourceUpload(job.source_id, owner);
+        else if (job?.status === "uploading") {
+          if (!/^[\w-]+$/.test(jobId)) throw new Error("Unsafe Job ID");
+          await discardStaleUpload(
+            join(storageRoot, "jobs", jobId, "input", "source.zip"),
+            owner,
+          );
+        }
         db.prepare(
           "UPDATE jobs SET status='reserved',updated_at=? WHERE id=? AND status='uploading'",
         ).run(timestamp, jobId);
