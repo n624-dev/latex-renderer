@@ -8,6 +8,7 @@ import {
   localMcpOperationAvailabilityPreference,
   localMcpRenderManifestPreference,
   localMcpManifestResourcesPreference,
+  localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpDocumentRequirementsPreference,
   localMcpCleanupRetentionPreference,
@@ -591,16 +592,23 @@ export function mountAuthoringRoutes(
         "Render diagnostics are unavailable",
         503,
       );
-    return c.json({
-      diagnostics: await artifactReads.diagnostics(job, stage, offset, limit),
-    });
+    const { logSha256, ...diagnostics } = await artifactReads.diagnostics(
+      job,
+      stage,
+      offset,
+      limit,
+    );
+    // Earlier Local clients parse the original diagnostics object strictly.
+    if (c.req.header("Prefer") === localMcpDiagnosticsLogDigestPreference)
+      return c.json({ diagnostics: { ...diagnostics, logSha256 } });
+    return c.json({ diagnostics });
   });
   router.get(`${jobRoute}/log`, async (c) => {
     const identity = renderKey(c, scopes.read_render_log);
-    const { jobId, stage, startByte, startLine, sha256 } = parse(
+    const { jobId, stage, ...range } = parse(
       definitions.read_render_log.inputSchema,
       {
-        ...jobQuery(c, ["startByte", "startLine"]),
+        ...jobQuery(c, ["startByte", "startLine", "endLine"]),
         jobId: c.req.param("jobId"),
       },
     );
@@ -615,9 +623,8 @@ export function mountAuthoringRoutes(
       log: await artifactReads.readRenderLog(
         job,
         stage,
-        startByte,
-        startLine,
-        sha256,
+        range,
+        c.req.raw.signal,
       ),
     });
   });

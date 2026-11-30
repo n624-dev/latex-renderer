@@ -55,7 +55,10 @@ import {
 import { AppError, DEFAULT_RESOURCE_LIMITS, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
 import { RendererDrafts } from "../packages/renderer-core/src/drafts.js";
 import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
-import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
+import {
+  rendererMcpToolDefinitions,
+  renderLogSchema,
+} from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import {
   RemoteOAuthService,
@@ -5461,6 +5464,7 @@ describe("Remote MCP HTTP server", () => {
           status: "failed",
           engine: "lualatex",
           retryable: true,
+          coverage: { storedItems: 2, offset: 0, nextOffset: null },
           diagnostics: [
             {
               severity: "error",
@@ -5495,6 +5499,26 @@ describe("Remote MCP HTTP server", () => {
       "sensitive preamble line 1\\n",
     );
 
+    const offsetOnly = await callTool(
+      fixture.app,
+      token,
+      4,
+      "get_render_diagnostics",
+      { jobId: jobIdValue, offset: 1 },
+    );
+    expect(offsetOnly.result.structuredContent).toMatchObject({
+      error: {
+        code: "DIAGNOSTICS_RANGE",
+        message: "A diagnostic offset requires an explicit limit",
+      },
+    });
+    const page = await callTool(fixture.app, token, 4, "get_render_diagnostics", {
+      jobId: jobIdValue,
+      limit: 1,
+    });
+    expect(page.result.structuredContent).toMatchObject({
+      result: { diagnostics: { coverage: { offset: 0, nextOffset: 1 } } },
+    });
     const log = await mcpRequest(fixture.app, token, {
       jsonrpc: "2.0",
       id: 5,
@@ -7159,6 +7183,9 @@ describe("Remote MCP HTTP server", () => {
     expect(diagnostics.result.structuredContent).toMatchObject({
       result: {
         diagnostics: {
+          diagnostics: expect.arrayContaining([
+            expect.objectContaining({ severity: "error", line: 164 }),
+          ]) as unknown,
           coverage: { logStatus: "available", logExcerptTruncated: true },
           logExcerpt: expect.stringContaining(
             "Fatal error at end of source",
@@ -7170,15 +7197,161 @@ describe("Remote MCP HTTP server", () => {
     const range = await callTool(f.app, token, 10, "read_render_log", {
       jobId,
       startLine: 2,
+      endLine: 2,
     });
     expect(range.result.structuredContent).toMatchObject({
       result: {
         log: {
           text: "Fatal error at end of source\n",
           startByte: filler.length + 1,
+          endLine: 2,
+          lineRangeComplete: true,
           nextByte: null,
         },
       },
+    });
+  });
+
+  it("bounds SVG log ranges, scopes their digest, and distinguishes unavailable logs", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const jobId = await seedCompletedRemoteJob(f, "failed");
+    const relativePath = "svg/compile.log";
+    const output = join(f.storage, "jobs", jobId, "output");
+    await mkdir(join(output, "svg"));
+    const preamble = "first\r\n";
+    const longLine = "x".repeat(8191) + "字";
+    const log = Buffer.from(preamble + longLine + "\r\nfinal");
+    const sha256 = digest(log);
+    const read = (args: Record<string, unknown>) =>
+      callTool(f.app, token, 1, "read_render_log", {
+        jobId,
+        stage: "svg",
+        ...args,
+      });
+    expect((await read({})).result.structuredContent).toMatchObject({
+      error: { code: "LOG_NOT_FOUND" },
+    });
+    await seedRemoteArtifact(f, jobId, "log", relativePath, log);
+    const range = await read({ sha256, startLine: 2, endLine: 2 });
+    const nextByte = preamble.length + 8191;
+    expect(range.result.structuredContent).toMatchObject({
+      result: {
+        log: {
+          jobId,
+          stage: "svg",
+          sha256,
+          startLine: 2,
+          endLine: 2,
+          lineRangeComplete: false,
+          startByte: preamble.length,
+          endByte: nextByte,
+          nextByte: null,
+          text: longLine.slice(0, -1),
+        },
+      },
+    });
+    expect(contentText(range)).toContain(
+      "Requested line range clipped by the byte limit.",
+    );
+    const { nextCursor } = renderLogSchema.parse(structuredResult(range).log);
+    expect(nextCursor).toBeDefined();
+    const sameRange = await read({ cursor: nextCursor });
+    expect(sameRange.result.structuredContent).toMatchObject({
+      result: {
+        log: {
+          startByte: nextByte,
+          startLine: 2,
+          endLine: 2,
+          lineRangeComplete: true,
+          nextByte: null,
+          text: "字\r\n",
+        },
+      },
+    });
+    expect(
+      renderLogSchema.parse(structuredResult(sameRange).log).nextCursor,
+    ).toBeUndefined();
+    const continued = await read({ sha256, startByte: nextByte });
+    expect(continued.result.structuredContent).toMatchObject({
+      result: {
+        log: { startByte: nextByte, nextByte: null, text: "字\r\nfinal" },
+      },
+    });
+    for (const [endLine, lineRangeComplete] of [[3, true], [4, false]] as const) {
+      const result = await read({ startLine: 3, endLine });
+      expect(result.result.structuredContent).toMatchObject({
+        result: {
+          log: { endLine: 3, lineRangeComplete, nextByte: null, text: "final" },
+        },
+      });
+    }
+    for (const [args, code] of [
+      [{ stage: "pdf", sha256 }, "LOG_CHANGED"],
+      [{ startLine: 4 }, "LOG_RANGE_INVALID"],
+      [{ startLine: 3, endLine: 2 }, "LOG_RANGE_INVALID"],
+      [{ endLine: 2 }, "LOG_RANGE_INVALID"],
+      [{ cursor: nextCursor, startByte: 0 }, "LOG_RANGE_INVALID"],
+      [{ cursor: "invalid-cursor" }, "LOG_RANGE_INVALID"],
+    ] as const)
+      expect((await read(args)).result.structuredContent).toMatchObject({
+        error: { code },
+      });
+
+    await rm(join(output, relativePath));
+    expect((await read({})).result.structuredContent).toMatchObject({
+      error: { code: "LOG_UNAVAILABLE" },
+    });
+    f.database.raw
+      .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00.000Z", jobId);
+    expect((await read({})).result.structuredContent).toMatchObject({
+      error: { code: "LOG_EXPIRED" },
+    });
+    f.database.users.insertInvitation({
+      id: "user_other",
+      email: "other@example.test",
+      displayName: "Other User",
+      role: "user",
+      createdBy: "test",
+      timestamp: "2026-08-12T00:00:00.000Z",
+    });
+    const foreign = await callTool(
+      f.app,
+      issueAccessToken(f.oauth, "user_other"),
+      2,
+      "read_render_log", { jobId, stage: "svg", sha256, startLine: 2, endLine: 2 },
+    );
+    expect(foreign.result.structuredContent).toMatchObject({
+      error: { code: "JOB_NOT_FOUND" },
+    });
+  });
+
+  it("releases the compile log lease when an admitted read is canceled", async () => {
+    const f = await createFixture();
+    const jobId = await seedCompletedRemoteJob(f, "failed");
+    const identity = { userId: "user_test", scopes: ["mcp:read"] as const };
+    const controller = new AbortController();
+    const reason = new Error("Log request canceled");
+    const artifacts = f.database.artifacts;
+    const createLease = artifacts.createLease.bind(artifacts);
+    vi.spyOn(artifacts, "createLease").mockImplementationOnce((lease) => {
+        createLease(lease);
+        controller.abort(reason);
+      });
+    await expect(
+      f.renders.readRenderLog(
+        identity, jobId, "pdf", { startLine: 2 }, controller.signal,
+      ),
+    ).rejects.toBe(reason);
+    expect(artifacts.hasActiveTransfers(jobId, new Date().toISOString())).toBe(
+      false,
+    );
+    await expect(
+      f.renders.readRenderLog(identity, jobId, "pdf", { startLine: 2, endLine: 2 }),
+    ).resolves.toMatchObject({
+      lineRangeComplete: true,
+      text: "sensitive preamble line 2\n",
     });
   });
 

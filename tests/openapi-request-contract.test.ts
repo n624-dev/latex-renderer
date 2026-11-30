@@ -595,8 +595,10 @@ describe("Gateway OpenAPI request contracts", () => {
         [
           { stage: "pdf", startByte: 0, sha256 },
           { stage: "svg", startLine: 1 },
+          { stage: "svg", startLine: 2, endLine: 4 },
+          { stage: "svg", cursor: "opaque-log-range-cursor" },
         ],
-        [{ startLine: 0 }],
+        [{ startLine: 0 }, { cursor: "" }, { cursor: "x".repeat(193) }],
       ],
       [
         `GET ${jobPath}/pdf-inspection`,

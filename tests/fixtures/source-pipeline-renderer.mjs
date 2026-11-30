@@ -72,7 +72,12 @@ if (mode === "svg") {
       "%PDF-",
     ),
   );
-  await writeFile(join(output, "compile.log"), "SVG deterministic fixture\n");
+  await writeFile(
+    join(output, "compile.log"),
+    Number(svgExit) === 0
+      ? "SVG deterministic fixture\n"
+      : `/work/input/${entrypoint}:1: SVG deterministic fixture, exit ${svgExit}\n`,
+  );
   console.log("RENDERER_METRIC stage=svg_capture elapsed_seconds=3");
   if (Number(svgExit) !== 0) process.exit(Number(svgExit));
   await mkdir(join(output, "svg/objects"), { recursive: true });
