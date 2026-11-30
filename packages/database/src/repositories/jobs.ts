@@ -97,6 +97,7 @@ export type SourceJobSummary = Pick<
   | "id"
   | "status"
   | "entrypoint"
+  | "engine"
   | "created_at"
   | "updated_at"
   | "retry_of_job_id"
@@ -115,6 +116,7 @@ export type AdminJobListRow = Pick<
   | "error_code"
   | "source_id"
   | "entrypoint"
+  | "engine"
   | "project_revision_id"
 >;
 
@@ -187,7 +189,7 @@ export class JobsRepository {
     params.push(limit + 1);
     const rows = this.db
       .prepare(
-        `SELECT id,user_id,service_account_id,status,source_size,created_at,updated_at,error_code,source_id,entrypoint,project_revision_id
+        `SELECT id,user_id,service_account_id,status,source_size,created_at,updated_at,error_code,source_id,entrypoint,engine,project_revision_id
          FROM jobs${conditions.length ? ` WHERE ${conditions.join(" AND ")}` : ""}
          ORDER BY created_at DESC,id DESC LIMIT ?`,
       )
@@ -996,7 +998,7 @@ export class JobsRepository {
         : [sourceId, limit + 1],
       rows = this.db
         .prepare(
-          `SELECT id,status,entrypoint,created_at,updated_at,retry_of_job_id,error_code
+          `SELECT id,status,entrypoint,engine,created_at,updated_at,retry_of_job_id,error_code
            FROM jobs WHERE source_id=? AND ${userJobSql()} AND deleted_at IS NULL${condition}
            ORDER BY created_at DESC,id DESC LIMIT ?`,
         )

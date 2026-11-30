@@ -1823,7 +1823,9 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       const discovered = await f.client.sourceLimits();
       expect(discovered).toEqual(limits);
       expect(archive.length).toBeGreaterThan(20 * MIB);
-      expect(() => inspectZipCandidates(archive)).toThrow(`${20 * MIB} B`);
+      expect(() => inspectZipCandidates(archive)).toThrow(
+        expect.objectContaining({ code: "zipSize", values: { limit: 20 * MIB } }),
+      );
       expect(inspectZipCandidates(archive, discovered)).toMatchObject({
         files: 501,
         entries: 501,
@@ -1915,7 +1917,10 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         await writeFile(path, archive);
         expect(archive.length).toBeLessThan(limits.maxUploadBytes);
         expect(() => inspectZipCandidates(archive, limits)).toThrow(
-          `${boundary === "individual file" ? limits.maxUploadBytes : limits.maxExtractedBytes} B`,
+          expect.objectContaining({
+            code: boundary === "individual file" ? "zipMemberSize" : "zipExpandedSize",
+            values: { limit: boundary === "individual file" ? limits.maxUploadBytes : limits.maxExtractedBytes },
+          }),
         );
         await expect(uploadProjectSource(f.client, path)).rejects.toMatchObject(
           {

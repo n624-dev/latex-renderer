@@ -6,10 +6,17 @@ import type { Browser, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
-import { localizedAdminRenderScript } from "../../apps/admin-web/src/assets/admin-script.js";
-import { adminRenderPage } from "../../apps/admin-web/src/templates-admin.js";
+import {
+  localizedAdminRenderScript,
+  localizedAdminScript,
+} from "../../apps/admin-web/src/assets/admin-script.js";
+import {
+  adminPage,
+  adminRenderPage,
+} from "../../apps/admin-web/src/templates-admin.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
+import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
   zipSingleTex,
   zipStoredFiles,
@@ -33,7 +40,10 @@ afterAll(async () => {
 
 async function fixture(
   intercept: (route: Route) => Promise<boolean>,
-  slowFile = false,
+  { slowFile = false, locale = "ja" }: {
+    slowFile?: boolean;
+    locale?: DisplayLocale;
+  } = {},
 ) {
   const page = await newTestPage(browser);
   page.setDefaultTimeout(8_000);
@@ -75,12 +85,12 @@ async function fixture(
     if (url.pathname === "/admin/render/")
       return route.fulfill({
         contentType: "text/html",
-        body: adminRenderPage(),
+        body: adminRenderPage(locale),
       });
     if (url.pathname === "/admin/assets/render.js")
       return route.fulfill({
         contentType: "application/javascript",
-        body: localizedAdminRenderScript("ja"),
+        body: localizedAdminRenderScript(locale),
       });
     if (url.pathname === "/admin/assets/site.js")
       return route.fulfill({
@@ -91,6 +101,8 @@ async function fixture(
       return route.fulfill({ contentType: "text/css", body: styles });
     if (url.pathname === "/auth/session")
       return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
+    if (url.pathname === "/app/api/v1/environment")
+      return route.fulfill({ json: { engines: ["lualatex"] } });
     if (url.pathname.endsWith("/render-targets"))
       return route.fulfill({
         json: {
@@ -168,6 +180,114 @@ async function prepare(page: (typeof pages)[number], names = ["main.tex"]) {
   await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
 }
 
+it("shows the French ZIP limit in the admin alert and reports readiness after reselection", async () => {
+  const { page, errors } = await fixture(async (route) => {
+    if (!route.request().url().endsWith("/render-targets")) return false;
+    await route.fulfill({
+      json: {
+        items: [],
+        sourceLimits: {
+          maxUploadBytes: 10_000,
+          maxExtractedBytes: 1_234,
+          maxFileCount: 5,
+          maxZipEntries: 5,
+        },
+      },
+    });
+    return true;
+  }, { locale: "fr" });
+  const files = page.locator("#project-files");
+  const inspect = page.locator("#inspect-files");
+  const alert = page.getByRole("alert").and(page.locator("#render-error"));
+  await files.setInputFiles({
+    name: "too-large.zip",
+    mimeType: "application/zip",
+    buffer: zip(["main.tex"], "%".repeat(1_235)),
+  });
+  await inspect.click();
+  const limit = new Intl.NumberFormat("fr").format(1_234);
+  await expect.poll(() => alert.textContent()).toBe(
+    `Le contenu extrait du ZIP doit faire au plus ${limit} B.`,
+  );
+  expect(await page.locator("#render-status").textContent()).toBe("");
+  expect(await page.locator("#render-summary").isHidden()).toBe(true);
+
+  await files.setInputFiles({
+    name: "valid.zip",
+    mimeType: "application/zip",
+    buffer: zip(),
+  });
+  await inspect.click();
+  await expect.poll(() => page.locator("#render-status").textContent()).toBe(
+    "Documents disponibles à la sélection (1)",
+  );
+  expect(await alert.textContent()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it("uses the Runtime's engines and submits the selected engine for every document", async () => {
+  const engines = ["lualatex", "pdflatex", "xelatex", "uplatex", "platex"];
+  const submitted: unknown[] = [];
+  const { page, errors } = await fixture(async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/app/api/v1/environment") {
+      await route.fulfill({
+        json: {
+          engines,
+          engineOutputs: engines.map((engine) => ({
+            engine,
+            pdf: true,
+            svg: engine !== "xelatex",
+            placement: engine !== "xelatex",
+          })),
+        },
+      });
+      return true;
+    }
+    if (path.endsWith("/render-tickets")) submitted.push(request.postDataJSON());
+    if (/^\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(path)) {
+      await route.fulfill({
+        json: { ...job(path.split("/").at(-1) ?? "", "succeeded"), engine: "xelatex" },
+      });
+      return true;
+    }
+    return false;
+  });
+
+  await prepare(page, ["main.tex", "report.tex"]);
+  await page.locator("#render-selection input").nth(1).check();
+  const select = page.locator("#render-engine");
+  await expect.poll(() => select.locator("option").count()).toBe(5);
+  expect(await select.locator("option").evaluateAll(
+    (options) => options.map((option) => (option as HTMLOptionElement).value),
+  )).toEqual(engines);
+  expect(await select.inputValue()).toBe("lualatex");
+  const svg = page.locator("#render-svg");
+  await svg.check();
+  await select.selectOption("xelatex");
+  expect(await svg.isDisabled()).toBe(true);
+  expect(await page.locator("#render-engine-notice").isVisible()).toBe(true);
+  await select.selectOption("pdflatex");
+  expect(await svg.isEnabled()).toBe(true);
+  expect(await page.locator("#render-engine-notice").isVisible()).toBe(false);
+  await select.selectOption("xelatex");
+  await page.locator("#start-render").click();
+  const rows = page.locator("#render-items tr");
+  await expect.poll(() => rows.getByText(/ · xelatex$/).count()).toBe(2);
+  expect(submitted).toHaveLength(2);
+  expect(submitted).toEqual(expect.arrayContaining(
+    ["main.tex", "report.tex"].map((entrypoint) => ({
+      apiKeyId: "key_fixture",
+      sourceId,
+      entrypoint,
+      engine: "xelatex",
+      outputs: ["pdf"],
+    })),
+  ));
+  expect(errors).toEqual([]);
+});
+
 it.each(["zip", "tex"])(
   "only uploads the latest %s selection when the previous read completes late",
   async (extension) => {
@@ -187,7 +307,7 @@ it.each(["zip", "tex"])(
           route.request().postDataJSON() as Record<string, unknown>,
         );
       return false;
-    }, true);
+    }, { slowFile: true });
     const a =
       extension === "zip" ? zip(["main.tex"], "Old A") : Buffer.from("Old A");
     const b =
@@ -577,16 +697,68 @@ it("requires a render key even with Render now cleared and no keys available", a
   expect(f.errors).toEqual([]);
 });
 
-it("registers a ZIP for the selected render key without queuing a Job", async () => {
+it("keeps reference creation disabled when the engine capabilities arrive during issuance", async () => {
+  let releaseCapabilities!: () => void;
+  let releaseIssuance!: () => void;
+  const capabilities = new Promise<void>((resolve) => {
+    releaseCapabilities = resolve;
+  });
+  const issuance = new Promise<void>((resolve) => {
+    releaseIssuance = resolve;
+  });
+  let reservations = 0,
+    references = 0;
+  const sourceRef = `source_ref_${"c".repeat(32)}`;
+  const { page, errors } = await fixture(async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/app/api/v1/environment") {
+      await capabilities;
+      await route.fulfill({ json: { engines: ["lualatex", "xelatex"] } });
+      return true;
+    }
+    if (path.endsWith("/source-tickets")) reservations++;
+    if (path.endsWith("/source-refs")) {
+      references++;
+      await issuance;
+      await route.fulfill({ json: { sourceRef, expiresAt: "2099-01-01T00:00:00Z" } });
+      return true;
+    }
+    return false;
+  });
+
+  try {
+    await prepare(page);
+    const createRef = page.locator("#create-source-ref");
+    await createRef.click();
+    await expect.poll(() => references).toBe(1);
+    expect(await createRef.isDisabled()).toBe(true);
+    releaseCapabilities();
+    await page.locator('#render-engine option[value="xelatex"]').waitFor({ state: "attached" });
+    expect(await createRef.isDisabled()).toBe(true);
+    await createRef.dispatchEvent("click");
+    releaseIssuance();
+    await expect.poll(() => page.locator("#source-ref-output").textContent()).toContain(sourceRef);
+    expect(await createRef.isEnabled()).toBe(true);
+    expect(reservations).toBe(1);
+    expect(references).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    releaseCapabilities();
+    releaseIssuance();
+  }
+});
+
+it("registers a ZIP without a Job and later converts the stored Source with XeLaTeX", async () => {
   const requests: {
     path: string;
     body: unknown;
     auth?: string;
     csrf?: string;
   }[] = [];
-  const f = await fixture((route) => {
+  const f = await fixture(async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     const headers = request.headers();
     if (request.method() === "POST" || request.method() === "PUT")
       requests.push({
@@ -595,7 +767,50 @@ it("registers a ZIP for the selected render key without queuing a Job", async ()
         ...(headers.authorization ? { auth: headers.authorization } : {}),
         ...(headers["x-csrf-token"] ? { csrf: headers["x-csrf-token"] } : {}),
       });
-    return Promise.resolve(false);
+    switch (path) {
+      case "/admin/sources/":
+      case "/admin/jobs/":
+        await route.fulfill({
+          contentType: "text/html",
+          body: adminPage(path === "/admin/sources/" ? "sources" : "jobs"),
+        });
+        return true;
+      case "/admin/assets/admin.js":
+        await route.fulfill({
+          contentType: "application/javascript",
+          body: localizedAdminScript("ja", url.searchParams.get("page") === "sources" ? "sources" : "jobs"),
+        });
+        return true;
+      case "/admin/api/v1/me":
+        await route.fulfill({ json: { role: "admin", userId: "user_fixture" } });
+        return true;
+      case "/app/api/v1/environment":
+        await route.fulfill({ json: { engines: ["lualatex", "xelatex"] } });
+        return true;
+      case `/admin/api/v1/sources/${sourceId}`:
+        await route.fulfill({
+          json: {
+            id: sourceId,
+            owner_user_id: "user_fixture",
+            status: "ready",
+            size: 100,
+            sha256: "a".repeat(64),
+            paths: ["chapter-1.tex"],
+            entrypoints: ["chapter-1.tex"],
+            jobs: [],
+            deletable: false,
+          },
+        });
+        return true;
+      case `/admin/api/v1/sources/${sourceId}/render`:
+        await route.fulfill({ json: ticket(1), status: 201 });
+        return true;
+      case `/admin/api/v1/jobs/${jobId(1)}`:
+        await route.fulfill({ json: { ...job(jobId(1), "succeeded"), retries: [] } });
+        return true;
+      default:
+        return false;
+    }
   });
   const archive = zip(
     Array.from({ length: 21 }, (_, i) => `chapter-${i + 1}.tex`),
@@ -610,6 +825,7 @@ it("registers a ZIP for the selected render key without queuing a Job", async ()
   const renderNow = f.page.locator("#render-now");
   expect(await renderNow.isChecked()).toBe(true);
   await renderNow.uncheck();
+  expect(await f.page.locator("#render-engine").isDisabled()).toBe(true);
   expect(await f.page.locator("#render-svg").isDisabled()).toBe(true);
   expect(await f.page.locator("#start-render").isDisabled()).toBe(true);
   await f.page.locator("#render-target").selectOption("key_fixture");
@@ -636,6 +852,25 @@ it("registers a ZIP for the selected render key without queuing a Job", async ()
   expect(
     await f.page.locator('#render-items a[href^="/admin/jobs/"]').count(),
   ).toBe(0);
+
+  await link.click();
+  await f.page.locator("#source-render").click();
+  const engine = f.page.locator('dialog select[name="engine"]');
+  expect(await engine.inputValue()).toBe("lualatex");
+  await engine.selectOption("xelatex");
+  await f.page.locator('dialog button[type="submit"]').click();
+  await f.page.waitForURL(`${origin}/admin/jobs/?job=${jobId(1)}`);
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toEqual({
+    path: `/admin/api/v1/sources/${sourceId}/render`,
+    csrf: "fixture-csrf",
+    body: {
+      apiKeyId: "key_fixture",
+      entrypoint: "chapter-1.tex",
+      engine: "xelatex",
+      outputs: ["pdf"],
+    },
+  });
   expect(f.errors).toEqual([]);
 });
 
@@ -648,7 +883,7 @@ it("packages a folder and links to the Source and Job under the selected render 
     if (request.url().endsWith("/render-tickets"))
       render = request.postDataJSON();
     return Promise.resolve(false);
-  }, true);
+  }, { slowFile: true });
   const folder = await mkdtemp(join(tmpdir(), "admin-web-source-"));
   try {
     await mkdir(join(folder, "reports"));

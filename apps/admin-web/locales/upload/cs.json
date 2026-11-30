@@ -1,0 +1,21 @@
+{
+  "zipRootMain": "V kořenovém adresáři souboru ZIP chybí main.tex.",
+  "zipSize": "Soubor ZIP smí mít nejvýše {limit} B.",
+  "zipTruncated": "Soubor ZIP není úplný.",
+  "zipInvalid": "Vyberte platný soubor ZIP.",
+  "zipDirectory": "Centrální adresář souboru ZIP chybí nebo je neplatný.",
+  "zipSplit": "Archivy ZIP rozdělené na části nejsou podporovány.",
+  "zip64": "Archivy ZIP64 nejsou podporovány.",
+  "zipEntries": "Maximální počet položek v souboru ZIP: {limit}.",
+  "zipEntryUnreadable": "Položku v souboru ZIP se nepodařilo přečíst.",
+  "zipEncrypted": "Šifrované archivy ZIP nejsou podporovány.",
+  "zipNameEncoding": "Názvy souborů v archivu ZIP musí být v kódování UTF-8.",
+  "fileCount": "Vstup může obsahovat nejvýše {limit} souborů.",
+  "zipMemberSize": "Každý soubor v archivu ZIP smí mít nejvýše {limit} B.",
+  "zipExpandedSize": "Rozbalený obsah souboru ZIP smí mít nejvýše {limit} B.",
+  "noTex": "Vybrané soubory neobsahují žádný dokument TeX.",
+  "zipPackCount": "Pro vytvoření souboru ZIP vyberte 1 až {limit} souborů.",
+  "zipPackFile": "Jeden nebo více souborů se nepodařilo přidat do archivu ZIP.",
+  "mixedZipSelection": "Vyberte jeden soubor ZIP bez dalších souborů.",
+  "candidatesReady": "Dokumenty k výběru ({count})"
+}

@@ -25,7 +25,11 @@ import {
   loadDraftWorkCache,
   storeDraftWorkCache,
 } from "../apps/renderer-worker/src/draft-work-cache.js";
-import { renderManifestInputFileLimit } from "../packages/contracts/src/index.js";
+import {
+  defaultRenderEngine,
+  renderManifestInputFileLimit,
+  type RenderEngine,
+} from "../packages/contracts/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/index.js";
 import { sha256Hex } from "../packages/shared/src/index.js";
 import {
@@ -277,6 +281,90 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect(
         f.database.artifacts.hasActiveTransfers(first.job.id, second.time),
       ).toBe(false);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("keeps completed PDFs and working seeds separate when the same Draft switches engines", async () => {
+    const f = await sourcePipelineFixture({}, { listenForHttp: false });
+    try {
+      f.config.draftWorkCacheBytes = 1024 ** 2;
+      const actor = {
+        userId: identity.userId,
+        type: "user",
+        id: identity.userId,
+      };
+      const source = await f.renders.createSource(identity, [
+        { path: "main.tex", text: pipelineDocument(1, "Original") },
+      ]);
+      const original = await f.renders.createRender(identity, {
+        sourceId: source.id,
+        entrypoint: "main.tex",
+      });
+      const principal = defined(f.database.jobs.get(original.id));
+      f.database.raw
+        .prepare("UPDATE jobs SET status='canceled' WHERE id=?")
+        .run(principal.id);
+      const projects = new ProjectOperations(f.database);
+      const drafts = new ProjectDraftOperations(f.database);
+      const project = projects.create(actor, "Engine switch");
+      projects.attachRevision(actor, {
+        projectId: project.id,
+        sourceId: source.id,
+        entrypoint: "main.tex",
+        displayName: "Original",
+        originalFilename: "main.tex",
+        outputs: ["pdf"],
+      });
+      let draft = drafts.open(actor, project.id);
+      const queue = () =>
+        drafts.queuePreview(actor, project.id, draft.version, {
+          serviceAccountId: principal.service_account_id,
+          apiKeyId: principal.api_key_id,
+          rendererVersion: "fixture",
+          runtime: f.config.image,
+          maxOutputBytes: f.config.maxOutputBytes,
+          maxQueueLength: 100,
+          maxUserStorageBytes: 1024 ** 3,
+        });
+      const render = async (engine: RenderEngine, warm: boolean) => {
+        const request = queue();
+        expect(request.reused).toBe(false);
+        await f.runNext();
+        const job = defined(f.database.jobs.get(request.jobId));
+        expect(job).toMatchObject({ status: "succeeded", engine });
+        const call = defined(vi.mocked(docker.spawnRenderer).mock.lastCall);
+        expect(call[1]).toBe(job.id);
+        expect(call[8]).toBe(engine);
+        expect(typeof call[7]?.workSeed === "string").toBe(warm);
+        return job;
+      };
+
+      const lua = await render(defaultRenderEngine, false);
+      draft = drafts.update(actor, project.id, {
+        version: draft.version,
+        engine: "xelatex",
+        files: [],
+      });
+      const xe = await render("xelatex", false);
+      expect(xe.source_sha256).toBe(lua.source_sha256);
+      expect(queue()).toMatchObject({ jobId: xe.id, reused: true });
+
+      draft = drafts.update(actor, project.id, {
+        version: draft.version,
+        engine: defaultRenderEngine,
+        files: [],
+      });
+      expect(queue()).toMatchObject({ jobId: lua.id, reused: true });
+      draft = await f.renders.draftFiles.saveDraftText(
+        actor,
+        project.id,
+        draft.version,
+        "main.tex",
+        pipelineDocument(1, "Edited"),
+      );
+      await render(defaultRenderEngine, true);
     } finally {
       await f.close();
     }

@@ -1,0 +1,21 @@
+{
+  "zipRootMain": "ZIP-arkiston juuresta puuttuu main.tex.",
+  "zipSize": "ZIP-arkiston koko voi olla enintään {limit} B.",
+  "zipTruncated": "ZIP-arkisto on puutteellinen.",
+  "zipInvalid": "Valitse kelvollinen ZIP-tiedosto.",
+  "zipDirectory": "ZIP-arkiston keskushakemisto puuttuu tai on virheellinen.",
+  "zipSplit": "Useaan osaan jaettuja ZIP-arkistoja ei tueta.",
+  "zip64": "ZIP64-arkistoja ei tueta.",
+  "zipEntries": "ZIP-arkistossa voi olla enintään {limit} merkintää.",
+  "zipEntryUnreadable": "ZIP-arkiston merkintää ei voitu lukea.",
+  "zipEncrypted": "Salattuja ZIP-arkistoja ei tueta.",
+  "zipNameEncoding": "ZIP-arkiston tiedostonimien on käytettävä UTF-8-koodausta.",
+  "fileCount": "Syöte voi sisältää enintään {limit} tiedostoa.",
+  "zipMemberSize": "Kunkin ZIP-arkistossa olevan tiedoston koko voi olla enintään {limit} B.",
+  "zipExpandedSize": "Puretun sisällön koko voi olla enintään {limit} B.",
+  "noTex": "Valituissa tiedostoissa ei ole TeX-asiakirjaa.",
+  "zipPackCount": "Valitse 1–{limit} tiedostoa ZIP-arkiston luomista varten.",
+  "zipPackFile": "Vähintään yhden tiedoston lisääminen ZIP-arkistoon epäonnistui.",
+  "mixedZipSelection": "Valitse yksi ZIP-tiedosto ilman muita tiedostoja.",
+  "candidatesReady": "Valittavissa olevat asiakirjat ({count})"
+}

@@ -1,0 +1,21 @@
+{
+  "zipRootMain": "ZIP 根目录中没有 main.tex。",
+  "zipSize": "ZIP 大小不得超过 {limit} B。",
+  "zipTruncated": "ZIP 文件不完整。",
+  "zipInvalid": "请选择有效的 ZIP 文件。",
+  "zipDirectory": "ZIP 中央目录缺失或无效。",
+  "zipSplit": "不支持分卷 ZIP。",
+  "zip64": "不支持 ZIP64 格式。",
+  "zipEntries": "ZIP 最多可包含 {limit} 个条目。",
+  "zipEntryUnreadable": "无法读取某个 ZIP 条目。",
+  "zipEncrypted": "不支持加密的 ZIP。",
+  "zipNameEncoding": "ZIP 中的文件名必须使用 UTF-8 编码。",
+  "fileCount": "输入内容最多可包含 {limit} 个文件。",
+  "zipMemberSize": "ZIP 中的每个文件不得超过 {limit} B。",
+  "zipExpandedSize": "ZIP 解压后的大小不得超过 {limit} B。",
+  "noTex": "所选文件中没有 TeX 文档。",
+  "zipPackCount": "要创建 ZIP，请选择 1 至 {limit} 个文件。",
+  "zipPackFile": "无法将部分文件添加到 ZIP。",
+  "mixedZipSelection": "请单独选择一个 ZIP 文件。",
+  "candidatesReady": "可选文档（{count} 个）"
+}
