@@ -15,23 +15,15 @@ import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_RESOURCE_LIMITS as limits } from "@latex-renderer/shared";
 import {
+  sourceArchiveBenchmarkFiles as files,
+  sourceArchiveBenchmarkSha256,
   sourceArchiveEntrypoint as entrypoint,
-  sourceArchiveFiles,
 } from "../../tests/fixtures/source-archive.mjs";
 
 // Parent of the first shared fflate writer in #508. Draft already used yazl here.
 const baseline = "a0f555b97d8cba3c7a55e48c7b6c8f5dc0a08a30";
 const checkout = resolve(import.meta.dirname, "../..");
 const producers = ["web", "cli-local-mcp", "remote-mcp", "draft-stream"];
-const files = [
-  ...sourceArchiveFiles,
-  {
-    path: "素材/noise.dat",
-    bytes: createHash("shake256", { outputLength: 256 * 1024 })
-      .update("source-archive-benchmark-v1")
-      .digest(),
-  },
-];
 const paths = files.map(({ path }) => path).sort();
 const zipLimits = {
   maxArchiveBytes: limits.maxUploadBytes,
@@ -82,6 +74,11 @@ async function compare(root, samples) {
     cwd: checkout,
     encoding: "utf8",
   }).trim();
+  const workingTreeDirty =
+    execFileSync("git", ["status", "--porcelain"], {
+      cwd: checkout,
+      encoding: "utf8",
+    }).length > 0;
   await mkdir(beforeRoot);
   execFileSync(
     "bash",
@@ -106,18 +103,13 @@ async function compare(root, samples) {
       XDG_DATA_HOME: join(root, "data"),
       XDG_STATE_HOME: join(root, "state"),
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
+      pnpm_config_store_dir: join(root, "store"),
     },
     stdio: ["ignore", 2, 2],
   };
   execFileSync(
     "pnpm",
-    [
-      "--config.workspace-concurrency=2",
-      "install",
-      "--frozen-lockfile",
-      "--store-dir",
-      join(root, "store"),
-    ],
+    ["--config.workspace-concurrency=2", "install", "--frozen-lockfile"],
     pnpmOptions,
   );
   execFileSync(
@@ -141,7 +133,7 @@ async function compare(root, samples) {
   }
   const revisions = {
     before: { commit: baseline, generation: {} },
-    after: { commit: current, generation: {} },
+    after: { commit: current, workingTreeDirty, generation: {} },
   };
   for (const label of Object.keys(revisions)) await mkdir(join(root, label));
   // Measure both revisions for each producer before moving to the next one.
@@ -176,6 +168,14 @@ async function compare(root, samples) {
     1,
     "Shared writer did not reuse every Source",
   );
+  for (const [producer, { sha256 }] of Object.entries(
+    revisions.after.generation,
+  ))
+    assert.equal(
+      sha256,
+      sourceArchiveBenchmarkSha256,
+      `${producer} ZIP changed bytes`,
+    );
   console.log(
     JSON.stringify(
       {

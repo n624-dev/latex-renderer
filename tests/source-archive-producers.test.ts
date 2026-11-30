@@ -22,6 +22,8 @@ import {
 } from "../packages/renderer-core/src/source-archive.js";
 import {
   readSourceZipEntries,
+  sourceArchiveBenchmarkFiles,
+  sourceArchiveBenchmarkSha256,
   sourceArchiveEntrypoint,
   sourceArchiveFiles,
 } from "./fixtures/source-archive.mjs";
@@ -156,6 +158,35 @@ it("gives an uploaded Draft file the same bytes with different input chunk bound
   expect(
     await zipFiles([{ path, size: bytes.length, stream: fragments() }], limits),
   ).toEqual(await zipFiles([content], limits));
+});
+
+it("preserves the shared ZIP hash when two streamed archives overlap", async () => {
+  const firstChunkSize = 64 * 1024;
+  function streamedFiles(chunkSize: number) {
+    return sourceArchiveBenchmarkFiles.map(({ path, bytes }) => ({
+      path,
+      size: bytes.length,
+      stream: (function* () {
+        const buffer = new Uint8Array(firstChunkSize);
+        for (let offset = 0; offset < bytes.length;) {
+          const size = offset === 0 ? firstChunkSize : chunkSize;
+          const input = bytes.subarray(offset, offset + size);
+          buffer.set(input);
+          offset += input.length;
+          yield buffer.subarray(0, input.length);
+        }
+      })(),
+    }));
+  }
+
+  const archives = await Promise.all([
+    zipFiles(streamedFiles(7001), limits),
+    zipFiles(streamedFiles(64 * 1024).reverse(), limits),
+  ]);
+  for (const archive of archives)
+    expect(createHash("sha256").update(archive).digest("hex")).toBe(
+      sourceArchiveBenchmarkSha256,
+    );
 });
 
 async function writeSourceFiles(project: string) {
