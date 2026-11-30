@@ -8,7 +8,11 @@ import type { Browser, Locator, Page } from "playwright";
 import { previewPng } from "../fixtures/preview-png.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
-import { assertion, createAppApiFixture, mutation } from "../helpers/app-api.js";
+import {
+  assertion,
+  createAppApiFixture,
+  mutation,
+} from "../helpers/app-api.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import yazl from "yazl";
@@ -202,6 +206,8 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
       await json({
         entrypoint: "main.tex",
         status: state.complete ? "succeeded" : "running",
+        canRetry: state.complete,
+        retryOfJobId: null,
       });
       return;
     }
@@ -498,6 +504,7 @@ describe("Owned Job detail actions in the selected browser", () => {
   async function openJob(
     status: "queued" | "failed" | "succeeded",
     visitor: "user" | "other" = "user",
+    eligibility: "ready" | "no source" | "expired source" | "read only" = "ready",
   ) {
     const { page, errors } = await fixture();
     const origin = new URL(page.url()).origin;
@@ -536,7 +543,8 @@ describe("Owned Job detail actions in the selected browser", () => {
       entrypoint: "main.tex",
       displayName: "main.tex",
       originalFilename: "main.tex",
-      outputs: ["pdf"],
+      engine: "xelatex",
+      outputs: ["pdf", "svg"],
     });
     expect(queued.status).toBe(201);
     const { jobId } = (await queued.json()) as { jobId: string };
@@ -546,6 +554,21 @@ describe("Owned Job detail actions in the selected browser", () => {
           "UPDATE jobs SET status=?,updated_at=?,completed_at=? WHERE id=?",
         )
         .run(status, now, now, jobId);
+    }
+    if (eligibility === "no source") {
+      database.raw
+        .prepare("UPDATE jobs SET source_id=NULL WHERE id=?")
+        .run(jobId);
+    } else if (eligibility === "expired source") {
+      database.raw
+        .prepare("UPDATE sources SET status='expired' WHERE id=?")
+        .run(sourceId);
+    } else if (eligibility === "read only") {
+      database.raw
+        .prepare(
+          "UPDATE api_keys SET scopes_json=? WHERE id=(SELECT api_key_id FROM jobs WHERE id=?)",
+        )
+        .run('["render:read:own"]', jobId);
     }
 
     const url = new URL(`/app/jobs/${jobId}/`, origin);
@@ -608,7 +631,19 @@ describe("Owned Job detail actions in the selected browser", () => {
                   errorCode: row.error_code,
                   errorMessage: row.error_message,
                   retentionExpiresAt: null,
-                  artifacts: [],
+                  artifacts:
+                    row.status === "succeeded"
+                      ? [
+                          {
+                            type: "pdf",
+                            relativePath: "result.pdf",
+                            size: 5,
+                            sha256: "a".repeat(64),
+                            createdAt: row.updated_at,
+                            downloadUrl: `/api/v1/jobs/${id}/artifacts/result.pdf`,
+                          },
+                        ]
+                      : [],
                   previews: [],
                 },
               }
@@ -629,6 +664,7 @@ describe("Owned Job detail actions in the selected browser", () => {
       errors,
       url: url.href,
       detail,
+      api,
       database,
       jobId,
       jobApi,
@@ -724,36 +760,157 @@ describe("Owned Job detail actions in the selected browser", () => {
     expect(errors).toEqual([]);
   });
 
-  it("retries the whole failed Job and opens the new Job detail", async () => {
-    const { page, database, jobId, jobApi, jobMutations, errors, url, detail } =
-      await openJob("failed");
+  it("replays a whole-Job retry after a lost response and shows the new Job result", async () => {
+    const {
+      page,
+      api,
+      database,
+      jobId,
+      jobApi,
+      jobMutations,
+      errors,
+      url,
+      detail,
+    } = await openJob("queued");
     expect(
-      await detail.getByText("変換失敗", { exact: true }).isVisible(),
-    ).toBe(true);
+      await page.getByRole("button", { name: "再実行", exact: true }).count(),
+    ).toBe(0);
+    const state = database.raw.prepare(
+      "UPDATE jobs SET status=?,completed_at=? WHERE id=?",
+    );
+    state.run("failed", new Date().toISOString(), jobId);
+    await detail.getByText("変換失敗", { exact: true }).waitFor();
+    const retry = page.getByRole("button", { name: "再実行", exact: true });
+    await retry.waitFor();
     expect(
       await page
         .getByRole("button", { name: "ジョブを中止", exact: true })
         .count(),
     ).toBe(0);
-    await page.getByRole("button", { name: "再実行", exact: true }).click();
-    await page.waitForURL(
-      (target) =>
-        target.href !== url &&
-        /^\/app\/jobs\/job_[a-f0-9]{32}\/$/.test(target.pathname),
+
+    type AcceptedRetry = { jobId: string; key: string };
+    let acceptRetry: (value: AcceptedRetry) => void = () => {};
+    const accepted = new Promise<AcceptedRetry>((resolve) => {
+      acceptRetry = resolve;
+    });
+    let dropResponse = () => {};
+    const responseHeld = new Promise<void>((resolve) => {
+      dropResponse = resolve;
+    });
+    await page.route(
+      new URL(`${jobApi}/retry`, url).href,
+      async (route) => {
+        const request = route.request();
+        const headers = request.headers();
+        const response = await api.app.request(request.url(), {
+          method: request.method(),
+          headers: { ...headers, ...assertion("user") },
+          body: request.postData(),
+        });
+        expect(response.status).toBe(202);
+        const key = headers["idempotency-key"];
+        expect(key).toMatch(/^[a-f0-9-]{36}$/);
+        expect(headers["x-csrf-token"]).toBe("1");
+        const body = (await response.json()) as { jobId: string };
+        acceptRetry({ jobId: body.jobId, key: key ?? "" });
+        await responseHeld;
+        await route.abort();
+      },
+      { times: 1 },
     );
-    const retryJobId = new URL(page.url()).pathname.split("/").at(-2) ?? "";
+
+    await retry.click();
+    let created: AcceptedRetry;
+    try {
+      created = await accepted;
+      expect(await retry.isDisabled()).toBe(true);
+      await retry.evaluate((button: HTMLButtonElement) => button.click());
+      expect(
+        await page
+          .getByRole("button", { name: "ジョブを削除", exact: true })
+          .isDisabled(),
+      ).toBe(true);
+      expect(jobMutations).toEqual([]);
+    } finally {
+      dropResponse();
+    }
+    await page.locator("#app-error summary").waitFor();
+    expect(await retry.isEnabled()).toBe(true);
+    expect(page.url()).toBe(url);
+
+    await retry.click();
+    await page.waitForURL(new URL(`/app/jobs/${created.jobId}/`, url).href);
     await detail.getByText("待機中", { exact: true }).waitFor();
-    expect(jobMutations).toMatchObject([
-      { path: `${jobApi}/retry`, method: "POST", csrfToken: "1", status: 202 },
+    const original = page.getByRole("link", { name: jobId, exact: true });
+    expect(await original.getAttribute("href")).toBe(`/app/jobs/${jobId}/`);
+    expect(jobMutations).toEqual([
+      {
+        path: `${jobApi}/retry`,
+        method: "POST",
+        csrfToken: "1",
+        idempotencyKey: created.key,
+        status: 200,
+      },
     ]);
-    expect(jobMutations[0]?.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
-    expect(database.jobs.get(retryJobId)).toMatchObject({
+    const source = database.jobs.get(jobId);
+    expect(database.jobs.get(created.jobId)).toMatchObject({
       status: "queued",
       retry_of_job_id: jobId,
-      user_id: database.jobs.get(jobId)?.user_id,
+      user_id: source?.user_id,
+      source_id: source?.source_id,
+      project_revision_id: source?.project_revision_id,
+      outputs_json: source?.outputs_json,
+      engine: source?.engine,
+      entrypoint: source?.entrypoint,
     });
+    expect(source?.status).toBe("failed");
+    expect(database.jobs.listOwned("user_one")).toHaveLength(2);
+    state.run("succeeded", new Date().toISOString(), created.jobId);
+    await detail.getByText("変換成功", { exact: true }).waitFor();
+    expect(
+      await detail
+        .getByRole("button", { name: "PDF", exact: true })
+        .isEnabled(),
+    ).toBe(true);
     expect(errors).toEqual([]);
   });
+
+  it.each(["no source", "expired source", "read only"] as const)(
+    "hides whole-Job retry for an owned terminal Job with %s",
+    async (eligibility) => {
+      const { page, database, jobId, jobApi, jobMutations, detail, errors } =
+        await openJob("failed", "user", eligibility);
+      expect(
+        await detail.getByText("変換失敗", { exact: true }).isVisible(),
+      ).toBe(true);
+      expect(
+        await page.getByRole("button", { name: "再実行", exact: true }).count(),
+      ).toBe(0);
+      const denied = await page.evaluate(async (path) => {
+        const response = await fetch(path, {
+          method: "POST",
+          headers: {
+            "X-CSRF-Token": "1",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+        });
+        return {
+          status: response.status,
+          body: (await response.json()) as unknown,
+        };
+      }, `${jobApi}/retry`);
+      expect(denied).toMatchObject(
+        eligibility === "read only"
+          ? { status: 403, body: { error: { code: "JOB_IDENTITY_REVOKED" } } }
+          : { status: 410, body: { error: { code: "SOURCE_EXPIRED" } } },
+      );
+      expect(jobMutations).toHaveLength(1);
+      expect(database.jobs.listOwned("user_one").map((job) => job.id)).toEqual([
+        jobId,
+      ]);
+      expect(errors).toEqual([]);
+    },
+  );
 
   it.each([
     ["queued", "POST", "/cancel"],

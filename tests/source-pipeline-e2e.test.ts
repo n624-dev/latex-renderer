@@ -495,15 +495,16 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           title: "Baseline title",
           text: "Keep this equation.",
           left: "20mm",
+          paper: "a4paper",
         };
         const render = async (change: Partial<typeof baseline>) => {
-          const { font, title, text, left } = { ...baseline, ...change };
+          const { font, title, text, left, paper } = { ...baseline, ...change };
           const source = await f.renders.createSource(pdfTestIdentity, [
             {
               path: "main.tex",
               text: [
                 "\\documentclass{article}",
-                "\\usepackage[left=" + left + ",right=20mm]{geometry}",
+                "\\usepackage[" + paper + ",left=" + left + ",right=20mm]{geometry}",
                 "\\usepackage{unicode-math}",
                 "\\usepackage{hyperref}",
                 "\\input{body-font.tex}",
@@ -583,6 +584,8 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           samePdfBytes: false,
           extractedText: "same_observation",
           pageInfoAndMetadata: "changed_observation",
+          pageInfo: "same_observation",
+          pdfMetadata: "changed_observation",
           visual: "same_observation",
         });
         const content = await render({ text: "Changed content." });
@@ -597,7 +600,12 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           extractedText: "same_observation",
           visual: "changed_observation",
         });
-        for (const after of [changedFont, metadata, content, layout])
+        const paper = await render({ paper: "letterpaper" });
+        expect(compare(paper)).toMatchObject({
+          pageInfo: "changed_observation",
+          pdfMetadata: "same_observation",
+        });
+        for (const after of [changedFont, metadata, content, layout, paper])
           expect(observation(after.report, "versions")).toBe(
             observation(before.report, "versions"),
           );

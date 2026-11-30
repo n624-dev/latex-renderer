@@ -7,6 +7,10 @@ import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import { build } from "esbuild";
+import ts from "typescript";
+import { english as adminMessages } from "./dist/admin-english.js";
+import { english as appMessages } from "./dist/app-english.js";
+import { adminBrowserPages, appBrowserPages } from "./dist/browser-pages.js";
 import { styles } from "./dist/assets/styles.js";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -49,19 +53,64 @@ await build({
   outfile: join(root, "dist/browser-assets/admin-render.js"),
   globalName: "rendererAdminRenderController",
 });
-await build({
-  ...browserBuild,
-  entryPoints: [join(root, "src/assets/app-script.ts")],
-  outfile: join(root, "dist/browser-assets/app.js"),
-  globalName: "rendererAppController",
-});
+async function buildLocalizedView(name, entry, globalName, define, catalog) {
+  const outfile = join(root, "dist/browser-assets", `${name}.js`);
+  const {
+    outputFiles: [script],
+  } = await build({
+    ...browserBuild,
+    entryPoints: [join(root, entry)],
+    outfile,
+    globalName,
+    define,
+    write: false,
+  });
+  // Message lookups use literal keys, including the values in lookup tables.
+  // Collect keys from the surviving code after esbuild removes other views.
+  const keys = new Set();
+  const source = ts.createSourceFile(
+    outfile,
+    script.text,
+    ts.ScriptTarget.Latest,
+  );
+  function visit(node) {
+    if (
+      (ts.isStringLiteralLike(node) || ts.isIdentifier(node)) &&
+      Object.hasOwn(catalog, node.text)
+    )
+      keys.add(node.text);
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  await writeFile(outfile, script.contents);
+  await writeFile(
+    join(root, "dist/browser-assets", `${name}.messages.json`),
+    JSON.stringify([...keys].sort()),
+  );
+}
+
+for (const page of [undefined, ...adminBrowserPages]) {
+  await buildLocalizedView(
+    page === undefined ? "admin" : `admin-${page}`,
+    "src/browser/admin/controller.ts",
+    "rendererAdminController",
+    {
+      __ADMIN_BROWSER_PAGE__:
+        page === undefined ? "undefined" : JSON.stringify(page),
+    },
+    adminMessages,
+  );
+}
+for (const page of [undefined, ...appBrowserPages]) {
+  await buildLocalizedView(
+    page === undefined ? "app" : `app-${page}`,
+    "src/browser/app.ts",
+    "rendererAppController",
+    { __APP_BROWSER_PAGE__: JSON.stringify(page ?? "all") },
+    appMessages,
+  );
+}
 const editor = join(root, "src", "editor");
-await build({
-  ...browserBuild,
-  entryPoints: [join(root, "src/browser/admin/controller.ts")],
-  outfile: join(root, "dist/browser-assets/admin.js"),
-  globalName: "rendererAdminController",
-});
 const localeSources = join(editor, "locales");
 const locales = (await readdir(localeSources)).filter((name) =>
   name.endsWith(".ts"),

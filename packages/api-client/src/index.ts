@@ -5,9 +5,11 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  JobStatusSchema,
   jobResponseSchema,
   localMcpOperationAvailabilityPreference,
-  localMcpRenderManifestPreference,
+  localMcpManifestResourcesPreference,
+  localMcpSplitPdfComparisonPreference,
   projectPageSchema,
   projectDetailSchema,
   projectRevisionJobsPageSchema,
@@ -100,6 +102,30 @@ export class RendererClient {
     return sourceRenderResponseSchema
       .extend({ job: z.unknown().optional() })
       .parse(await responseJson(response));
+  }
+  async retryJob(
+    jobId: string,
+    idempotencyKey: string,
+    options?: RendererRequestOptions,
+  ) {
+    const value = await this.runAuthoringOperation(
+      "retry_render",
+      { jobId, idempotencyKey },
+      options,
+    );
+    const parsed = renderRetryResponseSchema.safeParse(value);
+    if (
+      !parsed.success ||
+      parsed.data.job.id === jobId ||
+      parsed.data.job.retryOf !== jobId
+    )
+      throw new AppError(
+        "INVALID_RESPONSE",
+        "Server returned an invalid Job retry response",
+        502,
+      );
+    const { id, status, retryOf } = parsed.data.job;
+    return { jobId: id, retryOfJobId: retryOf, status };
   }
   async upload(
     ticket: TicketResponse,
@@ -407,7 +433,10 @@ export class RendererClient {
             ? { Prefer: localMcpOperationAvailabilityPreference }
             : {}),
           ...(operation === "get_render_manifest"
-            ? { Prefer: localMcpRenderManifestPreference }
+            ? { Prefer: localMcpManifestResourcesPreference }
+            : {}),
+          ...(operation === "compare_render_quality"
+            ? { Prefer: localMcpSplitPdfComparisonPreference }
             : {}),
         }),
       ),
@@ -913,6 +942,13 @@ function noStoreRequestHeaders(
 const ticketRenewalSchema = z.object({
   jobTicket: z.string().min(1),
   expiresAt: z.iso.datetime(),
+});
+const renderRetryResponseSchema = z.object({
+  job: z.object({
+    id: z.string().regex(/^job_[a-f0-9]{32}$/),
+    status: JobStatusSchema,
+    retryOf: z.string(),
+  }),
 });
 async function responseJson(response: Response): Promise<unknown> {
   const value: unknown = await (response.json() as Promise<unknown>).catch(

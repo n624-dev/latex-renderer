@@ -845,6 +845,19 @@ export class AdminJobsService {
     return { ...retried, access };
   }
 
+  canRetryOwnedJob(row: JobRow): boolean {
+    if (!this.deps.writeEnabled || !this.deps.renderTickets || !row.source_id)
+      return false;
+    const { jobs, sources } = this.deps.database;
+    const timestamp = nowIso();
+    return (
+      jobs.findRetrySource(row.id) !== undefined &&
+      sources.getOwnedReady(row.source_id, row.user_id, timestamp) !==
+        undefined &&
+      this.activeJobIdentity(row, "render:create", timestamp) !== undefined
+    );
+  }
+
   async retry(
     actor: AppActor,
     sourceJobId: string,
@@ -1223,6 +1236,20 @@ export class AdminJobsService {
     scope: "render:create" | "render:read:own",
     timestamp = nowIso(),
   ): RenderIdentityRow & { authScope: JobTicketAuthScope } {
+    const identity = this.activeJobIdentity(row, scope, timestamp);
+    if (identity) return identity;
+    throw new AppError(
+      "JOB_IDENTITY_REVOKED",
+      "Job access is no longer authorized",
+      403,
+    );
+  }
+
+  private activeJobIdentity(
+    row: JobRow,
+    scope: "render:create" | "render:read:own",
+    timestamp: string,
+  ): (RenderIdentityRow & { authScope: JobTicketAuthScope }) | undefined {
     const identity = this.deps.database.apiKeys.activeJobIdentity(
       row.api_key_id,
       timestamp,
@@ -1232,7 +1259,12 @@ export class AdminJobsService {
       identity.user_id === row.user_id &&
       identity.service_account_id === row.service_account_id
     ) {
-      const scopes: unknown = JSON.parse(identity.scopes_json);
+      let scopes: unknown;
+      try {
+        scopes = JSON.parse(identity.scopes_json);
+      } catch {
+        return undefined;
+      }
       if (Array.isArray(scopes)) {
         if (scopes.includes(scope) || scopes.includes("admin:*"))
           return { ...identity, authScope: scope };
@@ -1247,11 +1279,7 @@ export class AdminJobsService {
           return { ...identity, authScope: "oauth:mcp" };
       }
     }
-    throw new AppError(
-      "JOB_IDENTITY_REVOKED",
-      "Job access is no longer authorized",
-      403,
-    );
+    return undefined;
   }
 
   private async issueAccessTicketForIdentity(

@@ -64,18 +64,118 @@ export function requireMatchingJobPdf(
 type StoredReport = {
   version?: number;
   continuations?: Record<string, unknown[]>;
-  checks?: Record<string, { text?: string | null }>;
+  checks?: Record<string, TextObservation>;
   tagStructure?: unknown;
 };
+type TextObservation = { text: string | null; truncated: boolean };
+
+function fullTextObservation(report: StoredReport, name: string) {
+  const first = report.checks?.[name];
+  if (!first?.truncated) return first;
+  const parts = report.continuations?.[name] as TextObservation[] | undefined;
+  const last = parts?.at(-1);
+  if (!last || first.text === null || !parts) return first;
+  return {
+    ...first,
+    text: first.text + parts.map(({ text }) => text).join(""),
+    truncated: last.truncated,
+  };
+}
+
+/** Names printed for fonts in the exact canonical PDF. PDF names cannot
+ * establish which file TeX read or which package supplied it. */
+export function observedPdfFonts(
+  database: RendererDatabase,
+  pdf: ArtifactRow | undefined,
+) {
+  const json = pdf && jobQualityReport(database, pdf);
+  const report = json ? (JSON.parse(json) as StoredReport) : null;
+  const sample = report && fullTextObservation(report, "font-info");
+  const lines = sample?.text?.split("\n");
+  const heading = lines?.shift();
+  const rule = lines?.shift();
+  const width = /^(-+) /.exec(rule ?? "")?.[1]?.length;
+  if (!pdf || !lines || !heading?.startsWith("name ") || !width)
+    return { status: "unknown" as const };
+
+  // A partial final line may contain only the beginning of a font name.
+  if (sample?.truncated && lines.at(-1) !== "") lines.pop();
+  let truncated = sample?.truncated ?? false;
+  const names = new Set<string>();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    if (names.size === 96) {
+      truncated = true;
+      break;
+    }
+    // Poppler pads the name column to this width and lets long names
+    // overflow it. Keep only rows with an unambiguous name boundary.
+    const name = line.slice(0, width).trimEnd();
+    if (
+      !name ||
+      width > 240 ||
+      line[width] !== " " ||
+      !/\s(?:yes|no)\s+(?:yes|no)\s+(?:yes|no)\s+\d+\s+\d+\s*$/.test(line)
+    ) {
+      truncated = true;
+      continue;
+    }
+    names.add(name);
+  }
+  return {
+    status: "observed" as const,
+    evidence: "pdffonts" as const,
+    pdfSha256: pdf.sha256,
+    generation: pdf.storage_generation ?? null,
+    truncated,
+    items: [...names].map((name) => ({
+      name,
+      state: "used_in_pdf" as const,
+      sourceFile: "unknown" as const,
+    })),
+  };
+}
+
+function pdfPageInfo(sample: TextObservation | undefined) {
+  if (!sample || sample.text === null || sample.truncated) return undefined;
+  const text = sample.text;
+  // Poppler can append PDF subtype metadata after the footer. If PDF
+  // strings imitate the footer, leave an ambiguous page observation unchecked.
+  const [tail, duplicate] = text.matchAll(
+    /\nFile size:[ \t]+\d+ bytes\nOptimized:[ \t]+(?:yes|no)\nPDF version:[ \t]+[\d.]+(?=\n|$)/g,
+  );
+  if (!tail || duplicate) return undefined;
+  const beforeTail = text.slice(0, tail.index);
+  const pages = [
+    ...beforeTail.matchAll(/^Pages:[ \t]+([1-9]\d*)\nEncrypted:[^\n]*\n/gm),
+  ].at(-1);
+  if (!pages) return undefined;
+  const geometry = beforeTail.slice(pages.index + pages[0].length);
+  const pageLines = geometry.split("\n");
+  const size = /^Page(?:[ \t]+[1-9]\d*)?[ \t]+size:/;
+  if (pageLines.filter((line) => size.test(line)).length !== Number(pages[1]))
+    return undefined;
+  return JSON.stringify([pages[1], geometry]);
+}
 const inspectionCursorKeys = ["inspection", "check", "index"] as const;
 
 function readInspectionReport(
   stored: StoredReport | null,
   inspectionId: string | undefined,
   position: PageCursor<(typeof inspectionCursorKeys)[number]> | undefined,
+  forComparison: boolean,
 ): unknown {
   const { continuations, ...report } = stored ?? {};
   delete report.tagStructure;
+  if (forComparison && stored?.checks) {
+    return {
+      ...report,
+      checks: {
+        ...stored.checks,
+        "page-info": fullTextObservation(stored, "page-info"),
+      },
+    };
+  }
   const invalidCursor = () =>
     new AppError(
       "INVALID_CURSOR",
@@ -122,6 +222,7 @@ type PdfInspectionOptions = {
   request: boolean;
   params?: PdfInspectionInput | undefined;
   cursor?: string | undefined;
+  forComparison?: boolean | undefined;
   includeAccessibilityReview?: boolean;
 };
 
@@ -271,7 +372,12 @@ function jobPdfInspectionLookup(
       expiresAt,
       state: row?.status ?? ("not_requested" as const),
       errorCode: row?.error_code ?? null,
-      report: readInspectionReport(stored, row?.id, position),
+      report: readInspectionReport(
+        stored,
+        row?.id,
+        position,
+        options.forComparison ?? false,
+      ),
       ...(accessibility && { accessibility }),
     };
   };
@@ -326,29 +432,28 @@ export function compareJobPdfInspections(
   const observations = (value: unknown) => {
     if (typeof value !== "object" || value === null || !("checks" in value))
       return {};
-    return value.checks as Record<
-      string,
-      { text: string | null; truncated: boolean }
-    >;
+    return value.checks as Record<string, TextObservation>;
   };
   const leftChecks = observations(left.report),
     rightChecks = observations(right.report);
+  const compareText = (
+    a: string | null | undefined,
+    b: string | null | undefined,
+  ) =>
+    a == null || b == null
+      ? ("not_checked" as const)
+      : a === b
+        ? ("same_observation" as const)
+        : ("changed_observation" as const);
   const compare = (name: string) => {
     const a = leftChecks[name],
       b = rightChecks[name];
-    if (
-      !a ||
-      !b ||
-      a.text === null ||
-      b.text === null ||
-      a.truncated ||
-      b.truncated
-    )
-      return "not_checked" as const;
-    return a.text === b.text
-      ? ("same_observation" as const)
-      : ("changed_observation" as const);
+    return compareText(
+      a?.truncated ? undefined : a?.text,
+      b?.truncated ? undefined : b?.text,
+    );
   };
+  const metadata = [compare("pdf-info-metadata"), compare("pdf-xmp-metadata")];
   const rasterVersion = compare("versions");
   const pageRasters = (checks: ReturnType<typeof observations>) => {
     const sample = checks["page-rasters"];
@@ -377,6 +482,15 @@ export function compareJobPdfInspections(
     extractedText: compare("extracted-text"),
     fontInventory: compare("font-info"),
     pageInfoAndMetadata: compare("page-info"),
+    pdfMetadata: metadata.includes("changed_observation")
+      ? ("changed_observation" as const)
+      : metadata.includes("not_checked")
+        ? ("not_checked" as const)
+        : ("same_observation" as const),
+    pageInfo: compareText(
+      pdfPageInfo(leftChecks["page-info"]),
+      pdfPageInfo(rightChecks["page-info"]),
+    ),
     navigation: compare("navigation"),
     visual:
       comparedPages === 0

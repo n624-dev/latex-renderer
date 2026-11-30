@@ -5,7 +5,9 @@ import { ApiKeyService } from "@latex-renderer/auth";
 import {
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
+  localMcpManifestResourcesPreference,
   localMcpRenderManifestPreference,
+  localMcpSplitPdfComparisonPreference,
   type RenderApiScope,
 } from "../packages/contracts/src/index.js";
 import {
@@ -666,7 +668,7 @@ describe("Local MCP parity Internal API routes", () => {
       const result: unknown = await response.json();
       return result;
     };
-    await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
     f.database.jobs.recordStageObservation({
       jobId,
       stage: "pdf",
@@ -674,12 +676,59 @@ describe("Local MCP parity Internal API routes", () => {
       rendererMs: 7,
       queueWaitMs: 10,
       errorCode: null,
+      telemetry: {
+        runtimePhaseSeconds: {},
+        recorderResources: {
+          evidence: "tex_recorder_final_pass",
+          truncated: false,
+          items: [{
+            scope: "runtime",
+            path: "/opt/texlive/2026/texmf-dist/fonts/font.otf",
+            state: "read",
+            inventory: { state: "installed", packageId: "font-package", texLiveRevision: "23" },
+          }],
+        },
+      },
     });
     const legacy = await requestManifest();
     expect(legacy.status).toBe(200);
     const legacyManifest: unknown = await legacy.json();
     expect(legacyManifest).not.toHaveProperty("canonicalPdf");
     expect(legacyManifest).not.toHaveProperty("workerObservations.0.queueWaitMs");
+    expect(await manifest()).not.toHaveProperty("pdfFontResources");
+    const resources = async () => (await requestManifest(localMcpManifestResourcesPreference)).json() as Promise<unknown>;
+    expect(await resources()).toMatchObject({
+      workerObservations: [{
+        stage: "pdf",
+        generation: 1,
+        recorderResources: { items: [{ state: "read", inventory: { state: "installed" } }] },
+      }],
+      pdfFontResources: { status: "unknown" },
+    });
+    const quality = f.database.pdfInspections.request(
+      pdf, new Date(Date.now() + 60_000).toISOString(), new Date().toISOString(),
+    );
+    f.database.raw
+      .prepare("UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?")
+      .run(JSON.stringify({
+        checks: {
+          "font-info": {
+            text: "name                                 type              encoding         emb sub uni object ID\n" +
+              "------------------------------------ ----------------- ---------------- --- --- --- ---------\n" +
+              "ABCDEF+Embedded".padEnd(37) + "Type 1            Custom           yes yes yes 1 0\n",
+            truncated: false,
+          },
+        },
+      }), quality.id);
+    expect(await resources()).toMatchObject({
+      pdfFontResources: {
+        status: "observed",
+        evidence: "pdffonts",
+        pdfSha256,
+        truncated: false,
+        items: [{ name: "ABCDEF+Embedded", state: "used_in_pdf", sourceFile: "unknown" }],
+      },
+    });
     await writeFile(
       join(f.environmentRoot, "document-requirements.json"),
       JSON.stringify({
@@ -831,6 +880,66 @@ describe("Local MCP parity Internal API routes", () => {
       extractedText: "same_observation",
       visualCoverage: { comparedPages: 1, changedPreviewPages: [] },
       before: { state: "ready" },
+    });
+  });
+
+  it("compares metadata and paged page observations independently", async () => {
+    const f = await fixture();
+    f.database.raw.prepare("UPDATE jobs SET api_key_id=? WHERE id=?")
+      .run(f.successor.id, secondJob);
+    const left = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    const right = await f.artifact(secondJob, "result.pdf", "pdf", pdfBytes + "\n");
+    const report = (title: string, size: number, xmp = "", omitTail = false) => {
+      // Text inside the Info dictionary can contain lines that look like
+      // structural output. The real page block follows them.
+      const heading = `Title: ${title}\nPages: 9\nEncrypted: no\nPage 1 size: 999 x 999 pts\n`;
+      const pages = `Pages: 1\nEncrypted: no\nPage    1 size: ${size} x 792 pts\nPage    1 rot: 0\nFile size: ${1000 + size} bytes\nOptimized: no\nPDF version: 1.7\nPDF subtype: PDF/A-2\n`;
+      return {
+        checks: {
+          "page-info": { text: heading, truncated: true },
+          "pdf-info-metadata": { text: `Title: ${title}\n`, truncated: false },
+          "pdf-xmp-metadata": { text: xmp, truncated: false },
+        },
+        continuations: {
+          "page-info": [{ text: pages, truncated: omitTail }],
+        },
+      };
+    };
+    const save = (pdf: typeof left, data: ReturnType<typeof report>) => {
+      const row = f.database.pdfInspections.request(
+        pdf, new Date(Date.now() + 60_000).toISOString(), new Date().toISOString(),
+      );
+      f.database.raw.prepare("UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?")
+        .run(JSON.stringify(data), row.id);
+    };
+    const compare = async (prefer?: string) => {
+      const result = await f.request(
+        f.successor.token,
+        "POST",
+        "/pdf-inspections/compare",
+        {
+          before: { jobId, pdfSha256: left.sha256 },
+          after: { jobId: secondJob, pdfSha256: right.sha256 },
+        },
+        prefer,
+      );
+      expect(result.status).toBe(200);
+      return result.json() as Promise<unknown>;
+    };
+
+    save(left, report("Baseline", 612));
+    save(right, report("Different title", 612));
+    expect(await compare()).not.toHaveProperty("pdfMetadata");
+    expect(await compare(localMcpSplitPdfComparisonPreference)).toMatchObject({
+      pdfMetadata: "changed_observation", pageInfo: "same_observation",
+    });
+    save(right, report("Baseline", 600));
+    expect(await compare(localMcpSplitPdfComparisonPreference)).toMatchObject({
+      pdfMetadata: "same_observation", pageInfo: "changed_observation",
+    });
+    save(right, report("Baseline", 612, "<xmp>changed</xmp>", true));
+    expect(await compare(localMcpSplitPdfComparisonPreference)).toMatchObject({
+      pdfMetadata: "changed_observation", pageInfo: "not_checked",
     });
   });
 

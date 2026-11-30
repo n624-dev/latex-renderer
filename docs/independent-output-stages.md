@@ -60,6 +60,28 @@ SVG本体とmanifestの検証や外部参照の禁止は緩めません。
 `runtimeInventory` は記録済みRuntimeと一致する既存のインストール一覧への参照です。
 現在の一覧が別のRuntimeに属する場合と、記録がない場合はnullです。
 
+`workerObservations[].recorderResources` は、各工程の最終TeXパスでrecorderに記録された
+入力パスです。Runtime内のパスは、イメージ構築時にTeX Liveのインストール済み
+データベースから作った索引と完全一致した場合に、パッケージIDとTeX Liveのrevisionを返します。
+Runtimeの観測対象はTeX Live、Renderer、システムのTeX・フォント・Poppler用のディレクトリです。
+対応が不明なパスの `inventory.state` は `unknown` です。recorderの最大256 KiBから、
+1工程あたり96件、1パスあたり240バイトまでを記録し、上限で欠けた場合は `truncated` を返します。
+記録が無ければnullです。Luaによるファイル操作や、recorderに載らない読み込みは観測範囲外です。
+`dependencies.json` は引き続きProject相対パスを返します。
+Local MCPのHTTP経路では `Prefer: render-manifest-resources` で資源の観測を取得できます。
+
+`pdfFontResources` は確定PDFの保存済み品質検査から最大96件のフォント名を
+`used_in_pdf` として返します。検査が得られない場合と、フォント名から元ファイルを
+特定できない場合は `unknown` を返します。これはPDFのページから参照されるフォントの
+一覧であり、個々の字形の描画を確認する検査は含みません。
+フォント名とrecorderのパスは独立した観測です。
+
+`compare_render_quality` の `pdfMetadata` は、PDF Info辞書とXMPについて、
+それぞれ最大16 KiBのPoppler出力から得たSHA-256を比較します。
+`pageInfo` は物理ページ数・サイズ・回転・ボックスを比較します。
+旧版の検査にPDFメタデータの記録が無い場合は `not_checked` を返します。
+Local MCPのHTTP経路では `Prefer: split-pdf-comparison` でこの2項目を取得できます。
+
 完成した世代を移動し、同じDBトランザクションで所有leaseと世代を再確認して成果物を
 登録します。未確定世代は公開しません。SVGの失敗、OOM、時間超過、キャンセル、
 lease喪失は確定PDFを上書きしません。停止を確認できないコンテナの作業領域は

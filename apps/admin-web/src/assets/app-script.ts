@@ -1,11 +1,9 @@
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
-import {
-  DEFAULT_RESOURCE_LIMITS,
-  type ResourceLimits,
-} from "@latex-renderer/shared/resource-limits";
+import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import type { AppMessage } from "../app-messages.js";
 import { english } from "../app-english.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
+import type { AppBrowserPage } from "../browser-pages.js";
 import {
   formatBytes,
   inspectZipCandidates,
@@ -25,27 +23,35 @@ type Fetcher = (
 ) => Promise<Response>;
 type Job = ReturnType<typeof parseJobStatus>;
 let csrfToken = "";
+// esbuild substitutes a view name for the page-specific entries.
+declare const __APP_BROWSER_PAGE__: AppBrowserPage | "all" | undefined;
+
 export interface AppBrowserConfig {
-  messages: Readonly<Record<AppMessage, string>>;
-  jobActions: Readonly<{
+  messages: Readonly<Partial<Record<AppMessage, string>>>;
+  jobDetails?: string;
+  jobActions?: Readonly<{
     cancel: string;
     cancelConfirmation: string;
     canceled: string;
     delete: string;
     deleteConfirmation: string;
-    details: string;
     retry: string;
+    retriedFrom: string;
   }>;
 }
 
-let appMessages: AppBrowserConfig["messages"] = english;
-let jobActionLabels: AppBrowserConfig["jobActions"];
+// Each served entry receives its locale before it starts. Direct module callers
+// can also use individual helpers with their English defaults.
+let appMessages: AppBrowserConfig["messages"] =
+  typeof __APP_BROWSER_PAGE__ === "undefined" ? english : {};
 
 function appMessage(
   key: AppMessage,
   values: Readonly<Record<string, string | number>> = {},
 ): string {
-  return appMessages[key].replaceAll(
+  const template = appMessages[key];
+  if (template === undefined) throw new Error(`Missing App message ${key}`);
+  return template.replaceAll(
     /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
     (match, name: string) =>
       Object.hasOwn(values, name) ? String(values[name]) : match,
@@ -265,6 +271,25 @@ function parseRender(value: unknown) {
     jobTicket: row.jobTicket,
     expiresAt: row.expiresAt,
   };
+}
+
+async function retryWholeJob(fetcher: Fetcher, id: string, key: string) {
+  const value = await json(
+    fetcher,
+    `/app/api/v1/jobs/${encodeURIComponent(id)}/retry`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: "{}",
+    },
+  );
+  const retry = parseRender(value);
+  if (
+    (value as { retryOfJobId?: unknown }).retryOfJobId !== id ||
+    retry.jobId === id
+  )
+    throw new Error(appMessage("invalidResponseWhenStartingConversion"));
+  location.assign(`/app/jobs/${encodeURIComponent(retry.jobId)}/`);
 }
 
 // Only explicit, pre-admission capacity rejections are safe to retry. Keep
@@ -489,6 +514,7 @@ export function renderJobResult(
   job: Job,
   title: string,
   connection = "connected",
+  onDetailStatus?: (status: string) => Promise<void>,
 ) {
   const technicalOpen =
     container.querySelector<HTMLDetailsElement>(".job-technical")?.open ??
@@ -547,7 +573,15 @@ export function renderJobResult(
         url: recovery.retryUrl,
         update(current) {
           if (container.isConnected)
-            renderJobResult(container, fetcher, tracker, current, title);
+            renderJobResult(
+              container,
+              fetcher,
+              tracker,
+              current,
+              title,
+              connection,
+              onDetailStatus,
+            );
         },
       },
     );
@@ -585,49 +619,68 @@ export function renderJobResult(
     label.append(select);
     actions.append(label, selected);
   }
+  const svgRuntimeChanged =
+    job.errorCode === "SVG_RUNTIME_CHANGED" ||
+    job.stages?.svg.errorCode === "SVG_RUNTIME_CHANGED";
   if (
     job.stages?.pdf.status === "succeeded" &&
     ["failed", "timeout", "canceled"].includes(job.stages.svg.status) &&
     ["failed", "timeout", "canceled"].includes(job.status) &&
     job.stages.svg.attempt < 8 &&
     job.retentionExpiresAt !== null &&
-    Date.parse(job.retentionExpiresAt) > Date.now()
+    Date.parse(job.retentionExpiresAt) > Date.now() &&
+    !(svgRuntimeChanged && onDetailStatus)
   ) {
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "secondary";
-    let fullRetry =
-      job.errorCode === "SVG_RUNTIME_CHANGED" ||
-      job.stages.svg.errorCode === "SVG_RUNTIME_CHANGED";
+    let fullRetry = svgRuntimeChanged;
     retry.textContent = fullRetry
       ? appMessage("generatePdfAndSvgInA")
       : appMessage("retrySvgOnly");
     const key = crypto.randomUUID();
+    const wholeRetryKey = crypto.randomUUID();
     retry.onclick = () => {
       retry.disabled = true;
-      void json(
-        fetcher,
-        `/app/api/v1/jobs/${encodeURIComponent(job.id)}/${fullRetry ? "retry" : "retry-svg"}`,
-        { method: "POST", headers: { "Idempotency-Key": key }, body: "{}" },
-      )
-        .then((value) => {
-          const ticket = parseRender(value);
+      void (async () => {
+        try {
           if (fullRetry) {
-            location.assign(`/app/jobs/${encodeURIComponent(ticket.jobId)}/`);
+            await retryWholeJob(fetcher, job.id, wholeRetryKey);
             return;
           }
-          return followJob(fetcher, job.id, container, title, ticket);
-        })
-        .catch((error: unknown) => {
+          const ticket = parseRender(
+            await json(
+              fetcher,
+              `/app/api/v1/jobs/${encodeURIComponent(job.id)}/retry-svg`,
+              {
+                method: "POST",
+                headers: { "Idempotency-Key": key },
+                body: "{}",
+              },
+            ),
+          );
+          await followJob(
+            fetcher,
+            job.id,
+            container,
+            title,
+            ticket,
+            onDetailStatus,
+          );
+        } catch (error) {
           retry.disabled = false;
           if (
             (error as { code?: string } | null)?.code === "SVG_RUNTIME_CHANGED"
           ) {
-            fullRetry = true;
-            retry.textContent = appMessage("generatePdfAndSvgInA");
+            if (onDetailStatus) retry.remove();
+            else {
+              fullRetry = true;
+              retry.textContent = appMessage("generatePdfAndSvgInA");
+            }
           }
           showError(error);
-        });
+        }
+      })();
     };
     actions.append(retry);
   }
@@ -705,7 +758,7 @@ async function followJob(
   container: HTMLElement,
   title: string,
   initial?: { jobTicket: string; expiresAt: string },
-  onStatus?: (status: string) => void,
+  onDetailStatus?: (status: string) => Promise<void>,
 ) {
   const tracker = jobTracker(fetcher, id, initial);
   let failures = 0,
@@ -714,8 +767,16 @@ async function followJob(
     try {
       last = await tracker.get();
       failures = 0;
-      renderJobResult(container, fetcher, tracker, last, title);
-      onStatus?.(last.status);
+      renderJobResult(
+        container,
+        fetcher,
+        tracker,
+        last,
+        title,
+        "connected",
+        onDetailStatus,
+      );
+      await onDetailStatus?.(last.status);
       if (
         [
           "succeeded",
@@ -739,6 +800,7 @@ async function followJob(
           last,
           title,
           "reconnecting",
+          onDetailStatus,
         );
       else
         container.textContent = appMessage(
@@ -799,7 +861,8 @@ async function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
 
 function installRender(
   fetcher: Fetcher,
-  limits: Readonly<ResourceLimits> = DEFAULT_RESOURCE_LIMITS,
+  limits: Readonly<ResourceLimits>,
+  jobDetails: string,
 ) {
   const form = document.querySelector<HTMLFormElement>("#app-render-form"),
     input = document.querySelector<HTMLInputElement>("#app-files"),
@@ -1101,7 +1164,7 @@ function installRender(
         const detail = document.createElement("a");
         detail.className = "button secondary";
         detail.href = detailPath;
-        detail.textContent = jobActionLabels.details;
+        detail.textContent = jobDetails;
         actions.append(detail);
         container.after(actions);
         history.replaceState(null, "", detailPath);
@@ -1133,7 +1196,10 @@ function installRender(
   void loadJobs(fetcher, recent, 5).catch(showError);
 }
 
-function installJob(fetcher: Fetcher) {
+function installJob(
+  fetcher: Fetcher,
+  jobActionLabels: NonNullable<AppBrowserConfig["jobActions"]>,
+) {
   const container = document.querySelector<HTMLElement>("#app-job-detail"),
     match = /^\/app\/jobs\/(job_[a-f0-9]{32})\/$/.exec(location.pathname);
   const id = match?.[1];
@@ -1143,6 +1209,21 @@ function installJob(fetcher: Fetcher) {
   const panel = document.createElement("div");
   const feedback = document.createElement("p");
   const controls = document.createElement("div");
+  const terminal = new Set([
+    "succeeded",
+    "failed",
+    "timeout",
+    "canceled",
+    "rejected",
+    "expired",
+  ]);
+  const readMeta = async () =>
+    (await json(fetcher, path)) as {
+      entrypoint: string;
+      status: string;
+      canRetry?: boolean;
+      retryOfJobId?: string | null;
+    };
   panel.className = "stack";
   feedback.setAttribute("role", "status");
   controls.className = "actions";
@@ -1150,8 +1231,7 @@ function installJob(fetcher: Fetcher) {
   container.after(panel);
   let pending = false;
   let lastStatus = "";
-  const updateActions = (status: string) => {
-    if (status === lastStatus) return;
+  const updateActions = (status: string, canRetry: boolean) => {
     lastStatus = status;
     controls.replaceChildren();
     const add = (
@@ -1181,14 +1261,6 @@ function installJob(fetcher: Fetcher) {
       };
       controls.append(button);
     };
-    const terminal = [
-      "succeeded",
-      "failed",
-      "timeout",
-      "canceled",
-      "rejected",
-      "expired",
-    ];
     if (
       ["reserved", "uploading", "queued", "validating", "running"].includes(
         status,
@@ -1203,19 +1275,10 @@ function installJob(fetcher: Fetcher) {
         jobActionLabels.cancelConfirmation,
       );
     }
-    if (terminal.includes(status)) {
-      add(jobActionLabels.retry, async () => {
-        const result = parseRender(
-          await json(fetcher, `${path}/retry`, {
-            method: "POST",
-            headers: { "Idempotency-Key": retryKey },
-            body: "{}",
-          }),
-        );
-        location.assign(`/app/jobs/${encodeURIComponent(result.jobId)}/`);
-      });
+    if (canRetry && terminal.has(status)) {
+      add(jobActionLabels.retry, () => retryWholeJob(fetcher, id, retryKey));
     }
-    if (terminal.includes(status)) {
+    if (terminal.has(status)) {
       add(
         jobActionLabels.delete,
         async () => {
@@ -1228,11 +1291,16 @@ function installJob(fetcher: Fetcher) {
   };
   void (async () => {
     try {
-      const meta = (await json(fetcher, path)) as {
-        entrypoint: string;
-        status: string;
-      };
-      updateActions(meta.status);
+      const meta = await readMeta();
+      if (meta.retryOfJobId && /^job_[a-f0-9]{32}$/.test(meta.retryOfJobId)) {
+        const provenance = document.createElement("p");
+        const original = document.createElement("a");
+        original.href = `/app/jobs/${meta.retryOfJobId}/`;
+        original.textContent = meta.retryOfJobId;
+        provenance.append(`${jobActionLabels.retriedFrom} `, original);
+        panel.prepend(provenance);
+      }
+      updateActions(meta.status, meta.canRetry === true);
       if (["expired", "deleting", "deleted"].includes(meta.status)) {
         container.textContent = statusLabel(meta.status);
         return;
@@ -1243,7 +1311,19 @@ function installJob(fetcher: Fetcher) {
         container,
         meta.entrypoint,
         undefined,
-        updateActions,
+        async (status) => {
+          if (status === lastStatus) return;
+          updateActions(status, false);
+          if (terminal.has(status)) {
+            try {
+              const current = await readMeta();
+              if (current.status === status && current.canRetry === true)
+                updateActions(status, true);
+            } catch (error) {
+              showError(error);
+            }
+          }
+        },
       );
     } catch (error) {
       showError(error);
@@ -1615,7 +1695,6 @@ export function installApp(
   fetcher: Fetcher = globalThis.fetch.bind(globalThis),
 ): Promise<void> {
   appMessages = config.messages;
-  jobActionLabels = config.jobActions;
   csrfToken = "";
   const startup = establishSession(fetcher)
     .then(async (authenticated) => {
@@ -1631,16 +1710,42 @@ export function installApp(
       );
       if (selected === false) return;
       const page = document.body.dataset.appPage;
-      if (page === "render")
-        installRender(fetcher, readSourceLimits(authenticated.sourceLimits));
-      if (page === "history") {
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "render") &&
+        page === "render"
+      ) {
+        if (config.jobDetails === undefined)
+          throw new Error("Missing job details message");
+        installRender(fetcher, readSourceLimits(authenticated.sourceLimits), config.jobDetails);
+      }
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "history") &&
+        page === "history"
+      ) {
         const history = document.querySelector<HTMLElement>("#app-history");
         if (history) void loadJobs(fetcher, history).catch(showError);
-        installJob(fetcher);
+        if (!config.jobActions) throw new Error("Missing job action messages");
+        installJob(fetcher, config.jobActions);
       }
-      if (page === "projects") installProjects(fetcher);
-      if (page === "environment") installEnvironment(fetcher);
-      if (page === "editor") {
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "projects") &&
+        page === "projects"
+      )
+        installProjects(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "environment") &&
+        page === "environment"
+      )
+        installEnvironment(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "editor") &&
+        page === "editor"
+      ) {
         const path =
           document.getElementById("app-editor-script")?.dataset
             .editorEntrypoint ?? "/app/assets/editor.js";

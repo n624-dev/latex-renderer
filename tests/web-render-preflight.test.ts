@@ -468,12 +468,30 @@ describe("Web render ZIP preflight", () => {
   });
 
   it.each([
-    { status: "queued", action: "cancel", method: "POST", suffix: "/cancel" },
-    { status: "failed", action: "retry", method: "POST", suffix: "/retry" },
-    { status: "succeeded", action: "delete", method: "DELETE", suffix: "" },
+    {
+      status: "queued",
+      canRetry: false,
+      action: "cancel",
+      method: "POST",
+      suffix: "/cancel",
+    },
+    {
+      status: "failed",
+      canRetry: true,
+      action: "retry",
+      method: "POST",
+      suffix: "/retry",
+    },
+    {
+      status: "succeeded",
+      canRetry: true,
+      action: "delete",
+      method: "DELETE",
+      suffix: "",
+    },
   ] as const)(
     "lets a regular user $action a $status Job from its detail page",
-    async ({ status, action, method, suffix }) => {
+    async ({ status, canRetry, action, method, suffix }) => {
       vi.useFakeTimers();
       class ElementFixture {
         children: ElementFixture[] = [];
@@ -546,7 +564,12 @@ describe("Web render ZIP preflight", () => {
           return Promise.resolve(Response.json(access));
         if (path === endpoint && init?.method === undefined)
           return Promise.resolve(
-            Response.json({ entrypoint: "main.tex", status }),
+            Response.json({
+              entrypoint: "main.tex",
+              status,
+              canRetry,
+              retryOfJobId: null,
+            }),
           );
         if (path === `/api/v1/jobs/${JOB_ID}`)
           return Promise.resolve(
@@ -565,7 +588,10 @@ describe("Web render ZIP preflight", () => {
         mutations.push({ path, method: init.method, headers: headers(init) });
         return Promise.resolve(
           action === "retry"
-            ? Response.json({ ...access, jobId: retryId })
+            ? Response.json(
+                { ...access, jobId: retryId, retryOfJobId: JOB_ID },
+                { status: 202 },
+              )
             : new Response(null, { status: 204 }),
         );
       };

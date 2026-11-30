@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { adminPageRoutes } from "../apps/admin-web/src/browser-pages.js";
 import {
   normalizeRuntimeLanguages,
   runtimeIdentity,
@@ -621,7 +622,6 @@ describe("release-based application updates", () => {
   it("exposes the same durable operations through Admin API, CLI, Web, and OpenAPI", () => {
     const routes = read("apps/admin-api/src/routes/updates.ts");
     const cli = read("apps/admin-cli/src/index.ts");
-    const web = read("apps/admin-web/src/app.ts");
     const openapi = read("openapi/admin.openapi.yaml");
     for (const path of [
       "/updates/state",
@@ -645,7 +645,7 @@ describe("release-based application updates", () => {
     ]) {
       expect(routes).toContain(route);
     }
-    expect(web).toContain('"/admin/updates/": "updates"');
+    expect(adminPageRoutes["/admin/updates/"]).toBe("updates");
     expect(adminScript).toContain("watchManagerOperation");
     expect(adminScript).not.toContain("[0-9A-Za-z.-]+)?");
     expect(openapi).toContain("/updates/state:");

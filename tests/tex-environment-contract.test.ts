@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { RENDERER_RUNTIME_FILES } from "../deploy/scripts/runtime-image-identity.mjs";
 import { adminSource as adminScript } from "./helpers/admin-ui-source.js";
 
 const read = (path: string): string => readFileSync(path, "utf8");
@@ -174,8 +175,8 @@ describe("managed TeX Live image pipeline", () => {
   it("includes every renderer script dependency in derived Runtime files and identity", () => {
     const builder = read("deploy/scripts/build-language-runtime.sh");
     const restore = read("deploy/scripts/restore-managed-runtime.sh");
-    const identity = read("deploy/scripts/runtime-image-identity.mjs");
     const compile = read("renderer/compile.sh");
+    const installer = read("renderer/install-language-packages.sh");
     const shellFiles = (source: string): string[] => {
       const declaration = /^runtime_files="([^"]+)"$/m.exec(source);
       if (!declaration?.[1]) throw new Error("Runtime file list is missing");
@@ -183,34 +184,45 @@ describe("managed TeX Live image pipeline", () => {
     };
     const buildFiles = shellFiles(builder);
     expect(shellFiles(restore)).toEqual(buildFiles);
-    const identityDeclaration =
-      /export const RENDERER_RUNTIME_FILES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(
-        identity,
-      );
-    if (!identityDeclaration?.[1])
-      throw new Error("Runtime identity file list is missing");
-    const identityFiles = Array.from(
-      identityDeclaration[1].matchAll(/"([^"]+)"/g),
-      (match) => match[1] ?? "",
+    expect(RENDERER_RUNTIME_FILES).toEqual(buildFiles);
+    const dependencies = new Set(
+      Array.from(
+        compile.matchAll(/(?<=\/opt\/renderer\/)[A-Za-z0-9._-]+/g),
+        ([file]) => file,
+      ),
     );
-    expect(identityFiles).toEqual(buildFiles);
-    for (const match of compile.matchAll(
-      /\/opt\/renderer\/([A-Za-z0-9._-]+)/g,
-    )) {
-      if (match[1] === "biber-cache") {
+    for (const file of dependencies) {
+      if (file === "biber-cache") {
         expect(builder).toContain("--prepare-biber-cache");
-        expect(read("renderer/install-language-packages.sh")).toContain(
+        expect(installer).toContain(
           "export PAR_GLOBAL_TEMP=/opt/renderer/biber-cache",
         );
-      } else if (match[1] === "language-collections.txt") {
+      } else if (file === "language-collections.txt") {
         expect(builder).toContain(
           "COPY languages.txt /opt/renderer/language-collections.txt",
         );
         expect(builder).toContain("for language in $languages; do printf");
-      } else {
-        expect(buildFiles, `compile.sh requires ${match[1]}`).toContain(
-          match[1],
+      } else if (file === "resource-inventory.tsv") {
+        // The installed package database depends on the Base and selected
+        // languages. Runtime identity also hashes the installer that indexes it.
+        expect(RENDERER_RUNTIME_FILES).toContain(
+          "install-language-packages.sh",
         );
+        const prepare =
+          "sh /opt/renderer/install-language-packages.sh --prepare-resource-inventory";
+        expect(read("renderer/Dockerfile")).toContain(prepare);
+        expect(builder).toContain(prepare);
+        expect(builder.indexOf(prepare)).toBeGreaterThan(
+          builder.indexOf("COPY runtime/ /opt/renderer/"),
+        );
+        expect(installer).toContain(
+          "test -s /opt/renderer/resource-inventory.tsv",
+        );
+        expect(installer).toContain(
+          "chmod 0444 /opt/renderer/resource-inventory.tsv",
+        );
+      } else {
+        expect(buildFiles, `compile.sh requires ${file}`).toContain(file);
       }
     }
   });

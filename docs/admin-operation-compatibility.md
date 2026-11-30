@@ -192,7 +192,7 @@ CUIは `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-l
 | PDF・プレビュー・成果物の取得                         |     ×      |         ○          |    ○    | `jobs download`。                                                                                                                |
 | Job履歴の一覧と状態フィルター                         |     ×      |         ×          |    ○    | CLIではProject保存版単位の `projects jobs` が利用可。                                                                            |
 | SVGだけ再試行                                         |     ×      |         ○          |    ○    | `jobs retry-svg`。                                                                                                               |
-| Job全体を再試行                                       |     ×      |         ×          |    ○    | 管理CLIの再試行は管理操作の表を参照。                                                                                            |
+| Job全体を再試行                                       |     ×      |         ○          |    ○    | `jobs retry`。元のSourceが利用可能な終了済みJobが対象。Webでは所有する完了済みJobで描画権限が必要。CLIはJobを所有する有効なレンダーキーと `render:create` 権限が必要。 |
 | 実行環境の能力・パッケージ・フォントを確認            |     ×      |         ×          |    ○    |                                                                                                                                  |
 
 ## 更新手順

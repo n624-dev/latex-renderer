@@ -40,7 +40,7 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
   let policyRequests = 0,
     applyRequests = 0,
     persistenceFailed = false;
-  const script = localizedAdminScript("en");
+  const script = localizedAdminScript("en", "updates");
   try {
     await page.route("**/*", async (route) => {
       const request = route.request();

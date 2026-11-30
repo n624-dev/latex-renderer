@@ -10,6 +10,7 @@ import {
 } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import type { DocumentRequirementInventory } from "./document-requirements.js";
+import { observedPdfFonts } from "./pdf-inspection.js";
 
 export interface RenderJobSummary {
   id: string;
@@ -147,9 +148,11 @@ export function renderJobManifest(
   {
     inventory = null,
     extendedEvidence = true,
+    resourceEvidence = extendedEvidence,
   }: {
     inventory?: Awaited<ReturnType<DocumentRequirementInventory["reference"]>>;
     extendedEvidence?: boolean;
+    resourceEvidence?: boolean;
   } = {},
 ) {
   const jobId = row.id;
@@ -207,6 +210,16 @@ export function renderJobManifest(
       errorCode: row.error_code,
       runtimeInventory:
         inventory?.runtimeDigest === row.runtime_digest ? inventory : null,
+      ...(resourceEvidence && {
+        pdfFontResources: observedPdfFonts(
+          database,
+          recordedPdf?.sha256 === recordedPdfSha256 &&
+            (checkpoint?.pdf_generation == null ||
+              recordedPdf?.storage_generation === checkpoint.pdf_generation)
+            ? recordedPdf
+            : undefined,
+        ),
+      }),
       canonicalPdf: recordedPdfSha256
         ? {
             sha256: recordedPdfSha256,
@@ -261,6 +274,9 @@ export function renderJobManifest(
                 : null),
             runtimeBoundarySamples: telemetry?.runtimeBoundarySamples ?? {},
             containerLimits: telemetry?.containerLimits ?? null,
+            ...(resourceEvidence && {
+              recorderResources: telemetry?.recorderResources ?? null,
+            }),
           }),
           // A null duration means no sample was observed for that phase.
           runtimePhaseSeconds: {
@@ -292,6 +308,7 @@ export async function readRenderJobManifest(
   retentionHours: number,
   publicOrigin: string,
   inventory: DocumentRequirementInventory,
+  resourceEvidence = true,
 ) {
   const reference = await inventory.reference(readJob().runtime_digest);
   return renderJobManifest(
@@ -299,7 +316,7 @@ export async function readRenderJobManifest(
     readJob(),
     retentionHours,
     publicOrigin,
-    { inventory: reference },
+    { inventory: reference, resourceEvidence },
   );
 }
 

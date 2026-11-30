@@ -17,7 +17,7 @@ import { loginPage } from "../../apps/admin-web/src/templates-pages.js";
 import { adminPage } from "../../apps/admin-web/src/templates-admin.js";
 
 const loginScript = readBrowserAsset("login");
-const adminScript = localizedAdminScript("ja");
+const adminScript = localizedAdminScript("ja", "users");
 const origin = "http://127.0.0.1:43129";
 const password = { id: "password" };
 const oidc = { id: "oidc", displayName: "School Account" };

@@ -138,7 +138,8 @@ COPY runtime/ /opt/renderer/
 COPY languages.txt /opt/renderer/language-collections.txt
 RUN sh /opt/renderer/install-language-packages.sh --prepare-poppler-data \
  && sh /opt/renderer/install-language-packages.sh --warm-font-cache \
- && sh /opt/renderer/install-language-packages.sh --prepare-biber-cache
+ && sh /opt/renderer/install-language-packages.sh --prepare-biber-cache \
+ && sh /opt/renderer/install-language-packages.sh --prepare-resource-inventory
 RUN chmod 0555 /opt/renderer/compile.sh /opt/renderer/export-svg.pl \
  && chmod 0444 /opt/renderer/texmf.cnf /opt/renderer/latexmkrc /opt/renderer/svg-wrapper.tex /opt/renderer/language-collections.txt \
  && ln -s compile.sh /opt/renderer/compile-with-engine.sh

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
+import { adminJobLabel } from "../../apps/admin-web/src/browser/admin/jobs.js";
 import {
   formText,
   requireElement,
@@ -31,7 +32,8 @@ function feature(name: string): string {
     ),
   ].join("\n");
 }
-export const jobViewSource = feature("jobs");
+export const jobViewSource =
+  `${feature("jobs")}\nconst adminJobLabel = ${adminJobLabel.toString()};`;
 export const keyViewSource = feature("keys");
 export const texViewSource = feature("tex");
 export const updateViewSource = feature("updates");

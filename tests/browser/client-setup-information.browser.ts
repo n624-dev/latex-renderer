@@ -1,11 +1,11 @@
-import type { Browser, Request } from "playwright";
+import type { Browser, Request, Response } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import {
-  clientSetupHtml,
-  setupCss,
-  setupJavaScript,
-} from "../../packages/setup-web/src/assets.js";
+  browserSettings,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
+import { createSetupWebServer } from "../../packages/setup-web/src/index.js";
 
 let browser: Browser | undefined;
 beforeAll(async () => {
@@ -25,87 +25,78 @@ it.each([
   async ({ width, packageManager }) => {
     if (!browser) throw new Error("Browser not started");
     const page = await newTestPage(browser, {
+      locale: "ja-JP",
       viewport: { width, height: 844 },
     });
-    // Exercise the shipped UI without building unrelated client workspaces or
-    // contacting a renderer. HTTP authentication boundaries have separate tests.
-    const origin = "https://renderer.invalid";
+    const unexpectedAction = () =>
+      Promise.reject(new Error("Unexpected setup action"));
+    const web = await createSetupWebServer({
+      ...(packageManager === undefined ? {} : { packageManager }),
+      actions: {
+        status: () =>
+          Promise.resolve({
+            status: "healthy",
+            ...(packageManager === "apt"
+              ? {}
+              : { state: { skillTarget: "codex", mcpTarget: "none" } }),
+          }),
+        doctor: () =>
+          Promise.resolve({
+            status: "degraded",
+            checks: [
+              {
+                id: "credential",
+                status: "pass",
+                message: "Renderer connection: work · https://work.example",
+              },
+              {
+                id: "credential.store",
+                status: "warn",
+                message: "Fixture credential warning",
+              },
+            ],
+          }),
+        sampleRender: () =>
+          Promise.resolve({
+            job: { status: "failed", errorMessage: "<b>Fixture failure</b>" },
+          }),
+        saveApiKey: unexpectedAction,
+        removeApiKey: unexpectedAction,
+        update: unexpectedAction,
+        repair: unexpectedAction,
+      },
+    });
     const requests = new Map<string, Request>();
+    const responses = new Map<string, Response>();
     page.on("request", (request) => {
       requests.set(new URL(request.url()).pathname, request);
     });
-    await page.route("**/*", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path === "/assets/setup.css") {
-        await route.fulfill({ contentType: "text/css", body: setupCss });
-        return;
-      }
-      if (path === "/assets/setup.js") {
-        await route.fulfill({
-          contentType: "text/javascript",
-          body: setupJavaScript,
-        });
-        return;
-      }
-      if (path === "/") {
-        await route.fulfill({
-          contentType: "text/html",
-          body: clientSetupHtml(packageManager),
-        });
-        return;
-      }
-      const results: Record<string, unknown> = {
-        "/api/session": {
-          sessionToken: "fixture-session",
-          csrfToken: "fixture-csrf",
-        },
-        "/api/status": {
-          status: "healthy",
-          ...(packageManager === "apt"
-            ? {}
-            : { state: { skillTarget: "codex", mcpTarget: "none" } }),
-        },
-        "/api/doctor": {
-          status: "degraded",
-          checks: [
-            {
-              id: "credential",
-              status: "pass",
-              message: "Renderer connection: work · https://work.example",
-            },
-            {
-              id: "credential.store",
-              status: "warn",
-              message: "Fixture credential warning",
-            },
-          ],
-        },
-        "/api/sample-render": {
-          job: { status: "failed", errorMessage: "<b>Fixture failure</b>" },
-        },
-      };
-      if (!(path in results)) {
-        await route.abort();
-        return;
-      }
-      await route.fulfill({ json: { success: true, result: results[path] } });
+    page.on("response", (response) => {
+      responses.set(new URL(response.url()).pathname, response);
     });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     try {
-      await page.goto(`${origin}/#fixture-bootstrap`);
+      const navigation = await page.goto(web.bootstrapUrl);
       await page.waitForFunction(() =>
         document
           .querySelector("#status-summary")
           ?.textContent.includes("要確認"),
       );
-      expect(page.url()).toBe(`${origin}/`);
+      expect(page.url()).toBe(`${web.origin}/`);
+      const controller = responses.get("/assets/setup.js");
+      expect(controller?.status()).toBe(200);
+      expect(controller?.request().resourceType()).toBe("script");
+      expect(controller?.headers()["cache-control"]).toContain("no-store");
+      const policy = controller?.headers()["content-security-policy"];
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).toBe(navigation?.headers()["content-security-policy"]);
       const bootstrap = requests.get("/api/session");
       expect(bootstrap?.method()).toBe("POST");
-      expect(bootstrap?.postData()).toBe(
-        '{"bootstrapToken":"fixture-bootstrap"}',
-      );
-      expect(bootstrap?.headers()).not.toHaveProperty("authorization");
+      expect(bootstrap?.postDataJSON()).toEqual({
+        bootstrapToken: new URL(web.bootstrapUrl).hash.slice(1),
+      });
+      expect(await bootstrap?.allHeaders()).not.toHaveProperty("authorization");
       if (packageManager === "apt") {
         expect(
           await page
@@ -124,7 +115,9 @@ it.each([
         "Renderer connection: work · https://work.example",
       );
       expect(await page.locator(".eyebrow").count()).toBe(0);
-      await page.locator("#sample").click();
+      const sampleButton = page.locator("#sample");
+      if (width === 390 && browserSettings().hasTouch) await sampleButton.tap();
+      else await sampleButton.click();
       await page.waitForFunction(() =>
         document
           .querySelector("#result-summary")
@@ -132,10 +125,12 @@ it.each([
       );
       const sample = requests.get("/api/sample-render");
       expect(sample?.method()).toBe("POST");
-      expect(sample?.headers()).toMatchObject({
-        authorization: "Bearer fixture-session",
-        "x-csrf-token": "fixture-csrf",
-      });
+      expect(responses.get("/api/sample-render")?.status()).toBe(200);
+      const sampleHeaders = await sample?.allHeaders();
+      expect(sampleHeaders?.authorization).toMatch(
+        /^Bearer [A-Za-z0-9_-]{43}$/,
+      );
+      expect(sampleHeaders?.["x-csrf-token"]).toMatch(/^[A-Za-z0-9_-]{43}$/);
       expect(await page.locator("#result-summary").textContent()).toContain(
         "失敗",
       );
@@ -153,7 +148,7 @@ it.each([
       }
       expect(errors).toEqual([]);
     } finally {
-      await page.close();
+      await Promise.all([page.close(), web.close()]);
     }
   },
 );

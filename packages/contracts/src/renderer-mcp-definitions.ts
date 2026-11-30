@@ -18,6 +18,7 @@ import {
   runtimePhaseSecondsSchema,
   runtimeBoundarySamplesSchema,
   rendererContainerLimitsSchema,
+  recorderResourcesSchema,
   workCacheFallbackReasonSchema,
   renderReproducibilitySchema,
   diagnosticCoverageSchema,
@@ -1070,6 +1071,12 @@ function rendererMcpRenderToolDefinitions(
             extractedText: inspectionComparison,
             fontInventory: inspectionComparison,
             pageInfoAndMetadata: inspectionComparison,
+            pdfMetadata: inspectionComparison.optional().describe(
+              "Observed PDF Info dictionary and XMP stream output. Older reports may lack these observations.",
+            ),
+            pageInfo: inspectionComparison.optional().describe(
+              "Physical page count, size, rotation and boxes from a complete page observation.",
+            ),
             navigation: inspectionComparison,
             visual: inspectionComparison,
             visualCoverage: z
@@ -1161,6 +1168,21 @@ function rendererMcpRenderToolDefinitions(
               .describe("Reference to the installed inventory for the recorded Runtime. Null means no exact inventory is available."),
             outputs: z.array(z.enum(["pdf", "svg"])),
             pdfSha256: z.string().nullable(),
+            pdfFontResources: z.discriminatedUnion("status", [
+              z.strictObject({ status: z.literal("unknown") }),
+              z.strictObject({
+                status: z.literal("observed"),
+                evidence: z.literal("pdffonts"),
+                pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
+                generation: z.int().positive().nullable(),
+                truncated: z.boolean(),
+                items: z.array(z.strictObject({
+                  name: z.string().min(1).max(240),
+                  state: z.literal("used_in_pdf"),
+                  sourceFile: z.literal("unknown"),
+                })).max(96),
+              }),
+            ]).optional().describe("Font observations from the saved quality inspection of the exact canonical PDF."),
             canonicalPdf: z
               .strictObject({
                 sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -1213,6 +1235,9 @@ function rendererMcpRenderToolDefinitions(
                   ),
                   containerLimits: rendererContainerLimitsSchema.nullable().optional().describe(
                     "Limits requested by the Worker for this container. The temporary limit applies only to the /tmp mount. Null means no allocation record was retained.",
+                  ),
+                  recorderResources: recorderResourcesSchema.nullable().optional().describe(
+                    "Bounded final-pass recorder inputs for this execution. Null means evidence is unavailable.",
                   ),
                   workCacheFallbackReason: workCacheFallbackReasonSchema
                     .nullable()
