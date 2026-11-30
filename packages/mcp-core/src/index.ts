@@ -17,6 +17,7 @@ import {
   getJob,
   readAcceptedJob,
   renderFailureRecovery,
+  quotaDiagnostic,
   renderIdempotencyKeyPattern,
   renderProject,
   requestJobAction,
@@ -37,6 +38,7 @@ import {
   renderOutputsSchema,
   jobStagesSchema,
   previewRecoverySchema,
+  storageQuotaDiagnosticSchema,
   type JobArtifact,
   type JobResponse,
   type RenderOutput,
@@ -48,6 +50,7 @@ import {
   AppError,
   safeError,
 } from "@latex-renderer/shared";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { z } from "zod";
 
 export { renderRecoveryMessage } from "@latex-renderer/client-core";
@@ -139,6 +142,7 @@ const errorSchema = z
     code: z.string(),
     message: z.string(),
     status: z.number().int(),
+    details: storageQuotaDiagnosticSchema.optional(),
     jobId: z
       .string()
       .regex(/^job_[a-f0-9]{32}$/)
@@ -485,7 +489,9 @@ export function createMcpOperations(
     options.clientFactory ??
     (async () => {
       const { origin, apiKey } = await clientConnections().resolve(undefined, options.baseUrl);
-      return new RendererClient(origin, apiKey);
+      return new RendererClient(origin, apiKey, {
+        displayLocale: terminalDisplayLocale(process.env),
+      });
     });
   return {
     uploadSource: (path, requestSignal) => withClientOperationDeadline(async (signal) => {
@@ -753,6 +759,7 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
   error: z.infer<typeof errorSchema>;
 } {
   const normalized = safeError(error);
+  const quota = quotaDiagnostic(error);
   return {
     success: false,
     operation,
@@ -760,6 +767,15 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
       ...normalized,
       message: redactSecrets(normalized.message),
       ...renderFailureRecovery(error),
+      ...(quota && {
+        details: {
+          ...quota,
+          storageGuidance: redactSecrets(quota.storageGuidance),
+          ...(quota.storageUsage === undefined ? {} : {
+            storageUsage: redactSecrets(quota.storageUsage),
+          }),
+        },
+      }),
     },
   };
 }

@@ -135,6 +135,8 @@ export async function proxyGatewayJson(input: {
   });
   if (bodyRequired) headers.set("Content-Type", "application/json");
   if (idempotencyKey !== null) headers.set("Idempotency-Key", idempotencyKey);
+  const language = input.request.headers.get("Accept-Language");
+  if (language !== null) headers.set("Accept-Language", language);
   const upstreamUrl = new URL(input.upstreamPath, "http://internal-api.local");
   if (
     upstreamUrl.pathname === "/internal/v1/environment" ||

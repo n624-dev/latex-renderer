@@ -137,9 +137,38 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
     await expect(response.json()).resolves.toMatchObject({
       error: {
         code: "USER_STORAGE_QUOTA",
-        message: expect.stringMatching(
-          /Quota usage is 12 of 12 bytes.*Source archives 12.*delete only results.*revisions linked to retained Job history are protected.*Waiting alone will not free Source archives/,
-        ) as unknown,
+        message: "User storage quota is exhausted",
+        details: {
+          storageQuota: {
+            requestedBytes: 12,
+            used: 12,
+            maximum: 12,
+            visible: {
+              sourceBytes: 12,
+              outputBytes: 0,
+              legacyJobSourceBytes: 0,
+              reservedOutputBytes: 0,
+              previewReservationBytes: 0,
+              draftCacheBytes: 0,
+            },
+          },
+          storageUsage: expect.stringContaining("Quota usage is 12 of 12 bytes") as unknown,
+          storageGuidance: expect.stringContaining("Waiting alone will not free Source archives") as unknown,
+        },
+      },
+    });
+  }
+  for (const surface of ["http", "web"] as const) {
+    const response = await send(surface, "ja");
+    expect(response.status).toBe(429);
+    await expect(response.json()).resolves.toMatchObject({
+      error: {
+        code: "USER_STORAGE_QUOTA",
+        message: "ユーザーの保存容量を使い切りました。",
+        details: {
+          storageUsage: expect.stringContaining("ソースアーカイブ 12") as unknown,
+          storageGuidance: expect.stringContaining("不要になった結果だけを削除") as unknown,
+        },
       },
     });
   }
@@ -149,6 +178,8 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
   await expect(peer.beginRemote()).rejects.toMatchObject({
     code: "USER_STORAGE_QUOTA",
     status: 429,
+    message: "User storage quota is exhausted",
+    details: { requestedBytes: 12, used: 12, maximum: 12, visible: { sourceBytes: 12 } },
   });
 });
 
@@ -463,12 +494,13 @@ function connect(
   );
   const beginRemote = ({ size, sha256 } = input) =>
     remote.beginSourceUpload(remoteIdentity, size, sha256);
-  const send = (surface: "http" | "web") => {
+  const send = (surface: "http" | "web", language?: string) => {
     const options = {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": idempotencyKey,
+        ...(language ? { "Accept-Language": language } : {}),
       },
     };
     return surface === "http"

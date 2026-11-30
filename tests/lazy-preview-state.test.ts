@@ -93,16 +93,12 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
         ).toBe(true);
         const failure = {
           code: "PREVIEW_FAILED",
+          message: "Preview could not be generated because storage is insufficient. The original PDF is still available.",
           status: 409,
           details: { previewErrorCode, retryable: true },
         };
         await expect(pending).rejects.toMatchObject(failure);
         await expect(pending).rejects.toHaveProperty("details", failure.details);
-        if (previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED")
-          await expect(pending).rejects.toHaveProperty(
-            "message",
-            expect.stringContaining("Waiting alone will not free Source archives"),
-          );
         await expect(
           waitForPreview(f.database, f.job.id, 2),
         ).rejects.toMatchObject(failure);

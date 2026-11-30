@@ -1,5 +1,6 @@
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { AppError } from "@latex-renderer/shared";
+import type { StorageQuotaDiagnostic } from "@latex-renderer/contracts";
 import { mcpText } from "./mcp-messages.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -446,7 +447,7 @@ function registerAuthoringTools(
               {
                 type: "text" as const,
                 text: failure.error.code === "USER_STORAGE_QUOTA"
-                  ? storageQuotaSummary(failure.error.message)
+                  ? storageQuotaSummary(failure.error)
                   : `${definition.title} failed (${failure.error.code}).`,
               },
             ],
@@ -715,13 +716,8 @@ async function runTool(
 function shortSummary(output: McpToolOutput): string {
   if (!output.success) {
     const error = output.error;
-    if (
-      error?.code === "USER_STORAGE_QUOTA" ||
-      (error &&
-        "previewErrorCode" in error &&
-        error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED")
-    )
-      return storageQuotaSummary(error.message);
+    if (error && (error.code === "USER_STORAGE_QUOTA" || error.details))
+      return storageQuotaSummary(error);
     const summary = `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`;
     if (error?.jobId)
       return `${summary} The server Job was not canceled by this client. Call get_render_status with jobId ${error.jobId} (last observed status: ${error.lastStatus ?? "unknown"}).`;
@@ -782,8 +778,16 @@ function shortSummary(output: McpToolOutput): string {
   }
 }
 
-function storageQuotaSummary(message: string): string {
-  return `${message}\nCall get_project_storage_usage and plan_project_revision_cleanup if available. Use delete_render only for a deletable Job the user chose to remove. Apply revision cleanup only for the selection the user confirms.`;
+function storageQuotaSummary(error: {
+  message: string;
+  details?: StorageQuotaDiagnostic | undefined;
+}): string {
+  return [
+    error.message,
+    error.details?.storageUsage,
+    error.details?.storageGuidance,
+    "get_project_storage_usage · plan_project_revision_cleanup",
+  ].filter(Boolean).join("\n");
 }
 
 function outputStageLabel(

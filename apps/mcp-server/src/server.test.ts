@@ -200,12 +200,28 @@ afterEach(async () => {
 
 describe("local MCP v2", () => {
   it("includes quota recovery in authoring tool text responses", async () => {
-    const message =
-      "Storage quota reached. Waiting alone will not free referenced Source archives.";
+    const message = "User storage quota is exhausted";
+    const details = {
+      storageQuota: {
+        requestedBytes: 12,
+        used: 20,
+        maximum: 30,
+        visible: {
+          sourceBytes: 20,
+          outputBytes: 0,
+          legacyJobSourceBytes: 0,
+          reservedOutputBytes: 0,
+          previewReservationBytes: 0,
+          draftCacheBytes: 0,
+        },
+      },
+      storageUsage: "Quota usage is 20 of 30 bytes. Source archives 20.",
+      storageGuidance: "Waiting alone will not free referenced Source archives.",
+    };
     const connection = await connect({
       ...operations,
       runAuthoringOperation: () =>
-        Promise.reject(new AppError("USER_STORAGE_QUOTA", message, 429)),
+        Promise.reject(new AppError("USER_STORAGE_QUOTA", message, 429, details)),
     });
     await expect(
       connection.request("tools/call", {
@@ -214,12 +230,18 @@ describe("local MCP v2", () => {
       }),
     ).resolves.toMatchObject({
       isError: true,
-      structuredContent: { error: { code: "USER_STORAGE_QUOTA", message } },
+      structuredContent: {
+        error: {
+          code: "USER_STORAGE_QUOTA",
+          message,
+          details: { storageQuota: details.storageQuota },
+        },
+      },
       content: [
         {
           type: "text",
           text: expect.stringContaining(
-            `${message}\nCall get_project_storage_usage and plan_project_revision_cleanup`,
+            `${message}\n${details.storageUsage}\n${details.storageGuidance}\nget_project_storage_usage · plan_project_revision_cleanup`,
           ) as unknown,
         },
       ],

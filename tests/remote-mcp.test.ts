@@ -1855,14 +1855,74 @@ describe("Remote MCP HTTP server", () => {
       error: {
         code: "USER_STORAGE_QUOTA",
         status: 429,
-        message: expect.stringContaining("Quota usage is 0 of 1 bytes") as unknown,
+        message: "User storage quota is exhausted",
+        details: {
+          storageQuota: { used: 0, maximum: 1, visible: { sourceBytes: 0 } },
+        },
       },
     });
     const content = contentText(response);
+    expect(content).toContain("Quota usage is 0 of 1 bytes");
+    expect(content).toContain("Source archives 0");
     expect(content).toContain("Waiting alone will not free Source archives");
     expect(content).toContain("get_project_storage_usage");
     expect(content).toContain("plan_project_revision_cleanup");
-    expect(content).toContain("only for a deletable Job the user chose");
+    expect(content).toContain("delete only results you no longer need");
+
+    expect(f.database.users.setDisplayLocale("user_test", "ja")).toBe(true);
+    const localized = await callTool(
+      f.app,
+      issueAccessToken(f.oauth),
+      2,
+      "create_source",
+      { files: [{ path: "main.tex", text: "Quota test" }] },
+    );
+    expect(localized.result.structuredContent).toMatchObject({
+      error: {
+        code: "USER_STORAGE_QUOTA",
+        message: "ユーザーの保存容量を使い切りました。",
+        details: { storageQuota: { used: 0, maximum: 1 } },
+      },
+    });
+    expect(contentText(localized)).toContain("ソースアーカイブ 0");
+    expect(contentText(localized)).toContain("不要になった結果だけを削除");
+  });
+
+  it("returns localized quota guidance when reading a preview resource fails", async () => {
+    const f = await createFixture();
+    f.database.users.setDisplayLocale("user_test", "ja");
+    const artifact = vi.spyOn(f.renders, "artifact").mockRejectedValueOnce(
+      new AppError(
+        "PREVIEW_FAILED",
+        "Preview could not be generated because storage is insufficient. The original PDF is still available.",
+        409,
+        { previewErrorCode: "USER_STORAGE_QUOTA_EXCEEDED", retryable: true },
+      ),
+    );
+    try {
+      const response = await f.app.request("/mcp", {
+        method: "POST",
+        headers: {
+          Host: "latex.example.com",
+          Authorization: `Bearer ${issueAccessToken(f.oauth)}`,
+          Accept: "application/json, text/event-stream",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "resources/read",
+          params: { uri: `latex-renderer://jobs/job_${"a".repeat(32)}/preview/2` },
+        }),
+      });
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).toContain("USER_STORAGE_QUOTA_EXCEEDED");
+      expect(text).toContain("元のPDFは引き続き利用できます");
+      expect(text).toContain("不要になった結果だけを削除");
+    } finally {
+      artifact.mockRestore();
+    }
   });
 
   it("summarizes an atomic Draft edit and replays it across concurrent requests", async () => {
@@ -7025,7 +7085,9 @@ function remoteFixtureServices(
         enforceExactOrigin: true,
       }),
       oauth,
-      mcp: createRemoteMcpHandler(renders, "0.2.0"),
+      mcp: createRemoteMcpHandler(renders, "0.2.0", (userId) =>
+        database.users.displayLocale(userId) ?? "en",
+      ),
       publicOrigin,
     });
   return { app, oauth, renders };

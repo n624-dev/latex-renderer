@@ -565,6 +565,7 @@ export function modelReadableFailure(
     retryable?: boolean;
     currentVersion?: number | null;
   },
+  quota?: { storageUsage?: string | undefined; storageGuidance: string },
 ): ContentBlock[] {
   const storageQuota =
     error.code === "USER_STORAGE_QUOTA" ||
@@ -575,15 +576,12 @@ export function modelReadableFailure(
     `Code: ${safeValue(error.code)}`,
     `Status: ${error.status}`,
     mcpText(locale, "messageUntrustedDataValue", {
-      value:
-        storageQuota
-          ? JSON.stringify(safeValue(error.message, 1600))
-          : quoted(error.message),
+      value: quoted(error.message),
     }),
+    ...(quota?.storageUsage ? [quota.storageUsage] : []),
+    ...(quota?.storageGuidance ? [quota.storageGuidance] : []),
     ...(storageQuota
-      ? [
-          "Call get_project_storage_usage for the affected Project and plan_project_revision_cleanup to check selected revisions. Use delete_render only for a deletable Job the user chose to remove. Apply revision cleanup only for the selection the user confirms.",
-        ]
+      ? ["get_project_storage_usage · plan_project_revision_cleanup"]
       : []),
     ...(error.currentVersion === undefined
       ? []

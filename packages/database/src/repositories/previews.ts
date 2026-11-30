@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { PreviewRecovery } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
-import { storageCleanupGuidance } from "../render-admission.js";
 import { ArtifactsRepository, type ArtifactRow } from "./artifacts.js";
 import {
   artifactAvailabilityCutoff,
@@ -63,11 +62,7 @@ export function previewFailure(row: PreviewRequest): AppError {
     details.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
       ? "Preview could not be generated because storage is insufficient. The original PDF is still available."
       : "Preview could not be generated. The original PDF is still available.";
-  const guidance =
-    details.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
-      ? ` The preview needs room in both the Job's output budget and the account quota. If your account is at its quota, review its storage usage. ${storageCleanupGuidance}`
-      : "";
-  return new AppError("PREVIEW_FAILED", message + guidance, 409, details);
+  return new AppError("PREVIEW_FAILED", message, 409, details);
 }
 
 /** All mutating methods run inside the caller's short management transaction.

@@ -34,6 +34,7 @@ import {
   renderOutputsSchema,
   jobStagesSchema,
   previewRecoverySchema,
+  storageQuotaDiagnosticSchema,
   renderApiScopes,
   sourceLimitsSchema,
 } from "./index.js";
@@ -260,6 +261,36 @@ const errorSchema = z
   })
   .strict();
 
+// Tool text carries the localized diagnostic. Describe the structured byte
+// counts as a map so the catalogue stays within the wire size limit.
+const quotaToolDetailsSchema = z.object({
+  storageQuota: storageQuotaDiagnosticSchema.shape.storageQuota
+    .unwrap()
+    .extend({ visible: z.record(z.string(), z.int().nonnegative()) }),
+});
+const quotaErrorSchema = errorSchema.extend({
+  details: quotaToolDetailsSchema.optional(),
+});
+// Avoid repeating the storage breakdown in the advertised schemas of tools
+// that cannot reserve bytes or create a new Source.
+const quotaAdmissionTools = new Set<string>([
+  "apply_project_changes",
+  "begin_source_upload",
+  "create_render",
+  "create_source",
+  "delete_project_file",
+  "delete_source_file",
+  "import_source_attachment",
+  "open_project_draft",
+  "render_project_draft",
+  "render_project_revision",
+  "retry_render",
+  "retry_svg_render",
+  "save_project_draft",
+  "update_project_file",
+  "update_source_file",
+] satisfies RendererMcpTool[]);
+
 function oauthToolMeta(tool: RendererMcpTool) {
   const { scope } = rendererMcpToolPolicies[tool];
   return {
@@ -273,12 +304,13 @@ function operationOutput<T extends z.ZodType, const Name extends string>(
   operation: Name,
   result: T,
 ) {
+  const error = quotaAdmissionTools.has(operation) ? quotaErrorSchema : errorSchema;
   return compactMcpOutputJsonSchema(
     z.strictObject({
       success: z.boolean(),
       operation: z.literal(operation),
       result: result.optional(),
-      error: errorSchema.optional(),
+      error: error.optional(),
     }),
   );
 }

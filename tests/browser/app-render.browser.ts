@@ -253,7 +253,13 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
             error: {
               code: state.ticketError,
               ...(quota
-                ? { message: "Waiting alone will not free referenced Source archives." }
+                ? {
+                    message: "User storage quota is exhausted",
+                    details: {
+                      storageUsage: "Quota usage is 12 of 12 bytes. Source archives 12.",
+                      storageGuidance: "Waiting alone will not free referenced Source archives.",
+                    },
+                  }
                 : {}),
             },
           },
@@ -1481,7 +1487,7 @@ describe("App render in the selected browser", () => {
     },
   );
 
-  it("shows quota guidance and a History link without retrying admission", async () => {
+  it("shows quota usage, cleanup guidance and a History link without retrying admission", async () => {
     const { page, state, errors } = await fixture();
     state.ticketError = "USER_STORAGE_QUOTA";
     await fastTimers(page);
@@ -1490,6 +1496,9 @@ describe("App render in the selected browser", () => {
     await start(page).click();
     await ready(page);
     const message = page.locator("#app-error");
+    expect(await message.textContent()).toContain(
+      "User storage quota is exhausted Quota usage is 12 of 12 bytes. Source archives 12.",
+    );
     expect(await message.textContent()).toContain(
       "Waiting alone will not free referenced Source archives.",
     );
