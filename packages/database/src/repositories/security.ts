@@ -7,7 +7,29 @@ const remoteRenderOperations = [
   "remote_mcp.retry_render",
 ];
 const remoteRenderPredicate = `actor_type='oauth' AND operation IN (${remoteRenderOperations.map((operation) => `'${operation}'`).join(", ")})`;
-const remoteRenderRetentionMs = 7 * 24 * 60 * 60 * 1_000;
+const replayMs = 24 * 60 * 60 * 1_000;
+const remoteRenderRetentionMs = 7 * replayMs;
+
+export const draftRequestOperation = {
+  preview: "project.draft.preview",
+  save: "project.draft.save",
+} as const;
+
+function isDraftRequest(operation: string): boolean {
+  return (
+    operation === draftRequestOperation.preview ||
+    operation === draftRequestOperation.save
+  );
+}
+
+export function idempotencyStorageDeadline(operation: string, now: string) {
+  // Draft receipts store the key's retention deadline in expires_at so they
+  // can use the existing expiry index and atomic replacement rule.
+  return new Date(
+    Date.parse(now) +
+      (isDraftRequest(operation) ? remoteRenderRetentionMs : replayMs),
+  ).toISOString();
+}
 
 function isRemoteRenderRequest(actorType: string, operation: string): boolean {
   return actorType === "oauth" && remoteRenderOperations.includes(operation);
@@ -52,7 +74,18 @@ export class SecurityRepository {
     const remoteRender = isRemoteRenderRequest(actorType, operation);
     const { created_at: createdAt, ...receipt } = record;
     if (remoteRender && createdAt <= remoteRenderCutoff(now)) return undefined;
-    if (receipt.expires_at > now) return receipt;
+    if (receipt.expires_at > now) {
+      if (
+        isDraftRequest(operation) &&
+        Date.parse(createdAt) + replayMs <= Date.parse(now)
+      )
+        throw new AppError(
+          "IDEMPOTENCY_EXPIRED",
+          "The Draft request replay window has expired. Use a new key for an intentional new request.",
+          410,
+        );
+      return receipt;
+    }
     if (remoteRender)
       throw new AppError(
         "IDEMPOTENCY_EXPIRED",
@@ -76,7 +109,7 @@ export class SecurityRepository {
       .prepare(
         `DELETE FROM idempotency_records WHERE rowid IN (
            SELECT rowid FROM idempotency_records INDEXED BY idx_idempotency_other_expires_at
-           WHERE NOT (${remoteRenderPredicate}) AND expires_at<?
+           WHERE NOT (${remoteRenderPredicate}) AND expires_at<=?
            ORDER BY expires_at LIMIT ?
          )`,
       )

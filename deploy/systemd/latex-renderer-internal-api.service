@@ -13,6 +13,7 @@ User=latex-renderer
 Group=latex-renderer
 WorkingDirectory=/opt/latex-renderer/current
 EnvironmentFile=/etc/latex-renderer/renderer.env
+Environment=BACKUP_SOURCE_COORDINATION_DIR=/run/latex-renderer-backup-coordination
 Environment=PORT=3103
 Environment=API_KEY_PEPPER_FILE=%d/api-key-pepper
 Environment=TICKET_SIGNING_KEY_DIR=/etc/latex-renderer/ticket-keys
