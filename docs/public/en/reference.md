@@ -81,6 +81,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   When Job admission is uncertain, render errors include `admissionUncertain` and `idempotencyKey`, plus the relevant Source, saved revision, or retry target identifiers. When a Job ID is available, `jobId` and `lastStatus` let you continue checking the Job. A null `lastStatus` means the client has yet to read its status.
 > - **Completed job with an error such as failed LaTeX compilation (exit code `2`).** Returns `success: false` with job information and saved paths in `result`.
 
 ## Migration and special recovery procedures {#旧版からの移行と特殊復旧}
