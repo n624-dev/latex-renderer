@@ -17,6 +17,7 @@ import { scrubDeletedProjectContent } from "../../packages/database/dist/project
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources } from "./backup-source-protection.mjs";
 import { syncDirectory } from "./durable-storage.mjs";
+import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import {
   readAuditCheckpoint,
   validateAuditCheckpoint,
@@ -31,6 +32,8 @@ const storageRoot = required("STORAGE_ROOT");
 const cleanupBatchSize = 100;
 const maxSourceBatches = 2;
 const sourceBacklogExitStatus = 75;
+const uploadRecoveryDeadline = "9999-12-31T23:59:59.999Z";
+const uploadRecoveryOwnerPrefix = "recovery:";
 const cleanupDeadline =
   performance.now() + positive("CLEANUP_MAX_RUN_SECONDS", 600) * 1000;
 let budgetStopped = false;
@@ -99,8 +102,8 @@ try {
     new Error("Source tree collection failed"),
   );
 }
-const staleJobUploadsRecovered = await recoverStaleJobUploads(now),
-  staleSourceUploadsRecovered = await recoverStaleSourceUploads(now);
+const [staleJobUploadsRecovered, staleSourceUploadsRecovered] =
+  await recoverUploadClaims(now);
 const reservationCutoff = new Date(
   Date.now() - positive("UPLOAD_RESERVATION_MINUTES", 30) * 60_000,
 ).toISOString();
@@ -108,8 +111,8 @@ db.prepare(
   `UPDATE jobs SET status='expired',render_status='expired',completed_at=?,updated_at=?,error_code='UPLOAD_EXPIRED'
   WHERE status IN ('reserved','uploading') AND updated_at<?
   AND NOT EXISTS (SELECT 1 FROM used_nonces n WHERE n.job_id=jobs.id
-                  AND n.state='claimed' AND n.claim_expires_at>?)`,
-).run(now, now, reservationCutoff, now);
+                  AND n.state='claimed')`,
+).run(now, now, reservationCutoff);
 db.prepare(
   `UPDATE used_nonces SET state='expired',claim_owner=NULL,claimed_at=NULL,claim_expires_at=NULL
    WHERE expires_at<? AND state IN ('unused','released')`,
@@ -117,10 +120,10 @@ db.prepare(
 db.prepare(
   `UPDATE sources SET status='expired',updated_at=? WHERE status IN ('reserved','uploading') AND expires_at<?
    AND NOT EXISTS (SELECT 1 FROM source_upload_nonces n WHERE n.source_id=sources.id
-                   AND n.state='claimed' AND n.claim_expires_at>?)
+                   AND n.state='claimed')
    AND NOT EXISTS (SELECT 1 FROM jobs j JOIN used_nonces n ON n.job_id=j.id
-                   WHERE j.source_id=sources.id AND n.state='claimed' AND n.claim_expires_at>?)`,
-).run(now, now, now, now);
+                   WHERE j.source_id=sources.id AND n.state='claimed')`,
+).run(now, now);
 db.prepare(
   `UPDATE source_upload_nonces SET state='expired',claim_owner=NULL,claimed_at=NULL,claim_expires_at=NULL
    WHERE expires_at<? AND state IN ('unused','released')`,
@@ -427,6 +430,7 @@ const old = db
   .prepare(
     `SELECT j.id FROM jobs j WHERE j.status='deleted' AND j.lease_owner IS NULL
        AND (j.deleted_at<? OR EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=j.id))
+       AND NOT EXISTS (SELECT 1 FROM used_nonces n WHERE n.job_id=j.id AND n.state='claimed')
        LIMIT 1000`,
   )
   .all(historyCutoff)
@@ -671,10 +675,9 @@ async function discardStaleSourceUpload(sourceId, owner) {
 }
 
 async function discardStaleUpload(finalPath, owner, inspect = false) {
-  if (!/^[\w-]+$/.test(owner)) throw new Error("Unsafe upload claim owner");
   const directory = dirname(finalPath);
   // Remove the claim's staging ZIP first so a late rename cannot republish
-  // it. Keep the database write lock until the cleanup is durable.
+  // it. The nonce stays reserved until these deletions are durable.
   try {
     await rm(`${finalPath}.${owner}.tmp`, { force: true });
     if (inspect)
@@ -689,94 +692,114 @@ async function discardStaleUpload(finalPath, owner, inspect = false) {
   }
 }
 
-async function recoverStaleJobUploads(timestamp) {
-  const stale = db
-    .prepare(
-      `SELECT nonce,job_id,claim_owner FROM used_nonces
-       WHERE state='claimed' AND (claim_expires_at IS NULL OR claim_expires_at<=?)`,
-    )
-    .all(timestamp);
-  let recovered = 0;
-  for (const row of stale) {
-    const nonce = String(row.nonce),
-      jobId = String(row.job_id),
-      owner = String(row.claim_owner ?? "");
-    try {
-      db.exec("BEGIN IMMEDIATE");
-      const changed = db
-        .prepare(
-          `UPDATE used_nonces SET
-           state=CASE WHEN expires_at>? THEN 'released' ELSE 'expired' END,
-           claim_owner=NULL,claimed_at=NULL,claim_expires_at=NULL
-           WHERE nonce=? AND state='claimed' AND claim_owner=?
-           AND (claim_expires_at IS NULL OR claim_expires_at<=?)`,
-        )
-        .run(timestamp, nonce, owner, timestamp);
-      if (changed.changes === 1) {
-        const job = db
-          .prepare("SELECT source_id, status FROM jobs WHERE id=?")
-          .get(jobId);
-        if (typeof job?.source_id === "string")
-          await discardStaleSourceUpload(job.source_id, owner);
-        else if (job?.status === "uploading") {
-          if (!/^[\w-]+$/.test(jobId)) throw new Error("Unsafe Job ID");
-          await discardStaleUpload(
-            join(storageRoot, "jobs", jobId, "input", "source.zip"),
-            owner,
-          );
-        }
-        db.prepare(
-          "UPDATE jobs SET status='reserved',updated_at=? WHERE id=? AND status='uploading'",
-        ).run(timestamp, jobId);
-        db.prepare(
-          `UPDATE sources SET status='reserved',updated_at=?
-           WHERE id=(SELECT source_id FROM jobs WHERE id=?) AND status='uploading'`,
-        ).run(timestamp, jobId);
-      }
-      db.exec("COMMIT");
-      if (changed.changes === 1) recovered += 1;
-    } catch (error) {
-      if (db.isTransaction) db.exec("ROLLBACK");
-      recordFailure("job-upload-recovery", jobId, error);
-    }
+async function recoverUploadClaims(timestamp) {
+  // Serialize file cleanup across processes. A killed process drops the lock,
+  // so the next invocation can resume from the durable nonce reservation.
+  let lock;
+  try {
+    lock = await acquireInheritedMutationLockForPath(
+      `${databasePath}.upload-recovery.lock`,
+    );
+  } catch (error) {
+    if (error?.code !== "MUTATION_LOCK_BUSY")
+      recordFailure("upload-recovery-lock", "upload-claims", error);
+    return [0, 0];
   }
-  return recovered;
+  try {
+    return [
+      await recoverStaleUploads(timestamp, "job"),
+      await recoverStaleUploads(timestamp, "source"),
+    ];
+  } finally {
+    await lock.release();
+  }
 }
 
-async function recoverStaleSourceUploads(timestamp) {
+async function recoverStaleUploads(timestamp, kind) {
+  const jobUpload = kind === "job";
+  const table = jobUpload ? "used_nonces" : "source_upload_nonces";
+  const target = jobUpload ? "job_id" : "source_id";
   const stale = db
     .prepare(
-      `SELECT nonce,source_id,claim_owner FROM source_upload_nonces
-       WHERE state='claimed' AND (claim_expires_at IS NULL OR claim_expires_at<=?)`,
+      `SELECT nonce,${target} AS id,claim_owner,claim_expires_at FROM ${table}
+       WHERE state='claimed'
+       AND (claim_expires_at IS NULL OR claim_expires_at<=? OR claim_expires_at=?)`,
     )
-    .all(timestamp);
+    .all(timestamp, uploadRecoveryDeadline);
+  // Older cleanup versions only recover expired claims. This deadline
+  // keeps them out for the entire deletion, even if filesystem I/O stalls.
+  // The recovery owner fences the uploader and retains its staging file ID.
+  // Recovery can resume immediately under the file lock after process death.
+  const reserve = db.prepare(
+    `UPDATE ${table} SET claim_owner=?,claim_expires_at=?
+     WHERE nonce=? AND state='claimed' AND claim_owner=?
+     AND (claim_expires_at IS NULL OR claim_expires_at<=? OR claim_expires_at=?)`,
+  );
+  const release = db.prepare(
+    `UPDATE ${table} SET state=CASE WHEN expires_at>? THEN 'released' ELSE 'expired' END,
+     claim_owner=NULL,claimed_at=NULL,claim_expires_at=NULL
+     WHERE nonce=? AND state='claimed' AND claim_owner=? AND claim_expires_at=?`,
+  );
   let recovered = 0;
   for (const row of stale) {
     const nonce = String(row.nonce),
-      sourceId = String(row.source_id),
-      owner = String(row.claim_owner ?? "");
+      id = String(row.id),
+      claimOwner = String(row.claim_owner ?? "");
+    const resuming = row.claim_expires_at === uploadRecoveryDeadline;
+    const owner = resuming
+      ? claimOwner.slice(uploadRecoveryOwnerPrefix.length)
+      : claimOwner;
+    const recoveryOwner = uploadRecoveryOwnerPrefix + owner;
     try {
-      db.exec("BEGIN IMMEDIATE");
-      const changed = db
-        .prepare(
-          `UPDATE source_upload_nonces SET
-           state=CASE WHEN expires_at>? THEN 'released' ELSE 'expired' END,
-           claim_owner=NULL,claimed_at=NULL,claim_expires_at=NULL
-           WHERE nonce=? AND state='claimed' AND claim_owner=?
-           AND (claim_expires_at IS NULL OR claim_expires_at<=?)`,
-        )
-        .run(timestamp, nonce, owner, timestamp);
-      if (changed.changes === 1) {
+      if (!/^[\w-]+$/.test(owner) || (resuming && claimOwner !== recoveryOwner))
+        throw new Error("Unsafe upload claim owner");
+      // This single-statement write transaction commits the reservation
+      // before any filesystem work begins.
+      if (
+        reserve.run(
+          recoveryOwner,
+          uploadRecoveryDeadline,
+          nonce,
+          claimOwner,
+          timestamp,
+          uploadRecoveryDeadline,
+        ).changes !== 1
+      )
+        continue;
+      const job = jobUpload
+        ? db.prepare("SELECT source_id, status FROM jobs WHERE id=?").get(id)
+        : undefined;
+      const sourceId = jobUpload ? job?.source_id : id;
+      if (typeof sourceId === "string")
         await discardStaleSourceUpload(sourceId, owner);
+      else if (job?.status === "uploading") {
+        if (!/^[\w-]+$/.test(id)) throw new Error("Unsafe Job ID");
+        await discardStaleUpload(
+          join(storageRoot, "jobs", id, "input", "source.zip"),
+          owner,
+        );
+      }
+
+      const finishedAt = new Date().toISOString();
+      db.exec("BEGIN IMMEDIATE");
+      if (
+        release.run(finishedAt, nonce, recoveryOwner, uploadRecoveryDeadline)
+          .changes !== 1
+      )
+        throw new Error("Upload recovery reservation changed concurrently");
+      if (jobUpload)
+        db.prepare(
+          "UPDATE jobs SET status='reserved',updated_at=? WHERE id=? AND status='uploading'",
+        ).run(finishedAt, id);
+      if (typeof sourceId === "string")
         db.prepare(
           "UPDATE sources SET status='reserved',updated_at=? WHERE id=? AND status='uploading'",
-        ).run(timestamp, sourceId);
-      }
+        ).run(finishedAt, sourceId);
       db.exec("COMMIT");
-      if (changed.changes === 1) recovered += 1;
+      recovered += 1;
     } catch (error) {
       if (db.isTransaction) db.exec("ROLLBACK");
-      recordFailure("source-upload-recovery", sourceId, error);
+      recordFailure(`${kind}-upload-recovery`, id, error);
     }
   }
   return recovered;

@@ -1,5 +1,6 @@
 import type { RendererDatabase } from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
+import { workerClaimsAllowed } from "./queue.js";
 
 const promotionDelayMs = 30_000;
 
@@ -19,7 +20,8 @@ export function claimAuxiliaryWork(
   for (const { kind, since } of oldest) {
     if (since === null || since > before) continue;
     const claimed = database.transaction(() => {
-      if (database.previews.busy()) return undefined;
+      if (!workerClaimsAllowed(database) || database.previews.busy())
+        return undefined;
       const owner = config.workerId;
       switch (kind) {
         case "inspection": {
