@@ -16,13 +16,17 @@ export interface HttpsJsonRequest {
   acceptance?: { before: number; remainingMs: () => number };
   body?: { contentType: string; text: string };
   bearer?: string;
+  readOAuthError?: boolean;
   onMaintenance?: (active: boolean) => void;
 }
 
 export type HttpsJsonClient = (options: HttpsJsonRequest) => Promise<unknown>;
 
 export class HttpsResponseError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly oauthError?: "invalid_grant" | "invalid_client",
+  ) {
     super("The upstream HTTPS endpoint rejected the request");
   }
 }
@@ -90,14 +94,18 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             .toLowerCase();
           const mcpEventStream =
             options.protocolVersion !== undefined && type === "text/event-stream";
+          const failure =
+            status < 200 || status > 299 ? new HttpsResponseError(status) : undefined;
+          const readOAuthError = options.readOAuthError &&
+            (status === 400 || status === 401);
           // Redirects must never carry credentials to a different endpoint.
-          if (status < 200 || status > 299) {
+          if (failure && !readOAuthError) {
             const relayAcceptanceExpired =
               status === 412 &&
               acceptance !== undefined &&
               response.headers[rendererRelayAcceptBeforeHeader.toLowerCase()] === String(acceptance.before);
             response.destroy();
-            reject(relayAcceptanceExpired ? new HttpsAcceptanceExpired() : new HttpsResponseError(status));
+            reject(relayAcceptanceExpired ? new HttpsAcceptanceExpired() : failure);
             return;
           }
           if (
@@ -107,7 +115,7 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
             Number(response.headers["content-length"] ?? 0) > maxResponseBytes
           ) {
             response.destroy();
-            reject(new Error("Invalid upstream JSON response"));
+            reject(failure ?? new Error("Invalid upstream JSON response"));
             return;
           }
           const chunks: Buffer[] = [];
@@ -115,7 +123,7 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
           response.on("data", (chunk: Buffer) => {
             size += chunk.length;
             if (size > maxResponseBytes) {
-              reject(new Error("Upstream JSON response exceeded its limit"));
+              reject(failure ?? new Error("Upstream JSON response exceeded its limit"));
               response.destroy();
               return;
             }
@@ -128,12 +136,19 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
               const payload = mcpEventStream
                 ? parseMcpEventStream(text)
                 : (JSON.parse(text) as unknown);
+              if (failure) {
+                const code = oauthErrorCode(payload);
+                reject(
+                  code === undefined ? failure : new HttpsResponseError(status, code),
+                );
+                return;
+              }
               const maintenance = response.headers[rendererRelayMaintenanceHeader.toLowerCase()];
               if (maintenance === "active" || maintenance === "normal")
                 options.onMaintenance?.(maintenance === "active");
               resolve(payload);
             } catch {
-              reject(new Error("Malformed upstream JSON response"));
+              reject(failure ?? new Error("Malformed upstream JSON response"));
             }
           });
         },
@@ -149,6 +164,13 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
     throw new Error("Could not read the upstream HTTPS endpoint");
   }
 };
+
+function oauthErrorCode(payload: unknown) {
+  if (typeof payload !== "object" || payload === null || !("error" in payload))
+    return undefined;
+  const code = payload.error;
+  return code === "invalid_grant" || code === "invalid_client" ? code : undefined;
+}
 
 /** The stateless profile call produces one JSON-RPC reply. */
 export function parseMcpEventStream(text: string): unknown {

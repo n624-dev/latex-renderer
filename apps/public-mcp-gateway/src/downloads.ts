@@ -255,7 +255,8 @@ export function createDownloads(options: {
         return response(404);
       if (
         error instanceof DispatchFailure &&
-        error.code === "connection_revoked"
+        (error.code === "connection_revoked" ||
+          error.code === "insufficient_scope")
       )
         return response(404);
       return response(503);

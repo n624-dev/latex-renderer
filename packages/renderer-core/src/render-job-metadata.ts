@@ -115,7 +115,7 @@ export function summarizeRenderJob(
       relativePath: artifact.relative_path,
       size: artifact.size,
       sha256: artifact.sha256,
-      pageCount: artifact.type === "pdf" ? previewPages.length || null : null,
+      pageCount: artifact.type === "pdf" ? (document?.page_count ?? null) : null,
       resourceUri: resourceUri(row.id, artifact.relative_path),
     })),
     webResultUrl: new URL(

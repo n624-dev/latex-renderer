@@ -219,24 +219,56 @@ describe("CLI structured output", () => {
     async (command) => {
       const idempotencyKey = "cli-lost-render-reply";
       const statuses: number[] = [];
+      const profile = process.platform === "win32" ? undefined : "work";
+      const loseHumanReplay = profile !== undefined && command === "projects.render";
+      let lostArtifactPath: string | undefined;
       const f = await sourcePipelineFixture(
         {},
         {
           dropGatewayReply(request, status) {
+            if (
+              request.method === "GET" &&
+              new URL(request.url).pathname === lostArtifactPath
+            ) {
+              lostArtifactPath = undefined;
+              expect(status).toBe(200);
+              return true;
+            }
             if (request.headers.get("Idempotency-Key") !== idempotencyKey)
               return false;
             statuses.push(status);
-            return statuses.length === 1;
+            return statuses.length <= (loseHumanReplay ? 2 : 1);
           },
         },
       );
       try {
+        const env = {
+          ...process.env,
+          XDG_CONFIG_HOME: f.root,
+          LATEX_RENDER_RENDERER_URL: undefined,
+          LATEX_RENDER_GATEWAY_URL: undefined,
+          LATEX_RENDER_PROFILE: undefined,
+          LATEX_RENDER_BASE_URL: profile ? undefined : f.origin,
+          LATEX_RENDER_API_KEY: profile ? undefined : f.token,
+        };
+        if (profile) {
+          const token = f.token;
+          if (token === undefined) throw new Error("Fixture API key is missing");
+          const connections = clientConnections({ env });
+          const defaultOrigin = "https://home.example";
+          await connections.save("home", defaultOrigin, token);
+          await connections.save(profile, f.origin, token);
+          await expect(connections.resolve()).resolves.toMatchObject({ origin: defaultOrigin });
+          await expect(connections.resolve(profile)).resolves.toMatchObject({ origin: f.origin });
+        }
         const source = await f.renders.createSource(
           { userId: "pipeline_user", scopes: ["mcp:render"] },
           [{ path: "main.tex", text: pipelineDocument() }],
         );
         let args: string[];
+        let target: Record<string, string>;
         if (command === "render") {
+          target = { sourceId: source.id };
           args = [
             "render",
             "--source",
@@ -253,17 +285,19 @@ describe("CLI structured output", () => {
             displayName: "Replay",
             originalFilename: "replay.zip",
           });
+          target = { projectId: project.id, revisionId: revision.id };
           args = ["projects", "render", project.id, revision.id];
         }
-        const submit = (...extra: string[]) =>
+        const submit = (json: boolean, ...extra: string[]) =>
           promisify(execFile)(
             process.execPath,
             [
               "--import",
               "tsx",
               "apps/cli/src/index.ts",
+              ...(profile ? ["--profile", profile] : []),
               ...args,
-              "--json",
+              ...(json ? ["--json"] : []),
               "--idempotency-key",
               idempotencyKey,
               ...extra,
@@ -271,42 +305,75 @@ describe("CLI structured output", () => {
             {
               cwd: new URL("..", import.meta.url),
               timeout: 15_000,
-              env: {
-                ...process.env,
-                LATEX_RENDER_RENDERER_URL: undefined,
-                LATEX_RENDER_GATEWAY_URL: undefined,
-                LATEX_RENDER_PROFILE: undefined,
-                LATEX_RENDER_BASE_URL: f.origin,
-                LATEX_RENDER_API_KEY: f.token,
-              },
+              env,
             },
           );
-        await expect(submit()).rejects.toMatchObject({
-          code: 1,
-          stdout: expect.stringContaining(
-            command === "render"
-              ? '"code":"RENDER_ADMISSION_UNCERTAIN"'
-              : '"message":"fetch failed"',
-          ) as unknown,
+        const lostPost = await submit(true).catch((error: unknown) =>
+          error as { code: number; stdout: string },
+        );
+        expect(lostPost).toMatchObject({ code: 1 });
+        expect(JSON.parse(lostPost.stdout) as unknown).toMatchObject({
+          success: false,
+          command,
+          error: {
+            code: "RENDER_ADMISSION_UNCERTAIN",
+            admissionUncertain: true,
+            idempotencyKey,
+            ...target,
+          },
         });
         const jobs = f.database.raw.prepare("SELECT id FROM jobs");
         const accepted = jobs.get();
         expect(accepted?.id).toMatch(/^job_/);
-        if (command === "render") await f.runNext();
-        const replay = await submit();
+        if (command === "render") {
+          await f.runNext();
+          const jobId = String(accepted?.id);
+          const artifactPath = `/api/v1/jobs/${jobId}/artifacts/result.pdf`;
+          lostArtifactPath = artifactPath;
+          const lostArtifact = await submit(true).catch((error: unknown) =>
+            error as { code: number; stdout: string },
+          );
+          expect(lostArtifact).toMatchObject({ code: 1 });
+          expect(JSON.parse(lostArtifact.stdout) as unknown).toMatchObject({
+            success: false,
+            error: { jobId, lastStatus: "succeeded" },
+          });
+          expect(lostArtifact.stdout).not.toContain(f.token);
+          lostArtifactPath = artifactPath;
+          await expect(submit(false)).rejects.toMatchObject({
+            code: 1,
+            stderr: expect.stringContaining(
+              `${profile ? `--profile ${profile} ` : ""}jobs get ${jobId} (last observed status: succeeded)`,
+            ) as unknown,
+          });
+        }
+        if (loseHumanReplay) {
+          const lostReplay = await submit(false).catch((error: unknown) =>
+            error as { code: number; stderr: string },
+          );
+          expect(lostReplay).toMatchObject({ code: 1 });
+          expect(lostReplay.stderr).toContain(
+            `--profile ${profile} projects render ${target.projectId} ${target.revisionId} --idempotency-key ${idempotencyKey}`,
+          );
+        }
+        const replay = await submit(true);
         expect(JSON.parse(replay.stdout) as unknown).toMatchObject({
           success: true,
           command,
           result:
             command === "render" ? { job: accepted } : { jobId: accepted?.id },
         });
-        await expect(submit("--svg")).rejects.toMatchObject({
+        await expect(submit(true, "--svg")).rejects.toMatchObject({
           code: 1,
           stdout: expect.stringContaining(
             '"code":"IDEMPOTENCY_CONFLICT"',
           ) as unknown,
         });
-        expect(statuses).toEqual([201, 200, 409]);
+        expect(statuses).toEqual(
+          command === "render"
+            ? [201, 200, 200, 200, 409]
+            : [201, ...(loseHumanReplay ? [200] : []), 200, 409],
+        );
         expect(jobs.all()).toEqual([accepted]);
       } finally {
         await f.close();

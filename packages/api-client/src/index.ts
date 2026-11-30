@@ -272,17 +272,9 @@ export class RendererClient {
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
       },
     );
-    const value = await responseJson(response);
-    const result = sourceRenderResponseSchema.safeParse(value);
-    if (result.success) return result.data;
-    const identity = sourceRenderResponseSchema
-      .pick({ jobId: true })
-      .safeParse(value);
-    throw new AppError(
-      "INVALID_RESPONSE",
-      "Server returned an incomplete Job admission response",
-      502,
-      identity.success ? { jobId: identity.data.jobId } : undefined,
+    return parseJobAdmission(
+      await responseJson(response),
+      sourceRenderResponseSchema,
     );
   }
   async listProjects(
@@ -633,6 +625,7 @@ export class RendererClient {
     revisionId: string,
     idempotencyKey: string,
     outputs?: readonly RenderOutput[],
+    options?: RendererRequestOptions,
   ) {
     const response = await fetch(
       new URL(
@@ -647,14 +640,16 @@ export class RendererClient {
         }),
         body: JSON.stringify(outputs === undefined ? {} : { outputs }),
         redirect: "error",
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
       },
     );
-    return sourceRenderResponseSchema
-      .extend({
+    return parseJobAdmission(
+      await responseJson(response),
+      sourceRenderResponseSchema.extend({
         projectId: projectIdSchema,
-        revisionId: z.string().regex(/^revision_[a-f0-9]{32}$/),
-      })
-      .parse(await responseJson(response));
+        revisionId: projectRevisionIdSchema,
+      }),
+    );
   }
   async job(
     ...args:
@@ -974,6 +969,20 @@ const renderRetryResponseSchema = z.object({
     retryOf: z.string(),
   }),
 });
+function parseJobAdmission<T>(value: unknown, schema: z.ZodType<T>): T {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const identity = sourceRenderResponseSchema
+    .pick({ jobId: true })
+    .safeParse(value);
+  throw new AppError(
+    "INVALID_RESPONSE",
+    "Server returned an incomplete Job admission response",
+    502,
+    identity.success ? { jobId: identity.data.jobId } : undefined,
+  );
+}
+
 async function responseJson(response: Response): Promise<unknown> {
   const value: unknown = await (response.json() as Promise<unknown>).catch(
     () => ({

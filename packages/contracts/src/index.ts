@@ -46,6 +46,7 @@ export const jobStatuses = [
 ] as const;
 export const JobStatusSchema = z.enum(jobStatuses);
 export type JobStatus = z.infer<typeof JobStatusSchema>;
+export const jobIdSchema = z.string().regex(/^job_[a-f0-9]{32}$/);
 
 export const roleSchema = z.enum(["user", "admin", "owner"]);
 export type Role = z.infer<typeof roleSchema>;
@@ -228,7 +229,7 @@ export const ticketResponseSchema = z.object({
 });
 export type TicketResponse = z.infer<typeof ticketResponseSchema>;
 export const sourceRenderResponseSchema = z.object({
-  jobId: z.string().min(8).max(128),
+  jobId: jobIdSchema,
   jobTicket: z.string().min(16),
   expiresAt: z.iso.datetime(),
 });
@@ -238,6 +239,24 @@ export const projectIdSchema = z.string().regex(/^project_[a-f0-9]{32}$/);
 export const projectRevisionIdSchema = z
   .string()
   .regex(/^revision_[a-f0-9]{32}$/);
+export const renderIdempotencyKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
+export const renderRecoverySchema = z.object({
+  jobId: jobIdSchema.optional()
+    .describe("Use this Job ID to look up its current server status."),
+  lastStatus: JobStatusSchema.nullable().optional()
+    .describe("Last status observed by the client, or null if unavailable."),
+  admissionUncertain: z.literal(true).optional().describe(
+    "The submission reply was incomplete or unavailable. Replay with the same key and inputs within 24 hours.",
+  ),
+  idempotencyKey: z.string().regex(renderIdempotencyKeyPattern).optional()
+    .describe("Replay the same request with this key if the admission reply or Job status is unavailable."),
+  sourceId: z.string().regex(/^source_[a-f0-9]{32}$/).optional(),
+  retryOfJobId: jobIdSchema.optional(),
+  projectId: projectIdSchema.optional(),
+  revisionId: projectRevisionIdSchema.optional(),
+});
+export type RenderRecovery = z.infer<typeof renderRecoverySchema>;
+
 export const projectDraftOpenRequestSchema = z.object({
   revisionId: projectRevisionIdSchema.optional(),
 }).strict();
