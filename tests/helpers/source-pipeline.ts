@@ -426,6 +426,7 @@ export async function sourcePipelineFixture(
                       String(stage?.page ?? 0),
                       options.lazyPreviews ? "1" : "0",
                       options.compileLog === undefined ? "" : compileLogPath,
+                      stage?.deferFirstPreview ? "1" : "0",
                     ],
                     { stdio: ["ignore", "pipe", "pipe"] },
                   ),

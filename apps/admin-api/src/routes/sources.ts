@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { renderOutputsSchema } from "@latex-renderer/contracts";
+import { renderEngineSchema, renderOutputsSchema } from "@latex-renderer/contracts";
 import { AppError, pageSize } from "@latex-renderer/shared";
 import { requireActor } from "../auth/actor.js";
 import { AdminSourcesService } from "../services/sources.js";
@@ -44,6 +44,7 @@ export function createSourcesRouter(deps: AdminDependencies): Hono {
           .object({
             apiKeyId: z.string().min(1).max(128),
             entrypoint: z.string().min(1).max(240).optional(),
+            engine: renderEngineSchema.optional(),
             outputs: renderOutputsSchema,
           })
           .strict(),

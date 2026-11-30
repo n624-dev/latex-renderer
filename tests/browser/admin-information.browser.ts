@@ -71,6 +71,7 @@ const job = {
   artifacts_available: true,
   source_id: sourceId,
   entrypoint: "main.tex",
+  engine: "xelatex",
   source_size: 100,
   created_at: "2026-10-19T00:00:00Z",
   retention_expires_at: "2026-10-20T00:00:00Z",
@@ -1709,7 +1710,7 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
   expect(errors).toEqual([]);
 });
 
-it("opens the newly created Job after an administrator retry", async () => {
+it("opens the newly created Job with its engine after an administrator retry", async () => {
   const { page, errors, mutations, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
   await page.locator("#job-technical").waitFor({ state: "attached" });
   jobState.current = { ...job, status: "failed" };
@@ -1717,6 +1718,8 @@ it("opens the newly created Job after an administrator retry", async () => {
   await page.locator("[data-j-retry]").click();
   await page.locator('dialog button[type="submit"]').click();
   await page.waitForURL(`${origin}/admin/jobs/?job=${retryId}`);
+  await page.locator("#job-technical summary").click();
+  await page.getByText("main.tex · xelatex", { exact: true }).waitFor();
   expect(mutations).toEqual([
     {
       path: `/admin/api/v1/jobs/${jobId}/retry`,

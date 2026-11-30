@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
-import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared/resource-limits";
 import {
   cancelRenderJob,
   createAdminRenderTicket,
@@ -206,13 +205,13 @@ describe("admin batch bearer renewal", () => {
 
 describe("Web render ZIP preflight", () => {
   it.each([
-    ["lowered", loweredSourceLimits, `${loweredSourceLimits.maxUploadBytes} B`],
+    ["lowered", loweredSourceLimits, "zipSize"],
     ["raised", raisedSourceLimits, undefined],
-    ["omitted", undefined, `${DEFAULT_RESOURCE_LIMITS.maxFileCount}件`],
+    ["omitted", undefined, "fileCount"],
     [
       "incomplete",
       { maxUploadBytes: raisedSourceLimits.maxUploadBytes },
-      `${DEFAULT_RESOURCE_LIMITS.maxFileCount}件`,
+      "fileCount",
     ],
   ] as const)(
     "uses %s Source limits from Web responses",
@@ -234,7 +233,7 @@ describe("Web render ZIP preflight", () => {
       ).toMatchObject({ files: maxFileCount });
       if (error)
         expect(() => inspectZipCandidates(archive, admin.sourceLimits)).toThrow(
-          error,
+          expect.objectContaining({ code: error }),
         );
       else
         expect(inspectZipCandidates(archive, admin.sourceLimits)).toMatchObject(
@@ -365,16 +364,16 @@ describe("Web render ZIP preflight", () => {
     });
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxUploadBytes: size - 1 }),
-    ).toThrow(`${size - 1} B`);
+    ).toThrow(expect.objectContaining({ code: "zipSize", values: { limit: size - 1 } }));
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxFileCount: 501 }),
-    ).toThrow("501件");
+    ).toThrow(expect.objectContaining({ code: "fileCount", values: { limit: 501 } }));
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxZipEntries: 501 }),
-    ).toThrow("501件");
+    ).toThrow(expect.objectContaining({ code: "zipEntries", values: { limit: 501 } }));
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxExtractedBytes: 5 }),
-    ).toThrow("5 B");
+    ).toThrow(expect.objectContaining({ code: "zipExpandedSize", values: { limit: 5 } }));
     expect(readSourceLimits(undefined).maxFileCount).toBe(500);
   });
 
@@ -390,7 +389,7 @@ describe("Web render ZIP preflight", () => {
     const bytes = await zip([["project/main.tex", "nested"]]);
 
     expect(() => inspectZip(bytes)).toThrow(
-      "ZIPのルートに main.tex がありません",
+      expect.objectContaining({ code: "zipRootMain" }),
     );
   });
 

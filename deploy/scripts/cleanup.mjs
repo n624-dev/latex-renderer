@@ -209,7 +209,7 @@ const cutoff = artifactAvailabilityCutoff({ retentionHours: artifactHours });
 const maxCleanupAttempts = 10;
 const eligibleDraftPreviewsSql = `
     WITH terminal_drafts AS (
-      SELECT j.id,d.project_id,d.draft_version,j.created_at,
+      SELECT j.id,j.user_id,d.project_id,d.draft_version,j.created_at,
         COALESCE(j.completed_at,j.updated_at) AS finished_at,
         j.error_code,p.deleted_at AS project_deleted,
         (j.status='succeeded' AND EXISTS (
@@ -232,25 +232,28 @@ const eligibleDraftPreviewsSql = `
       WINDOW retention_order AS (PARTITION BY project_id ORDER BY
         (usable_pdf=1 AND kind_generation=1) DESC,draft_version DESC,created_at DESC,id DESC)
     ), eligible AS (
-      SELECT id,finished_at FROM terminal_drafts
+      SELECT id,user_id,finished_at FROM terminal_drafts
         WHERE project_deleted IS NOT NULL OR error_code='DRAFT_SUPERSEDED' OR finished_at<=:draftCutoff
       UNION ALL
-      SELECT id,finished_at FROM retained
+      SELECT id,user_id,finished_at FROM retained
         WHERE NOT (usable_pdf=1 AND kind_generation=1)
           AND ((:draftGenerations>0 AND generation>:draftGenerations)
             OR (:draftProjectBytes>0 AND running_bytes>:draftProjectBytes))
     )
-    SELECT e.id FROM eligible e
+    SELECT e.id,e.user_id,e.finished_at FROM eligible e
     WHERE NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=e.id AND l.expires_at>:now)
-      AND NOT EXISTS (SELECT 1 FROM job_preview_requests q WHERE q.job_id=e.id AND q.status='running')
-    ORDER BY e.finished_at,e.id`;
+      AND NOT EXISTS (SELECT 1 FROM job_preview_requests q WHERE q.job_id=e.id AND q.status='running')`;
 let draftPreviewsScheduled = 0;
 try {
   draftPreviewsScheduled = Number(
     db
       .prepare(
         `UPDATE jobs SET deletion_status='pending',deletion_next_attempt_at=NULL
-         WHERE id IN (${eligibleDraftPreviewsSql} LIMIT ${cleanupBatchSize})`,
+         WHERE id IN (
+           SELECT id FROM (${eligibleDraftPreviewsSql})
+           ORDER BY ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY finished_at,id),finished_at,id
+           LIMIT ${cleanupBatchSize}
+         )`,
       )
       .run(draftCleanupParameters(Date.parse(now))).changes,
   );
@@ -272,6 +275,7 @@ const selectJobBatch = db.prepare(
 );
 let jobsProcessed = 0;
 let artifactsDeleted = 0;
+let jobCleanupMadeProgress = false;
 for await (const record of cleanupCandidates(() =>
   selectJobBatch.all({ cutoff, now }, cleanupBatchSize),
 )) {
@@ -336,22 +340,26 @@ for await (const record of cleanupCandidates(() =>
       ).run(now, now, String(source.source_id));
     db.exec("COMMIT");
     artifactsDeleted += 1;
+    jobCleanupMadeProgress = true;
   } catch (error) {
     if (db.isTransaction) db.exec("ROLLBACK");
     try {
       const attempt = cleanupAttempt("jobs", id),
         retry = attempt < maxCleanupAttempts;
-      db.prepare(
-        `UPDATE jobs SET status=COALESCE(render_status,status),deletion_status=?,
+      const deferred = db
+        .prepare(
+          `UPDATE jobs SET status=COALESCE(render_status,status),deletion_status=?,
            deletion_error=?,deletion_next_attempt_at=?,updated_at=?
            WHERE id=? AND status='deleting' AND deletion_status='deleting'`,
-      ).run(
-        retry ? "retry" : "failed",
-        errorMessage(error),
-        retry ? nextRetry(attempt) : null,
-        now,
-        id,
-      );
+        )
+        .run(
+          retry ? "retry" : "failed",
+          errorMessage(error),
+          retry ? nextRetry(attempt) : null,
+          now,
+          id,
+        );
+      if (deferred.changes === 1) jobCleanupMadeProgress = true;
     } catch (recordError) {
       recordFailure("job-failure-record", id, recordError);
     }
@@ -547,8 +555,8 @@ try {
 } catch (error) {
   recordFailure("cleanup-backlog", "jobs-and-sources", error);
 }
-// Require progress before restarting and count only Jobs that can be claimed.
-if (artifactsDeleted > 0) {
+// Check for a follow-up only after a Job leaves the claimable backlog.
+if (jobCleanupMadeProgress) {
   try {
     const checkedAt = Date.now();
     jobCleanupFollowUp =
