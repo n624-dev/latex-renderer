@@ -43,6 +43,10 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
       sourceLimits: effectiveResourceLimits(deps),
     });
   });
+  r.get("/render-capabilities", async (c) => {
+    await requireActor(deps, c, "admin:jobs:write");
+    return c.json(await service.renderCapabilities());
+  });
   r.post("/render-tickets", async (c) => {
     const actor = await requireActor(deps, c, "admin:jobs:write"),
       key = c.req.header("Idempotency-Key");
@@ -80,6 +84,7 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
     const input = parse(
         createLegacyRenderTicketRequestSchema(deps.maxUploadBytes).extend({
           apiKeyId: z.string().min(1).max(128),
+          engine: renderEngineSchema.optional(),
         }),
         await readJson(c),
       ),
