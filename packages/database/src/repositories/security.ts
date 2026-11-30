@@ -1,6 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { AppError } from "@latex-renderer/shared";
 
+const remoteRenderOperations = [
+  "remote_mcp.create_render",
+  "remote_mcp.render_project_revision",
+  "remote_mcp.retry_render",
+];
+
 export class SecurityRepository {
   constructor(private readonly db: DatabaseSync) {}
   idempotency(
@@ -18,11 +24,11 @@ export class SecurityRepository {
         expires_at: string;
       }
     | undefined {
-    return this.db
+    const record = this.db
       .prepare(
-        `SELECT resource_id,request_hash,response_code,response_json,expires_at FROM idempotency_records WHERE actor_type=? AND actor_id=? AND operation=? AND key_hash=? AND expires_at>?`,
+        `SELECT resource_id,request_hash,response_code,response_json,expires_at FROM idempotency_records WHERE actor_type=? AND actor_id=? AND operation=? AND key_hash=?`,
       )
-      .get(actorType, actorId, operation, keyHash, now) as
+      .get(actorType, actorId, operation, keyHash) as
       | {
           resource_id: string | null;
           request_hash: string;
@@ -31,6 +37,23 @@ export class SecurityRepository {
           expires_at: string;
         }
       | undefined;
+    if (!record || record.expires_at > now) return record;
+    if (actorType === "oauth" && remoteRenderOperations.includes(operation))
+      throw new AppError(
+        "IDEMPOTENCY_EXPIRED",
+        "The render request replay window has expired. Use a new key to start a new Job.",
+        410,
+      );
+    return undefined;
+  }
+  deleteExpiredIdempotency(now: string): void {
+    // Remote renders must still recognize used keys after their replay window.
+    this.db
+      .prepare(
+        `DELETE FROM idempotency_records WHERE expires_at<?
+         AND NOT (actor_type='oauth' AND operation IN (${remoteRenderOperations.map(() => "?").join(",")}))`,
+      )
+      .run(now, ...remoteRenderOperations);
   }
   insertIdempotency(input: {
     actorType: string;

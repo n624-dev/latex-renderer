@@ -1,13 +1,20 @@
 import type { ContentBlock } from "@modelcontextprotocol/server";
+import {
+  renderDiagnosticsText,
+  safeMcpTextValue as safeValue,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type { RendererMcpTool } from "@latex-renderer/contracts";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
 
+export {
+  safeMcpTextValue as safeValue,
+  sanitizeMcpTextControls as sanitizeControls,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
+
 export type RemoteToolOperation = Exclude<RendererMcpTool, "get_profile">;
 
 const MODEL_TEXT_LIMIT = 12_000;
-
-const MODEL_ITEM_LIMIT = 400;
 
 const MODEL_LIST_LIMIT = 50;
 
@@ -195,64 +202,27 @@ export function jobContent(
 
 export function diagnosticsContent(
   locale: DisplayLocale,
-  diagnostics: Record<string, unknown>,
+  diagnostics: Parameters<typeof renderDiagnosticsText>[0],
 ): ContentBlock[] {
-  const items = recordArray(diagnostics.diagnostics),
-    excerpt = logExcerpt(diagnostics.logExcerpt),
-    resourceUri = nullableString(diagnostics.rawLogResourceUri),
-    coverage = recordField(diagnostics, "coverage"),
-    parser = recordField(coverage, "parser"),
-    next = nullableNumber(coverage.nextOffset),
-    lines = [
-      mcpText(locale, "renderDiagnostics"),
-      mcpText(locale, "jobIdValue", {
-        value: stringField(diagnostics, "jobId"),
-      }),
-      `Status: ${stringField(diagnostics, "status")}`,
-      ...(diagnostics.stage === "pdf" || diagnostics.stage === "svg"
-        ? [`Stage: ${diagnostics.stage}`]
-        : []),
-      `Retryable: ${String(diagnostics.retryable === true)}`,
-      `Diagnostics: ${items.length} on this page of ${numberField(coverage, "storedItems")} stored. Offset: ${numberField(coverage, "offset")}; nextOffset: ${String(next)}.`,
-      ...(next === null
-        ? []
-        : [
-            `Continue with get_render_diagnostics and offset ${next}, using the same job and stage.`,
-          ]),
-      ...(items.length > 25
-        ? [
-            `This summary shows the first 25 entries. Call get_render_diagnostics with offset ${numberField(coverage, "offset") + 25} and limit 25 for more.`,
-          ]
-        : []),
-      coverage.parser === null
-        ? "Parser coverage is unknown."
-        : `Parser scanned ${numberField(parser, "scannedLines")} log lines. Omitted errors: ${numberField(parser, "errorsOmitted")}. Omitted warnings: ${numberField(parser, "warningsOmitted")}. Clipped messages: ${numberField(parser, "messagesTruncated")}.`,
-      `Additional stored entries omitted: ${numberField(coverage, "storedListOmitted")}. Log: ${stringField(coverage, "logStatus")}. Text below is an excerpt. Use read_render_log for the tail, a byte range, or a physical log line.`,
-      mcpText(locale, "diagnosticEntriesUntrustedData"),
-      ...items.slice(0, 25).map((item) => {
-        const file = nullableString(item.file),
-          line = nullableNumber(item.line),
-          texPass = recordField(item, "texPass"),
-          passNumber = nullableNumber(texPass.number),
-          pass =
-            passNumber === null
-              ? ""
-              : `; TeX pass=${passNumber} (${texPass.isFinal === true ? "final" : "earlier"})`;
-        return `- severity=${safeValue(stringField(item, "severity"))}; type=${safeValue(stringField(item, "type"))}; file=${file === null ? "none" : quoted(file)}; line=${line === null ? "none" : line}; logLine=${String(nullableNumber(item.logLine))}${pass}; message=${quoted(stringField(item, "message"))}${item.messageTruncated === true || stringField(item, "message").length > MODEL_ITEM_LIMIT ? " [clipped]" : ""}`;
-      }),
-      mcpText(locale, "compileLogExcerptUntrustedCompilerOutput"),
-      excerpt || "No compile log is available yet.",
-    ];
+  const uri = diagnostics.rawLogResourceUri;
   return [
-    ...textContent(lines, 16_000),
-    ...(resourceUri === null
+    {
+      type: "text",
+      text: renderDiagnosticsText(diagnostics, {
+        title: mcpText(locale, "renderDiagnostics"),
+        job: mcpText(locale, "jobIdValue", { value: diagnostics.jobId }),
+        entries: mcpText(locale, "diagnosticEntriesUntrustedData"),
+        log: mcpText(locale, "compileLogExcerptUntrustedCompilerOutput"),
+      }),
+    },
+    ...(uri === null
       ? []
       : [
           {
             type: "resource_link" as const,
             name: "compile-log",
             title: mcpText(locale, "completeCompileLog"),
-            uri: resourceUri,
+            uri,
             mimeType: "text/plain",
           },
         ]),
@@ -385,13 +355,6 @@ export function boundedText(lines: string[], limit = MODEL_TEXT_LIMIT): string {
   return `${joined.slice(0, Math.max(0, limit - 20))}\n[content truncated]`;
 }
 
-export function safeValue(value: string, limit = MODEL_ITEM_LIMIT): string {
-  const sanitized = sanitizeControls(value, false).replace(/\s+/g, " ").trim();
-  return sanitized.length <= limit
-    ? sanitized
-    : `${sanitized.slice(0, Math.max(0, limit - 1))}…`;
-}
-
 export function quoted(value: string): string {
   return JSON.stringify(safeValue(value));
 }
@@ -401,30 +364,6 @@ function quotedList(values: string[], limit: number): string[] {
     ...values.slice(0, limit).map((value) => `- ${quoted(value)}`),
     ...(values.length > limit ? [`- … ${values.length - limit} more`] : []),
   ];
-}
-
-function logExcerpt(value: unknown): string {
-  if (typeof value !== "string") return "";
-  const sanitized = sanitizeControls(value.replace(/\r\n?/g, "\n"), true);
-  return sanitized.length <= 8_000
-    ? sanitized
-    : `${sanitized.slice(0, 7_980)}\n[log excerpt truncated]`;
-}
-
-export function sanitizeControls(
-  value: string,
-  preserveLayout: boolean,
-): string {
-  let output = "";
-  for (const character of value) {
-    const code = character.codePointAt(0) ?? 0,
-      control = code <= 31 || (code >= 127 && code <= 159);
-    if (!control) output += character;
-    else if (preserveLayout && (character === "\n" || character === "\t"))
-      output += character;
-    else output += " ";
-  }
-  return output;
 }
 
 export function asRecord(value: unknown): Record<string, unknown> {

@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
+import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
 import { artifactAvailabilityCutoff } from "../../packages/database/dist/artifact-availability.js";
 import {
@@ -133,7 +134,7 @@ db.prepare(
   "DELETE FROM source_upload_nonces WHERE expires_at<? AND state!='claimed'",
 ).run(now);
 db.prepare("DELETE FROM revoked_tickets WHERE expires_at<?").run(now);
-db.prepare("DELETE FROM idempotency_records WHERE expires_at<?").run(now);
+new SecurityRepository(db).deleteExpiredIdempotency(now);
 const remoteLoginContinuationsDeleted = Number(
   db
     .prepare("DELETE FROM remote_mcp_login_continuations WHERE expires_at<=?")

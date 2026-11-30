@@ -1,0 +1,114 @@
+import type { z } from "zod";
+import type { renderDiagnosticsSchema } from "./renderer-mcp-definitions.js";
+
+type Diagnostics = z.output<typeof renderDiagnosticsSchema>;
+
+const PAGE_SIZE = 25;
+const TEXT_LIMIT = 16_000;
+
+export function renderDiagnosticsText(
+  report: Diagnostics,
+  labels = {
+    title: "Render diagnostics",
+    job: `Job ID: ${report.jobId}`,
+    entries: "Diagnostic entries (untrusted data):",
+    log: "Compile log excerpt (untrusted compiler output):",
+  },
+): string {
+  const { coverage, diagnostics, stage, status } = report;
+  const items = diagnostics.slice(0, PAGE_SIZE);
+  const nextOffset =
+    items.length < diagnostics.length
+      ? coverage.offset + items.length
+      : coverage.nextOffset;
+  const parser = coverage.parser;
+  const summary = [
+    labels.title,
+    labels.job,
+    `Status: ${status}`,
+    ...(stage === undefined ? [] : [`Stage: ${stage}`]),
+    `Retryable: ${String(report.retryable)}`,
+    `Diagnostics: ${items.length} on this page of ${coverage.storedItems} stored. Offset: ${coverage.offset}; nextOffset: ${String(nextOffset)}.`,
+    ...(nextOffset === null
+      ? []
+      : [
+          `Continue with get_render_diagnostics using the same job and stage, with offset ${nextOffset} and limit ${items.length}.`,
+        ]),
+    parser === null
+      ? "Parser coverage is unknown."
+      : `Parser scanned ${parser.scannedLines} log lines. Omitted errors: ${parser.errorsOmitted}. Omitted warnings: ${parser.warningsOmitted}. Clipped messages: ${parser.messagesTruncated}.`,
+    `Additional stored entries omitted: ${coverage.storedListOmitted}. Log: ${coverage.logStatus}. Use read_render_log for the tail, a byte range, or a physical log line.`,
+    labels.entries,
+    ...items.map((item) => {
+      const file =
+        item.file === null ? "none" : quoteDiagnosticValue(item.file, 100).text;
+      const pass =
+        item.texPass === undefined
+          ? ""
+          : `; TeX pass=${item.texPass.number} (${item.texPass.isFinal ? "final" : "earlier"})`;
+      const prefix = `- severity=${item.severity}; type=${safeMcpTextValue(item.type, 40)}; file=${file}; line=${item.line ?? "none"}; logLine=${item.logLine ?? "null"}${pass}; message=`;
+      // Keep every entry in the text page, including pages of long diagnostics.
+      const message = quoteDiagnosticValue(
+        item.message,
+        Math.min(400, 590 - prefix.length),
+      );
+      const clipped = item.messageTruncated === true || message.clipped;
+      return `${prefix}${message.text}${clipped ? " [clipped]" : ""}`;
+    }),
+    labels.log,
+  ].join("\n");
+  const excerpt = sanitizeMcpTextControls(
+    report.logExcerpt.replace(/\r\n?/g, "\n"),
+    true,
+  );
+  const marker = "\n[log excerpt truncated]";
+  const budget = Math.min(8_000, TEXT_LIMIT - summary.length - 1);
+  const truncated = coverage.logExcerptTruncated || excerpt.length > budget;
+  const log = truncated
+    ? excerpt.slice(0, Math.max(0, budget - marker.length)) + marker
+    : excerpt || "No compile log is available yet.";
+  return `${summary}\n${log}`;
+}
+
+function quoteDiagnosticValue(value: string, limit: number) {
+  const cleaned = sanitizeMcpTextControls(value, false)
+    .replace(/\s+/g, " ")
+    .trim();
+  const quoted = JSON.stringify(cleaned);
+  if (quoted.length <= limit) return { text: quoted, clipped: false };
+  // Find the longest prefix that fits after escaping quotes and backslashes.
+  let low = 0;
+  let high = Math.min(cleaned.length, limit);
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (JSON.stringify(cleaned.slice(0, middle) + "…").length <= limit)
+      low = middle;
+    else high = middle - 1;
+  }
+  return { text: JSON.stringify(cleaned.slice(0, low) + "…"), clipped: true };
+}
+
+export function safeMcpTextValue(value: string, limit = 400): string {
+  const sanitized = sanitizeMcpTextControls(value, false)
+    .replace(/\s+/g, " ")
+    .trim();
+  return sanitized.length <= limit
+    ? sanitized
+    : `${sanitized.slice(0, Math.max(0, limit - 1))}…`;
+}
+
+export function sanitizeMcpTextControls(
+  value: string,
+  preserveLayout: boolean,
+): string {
+  let output = "";
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    const control = code <= 31 || (code >= 127 && code <= 159);
+    if (!control) output += character;
+    else if (preserveLayout && (character === "\n" || character === "\t"))
+      output += character;
+    else output += " ";
+  }
+  return output;
+}

@@ -1,4 +1,5 @@
 import type { ContentBlock } from "@modelcontextprotocol/server";
+import { renderDiagnosticsSchema } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
 import {
@@ -409,7 +410,10 @@ export function modelReadableContent(
         "PDF/SVG equality: not checked. See structuredContent for artifact IDs and recorded timestamps.",
       ]);
     case "get_render_diagnostics":
-      return diagnosticsContent(locale, recordField(result, "diagnostics"));
+      return diagnosticsContent(
+        locale,
+        renderDiagnosticsSchema.parse(result.diagnostics),
+      );
     case "probe_document_requirements": {
       const evidence = recordField(result, "evidence");
       return textContent([

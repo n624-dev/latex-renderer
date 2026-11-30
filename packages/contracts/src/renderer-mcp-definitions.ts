@@ -53,6 +53,11 @@ import {
   rendererMcpEnglishText,
   type RendererMcpTranslate,
 } from "./renderer-mcp-messages.js";
+export {
+  renderDiagnosticsText,
+  safeMcpTextValue,
+  sanitizeMcpTextControls,
+} from "./render-diagnostics-text.js";
 
 export const mcpConnectionCapabilitiesSchema = z.strictObject({
   operations: z.array(z.string()),
@@ -426,6 +431,45 @@ export const authoringGuideToolDefinition = {
     openWorldHint: false,
   },
 };
+
+export const renderDiagnosticsSchema = z
+  .object({
+    jobId,
+    status: jobStatus,
+    engine: renderEngineSchema,
+    diagnostics: z.array(
+      z
+        .object({
+          severity: z.enum(["error", "warning"]),
+          type: z.string(),
+          file: z.string().nullable(),
+          line: z.number().int().nullable(),
+          column: z.number().int().nullable(),
+          message: z.string(),
+          logLine: z.number().int().positive().optional(),
+          messageTruncated: z.boolean().optional(),
+          tool: z.string().optional(),
+          texPass: texPassSchema.optional(),
+        })
+        .strict(),
+    ),
+    logExcerpt: z.string(),
+    coverage: z
+      .object({
+        parser: diagnosticCoverageSchema.nullable(),
+        storedItems: z.number().int().nonnegative(),
+        offset: z.number().int().nonnegative(),
+        nextOffset: z.number().int().nonnegative().nullable(),
+        storedListOmitted: z.number().int().nonnegative(),
+        logStatus: z.enum(["absent", "available", "unavailable"]),
+        logExcerptTruncated: z.boolean(),
+      })
+      .strict(),
+    rawLogResourceUri: z.string().nullable(),
+    retryable: z.boolean(),
+    stage: z.enum(["pdf", "svg"]).optional(),
+  })
+  .strict();
 
 function rendererMcpRenderToolDefinitions(
   translate: RendererMcpTranslate,
@@ -1332,44 +1376,7 @@ function rendererMcpRenderToolDefinitions(
         "get_render_diagnostics",
         z
           .object({
-            diagnostics: z
-              .object({
-                jobId,
-                status: jobStatus,
-                engine: renderEngineSchema,
-                diagnostics: z.array(
-                  z
-                    .object({
-                      severity: z.enum(["error", "warning"]),
-                      type: z.string(),
-                      file: z.string().nullable(),
-                      line: z.number().int().nullable(),
-                      column: z.number().int().nullable(),
-                      message: z.string(),
-                      logLine: z.number().int().positive().optional(),
-                      messageTruncated: z.boolean().optional(),
-                      tool: z.string().optional(),
-                      texPass: texPassSchema.optional(),
-                    })
-                    .strict(),
-                ),
-                logExcerpt: z.string(),
-                coverage: z
-                  .object({
-                    parser: diagnosticCoverageSchema.nullable(),
-                    storedItems: z.number().int().nonnegative(),
-                    offset: z.number().int().nonnegative(),
-                    nextOffset: z.number().int().nonnegative().nullable(),
-                    storedListOmitted: z.number().int().nonnegative(),
-                    logStatus: z.enum(["absent", "available", "unavailable"]),
-                    logExcerptTruncated: z.boolean(),
-                  })
-                  .strict(),
-                rawLogResourceUri: z.string().nullable(),
-                retryable: z.boolean(),
-                stage: z.enum(["pdf", "svg"]).optional(),
-              })
-              .strict(),
+            diagnostics: renderDiagnosticsSchema,
           })
           .strict(),
       ),

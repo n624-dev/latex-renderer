@@ -1465,6 +1465,77 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("replays a render across database reopen until 24 hours from acceptance", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const acceptedAt = Date.parse("2026-08-12T12:00:00.000Z");
+    vi.setSystemTime(acceptedAt);
+    const fixture = await createFixture(undefined, false, ORIGIN, true);
+    const input = {
+      inlineSource: "\\documentclass{article}",
+      idempotencyKey: "render-replay-deadline-001",
+    };
+    let database = fixture.database;
+    let { app, oauth } = fixture;
+    let id = 0;
+    const submit = () =>
+      callTool(app, issueAccessToken(oauth), ++id, "create_render", input);
+    const reopen = () => {
+      database.close();
+      databases.splice(databases.indexOf(database), 1);
+      database = new RendererDatabase(
+        join(fixture.storage, "renderer.sqlite3"),
+      );
+      databases.push(database);
+      database.migrate();
+      ({ app, oauth } = remoteFixtureServices(
+        database,
+        fixture.storage,
+        ORIGIN,
+      ));
+    };
+    const work = () => ({
+      jobs: database.raw
+        .prepare("SELECT id, reserved_output_bytes FROM jobs")
+        .all(),
+      sources: database.raw.prepare("SELECT id FROM sources").all(),
+      queued: database.raw
+        .prepare(
+          "SELECT target_id FROM audit_logs WHERE action='remote_mcp.render.queued'",
+        )
+        .all(),
+    });
+
+    const accepted = await submit();
+    const jobId = contentIdentifier(accepted, "Job ID", /^job_[a-f0-9]{32}$/);
+    const original = work();
+    expect(original.jobs.map(({ id }) => id)).toEqual([jobId]);
+    expect(original.jobs[0]?.reserved_output_bytes).toBeGreaterThan(0);
+    expect(original.sources).toHaveLength(1);
+    expect(original.queued).toEqual([{ target_id: jobId }]);
+
+    const deadline = acceptedAt + 24 * 60 * 60 * 1_000;
+    vi.setSystemTime(deadline - 1);
+    reopen();
+    expect((await submit()).result.structuredContent).toEqual(
+      accepted.result.structuredContent,
+    );
+    expect(work()).toEqual(original);
+
+    vi.setSystemTime(deadline + 1);
+    reopen();
+    database.security.deleteExpiredIdempotency(new Date().toISOString());
+    const expired = await submit();
+    expect(expired.result).toMatchObject({
+      isError: true,
+      structuredContent: {
+        success: false,
+        error: { code: "IDEMPOTENCY_EXPIRED", status: 410 },
+      },
+    });
+    expect(contentText(expired)).toMatch(/replay window has expired/i);
+    expect(work()).toEqual(original);
+  });
+
   it.each(["latest", "fixed"] as const)(
     "records the %s date on a new retry and preserves it on retransmission",
     async (mode) => {

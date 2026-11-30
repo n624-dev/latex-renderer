@@ -9,6 +9,7 @@ import {
   rendererApiAuthoringRoutes,
   pdfInspectionToolResult,
   rendererApiAuthoringTools,
+  renderDiagnosticsText,
   savedRevisionFileTools,
   type RendererApiAuthoringTool,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -393,6 +394,11 @@ function registerAuthoringTools(
               ? ["Entrypoint inspection was truncated."]
               : []),
           ].join(" ");
+          const diagnostics =
+            structuredContent.operation === "get_render_diagnostics" &&
+            structuredContent.result !== undefined
+              ? renderDiagnosticsText(structuredContent.result.diagnostics)
+              : undefined;
           return {
             content: [
               {
@@ -416,6 +422,7 @@ function registerAuthoringTools(
                         diff.text,
                       ].join("\n")
                     : (pageStates ??
+                      diagnostics ??
                       (requirementsSummary || `${definition.title} completed.`)),
               },
               ...(connection === undefined

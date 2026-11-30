@@ -16,6 +16,7 @@ const [
   svgExit = "0",
   previewPage = "0",
   lazyPreviews = "0",
+  compileLogPath = "",
 ] = process.argv.slice(2);
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
@@ -37,9 +38,15 @@ if (mode === "preview") {
   process.exit(0);
 }
 const source = await readFile(join(input, entrypoint), "utf8");
+const compileLog = compileLogPath
+  ? await readFile(compileLogPath, "utf8")
+  : undefined;
 console.log("RENDERER_METRIC stage=setup elapsed_seconds=0");
 if (mode !== "svg" && Number(svgExit) !== 0) {
-  await writeFile(join(output, "compile.log"), "Deterministic PDF failure\n");
+  await writeFile(
+    join(output, "compile.log"),
+    compileLog ?? "Deterministic PDF failure\n",
+  );
   process.exit(Number(svgExit));
 }
 const pages = Number(/% pipeline-pages: ([1-3])/.exec(source)?.[1]);
@@ -113,7 +120,8 @@ if (mode === "pdf")
   );
 await writeFile(
   join(output, "compile.log"),
-  "Output written on result.pdf\nRENDERER_METRIC stage=preview elapsed_seconds=999\nRENDERER_BOUNDARY stage=preview epoch_seconds=0 memory_peak_bytes=0 oom_kill=0 cpu_usage_usec=0 io_read_write_bytes=0:0 sampled_temporary_bytes=0 sampled_memory_anon_file_shmem_bytes=0:0:0\n",
+  compileLog ??
+    "Output written on result.pdf\nRENDERER_METRIC stage=preview elapsed_seconds=999\nRENDERER_BOUNDARY stage=preview epoch_seconds=0 memory_peak_bytes=0 oom_kill=0 cpu_usage_usec=0 io_read_write_bytes=0:0 sampled_temporary_bytes=0 sampled_memory_anon_file_shmem_bytes=0:0:0\n",
 );
 if (lazyPreviews === "1")
   await writeFile(
