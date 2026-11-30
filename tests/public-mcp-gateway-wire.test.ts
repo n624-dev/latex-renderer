@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -510,6 +510,64 @@ describe("public gateway wire", () => {
     expect(allowed.result.structuredContent).toMatchObject({ success: true, result: { topic: "remote" } });
   });
 
+  it("preserves unmarked resumable uploads through malformed and staged completions", async () => {
+    await using fixture = await rendererFixture();
+    const { database, renders, storage, userId } = fixture;
+    const identity = { userId, scopes: ["mcp:render"] } as const;
+    const handler = createRemoteMcpHandler(renders, "test");
+    const complete = async (
+      name: "import_source_attachment" | "request_attached_pdf_inspection",
+      args: Record<string, unknown>,
+    ) => {
+      const response = await dispatchRelayOperation({
+        handler,
+        publicOrigin: "https://renderer.example.com",
+        userId,
+        scopes: identity.scopes,
+        clientId: "test-relay",
+        operation: { method: "tools/call", name, arguments: args },
+        signal: new AbortController().signal,
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()) as ToolReply;
+    };
+
+    const zip = sourceLimitZip(4);
+    const sha256 = createHash("sha256").update(zip).digest("hex");
+    const { uploadId } = await renders.beginSourceUpload(identity, zip.length, sha256);
+    const firstChunk = zip.subarray(0, 64);
+    await renders.uploadSourceChunk(identity, uploadId, 0, firstChunk.toString("base64"));
+    const reserved = database.sources.get(uploadId);
+    expect(reserved).toMatchObject({ status: "uploading", upload_received_bytes: 64 });
+    const chunkPath = join(storage, "sources", uploadId, ".chunks", "0");
+
+    expect(await complete("import_source_attachment", {
+      stagedFiles: [{ file_id: uploadId, file_name: "main.tex" }],
+      paths: ["../main.tex"],
+      idempotencyKey: "malformed-completion",
+    })).toMatchObject({
+      result: { structuredContent: { error: { code: "ZIP_DOT_PATH" } } },
+    });
+    expect(database.sources.get(uploadId)).toEqual(reserved);
+    expect(await readFile(chunkPath)).toEqual(firstChunk);
+
+    await renders.uploadSourceChunk(identity, uploadId, 64, zip.subarray(64).toString("base64"));
+    expect(await complete("request_attached_pdf_inspection", {
+      stagedFile: { file_id: uploadId },
+      idempotencyKey: "unmarked-completion",
+    })).toMatchObject({
+      result: { structuredContent: { error: { code: "SOURCE_UPLOAD_MISMATCH" } } },
+    });
+    expect(database.sources.get(uploadId)).toMatchObject({
+      status: "uploading",
+      upload_received_bytes: zip.length,
+      native_attachment: 0,
+    });
+    expect(await renders.finalizeSourceUpload(identity, uploadId)).toMatchObject({
+      id: uploadId, status: "ready", sha256,
+    });
+  });
+
   it.each(["https", "agent"] as const)(
     "streams native ZIP, loose files and PDF through the %s dispatch path with bound completion",
     async (kind) => {
@@ -654,6 +712,7 @@ describe("public gateway wire", () => {
         resultType: "upload_required",
         uploads: [{ fileId: file.id, credentials: "omit" }],
       });
+      expect(database.sources.list()).toMatchObject([{ native_attachment: 1 }]);
       const url = result.uploads[0]?.url ?? "";
       expect(new URL(url).origin).toBe(origin);
       const second = { ...params, requestState: result.requestState };
@@ -763,9 +822,10 @@ describe("public gateway wire", () => {
       expect(await readdir(join(fixture.storage, "sources"))).toEqual(beforeDirectories);
       database.sources.discardReservation(blocker.uploadId);
       const batch = await rpc<Handshake>(toolsCall, loose);
-      const batchIds = database.sources.list()
-        .filter((source) => !beforeBatch.some(({ id }) => id === source.id))
-        .map(({ id }) => id);
+      const stagedBatch = database.sources.list()
+        .filter((source) => !beforeBatch.some(({ id }) => id === source.id));
+      expect(stagedBatch).toMatchObject([{ native_attachment: 1 }, { native_attachment: 1 }]);
+      const batchIds = stagedBatch.map(({ id }) => id);
       expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(quota);
       database.sources.discardReservation(filler.uploadId);
       expect(batch.result.uploads).toMatchObject([{ fileId: "tex" }, { fileId: "style" }]);

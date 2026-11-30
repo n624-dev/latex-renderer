@@ -1051,6 +1051,35 @@ function alignNumberedColumns(
 }
 
 describe("numbered SQL application lifecycle", () => {
+  it("preserves an in-flight chunk upload as unmarked when upgrading from schema 36", () => {
+    using db = new DatabaseSync(":memory:");
+    for (const sql of numberedSql.slice(0, 36)) db.exec(sql);
+    insertUser(db, "user_upload", null, "upload@example.test");
+    db.exec(`
+      INSERT INTO sources (
+        id, owner_user_id, size, sha256, storage_key, status, created_at,
+        updated_at, expires_at, dedupe_eligible, upload_received_bytes
+      ) VALUES (
+        'source_upload', 'user_upload', 8, printf('%064d',0),
+        'sources/source_upload/source.zip', 'uploading',
+        '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:15:00Z', 0, 3
+      );
+    `);
+
+    applyDatabaseMigrations(db);
+
+    expect(db.prepare(`
+      SELECT status, dedupe_eligible, upload_received_bytes, native_attachment
+      FROM sources WHERE id='source_upload'
+    `).get()).toEqual({
+      status: "uploading",
+      dedupe_eligible: 0,
+      upload_received_bytes: 3,
+      native_attachment: 0,
+    });
+    expect(db.prepare("SELECT 1 FROM schema_migrations WHERE version=37").get()).toBeDefined();
+  });
+
   it.each(
     Array.from({ length: latestDatabaseMigration + 1 }, (_, version) => ({
       version,

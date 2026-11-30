@@ -230,6 +230,17 @@ Rebuilds the Project revision key to include the optional authoring profile. Exi
 
 Stop SQLite writers and take a WAL-consistent backup before applying the migration. Verify schema 36 and SQLite foreign-key integrity. Previous versions reject schema 36. Restore the pre-migration backup for downgrade.
 
+## Migration 037: Native attachment reservations
+
+Adds a marker for new native attachment reservations. Existing reservations
+retain their upload progress and remain unmarked, including any native intake
+that was still pending at upgrade. Restart those native intakes after upgrading.
+Ordinary resumable uploads can continue using their existing upload IDs.
+
+Deploy after the backup, restore test and migration preflight. Verify schema
+37. Previous versions reject this schema, so downgrades require restoring the
+pre-migration backup.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

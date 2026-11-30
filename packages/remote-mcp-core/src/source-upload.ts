@@ -89,7 +89,7 @@ export class RemoteSourceUploads {
       identity.userId,
       { expectedBytes, sha256 },
       [],
-      nativeAttachment ? NATIVE_ATTACHMENT_UPLOAD_MS : SOURCE_UPLOAD_MS,
+      nativeAttachment,
     );
     return upload;
   }
@@ -104,7 +104,7 @@ export class RemoteSourceUploads {
     if (!first || inputs.length < 2 || inputs.length > 10)
       throw new AppError("SOURCE_UPLOAD_COUNT", "Supply between two and ten attachments", 400);
     for (const input of inputs) this.validateUpload(input);
-    return this.reserveUploads(identity.userId, first, rest, NATIVE_ATTACHMENT_UPLOAD_MS);
+    return this.reserveUploads(identity.userId, first, rest, true);
   }
 
   private validateUpload({ expectedBytes, sha256 }: UploadRequest): void {
@@ -130,12 +130,16 @@ export class RemoteSourceUploads {
     ownerUserId: string,
     first: UploadRequest,
     rest: readonly UploadRequest[],
-    lifetime: number,
+    nativeAttachment: boolean,
   ): Promise<[RemoteSourceUpload, ...RemoteSourceUpload[]]> {
+    const lifetime = nativeAttachment
+      ? NATIVE_ATTACHMENT_UPLOAD_MS
+      : SOURCE_UPLOAD_MS;
     const timestamp = nowIso();
     const expiresAt = new Date(Date.parse(timestamp) + lifetime).toISOString();
     const reservation = ({ expectedBytes, sha256 }: UploadRequest) => ({
       chunkUpload: true as const,
+      nativeAttachment,
       sourceId: newId("source"),
       ownerUserId,
       size: expectedBytes,
@@ -192,9 +196,18 @@ export class RemoteSourceUploads {
   ): Promise<void> {
     requireScope(identity.scopes, "mcp:render");
     const source = this.sources.assertOwnedSource(identity.userId, uploadId);
-    if (source.status !== "uploading" || source.expires_at <= nowIso() ||
-      source.upload_received_bytes !== source.size || source.size > maxBytes)
-      throw new AppError("SOURCE_UPLOAD_MISMATCH", "Attachment is incomplete, expired or exceeds the limit", 422);
+    if (
+      source.native_attachment !== 1 ||
+      source.status !== "uploading" ||
+      source.expires_at <= nowIso() ||
+      source.upload_received_bytes !== source.size ||
+      source.size > maxBytes
+    )
+      throw new AppError(
+        "SOURCE_UPLOAD_MISMATCH",
+        "A complete, unexpired native attachment within the size limit is required",
+        422,
+      );
     await assembleUploadChunks(this.sourceUploadChunkRoot(source), path, source.size);
     if (await sha256File(path) !== source.sha256)
       throw new AppError("SOURCE_UPLOAD_MISMATCH", "Attachment SHA-256 does not match", 422);
@@ -208,7 +221,7 @@ export class RemoteSourceUploads {
       const source = this.database.sources.getOwned(uploadId, identity.userId);
       if (
         source?.status !== "uploading" ||
-        source.dedupe_eligible !== 0 ||
+        source.native_attachment !== 1 ||
         this.database.sources.blockingReferenceCount(uploadId) !== 0
       )
         return undefined;
