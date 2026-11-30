@@ -59,13 +59,16 @@ run the subcommand. Use `jobs render-targets` to look up the render API key ID.
 ```bash
 latex-render-admin sources create ./project.zip --key key_... --yes --json
 latex-render-admin sources create ./project --key key_... --render --entrypoint reports/main.tex --svg --idempotency-key example-render-20261128 --yes --json
-latex-render-admin sources render source_... --api-key-id key_... --entrypoint reports/main.tex --yes
+latex-render-admin jobs render-capabilities --json
+latex-render-admin sources render source_... --api-key-id key_... --entrypoint reports/main.tex --engine xelatex --yes
 ```
 
 `--key` is required for every registration. Its user owns the Source from the
 start, and its service account authorizes the upload. Add `--render` to queue a
-Job. The default entrypoint is `main.tex` and `--svg` adds SVG output alongside
-PDF. The result contains `sourceId` and includes `jobId` when a Job is queued.
+Job. The default entrypoint is `main.tex`, the default engine is LuaLaTeX, and
+`--svg` adds SVG output alongside PDF. Use `--engine` on either render path
+to select an engine listed by `jobs render-capabilities`. The result contains
+`sourceId` and includes `jobId` when a Job is queued.
 If rendering fails after registration, the command exits with an error and
 still prints `sourceId`. Repeat the same command with the same
 `--idempotency-key` to reuse its reservation and Job while the requests are

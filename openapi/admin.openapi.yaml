@@ -330,6 +330,33 @@ paths:
                     items: { $ref: "#/components/schemas/RenderTarget" }
                   sourceLimits: { $ref: "#/components/schemas/SourceLimits" }
         default: { $ref: "#/components/responses/Error" }
+  /jobs/render-capabilities:
+    get:
+      x-admin-cli: [jobs render-capabilities]
+      summary: List supported TeX engines and verified outputs for the current Runtime
+      description: Requires an administrator session or an admin API key with `admin:jobs:write`. If the Runtime inventory cannot be verified, the server reports LuaLaTeX with unknown verification and omits per-engine output support.
+      responses:
+        "200":
+          description: Engine capabilities used by the administrator render workflow
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [engines, engineVerification]
+                properties:
+                  engines: { type: array, items: { $ref: "#/components/schemas/AdminRenderEngine" } }
+                  engineVerification: { enum: [verified, unknown] }
+                  engineOutputs:
+                    type: array
+                    items:
+                      type: object
+                      required: [engine, pdf, svg, placement]
+                      properties:
+                        engine: { $ref: "#/components/schemas/AdminRenderEngine" }
+                        pdf: { type: boolean }
+                        svg: { type: boolean }
+                        placement: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
   /jobs/render-tickets:
     post:
       x-admin-cli: { reason: Web submits directly from a ZIP or from a Source selected in the UI }
@@ -346,7 +373,7 @@ paths:
       responses:
         "201": { $ref: "#/components/responses/AdminRenderTicket" }
         "200": { $ref: "#/components/responses/AdminRenderTicket" }
-        "409": { $ref: "#/components/responses/Error", description: "The render identity or Source is unavailable, or the request conflicts" }
+        "409": { $ref: "#/components/responses/Error", description: "The render identity, engine, or Source is unavailable, or the request conflicts" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Idempotent Job no longer exists" }
         "410": { $ref: "#/components/responses/Error", description: "Original upload reservation expired" }
@@ -372,7 +399,7 @@ paths:
         "201": { $ref: "#/components/responses/AdminSourceTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Idempotent Source no longer exists" }
-        "409": { $ref: "#/components/responses/Error", description: "Render identity unavailable or reservation conflict" }
+        "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, or reservation conflict" }
         "410": { $ref: "#/components/responses/Error", description: "Original Source reservation is no longer usable" }
         "429": { $ref: "#/components/responses/Error", description: "Storage quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable" }
@@ -678,7 +705,7 @@ paths:
         "201": { $ref: "#/components/responses/SourceRenderTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Idempotent Job no longer exists" }
-        "409": { $ref: "#/components/responses/Error", description: "Source or render identity unavailable or idempotency key conflicts" }
+        "409": { $ref: "#/components/responses/Error", description: "Source, render identity, or engine unavailable, or idempotency key conflicts" }
         "422": { $ref: "#/components/responses/Error", description: "Invalid or missing entrypoint" }
         "429": { $ref: "#/components/responses/Error", description: "Render quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable" }
@@ -1813,6 +1840,9 @@ components:
         apiKeyId: { type: string, minLength: 1, maxLength: 128 }
         size: { type: integer, minimum: 1 }
         sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        engine:
+          description: Optional render precondition. If the verified Runtime lacks this engine, a fresh render is rejected before Source reservation.
+          $ref: "#/components/schemas/AdminRenderEngine"
     BulkDeleteJobsRequest:
       type: object
       additionalProperties: false
