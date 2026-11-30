@@ -272,6 +272,7 @@ it.each([
   { action: "apply", receipt: "missing ID" },
   { action: "apply", receipt: "invalid JSON" },
   { action: "rollback", receipt: "usable ID" },
+  { action: "rollback", receipt: "lost response" },
 ] as const)(
   "recovers an unconfirmed $action receipt with $receipt",
   async ({ action, receipt }) => {
@@ -296,6 +297,7 @@ it.each([
           });
         case `/admin/api/v1/updates/${action}`:
           submissions++;
+          if (receipt === "lost response") return route.abort("connectionreset");
           if (receipt === "invalid JSON")
             return route.fulfill({
               status: 202,
@@ -367,6 +369,11 @@ it.each([
         await apply.evaluate((button: HTMLButtonElement) => button.click());
         await rollback.evaluate((button: HTMLButtonElement) => button.click());
         expect(await page.locator("dialog[open]").count()).toBe(0);
+
+        await page.reload();
+        await page.locator("#update-rollback:enabled").waitFor();
+        expect(await apply.isEnabled()).toBe(true);
+        expect(await warning.isVisible()).toBe(false);
       }
       expect(submissions).toBe(1);
     } finally {
@@ -375,6 +382,45 @@ it.each([
     }
   },
 );
+
+it("keeps rollback retryable after definite HTTP errors", async () => {
+  const errors = [
+    { status: 409, message: "An operation is already running" },
+    { status: 503, message: "Update Manager could not commit the operation" },
+  ];
+  let submissions = 0;
+  const page = await updatesPage("en", (route, path) => {
+    if (path === "/admin/api/v1/updates/state")
+      return route.fulfill({
+        json: {
+          activeOperationId: null,
+          previousReleaseId: "prior-release",
+          previousRollbackCompatible: true,
+        },
+      });
+    if (path === "/admin/api/v1/updates/rollback") {
+      const failure = errors[submissions++];
+      if (!failure) throw new Error("Unexpected extra rollback mutation");
+      const { status, message } = failure;
+      return route.fulfill({ status, json: { error: { message } } });
+    }
+  });
+  try {
+    await page.goto(`${origin}/admin/updates/?locale=en`);
+    await page.locator("#update-rollback").click();
+    await page.locator("dialog textarea").fill("Fixture rollback");
+    const submit = page.locator('dialog[open] button[type="submit"]');
+    for (const { message } of errors) {
+      await submit.click();
+      await page.locator("dialog[open] .dialog-error").getByText(message).waitFor();
+      expect(await submit.isEnabled()).toBe(true);
+      expect(await page.locator("#update-receipt-warning").isVisible()).toBe(false);
+    }
+    expect(submissions).toBe(errors.length);
+  } finally {
+    await page.close();
+  }
+});
 
 it("keeps stale update actions disabled through a failed refresh", async () => {
   const catalog = adminCatalog("en");

@@ -69,7 +69,7 @@ export function installAdmin(
 
   async function request(
     path: string,
-    { allowMalformedSuccessBody, ...options }: AdminRequestOptions = {},
+    { allowUnconfirmedOperationReceipt, ...options }: AdminRequestOptions = {},
     receiptGuidance?: string,
   ): Promise<unknown> {
     const method = options.method ?? "GET";
@@ -90,8 +90,12 @@ export function installAdmin(
     });
     if (receiptGuidance !== undefined)
       return readApiKeyReceipt(pending, readResponse, receiptGuidance);
-    const response = await pending;
-    if (allowMalformedSuccessBody && response.ok)
+    // The server may have accepted the operation before the connection failed.
+    const response = await (allowUnconfirmedOperationReceipt
+      ? pending.catch(() => null)
+      : pending);
+    if (response === null) return null;
+    if (allowUnconfirmedOperationReceipt && response.ok)
       return readResponse(response).catch(() => null);
     return readResponse(response);
   }

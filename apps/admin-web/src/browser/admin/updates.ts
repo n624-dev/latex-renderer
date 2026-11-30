@@ -91,7 +91,7 @@ async function postOperation<Path extends "apply" | "rollback">(
     const operation = await request(`/updates/${path}`, {
       method: "POST",
       ...jsonBody(input),
-      allowMalformedSuccessBody: true,
+      allowUnconfirmedOperationReceipt: true,
     });
     const id = updateReceiptId(operation);
     if (id !== null && isUpdateOperation(operation)) {

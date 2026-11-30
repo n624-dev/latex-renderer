@@ -3,7 +3,7 @@ import type { AdminMessage } from "../../admin-messages.js";
 import type { createControls } from "./controls.js";
 
 export interface AdminRequestOptions extends RequestInit {
-  allowMalformedSuccessBody?: boolean;
+  allowUnconfirmedOperationReceipt?: boolean;
 }
 
 export interface AdminIdentity {
