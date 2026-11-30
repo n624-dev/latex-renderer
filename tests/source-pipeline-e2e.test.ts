@@ -5,6 +5,7 @@ import {
 } from "../apps/renderer-worker/src/pdf-inspection.js";
 import {
   documentProbeSchema,
+  type DocumentProbe,
   type PdfInspectionInput,
 } from "../packages/contracts/src/index.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
@@ -24,6 +25,7 @@ import {
   inspectZipCandidates,
   zipStoredFiles,
 } from "../apps/admin-web/src/assets/render-script.js";
+import { collectDocumentRequirementsInventory } from "../deploy/scripts/document-requirements-inventory.mjs";
 import { diagnosticWriter } from "../deploy/scripts/service-diagnostics.mjs";
 import { describe, expect, it } from "vitest";
 import {
@@ -192,7 +194,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
   });
 
   it.skipIf(realPipelineImage === undefined)(
-    "inspects, crops and maps an exact PDF and probes a real font combination",
+    "inspects, crops and maps an exact PDF",
     async () => {
       const f = await sourcePipelineFixture();
       try {
@@ -350,58 +352,6 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         ).toMatchObject({
           state: "ready",
           report: { page: 2, mimeType: "image/jpeg" },
-        });
-
-        const input = documentProbeSchema.parse({
-          engine: "lualatex",
-          japanese: true,
-          font: "Harano Aji Mincho",
-          mathFont: "Latin Modern Math",
-          packages: ["amsmath"],
-          fontFaces: [
-            {
-              postScriptName: "LMRoman10-Bold",
-              characters: "A字\uFE0F",
-              math: true,
-            },
-            { postScriptName: "LatinModernMath-Regular", math: true },
-            { postScriptName: "RendererProbeMissing-Italic" },
-          ],
-        });
-        const probe = f.renders.documentProbe(identity, input);
-        expect(probe.state).toBe("queued");
-        const request = defined(
-          f.database.documentProbes.claim(
-            f.config.workerId,
-            new Date().toISOString(),
-          ),
-        );
-        await processDocumentProbe(f.database, f.config, request);
-        expect(f.renders.documentProbe(identity, input)).toMatchObject({
-          probeId: probe.probeId,
-          state: "ready",
-          code: "DOCUMENT_PROBE_COMPILED",
-          evidence: {
-            fontFaces: [
-              {
-                postScriptName: "LMRoman10-Bold",
-                load: "loaded",
-                mathSupport: "missing",
-                glyphs: [
-                  { codePoint: "U+0041", outcome: "rendered" },
-                  { codePoint: "U+5B57", outcome: "missing_glyph" },
-                  { codePoint: "U+FE0F", outcome: "not_checked" },
-                ],
-              },
-              {
-                postScriptName: "LatinModernMath-Regular",
-                load: "loaded",
-                mathSupport: "present",
-                glyphs: [],
-              },
-              { load: "load_failed", glyphs: [] },
-            ],
-          },
         });
       } finally {
         await f.close();
@@ -698,38 +648,202 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
   );
 
   it.skipIf(realPipelineImage === undefined)(
-    "probes the same installed fontspec package on compatible and incompatible engines",
+    "checks installed requirements and measures document loading on the same pinned Runtime",
     async () => {
-      const f = await sourcePipelineFixture();
+      const f = await sourcePipelineFixture({}, { listenForHttp: false });
       try {
-        for (const [engine, state, code] of [
-          ["lualatex", "ready", "DOCUMENT_PROBE_COMPILED"],
-          ["pdflatex", "failed", "DOCUMENT_PROBE_DID_NOT_COMPILE"],
-        ] as const) {
-          const input = documentProbeSchema.parse({
-            engine,
-            documentClass: "article",
-            packages: ["fontspec"],
-          });
+        const runtimeDigest = defined(realPipelineImage);
+        expect(f.config.image).toBe(runtimeDigest);
+        const inventoryFile = defined(
+          await collectDocumentRequirementsInventory(
+            runtimeDigest,
+            (args: string[]) =>
+              execFileSync("docker", args, {
+                encoding: "utf8",
+                timeout: 30_000,
+                maxBuffer: 2 * 1024 * 1024 + 1,
+              }),
+          ),
+        );
+        const environment = join(f.root, "environment");
+        await mkdir(environment);
+        await writeFile(
+          join(environment, "document-requirements.json"),
+          inventoryFile,
+        );
+
+        const texRequirements = [
+          { kind: "class", name: "ltjsarticle" },
+          { kind: "package", name: "amsmath" },
+          { kind: "package", name: "fontspec" },
+          { kind: "package", name: "luatexja-fontspec" },
+          { kind: "package", name: "unicode-math" },
+          { kind: "distribution", name: "luatexja" },
+        ] as const;
+        const checks = [
+          ...texRequirements,
+          {
+            kind: "font",
+            name: "Harano Aji Mincho",
+            style: "Bold",
+            characters: "字",
+          },
+          { kind: "font", name: "Latin Modern Math", math: true },
+          { kind: "font", name: "Latin Modern Math", style: "Bold" },
+          { kind: "feature", name: "shell_escape" },
+        ] as const;
+        const inventory = await f.renders.documentRequirements(
+          pdfTestIdentity,
+          "lualatex",
+          checks,
+        );
+        expect(inventory).toMatchObject({
+          runtimeDigest,
+          engine: "lualatex",
+          inventoryVersion: 1,
+          items: [
+            ...texRequirements.map(({ kind, name }) => ({
+              kind,
+              canonicalName: name,
+              state: "installed",
+              loadable: "not_checked",
+              evidence: "runtime_inventory",
+            })),
+            {
+              kind: "font",
+              state: "installed",
+              loadable: "not_checked",
+              evidence: "fontconfig_face_and_charset",
+              missingCodePoints: [],
+            },
+            { kind: "font", state: "installed", mathSupport: "not_checked" },
+            { kind: "font", state: "missing_style", loadable: "not_checked" },
+            {
+              kind: "feature",
+              state: "unsupported_by_sandbox",
+              evidence: "sandbox_policy",
+            },
+          ],
+        });
+        const probe = async (input: DocumentProbe) => {
           const started = f.renders.documentProbe(pdfTestIdentity, input);
-          expect(started.state).toBe("queued");
+          expect(started).toMatchObject({ state: "queued", runtimeDigest });
           const request = defined(
             f.database.documentProbes.claim(
               f.config.workerId,
               new Date().toISOString(),
             ),
           );
+          expect(request).toMatchObject({
+            id: started.probeId,
+            runtime_image: runtimeDigest,
+          });
           await processDocumentProbe(f.database, f.config, request);
-          expect(f.renders.documentProbe(pdfTestIdentity, input)).toMatchObject(
-            {
-              probeId: started.probeId,
-              runtimeDigest: started.runtimeDigest,
-              state,
-              code,
-            },
+          const finished = f.renders.documentProbe(pdfTestIdentity, input);
+          expect(finished).toMatchObject({
+            probeId: started.probeId,
+            runtimeDigest,
+            requestFingerprint: started.requestFingerprint,
+            scope: "isolated_synthetic_document",
+          });
+          const { state, code, evidence, scope, requestFingerprint } = finished;
+          return { input, state, code, evidence, scope, requestFingerprint };
+        };
+        const japanese = await probe(
+          documentProbeSchema.parse({
+            engine: "lualatex",
+            documentClass: "ltjsarticle",
+            japanese: true,
+            font: "Harano Aji Mincho",
+            mathFont: "Latin Modern Math",
+            packages: ["amsmath"],
+            fontFaces: [
+              { postScriptName: "HaranoAjiMincho-Bold", characters: "字" },
+              {
+                postScriptName: "LMRoman10-Bold",
+                characters: "A字\uFE0F",
+                math: true,
+              },
+              { postScriptName: "LatinModernMath-Regular", math: true },
+              { postScriptName: "RendererProbeMissing-Bold" },
+            ],
+          }),
+        );
+        expect(japanese).toMatchObject({
+          state: "ready",
+          code: "DOCUMENT_PROBE_COMPILED",
+          evidence: {
+            outcome: "compiled",
+            fontFaces: [
+              {
+                postScriptName: "HaranoAjiMincho-Bold",
+                load: "loaded",
+                glyphs: [{ codePoint: "U+5B57", outcome: "rendered" }],
+              },
+              {
+                postScriptName: "LMRoman10-Bold",
+                load: "loaded",
+                mathSupport: "missing",
+                glyphs: [
+                  { codePoint: "U+0041", outcome: "rendered" },
+                  { codePoint: "U+5B57", outcome: "missing_glyph" },
+                  { codePoint: "U+FE0F", outcome: "not_checked" },
+                ],
+              },
+              {
+                postScriptName: "LatinModernMath-Regular",
+                load: "loaded",
+                mathSupport: "present",
+                glyphs: [],
+              },
+              {
+                postScriptName: "RendererProbeMissing-Bold",
+                load: "load_failed",
+                glyphs: [],
+              },
+            ],
+          },
+        });
+        const fontspec = { documentClass: "article", packages: ["fontspec"] };
+        const compatible = await probe(
+          documentProbeSchema.parse({ ...fontspec, engine: "lualatex" }),
+        );
+        expect(compatible).toMatchObject({
+          state: "ready",
+          evidence: { outcome: "compiled" },
+        });
+        const incompatible = await probe(
+          documentProbeSchema.parse({ ...fontspec, engine: "pdflatex" }),
+        );
+        expect(incompatible).toMatchObject({
+          state: "failed",
+          evidence: { outcome: "load_failed" },
+        });
+        expect(
+          f.database.raw
+            .prepare(`SELECT (SELECT count(*) FROM jobs) AS jobs,
+                             (SELECT count(*) FROM projects) AS projects,
+                             (SELECT count(*) FROM sources) AS sources`)
+            .get(),
+        ).toMatchObject({ jobs: 0, projects: 0, sources: 0 });
+
+        const recordPath = process.env.DOCUMENT_REQUIREMENTS_EVIDENCE_PATH;
+        if (recordPath !== undefined) {
+          await writeFile(
+            recordPath,
+            JSON.stringify(
+              {
+                schemaVersion: 1,
+                runtimeDigest,
+                inventoryCheck: { requirements: checks, result: inventory },
+                syntheticProbes: [japanese, compatible, incompatible],
+              },
+              null,
+              2,
+            ) + "\n",
+            { flag: "wx" },
           );
         }
-        expect(f.database.jobs.countActive()).toBe(0);
       } finally {
         await f.close();
       }
@@ -1568,7 +1682,10 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           maxZipEntries,
           maxExtractedBytes,
         });
-        const local = await f.client.runAuthoringOperation("get_renderer_capabilities", {});
+        const local = await f.client.runAuthoringOperation(
+          "get_renderer_capabilities",
+          {},
+        );
         expect(local).toMatchObject({
           capabilities: {
             attachmentImport: false,
@@ -1588,7 +1705,10 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
             get_render_preview_pages: {
               status: "missing_scope",
               missingScopes: ["render:pdf:inspect"],
-              alternative: { surface: "local_mcp", tools: ["download_render_artifacts"] },
+              alternative: {
+                surface: "local_mcp",
+                tools: ["download_render_artifacts"],
+              },
             },
             import_source_attachment: {
               status: "local_unsupported",
@@ -1596,18 +1716,35 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
             },
           },
         });
-        f.database.raw.prepare(
-          "UPDATE api_keys SET scopes_json=? WHERE service_account_id='pipeline_account_0'",
-        ).run(JSON.stringify(["render:read:own", "render:draft:write", "render:pdf:inspect"]));
-        const restricted = await f.client.runAuthoringOperation("get_renderer_capabilities", {});
+        f.database.raw
+          .prepare(
+            "UPDATE api_keys SET scopes_json=? WHERE service_account_id='pipeline_account_0'",
+          )
+          .run(
+            JSON.stringify([
+              "render:read:own",
+              "render:draft:write",
+              "render:pdf:inspect",
+            ]),
+          );
+        const restricted = await f.client.runAuthoringOperation(
+          "get_renderer_capabilities",
+          {},
+        );
         expect(restricted).not.toHaveProperty("capabilities");
         expect(restricted).toMatchObject({
           operationAvailability: {
             get_render_diagnostics: {
               status: "server_storage_unavailable",
-              alternative: { surface: "local_mcp", tools: ["download_render_artifacts"] },
+              alternative: {
+                surface: "local_mcp",
+                tools: ["download_render_artifacts"],
+              },
             },
-            render_project_draft: { status: "missing_scope", missingScopes: ["render:create"] },
+            render_project_draft: {
+              status: "missing_scope",
+              missingScopes: ["render:create"],
+            },
             get_render_preview_pages: { status: "available" },
             import_source_attachment: {
               status: "local_unsupported",
@@ -1615,7 +1752,9 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
             },
           },
         });
-        await expect(f.client.sourceLimits()).rejects.toMatchObject({ code: "INSUFFICIENT_SCOPE" });
+        await expect(f.client.sourceLimits()).rejects.toMatchObject({
+          code: "INSUFFICIENT_SCOPE",
+        });
       } finally {
         await f.close();
       }
