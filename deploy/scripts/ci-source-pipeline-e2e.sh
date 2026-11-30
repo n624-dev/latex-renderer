@@ -11,8 +11,8 @@ sh deploy/scripts/ci-renderer-disk.sh before-source-pipeline-e2e 1
 corepack pnpm install --frozen-lockfile
 corepack pnpm --filter @latex-renderer/internal-api... \
   --filter @latex-renderer/renderer-worker... \
-  --filter @latex-renderer/remote-mcp-core... \
-  --filter @latex-renderer/mcp-core... \
+  --filter @latex-renderer/remote-mcp... \
+  --filter @latex-renderer/mcp-server... \
   --filter @latex-renderer/client-core... \
   --filter @latex-renderer/api-client... build
 SOURCE_PIPELINE_RENDERER_IMAGE="$image" \

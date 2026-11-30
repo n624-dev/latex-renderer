@@ -44,6 +44,7 @@ import {
   maxLocalPreviewDownloadPages,
   maxPreviewPagesPerRequest,
   maxPreviewSheetPages,
+  maxRenderLogWindowBytes,
   rendererMcpToolPolicies,
   type RendererMcpTool,
 } from "./renderer-mcp.js";
@@ -53,6 +54,12 @@ import {
   rendererMcpEnglishText,
   type RendererMcpTranslate,
 } from "./renderer-mcp-messages.js";
+export {
+  renderDiagnosticsText,
+  renderLogText,
+  safeMcpTextValue,
+  sanitizeMcpTextControls,
+} from "./render-diagnostics-text.js";
 
 export const mcpConnectionCapabilitiesSchema = z.strictObject({
   operations: z.array(z.string()),
@@ -426,6 +433,57 @@ export const authoringGuideToolDefinition = {
     openWorldHint: false,
   },
 };
+
+export const renderDiagnosticsSchema = z
+  .object({
+    jobId,
+    status: jobStatus,
+    engine: renderEngineSchema,
+    diagnostics: z.array(
+      z
+        .object({
+          severity: z.enum(["error", "warning"]),
+          type: z.string(),
+          file: z.string().nullable(),
+          line: z.number().int().nullable(),
+          column: z.number().int().nullable(),
+          message: z.string(),
+          logLine: z.number().int().positive().optional(),
+          messageTruncated: z.boolean().optional(),
+          tool: z.string().optional(),
+          texPass: texPassSchema.optional(),
+        })
+        .strict(),
+    ),
+    logExcerpt: z.string(),
+    coverage: z
+      .object({
+        parser: diagnosticCoverageSchema.nullable(),
+        storedItems: z.number().int().nonnegative(),
+        offset: z.number().int().nonnegative(),
+        nextOffset: z.number().int().nonnegative().nullable(),
+        storedListOmitted: z.number().int().nonnegative(),
+        logStatus: z.enum(["absent", "available", "unavailable"]),
+        logExcerptTruncated: z.boolean(),
+      })
+      .strict(),
+    rawLogResourceUri: z.string().nullable(),
+    retryable: z.boolean(),
+    stage: z.enum(["pdf", "svg"]).optional(),
+  })
+  .strict();
+
+export const renderLogSchema = z.strictObject({
+  jobId,
+  stage: z.enum(["pdf", "svg"]),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  startByte: z.number().int().nonnegative(),
+  endByte: z.number().int().nonnegative(),
+  totalBytes: z.number().int().nonnegative(),
+  startLine: z.number().int().positive().nullable(),
+  nextByte: z.number().int().nonnegative().nullable(),
+  text: z.string().max(maxRenderLogWindowBytes),
+});
 
 function rendererMcpRenderToolDefinitions(
   translate: RendererMcpTranslate,
@@ -1332,44 +1390,7 @@ function rendererMcpRenderToolDefinitions(
         "get_render_diagnostics",
         z
           .object({
-            diagnostics: z
-              .object({
-                jobId,
-                status: jobStatus,
-                engine: renderEngineSchema,
-                diagnostics: z.array(
-                  z
-                    .object({
-                      severity: z.enum(["error", "warning"]),
-                      type: z.string(),
-                      file: z.string().nullable(),
-                      line: z.number().int().nullable(),
-                      column: z.number().int().nullable(),
-                      message: z.string(),
-                      logLine: z.number().int().positive().optional(),
-                      messageTruncated: z.boolean().optional(),
-                      tool: z.string().optional(),
-                      texPass: texPassSchema.optional(),
-                    })
-                    .strict(),
-                ),
-                logExcerpt: z.string(),
-                coverage: z
-                  .object({
-                    parser: diagnosticCoverageSchema.nullable(),
-                    storedItems: z.number().int().nonnegative(),
-                    offset: z.number().int().nonnegative(),
-                    nextOffset: z.number().int().nonnegative().nullable(),
-                    storedListOmitted: z.number().int().nonnegative(),
-                    logStatus: z.enum(["absent", "available", "unavailable"]),
-                    logExcerptTruncated: z.boolean(),
-                  })
-                  .strict(),
-                rawLogResourceUri: z.string().nullable(),
-                retryable: z.boolean(),
-                stage: z.enum(["pdf", "svg"]).optional(),
-              })
-              .strict(),
+            diagnostics: renderDiagnosticsSchema,
           })
           .strict(),
       ),
@@ -1404,23 +1425,7 @@ function rendererMcpRenderToolDefinitions(
       ),
       outputSchema: operationOutput(
         "read_render_log",
-        z
-          .object({
-            log: z
-              .object({
-                jobId,
-                stage: z.enum(["pdf", "svg"]),
-                sha256: z.string(),
-                startByte: z.number().int().nonnegative(),
-                endByte: z.number().int().nonnegative(),
-                totalBytes: z.number().int().nonnegative(),
-                startLine: z.number().int().positive().nullable(),
-                nextByte: z.number().int().nonnegative().nullable(),
-                text: z.string(),
-              })
-              .strict(),
-          })
-          .strict(),
+        z.strictObject({ log: renderLogSchema }),
       ),
       annotations: {
         readOnlyHint: true,

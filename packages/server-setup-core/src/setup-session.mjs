@@ -102,7 +102,7 @@ export function createServerSetupSession(host, options = {}) {
         pending = pendingReview = pendingIngress = confirmation = null;
         phase = "editing";
         if (++reviews > 128) throw new ServerSetupSessionError("REVIEW_LIMIT");
-        let candidate;
+        let candidate, previous;
         try {
           if (
             options.preparation !== undefined &&
@@ -110,9 +110,9 @@ export function createServerSetupSession(host, options = {}) {
           )
             throw new Error("Owner preparation requires an existing host");
           if (options.patch) {
-            installed ??= readServerSetupReview(await host.current());
+            previous = installed ??= readServerSetupReview(await host.current());
             candidate = patchServerSetupReview(
-              installed,
+              previous,
               input,
               scope.split("-")[0],
               {
@@ -120,10 +120,8 @@ export function createServerSetupSession(host, options = {}) {
               },
             );
           } else {
-            const previous =
-              scope === "initial-prepared-host"
-                ? undefined
-                : (installed ?? readServerSetupReview(await host.current()));
+            if (scope !== "initial-prepared-host")
+              previous = installed ?? readServerSetupReview(await host.current());
             candidate = validateServerSetupReview(input, { previous });
           }
         } catch {
@@ -179,7 +177,7 @@ export function createServerSetupSession(host, options = {}) {
         } else pending = pendingReview = null;
         return {
           review: candidate,
-          readiness: reviewServerSetupReadiness(candidate),
+          readiness: reviewServerSetupReadiness(candidate, { previous }),
           confirmation,
           ...(wizard ? { wizard } : {}),
         };

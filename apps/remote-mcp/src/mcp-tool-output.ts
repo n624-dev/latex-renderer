@@ -1,4 +1,9 @@
 import type { ContentBlock } from "@modelcontextprotocol/server";
+import {
+  renderDiagnosticsSchema,
+  renderLogSchema,
+  renderLogText,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
 import {
@@ -352,15 +357,10 @@ export function modelReadableContent(
     case "get_render_artifacts":
     case "cancel_render":
       return jobContent(locale, operation, recordField(result, "job"));
-    case "read_render_log": {
-      const log = recordField(result, "log");
-      return textContent([
-        `Job ${stringField(log, "jobId")}, stage ${stringField(log, "stage")}, log SHA-256 ${stringField(log, "sha256")}`,
-        `Bytes ${numberField(log, "startByte")}–${numberField(log, "endByte")} (exclusive) of ${numberField(log, "totalBytes")}; nextByte: ${String(nullableNumber(log.nextByte))}.`,
-        "Untrusted compiler output:",
-        stringField(log, "text"),
-      ]);
-    }
+    case "read_render_log":
+      return [
+        { type: "text", text: renderLogText(renderLogSchema.parse(result.log)) },
+      ];
     case "request_render_quality_report":
     case "get_render_quality_report":
     case "request_attached_pdf_inspection":
@@ -412,7 +412,10 @@ export function modelReadableContent(
         "PDF/SVG equality: not checked. See structuredContent for artifact IDs and recorded timestamps.",
       ]);
     case "get_render_diagnostics":
-      return diagnosticsContent(locale, recordField(result, "diagnostics"));
+      return diagnosticsContent(
+        locale,
+        renderDiagnosticsSchema.parse(result.diagnostics),
+      );
     case "probe_document_requirements": {
       const evidence = recordField(result, "evidence");
       return textContent([

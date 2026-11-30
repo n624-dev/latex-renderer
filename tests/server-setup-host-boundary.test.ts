@@ -10,6 +10,7 @@ import {
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:https";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -60,9 +61,7 @@ afterEach(async () => {
 async function fixture() {
   // Do not create root files or relax /tmp's permissions for this test. The
   // injected trusted UID applies only to this pure read-only boundary check.
-  const root = await mkdtemp(
-    new URL("../.setup-ca-fixture-", import.meta.url).pathname,
-  );
+  const root = await mkdtemp(join(tmpdir(), "setup-ca-fixture-"));
   directories.push(root);
   for (
     let ancestor = dirname(root);

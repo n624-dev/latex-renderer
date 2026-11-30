@@ -122,6 +122,70 @@ describe("idempotency resource lifecycle", () => {
     }
   });
 
+  it("purges old Remote render keys and other expired keys in bounded batches", () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      database.migrate();
+      const now = "2026-09-08T00:00:00.000Z";
+      const store = (
+        actorType: string,
+        operation: string,
+        keyHash: string,
+        createdAt: string,
+        expiresAt: string,
+      ) =>
+        database.security.insertIdempotency({
+          actorType,
+          actorId: "owner",
+          operation,
+          keyHash,
+          requestHash: "request",
+          resourceId: "fixture",
+          responseCode: 202,
+          createdAt,
+          expiresAt,
+        });
+      const accepted = "2026-09-01T00:00:00.000Z";
+      const expired = "2026-09-02T00:00:00.000Z";
+      store("oauth", "remote_mcp.create_render", "create", accepted, expired);
+      store(
+        "oauth",
+        "remote_mcp.render_project_revision",
+        "revision",
+        accepted,
+        expired,
+      );
+      store("oauth", "remote_mcp.retry_render", "retry", accepted, expired);
+      store(
+        "oauth",
+        "remote_mcp.create_render",
+        "recent",
+        "2026-09-01T00:00:00.001Z",
+        "2026-09-02T00:00:00.001Z",
+      );
+      store(
+        "oauth",
+        "remote_mcp.apply_project_changes",
+        "edit",
+        accepted,
+        expired,
+      );
+      store("user", "render.retry", "local", accepted, expired);
+      store("user", "render.retry", "active", now, "2026-09-09T00:00:00.000Z");
+
+      expect(database.security.deleteExpiredIdempotency(now, 2)).toBe(4);
+      expect(database.security.deleteExpiredIdempotency(now, 2)).toBe(1);
+      expect(database.security.deleteExpiredIdempotency(now, 2)).toBe(0);
+      expect(
+        database.raw
+          .prepare("SELECT key_hash FROM idempotency_records ORDER BY key_hash")
+          .all(),
+      ).toEqual([{ key_hash: "active" }, { key_hash: "recent" }]);
+    } finally {
+      database.close();
+    }
+  });
+
   it("counts logically expired Sources until physical deletion completes", () => {
     const database = new RendererDatabase(":memory:");
     database.migrate();

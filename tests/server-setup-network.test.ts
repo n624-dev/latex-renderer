@@ -109,7 +109,11 @@ describe("read-only prepared-host network boundary", () => {
       },
     };
     const repair = new Script(
-      section("      const previousIngress =", "      const lanUnits =") +
+      section(
+        "      const previous =",
+        "      const lanUnits =",
+        source.indexOf("    async preflight(review, before, after)"),
+      ) +
         section(
           "      const ingressRepair =",
           "      if (review.deployment.ingress.mode",

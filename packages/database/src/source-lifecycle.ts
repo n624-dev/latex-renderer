@@ -30,6 +30,7 @@ type SourceReservation = {
 } & (
   | {
       chunkUpload?: never;
+      nativeAttachment?: never;
       serviceAccountId?: string;
       nonce: string;
       idempotency: {
@@ -45,6 +46,7 @@ type SourceReservation = {
     }
   | {
       chunkUpload: true;
+      nativeAttachment: boolean;
       serviceAccountId?: never;
       nonce?: never;
       idempotency?: never;

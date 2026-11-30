@@ -31,6 +31,7 @@ import {
   type PdfCropRequest,
 } from "@latex-renderer/contracts";
 import {
+  findOperationRequestRecord,
   operationRequest,
   sha256File,
   writeZipFiles,
@@ -50,6 +51,7 @@ import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { summarizeSource } from "./source-ingest.js";
 import {
   findRemoteOperationRequest,
+  projectActor,
   recordRemoteOperationRequest,
 } from "./operation-policy.js";
 
@@ -58,7 +60,15 @@ type Attachment = {
   file_id: string;
   file_name?: string | undefined;
 };
-type ReadStagedAttachment = (uploadId: string, path: string, maxBytes: number) => Promise<void>;
+export type ReadStagedAttachment = (
+  uploadId: string,
+  path: string,
+  maxBytes: number,
+) => Promise<void>;
+type LooseAttachmentPlacement = {
+  entrypoint: string;
+  receipts: { originalName: string | null; path: string; sha256: string }[];
+};
 
 export type SourceAttachmentInput = {
   file?: Attachment | undefined;
@@ -151,6 +161,27 @@ export class RemoteAttachments {
         "Attachment import is not configured for this connection",
         501,
       );
+    // Native retries have the same upload IDs even after the chunks are gone.
+    const stagedRequest = readStaged &&
+      operationRequest("remote_mcp.import_staged_source_attachment", idempotencyKey, input);
+    const replayStaged = () => {
+      if (!stagedRequest) return undefined;
+      const accepted = findOperationRequestRecord(
+        this.database,
+        projectActor(identity),
+        stagedRequest,
+        nowIso(),
+      );
+      if (!accepted) return undefined;
+      const source = this.sources.resolveOwnedSource(
+        identity.userId,
+        accepted.resourceId,
+      );
+      const placement = JSON.parse(accepted.responseJson ?? "{}") as LooseAttachmentPlacement;
+      return { source: summarizeSource(this.database, source, null), ...placement };
+    };
+    const stagedReplay = replayStaged();
+    if (stagedReplay) return stagedReplay;
     if (this.attachmentImportsInFlight >= 2)
       throw new AppError(
         "ATTACHMENT_IMPORT_BUSY",
@@ -211,7 +242,25 @@ export class RemoteAttachments {
         return source;
       };
       const replay = findReplay(nowIso());
-      if (replay) return result(replay);
+      if (replay) {
+        // A completion recorded before native reservations were discarded
+        // can still be verified from the original chunks on its first retry.
+        if (stagedRequest)
+          return this.database.transaction(() => {
+            const existing = replayStaged();
+            if (existing) return existing;
+            recordRemoteOperationRequest(
+              this.database,
+              identity.userId,
+              stagedRequest,
+              replay.id,
+              nowIso(),
+              loose,
+            );
+            return result(replay);
+          });
+        return result(replay);
+      }
       assertSourceWritable(this.database);
       const validated = await validateAndExtract(
         archive,
@@ -227,7 +276,7 @@ export class RemoteAttachments {
           validated.paths,
           (sourceId) => {
             const timestamp = nowIso();
-            accepted = findReplay(timestamp)?.id;
+            accepted = replayStaged()?.source.id ?? findReplay(timestamp)?.id;
             if (accepted !== undefined && accepted !== sourceId)
               throw new AppError(
                 "ATTACHMENT_REPLAY",
@@ -238,7 +287,7 @@ export class RemoteAttachments {
               recordRemoteOperationRequest(
                 this.database,
                 identity.userId,
-                request,
+                stagedRequest ?? request,
                 sourceId,
                 timestamp,
                 loose,
@@ -256,6 +305,11 @@ export class RemoteAttachments {
           throw error;
         });
       return result(source);
+    } catch (error) {
+      // Another completion may have published the result and removed the chunks.
+      const replay = replayStaged();
+      if (replay) return replay;
+      throw error;
     } finally {
       try {
         if (root !== undefined)
@@ -272,7 +326,7 @@ export class RemoteAttachments {
     root: string,
     archive: string,
     readStaged?: ReadStagedAttachment,
-  ) {
+  ): Promise<LooseAttachmentPlacement> {
     const limits = this.sources.zipLimits();
     if (files.length > Math.min(limits.maxFiles, limits.maxEntries))
       throw new AppError(
@@ -323,11 +377,7 @@ export class RemoteAttachments {
     let remaining = limits.maxExtractedBytes;
     const signal = AbortSignal.timeout(30_000);
     const entries: { path: string; absolutePath: string; size: number }[] = [];
-    const receipts: {
-      originalName: string | null;
-      path: string;
-      sha256: string;
-    }[] = [];
+    const receipts: LooseAttachmentPlacement["receipts"] = [];
     for (const { file, originalName, path } of placements) {
       const absolutePath = join(root, `file-${entries.length}`);
       const maxBytes = Math.min(remaining, limits.maxFileBytes);

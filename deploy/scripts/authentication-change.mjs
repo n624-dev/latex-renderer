@@ -21,7 +21,6 @@ import { setupManagerUnits } from "./server-setup-units.mjs";
 import { backupTimer } from "./backup-schedule.mjs";
 import {
   backupPreflightEnvironment,
-  backupPreflightFromEnvironment,
   DEFAULT_BACKUP_PREFLIGHT,
 } from "../../packages/server-setup-core/src/backup-preflight.mjs";
 import {
@@ -71,38 +70,53 @@ export function serverSetupConsumerUnits(contents) {
     : cloudflareServerSetupUnits;
 }
 export const serverSetupManagerUnits = setupManagerUnits;
-const workerOrHttpPolicy = new Set([
-  "sourceTreeMaxBytes", "sourceTreeUserMaxBytes", "sourceTreeTtlSeconds",
-  "draftWorkCacheBytes", "draftPreviewSupersedeAfterSeconds",
-  "artifactRetentionHours", "relayClockSkewMs", "adminApiWriteEnabled",
-]);
+const workerUnit = "latex-renderer-worker.service";
+const operatorConsumers = {
+  sourceTreeMaxBytes: [workerUnit],
+  sourceTreeUserMaxBytes: [workerUnit],
+  sourceTreeTtlSeconds: [workerUnit],
+  draftWorkCacheBytes: [workerUnit],
+  draftPreviewSupersedeAfterSeconds: [workerUnit],
+  artifactRetentionHours: [
+    workerUnit,
+    ...authenticationUnits,
+    "latex-renderer-api.service",
+    "latex-renderer-internal-api.service",
+    "latex-renderer-standalone-gateway.service", // Requires the Internal API.
+  ],
+  relayClockSkewMs: ["latex-renderer-remote-mcp.service"],
+  adminApiWriteEnabled: ["latex-renderer-admin-api.service"],
+};
 
 export function serverSetupChangeUnits(before, after) {
-  const preflight = (contents) => ({
-    ...DEFAULT_BACKUP_PREFLIGHT,
-    ...backupPreflightFromEnvironment(parseEnvironmentFile(contents)),
-  });
-  if (before !== after) {
-    const previous = importServerSetupReview(before);
-    const target = importServerSetupReview(after);
-    if (
-      sameServerSetupReview(previous, {
-        ...target,
-        backupSchedule: previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
-        backupPreflight: preflight(before),
-        operator: {
-          ...target.operator,
-          ...Object.fromEntries(Object.entries(operatorSettingValues(previous.operator))
-            .filter(([name]) => !workerOrHttpPolicy.has(name))),
-        },
-      })
-    )
-      return [];
-  }
   const units = serverSetupConsumerUnits(before);
-  return serverIdleChanged(before, after)
-    ? [...serverSetupManagerUnits, ...units]
-    : units;
+  if (before === after) return units;
+  if (serverIdleChanged(before, after))
+    return [...serverSetupManagerUnits, ...units];
+
+  const previous = importServerSetupReview(before);
+  const target = importServerSetupReview(after);
+  if (!sameServerSetupReview(
+    previous,
+    {
+      ...target,
+      backupSchedule: previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
+      backupPreflight: previous.backupPreflight ?? DEFAULT_BACKUP_PREFLIGHT,
+      operator: previous.operator ?? {},
+    },
+    { snapshots: true },
+  ))
+    return units;
+
+  // Compare complete EnvironmentFiles so a removed override uses its default.
+  const previousPolicy = operatorSettingValues(previous.operator);
+  const targetPolicy = operatorSettingValues(target.operator);
+  const affected = new Set(
+    Object.entries(operatorConsumers).flatMap(([name, consumers]) =>
+      previousPolicy[name] === targetPolicy[name] ? [] : consumers,
+    ),
+  );
+  return units.filter((unit) => affected.has(unit));
 }
 const authKeys = new Set([
   "AUTH_MODE",

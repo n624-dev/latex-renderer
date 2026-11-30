@@ -813,6 +813,31 @@ describe("server setup runtime review", () => {
       readyForApply: false,
     });
   });
+
+  it("rejects excessive retention in offline readiness input and accepts an exact installed value", () => {
+    const model = {
+      ...candidate(),
+      operator: { jobHistoryRetentionDays: 200_000_000 },
+    };
+    expect(() => reviewServerSetupReadiness(model)).toThrow(/JOB_HISTORY_RETENTION_DAYS/);
+    const installed = importServerSetupReview(before.replace(
+      "JOB_HISTORY_RETENTION_DAYS=73",
+      "JOB_HISTORY_RETENTION_DAYS=200000000",
+    ));
+    expect(reviewServerSetupReadiness(model, { previous: installed }).review).toEqual(model);
+    expect(() => reviewServerSetupReadiness(
+      { ...model, operator: { jobHistoryRetentionDays: 200_000_001 } },
+      { previous: installed },
+    )).toThrow(/JOB_HISTORY_RETENTION_DAYS/);
+    const run = spawnSync(process.execPath, ["deploy/scripts/server-setup-review.mjs"], {
+      cwd: new URL("..", import.meta.url),
+      input: JSON.stringify(model),
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("JOB_HISTORY_RETENTION_DAYS");
+  });
 });
 
 describe("coordinated authentication and runtime settings transaction", () => {

@@ -353,6 +353,7 @@ export const maxPreviewPagesPerRequest = 8;
 export const maxPreviewSheetPages = 4;
 export const maxLocalPreviewDownloadPages = 100;
 export const maxInspectionImageBytes = 40_000;
+export const maxRenderLogWindowBytes = 8_192;
 
 export const rendererMcpResourceUris = {
   "remote-mcp-guide": "latex-renderer://remote-mcp/guide",

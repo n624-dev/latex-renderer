@@ -332,7 +332,9 @@ export async function runWorker(
                   assessHostResources(auxiliaryResources, minimum) === "ready";
               }
               const auxiliary = claimAuxiliaryWork(database, config, {
-                renderReady: renderReady && !preferRender,
+                renderReady:
+                  renderReady &&
+                  (!preferRender || database.worker.nextQueued() !== undefined),
                 allowPreview,
                 allowProbe,
               });
