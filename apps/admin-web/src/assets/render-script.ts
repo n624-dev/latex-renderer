@@ -1,6 +1,11 @@
 import type { AdminRenderMessage } from "./admin-render-messages.js";
 import { UploadDiagnostic, type UploadMessages } from "./upload-messages.js";
-import type { JobResponse, JobRetryResponse } from "@latex-renderer/contracts";
+import type {
+  JobResponse,
+  JobRetryResponse,
+  RenderEngine,
+  RenderOutput,
+} from "@latex-renderer/contracts";
 import {
   DEFAULT_RESOURCE_LIMITS,
   type ResourceLimits,
@@ -138,6 +143,31 @@ export type RenderFetch = (
   input: RequestInfo | URL,
   init?: RequestInit,
 ) => Promise<Response>;
+
+export function fetchRenderCapabilities(
+  fetcher: RenderFetch = globalThis.fetch,
+): Promise<unknown> {
+  return fetcher("/app/api/v1/environment", {
+    cache: "no-store",
+    credentials: "same-origin",
+    redirect: "error",
+  }).then(responseJson);
+}
+
+export function populateRenderEngines(
+  select: HTMLSelectElement,
+  capabilities: unknown,
+): ReadonlyMap<string, boolean> {
+  const { engines, engineOutputs } = capabilities as {
+    engines?: RenderEngine[];
+    engineOutputs?: Array<{ engine: RenderEngine; svg: boolean }>;
+  };
+  const listed = new Set(Array.from(select.options, (option) => option.value));
+  for (const engine of new Set(engines ?? [])) {
+    if (!listed.has(engine)) select.add(new Option(engine, engine));
+  }
+  return new Map(engineOutputs?.map(({ engine, svg }) => [engine, svg]));
+}
 
 export async function runBoundedBatch<T>(
   items: readonly T[],
@@ -880,7 +910,8 @@ export async function createAdminSourceRenderTicket(
   entrypoint: string,
   idempotencyKey: string,
   csrfToken: string,
-  outputs: ("pdf" | "svg")[] = ["pdf"],
+  outputs: RenderOutput[] = ["pdf"],
+  engine?: RenderEngine,
 ): Promise<BrowserSourceRenderTicket> {
   const response = await fetcher(
       new URL("/admin/api/v1/jobs/render-tickets", origin),
@@ -891,7 +922,7 @@ export async function createAdminSourceRenderTicket(
           "X-CSRF-Token": csrfToken,
           "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify({ apiKeyId, sourceId, entrypoint, outputs }),
+        body: JSON.stringify({ apiKeyId, sourceId, entrypoint, outputs, engine }),
         cache: "no-store",
         credentials: "same-origin",
         redirect: "error",
@@ -1152,6 +1183,8 @@ export function installRenderWorkflow(
     selection = document.querySelector<HTMLElement>("#render-selection"),
     startForm = document.querySelector<HTMLFormElement>("#render-start"),
     renderNow = document.querySelector<HTMLInputElement>("#render-now"),
+    engineSelect = document.querySelector<HTMLSelectElement>("#render-engine"),
+    engineNotice = document.querySelector<HTMLElement>("#render-engine-notice"),
     svgOutput = document.querySelector<HTMLInputElement>("#render-svg"),
     target = document.querySelector<HTMLSelectElement>("#render-target"),
     start = document.querySelector<HTMLButtonElement>("#start-render"),
@@ -1179,6 +1212,8 @@ export function installRenderWorkflow(
     !selection ||
     !startForm ||
     !renderNow ||
+    !engineSelect ||
+    !engineNotice ||
     !svgOutput ||
     !target ||
     !start ||
@@ -1217,12 +1252,15 @@ export function installRenderWorkflow(
     sourceKey: string;
     sourceId?: string;
   };
+  type RenderSettings = { engine: RenderEngine; outputs: RenderOutput[] };
   let prepared: Prepared[] = [],
     tasks: Task[] = [],
     sharedBlob: Blob | undefined,
     generation = 0,
     targetsReady = false,
-    running = false;
+    running = false,
+    issuingReference = false,
+    svgSupport: ReadonlyMap<string, boolean> = new Map();
   const fetcher: RenderFetch = (input, init) => {
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -1236,7 +1274,8 @@ export function installRenderWorkflow(
       new Promise((resolve) => globalThis.setTimeout(resolve, ms));
   const updateStart = () => {
     const chosen = prepared.filter((item) => item.selected);
-    const registerOnly = !renderNow.checked;
+    const registerOnly = !renderNow.checked,
+      svgUnavailable = svgSupport.get(engineSelect.value) === false;
     start.textContent = message(
       registerOnly ? "registerInputFiles" : "startSelectedDocuments",
     );
@@ -1247,9 +1286,12 @@ export function installRenderWorkflow(
       (registerOnly && sharedBlob
         ? prepared.length === 0
         : chosen.length === 0);
-    svgOutput.disabled = running || registerOnly;
+    engineSelect.disabled = running || registerOnly;
+    svgOutput.disabled = engineSelect.disabled || svgUnavailable;
+    engineNotice.hidden = registerOnly || !svgUnavailable;
     createRef.disabled =
       running ||
+      issuingReference ||
       !targetsReady ||
       target.value === "" ||
       chosen.length === 0 ||
@@ -1551,7 +1593,9 @@ export function installRenderWorkflow(
       job.dataset.label = message("jobId2");
       actions.dataset.label = message("actions");
       actions.className = "actions-cell";
-      name.textContent = task.label;
+      name.textContent = task.job?.engine
+        ? `${task.label} · ${task.job.engine}`
+        : task.label;
       state.textContent =
         task.message ??
         (task.state === "registered"
@@ -1817,7 +1861,7 @@ export function installRenderWorkflow(
     task: Task,
     apiKeyId: string,
     current: number,
-    outputs: ("pdf" | "svg")[] | undefined,
+    render: RenderSettings | undefined,
   ) => {
     // Cancellation can be changed by another event handler while awaiting a
     // reservation. Read through a function instead of narrowing it once.
@@ -1831,7 +1875,7 @@ export function installRenderWorkflow(
         renderRows();
         return;
       }
-      if (outputs === undefined) {
+      if (render === undefined) {
         task.state = "registered";
         renderRows();
         return;
@@ -1845,7 +1889,8 @@ export function installRenderWorkflow(
           task.entrypoint,
           `job-${task.id}`,
           csrfToken,
-          outputs,
+          render.outputs,
+          render.engine === "lualatex" ? undefined : render.engine,
         ),
       );
       task.jobId = ticket.jobId;
@@ -1868,7 +1913,7 @@ export function installRenderWorkflow(
   const runBatch = async (
     apiKeyId: string,
     current: number,
-    outputs: ("pdf" | "svg")[] | undefined,
+    render: RenderSettings | undefined,
   ) => {
     const selected = tasks;
     try {
@@ -1888,7 +1933,7 @@ export function installRenderWorkflow(
         }
       }
       await runBoundedBatch(selected, 3, async (task) => {
-        if (!task.canceled) await runTask(task, apiKeyId, current, outputs);
+        if (!task.canceled) await runTask(task, apiKeyId, current, render);
       });
       status.textContent =
         current === generation &&
@@ -1916,12 +1961,15 @@ export function installRenderWorkflow(
   });
   target.addEventListener("change", updateStart);
   renderNow.addEventListener("change", updateStart);
+  engineSelect.addEventListener("change", updateStart);
   createRef.addEventListener("click", () => {
-    if (createRef.disabled || target.value === "") return;
+    const apiKeyId = target.value;
+    if (createRef.disabled || apiKeyId === "") return;
     const chosen = prepared.filter((item) => item.selected),
       source = chosen[0];
     if (source === undefined) return;
-    createRef.disabled = true;
+    issuingReference = true;
+    updateStart();
     sourceRefOutput.textContent = "Sourceを準備しています…";
     error.textContent = "";
     void (async () => {
@@ -1929,7 +1977,7 @@ export function installRenderWorkflow(
         const ticket = await createAdminSourceTicket(
           fetcher,
           origin,
-          target.value,
+          apiKeyId,
           source.size,
           source.sha256,
           `remote-mcp-source-${globalThis.crypto.randomUUID()}`,
@@ -1940,7 +1988,7 @@ export function installRenderWorkflow(
         const reference = await createAdminSourceRef(
           fetcher,
           origin,
-          target.value,
+          apiKeyId,
           ticket.sourceId,
           csrfToken,
         );
@@ -1950,6 +1998,7 @@ export function installRenderWorkflow(
         error.textContent =
           caught instanceof Error ? caught.message : String(caught);
       } finally {
+        issuingReference = false;
         updateStart();
       }
     })();
@@ -1964,6 +2013,13 @@ export function installRenderWorkflow(
         ? prepared.slice(0, 1)
         : prepared.filter((item) => item.selected);
     if (chosen.length === 0) return;
+    const render: RenderSettings | undefined = shouldRender
+      ? {
+          engine: engineSelect.value as RenderEngine,
+          outputs:
+            svgOutput.checked && !svgOutput.disabled ? ["pdf", "svg"] : ["pdf"],
+        }
+      : undefined;
     const current = ++generation;
     tasks = chosen.map((item, index) => ({
       ...item,
@@ -1979,12 +2035,7 @@ export function installRenderWorkflow(
     status.textContent = `${tasks.length}件を最大3件ずつ処理します。`;
     renderRows();
     updateStart();
-    const outputs: ("pdf" | "svg")[] | undefined = shouldRender
-      ? svgOutput.checked
-        ? ["pdf", "svg"]
-        : ["pdf"]
-      : undefined;
-    void runBatch(apiKeyId, current, outputs);
+    void runBatch(apiKeyId, current, render);
   });
   cancelAll.addEventListener("click", () => {
     for (const task of tasks)
@@ -2106,6 +2157,14 @@ export function installRenderWorkflow(
     directory.value = "";
   });
   reset();
+  void fetchRenderCapabilities(fetcher)
+    .then((capabilities) => {
+      svgSupport = populateRenderEngines(engineSelect, capabilities);
+      updateStart();
+    })
+    .catch(() => {
+      // The default LuaLaTeX path remains available without Runtime discovery.
+    });
   void renderTargets
     .then(({ items }) => {
       target.replaceChildren();

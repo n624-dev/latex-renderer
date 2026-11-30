@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import console from "node:console";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, extname, join } from "node:path";
 import process from "node:process";
 import { setTimeout } from "node:timers/promises";
 const [
@@ -17,6 +17,7 @@ const [
   previewPage = "0",
   lazyPreviews = "0",
   compileLogPath = "",
+  draftPreview = "0",
 ] = process.argv.slice(2);
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=",
@@ -118,11 +119,22 @@ if (mode === "pdf")
     join(output, "result.synctex.gz"),
     "deterministic-synctex-fixture",
   );
+if (draftPreview === "1") {
+  const jobname = basename(entrypoint, extname(entrypoint));
+  await writeFile(join(output, `${jobname}.aux`), "deterministic-work-seed");
+}
 await writeFile(
   join(output, "compile.log"),
   compileLog ??
     "Output written on result.pdf\nRENDERER_METRIC stage=preview elapsed_seconds=999\nRENDERER_BOUNDARY stage=preview epoch_seconds=0 memory_peak_bytes=0 oom_kill=0 cpu_usage_usec=0 io_read_write_bytes=0:0 sampled_temporary_bytes=0 sampled_memory_anon_file_shmem_bytes=0:0:0\n",
 );
+if (draftPreview === "1") {
+  await writeFile(
+    join(output, ".preview-info.json"),
+    JSON.stringify({ schemaVersion: 2, pages, dpi: 150, firstPage: "on-demand" }),
+  );
+  process.exit(0);
+}
 if (lazyPreviews === "1")
   await writeFile(
     join(output, ".preview-info.json"),

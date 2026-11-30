@@ -10,6 +10,7 @@ import {
   inspectZipCandidates,
   parseJobStatus,
   parseSourceTicket,
+  populateRenderEngines,
   readSourceLimits,
   resourceWaitLabel,
   runBoundedBatch,
@@ -1052,7 +1053,7 @@ function installRender(
   void inspect();
   if (options && engineSelect) {
     let loaded = false;
-    const svgSupport = new Map<string, boolean>();
+    let svgSupport: ReadonlyMap<string, boolean> = new Map();
     engineSelect.onchange = () => {
       svgOutput.disabled = svgSupport.get(engineSelect.value) === false;
       if (engineNotice) engineNotice.hidden = !svgOutput.disabled;
@@ -1062,16 +1063,7 @@ function installRender(
       loaded = true;
       void json(fetcher, "/app/api/v1/environment")
         .then((raw) => {
-          const { engines, engineOutputs } = raw as {
-            engines?: string[];
-            engineOutputs?: Array<{ engine: string; svg: boolean }>;
-          };
-          for (const { engine, svg } of engineOutputs ?? [])
-            svgSupport.set(engine, svg);
-          for (const engine of new Set(engines ?? [])) {
-            if (engine !== "lualatex")
-              engineSelect.add(new Option(engine, engine));
-          }
+          svgSupport = populateRenderEngines(engineSelect, raw);
           engineSelect.dispatchEvent(new Event("change"));
         })
         .catch(() => {
