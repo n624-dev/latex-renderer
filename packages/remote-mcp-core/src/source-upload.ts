@@ -4,6 +4,7 @@ import {
   mkdtemp,
   link,
   open,
+  readdir,
   readFile,
   rename,
   rm,
@@ -11,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   assertSourceWritable,
   registerReservedSourceBatch,
@@ -35,6 +36,13 @@ import {
   SOURCE_UPLOAD_MS,
   sha256File,
 } from "@latex-renderer/renderer-core";
+import {
+  syncDirectory,
+  syncFile,
+  syncPublishedAncestors,
+  syncRemovedAncestors,
+} from "../../../deploy/scripts/durable-storage.mjs";
+import { acquireInheritedMutationLockForPath } from "../../../deploy/scripts/inherited-mutation-lock.mjs";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { summarizeSource, type RemoteSourceSummary } from "./source-ingest.js";
 
@@ -159,9 +167,14 @@ export class RemoteSourceUploads {
     try {
       for (const path of paths) {
         await mkdir(dirname(path), { recursive: true, mode: 0o770 });
-        await writeFile(path, Buffer.alloc(0), { flag: "wx", mode: 0o660 });
+        await writeFile(path, Buffer.alloc(0), {
+          flag: "wx",
+          mode: 0o660,
+          flush: true,
+        });
         // Offset-addressed chunks stay immutable even if a writer loses its lease.
         await mkdir(join(dirname(path), ".chunks"), { mode: 0o770 });
+        await syncPublishedAncestors(path, this.storageRoot);
       }
       this.database.transaction(() => {
         assertSourceWritable(this.database);
@@ -170,11 +183,25 @@ export class RemoteSourceUploads {
           this.database.sources.transitionBeforeExpiry(sourceId, ["reserved"], "uploading", now);
       });
     } catch (error) {
-      this.database.transaction(() => {
-        for (const { sourceId } of reservations)
+      await Promise.allSettled(
+        reservations.map(async ({ sourceId }, index) => {
+          const path = paths[index];
+          try {
+            if (path === undefined) throw new Error("Missing Source staging path");
+            const directory = dirname(path);
+            await rm(directory, { recursive: true, force: true });
+            await syncRemovedAncestors(directory, this.storageRoot);
+          } catch {
+            // Leave a row for scheduled cleanup if removal was not durable.
+            const now = nowIso();
+            this.database.sources.transition(sourceId, ["reserved"], "expired", now, {
+              expires_at: now,
+            });
+            return;
+          }
           this.database.sources.discardReservation(sourceId);
-      });
-      await Promise.allSettled(paths.map((path) => rm(dirname(path), { recursive: true, force: true })));
+        }),
+      );
       throw error;
     }
     const upload = ({ sourceId, size }: typeof head): RemoteSourceUpload => ({
@@ -465,6 +492,32 @@ export class RemoteSourceUploads {
         "Source upload is not active",
         409,
       );
+    // An expired DB lease does not establish that its writer has stopped.
+    // Hold the directory lock across cleanup, publication, and error handling.
+    const directory = dirname(this.sources.sourcePath(source));
+    const lock = await acquireInheritedMutationLockForPath(directory, {
+      directory: true,
+      allowGroupWrite: true,
+    }).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== "MUTATION_LOCK_BUSY")
+        throw error;
+      throw new AppError(
+        "SOURCE_UPLOAD_CONCURRENT",
+        "Another chunk or finalize operation is using this upload",
+        409,
+      );
+    });
+    try {
+      return await this.finalizeLockedSourceUpload(userId, uploadId);
+    } finally {
+      await lock.release();
+    }
+  }
+
+  private async finalizeLockedSourceUpload(
+    userId: string,
+    uploadId: string,
+  ): Promise<RemoteSourceSummary> {
     const leaseOwner = `remote-mcp:${process.pid}:${randomUUID()}`,
       leased = this.database.sources.claimUploadLease(
         uploadId,
@@ -521,6 +574,7 @@ export class RemoteSourceUploads {
     heartbeat.unref();
     try {
       const path = this.sources.sourcePath(leased),
+        directory = dirname(path),
         current = await stat(path);
       if (!current.isFile() || leased.upload_received_bytes !== leased.size)
         throw new AppError(
@@ -534,12 +588,24 @@ export class RemoteSourceUploads {
           "Source upload storage does not match the durable upload offset",
           422,
         );
+      const assemblyPrefix = `${basename(path)}.finalizing-`,
+        assemblyName = `${assemblyPrefix}${leaseOwner}`;
+      for (const name of await readdir(directory)) {
+        if (/^\.inspect-[a-zA-Z0-9]{6}$/.test(name)) {
+          await rm(join(directory, name), { recursive: true, force: true });
+        } else if (
+          name.startsWith(`${assemblyPrefix}remote-mcp:`) &&
+          name !== assemblyName
+        ) {
+          await rm(join(directory, name), { force: true });
+        }
+      }
       const assembled =
         current.size === leased.size
           ? path
           : await assembleUploadChunks(
               this.sourceUploadChunkRoot(leased),
-              `${path}.finalizing-${leaseOwner}`,
+              join(directory, assemblyName),
               leased.size,
             );
       let inspection: string | undefined;
@@ -554,23 +620,36 @@ export class RemoteSourceUploads {
             "Uploaded Source size or SHA-256 does not match",
             422,
           );
-        inspection = await mkdtemp(
-          join(this.storageRoot, `.remote-source-${leased.id}-`),
-        );
+        inspection = await mkdtemp(join(directory, ".inspect-"));
         const result = await validateAndExtract(
-            assembled,
-            inspection,
-            this.sources.zipLimits(),
-            "",
-          ),
-          timestamp = nowIso(),
-          expiresAt = this.sources.sourceRetentionExpiresAt();
+          assembled,
+          inspection,
+          this.sources.zipLimits(),
+          "",
+        );
+        await rm(inspection, { recursive: true, force: true });
+        inspection = undefined;
         assertHeartbeat();
         renewLease();
         if (assembled !== path) {
           await rename(assembled, path);
-          await syncDirectory(dirname(path));
+        } else {
+          // A retry may find the renamed archive before its sync completed.
+          await syncFile(path);
         }
+        await syncPublishedAncestors(path, this.storageRoot);
+        assertHeartbeat();
+        renewLease();
+        // The archive now survives interruption and is enough to resume a
+        // finalize. Discard the chunks before committing the ready row.
+        await rm(this.sourceUploadChunkRoot(leased), {
+          recursive: true,
+          force: true,
+        });
+        await syncDirectory(directory);
+        assertHeartbeat();
+        const timestamp = nowIso(),
+          expiresAt = this.sources.sourceRetentionExpiresAt();
         if (
           this.database.transaction(() => {
             assertSourceWritable(this.database);
@@ -589,10 +668,6 @@ export class RemoteSourceUploads {
             409,
           );
         clearInterval(heartbeat);
-        await rm(this.sourceUploadChunkRoot(leased), {
-          recursive: true,
-          force: true,
-        });
         const ready = this.database.sources.get(leased.id);
         if (ready === undefined)
           throw new AppError("SOURCE_CREATE_FAILED", "Source creation failed");
@@ -707,15 +782,6 @@ async function writeUploadChunk(
     await syncDirectory(root);
   } finally {
     await rm(temporary, { force: true });
-  }
-}
-
-async function syncDirectory(path: string): Promise<void> {
-  const handle = await open(path, "r");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
   }
 }
 

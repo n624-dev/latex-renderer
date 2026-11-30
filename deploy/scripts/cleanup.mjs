@@ -17,7 +17,7 @@ import { sourceReferenceCountSql } from "../../packages/database/dist/source-lif
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources } from "./backup-source-protection.mjs";
-import { syncDirectory } from "./durable-storage.mjs";
+import { syncDirectory, syncRemovedAncestors } from "./durable-storage.mjs";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import {
   readAuditCheckpoint,
@@ -397,12 +397,14 @@ for await (const record of cleanupCandidates(claimSourceBatch)) {
   try {
     if (isAbsolute(storageKey) || storageKey.split("/").includes(".."))
       throw new Error("Unsafe source storage key");
-    if (storageKey === `sources/${id}/source.zip`)
-      await rm(join(storageRoot, "sources", id), {
+    if (storageKey === `sources/${id}/source.zip`) {
+      const directory = join(storageRoot, "sources", id);
+      await rm(directory, {
         recursive: true,
         force: true,
       });
-    else await rm(join(storageRoot, storageKey), { force: true });
+      await syncRemovedAncestors(directory, storageRoot);
+    } else await rm(join(storageRoot, storageKey), { force: true });
     const deleted = db
       .prepare(
         `UPDATE sources SET status='deleted',deletion_status='deleted',deletion_error=NULL,
