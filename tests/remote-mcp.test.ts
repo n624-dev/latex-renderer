@@ -69,6 +69,7 @@ import {
 } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
+import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
 import { rendererIdentityFromEnvironment } from "../apps/remote-mcp/src/relay-identity.js";
 import { createLocalRelay } from "../apps/remote-mcp/src/relay-agent.js";
 import { LocalRelayGrants } from "../apps/remote-mcp/src/relay-grants.js";
@@ -5243,6 +5244,233 @@ describe("Remote MCP HTTP server", () => {
     ).resolves.toMatchObject({ id: upload.sourceId, status: "ready" });
   });
 
+  it("does not acknowledge an upload until the staging directory is durable", async () => {
+    const { database, storage } = await createFixture(
+      undefined,
+      false,
+      ORIGIN,
+      true,
+    );
+    await expect(
+      runSourcePublication(storage, "", "error", "directory-sync", "begin"),
+    ).rejects.toMatchObject({
+      stderr: expect.stringContaining("Injected directory-sync EIO") as unknown,
+    });
+    expect(
+      database.raw.prepare("SELECT COUNT(*) AS count FROM sources").get(),
+    ).toEqual({ count: 0 });
+    expect(await readdir(join(storage, "sources"))).toEqual([]);
+  });
+
+  it.each(["rollback-removal", "rollback-sync"])(
+    "keeps a failed batch reservation eligible for cleanup after %s fails",
+    async (phase) => {
+      const { database, storage } = await createFixture(
+        undefined,
+        false,
+        ORIGIN,
+        true,
+      );
+      const attempt = runSourcePublication(
+        storage,
+        "",
+        "error",
+        phase,
+        "batch",
+      );
+      await expect(attempt).rejects.toMatchObject({
+        stderr: expect.stringContaining(`Injected ${phase} EIO`) as unknown,
+      });
+      await expect(attempt).rejects.toThrow("Injected batch-staging-sync EIO");
+      const rows = database.raw
+        .prepare("SELECT id, status, expires_at FROM sources")
+        .all();
+      expect(rows).toHaveLength(1);
+      const [row] = rows;
+      if (typeof row?.id !== "string" || typeof row.expires_at !== "string")
+        throw new Error("Missing failed batch reservation");
+      expect(row.status).toBe("expired");
+      expect(Date.parse(row.expires_at)).toBeLessThanOrEqual(Date.now());
+      const sourceId = row.id;
+      const sources = join(storage, "sources");
+      expect(await readdir(sources)).toEqual(
+        phase === "rollback-removal" ? [sourceId] : [],
+      );
+      if (phase === "rollback-removal") {
+        expect(await readdir(join(sources, sourceId))).toEqual([
+          ".chunks",
+          "source.zip",
+        ]);
+      }
+      await runStagedSourceCleanup(storage);
+      expect(database.sources.get(sourceId)?.status).toBe("deleted");
+      expect(await readdir(sources)).toEqual([]);
+    },
+  );
+
+  const finalizeBoundaries = [
+    "write",
+    "file-sync",
+    "rename",
+    "directory-sync",
+    "chunk-removal-sync",
+    "commit",
+  ];
+
+  it.each(finalizeBoundaries)(
+    "keeps a chunked Source retryable after EIO at %s",
+    async (phase) => {
+      const { database, storage, sourceId, directory, bytes } =
+        await stagedSourcePublication();
+      await expect(
+        runSourcePublication(storage, sourceId, "error", phase),
+      ).rejects.toMatchObject({
+        stderr: expect.stringContaining(`Injected ${phase} EIO`) as unknown,
+      });
+      expect(database.sources.get(sourceId)).toMatchObject({
+        status: "uploading",
+        upload_received_bytes: bytes.length,
+        upload_lease_owner: null,
+      });
+      if (phase === "directory-sync") {
+        // The final name is visible and the retry must still sync it and all ancestors.
+        expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+        expect(await readdir(join(directory, ".chunks"))).toEqual(["0"]);
+        for (const retryPhase of ["retry-file-sync", "directory-sync"]) {
+          await expect(
+            runSourcePublication(storage, sourceId, "error", retryPhase),
+          ).rejects.toMatchObject({
+            stderr: expect.stringContaining(
+              `Injected ${retryPhase} EIO`,
+            ) as unknown,
+          });
+          expect(database.sources.get(sourceId)?.status).toBe("uploading");
+          expect(await readdir(join(directory, ".chunks"))).toEqual(["0"]);
+        }
+      }
+      await expect(
+        runSourcePublication(storage, sourceId),
+      ).resolves.toMatchObject({ id: sourceId, status: "ready" });
+      expect(database.sources.get(sourceId)?.status).toBe("ready");
+      expect(await readdir(directory)).toEqual(["source.zip"]);
+      expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+    },
+  );
+
+  it.each([...finalizeBoundaries, "extraction", "committed"])(
+    "recovers a chunked Source after SIGKILL at %s",
+    async (phase) => {
+      const { database, storage, sourceId, directory, bytes } =
+        await stagedSourcePublication();
+      await expect(
+        runSourcePublication(storage, sourceId, "stop", phase),
+      ).rejects.toMatchObject({
+        signal: "SIGKILL",
+        stderr: expect.stringContaining(`Stopped at ${phase}`) as unknown,
+      });
+      if (phase === "committed") {
+        expect(database.sources.get(sourceId)?.status).toBe("ready");
+        expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+      } else {
+        expect(database.sources.get(sourceId)?.status).toBe("uploading");
+        if (phase === "file-sync" || phase === "extraction") {
+          const files = await readdir(directory);
+          const assembly = files.find((name) =>
+            name.startsWith("source.zip.finalizing-"),
+          );
+          expect(
+            await readFile(join(directory, assembly ?? "missing assembly")),
+          ).toEqual(bytes);
+          if (phase === "extraction") {
+            const inspection = files.find((name) =>
+              name.startsWith(".inspect-"),
+            );
+            expect(
+              await readFile(
+                join(directory, inspection ?? "missing inspection", "main.tex"),
+                "utf8",
+              ),
+            ).toBe("Publication");
+          }
+        }
+        database.raw
+          .prepare("UPDATE sources SET upload_lease_expires_at=? WHERE id=?")
+          .run("2000-01-01T00:00:00.000Z", sourceId);
+      }
+      await expect(
+        runSourcePublication(storage, sourceId),
+      ).resolves.toMatchObject({ id: sourceId, status: "ready" });
+      expect(database.sources.get(sourceId)?.status).toBe("ready");
+      expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+      expect(await readdir(directory)).toEqual(["source.zip"]);
+    },
+  );
+
+  it("preserves a live finalizer's files after its database lease expires", async () => {
+    const { database, renders, identity, sourceId, directory, bytes } =
+      await stagedSourcePublication();
+    const owner = `remote-mcp:${process.pid}:3baba504-1d5e-42df-ba93-bbdebce81195`;
+    const assembly = join(directory, `source.zip.finalizing-${owner}`);
+    const inspection = join(directory, ".inspect-active");
+    const lock = await acquireInheritedMutationLockForPath(directory, {
+      directory: true,
+      allowGroupWrite: true,
+    });
+    try {
+      await writeFile(assembly, bytes);
+      await mkdir(inspection);
+      await writeFile(join(inspection, "main.tex"), "Publication");
+      database.raw
+        .prepare(
+          "UPDATE sources SET upload_lease_owner=?,upload_lease_expires_at=? WHERE id=?",
+        )
+        .run(owner, "2000-01-01T00:00:00.000Z", sourceId);
+      await expect(
+        renders.finalizeSourceUpload(identity, sourceId),
+      ).rejects.toMatchObject({
+        code: "SOURCE_UPLOAD_CONCURRENT",
+      });
+      expect(await readFile(assembly)).toEqual(bytes);
+      expect(await readFile(join(inspection, "main.tex"), "utf8")).toBe(
+        "Publication",
+      );
+      expect(database.sources.get(sourceId)?.upload_lease_owner).toBe(owner);
+    } finally {
+      await lock.release();
+    }
+    await expect(
+      renders.finalizeSourceUpload(identity, sourceId),
+    ).resolves.toMatchObject({ id: sourceId, status: "ready" });
+    expect(await readdir(directory)).toEqual(["source.zip"]);
+  });
+
+  it("collects an abandoned chunked Source without deleting the committed archive", async () => {
+    const { database, renders, storage, identity, sourceId, directory } =
+      await stagedSourcePublication();
+    const prior = await renders.createSource(identity, [
+      { path: "main.tex", text: "committed" },
+    ]);
+    const priorPath = join(storage, "sources", prior.id, "source.zip");
+    const priorBytes = await readFile(priorPath);
+    await expect(
+      runSourcePublication(storage, sourceId, "stop", "rename"),
+    ).rejects.toMatchObject({
+      signal: "SIGKILL",
+      stderr: expect.stringContaining("Stopped at rename") as unknown,
+    });
+    const expired = "2000-01-01T00:00:00.000Z";
+    database.raw
+      .prepare(
+        "UPDATE sources SET expires_at=?,upload_lease_expires_at=? WHERE id=?",
+      )
+      .run(expired, expired, sourceId);
+    await runStagedSourceCleanup(storage);
+    expect(database.sources.get(sourceId)?.status).toBe("deleted");
+    await expect(stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(database.sources.get(prior.id)?.status).toBe("ready");
+    expect(await readFile(priorPath)).toEqual(priorBytes);
+  });
+
   it.each(["project", "job"])(
     "finishes deduplicated %s-retained Sources after the orphan deadline",
     async (kind) => {
@@ -7607,6 +7835,63 @@ describe("Remote MCP HTTP server", () => {
     expect(JSON.stringify(audit)).not.toContain("documentclass");
   });
 });
+
+async function stagedSourcePublication() {
+  const fixture = await createFixture(undefined, false, ORIGIN, true);
+  const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+  const bytes = await testZip([
+    { path: "main.tex", bytes: Buffer.from("Publication") },
+  ]);
+  const upload = await fixture.renders.beginSourceUpload(
+    identity,
+    bytes.length,
+    sha256Hex(bytes),
+  );
+  const { sourceId } = upload;
+  await fixture.renders.uploadSourceChunk(
+    identity,
+    sourceId,
+    0,
+    bytes.toString("base64"),
+  );
+  const directory = join(fixture.storage, "sources", sourceId);
+  return { ...fixture, identity, bytes, sourceId, directory };
+}
+
+async function runSourcePublication(
+  storage: string,
+  sourceId: string,
+  mode = "",
+  phase = "",
+  action = "finalize",
+): Promise<unknown> {
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "tests/fixtures/remote-source-publication-child.mjs",
+      storage,
+      sourceId,
+      action,
+      mode,
+      phase,
+    ],
+    { timeout: 10_000 },
+  );
+  return JSON.parse(stdout);
+}
+
+async function runStagedSourceCleanup(storage: string): Promise<void> {
+  await promisify(execFile)(process.execPath, ["deploy/scripts/cleanup.mjs"], {
+    env: {
+      ...process.env,
+      DATABASE_PATH: join(storage, "renderer.sqlite3"),
+      STORAGE_ROOT: storage,
+    },
+    timeout: 10_000,
+  });
+}
 
 async function createFixture(
   resourceLimits?: Readonly<ResourceLimits>,
