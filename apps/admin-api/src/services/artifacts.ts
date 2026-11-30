@@ -20,14 +20,13 @@ import {
   openVerifiedProjectSource,
   renderJobManifest,
   requireMatchingJobPdf,
+  webArtifactRoute,
 } from "@latex-renderer/renderer-core";
 import { addAbortSignal, Readable } from "node:stream";
 import { AppError, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
 import yazl from "yazl";
 import type { AdminDependencies, AppActor } from "../types.js";
 
-const ARTIFACT_NAME =
-  /^(?:result\.pdf|compile\.log|errors\.json|dependencies\.json|svg\/(?:compile\.log|errors\.json|dependencies\.json|manifest\.json)|svg\/objects\/(?:math|tikz)-[0-9]{6}\.svg)$/;
 const PREVIEW_NAME = /^page-[0-9]{1,3}\.png$/;
 
 /** Caller must first apply admin scope or same-user Job authorization. */
@@ -37,6 +36,7 @@ export async function adminPreviewResponse(
   jobId: string,
   name: string,
   signal: AbortSignal,
+  expectedSha256?: string,
 ): Promise<Response> {
   if (
     !/^job_[a-f0-9]{32}$/.test(jobId) ||
@@ -44,6 +44,10 @@ export async function adminPreviewResponse(
     !PREVIEW_NAME.test(name)
   )
     throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
+  if (expectedSha256 !== undefined)
+    return adminArtifactResponse(deps, actor, jobId, name, true, false, {
+      expectedSha256,
+    });
   const row = await waitForPreview(
     deps.database,
     jobId,
@@ -305,17 +309,20 @@ export function adminArtifactResponse(
   name: string,
   preview: boolean,
   inline: boolean,
-  pdfRequest?: { range?: string | undefined; ifRange?: string | undefined },
+  request?: {
+    range?: string | undefined;
+    ifRange?: string | undefined;
+    expectedSha256?: string | undefined;
+  },
 ): Response {
   if (!/^job_[a-f0-9]{32}$/.test(jobId))
     throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+  const relativePath = preview ? `previews/${name}` : name;
   if (
-    !(preview ? PREVIEW_NAME : ARTIFACT_NAME).test(name) ||
-    (preview &&
-      (Number(name.slice(5, -4)) < 1 || Number(name.slice(5, -4)) > 100))
+    webArtifactRoute(relativePath) !==
+    (preview ? relativePath : `artifacts/${name}`)
   )
     throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
-  const relativePath = preview ? `previews/${name}` : name;
   const leased = deps.database.transaction(() => {
     const job = deps.database.jobs.getVisible(jobId);
     if (
@@ -339,13 +346,22 @@ export function adminArtifactResponse(
     });
     if (row === undefined)
       throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
+    if (
+      request?.expectedSha256 !== undefined &&
+      request.expectedSha256 !== row.sha256
+    )
+      throw new AppError(
+        staleExportDescriptor.code,
+        "Artifact changed. Call get_render_artifacts again.",
+        409,
+      );
     assertStoredArtifactPath(row.relative_path, relativePath);
     const path = artifactStoragePath(deps.storageRoot, row);
     const etag =
-      pdfRequest && row.type === "pdf" ? `"sha256:${row.sha256}"` : undefined;
+      request && row.type === "pdf" ? `"sha256:${row.sha256}"` : undefined;
     const range =
-      etag && (pdfRequest?.ifRange === undefined || pdfRequest.ifRange === etag)
-        ? pdfByteRange(pdfRequest?.range, row.size)
+      etag && (request?.ifRange === undefined || request.ifRange === etag)
+        ? pdfByteRange(request?.range, row.size)
         : undefined;
     if (range === "unsatisfied") return { row, etag, range } as const;
     const leaseId = leaseArtifact(deps, row);

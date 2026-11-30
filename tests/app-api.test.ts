@@ -11,6 +11,7 @@ import {
 } from "@latex-renderer/database";
 import { assertion, createAppApiFixture, mutation } from "./helpers/app-api.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import { previewPng } from "./fixtures/preview-png.js";
 import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
 
 import { responseContract } from "./helpers/openapi-response.js";
@@ -58,7 +59,7 @@ describe("user Web application API", () => {
     ).toBe(0);
   });
 
-  it("serves single PDF ranges only to the owning user", async () => {
+  it("serves digest-bound downloads and PDF ranges only to the owning user", async () => {
     const { app, database, root } = setup();
     const post = (path: string, body: string) =>
       app.request("/app/api/v1" + path, {
@@ -155,6 +156,43 @@ describe("user Web application API", () => {
         conform("GET /jobs/{id}/artifacts/{path}", full, 200),
       ).resolves.toEqual(content);
     }
+    const pinned = `/app/api/v1/jobs/${jobId}/artifacts/result.pdf?sha256=`;
+    const download = await app.request(pinned + row.sha256, {
+      headers: assertion("user"),
+    });
+    expect(download.status).toBe(200);
+    expect(download.headers.get("Content-Disposition")).toContain("attachment");
+    expect(Buffer.from(await download.arrayBuffer())).toEqual(content);
+    const stale = await app.request(pinned + "0".repeat(64), {
+      headers: assertion("user"),
+    });
+    expect(stale.status).toBe(409);
+    await expect(stale.json()).resolves.toMatchObject({
+      error: { code: "EXPORT_DESCRIPTOR_STALE" },
+    });
+    expect((await app.request(pinned + row.sha256, {
+      headers: assertion("other"),
+    })).status).toBe(404);
+
+    const previewRow = {
+      ...row,
+      id: "artifact_pinned_preview",
+      type: "preview",
+      relative_path: "previews/page-1.png",
+      size: previewPng.length,
+      sha256: createHash("sha256").update(previewPng).digest("hex"),
+    };
+    const previewPath = artifactStoragePath(root, previewRow);
+    mkdirSync(dirname(previewPath), { recursive: true });
+    writeFileSync(previewPath, previewPng);
+    database.artifacts.insert(previewRow);
+    const preview = await app.request(
+      `/app/api/v1/jobs/${jobId}/previews/page-1.png?sha256=${previewRow.sha256}`,
+      { headers: assertion("user") },
+    );
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("Content-Disposition")).toContain("attachment");
+    expect(Buffer.from(await preview.arrayBuffer())).toEqual(previewPng);
   });
 
   it("opens a blank draft, replaces it only at the confirmed version, and keeps previews in the editor", async () => {
