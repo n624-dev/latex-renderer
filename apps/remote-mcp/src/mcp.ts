@@ -24,6 +24,7 @@ import {
   rendererMcpToolDefinitions,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { AppError } from "@latex-renderer/shared";
+import { z } from "zod";
 import { logMcpProtocolError } from "./diagnostics.js";
 import {
   registerGuideResource,
@@ -143,13 +144,21 @@ export function createRemoteMcpHandler(
       );
       server.registerTool(
         "begin_source_upload",
-        definitions.begin_source_upload,
-        ({ expectedBytes, sha256 }) =>
+        relayed
+          ? {
+              ...definitions.begin_source_upload,
+              inputSchema: definitions.begin_source_upload.inputSchema.extend({
+                nativeAttachment: z.literal(true).optional(),
+              }),
+            }
+          : definitions.begin_source_upload,
+        (input) =>
           execute("begin_source_upload", identity, renders, 10, async () => ({
             upload: await renders.beginSourceUpload(
               identity,
-              expectedBytes,
-              sha256,
+              input.expectedBytes,
+              input.sha256,
+              "nativeAttachment" in input && input.nativeAttachment === true,
             ),
           })),
       );

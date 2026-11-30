@@ -25,6 +25,7 @@ import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollme
 import { createGatewayAgentSockets } from "../apps/public-mcp-gateway/src/agent-sockets.js";
 import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairing.js";
 import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
+import { createNativeUploads } from "../apps/public-mcp-gateway/src/native-uploads.js";
 import {
   authorizationLifetimeMs,
   GatewayOAuthTokens,
@@ -40,7 +41,7 @@ import {
   type DispatchTransport,
 } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
-import { publicGatewayBearer } from "./helpers/public-mcp.js";
+import { publicGatewayBearer, publicGatewayTokenPair } from "./helpers/public-mcp.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import {
   loweredSourceLimits,
@@ -305,6 +306,7 @@ async function rendererFixture(
     );
     return {
       database,
+      store,
       renders,
       storage,
       userId,
@@ -492,6 +494,201 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
 }
 
 describe("public gateway wire", () => {
+  it.each(["https", "agent"] as const)(
+    "streams a native TeX ZIP to the Renderer on the %s dispatch path and finalizes only on the bound second call",
+    async (kind) => {
+      await using fixture = await rendererFixture();
+      const { store, database } = fixture;
+      const { auth } = authorization(store, kind);
+      const other = store.createAuthorization(
+        { ...auth, localGrantId: "other-grant" },
+        Date.now(),
+        kind === "https" ? () => "other-opaque-credentials" : undefined,
+      );
+      const { auth: readOnly } = authorization(store, kind, ["mcp:read"]);
+      const tokens = new GatewayOAuthTokens(origin, store.oauth, key, 300_000);
+      const pair = publicGatewayTokenPair(tokens, auth);
+      const token = pair.access_token;
+      const otherToken = publicGatewayBearer(tokens, other);
+      const readToken = publicGatewayBearer(tokens, readOnly);
+      const references = new RelayReferences(key);
+      let loseChunkReply = true;
+      let loseFinalizeReply = true;
+      const forward: DispatchTransport = async (input) => {
+        expect(input.transport.endpoint.kind).toBe(kind);
+        const reply = await fixture.gateway.forward(input);
+        if (input.operation.method === "tools/call") {
+          if (input.operation.name === "upload_source_chunk" && loseChunkReply) {
+            loseChunkReply = false;
+            throw new Error("Lost reply after local chunk acceptance");
+          }
+          if (input.operation.name === "finalize_source_upload" && loseFinalizeReply) {
+            loseFinalizeReply = false;
+            throw new Error("Lost reply after local finalization");
+          }
+        }
+        return reply;
+      };
+      const reject: DispatchTransport = () => Promise.reject(new Error("Unexpected fallback"));
+      const dispatch = new RendererDispatch(
+        store,
+        { https: kind === "https" ? forward : reject, agent: kind === "agent" ? forward : reject },
+        2,
+      );
+      let now = Date.now();
+      const uploads = createNativeUploads({
+        origin, store, dispatch, maxBytes: 4096, maxFrameBytes: 4224,
+        pending: 4, concurrency: 2, clock: () => now,
+      });
+      const mcp = createPublicMcp({
+        version: "test", tokens, dispatch, references, maxRequestBytes: 8192,
+        maxSourceBytes: 4096, transport: (id) => store.transport(id), uploads,
+      });
+      const bytes = sourceLimitZip(4);
+      const digest = createHash("sha256").update(bytes).digest("base64url");
+      const file = {
+        id: "file-1", name: "tex.zip", size: bytes.length, mimeType: "application/octet-stream",
+        digest: { algorithm: "sha-256", value: digest },
+      };
+      const name = "import_attached_tex_zip";
+      const revision = "2026-07-28";
+      const extension = "io.modelcontextprotocol/files";
+      const params = { name, arguments: { file } };
+      async function rpc<T>(
+        method: string,
+        parameters: Record<string, unknown>,
+        { bearer = token, capability = true, status = 200 } = {},
+      ) {
+        const response = await mcp(new Request(`${origin}/mcp`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${bearer}`,
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            "Mcp-Protocol-Version": revision,
+            "Mcp-Method": method,
+            ...(typeof parameters.name === "string" ? { "Mcp-Name": parameters.name } : {}),
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0", id: 1, method,
+            params: {
+              ...parameters,
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": revision,
+                "io.modelcontextprotocol/clientInfo": { name: "wire test", version: "1" },
+                "io.modelcontextprotocol/clientCapabilities": capability
+                  ? { extensions: { [extension]: { upload: {} } } }
+                  : {},
+              },
+            },
+          }),
+        }));
+        const raw = await response?.text();
+        expect(response?.status, raw).toBe(status);
+        return JSON.parse(raw ?? "null") as T;
+      }
+      async function put(url: string, data = bytes, length = bytes.length) {
+        return (await uploads.handle(new Request(url, {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream", "Content-Length": String(length) },
+          body: new Uint8Array(data),
+        })))?.status;
+      }
+      type Handshake = { result: { requestState: string; uploads: { url: string }[] } };
+      const toolsCall = "tools/call";
+      expect(await rpc("server/discover", {})).toMatchObject({
+        result: { capabilities: { extensions: { [extension]: { upload: {} } } } },
+      });
+      const listing = await rpc<{ result: { tools: { name: string }[] } }>(
+        "tools/list", {}, { capability: false },
+      );
+      expect(listing.result.tools.find((tool) => tool.name === name)).toMatchObject({
+        inputSchema: { properties: { file: { "x-mcp-file": { maxSize: 4096 } } } },
+      });
+      expect(await rpc(toolsCall, params, { capability: false, status: 400 })).toMatchObject({
+        error: { code: -32021, data: { requiredCapabilities: { extensions: { [extension]: { upload: {} } } } } },
+      });
+      expect(await rpc(toolsCall, params, { bearer: readToken })).toMatchObject({
+        result: { structuredContent: { error: { code: "insufficient_scope" } } },
+      });
+      expect(await fixture.direct("begin_source_upload", {
+        expectedBytes: bytes.length, sha256: Buffer.from(digest, "base64url").toString("hex"), nativeAttachment: true,
+      })).toMatchObject({ result: { isError: true } });
+      expect(database.sources.list()).toHaveLength(0);
+      const { result } = await rpc<Handshake>(toolsCall, params);
+      expect(result).toMatchObject({
+        resultType: "upload_required",
+        uploads: [{ fileId: file.id, credentials: "omit" }],
+      });
+      const url = result.uploads[0]?.url ?? "";
+      expect(new URL(url).origin).toBe(origin);
+      const second = { ...params, requestState: result.requestState };
+      expect(await rpc(toolsCall, second)).toMatchObject({ result: { isError: true } });
+      expect(await rpc(toolsCall, second, { bearer: otherToken })).toMatchObject({
+        error: { code: -32602 },
+      });
+      expect(await rpc(toolsCall, {
+        ...second, arguments: { file: { ...file, name: "replacement.zip" } },
+      })).toMatchObject({ error: { code: -32602 } });
+      expect(await rpc(toolsCall, {
+        ...second, name: "get_profile", arguments: {},
+      })).toMatchObject({ error: { code: -32602 } });
+      expect(await put(url, bytes, 1)).toBe(400);
+      expect(await put(url)).toBe(503);
+      expect(database.sources.list()).toMatchObject([{ status: "uploading", upload_received_bytes: 96 }]);
+      expect(await put(url, Buffer.concat([bytes, Buffer.from("extra")]))).toBe(413);
+      const changed = Buffer.from(bytes);
+      changed[changed.length - 1] = (changed.at(-1) ?? 0) ^ 1;
+      expect(await put(url, changed)).toBe(422);
+      expect(database.sources.list()[0]?.upload_received_bytes).toBeLessThan(bytes.length);
+      expect(await put(url)).toBe(204);
+      expect(await put(url)).toBe(404);
+      expect(database.sources.list()).toMatchObject([{ status: "uploading", upload_received_bytes: bytes.length }]);
+      // Member order and a new access token for this same grant do not change the operation.
+      const reordered = {
+        ...second,
+        arguments: { file: { digest: file.digest, size: file.size, mimeType: file.mimeType, name: file.name, id: file.id } },
+      };
+      expect(await rpc(toolsCall, reordered)).toMatchObject({
+        result: { structuredContent: { error: { code: "outcome_unknown" } } },
+      });
+      const renewed = tokens.refresh("test-client", new URLSearchParams({
+        refresh_token: pair.refresh_token, resource: tokens.resource,
+      })).access_token;
+      const completed = await rpc<ToolReply>(toolsCall, reordered, { bearer: renewed });
+      expect(returnedReference(completed, "source")).toMatch(/^lrref_/);
+      expect(database.sources.list()).toMatchObject([{ status: "ready", size: bytes.length }]);
+      expect(await rpc(toolsCall, second)).toMatchObject({ error: { code: -32602 } });
+
+      const invalidZip = Buffer.alloc(bytes.length);
+      const invalidParams = {
+        name,
+        arguments: { file: { ...file, digest: {
+          algorithm: "sha-256", value: createHash("sha256").update(invalidZip).digest("base64url"),
+        } } },
+      };
+      const invalid = await rpc<Handshake>(toolsCall, invalidParams);
+      expect(await put(invalid.result.uploads[0]?.url ?? "", invalidZip)).toBe(204);
+      expect(await rpc(toolsCall, { ...invalidParams, requestState: invalid.result.requestState }))
+        .toMatchObject({ result: { isError: true } });
+      expect(database.sources.list().filter((source) => source.status === "ready")).toHaveLength(1);
+
+      const expiring = await rpc<Handshake>(toolsCall, params);
+      now += 20 * 60_000 + 1;
+      expect(await put(expiring.result.uploads[0]?.url ?? "")).toBe(404);
+      now += 40 * 60_000;
+      expect(await rpc(toolsCall, { ...params, requestState: expiring.result.requestState }))
+        .toMatchObject({ error: { code: -32602 } });
+      uploads.cleanup();
+      now = Date.now();
+      const revoked = await rpc<Handshake>(toolsCall, params);
+      store.revokeAuthorization(auth.id, now);
+      expect(await put(revoked.result.uploads[0]?.url ?? "")).toBe(404);
+      expect(await rpc(toolsCall, { ...params, requestState: revoked.result.requestState }, { status: 401 }))
+        .toMatchObject({ error: "invalid_token" });
+    },
+  );
+
   it("preserves selected Renderer capabilities and enforces the distinct public upload ceiling", async () => {
     const publicMaxBytes = 1024 ** 2;
     await using fixture = await rendererFixture(

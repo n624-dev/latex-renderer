@@ -39,6 +39,7 @@ import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { summarizeSource, type RemoteSourceSummary } from "./source-ingest.js";
 
 const SOURCE_UPLOAD_LEASE_MS = 60_000;
+const NATIVE_SOURCE_UPLOAD_MS = 65 * 60_000;
 
 export interface RemoteSourceUpload {
   uploadId: string;
@@ -62,6 +63,7 @@ export class RemoteSourceUploads {
     identity: RemoteMcpIdentity,
     expectedBytes: number,
     sha256: string,
+    nativeAttachment = false,
   ): Promise<RemoteSourceUpload> {
     requireScope(identity.scopes, "mcp:render");
     assertSourceWritable(this.database);
@@ -87,7 +89,11 @@ export class RemoteSourceUploads {
       expectedBytes,
       nowIso(),
     );
-    if (existing !== undefined)
+    const lifetime = nativeAttachment ? NATIVE_SOURCE_UPLOAD_MS : SOURCE_UPLOAD_MS;
+    if (
+      existing !== undefined &&
+      (!nativeAttachment || Date.parse(existing.expires_at) >= Date.now() + lifetime)
+    )
       return {
         uploadId: existing.id,
         sourceId: existing.id,
@@ -98,7 +104,7 @@ export class RemoteSourceUploads {
       };
     const sourceId = newId("source"),
       timestamp = nowIso(),
-      expiresAt = new Date(Date.now() + SOURCE_UPLOAD_MS).toISOString();
+      expiresAt = new Date(Date.now() + lifetime).toISOString();
     const storageKey = registerReservedSource(
       this.database,
       { maxUserStorageBytes: this.maxUserStorageBytes },

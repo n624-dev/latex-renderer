@@ -200,8 +200,9 @@ export class RemoteRenderService {
     identity: RemoteMcpIdentity,
     expectedBytes: number,
     sha256: string,
+    nativeAttachment = false,
   ): Promise<RemoteSourceUpload> {
-    return this.uploads.beginSourceUpload(identity, expectedBytes, sha256);
+    return this.uploads.beginSourceUpload(identity, expectedBytes, sha256, nativeAttachment);
   }
 
   sourceUploadStatus(identity: RemoteMcpIdentity, uploadId: string) {

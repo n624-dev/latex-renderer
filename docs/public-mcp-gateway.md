@@ -2,6 +2,8 @@
 
 The gateway connects ChatGPT and hosted Claude to a LaTeX Renderer installation over public HTTPS or an outbound agent. The selected installation retains ownership of projects, jobs, and files. The gateway database holds connection and authorization records in an independent SQLite database. Existing direct MCP, CLI, and Web connections continue to use the installation's own URL and credentials.
 
+See the [shared requirements crosswalk](public-mcp-crosswalk.md) for implementation and acceptance status.
+
 ## Connection and authorization
 
 - HTTPS uses the installation's public `/mcp` on port 443 and its same-origin OAuth endpoints. Browser sign-in at the installation can use an external identity provider. The gateway checks the resource, issuer and callback before sending a code for token exchange.
@@ -46,7 +48,7 @@ For hosted Claude, add `https://claude.ai/api/mcp/auth_callback` as an exact ent
 - Use the versioned GitHub folder `integrations/latex-renderer` at the corresponding release tag for the Claude Plugin bundle. Submit the connector separately under the same publisher, using the fixed URL `https://latex-mcp.n624.jp/mcp` from `.mcp.json` in both submissions. Installing the plugin and authorizing the connector are separate actions.
 - The bundle's 512 px PNG uses the [site favicon](../apps/admin-web/public/favicon.svg). Re-export it if that artwork changes.
 - The gateway offers native delivery for available PDFs, PNG previews and saved TeX ZIPs on MCP revision `2026-07-28` when the call declares the files download capability. It uses the existing authorized HTTPS download path for both Renderer transports. Download URLs expire after ten minutes by default. Repeat the original read operation to reissue expired links. Verify delayed and resumed retrieval in hosted Claude before deciding whether the operator should adjust the lifetime.
-- A custom connector can test OAuth and tool calls. Native delivery needs a directory-linked connector, Anthropic approval for `latex-mcp.n624.jp` as a file host, and an eligible account with downloads enabled. The repository contains the bundle and download protocol implementation. The release workflow, hosted end-to-end acceptance with both Renderer transports, host and account approval, directory review and publication still need verification. Native uploads are pending.
+- A custom connector can test OAuth and tool calls. Native file transfer needs a directory-linked connector, Anthropic approval for `latex-mcp.n624.jp` as a file host, and an eligible account with file transfers enabled. Hosted acceptance on both Renderer transports, host and account approval, directory review and publication remain open.
 
 See the [Claude publishing guide](https://claude.com/docs/directory/publish) and [file transfer requirements](https://claude.com/docs/connectors/building/files).
 
@@ -92,6 +94,12 @@ Both transports appear under `/oauth/connection` in the browser that approved th
 `get_renderer_capabilities` reports the selected Renderer's limits in `capabilities.sourceLimits`. `maxZipEntries` counts ZIP entries, including directories, and `maxExtractedBytes` limits the total extracted size in bytes. Older Renderers may omit these fields.
 
 When `GATEWAY_MAX_SOURCE_BYTES` is lower than the Renderer's `sourceLimits.uploadBytes`, Public MCP also returns `capabilities.transportLimits.maxChunkedUploadBytes`. This is the gateway's maximum compressed ZIP size in bytes for `begin_source_upload`. `GATEWAY_MAX_BODY_BYTES` applies separately to each HTTP request, including its JSON and base64 encoding.
+
+### Native TeX ZIP intake
+
+On MCP revision `2026-07-28`, `import_attached_tex_zip` accepts one attached ZIP with a SHA-256 digest when the call declares the files upload capability. Put the TeX and supporting files in the ZIP. Both HTTPS and agent routes use the Renderer's owner-scoped Source reservation and ZIP validation. Claude loose-file and attached-PDF intake remain pending. ChatGPT keeps its existing file reference format.
+
+The gateway issues a 20-minute PUT target and holds handshake metadata in memory for up to an hour. It forwards bounded chunks as they arrive and returns success after Renderer acknowledges the validated-size and digest upload. The authenticated second call finalizes the Source. After a gateway restart, start a fresh handshake. Renderer expires abandoned native reservations after 65 minutes. Align the proxy's upload limit with `GATEWAY_MAX_SOURCE_BYTES` and apply the no-buffering and no-logging rules to `/uploads/`.
 
 ## Interrupted operations
 

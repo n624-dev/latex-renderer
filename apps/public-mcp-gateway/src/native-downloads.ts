@@ -6,6 +6,18 @@ import { isRecord } from "./relay-references.js";
 export const filesExtension = "io.modelcontextprotocol/files";
 const fileProtocolVersion = "2026-07-28";
 
+export function declaresFiles(
+  envelope: Record<string, unknown> | undefined,
+  direction: "upload" | "download",
+): boolean {
+  if (envelope?.["io.modelcontextprotocol/protocolVersion"] !== fileProtocolVersion)
+    return false;
+  const capabilities = envelope["io.modelcontextprotocol/clientCapabilities"];
+  const extensions = isRecord(capabilities) ? capabilities.extensions : undefined;
+  const settings = isRecord(extensions) ? extensions[filesExtension] : undefined;
+  return isRecord(settings) && !("revision" in settings) && isRecord(settings[direction]);
+}
+
 export interface GatewayDownload {
   target: RendererRelayDownloadTarget;
   file: Record<string, unknown>;
@@ -18,25 +30,9 @@ export function withNativeDownloads(
   envelope: Record<string, unknown> | undefined,
   maxBytes: number,
 ): CallToolResult {
-  if (
-    !links.length ||
-    envelope?.["io.modelcontextprotocol/protocolVersion"] !==
-      fileProtocolVersion
-  )
+  if (!links.length || envelope?.["io.modelcontextprotocol/protocolVersion"] !== fileProtocolVersion)
     return result;
-
-  const capabilities = envelope["io.modelcontextprotocol/clientCapabilities"];
-  const extensions = isRecord(capabilities)
-    ? capabilities.extensions
-    : undefined;
-  const settings = isRecord(extensions)
-    ? extensions[filesExtension]
-    : undefined;
-  if (
-    isRecord(settings) &&
-    !("revision" in settings) &&
-    isRecord(settings.download)
-  ) {
+  if (declaresFiles(envelope, "download")) {
     const available = links.flatMap(({ target, file, url }) => {
       const mimeType = downloadMimeType(target);
       const { size } = file;
