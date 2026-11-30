@@ -4,6 +4,7 @@ import type { ContainerObservation } from "./container-memory.js";
 import type { WorkerConfig } from "./config.js";
 import { inspectOutputTree } from "./artifact-validator.js";
 import { observeRendererTelemetry } from "./metadata.js";
+import { resolveRenderDate } from "./render-date.js";
 import {
   dockerStopVerified,
   RendererCleanupDeferred,
@@ -31,8 +32,14 @@ export async function runRendererStage(
   observation?: ContainerObservation | undefined;
   telemetry?: RendererStageTelemetry;
 }> {
+  const compilesTex = options.mode === "pdf" || options.mode === "svg";
+  const appliedReproducibility = compilesTex
+    ? resolveRenderDate(database, job)
+    : undefined;
   const renderer = spawnRenderer(
-    config,
+    appliedReproducibility
+      ? { ...config, reproducibilityEpoch: appliedReproducibility.epochSeconds }
+      : config,
     job.id,
     job.lease_generation,
     input,
@@ -57,10 +64,9 @@ export async function runRendererStage(
         if (!state.closed) renderer.process.kill("SIGKILL");
       },
     ));
-  const readTelemetry =
-    options.mode === "pdf" || options.mode === "svg"
-      ? observeRendererTelemetry(renderer.process.stdout)
-      : undefined;
+  const readTelemetry = compilesTex
+    ? observeRendererTelemetry(renderer.process.stdout)
+    : undefined;
   if (!readTelemetry) renderer.process.stdout.resume();
   renderer.process.stderr.setEncoding("utf8");
   renderer.process.stderr.on("data", (chunk: string) => {
@@ -150,6 +156,7 @@ export async function runRendererStage(
     ...(readTelemetry && {
       telemetry: {
         ...readTelemetry(),
+        ...(appliedReproducibility && { appliedReproducibility }),
         containerLimits: rendererContainerLimits(config),
       },
     }),

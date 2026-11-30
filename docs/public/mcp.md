@@ -84,7 +84,7 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 > - **標準ワークフローと環境検索**：Web UI を開かず、`create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` / `get_render_preview` → Source revision → `retry_render`（または再 render）→ Resource 読取の順で完結できます（Web 結果リンクは人間用の補助です）。利用できるエンジンと出力形式は `get_renderer_capabilities` で確認できます。既定は `lualatex` です。パッケージ・フォント検索は1回最大50件を返し、続きがある場合は cursor を返します。
 > - **PDFとソースの確認**。`get_render_preview_sheet` は指定順で最大4ページを並べます。`locate_render_source` の位置は表示時の回転・トリミング前のページ左上からのポイント値です。同じ版で保存されたSyncTeXの候補を返します。`compare_render_quality` は最大12ページを同じ解像度で比較します。細部は個別ページや拡大画像で確認してください。
 > - **パッケージとフォントの確認**。`check_document_requirements` はインストール済み項目を確認します。保存済みリビジョンで `inspectEntrypoint` を指定すると、エントリーポイントの静的な候補と、マクロで決まる名前・条件分岐・読み込み先のファイルなどの未確定な要件を返します。未確定な要件には `unknown` と行番号が付きます。`probe_document_requirements` は指定したクラス・パッケージ・フォントを小さな検証用文書で読み込みます。同じ入力で再度呼び出すと結果が得られます。
-> - **組版で使う日時**。LuaLaTeX では `reproducibility` に `latest` または UTC日時を指定した `fixed` を選べます。`latest` は新規ジョブを受理した時点の日時を使います。`retry_render` で作る再実行ジョブにも、その再実行を受理した時点の日時を使います。同じ再送キー（`idempotencyKey`）で再送したときは、受理済みのジョブと日時を返します。同じジョブの中で SVG だけを再試行するときは、確定済みのPDFと日時をそろえます。ジョブに記録された日時は `get_render_manifest` で確認できます。
+> - **組版で使う日時**。LuaLaTeX では `reproducibility` に `latest` または UTC日時を指定した `fixed` を選べます。新規ジョブとジョブ全体の再実行では、`latest` は PDF と SVG の各実行の開始時点で日時を決めます。移行前のジョブでは、SVG だけの再試行も含め、受理時の日時を使います。同じ `idempotencyKey` での再送は受理済みの操作を返します。各実行に渡した日時は `get_render_manifest` の `workerObservations[].appliedReproducibility` で確認できます。
 > - **レート制限とエラー**：ツールごとの 1 分間上限を超えると `REMOTE_MCP_RATE_LIMIT`（status `429`）と再試行秒数が `structuredContent` と標準 `content` の両方に返ります。他人の Source や Job は存在しないものとして扱われます。
 
 ### 接続方式ごとの操作と権限

@@ -9,7 +9,9 @@ import {
   jobResponseSchema,
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
+  localMcpManifestStageDatesPreference,
   localMcpSplitPdfComparisonPreference,
+  localMcpPdfComparisonDatesPreference,
   localMcpDocumentRequirementsPreference,
   localMcpCleanupRetentionPreference,
   projectPageSchema,
@@ -431,19 +433,27 @@ export class RendererClient {
           url.searchParams.set(key, JSON.stringify(value));
       }
     const hasBody = route.method !== "GET";
-    const response = await fetch(url, {
+    const evidence = operation === "get_render_manifest"
+      ? {
+          prefer: localMcpManifestStageDatesPreference,
+          fallback: localMcpManifestResourcesPreference,
+          field: "pdfFontResources",
+        }
+      : operation === "compare_render_quality"
+        ? {
+            prefer: localMcpPdfComparisonDatesPreference,
+            fallback: localMcpSplitPdfComparisonPreference,
+            field: "pageInfo",
+          }
+        : undefined;
+    const request = (prefer?: string) => fetch(url, {
       method: route.method,
       headers: noStoreRequestHeaders(
         this.headers({
           ...(hasBody ? { "Content-Type": "application/json" } : {}),
+          ...(prefer ? { Prefer: prefer } : {}),
           ...(operation === "get_renderer_capabilities"
             ? { Prefer: localMcpOperationAvailabilityPreference }
-            : {}),
-          ...(operation === "get_render_manifest"
-            ? { Prefer: localMcpManifestResourcesPreference }
-            : {}),
-          ...(operation === "compare_render_quality"
-            ? { Prefer: localMcpSplitPdfComparisonPreference }
             : {}),
           ...(operation === "check_document_requirements" ||
           operation === "probe_document_requirements"
@@ -460,7 +470,15 @@ export class RendererClient {
       ...(hasBody ? { body: JSON.stringify(body) } : {}),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
-    return await authoringResponse(response, route.resource === "job");
+    const response = await request(evidence?.prefer);
+    const value = await authoringResponse(response, route.resource === "job");
+    if (
+      evidence && response.status === 200 &&
+      typeof value === "object" && value !== null &&
+      !Object.hasOwn(value, evidence.field)
+    )
+      return authoringResponse(await request(evidence.fallback), route.resource === "job");
+    return value;
   }
   async downloadProjectRevisionSource(
     projectId: string,

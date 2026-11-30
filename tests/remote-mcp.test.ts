@@ -1635,6 +1635,7 @@ describe("Remote MCP HTTP server", () => {
       expect(f.database.jobs.reproducibility(retryId)).toEqual({
         mode,
         epochSeconds: retryEpoch,
+        policyVersion: 2,
       });
     },
   );

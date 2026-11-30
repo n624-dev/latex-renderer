@@ -1,6 +1,7 @@
 import type {
   AuthoringProfile,
   PreviewRecovery,
+  RecordedDateProfile,
   RenderEngine,
 } from "@latex-renderer/contracts";
 import {
@@ -10,7 +11,7 @@ import {
 } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import type { DocumentRequirementInventory } from "./document-requirements.js";
-import { observedPdfFonts } from "./pdf-inspection.js";
+import { observedPdfFonts, recordedPdfDate } from "./pdf-inspection.js";
 
 export interface RenderJobSummary {
   id: string;
@@ -149,10 +150,12 @@ export function renderJobManifest(
     inventory = null,
     extendedEvidence = true,
     resourceEvidence = extendedEvidence,
+    stageDateEvidence = extendedEvidence,
   }: {
     inventory?: Awaited<ReturnType<DocumentRequirementInventory["reference"]>>;
     extendedEvidence?: boolean;
     resourceEvidence?: boolean;
+    stageDateEvidence?: boolean;
   } = {},
 ) {
   const jobId = row.id;
@@ -162,7 +165,10 @@ export function renderJobManifest(
     retentionHours,
     publicOrigin,
   );
-  const reproducibility = database.jobs.reproducibility(jobId) ?? null;
+  const dateProfile = database.jobs.reproducibility(jobId);
+  const reproducibility = dateProfile
+    ? { mode: dateProfile.mode, epochSeconds: dateProfile.epochSeconds }
+    : null;
   const checkpoint = extendedEvidence
     ? database.outputStages.checkpoint(jobId)
     : undefined;
@@ -173,6 +179,25 @@ export function renderJobManifest(
     ({ relativePath }) => relativePath === "result.pdf",
   );
   const recordedPdfSha256 = checkpoint?.pdf_sha256 ?? recordedPdf?.sha256;
+  const pdfGeneration =
+    checkpoint?.pdf_generation ?? recordedPdf?.storage_generation ?? null;
+  const observations = database.jobs.stageObservations(jobId);
+  const appliedPdfDate =
+    stageDateEvidence && recordedPdfSha256 !== undefined
+      ? recordedPdfDate(observations, pdfGeneration)
+      : undefined;
+  const fingerprint = (domain: string, date: RecordedDateProfile | null) =>
+    sha256Hex(
+      JSON.stringify([
+        domain,
+        row.engine,
+        [...summary.outputs].sort(),
+        date && [date.mode, date.epochSeconds],
+        row.runtime_digest,
+        row.entrypoint,
+        ...(summary.authoringProfile ? [summary.authoringProfile] : []),
+      ]),
+    );
   return {
     schemaVersion: 1 as const,
     jobId,
@@ -195,17 +220,13 @@ export function renderJobManifest(
     pdfSha256: downloadablePdf?.sha256 ?? null,
     ...(extendedEvidence && {
       inputFiles: database.jobs.inputFileHashes(jobId),
-      settingsFingerprint: sha256Hex(
-        JSON.stringify([
-          "render-settings-v1",
-          row.engine,
-          [...summary.outputs].sort(),
-          reproducibility && [reproducibility.mode, reproducibility.epochSeconds],
-          row.runtime_digest,
-          row.entrypoint,
-          ...(summary.authoringProfile ? [summary.authoringProfile] : []),
-        ]),
-      ),
+      settingsFingerprint: fingerprint("render-settings-v1", reproducibility),
+      ...(appliedPdfDate && {
+        appliedPdfSettingsFingerprint: {
+          version: 1 as const,
+          sha256: fingerprint("applied-pdf-settings-v1", appliedPdfDate),
+        },
+      }),
       errorCode: row.error_code,
       runtimeInventory:
         inventory?.runtimeDigest === row.runtime_digest ? inventory : null,
@@ -222,8 +243,7 @@ export function renderJobManifest(
       canonicalPdf: recordedPdfSha256
         ? {
             sha256: recordedPdfSha256,
-            generation:
-              checkpoint?.pdf_generation ?? recordedPdf?.storage_generation ?? null,
+            generation: pdfGeneration,
             downloadable: downloadablePdf?.sha256 === recordedPdfSha256,
           }
         : null,
@@ -246,6 +266,11 @@ export function renderJobManifest(
               timeZone: "UTC" as const,
               dateMechanism: "SOURCE_DATE_EPOCH+FORCE_SOURCE_DATE" as const,
               templateSeed: null,
+              ...(stageDateEvidence && dateProfile?.mode === "latest" && {
+                latestDatePolicy: dateProfile.policyVersion === 1
+                  ? ("job_admission" as const)
+                  : ("execution_start" as const),
+              }),
             }
           : null,
     }),
@@ -257,7 +282,7 @@ export function renderJobManifest(
       startedAt: row.started_at,
       finishedAt: row.completed_at,
     },
-    workerObservations: database.jobs.stageObservations(jobId).map(
+    workerObservations: observations.map(
       ({ telemetry, queueWaitMs, svgAttempt, errorCode, ...record }) => {
         const phases = telemetry?.runtimePhaseSeconds;
         return {
@@ -273,6 +298,9 @@ export function renderJobManifest(
                 : null),
             runtimeBoundarySamples: telemetry?.runtimeBoundarySamples ?? {},
             containerLimits: telemetry?.containerLimits ?? null,
+            ...(stageDateEvidence && reproducibility && {
+              appliedReproducibility: telemetry?.appliedReproducibility ?? null,
+            }),
             ...(resourceEvidence && {
               recorderResources: telemetry?.recorderResources ?? null,
             }),
@@ -307,7 +335,7 @@ export async function readRenderJobManifest(
   retentionHours: number,
   publicOrigin: string,
   inventory: DocumentRequirementInventory,
-  resourceEvidence = true,
+  evidence: { resourceEvidence?: boolean; stageDateEvidence?: boolean } = {},
 ) {
   const reference = await inventory.reference(readJob().runtime_digest);
   return renderJobManifest(
@@ -315,7 +343,7 @@ export async function readRenderJobManifest(
     readJob(),
     retentionHours,
     publicOrigin,
-    { inventory: reference, resourceEvidence },
+    { inventory: reference, ...evidence },
   );
 }
 

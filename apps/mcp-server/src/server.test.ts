@@ -250,18 +250,52 @@ describe("local MCP v2", () => {
   });
   it("requests expanded manifest evidence without adding query parameters", async () => {
     const renderer = new RendererClient("https://renderer.example.test", secret);
+    const manifest = { schemaVersion: 1, pdfFontResources: { status: "unknown" } };
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
       const url = typeof request === "string"
         ? request
         : request instanceof URL ? request.href : request.url;
       expect(url).toMatch(/\/manifest$/);
-      expect(new Headers(init?.headers).get("Prefer")).toBe("render-manifest-resources");
-      return Promise.resolve(Response.json({ schemaVersion: 1 }));
+      expect(new Headers(init?.headers).get("Prefer")).toBe("render-manifest-stage-dates");
+      return Promise.resolve(Response.json(manifest));
     });
     try {
       await expect(renderer.runAuthoringOperation("get_render_manifest", {
         jobId: `job_${"1".repeat(32)}`,
-      })).resolves.toEqual({ schemaVersion: 1 });
+      })).resolves.toEqual(manifest);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("recovers manifest resource evidence from a previous server with one GET retry", async () => {
+    const renderer = new RendererClient("https://renderer.example.test", secret);
+    const signal = new AbortController().signal;
+    const legacy = { schemaVersion: 1, jobId, reproducibility: null };
+    const expanded = {
+      ...legacy,
+      inputFiles: { files: [{ path: "main.tex", sha256: "a".repeat(64) }], truncated: false },
+      canonicalPdf: { sha256: "b".repeat(64), generation: 1, downloadable: true },
+      pdfFontResources: { status: "unknown" },
+      workerObservations: [{ recorderResources: { items: [], truncated: false } }],
+    };
+    const preferences: Array<string | null> = [];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
+      const destination = request instanceof Request ? request.url : String(request);
+      const headers = new Headers(init?.headers);
+      expect(destination).toBe(`https://renderer.example.test/api/v1/job-tickets/${jobId}/manifest`);
+      expect(init?.method).toBe("GET");
+      expect(init?.signal).toBe(signal);
+      const prefer = headers.get("Prefer");
+      preferences.push(prefer);
+      return Promise.resolve(Response.json(prefer === "render-manifest-resources" ? expanded : legacy));
+    });
+    try {
+      await expect(
+        renderer.runAuthoringOperation("get_render_manifest", { jobId }, { signal }),
+      ).resolves.toEqual(expanded);
+      expect(preferences).toEqual(["render-manifest-stage-dates", "render-manifest-resources"]);
     } finally {
       fetch.mockRestore();
     }
