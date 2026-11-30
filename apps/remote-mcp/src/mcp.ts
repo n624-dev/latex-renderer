@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   rendererMcpToolPolicies,
   type RendererMcpTool,
@@ -41,6 +42,20 @@ import {
 // A 4 MiB direct Source can exceed the SDK's 4 MiB HTTP default after base64
 // encoding. Keep the transport bounded while allowing ordinary direct uploads.
 const MAX_MCP_REQUEST_BODY_BYTES = 8 * 1024 * 1024;
+const stagedFile = z.strictObject({
+  file_id: z.string().regex(/^source_[a-f0-9]{32}$/),
+  file_name: z.string().max(1024).optional(),
+});
+const stagedSource = z.strictObject({
+  stagedFiles: z.array(stagedFile).min(1).max(10),
+  paths: z.array(z.string().min(1).max(1024)).min(1).max(10).optional(),
+  entrypoint: z.string().min(1).max(1024).optional(),
+  idempotencyKey: z.string().min(16).max(200),
+});
+const stagedPdf = z.strictObject({
+  stagedFile,
+  idempotencyKey: stagedSource.shape.idempotencyKey,
+});
 
 export function createRemoteMcpHandler(
   renders: RemoteRenderService,
@@ -123,13 +138,24 @@ export function createRemoteMcpHandler(
         );
       }
 
-      if (attachmentImport) {
+      if (attachmentImport || relayed) {
+        const definition = definitions.import_source_attachment;
         server.registerTool(
           "import_source_attachment",
-          definitions.import_source_attachment,
-          ({ idempotencyKey, ...input }) =>
+          {
+            ...definition,
+            inputSchema: relayed ? z.union([definition.inputSchema, stagedSource]) : definition.inputSchema,
+          },
+          ({ idempotencyKey, ...input }: z.output<typeof definition.inputSchema> | z.output<typeof stagedSource>) =>
             execute("import_source_attachment", identity, renders, 8, () =>
-              renders.importSourceAttachment(identity, input, idempotencyKey),
+              "stagedFiles" in input
+                ? renders.importSourceAttachment(
+                    identity,
+                    { files: input.stagedFiles, paths: input.paths, entrypoint: input.entrypoint },
+                    idempotencyKey,
+                    true,
+                  )
+                : renders.importSourceAttachment(identity, input, idempotencyKey),
             ),
         );
       }
@@ -141,15 +167,22 @@ export function createRemoteMcpHandler(
             source: await renders.createSource(identity, files),
           })),
       );
+      const beginUpload = definitions.begin_source_upload;
       server.registerTool(
         "begin_source_upload",
-        definitions.begin_source_upload,
-        ({ expectedBytes, sha256 }) =>
+        {
+          ...beginUpload,
+          inputSchema: relayed
+            ? beginUpload.inputSchema.extend({ nativeAttachment: z.literal(true).optional() })
+            : beginUpload.inputSchema,
+        },
+        (input) =>
           execute("begin_source_upload", identity, renders, 10, async () => ({
             upload: await renders.beginSourceUpload(
               identity,
-              expectedBytes,
-              sha256,
+              input.expectedBytes,
+              input.sha256,
+              "nativeAttachment" in input && input.nativeAttachment === true,
             ),
           })),
       );
@@ -284,11 +317,15 @@ export function createRemoteMcpHandler(
             compareTo,
           ),
       );
-      if (attachmentImport) {
+      if (attachmentImport || relayed) {
+        const definition = definitions.request_attached_pdf_inspection;
         server.registerTool(
           "request_attached_pdf_inspection",
-          definitions.request_attached_pdf_inspection,
-          ({ file, idempotencyKey }) =>
+          {
+            ...definition,
+            inputSchema: relayed ? z.union([definition.inputSchema, stagedPdf]) : definition.inputSchema,
+          },
+          (input: z.output<typeof definition.inputSchema> | z.output<typeof stagedPdf>) =>
             execute(
               "request_attached_pdf_inspection",
               identity,
@@ -297,8 +334,9 @@ export function createRemoteMcpHandler(
               () =>
                 renders.requestAttachedPdfInspection(
                   identity,
-                  file,
-                  idempotencyKey,
+                  "stagedFile" in input ? input.stagedFile : input.file,
+                  input.idempotencyKey,
+                  "stagedFile" in input,
                 ),
             ),
         );
@@ -430,7 +468,7 @@ export function createRemoteMcpHandler(
               verify_attachment_delivery_origin: verifyAttachmentOrigin,
               import_source_attachment: attachmentImport,
               request_attached_pdf_inspection: attachmentImport,
-              get_attached_pdf_inspection: attachmentImport,
+              get_attached_pdf_inspection: attachmentImport || relayed,
             };
             const operations = Object.entries(rendererMcpToolPolicies)
               .filter(

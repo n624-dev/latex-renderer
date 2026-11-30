@@ -39,6 +39,7 @@ import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { summarizeSource, type RemoteSourceSummary } from "./source-ingest.js";
 
 const SOURCE_UPLOAD_LEASE_MS = 60_000;
+const NATIVE_ATTACHMENT_UPLOAD_MS = 90 * 60_000;
 
 export interface RemoteSourceUpload {
   uploadId: string;
@@ -62,6 +63,7 @@ export class RemoteSourceUploads {
     identity: RemoteMcpIdentity,
     expectedBytes: number,
     sha256: string,
+    nativeAttachment = false,
   ): Promise<RemoteSourceUpload> {
     requireScope(identity.scopes, "mcp:render");
     assertSourceWritable(this.database);
@@ -81,12 +83,9 @@ export class RemoteSourceUploads {
         "Source upload SHA-256 is invalid",
         400,
       );
-    const existing = this.database.sources.findReady(
-      identity.userId,
-      sha256,
-      expectedBytes,
-      nowIso(),
-    );
+    const existing = nativeAttachment
+      ? undefined
+      : this.database.sources.findReady(identity.userId, sha256, expectedBytes, nowIso());
     if (existing !== undefined)
       return {
         uploadId: existing.id,
@@ -98,7 +97,8 @@ export class RemoteSourceUploads {
       };
     const sourceId = newId("source"),
       timestamp = nowIso(),
-      expiresAt = new Date(Date.now() + SOURCE_UPLOAD_MS).toISOString();
+      lifetime = nativeAttachment ? NATIVE_ATTACHMENT_UPLOAD_MS : SOURCE_UPLOAD_MS,
+      expiresAt = new Date(Date.now() + lifetime).toISOString();
     const storageKey = registerReservedSource(
       this.database,
       { maxUserStorageBytes: this.maxUserStorageBytes },
@@ -143,6 +143,22 @@ export class RemoteSourceUploads {
       expiresAt,
       maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
     };
+  }
+
+  async copyStagedAttachment(
+    identity: RemoteMcpIdentity,
+    uploadId: string,
+    path: string,
+    maxBytes: number,
+  ): Promise<void> {
+    requireScope(identity.scopes, "mcp:render");
+    const source = this.sources.assertOwnedSource(identity.userId, uploadId);
+    if (source.status !== "uploading" || source.expires_at <= nowIso() ||
+      source.upload_received_bytes !== source.size || source.size > maxBytes)
+      throw new AppError("SOURCE_UPLOAD_MISMATCH", "Attachment is incomplete, expired or exceeds the limit", 422);
+    await assembleUploadChunks(this.sourceUploadChunkRoot(source), path, source.size);
+    if (await sha256File(path) !== source.sha256)
+      throw new AppError("SOURCE_UPLOAD_MISMATCH", "Attachment SHA-256 does not match", 422);
   }
 
   sourceUploadStatus(identity: RemoteMcpIdentity, uploadId: string) {
@@ -438,8 +454,7 @@ export class RemoteSourceUploads {
           ? path
           : await assembleUploadChunks(
               this.sourceUploadChunkRoot(leased),
-              path,
-              leaseOwner,
+              `${path}.finalizing-${leaseOwner}`,
               leased.size,
             );
       let inspection: string | undefined;
@@ -621,14 +636,11 @@ async function syncDirectory(path: string): Promise<void> {
 
 async function assembleUploadChunks(
   root: string,
-  sourcePath: string,
-  leaseOwner: string,
+  archive: string,
   expectedBytes: number,
 ): Promise<string> {
-  const archive = `${sourcePath}.finalizing-${leaseOwner}`,
-    // Acquire ownership before cleanup can remove the destination. A failed
-    // exclusive open must never unlink another writer's archive.
-    output = await open(archive, "wx", 0o660);
+  // A failed exclusive open must never unlink another writer's archive.
+  const output = await open(archive, "wx", 0o660);
   let offset = 0;
   try {
     try {

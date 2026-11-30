@@ -1,0 +1,342 @@
+import { createHash, randomBytes } from "node:crypto";
+import { ProtocolError, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { isActiveAuthorization, type ConnectionAuthorization, type ConnectionStore } from "./connections.js";
+import { declaresFiles, filesExtension } from "./native-downloads.js";
+import { DispatchFailure, type RendererDispatch } from "./renderer-dispatch.js";
+import { isRecord } from "./relay-references.js";
+
+const prefix = "/uploads/";
+const minute = 60_000;
+const intakeMs = 75_000;
+const octets = "application/octet-stream";
+const secret = /^[A-Za-z0-9_-]{43}$/;
+const zipTypes = ["application/zip", "application/x-zip-compressed"];
+const pdfTypes = ["application/pdf"];
+const localUpload = z.object({
+  uploadId: z.string().regex(/^source_[a-f0-9]{32}$/),
+  expectedBytes: z.number().int().positive(),
+  receivedBytes: z.number().int().nonnegative(),
+  maxChunkBytes: z.number().int().min(1).max(512 * 1024),
+  expiresAt: z.iso.datetime(),
+});
+type Reservation = z.infer<typeof localUpload>;
+
+interface Target {
+  token: string;
+  fileId: string;
+  fileName?: string | undefined;
+  size: number;
+  digest: string;
+  local: Reservation;
+  stage: "pending" | "receiving" | "received";
+}
+
+interface Upload {
+  authorization: ConnectionAuthorization;
+  argumentsHash: string;
+  targetUntil: number;
+  expiresAt: number;
+  targets: Target[];
+  finalizing: boolean;
+}
+
+function structuredReply(reply: unknown) {
+  const result = isRecord(reply) ? reply.result : undefined;
+  const content = isRecord(result) ? result.structuredContent : undefined;
+  return isRecord(content) ? content : undefined;
+}
+
+function uploadProgress(reply: unknown) {
+  const body = structuredReply(reply);
+  return localUpload.safeParse(body?.success === true && isRecord(body.result) ? body.result.upload : undefined).data;
+}
+
+function refusal(message: string): { handshake: CallToolResult } {
+  return { handshake: { resultType: "complete", isError: true, content: [{ type: "text", text: message }] } };
+}
+
+function invalidState(): never {
+  throw new ProtocolError(-32602, "Invalid or expired attachment upload state.");
+}
+
+export function createNativeUploads(options: {
+  origin: string;
+  store: Pick<ConnectionStore, "authorization" | "transport">;
+  dispatch: RendererDispatch;
+  maxBytes: number;
+  maxFrameBytes: number;
+  pending: number;
+  concurrency: number;
+  clock?: () => number;
+}) {
+  const now = options.clock ?? Date.now;
+  const states = new Map<string, Upload>();
+  const targets = new Map<string, { upload: Upload; target: Target }>();
+  let receiving = 0;
+  // Allow for base64 expansion and relay envelope fields.
+  const frameChunkBytes = Math.floor(((options.maxFrameBytes - 4096) * 3) / 4);
+  const file = (maxBytes: number, accept: string[]) => z.strictObject({
+    id: z.string().min(1).max(128),
+    name: z.string().max(1024).optional(),
+    mimeType: z.string().max(255),
+    size: z.number().int().min(1).max(maxBytes),
+    digest: z.strictObject({ algorithm: z.literal("sha-256"), value: z.string().regex(secret) }),
+  }).meta({ "x-mcp-file": { accept, maxSize: maxBytes } });
+  const pdfMax = Math.min(options.maxBytes, 20 * 1024 ** 2);
+  const definitions = {
+    import_attached_tex_zip: {
+      title: "Import an attached TeX ZIP",
+      description: `Import one attached TeX ZIP (up to ${options.maxBytes} bytes) as a Source.`,
+      schema: z.strictObject({ file: file(options.maxBytes, zipTypes) }),
+      operation: "finalize_source_upload",
+    },
+    import_attached_source_files: {
+      title: "Import attached Source files",
+      description: `Import up to 10 nonempty TeX and supporting files (up to ${options.maxBytes} bytes total). Supply paths in attachment order when names differ from the required paths. Specify entrypoint when several TeX files are attached.`,
+      schema: z.strictObject({
+        files: z.array(file(options.maxBytes, ["*/*"])).min(1).max(10),
+        paths: z.array(z.string().min(1).max(1024)).min(1).max(10).optional(),
+        entrypoint: z.string().min(1).max(1024).optional(),
+      }),
+      operation: "import_source_attachment",
+    },
+    inspect_attached_pdf: {
+      title: "Inspect an attached PDF",
+      description: `Request inspection of one attached PDF (up to ${pdfMax} bytes). Poll get_attached_pdf_inspection with the returned upload ID and digest.`,
+      schema: z.strictObject({ file: file(pdfMax, pdfTypes) }),
+      operation: "request_attached_pdf_inspection",
+    },
+  } as const;
+  const tools = Object.entries(definitions).map(([name, definition]) => ({
+    name,
+    title: definition.title,
+    description: definition.description,
+    inputSchema: z.toJSONSchema(definition.schema) as Tool["inputSchema"],
+    annotations: { title: definition.title, readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  } satisfies Tool));
+
+  function definition(name: string) {
+    return Object.hasOwn(definitions, name) ? definitions[name as keyof typeof definitions] : undefined;
+  }
+
+  function forget(state: string, upload: Upload) {
+    states.delete(state);
+    for (const target of upload.targets) targets.delete(target.token);
+  }
+
+  function cleanup() {
+    for (const [state, upload] of states)
+      if (upload.expiresAt <= now()) forget(state, upload);
+  }
+
+  function isCurrent(authorization: ConnectionAuthorization) {
+    const current = options.store.authorization(authorization.id);
+    return !!current &&
+      current.transportId === authorization.transportId &&
+      current.localGrantId === authorization.localGrantId &&
+      current.profileId === authorization.profileId &&
+      current.instanceId === authorization.instanceId &&
+      isActiveAuthorization(current, now()) &&
+      current.scopes.includes("mcp:render") &&
+      options.store.transport(current.transportId)?.disabledAt === null;
+  }
+
+  async function call(
+    name: string,
+    authorization: ConnectionAuthorization,
+    args: unknown,
+    state: string | undefined,
+    envelope: Record<string, unknown> | undefined,
+    signal: AbortSignal,
+  ): Promise<{ handshake: CallToolResult } | { reply: unknown }> {
+    const tool = definition(name);
+    const input = tool?.schema.safeParse(args).data;
+    if (!tool || !input) {
+      if (state !== undefined) invalidState();
+      return refusal("Attach files with a SHA-256 digest within the limits shown in the tool description.");
+    }
+    if (!declaresFiles(envelope, "upload"))
+      throw new ProtocolError(-32021, "This client cannot upload files to the connector.", {
+        requiredCapabilities: { extensions: { [filesExtension]: { upload: {} } } },
+      });
+    if (!authorization.scopes.includes("mcp:render"))
+      throw new DispatchFailure("insufficient_scope");
+    const files = "files" in input ? input.files : [input.file];
+    const allowedTypes = name === "inspect_attached_pdf" ? pdfTypes : zipTypes;
+    if (
+      new Set(files.map(({ id }) => id)).size !== files.length ||
+      files.reduce((bytes, file) => bytes + file.size, 0) > options.maxBytes ||
+      files.some(({ digest, mimeType }) =>
+        Buffer.from(digest.value, "base64url").toString("base64url") !== digest.value ||
+        (!("files" in input) && mimeType !== octets && !allowedTypes.includes(mimeType))) ||
+      ("files" in input && (input.paths ? input.paths.length !== files.length : files.some(({ name }) => !name)))
+    ) {
+      if (state !== undefined) invalidState();
+      return refusal("Check the attachment types, total size, unique file IDs and paths.");
+    }
+
+    const argumentsHash = createHash("sha256").update(JSON.stringify([name, input])).digest("hex");
+    if (state !== undefined) {
+      const upload = states.get(state);
+      if (!upload || upload.expiresAt <= now() || upload.finalizing ||
+        upload.authorization.id !== authorization.id || upload.argumentsHash !== argumentsHash ||
+        !isCurrent(upload.authorization))
+        invalidState();
+      if (upload.targets.some(({ stage }) => stage !== "received"))
+        return refusal("The complete attachments did not arrive. Retry the upload before completing it.");
+      const staged = upload.targets.map(({ local, fileName }) => ({
+        file_id: local.uploadId,
+        file_name: fileName,
+      }));
+      const idempotencyKey = createHash("sha256").update(state).digest("hex");
+      upload.finalizing = true;
+      try {
+        const reply = await options.dispatch.call(authorization, {
+          method: "tools/call",
+          name: tool.operation,
+          arguments: "files" in input
+            ? { stagedFiles: staged, paths: input.paths, entrypoint: input.entrypoint, idempotencyKey }
+            : tool.operation === "request_attached_pdf_inspection"
+              ? { stagedFile: staged[0], idempotencyKey }
+              : { uploadId: upload.targets[0]?.local.uploadId },
+        }, signal);
+        const body = structuredReply(reply);
+        const status = isRecord(body?.error) ? body.error.status : undefined;
+        if (body?.success === true || status === 400 || status === 404 || status === 410 || status === 422)
+          forget(state, upload);
+        return { reply };
+      } finally {
+        upload.finalizing = false;
+      }
+    }
+
+    cleanup();
+    if (states.size >= options.pending ||
+      [...states.values()].filter((upload) => upload.authorization.profileId === authorization.profileId).length >= options.concurrency)
+      throw new DispatchFailure("gateway_busy");
+    const targetMs = (files.length > 1 ? 75 : 20) * minute;
+    if (frameChunkBytes < 1 || authorization.expiresAt - now() < targetMs + intakeMs)
+      return refusal("The connection cannot issue upload targets. Check the connection and try again.");
+
+    const requestState = randomBytes(32).toString("base64url");
+    const upload: Upload = { authorization, argumentsHash, targetUntil: 0, expiresAt: now() + minute, targets: [], finalizing: false };
+    states.set(requestState, upload);
+    try {
+      for (const file of files) {
+        const digest = Buffer.from(file.digest.value, "base64url").toString("hex");
+        const local = uploadProgress(await options.dispatch.call(authorization, {
+          method: "tools/call",
+          name: "begin_source_upload",
+          arguments: { expectedBytes: file.size, sha256: digest, nativeAttachment: true },
+        }, signal));
+        if (!local || local.expectedBytes !== file.size || local.receivedBytes !== 0) {
+          forget(requestState, upload);
+          return refusal("The Renderer could not reserve attachment space. Check its upload limits, quota and version.");
+        }
+        upload.targets.push({
+          token: randomBytes(32).toString("base64url"),
+          fileId: file.id, fileName: file.name, size: file.size, digest, local, stage: "pending",
+        });
+      }
+      if (states.get(requestState) !== upload || !isCurrent(authorization) ||
+        authorization.expiresAt - now() < targetMs + intakeMs)
+        throw new DispatchFailure("operation_expired");
+      upload.targetUntil = now() + targetMs;
+      upload.expiresAt = upload.targetUntil + 5 * minute;
+      if (upload.targets.some(({ local }) => Date.parse(local.expiresAt) < upload.expiresAt))
+        throw new DispatchFailure("renderer_upgrade_required");
+      for (const target of upload.targets) targets.set(target.token, { upload, target });
+      return { handshake: {
+        resultType: "upload_required", content: [], requestState,
+        uploads: upload.targets.map(({ token, fileId }) => ({
+          fileId,
+          url: new URL(prefix + token, options.origin).href,
+          headers: { "Content-Type": octets },
+          credentials: "omit",
+        })),
+      } };
+    } catch (error) {
+      forget(requestState, upload);
+      throw error;
+    }
+  }
+
+  async function handle(request: Request): Promise<Response | undefined> {
+    const path = new URL(request.url).pathname;
+    if (!path.startsWith(prefix)) return undefined;
+    const match = targets.get(path.slice(prefix.length));
+    if (request.method !== "PUT") return new Response(null, { status: 405 });
+    if (!match || match.upload.targetUntil <= now() || !isCurrent(match.upload.authorization))
+      return new Response(null, { status: 404 });
+    const { upload: { authorization }, target } = match;
+    if (target.stage !== "pending") return new Response(null, { status: 409 });
+    if (receiving >= options.concurrency) return new Response(null, { status: 503 });
+    if (!request.body || request.headers.get("Content-Type") !== octets ||
+      request.headers.has("Content-Encoding") ||
+      request.headers.get("Content-Length") !== String(target.size))
+      return new Response(null, { status: 400 });
+
+    receiving++;
+    target.stage = "receiving";
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(intakeMs)]);
+    const reader = request.body.getReader();
+    const cancel = () => { void reader.cancel().catch(() => undefined); };
+    signal.addEventListener("abort", cancel, { once: true });
+    const { uploadId, maxChunkBytes } = target.local;
+    const chunk = Buffer.alloc(Math.min(frameChunkBytes, maxChunkBytes, target.size));
+    const hash = createHash("sha256");
+    let offset = 0;
+    let used = 0;
+
+    async function append() {
+      signal.throwIfAborted();
+      if (!isCurrent(authorization)) throw new DispatchFailure("connection_revoked");
+      const progress = uploadProgress(await options.dispatch.call(authorization, {
+        method: "tools/call",
+        name: "upload_source_chunk",
+        arguments: { uploadId, offset, base64: chunk.subarray(0, used).toString("base64") },
+      }, signal));
+      if (!progress || progress.uploadId !== uploadId || progress.expectedBytes !== target.size ||
+        progress.receivedBytes < offset + used || progress.receivedBytes > target.size)
+        throw new DispatchFailure("renderer_unavailable");
+      offset += used;
+      used = 0;
+    }
+
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (offset + used + value.byteLength > target.size) return new Response(null, { status: 413 });
+        hash.update(value);
+        for (let index = 0; index < value.byteLength;) {
+          const count = Math.min(chunk.length - used, value.byteLength - index);
+          chunk.set(value.subarray(index, index + count), used);
+          used += count;
+          index += count;
+          if (used === chunk.length && offset + used < target.size) await append();
+        }
+      }
+      signal.throwIfAborted();
+      if (offset + used !== target.size) return new Response(null, { status: 422 });
+      if (hash.digest("hex") !== target.digest) return new Response(null, { status: 422 });
+      // Never commit the final offset before the full body matches its digest.
+      await append();
+      target.stage = "received";
+      targets.delete(target.token);
+      return new Response(null, { status: 204 });
+    } catch {
+      return new Response(null, { status: 503 });
+    } finally {
+      if (target.stage === "receiving") target.stage = "pending";
+      receiving--;
+      signal.removeEventListener("abort", cancel);
+      cancel();
+      reader.releaseLock();
+    }
+  }
+
+  return { tools, definition, call, handle, cleanup };
+}

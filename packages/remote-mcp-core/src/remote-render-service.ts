@@ -200,8 +200,9 @@ export class RemoteRenderService {
     identity: RemoteMcpIdentity,
     expectedBytes: number,
     sha256: string,
+    nativeAttachment = false,
   ): Promise<RemoteSourceUpload> {
-    return this.uploads.beginSourceUpload(identity, expectedBytes, sha256);
+    return this.uploads.beginSourceUpload(identity, expectedBytes, sha256, nativeAttachment);
   }
 
   sourceUploadStatus(identity: RemoteMcpIdentity, uploadId: string) {
@@ -270,23 +271,32 @@ export class RemoteRenderService {
     identity: RemoteMcpIdentity,
     input: SourceAttachmentInput,
     idempotencyKey: string,
+    staged = false,
   ) {
     return this.attachments.importSourceAttachment(
       identity,
       input,
       idempotencyKey,
+      staged ? this.stagedAttachmentReader(identity) : undefined,
     );
+  }
+
+  private stagedAttachmentReader(identity: RemoteMcpIdentity) {
+    return (uploadId: string, path: string, maxBytes: number) =>
+      this.uploads.copyStagedAttachment(identity, uploadId, path, maxBytes);
   }
 
   requestAttachedPdfInspection(
     identity: RemoteMcpIdentity,
-    attachment: { download_url: string; file_id: string },
+    attachment: { download_url?: string; file_id: string },
     idempotencyKey: string,
+    staged = false,
   ) {
     return this.attachments.requestAttachedPdfInspection(
       identity,
       attachment,
       idempotencyKey,
+      staged ? this.stagedAttachmentReader(identity) : undefined,
     );
   }
 
