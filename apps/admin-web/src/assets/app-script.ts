@@ -136,6 +136,14 @@ function friendly(error: unknown): { message: string; detail: string } {
 function showError(error: unknown) {
   const output = document.querySelector<HTMLElement>("#app-error");
   if (!output) return;
+  const value = error as { code?: string; message?: string } | null;
+  if (value?.code === "USER_STORAGE_QUOTA" && value.message) {
+    const history = document.createElement("a");
+    history.href = "/app/history/";
+    history.textContent = appMessage("history");
+    output.replaceChildren(document.createTextNode(`${value.message} `), history);
+    return;
+  }
   const shown = friendly(error);
   output.replaceChildren(document.createTextNode(shown.message));
   if (shown.detail) {
@@ -428,6 +436,18 @@ function artifactButton(
         if (!response.ok) {
           if (recovery && response.status === 409)
             await tracker.get().then(recovery.update, () => {});
+          if (lazyPage && response.status === 409) {
+            const body = (await response.json().catch(() => null)) as {
+              error?: { previewErrorCode?: string; message?: string };
+            } | null;
+            if (
+              body?.error?.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED" &&
+              typeof body.error.message === "string"
+            )
+              throw Object.assign(new Error(body.error.message), {
+                code: "USER_STORAGE_QUOTA",
+              });
+          }
           throw new Error(
             appMessage("couldNotDownloadArtifactHttpStatus", {
               status: response.status,

@@ -15,6 +15,7 @@ import {
 import {
   ProjectDraftOperations,
   ProjectDocumentState,
+  ProjectStorage,
   type JobRow,
   type OwnedJobListRow,
 } from "@latex-renderer/database";
@@ -358,6 +359,16 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       new ProjectDocumentState(deps.database).get(
         actor,
         parse(projectId, c.req.param("id")),
+      ),
+    );
+  });
+  router.get("/projects/:id/storage-usage", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    return c.json(
+      new ProjectStorage(deps.database).usage(
+        actor,
+        parse(projectId, c.req.param("id")),
+        deps.maxUserStorageBytes,
       ),
     );
   });

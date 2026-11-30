@@ -178,7 +178,7 @@ function sourceReferences(
       id: "retained_job.id",
       from: `FROM jobs retained_job
      WHERE retained_job.source_id=${alias}.id
-       AND retained_job.status NOT IN ('deleted','expired')
+       AND ${jobRetainsSourceSql("retained_job")}
       ${ownerScoped ? `AND retained_job.user_id=${alias}.owner_user_id` : ""}`,
     },
     {
@@ -187,10 +187,19 @@ function sourceReferences(
       from: `FROM job_draft_input_files df
      JOIN jobs pinned_job ON pinned_job.id=df.job_id
      WHERE df.source_id=${alias}.id
-       AND (pinned_job.status IN ('queued','validating','running') OR pinned_job.lease_owner IS NOT NULL)
+       AND ${jobRetainsDraftInputSql("pinned_job")}
       ${ownerScoped ? `AND pinned_job.user_id=${alias}.owner_user_id` : ""}`,
     },
   ];
+}
+
+// Aliases here and in the callers are fixed SQL identifiers.
+export function jobRetainsSourceSql(alias: string): string {
+  return `${alias}.status NOT IN ('deleted','expired')`;
+}
+
+export function jobRetainsDraftInputSql(alias: string): string {
+  return `(${alias}.status IN ('queued','validating','running') OR ${alias}.lease_owner IS NOT NULL)`;
 }
 
 function countReferences(queries: ReferenceQuery[]): string {

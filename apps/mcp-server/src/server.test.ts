@@ -199,6 +199,32 @@ afterEach(async () => {
 });
 
 describe("local MCP v2", () => {
+  it("includes quota recovery in authoring tool text responses", async () => {
+    const message =
+      "Storage quota reached. Waiting alone will not free referenced Source archives.";
+    const connection = await connect({
+      ...operations,
+      runAuthoringOperation: () =>
+        Promise.reject(new AppError("USER_STORAGE_QUOTA", message, 429)),
+    });
+    await expect(
+      connection.request("tools/call", {
+        name: "render_project_draft",
+        arguments: { projectId, version: 1 },
+      }),
+    ).resolves.toMatchObject({
+      isError: true,
+      structuredContent: { error: { code: "USER_STORAGE_QUOTA", message } },
+      content: [
+        {
+          type: "text",
+          text: expect.stringContaining(
+            `${message}\nCall get_project_storage_usage and plan_project_revision_cleanup`,
+          ) as unknown,
+        },
+      ],
+    });
+  });
   it("requests expanded manifest evidence without adding query parameters", async () => {
     const renderer = new RendererClient("https://renderer.example.test", secret);
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {

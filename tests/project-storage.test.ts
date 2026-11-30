@@ -105,12 +105,14 @@ it("counts archives once while identifying owner-visible revisions and Drafts th
         { projectId: sibling, revisionId: siblingRevision },
       ].sort((a, b) => a.projectId.localeCompare(b.projectId)),
       draftProjectIds: [project, sibling].sort(),
+      jobs: [],
     },
     {
       sourceId: draftOnly,
       archiveBytes: 5,
       revisions: [],
       draftProjectIds: [project],
+      jobs: [],
     },
   ]);
   expect(result.user).toMatchObject({ sourceBytes: 15, totalBytes: 15 });
@@ -127,6 +129,93 @@ it("counts archives once while identifying owner-visible revisions and Drafts th
       result,
     }).result,
   ).toEqual(result);
+});
+
+it("attributes direct and pinned Job inputs, including an archive only held by a preview", () => {
+  const projects = new ProjectOperations(db);
+  const projectId = projects.create(actor, "Preview inputs").id;
+  const shared = addSource("1", 10);
+  const pinned = addSource("2", 5);
+  const revisionId = addRevision(projectId, shared, 1);
+  new ProjectDraftOperations(db).open(actor, projectId, revisionId);
+  for (const path of ["part-a.tex", "part-b.tex"])
+    db.drafts.putFile(projectId, {
+      path,
+      source_id: pinned,
+      source_path: "part.tex",
+    });
+  const addJob = (
+    digit: string,
+    identity: typeof actor,
+    status: string,
+    sourceId: string,
+  ) => {
+    const id = `job_${digit.repeat(32)}`;
+    const principal = db.webPrincipals.ensure(identity.userId);
+    db.jobs.insertReserved({
+      id,
+      userId: identity.userId,
+      serviceAccountId: principal.service_account_id,
+      apiKeyId: principal.api_key_id,
+      rendererVersion: "test",
+      sourceSize: 10,
+      sourceSha256: "1".repeat(64),
+      reservedOutputBytes: 0,
+      sourceId,
+      timestamp,
+    });
+    db.raw.prepare("UPDATE jobs SET status=? WHERE id=?").run(status, id);
+    return id;
+  };
+  const complete = addJob("1", actor, "succeeded", shared);
+  const preview = addJob("2", actor, "running", shared);
+  addJob("3", actor, "expired", shared);
+  addJob("4", actor, "deleted", shared);
+  addJob("5", other, "running", shared);
+  db.drafts.attachRender(preview, projectId, 1, null);
+  db.raw
+    .prepare("DELETE FROM project_draft_files WHERE source_id=?")
+    .run(pinned);
+
+  const storage = new ProjectStorage(db);
+  expect(storage.usage(actor, projectId, 1000).project).toMatchObject({
+    sourceCount: 2,
+    sourceBytes: 15,
+    sourceAttribution: [
+      {
+        sourceId: shared,
+        jobs: [
+          { jobId: preview, kind: "draft_input" },
+          { jobId: complete, kind: "source" },
+          { jobId: preview, kind: "source" },
+        ],
+      },
+      {
+        sourceId: pinned,
+        draftProjectIds: [],
+        revisions: [],
+        jobs: [{ jobId: preview, kind: "draft_input" }],
+      },
+    ],
+  });
+  db.raw
+    .prepare("UPDATE jobs SET status='succeeded',lease_owner='worker' WHERE id=?")
+    .run(preview);
+  expect(storage.usage(actor, projectId, 1000).project.sourceCount).toBe(2);
+  db.raw.prepare("UPDATE jobs SET lease_owner=NULL WHERE id=?").run(preview);
+  expect(storage.usage(actor, projectId, 1000).project).toMatchObject({
+    sourceCount: 1,
+    sourceBytes: 10,
+    sourceAttribution: [
+      {
+        sourceId: shared,
+        jobs: [
+          { jobId: complete, kind: "source" },
+          { jobId: preview, kind: "source" },
+        ],
+      },
+    ],
+  });
 });
 
 it("keeps source totals complete when the reference list is capped", () => {
@@ -202,6 +291,9 @@ it("separates artifact and reservation bytes while preserving account quota acco
     )
     .run(timestamp, timestamp, timestamp, timestamp);
   db.settings.upsert("max_user_storage_bytes", 500, actor.id, timestamp);
+  db.raw
+    .prepare("INSERT INTO source_trees VALUES ('tree','identity',?,?,'ready',9,'{}',?,?,?)")
+    .run(sourceId, actor.userId, timestamp, timestamp, timestamp);
 
   const result = new ProjectStorage(db).usage(actor, project, 1000);
   expect(result.project).toMatchObject({
@@ -217,9 +309,10 @@ it("separates artifact and reservation bytes while preserving account quota acco
     jobAndReservationBytes: 76,
     previewReservationBytes: 5,
     totalBytes: 91,
+    quotaUsedBytes: 100,
     quotaBytes: 500,
   });
-  expect(db.jobs.storageUsageForUser(actor.userId)).toBe(91);
+  expect(db.jobs.storageUsageForUser(actor.userId)).toBe(100);
 });
 
 it("invalidates a cleanup plan when a retaining revision changes without changing the count", () => {

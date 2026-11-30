@@ -89,8 +89,8 @@ export function modelReadableContent(
       const project = recordField(result, "project"),
         user = recordField(result, "user");
       return textContent([
-        `This Project attributes ${numberField(project, "sourceCount")} Source archives totaling ${numberField(project, "sourceBytes")} bytes. Each archive counts once per Project and once in account Source bytes, even if several revisions or Drafts use it. Project totals can overlap.`,
-        "See sourceAttribution in structuredContent for the saved revisions and current Drafts that use each archive across your active Projects.",
+        `This Project attributes ${numberField(project, "sourceCount")} Source archives totaling ${numberField(project, "sourceBytes")} bytes. Each archive counts once per Project and once in account Source bytes, even if several revisions, Drafts or Jobs use it. Project totals can overlap.`,
+        "See sourceAttribution in structuredContent for owner-visible saved revisions, current Drafts, and Jobs retaining each archive. A Job may retain a direct Source or pin it as a Draft preview input.",
         ...(project.sourceAttributionTruncated === true
           ? [
               "The reference list is partial. Source counts and bytes cover the whole Project.",
@@ -98,6 +98,7 @@ export function modelReadableContent(
           : []),
         `This Project uses ${numberField(project, "outputBytes")} artifact bytes, with ${numberField(project, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(project, "previewReservationBytes")} for previews.`,
         `The account has ${numberField(user, "outputBytes")} visible artifact bytes, with ${numberField(user, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(user, "previewReservationBytes")} for previews. Visible logical usage is ${numberField(user, "totalBytes")} bytes and the configured quota is ${numberField(user, "quotaBytes")} bytes. Physical disk usage is unmeasured.`,
+        `Quota checks use ${numberField(user, "quotaUsedBytes")} logical bytes, which include internal accounting such as expanded Source cache reservations. Use plan_project_revision_cleanup for protection reasons and a release estimate for selected revisions.`,
       ]);
     }
     case "protect_project_revision":
@@ -107,6 +108,7 @@ export function modelReadableContent(
     case "plan_project_revision_cleanup":
       return textContent([
         `Plan hash: ${stringField(result, "planHash")}. Estimated Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+        "The latest, adopted, explicitly protected, reviewed and Draft-origin revisions are kept. linked_job means a Job history record still references the revision, even if its artifacts are gone. Shared Source archives can remain after a revision is removed.",
         ...recordArray(result.entries).map(
           (item) =>
             `${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ") || "eligible"}.`,
@@ -555,14 +557,25 @@ export function modelReadableFailure(
     currentVersion?: number | null;
   },
 ): ContentBlock[] {
+  const storageQuota =
+    error.code === "USER_STORAGE_QUOTA" ||
+    error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED";
   return textContent([
     mcpText(locale, "toolOperationFailed"),
     `Operation: ${operation}`,
     `Code: ${safeValue(error.code)}`,
     `Status: ${error.status}`,
     mcpText(locale, "messageUntrustedDataValue", {
-      value: quoted(error.message),
+      value:
+        storageQuota
+          ? JSON.stringify(safeValue(error.message, 1600))
+          : quoted(error.message),
     }),
+    ...(storageQuota
+      ? [
+          "Call get_project_storage_usage for the affected Project and plan_project_revision_cleanup to check selected revisions. Use delete_render only for a deletable Job the user chose to remove. Apply revision cleanup only for the selection the user confirms.",
+        ]
+      : []),
     ...(error.currentVersion === undefined
       ? []
       : [

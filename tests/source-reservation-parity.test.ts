@@ -135,7 +135,12 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
   for (const response of responses) {
     expect(response.status).toBe(429);
     await expect(response.json()).resolves.toMatchObject({
-      error: { code: "USER_STORAGE_QUOTA" },
+      error: {
+        code: "USER_STORAGE_QUOTA",
+        message: expect.stringMatching(
+          /Quota usage is 12 of 12 bytes.*Source archives 12.*delete only results.*revisions linked to retained Job history are protected.*Waiting alone will not free Source archives/,
+        ) as unknown,
+      },
     });
   }
   expect(database.sources.list()).toHaveLength(1);

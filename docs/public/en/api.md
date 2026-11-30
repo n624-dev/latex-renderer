@@ -77,7 +77,7 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Set or clear the adopted revision |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | List or record PDF reviews for the project |
-| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Read project storage and account quota |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Read project storage, owner-visible Source references, and account quota |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Set or clear explicit saved-revision protection |
 | `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Plan cleanup of selected saved revisions |
 | `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Apply cleanup using the current plan hash. Replay the same selection and hash within 24 hours to recover the original result. |
