@@ -26,6 +26,7 @@ import {
   DocumentRequirementInventory,
   rendererCapabilities,
   type DocumentRequirement,
+  type RenderLogReadOptions,
   type RenderJobSummary as RemoteJobSummary,
   inlineArtifactLimit,
   type EnvironmentSearch as RemoteEnvironmentSearch,
@@ -695,17 +696,15 @@ export class RemoteRenderService {
     identity: RemoteMcpIdentity,
     jobId: string,
     stage: "pdf" | "svg",
-    startByte?: number,
-    startLine?: number,
-    sha256?: string,
+    range: RenderLogReadOptions,
+    signal?: AbortSignal,
   ) {
     return this.artifacts.readRenderLog(
       identity,
       jobId,
       stage,
-      startByte,
-      startLine,
-      sha256,
+      range,
+      signal,
     );
   }
 

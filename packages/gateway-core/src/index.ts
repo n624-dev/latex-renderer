@@ -142,7 +142,7 @@ export async function proxyGatewayJson(input: {
     upstreamUrl.pathname === "/internal/v1/environment" ||
     upstreamUrl.pathname === "/internal/v1/pdf-inspections/compare" ||
     /^\/internal\/v1\/projects\/project_[a-f0-9]{32}\/revision-cleanup\/(apply|status)$/.test(upstreamUrl.pathname) ||
-    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/manifest$/.test(upstreamUrl.pathname)
+    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(diagnostics|manifest)$/.test(upstreamUrl.pathname)
   ) {
     const prefer = input.request.headers.get("Prefer");
     if (prefer !== null) headers.set("Prefer", prefer);
@@ -165,12 +165,21 @@ export async function proxyGatewayJson(input: {
       return errorResponse("INVALID_QUERY", "Request query is too long", 400);
     upstreamUrl.search = search;
   }
+  let signal = input.request.signal;
+  if (!sourceZip) {
+    const timeout = AbortSignal.timeout(10_000);
+    signal = /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/log$/.test(
+      upstreamUrl.pathname,
+    )
+      ? AbortSignal.any([signal, timeout])
+      : timeout;
+  }
   const response = await input.fetchUpstream(upstreamUrl, {
     method: input.request.method,
     headers,
     ...(body.byteLength === 0 ? {} : { body }),
     redirect: "manual",
-    signal: sourceZip ? input.request.signal : AbortSignal.timeout(10_000),
+    signal,
   });
   if (response.status >= 300 && response.status < 400)
     return errorResponse(

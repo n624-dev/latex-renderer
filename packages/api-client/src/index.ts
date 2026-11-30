@@ -9,6 +9,7 @@ import {
   jobResponseSchema,
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
+  localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpCleanupRetentionPreference,
   projectPageSchema,
@@ -440,6 +441,9 @@ export class RendererClient {
             : {}),
           ...(operation === "get_render_manifest"
             ? { Prefer: localMcpManifestResourcesPreference }
+            : {}),
+          ...(operation === "get_render_diagnostics"
+            ? { Prefer: localMcpDiagnosticsLogDigestPreference }
             : {}),
           ...(operation === "compare_render_quality"
             ? { Prefer: localMcpSplitPdfComparisonPreference }

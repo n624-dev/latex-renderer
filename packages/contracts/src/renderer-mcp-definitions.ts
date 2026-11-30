@@ -553,6 +553,7 @@ export const renderDiagnosticsSchema = z
         .strict(),
     ),
     logExcerpt: z.string(),
+    logSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     coverage: z
       .object({
         parser: diagnosticCoverageSchema.nullable(),
@@ -570,6 +571,8 @@ export const renderDiagnosticsSchema = z
   })
   .strict();
 
+const renderLogCursor = z.string().min(1).max(192);
+
 export const renderLogSchema = z.strictObject({
   jobId,
   stage: z.enum(["pdf", "svg"]),
@@ -578,7 +581,10 @@ export const renderLogSchema = z.strictObject({
   endByte: z.number().int().nonnegative(),
   totalBytes: z.number().int().nonnegative(),
   startLine: z.number().int().positive().nullable(),
+  endLine: z.number().int().positive().optional(),
+  lineRangeComplete: z.boolean().optional(),
   nextByte: z.number().int().nonnegative().nullable(),
+  nextCursor: renderLogCursor.optional(),
   text: z.string().max(maxRenderLogWindowBytes),
 });
 
@@ -1479,7 +1485,7 @@ function rendererMcpRenderToolDefinitions(
         .object({
           jobId,
           stage: z.enum(["pdf", "svg"]).optional(),
-          offset: z.number().int().nonnegative().optional(),
+          offset: z.number().int().nonnegative().optional().describe("Requires limit."),
           limit: z.number().int().min(1).max(25).optional(),
         })
         .strict(),
@@ -1502,7 +1508,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("read_render_log"),
       title: "Read a compile log range",
       description:
-        "Read the tail of an owned PDF or SVG compile log, or specify a byte offset or physical start line. Pass sha256 and nextByte to continue reading the same log.",
+        "Read the tail of an owned PDF or SVG compile log, or specify a byte offset or a 1-based physical startLine with optional inclusive endLine. Each read is limited to 8192 bytes. Use a diagnostic's logLine for startLine and the report's logSha256 for sha256. Resume a bounded line range with cursor set to nextCursor and no range arguments. For byte continuation pass sha256 and nextByte as startByte.",
       inputSchema: constrainInput(
         z.strictObject({
           jobId,
@@ -1513,6 +1519,8 @@ function rendererMcpRenderToolDefinitions(
             .optional(),
           startByte: z.number().int().nonnegative().optional(),
           startLine: z.number().int().positive().optional(),
+          endLine: z.number().int().positive().optional(),
+          cursor: renderLogCursor.optional(),
         }),
         z.union([
           z.object({ startByte: omitted }),
