@@ -850,34 +850,56 @@ describe("Project editor failure recovery", () => {
         await restore.click();
         await dialog.waitFor({ state: "hidden" });
         expect(await f.source.textContent()).toBe("Unsaved Original");
-        expect(await f.saveStatus.textContent()).toBe(title);
+        await f.saveStatus.waitFor({ state: "visible" });
+        expect(await f.saveStatus.innerText()).toBe(title);
 
-        f.state.version++;
-        f.state.files.set("main.tex", "Server changed");
         await f.reloadWithUnsavedEdit();
         await checkDialog();
+        f.state.version++;
+        f.state.files.set("main.tex", "Server changed");
         await restore.click();
         await dialog.waitFor({ state: "hidden" });
-        expect(await f.saveStatus.textContent()).toBe(message("conflict"));
-        await f.page
-          .getByRole("button", { name: message("reviewConflict"), exact: true })
-          .waitFor();
+        await f.saveStatus.waitFor({ state: "visible" });
+        expect(await f.saveStatus.innerText()).toBe(message("conflict"));
         await f.page
           .getByRole("button", { name: copyLabel, exact: true })
           .waitFor();
+        await f.page.clock.runFor(1600);
+        await f.page
+          .getByRole("button", { name: message("reviewConflict"), exact: true })
+          .click();
+        const conflictDialog = f.page.locator("#editor-conflict-dialog");
+        await conflictDialog.locator("#editor-conflict-diff").waitFor();
+        expect(
+          await conflictDialog.locator("#editor-conflict-server").innerText(),
+        ).toBe("Server changed");
+        expect(
+          await conflictDialog.locator("#editor-conflict-local").innerText(),
+        ).toBe(
+          "Unsaved Original",
+        );
+        expect(f.state.writes).toEqual([]);
+        expect(f.state.files.get("main.tex")).toBe("Server changed");
+        await conflictDialog.locator('form[method="dialog"] button').click();
+        await conflictDialog.waitFor({ state: "hidden" });
 
+        await f.reloadWithUnsavedEdit();
+        await checkDialog();
         f.state.version++;
         f.state.entrypoint = "replacement.tex";
         f.state.files.delete("main.tex");
         f.state.files.set("replacement.tex", "Replacement");
-        await f.reloadWithUnsavedEdit();
+        await restore.click();
         await checkDialog("conflictFileMissing", false);
         await discard.click();
         await dialog.waitFor({ state: "hidden" });
-        await expect
-          .poll(() => f.saveStatus.textContent())
-          .toBe(message("saved"));
-        expect(await f.source.textContent()).toBe("Replacement");
+        await f.source.waitFor({ state: "visible" });
+        expect(await f.source.innerText()).toBe("Replacement");
+        expect(await f.saveStatus.isHidden()).toBe(true);
+        expect(await f.page.locator("#editor-files").inputValue()).toBe(
+          "replacement.tex",
+        );
+        expect(f.state.files.has("main.tex")).toBe(false);
         expect(f.state.writes).toEqual([]);
       } finally {
         hold.resolve();
