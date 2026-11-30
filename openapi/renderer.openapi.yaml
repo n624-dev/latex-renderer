@@ -8,6 +8,7 @@ servers:
 paths:
   /api/v1/sources/{sourceId}/content:
     put:
+      x-admin-cli: [sources create]
       summary: Upload and validate immutable Source ZIP content
       security: [{ ticket: [] }]
       parameters:
@@ -25,6 +26,7 @@ paths:
         "204": { description: Source is ready }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
@@ -45,6 +47,7 @@ paths:
         "204": { description: Upload accepted and job queued }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
@@ -60,7 +63,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
     delete:
       summary: Mark a terminal job for deletion
@@ -68,7 +73,9 @@ paths:
       parameters: [{ $ref: "#/components/parameters/JobId" }]
       responses:
         "202": { description: Deletion requested }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/jobs/{jobId}/cancel:
     post:
@@ -76,8 +83,19 @@ paths:
       security: [{ ticket: [] }]
       parameters: [{ $ref: "#/components/parameters/JobId" }]
       responses:
-        "202": { description: Cancellation requested }
+        "202":
+          description: Cancellation requested
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, cancelRequestedAt]
+                properties:
+                  id: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+                  cancelRequestedAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/jobs/{jobId}/artifacts/{path}:
     get:
@@ -95,8 +113,10 @@ paths:
           description: Integrity-labelled artifact stream
           headers:
             Content-Digest:
+              required: true
               schema: { type: string }
             X-Artifact-SHA256:
+              required: true
               schema: { type: string, pattern: "^[a-f0-9]{64}$" }
           content:
             application/pdf: { schema: { type: string, format: binary } }
@@ -104,7 +124,9 @@ paths:
             image/svg+xml: { schema: { type: string, format: binary } }
             application/json: {}
             text/plain: {}
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /api/v1/jobs/{jobId}/previews/{page}:
     get:
@@ -123,6 +145,7 @@ paths:
             image/png: { schema: { type: string, format: binary } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503":
           description: PREVIEW_PENDING or bounded preview queue unavailable; retry later
