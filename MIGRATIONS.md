@@ -230,6 +230,12 @@ Rebuilds the Project revision key to include the optional authoring profile. Exi
 
 Stop SQLite writers and take a WAL-consistent backup before applying the migration. Verify schema 36 and SQLite foreign-key integrity. Previous versions reject schema 36. Restore the pre-migration backup for downgrade.
 
+## Migration 037: Idempotency cleanup indexes
+
+Adds indexes for bounded cleanup of Remote render receipts by acceptance time, other receipts by expiry time, and Source history lookups by resource ID. The migration leaves existing receipts intact. Remote `create_render`, `render_project_revision`, and `retry_render` keys replay for 24 hours, return `IDEMPOTENCY_EXPIRED` (410) until seven days after acceptance, and can start new work at the seven-day cutoff. Cleanup removes old receipts in indexed batches.
+
+Deploy the application and scheduled cleanup together after backup, restore testing, and migration preflight. Verify schema 37 at startup. Previous application versions reject schema 37, so `rollbackCompatible` stays `false` and downgrade requires the pre-migration backup.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

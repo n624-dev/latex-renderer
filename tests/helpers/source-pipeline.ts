@@ -58,6 +58,7 @@ export async function sourcePipelineFixture(
     sameOriginUploads?: boolean;
     sourceLimitDiscoveryStatus?: 404 | 405 | 503;
     dropGatewayReply?: (request: Request, status: number) => boolean;
+    compileLog?: string;
   } = {},
 ) {
   // All consumers must see the same instance limits, not only the MCP producer.
@@ -110,6 +111,11 @@ export async function sourcePipelineFixture(
       );
   };
   try {
+    const compileLogPath = join(root, "fixture-compile.log");
+    if (options.compileLog !== undefined) {
+      assert.equal(realPipelineImage, undefined);
+      await writeFile(compileLogPath, options.compileLog);
+    }
     database.migrate();
     const storage = join(root, "storage");
     await mkdir(storage);
@@ -419,6 +425,7 @@ export async function sourcePipelineFixture(
                       String(stage?.mode === "svg" ? nextSvgExit : nextPdfExit),
                       String(stage?.page ?? 0),
                       options.lazyPreviews ? "1" : "0",
+                      options.compileLog === undefined ? "" : compileLogPath,
                     ],
                     { stdio: ["ignore", "pipe", "pipe"] },
                   ),
