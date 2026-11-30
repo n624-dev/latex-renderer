@@ -1,8 +1,71 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+
+describe.skipIf(process.platform === "win32")("Biber smoke PDF assertions", () => {
+  it.each([
+    { engine: "", missing: "" },
+    { engine: "uplatex", missing: "title" },
+    { engine: "platex", missing: "title" },
+    { engine: "lualatex", missing: "Regular" },
+    { engine: "lualatex", missing: "Bold" },
+    { engine: "lualatex", missing: "Italic" },
+    { engine: "xelatex", missing: "Regular" },
+    { engine: "xelatex", missing: "Bold" },
+    { engine: "xelatex", missing: "Italic" },
+  ])("checks the five-engine matrix ($engine missing $missing)", ({ engine, missing }) => {
+    const root = mkdtempSync(join(tmpdir(), "biber-smoke-check-"));
+    try {
+      const scripts = join(root, "deploy/scripts");
+      const fixtures = join(root, "tests/fixtures");
+      mkdirSync(scripts, { recursive: true });
+      mkdirSync(fixtures, { recursive: true });
+      const script = join(scripts, "smoke-test-renderer-biber.sh");
+      cpSync("deploy/scripts/smoke-test-renderer-biber.sh", script);
+      cpSync(
+        "tests/fixtures/runtime-biber-smoke-container.sh",
+        join(scripts, "smoke-container.sh"),
+      );
+      cpSync("tests/fixtures/runtime-biber", join(fixtures, "runtime-biber"), {
+        recursive: true,
+      });
+
+      const result = spawnSync("sh", [script, "fixture-image", "japanese"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          TMPDIR: root,
+          TEST_BAD_ENGINE: engine,
+          TEST_MISSING: missing,
+        },
+      });
+      if (engine) {
+        expect(result.status, result.stderr).toBe(1);
+        expect(result.stderr).toContain(`Biber smoke test failed for ${engine}`);
+        expect(result.stderr).toContain(
+          missing === "title"
+            ? "Missing bibliography title in PDF: 日本語文献の組版"
+            : `Missing font in PDF: TeXGyrePagella-${missing}`,
+        );
+      } else {
+        expect(result.status, result.stderr).toBe(0);
+        for (const name of ["lualatex", "pdflatex", "xelatex", "uplatex", "platex"])
+          expect(result.stdout).toContain(`smoke test passed for ${name}`);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("Base-only CI validation failure boundaries", () => {
   it.each([200, 404, 401, 403, 429, 500])(
@@ -119,7 +182,16 @@ describe("Base-only CI validation failure boundaries", () => {
         for (const name of names)
           writeFileSync(
             join(root, name),
-            `#!/bin/sh\necho '${name}' >> "$TEST_TRACE"\nif [ '${name}' = build-language-runtime.sh ]; then [ "$RUNTIME_NO_CACHE" = true ] && [ "$RUNTIME_FORMAT_JOBS" = 4 ] || exit 91; fi\n[ "$FAIL_STAGE" != '${name}' ] || exit 42\n`,
+            `#!/bin/sh
+echo '${name}' >> "$TEST_TRACE"
+if [ '${name}' = build-language-runtime.sh ]; then
+  [ "$RUNTIME_NO_CACHE" = true ] && [ "$RUNTIME_FORMAT_JOBS" = 4 ] || exit 91
+fi
+if [ '${name}' = smoke-test-renderer-biber.sh ]; then
+  [ "$#" -eq 2 ] && [ "$2" = japanese ] || exit 92
+fi
+[ "$FAIL_STAGE" != '${name}' ] || exit 42
+`,
             { mode: 0o700 },
           );
         writeFileSync(

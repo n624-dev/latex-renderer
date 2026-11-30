@@ -59,3 +59,7 @@ rollback have remained stable through the Phase 2 compatibility window.
 ## Evaluation
 
 - [AIによるTeX制作のE2E採点シート](ai-tex-evaluation.md)
+
+## UI translations
+
+- [Display languages and screen-by-state translation coverage](ui-translation-coverage.md)

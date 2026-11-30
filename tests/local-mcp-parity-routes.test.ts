@@ -3,13 +3,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ApiKeyService } from "@latex-renderer/auth";
 import {
+  DOCUMENT_CHECKER_VERSION,
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
   localMcpRenderManifestPreference,
   localMcpSplitPdfComparisonPreference,
+  localMcpDocumentRequirementsPreference,
   type RenderApiScope,
 } from "../packages/contracts/src/index.js";
+import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
   RendererDatabase,
   artifactStoragePath,
@@ -357,7 +360,10 @@ describe("Local MCP parity Internal API routes", () => {
           engine: "lualatex",
           requirements: [{ kind: "feature", name: "network" }],
         },
-        { runtimeDigest, items: [{ state: "unsupported_by_sandbox" }] },
+        {
+          runtimeDigest,
+          items: [{ state: "unsupported_by_sandbox" }],
+        },
       ],
       [
         "POST",
@@ -391,6 +397,196 @@ describe("Local MCP parity Internal API routes", () => {
           ).json(),
         ).toEqual(result);
     }
+  });
+
+  it("serves both requirements response versions through the gateway", async () => {
+    const f = await fixture();
+    const tools = rendererApiAuthoringTools();
+    const [check, legacyCheck] =
+      tools.check_document_requirements.outputSchema.shape.result.unwrap()
+        .options;
+    const [probe, legacyProbe] =
+      tools.probe_document_requirements.outputSchema.shape.result.unwrap()
+        .options;
+    const viaGateway = async (
+      kind: "check" | "probe",
+      input: object,
+      prefer?: string,
+    ) => {
+      const path = `/environment/requirements/${kind}`;
+      const body = JSON.stringify(input);
+      const response = await proxyGatewayJson({
+        request: new Request(`https://renderer.example.test/api/v1${path}`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${f.createOnly.token}`,
+            "Content-Type": "application/json",
+            "Content-Length": String(Buffer.byteLength(body)),
+            ...(prefer && { Prefer: prefer }),
+          },
+          body,
+        }),
+        upstreamPath: `/internal/v1${path}`,
+        requestId: "document-requirements-test",
+        bodyRequired: true,
+        fetchUpstream: async (_url, init) =>
+          f.request(
+            f.createOnly.token,
+            "POST",
+            path,
+            input,
+            new Headers(init.headers).get("Prefer") ?? undefined,
+          ),
+      });
+      return gatewayResponse(`POST /api/v1${path}`, response, 200);
+    };
+    const characters = "AA\u0301";
+    await writeFile(
+      join(f.environmentRoot, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: f.rendererVersion,
+        entries: "font\tFixture\tBold\t0042",
+      }),
+    );
+    const checkInput = {
+      engine: "lualatex",
+      requirements: [{ kind: "font", name: "Fixture", characters }],
+    };
+    const oldCheck = legacyCheck.parse(await viaGateway("check", checkInput));
+    expect(oldCheck).not.toHaveProperty("checkerVersion");
+    expect(oldCheck.items[0]).not.toHaveProperty("uncheckedCodePoints");
+    expect(
+      check.parse(
+        await viaGateway(
+          "check",
+          checkInput,
+          localMcpDocumentRequirementsPreference,
+        ),
+      ),
+    ).toMatchObject({
+      checkerVersion: DOCUMENT_CHECKER_VERSION,
+      items: [
+        {
+          missingCodePoints: ["U+0041"],
+          uncheckedCodePoints: ["U+0041", "U+0301"],
+        },
+      ],
+    });
+
+    const probeInput = {
+      engine: "lualatex",
+      fontFaces: [{ postScriptName: "Fixture-Bold", characters }],
+    };
+    const oldProbe = legacyProbe.parse(await viaGateway("probe", probeInput));
+    expect(oldProbe).toMatchObject({
+      state: "queued",
+      evidence: { outcome: "not_checked", reason: "queued" },
+    });
+    expect(oldProbe).not.toHaveProperty("checkerVersion");
+    const preferredProbe = async () =>
+      probe.parse(
+        await viaGateway(
+          "probe",
+          probeInput,
+          localMcpDocumentRequirementsPreference,
+        ),
+      );
+    expect(await preferredProbe()).toMatchObject({
+      probeId: oldProbe.probeId,
+      checkerVersion: DOCUMENT_CHECKER_VERSION,
+      evidence: {
+        fontFaces: [
+          {
+            glyphs: [
+              { sequenceCoverage: "not_checked" },
+              { sequenceCoverage: "not_checked" },
+            ],
+          },
+        ],
+      },
+    });
+    const finish = (code: string) =>
+      f.database.raw
+        .prepare(
+          "UPDATE document_probes SET status='failed',result_code=? WHERE id=?",
+        )
+        .run(code, oldProbe.probeId);
+    for (const [code, outcome] of [
+      ["DOCUMENT_PROBE_MISSING_IMPORT", "missing_import"],
+      ["DOCUMENT_PROBE_INCOMPATIBLE_ENGINE", "incompatible_engine"],
+    ] as const) {
+      finish(code);
+      expect(await preferredProbe()).toMatchObject({
+        code,
+        evidence: { outcome },
+      });
+      expect(
+        legacyProbe.parse(await viaGateway("probe", probeInput)),
+      ).toMatchObject({
+        code: "DOCUMENT_PROBE_DID_NOT_COMPILE",
+        evidence: { outcome: "load_failed" },
+      });
+    }
+    finish("DOCUMENT_PROBE_TIMEOUT");
+    expect(
+      legacyProbe.parse(await viaGateway("probe", probeInput)),
+    ).toMatchObject({
+      evidence: { outcome: "timeout", fontFaces: [{ load: "timeout" }] },
+    });
+    expect(await preferredProbe()).toMatchObject({
+      evidence: {
+        outcome: "not_checked",
+        reason: "DOCUMENT_PROBE_TIMEOUT",
+        fontFaces: [{ load: "not_checked" }],
+      },
+    });
+  });
+
+  it("reports an exhausted probe queue and retries without losing an existing result", async () => {
+    const f = await fixture();
+    const path = "/environment/requirements/probe";
+    const probe = (index: number, extended = true) =>
+      f.request(
+        f.createOnly.token,
+        "POST",
+        path,
+        {
+          engine: "lualatex",
+          packages: [`fixture-${index}`],
+        },
+        extended ? localMcpDocumentRequirementsPreference : undefined,
+      );
+    const first = (await (await probe(0)).json()) as { probeId: string };
+    for (let index = 1; index < 12; index++) {
+      expect(await (await probe(index)).json()).toMatchObject({
+        state: "queued",
+      });
+    }
+    const busy = await probe(12);
+    const legacyBusy = await probe(12, false);
+    expect(legacyBusy.status).toBe(503);
+    expect(await legacyBusy.json()).toMatchObject({
+      error: { code: "DOCUMENT_PROBE_BUSY" },
+    });
+    const busyResult = await gatewayResponse(`POST /api/v1${path}`, busy, 200);
+    expect(busyResult).toMatchObject({
+      probeId: null,
+      expiresAt: null,
+      state: "not_checked",
+      checkerVersion: DOCUMENT_CHECKER_VERSION,
+      code: "DOCUMENT_PROBE_BUSY",
+      evidence: { outcome: "not_checked", reason: "DOCUMENT_PROBE_BUSY" },
+    });
+    expect(await (await probe(0)).json()).toEqual(first);
+    f.database.raw
+      .prepare("DELETE FROM document_probes WHERE id=?")
+      .run(first.probeId);
+    expect(await (await probe(12)).json()).toMatchObject({
+      state: "queued",
+      requestFingerprint: (busyResult as { requestFingerprint: string })
+        .requestFingerprint,
+    });
   });
 
   it("uses the render:create scope and credential lineage for whole-Job retries", async () => {

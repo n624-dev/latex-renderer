@@ -172,6 +172,11 @@ function showError(error: unknown) {
   if (output) output.replaceChildren(...errorNodes(error));
 }
 
+function showInitialLoadError(container: ParentNode | null, error: unknown) {
+  container?.querySelector("[data-app-loading]")?.remove();
+  showError(error);
+}
+
 function escape(value: unknown): string {
   const text =
     typeof value === "string"
@@ -1423,7 +1428,7 @@ function installProjects(fetcher: Fetcher) {
         })
         .catch(showError);
     };
-    void load().catch(showError);
+    void load().catch((error: unknown) => showInitialLoadError(list, error));
   }
   if (detail) {
     const match = /^\/app\/projects\/(project_[a-f0-9]{32})\/$/.exec(
@@ -1663,7 +1668,9 @@ function installProjects(fetcher: Fetcher) {
         if (select) select.value = value;
       }
     };
-    void loadDetail().catch(showError);
+    void loadDetail().catch((error: unknown) =>
+      showInitialLoadError(detail, error),
+    );
   }
 }
 
@@ -1700,7 +1707,7 @@ function installEnvironment(fetcher: Fetcher) {
         );
       }
     })
-    .catch(showError);
+    .catch((error: unknown) => showInitialLoadError(summary, error));
   for (const [kind, formId, outputId] of [
     ["packages", "#app-package-search", "#app-package-results"],
     ["fonts", "#app-font-search", "#app-font-results"],
@@ -1708,8 +1715,11 @@ function installEnvironment(fetcher: Fetcher) {
     const form = document.querySelector<HTMLFormElement>(formId),
       output = document.querySelector<HTMLElement>(outputId);
     if (!form || !output) continue;
+    let latestSearch = 0;
     form.onsubmit = (event) => {
       event.preventDefault();
+      const search = ++latestSearch;
+      output.textContent = "";
       const rawQuery = new FormData(form).get("query"),
         query = typeof rawQuery === "string" ? rawQuery : "";
       void json(
@@ -1717,12 +1727,15 @@ function installEnvironment(fetcher: Fetcher) {
         `/app/api/v1/environment/${kind}/search?query=${encodeURIComponent(query)}`,
       )
         .then((raw) => {
+          if (search !== latestSearch) return;
           const value = raw as { matches: string[] };
           output.textContent = value.matches.length
-            ? value.matches.join("、")
+            ? new Intl.ListFormat(appLanguage()).format(value.matches)
             : appMessage("noMatchingItems");
         })
-        .catch(showError);
+        .catch((error: unknown) => {
+          if (search === latestSearch) showError(error);
+        });
     };
   }
 }
@@ -1767,7 +1780,10 @@ export function installApp(
         page === "history"
       ) {
         const history = document.querySelector<HTMLElement>("#app-history");
-        if (history) void loadJobs(fetcher, history).catch(showError);
+        if (history)
+          void loadJobs(fetcher, history).catch((error: unknown) =>
+            showInitialLoadError(history, error),
+          );
         if (!config.jobActions) throw new Error("Missing job action messages");
         installJob(fetcher, config.jobActions);
       }
@@ -1801,7 +1817,7 @@ export function installApp(
         );
       }
     })
-    .catch(showError);
+    .catch((error: unknown) => showInitialLoadError(document, error));
   document.querySelector("#app-logout")?.addEventListener("click", () => {
     void fetcher("/auth/logout", {
       method: "POST",

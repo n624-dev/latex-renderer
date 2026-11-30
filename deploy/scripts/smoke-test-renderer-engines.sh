@@ -7,7 +7,7 @@ case "${2:-japanese}" in
   japanese) engines="lualatex pdflatex xelatex uplatex platex" ;;
   *) printf '%s\n' 'Unknown renderer validation profile' >&2; exit 64 ;;
 esac
-repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 . "$repo_root/deploy/scripts/smoke-container.sh"
 smoke_root=$(mktemp -d)
 trap 'rm -rf "$smoke_root"' EXIT
@@ -28,10 +28,23 @@ fi
 for sample in $samples; do
   engine=${sample%%-*}
   bibliography_style=plain
+  bibliography_backend=bibtex
   author='Renderer Team'
   case "$engine" in
-    uplatex) document_class='\documentclass[uplatex,dvipdfmx]{jsarticle}'; body='日本語の組版'; bibliography_style=jplain; author='日本語の著者' ;;
-    platex) document_class='\documentclass[dvipdfmx]{jsarticle}'; body='日本語の組版'; bibliography_style=jplain; author='日本語の著者' ;;
+    uplatex)
+      document_class='\documentclass[uplatex,dvipdfmx]{jsarticle}'
+      body='日本語の組版'
+      bibliography_style=jplain
+      bibliography_backend=upbibtex
+      author='日本語の著者'
+      ;;
+    platex)
+      document_class='\documentclass[dvipdfmx]{jsarticle}'
+      body='日本語の組版'
+      bibliography_style=jplain
+      bibliography_backend=pbibtex
+      author='日本語の著者'
+      ;;
     *) document_class='\documentclass{article}'; body='Engine validation' ;;
   esac
   geometry=false
@@ -47,10 +60,10 @@ for sample in $samples; do
     printf '%s\n' "$document_class" '\usepackage{amsmath}' '\usepackage{tikz}' '\begin{document}' \
       "$body" '\begin{equation}' 'x^2+y^2=z^2\label{eq:example}' '\end{equation}' \
       'Equation~\ref{eq:example}.' '\begin{tikzpicture}' '\draw (0,0) circle (2mm);' \
-      '\end{tikzpicture}' "Reference \\cite{smoke}." "\\bibliographystyle{$bibliography_style}" \
+      '\end{tikzpicture}' 'Reference~\cite{smoke}.' "\\bibliographystyle{$bibliography_style}" \
       '\bibliography{references}' '\end{document}' > "$input/main.tex"
   fi
-  printf '@book{smoke, author={%s}, title={TeX}, publisher={Example}, year={2026}}\n' "$author" > "$input/references.bib"
+  printf '@book{smoke, author={%s}, title={Engine Bibliography Fixture}, publisher={Example}, year={2026}}\n' "$author" > "$input/references.bib"
   chmod 0644 "$input/main.tex" "$input/references.bib"
   output="$smoke_root/$sample"
   mkdir -m 0700 "$output"
@@ -63,12 +76,17 @@ for sample in $samples; do
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m \
     --entrypoint /bin/sh \
     --env "LATEX_ENGINE=$engine" --env LATEX_OUTPUTS=pdf,svg \
-    --env "EXPECTED_TEXT=$body" --env "GEOMETRY_SAMPLE=$geometry" \
+    --env "EXPECTED_TEXT=$body" --env "EXPECTED_AUTHOR=$author" --env "GEOMETRY_SAMPLE=$geometry" \
     --mount "type=bind,src=$input,dst=/work/input,readonly" \
     "$image" -ec '
       /opt/renderer/compile-with-engine.sh
       pdftotext -enc UTF-8 /work/output/result.pdf /tmp/smoke-text
-      if [ "$GEOMETRY_SAMPLE" = false ]; then grep -F -- "$EXPECTED_TEXT" /tmp/smoke-text; fi
+      if [ "$GEOMETRY_SAMPLE" = false ]; then
+        grep -F -- "$EXPECTED_TEXT" /tmp/smoke-text
+        grep -F "Reference [1]." /tmp/smoke-text
+        grep -F "Engine Bibliography Fixture" /tmp/smoke-text
+        grep -F -- "$EXPECTED_AUTHOR" /tmp/smoke-text
+      fi
     ' > "$console" 2>&1; then
     if grep -E 'Missing language pack|Unknown font tag|No font in show/space' "$console"; then
       printf 'The PDF or PNG is missing usable font mapping for %s\n' "$engine" >&2
@@ -83,12 +101,15 @@ for sample in $samples; do
       exit 70
     }
     case "$sample" in
-      uplatex) grep -F "Running 'dvipdfmx " "$output/compile.log" >/dev/null
-        grep -F "Running 'upbibtex " "$output/compile.log" >/dev/null ;;
-      platex) grep -F "Running 'dvipdfmx " "$output/compile.log" >/dev/null
-        grep -F "Running 'pbibtex " "$output/compile.log" >/dev/null ;;
+      uplatex|platex) grep -F "Running 'dvipdfmx " "$output/compile.log" >/dev/null ;;
       xelatex) grep -F "Running 'xdvipdfmx " "$output/compile.log" >/dev/null ;;
     esac
+    if [ "$geometry" = false ]; then
+      grep -F "Running '$bibliography_backend " "$output/compile.log" >/dev/null || {
+        printf 'The bibliography backend %s was not observed for %s\n' "$bibliography_backend" "$engine" >&2
+        exit 70
+      }
+    fi
     printf 'Renderer PDF and PNG smoke test passed for %s.\n' "$sample"
     node --input-type=module - "$output" "$sample" "$geometry" <<'NODE'
 import { readFile } from "node:fs/promises";

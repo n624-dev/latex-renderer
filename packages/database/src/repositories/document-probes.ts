@@ -1,6 +1,17 @@
-import type { DocumentProbe } from "@latex-renderer/contracts";
+import {
+  DOCUMENT_CHECKER_VERSION,
+  type DocumentProbe,
+} from "@latex-renderer/contracts";
 import { AppError, newId, sha256Hex } from "@latex-renderer/shared";
 import type { DatabaseSync } from "node:sqlite";
+
+export function documentProbeFingerprint(
+  image: string,
+  input: DocumentProbe,
+  checkerVersion: number = DOCUMENT_CHECKER_VERSION,
+) {
+  return sha256Hex(JSON.stringify([checkerVersion, image, input]));
+}
 
 export interface DocumentProbeRow {
   id: string;
@@ -24,14 +35,21 @@ export class DocumentProbesRepository {
     timestamp: string,
   ) {
     this.prune(timestamp);
-    const serialized = JSON.stringify(input);
-    const fingerprint = sha256Hex(serialized);
+    const fingerprint = documentProbeFingerprint(image, input);
     const existing = this.db
       .prepare(
         "SELECT * FROM document_probes WHERE user_id=? AND runtime_image=? AND fingerprint=?",
       )
       .get(userId, image, fingerprint) as DocumentProbeRow | undefined;
     if (existing) return existing;
+    // Obsolete results and queued requests must not consume the new version's
+    // capacity. Running requests still hold their lease for Worker cleanup.
+    this.db
+      .prepare(
+        `DELETE FROM document_probes WHERE status!='running'
+         AND coalesce(json_extract(input_json, '$.checkerVersion'), 0) < ?`,
+      )
+      .run(DOCUMENT_CHECKER_VERSION);
     const totals = this.db
       .prepare(
         `SELECT count(*) AS total, sum(user_id=?) AS owned,
@@ -54,6 +72,10 @@ export class DocumentProbesRepository {
         503,
       );
     const id = newId("probe");
+    const serialized = JSON.stringify({
+      checkerVersion: DOCUMENT_CHECKER_VERSION,
+      input,
+    });
     const expiresAt = new Date(
       Date.parse(timestamp) + 30 * 60_000,
     ).toISOString();

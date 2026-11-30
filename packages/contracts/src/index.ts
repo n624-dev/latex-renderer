@@ -354,6 +354,9 @@ const probeFontName = z
   .string()
   .regex(/^[\p{L}\p{N} ._+-]{1,100}$/u)
   .refine((name) => name.trim() === name && name.length > 0);
+// Bump when document check or probe semantics change. Wire and inventory
+// format versions are independent of this cache version.
+export const DOCUMENT_CHECKER_VERSION = 3;
 export const documentProbeSchema = z
   .object({
     engine: renderEngineSchema,

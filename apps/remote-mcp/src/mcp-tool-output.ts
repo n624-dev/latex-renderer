@@ -432,8 +432,9 @@ export function modelReadableContent(
       );
     case "probe_document_requirements": {
       const evidence = recordField(result, "evidence");
+      const probeId = nullableString(result.probeId);
       return textContent([
-        `Probe ${stringField(result, "probeId")}: ${stringField(result, "state")}; Runtime ${stringField(result, "runtimeDigest")}.`,
+        `${probeId ? `Probe ${probeId}` : "Probe"}: ${stringField(result, "state")}; Runtime ${stringField(result, "runtimeDigest")}.`,
         ...(typeof evidence.outcome === "string"
           ? [`Synthetic document outcome: ${evidence.outcome}.`]
           : []),
@@ -451,13 +452,16 @@ export function modelReadableContent(
             recordArray(face.glyphs)
               .map(
                 (glyph) =>
-                  ` ${stringField(glyph, "codePoint")}=${stringField(glyph, "outcome")}`,
+                  ` ${stringField(glyph, "codePoint")}=${stringField(glyph, "outcome")}` +
+                  (glyph.sequenceCoverage === "not_checked" ? " (sequence unchecked)" : ""),
               )
               .join(""),
         ),
-        ...(typeof result.code === "string"
-          ? [result.code]
-          : ["Repeat the same input to read the result."]),
+        ...(result.code === "DOCUMENT_PROBE_BUSY"
+          ? ["Probe capacity is in use. Retry with the same input later."]
+          : typeof result.code === "string"
+            ? [result.code]
+            : ["Repeat the same input to read the result."]),
       ]);
     }
     case "get_render_preview_sheet": {
@@ -542,7 +546,7 @@ export function modelReadableContent(
         ...(source.truncated === true
           ? ["Entrypoint inspection was truncated."]
           : []),
-        "Package loadability and OpenType MATH verification require a Runtime probe. Check structuredContent for missing characters and available styles.",
+        "Package loadability and OpenType MATH verification require a Runtime probe. See structuredContent for missing or unchecked code points and available styles.",
       ]);
     }
     case "check_packages":

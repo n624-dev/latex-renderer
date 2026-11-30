@@ -1,0 +1,525 @@
+import type { Browser, Locator, Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createWebApp } from "../../apps/admin-web/src/app.js";
+import {
+  appCatalog,
+  type AppMessage,
+} from "../../apps/admin-web/src/app-messages.js";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
+import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+
+const origin = "http://127.0.0.1:43172";
+const projectId = `project_${"a".repeat(32)}`;
+const projectName = "Test <Project>";
+const environment = {
+  texliveVersion: "2026",
+  engines: ["lualatex"],
+  engineOutputs: [
+    { engine: "lualatex", pdf: true, svg: false, placement: false },
+  ],
+  shellEscape: false,
+  networkAccess: true,
+};
+const environmentSearches = [
+  { kind: "package", names: ["pgf", "pgfplots"], status: 503 },
+  {
+    kind: "font",
+    names: ["Harano Aji Gothic", "Harano Aji Mincho"],
+    status: 502,
+  },
+] as const;
+const emptyPage = { items: [], hasMore: false, nextCursor: null };
+const collectionScreens = [
+  {
+    path: "/app/history/",
+    api: "/app/api/v1/jobs",
+    selector: "#app-history",
+    empty: "noConversionHistory",
+    data: emptyPage,
+  },
+  {
+    path: "/app/projects/",
+    api: "/app/api/v1/projects",
+    selector: "#app-projects",
+    empty: "noProjectsYet",
+    data: emptyPage,
+  },
+  {
+    path: `/app/projects/${projectId}/`,
+    api: `/app/api/v1/projects/${projectId}`,
+    selector: "#app-project-detail",
+    empty: "noRevisionsYet",
+    data: {
+      displayName: projectName,
+      revisions: [],
+      revisionsHasMore: false,
+      revisionsNextCursor: null,
+    },
+  },
+] as const;
+
+let browser: Browser | undefined;
+const bytes = new Uint8Array();
+const app = createWebApp({
+  version: "1.0.0",
+  archiveName: "test.zip",
+  manifest: bytes,
+  installer: bytes,
+  uninstaller: bytes,
+  commonInstaller: bytes,
+  commonUninstaller: bytes,
+  archive: bytes,
+  gatewayOpenApi: bytes,
+  rendererOpenApi: bytes,
+  adminOpenApi: bytes,
+});
+
+beforeAll(async () => {
+  browser = await launchTestBrowser();
+});
+afterAll(async () => {
+  await browser?.close();
+});
+
+async function openPage(locale: DisplayLocale) {
+  if (!browser) throw new Error("Browser not started");
+  const page = await newTestPage(browser, {
+    viewport: { width: 320, height: 800 },
+  });
+  page.setDefaultTimeout(5000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route(`${origin}/**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/auth/session")
+      return route.fulfill({ json: { csrfToken: "test-csrf" } });
+    if (path === "/app/api/v1/me")
+      return route.fulfill({ json: { isAdmin: false } });
+    if (path.startsWith("/app/api/")) {
+      errors.push(`Unexpected API request: ${request.method()} ${path}`);
+      return route.fulfill({ status: 404 });
+    }
+    // WebKit's intercepted navigations may omit the browser's language header.
+    const headers = new Headers(await request.allHeaders());
+    headers.set("Accept-Language", locale);
+    const response = await app.request(request.url(), {
+      headers,
+      redirect: "manual",
+    });
+    return route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    });
+  });
+  return { page, errors };
+}
+
+function distinctMessage(locale: DisplayLocale, key: AppMessage) {
+  const value = appCatalog(locale)[key];
+  if (locale !== "en")
+    expect(value, `${locale} ${key}`).not.toBe(appCatalog("en")[key]);
+  return value;
+}
+
+function holdResponse() {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+
+async function expectHttpError(
+  page: Page,
+  locale: DisplayLocale,
+  status = 503,
+) {
+  const alert = page.getByRole("alert");
+  const message = distinctMessage(locale, "couldNotCompleteTheOperationPlease");
+  await expect
+    .poll(() => alert.evaluate((node) => node.firstChild?.textContent))
+    .toBe(message);
+  const diagnostic = distinctMessage(
+    locale,
+    "theServerReturnedHttpStatus",
+  ).replace("{status}", String(status));
+  const code = alert.locator("code");
+  await expect.poll(() => code.textContent()).toBe(`HTTP_ERROR: ${diagnostic}`);
+  await alert
+    .getByText(distinctMessage(locale, "showTechnicalDetails"), { exact: true })
+    .click();
+  await code.waitFor();
+}
+
+async function expectPageFits(page: Page, controls: Locator[]) {
+  const width = await page.evaluate(() => innerWidth);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(width);
+  for (const control of controls) {
+    const box = await control.boundingBox();
+    if (!box) throw new Error("A control has no visible bounds");
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+  }
+}
+
+describe("Localized user Web states", () => {
+  it("clears the active loading status when account startup fails", async () => {
+    const locale = "de";
+    const { page, errors } = await openPage(locale);
+    const screens = [
+      ...collectionScreens,
+      { path: "/app/environment/", selector: "#app-environment-summary" },
+    ];
+    try {
+      for (const { path, selector } of screens) {
+        const ready = holdResponse();
+        await page.route(
+          `${origin}/app/api/v1/me`,
+          async (route) => {
+            await ready.wait;
+            await route.fulfill({ status: 503 });
+          },
+          { times: 1 },
+        );
+        const panel = page.locator(selector);
+        try {
+          await page.goto(origin + path);
+          expect(await panel.getByRole("status").innerText()).toBe(
+            distinctMessage(locale, "loading"),
+          );
+        } finally {
+          ready.release();
+        }
+        await expectHttpError(page, locale);
+        expect(await panel.locator("[data-app-loading]").count(), path).toBe(0);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it.each(displayLocales)(
+    "%s shows list loading, empty, and failed states and confirms project deletion",
+    async (locale) => {
+      const { page, errors } = await openPage(locale);
+      const messages = appCatalog(locale);
+      try {
+        for (const screen of collectionScreens) {
+          const ready = holdResponse();
+          let fail = false;
+          await page.route(
+            (url) => url.pathname === screen.api,
+            async (route) => {
+              expect(route.request().method()).toBe("GET");
+              expect(route.request().headers()["accept-language"]).toBe(locale);
+              await ready.wait;
+              if (fail) await route.fulfill({ status: 503 });
+              else await route.fulfill({ json: screen.data });
+            },
+          );
+          const panel = page.locator(screen.selector);
+          const loading = panel.getByRole("status");
+          try {
+            await page.goto(origin + screen.path);
+            expect(await page.locator("html").getAttribute("lang")).toBe(
+              locale,
+            );
+            await page
+              .getByRole("navigation", {
+                name: messages.applicationNavigation,
+                exact: true,
+              })
+              .waitFor();
+            expect(await loading.innerText()).toBe(
+              distinctMessage(locale, "loading"),
+            );
+          } finally {
+            ready.release();
+          }
+          await panel
+            .getByText(distinctMessage(locale, screen.empty), { exact: true })
+            .waitFor();
+          expect(await loading.count()).toBe(0);
+          if (screen.empty === "noRevisionsYet") {
+            await panel
+              .getByRole("heading", { name: projectName, exact: true })
+              .waitFor();
+            const remove = panel.getByRole("button", {
+              name: messages.deleteProject,
+              exact: true,
+            });
+            await expectPageFits(page, [remove]);
+            const confirmed = page
+              .waitForEvent("dialog")
+              .then(async (dialog) => {
+                await dialog.dismiss();
+                expect(dialog.type()).toBe("confirm");
+                expect(dialog.message()).toBe(
+                  distinctMessage(locale, "removeThisProjectFromYourList"),
+                );
+              });
+            await Promise.all([confirmed, remove.click()]);
+          }
+          fail = true;
+          await page.reload();
+          await expectHttpError(page, locale);
+          expect(await panel.innerText()).toBe("");
+          await expectPageFits(page, [page.locator("#app-error summary")]);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  it.each(displayLocales)(
+    "%s renders environment capabilities and package and font search states",
+    async (locale) => {
+      const { page, errors } = await openPage(locale);
+      const messages = appCatalog(locale);
+      const ready = holdResponse();
+      try {
+        let fail = false;
+        await page.route(`${origin}/app/api/v1/environment`, async (route) => {
+          await ready.wait;
+          if (fail) await route.fulfill({ status: 503 });
+          else await route.fulfill({ json: environment });
+        });
+        for (const { kind, names, status } of environmentSearches) {
+          await page.route(
+            (url) => url.pathname === `/app/api/v1/environment/${kind}s/search`,
+            async (route) => {
+              const query = new URL(route.request().url()).searchParams.get(
+                "query",
+              );
+              if (query === "unavailable") return route.fulfill({ status });
+              return route.fulfill({
+                json: { matches: query === "matches" ? names : [] },
+              });
+            },
+          );
+        }
+        await page.goto(`${origin}/app/environment/`);
+        expect(await page.locator("html").getAttribute("lang")).toBe(locale);
+        const summary = page.locator("#app-environment-summary");
+        expect(await summary.getByRole("status").innerText()).toBe(
+          distinctMessage(locale, "loading"),
+        );
+        ready.release();
+        const table = summary.getByRole("table", {
+          name: distinctMessage(locale, "verificationByEngine"),
+        });
+        await table.waitFor();
+        const row = table.getByRole("row").filter({
+          has: page.getByRole("rowheader", { name: "lualatex", exact: true }),
+        });
+        expect(await row.getByRole("cell").allTextContents()).toEqual([
+          messages.verified,
+          messages.unverified,
+          messages.unverified,
+        ]);
+        expect(await summary.locator("dd").allTextContents()).toEqual([
+          "2026",
+          "lualatex",
+          messages.disabled,
+          messages.enabled,
+        ]);
+
+        for (const { kind, names, status } of environmentSearches) {
+          const form = page.locator(`#app-${kind}-search`);
+          const search = form.getByRole("textbox", {
+            name: messages.name,
+            exact: true,
+          });
+          const button = form.getByRole("button", {
+            name: messages.search,
+            exact: true,
+          });
+          const result = page
+            .getByRole("status")
+            .and(page.locator(`#app-${kind}-results`));
+          for (const [query, expected] of [
+            ["no matches", distinctMessage(locale, "noMatchingItems")],
+            ["matches", new Intl.ListFormat(locale).format(names)],
+          ] as const) {
+            await search.fill(query);
+            await button.click();
+            await expect.poll(() => result.innerText()).toBe(expected);
+          }
+          await search.fill("unavailable");
+          await button.click();
+          await expectHttpError(page, locale, status);
+          expect(await result.textContent()).toBe("");
+          await page.locator("#app-error summary").click();
+          await expectPageFits(page, [search, button]);
+        }
+        fail = true;
+        await page.reload();
+        await expectHttpError(page, locale);
+        expect(await summary.innerText()).toBe("");
+        expect(errors).toEqual([]);
+      } finally {
+        ready.release();
+        await page.close();
+      }
+    },
+  );
+
+  it.each([200, 503])(
+    "keeps the latest search result after an older search returns HTTP %s",
+    async (status) => {
+      const locale = "de";
+      const { page, errors } = await openPage(locale);
+      const older = holdResponse();
+      const font = holdResponse();
+      const searchPath = "/app/api/v1/environment/packages/search";
+      const fontSearchPath = `${origin}/app/api/v1/environment/fonts/search?query=Harano`;
+      try {
+        await page.addInitScript(() => {
+          const fetchResponse = window.fetch.bind(window);
+          window.fetch = async (input, init) => {
+            const response = await fetchResponse(input, init);
+            if (response.url.endsWith("?query=older")) {
+              const read = response.json.bind(response);
+              response.json = async () => {
+                try {
+                  return (await read()) as unknown;
+                } finally {
+                  // Wait for the app's promise handlers to run after the body is read.
+                  requestAnimationFrame(() => {
+                    document.body.dataset.olderSearchSettled = "true";
+                  });
+                }
+              };
+            }
+            return response;
+          };
+        });
+        await page.route(`${origin}/app/api/v1/environment`, (route) =>
+          route.fulfill({ json: environment }),
+        );
+        await page.route(
+          (url) => url.pathname === searchPath,
+          async (route) => {
+            const query = new URL(route.request().url()).searchParams.get(
+              "query",
+            );
+            if (query === "older") await older.wait;
+            await route.fulfill({
+              status: query === "older" ? status : 200,
+              json: { matches: [`${query ?? "unknown"}-package`] },
+            });
+          },
+        );
+        await page.route(fontSearchPath, async (route) => {
+          await font.wait;
+          await route.fulfill({ json: { matches: ["Harano Aji Gothic"] } });
+        });
+        await page.goto(`${origin}/app/environment/`);
+        await page.getByRole("table").waitFor();
+        const form = page.locator("#app-package-search");
+        const input = form.getByRole("textbox");
+        const button = form.getByRole("button");
+        const result = page.locator("#app-package-results");
+        await input.fill("previous");
+        await button.click();
+        await expect.poll(() => result.textContent()).toBe("previous-package");
+
+        await input.fill("older");
+        await Promise.all([
+          page.waitForRequest(`${origin}${searchPath}?query=older`),
+          button.click(),
+        ]);
+        expect(await result.textContent()).toBe("");
+
+        const fontForm = page.locator("#app-font-search");
+        await fontForm.getByRole("textbox").fill("Harano");
+        await Promise.all([
+          page.waitForRequest(fontSearchPath),
+          fontForm.getByRole("button").click(),
+        ]);
+        await input.fill("latest");
+        await button.click();
+        await expect.poll(() => result.textContent()).toBe("latest-package");
+        older.release();
+        await page.locator("body[data-older-search-settled]").waitFor();
+        expect(await result.textContent()).toBe("latest-package");
+        expect(await input.inputValue()).toBe("latest");
+        expect(await page.getByRole("alert").textContent()).toBe("");
+        font.release();
+        const fontResult = page.locator("#app-font-results");
+        await expect
+          .poll(() => fontResult.textContent())
+          .toBe("Harano Aji Gothic");
+        expect(errors).toEqual([]);
+      } finally {
+        older.release();
+        font.release();
+        await page.close();
+      }
+    },
+  );
+
+  it.each(["light", "dark"] as const)(
+    "keeps German environment controls and its error readable at 200%% in %s mode",
+    async (colorScheme) => {
+      const locale = "de";
+      const { page, errors } = await openPage(locale);
+      const messages = appCatalog(locale);
+      try {
+        await page.emulateMedia({ colorScheme });
+        await page.route(`${origin}/app/api/v1/environment`, (route) =>
+          route.fulfill({ json: environment }),
+        );
+        await page.route(
+          `${origin}/app/api/v1/environment/fonts/search?*`,
+          (route) => route.fulfill({ status: 503 }),
+        );
+        await page.goto(`${origin}/app/environment/`);
+        const table = page.getByRole("table", {
+          name: messages.verificationByEngine,
+        });
+        await table.waitFor();
+        await page.setViewportSize({ width: 640, height: 900 });
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = "2";
+        });
+        expect(
+          await page.evaluate(
+            () => matchMedia("(prefers-color-scheme: dark)").matches,
+          ),
+        ).toBe(colorScheme === "dark");
+        const font = page.locator("#app-font-search");
+        const search = font.getByRole("textbox", {
+          name: messages.name,
+          exact: true,
+        });
+        const button = font.getByRole("button", {
+          name: messages.search,
+          exact: true,
+        });
+        await search.fill("Harano Aji");
+        await button.click();
+        await expectHttpError(page, locale);
+        await expectPageFits(page, [
+          search,
+          button,
+          page.locator("#app-error summary"),
+          page.locator("#app-error code"),
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+});
