@@ -114,15 +114,19 @@ console.log(
 console.log("RENDERER_METRIC stage=pdfinfo elapsed_seconds=1");
 await mkdir(join(output, "previews"), { recursive: true });
 await writeFile(join(output, "result.pdf"), "%PDF-1.7\n" + source);
+if (draftPreview === "1") {
+  const jobname = basename(entrypoint, extname(entrypoint));
+  await writeFile(
+    join(output, `${jobname}.fdb_latexmk`),
+    "Deterministic Draft seed\n",
+  );
+  await writeFile(join(output, `${jobname}.aux`), "deterministic-work-seed");
+}
 if (mode === "pdf")
   await writeFile(
     join(output, "result.synctex.gz"),
     "deterministic-synctex-fixture",
   );
-if (draftPreview === "1") {
-  const jobname = basename(entrypoint, extname(entrypoint));
-  await writeFile(join(output, `${jobname}.aux`), "deterministic-work-seed");
-}
 await writeFile(
   join(output, "compile.log"),
   compileLog ??
