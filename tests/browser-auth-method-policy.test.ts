@@ -22,6 +22,8 @@ import {
   RemoteRenderService,
 } from "../packages/remote-mcp-core/src/index.js";
 
+import { responseContract } from "./helpers/openapi-response.js";
+
 const databases: RendererDatabase[] = [];
 const directories: string[] = [];
 const origin = "https://renderer.example.test";
@@ -555,7 +557,9 @@ describe("per-method browser authentication policy", () => {
         }),
       },
     );
-    expect(result.status).toBe(200);
+    await expect(
+      responseContract("admin")("POST /users/{id}/password", result, 200),
+    ).resolves.toEqual({ id: "user_owner", loginName: "owner" });
     for (const session of sessions)
       expect(
         f.service.authenticateSession(request(session.token)),

@@ -1,0 +1,489 @@
+import {
+  AccessJwtVerifier,
+  ApiKeyService,
+  BrowserAuthenticationService,
+} from "@latex-renderer/auth";
+import { RendererDatabase } from "@latex-renderer/database";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
+import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
+import { AppError } from "@latex-renderer/shared";
+import { openApiOperations } from "./helpers/http-route-contract.js";
+import { responseContract } from "./helpers/openapi-response.js";
+
+const conform = responseContract("admin");
+
+it("validates authenticated Admin response schemas and enforces scopes and ownership", async () => {
+  const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => {
+    logs.mockRestore();
+  });
+  const database = new RendererDatabase(":memory:");
+  onTestFinished(() => database.close());
+  database.migrate();
+  const now = new Date().toISOString();
+  const apiKeys = new ApiKeyService(
+    database,
+    new Map([["test", Buffer.alloc(32, 1)]]),
+    "test",
+  );
+  function key(role: "owner" | "admin", scopes: string[], name: string = role) {
+    const userId = `user_${name}`,
+      account = `sa_${name}`;
+    database.users.insertInvitation({
+      id: userId,
+      displayName: role,
+      role,
+      createdBy: "fixture",
+      timestamp: now,
+    });
+    database.serviceAccounts.insert({
+      id: account,
+      ownerUserId: userId,
+      name: role,
+      clientType: "generic",
+      timestamp: now,
+    });
+    const credential = apiKeys.create("admin");
+    database.apiKeys.insert({
+      ...credential,
+      serviceAccountId: account,
+      name: role,
+      scopes,
+      createdAt: now,
+      createdBy: "fixture",
+    });
+    return credential.token;
+  }
+  const owner = key("owner", ["admin:*"]);
+  const admin = key("admin", ["admin:api-keys:write"]);
+  const scopedAdmin = key(
+    "admin",
+    ["admin:tex-environment:write", "admin:update:write"],
+    "scoped-admin",
+  );
+  const publicOrigin = "https://example.test";
+  const access = new AccessJwtVerifier("https://team.example.test", "test");
+  vi.spyOn(access, "verify").mockResolvedValue({
+    provider: "cloudflare-access",
+    issuer: access.issuer,
+    subject: "owner",
+    payload: { sub: "owner" },
+  });
+  const browserAuth = new BrowserAuthenticationService({
+    database,
+    mode: "cloudflare-access",
+    publicOrigin,
+    access,
+  });
+  browserAuth.createExternalIdentity({
+    userId: "user_owner",
+    subject: "owner",
+  });
+  const imageManager = new ImageManagerClient(
+    "http://127.0.0.1:8071",
+    "fixture".repeat(5),
+  );
+  const updateManager = new UpdateManagerClient(
+    "/run/latex-renderer/fixture.sock",
+    "fixture".repeat(5),
+  );
+  const operation = {
+    id: "fixture",
+    type: "apply",
+    status: "running",
+    startedAt: now,
+    finishedAt: null,
+    error: null,
+  };
+  const policy = { channel: "stable", mode: "notify" };
+  const release = { version: "1.2.3", installable: true };
+  vi.spyOn(imageManager, "state").mockResolvedValue({
+    desired: { languages: [] },
+    activeOperationId: null,
+  });
+  const images = vi.spyOn(imageManager, "images").mockResolvedValue({
+    repository: "fixture",
+    latest: true,
+    daily: [],
+    weekly: [],
+  });
+  vi.spyOn(imageManager, "languages").mockResolvedValue({
+    items: [{ id: "collection-langjapanese", name: "Japanese" }],
+  });
+  vi.spyOn(imageManager, "country").mockResolvedValue({
+    countryOverride: "JP",
+  });
+  vi.spyOn(imageManager, "inventory").mockResolvedValue({
+    items: ["test"],
+    total: 1,
+    truncated: false,
+  });
+  vi.spyOn(imageManager, "operation").mockResolvedValue({
+    ...operation,
+    log: "",
+  });
+  for (const method of [
+    "apply",
+    "rollback",
+    "refresh",
+    "cleanup",
+    "revalidate",
+  ] as const)
+    vi.spyOn(imageManager, method).mockResolvedValue(operation);
+  const updateState = vi.spyOn(updateManager, "state").mockResolvedValue({
+    activeOperationId: null,
+    policy,
+  });
+  vi.spyOn(updateManager, "check").mockResolvedValue(release);
+  vi.spyOn(updateManager, "policy").mockResolvedValue(policy);
+  vi.spyOn(updateManager, "refresh").mockResolvedValue({
+    status: "available",
+    release,
+  });
+  vi.spyOn(updateManager, "operation").mockResolvedValue({
+    ...operation,
+    log: "",
+  });
+  vi.spyOn(updateManager, "apply").mockResolvedValue(operation);
+  vi.spyOn(updateManager, "rollback").mockResolvedValue(operation);
+
+  const app = createAdminApp({
+    database,
+    apiKeys,
+    browserAuth,
+    imageManager,
+    updateManager,
+    deploymentMode: "standalone",
+    publicOrigin,
+    allowedOrigins: new Set(),
+    writeEnabled: true,
+    storageRoot: process.cwd(),
+    rendererVersion: "fixture",
+    maxOutputBytes: 1024,
+    maxQueueLength: 20,
+    maxUserStorageBytes: 1024,
+    minFreeStorageBytes: 1,
+    activeTicketKid: "test",
+    verificationTicketKids: ["old"],
+  });
+  function call(method: string, path: string, token: string, body?: object) {
+    return app.request(`/admin/api/v1${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body && { "Content-Type": "application/json" }),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  }
+  for (const { method, path } of openApiOperations(
+    "openapi/admin.openapi.yaml",
+  )) {
+    if (path === "/session") continue; // Browser-only bootstrap ignores bearer keys.
+    const url = path.replace(/\{[^}]+\}/g, "sample");
+    const reply = await call(method, url, "bad-key");
+    await conform(`${method} ${path}`, reply, 401);
+  }
+  await conform(
+    "GET /session",
+    await app.request("/admin/api/v1/session"),
+    401,
+  );
+  await conform(
+    "GET /session",
+    await app.request("/admin/api/v1/session", {
+      headers: { "Cf-Access-Jwt-Assertion": "fixture" },
+    }),
+    200,
+  );
+  for (const path of ["/users", "/service-accounts", "/jobs", "/sources"]) {
+    await conform(`GET ${path}`, await call("GET", path, owner), 200);
+    await expect(
+      conform(`GET ${path}`, await call("GET", path, admin), 403),
+    ).resolves.toMatchObject({ error: { code: "INSUFFICIENT_SCOPE" } });
+  }
+  await conform("GET /me", await call("GET", "/me", owner), 200);
+  await conform("GET /me", await call("GET", "/me", "bad-key"), 401);
+
+  const issue = "POST /service-accounts/{id}/api-keys";
+  const issuePath = "/service-accounts/sa_owner/api-keys";
+  const issueInput = { name: "operation fixture", scopes: ["admin:jobs:read"] };
+  await expect(
+    conform(issue, await call("POST", issuePath, admin, issueInput), 403),
+  ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+  const issued = (await conform(
+    issue,
+    await call("POST", issuePath, owner, issueInput),
+    201,
+  )) as { id: string; apiKey: string };
+  await conform(
+    "POST /api-keys/{id}/rotate",
+    await call("POST", `/api-keys/${issued.id}/rotate`, owner),
+    201,
+  );
+
+  const reset = "POST /system/config/reset";
+  await conform(
+    reset,
+    await call("POST", "/system/config/reset", owner, {
+      key: "max_queue_length",
+      reason: "Restore default",
+    }),
+    200,
+  );
+  await conform(
+    reset,
+    await call("POST", "/system/config/reset", owner, {
+      key: "max_queue_length",
+    }),
+    400,
+  );
+  await conform(
+    "POST /worker/{action}",
+    await call("POST", "/worker/pause", owner),
+    200,
+  );
+  await conform(
+    "POST /worker/{action}",
+    await call("POST", "/worker/pause", admin),
+    403,
+  );
+  await conform(
+    "GET /audit-logs",
+    await call("GET", "/audit-logs", owner),
+    200,
+  );
+  await conform(
+    "GET /audit-logs",
+    await call("GET", "/audit-logs", admin),
+    403,
+  );
+  async function check(
+    method: string,
+    path: string,
+    status: number,
+    body?: object,
+    target = path,
+  ) {
+    return conform(
+      `${method} ${path}`,
+      await call(method, target, owner, body),
+      status,
+    );
+  }
+
+  const input = {
+    displayName: "Fixture user",
+    role: "user",
+    authentication: { type: "external", subject: "fixture-user" },
+  };
+  const { id } = (await check("POST", "/users", 201, input)) as { id: string };
+  await check("POST", "/users", 409, input);
+  const user = "/users/" + id;
+  const detail = (await check("GET", "/users/{id}", 200, undefined, user)) as {
+    identities: { id: string }[];
+  };
+  await check("PATCH", "/users/{id}", 200, { displayName: "Updated" }, user);
+  await check("POST", "/users/{id}/disable", 200, undefined, user + "/disable");
+  await check("POST", "/users/{id}/enable", 200, undefined, user + "/enable");
+  await check(
+    "POST",
+    "/users/{id}/password",
+    409,
+    { loginName: "user-fixture", password: "fixture-password", reason: "test" },
+    user + "/password",
+  );
+  const [identity] = detail.identities;
+  if (!identity) throw new Error("Expected an external identity");
+  await check(
+    "POST",
+    "/users/{id}/identities/{identityId}/unlink",
+    200,
+    { reason: "test" },
+    user + "/identities/" + identity.id + "/unlink",
+  );
+
+  const { id: accountId } = (await check("POST", "/service-accounts", 201, {
+    ownerUserId: id,
+    name: "Fixture account",
+    clientType: "generic",
+  })) as { id: string };
+  const account = "/service-accounts/" + accountId;
+  await check("GET", "/service-accounts/{id}", 200, undefined, account);
+  await check(
+    "PATCH",
+    "/service-accounts/{id}",
+    200,
+    { name: "Updated" },
+    account,
+  );
+  await check(
+    "POST",
+    "/service-accounts/{id}/disable",
+    200,
+    undefined,
+    account + "/disable",
+  );
+  await check(
+    "POST",
+    "/service-accounts/{id}/enable",
+    200,
+    undefined,
+    account + "/enable",
+  );
+  await check("DELETE", "/service-accounts/{id}", 204, undefined, account);
+  await check(
+    "GET",
+    "/service-accounts/{id}",
+    404,
+    undefined,
+    "/service-accounts/missing",
+  );
+
+  await check("GET", "/api-keys", 200);
+  const { id: renderKeyId } = (await check(
+    "POST",
+    "/service-accounts/{id}/api-keys",
+    201,
+    {
+      name: "Renderer fixture",
+      scopes: ["render:create", "render:read:own"],
+    },
+    "/service-accounts/sa_owner/api-keys",
+  )) as { id: string };
+  await check(
+    "GET",
+    "/api-keys/{id}",
+    200,
+    undefined,
+    "/api-keys/" + renderKeyId,
+  );
+  await check("GET", "/jobs/render-targets", 200);
+  await check("POST", "/jobs/bulk-delete", 202, {
+    ids: ["job_" + "0".repeat(32)],
+  });
+  await check(
+    "POST",
+    "/api-keys/{id}/revoke",
+    200,
+    undefined,
+    "/api-keys/" + renderKeyId + "/revoke",
+  );
+  for (const suffix of ["/cancel", "/retry", "/retry-svg", "/access-ticket"]) {
+    const response = await app.request("/admin/api/v1/jobs/missing" + suffix, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${owner}`,
+        "Idempotency-Key": "contract-missing-job",
+      },
+    });
+    await conform("POST /jobs/{id}" + suffix, response, 404);
+  }
+  await check(
+    "GET",
+    "/sources/{id}",
+    404,
+    undefined,
+    "/sources/source_" + "0".repeat(32),
+  );
+
+  await check("GET", "/system/status", 200);
+  await check("GET", "/system/config", 200);
+  await check("PATCH", "/system/config", 200, {
+    key: "max_queue_length",
+    value: 32,
+    reason: "test",
+  });
+  await check("POST", "/system/maintenance/enable", 200, {
+    mode: "reject-new-jobs",
+    reason: "test",
+  });
+  await check("POST", "/system/maintenance/disable", 200);
+  await check("GET", "/system/ticket-keys", 200);
+  const revocation = {
+    reason: "test",
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+  };
+  await check(
+    "POST",
+    "/system/ticket-keys/{kid}/revoke",
+    409,
+    revocation,
+    "/system/ticket-keys/test/revoke",
+  );
+  await check(
+    "POST",
+    "/system/ticket-keys/{kid}/revoke",
+    200,
+    revocation,
+    "/system/ticket-keys/old/revoke",
+  );
+
+  for (const path of ["/updates/apply", "/tex-environment/apply"]) {
+    await expect(
+      conform("POST " + path, await call("POST", path, scopedAdmin, {}), 403),
+    ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+  }
+  await expect(
+    conform(
+      "POST /updates/apply",
+      await call("POST", "/updates/apply", owner, {
+        reason: "X".repeat(65_536),
+      }),
+      413,
+    ),
+  ).resolves.toMatchObject({ error: { code: "REQUEST_TOO_LARGE" } });
+  for (const action of ["state", "images", "languages"])
+    await check("GET", "/tex-environment/" + action, 200);
+  images.mockRejectedValueOnce(
+    new AppError("REGISTRY_UNAVAILABLE", "Fixture registry failure", 502),
+  );
+  await expect(
+    check("GET", "/tex-environment/images", 200),
+  ).resolves.toMatchObject({ registryUnavailable: true });
+  await check(
+    "GET",
+    "/tex-environment/inventory/{kind}",
+    200,
+    undefined,
+    "/tex-environment/inventory/fonts",
+  );
+  await check("POST", "/tex-environment/country", 200, { country: "JP" });
+  await check(
+    "GET",
+    "/tex-environment/operations/{id}",
+    200,
+    undefined,
+    "/tex-environment/operations/fixture",
+  );
+  await check("POST", "/tex-environment/apply", 202, {
+    selector: { mode: "latest" },
+    languages: [],
+    autoUpdate: false,
+    reason: "test",
+  });
+  for (const action of ["rollback", "refresh", "cleanup", "revalidate"])
+    await check("POST", "/tex-environment/" + action, 202, { reason: "test" });
+  await check("GET", "/updates/state", 200);
+  updateState.mockRejectedValueOnce(
+    new AppError("UPDATE_MANAGER_TIMEOUT", "Fixture timeout", 504),
+  );
+  await check("GET", "/updates/state", 504);
+  await check(
+    "GET",
+    "/updates/operations/{id}",
+    200,
+    undefined,
+    "/updates/operations/updop_fixture",
+  );
+  await check("POST", "/updates/check", 200, {});
+  await check("POST", "/updates/policy", 200, {
+    mode: "notify",
+    reason: "test",
+  });
+  await check("POST", "/updates/refresh", 200, { reason: "test" });
+  await check("POST", "/updates/apply", 202, { reason: "test" });
+  await check("POST", "/updates/rollback", 202, { reason: "test" });
+});

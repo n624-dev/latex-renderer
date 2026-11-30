@@ -51,6 +51,8 @@ export async function sourcePipelineFixture(
     lazyPreviews?: boolean;
     maxUserStorageBytes?: number;
     inProcess?: boolean;
+    authoringScopes?: readonly string[];
+    authoringRuntime?: string;
     listenForHttp?: boolean;
     sameOriginUploads?: boolean;
     sourceLimitDiscoveryStatus?: 404 | 405 | 503;
@@ -143,7 +145,11 @@ export async function sourcePipelineFixture(
           kind: key.kind,
           secretHash: key.secretHash,
           pepperId: key.pepperId,
-          scopes: ["render:create", "render:read:own"],
+          scopes: [
+            "render:create",
+            "render:read:own",
+            ...(options.authoringScopes ?? []),
+          ],
           createdAt: timestamp,
           createdBy: "fixture",
         });
@@ -309,7 +315,11 @@ export async function sourcePipelineFixture(
       apiKeys,
       tickets,
       rendererPublicUrl: options.sameOriginUploads ? origin : rendererOrigin,
-      rendererVersion: "pipeline-test",
+      rendererVersion: options.authoringRuntime ?? "pipeline-test",
+      ...(options.authoringScopes && {
+        storageRoot: storage,
+        environmentRoot: root,
+      }),
       maxUploadBytes: limits.maxUploadBytes,
       sourceLimits: limits,
       maxOutputBytes: 1024 * 1024,
@@ -487,6 +497,8 @@ export async function sourcePipelineFixture(
     );
     return {
       root,
+      rendererOrigin,
+      internalFetch: (request: Request) => internal.fetch(request),
       config,
       database,
       storage,

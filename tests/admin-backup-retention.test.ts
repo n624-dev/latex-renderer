@@ -3,6 +3,9 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { AppError } from "@latex-renderer/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { responseContract } from "./helpers/openapi-response.js";
+
+const conform = responseContract("admin");
 
 const { connect } = vi.hoisted(() => ({ connect: vi.fn() }));
 vi.mock("node:net", async (importOriginal) => ({
@@ -18,6 +21,15 @@ const archive = {
   name: "latex-renderer-2026-11-28T00-00-00.000Z.tar.age",
   bytes: 10,
 };
+const emptyPlan = {
+  configured: false,
+  keep: [],
+  delete: [],
+  protected: [],
+  keptBytes: 0,
+  deletedBytes: 0,
+  warnings: [],
+};
 const status = {
   archives: [archive],
   policy: null,
@@ -30,8 +42,12 @@ const status = {
   candidates: { maxAgeDays: 1, maxGenerations: 1, maxTotalBytes: 11 },
   lastRun: null,
   latestVerification: null,
-  plan: { configured: false, delete: [], warnings: [] },
-  proposedPlan: { delete: [], warnings: ["PROTECTED_OVER_BYTES"] },
+  plan: emptyPlan,
+  proposedPlan: {
+    ...emptyPlan,
+    configured: true,
+    warnings: ["PROTECTED_OVER_BYTES"],
+  },
   previewToken,
 };
 const prune = {
@@ -133,6 +149,36 @@ describe("admin backup retention routes", () => {
       body: JSON.stringify(body),
     });
 
+  it.each([
+    ["GET", "status", 200],
+    ["POST", "create", 202],
+    ["POST", "verify", 202],
+  ] as const)(
+    "validates %s backup %s on success, owner denial and control failure",
+    async (method, action, status) => {
+      const route = `/backups/${action}`;
+      const request = () =>
+        app.request("/admin/api/v1" + route, {
+          method,
+          headers: { Authorization: "Bearer fixture" },
+        });
+      const backup = { active: "inactive", result: "success" };
+      respond.mockReturnValueOnce({
+        backup,
+        verification: backup,
+        latestVerification: null,
+      });
+      await conform(`${method} ${route}`, await request(), status);
+      role = "admin";
+      await expect(
+        conform(`${method} ${route}`, await request(), 403),
+      ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+      role = "owner";
+      respond.mockReturnValueOnce(new Error("Control socket unavailable"));
+      await conform(`${method} ${route}`, await request(), 503);
+    },
+  );
+
   it("requires an owner, distinct read and write scopes, and browser mutation CSRF", async () => {
     role = "admin";
     expect((await get()).status).toBe(403);
@@ -158,11 +204,15 @@ describe("admin backup retention routes", () => {
   });
 
   it("forwards the configured reserve and the proposed policy and returns the socket plan", async () => {
-    await expect((await get()).json()).resolves.toEqual(status);
+    await expect(
+      conform("GET /backups/retention", await get(), 200),
+    ).resolves.toEqual(status);
     expect(respond).toHaveBeenLastCalledWith(statusRequest);
     const preview = await get("?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0");
     expect(preview.status).toBe(200);
-    await expect(preview.json()).resolves.toEqual(status);
+    await expect(
+      conform("GET /backups/retention", preview, 200),
+    ).resolves.toEqual(status);
     expect(respond).toHaveBeenLastCalledWith(previewRequest);
     expect(authenticate).toHaveBeenCalledWith("fixture", "admin:system:read");
     expect(database.settings.get(policyKey)).toBeUndefined();
@@ -198,7 +248,11 @@ describe("admin backup retention routes", () => {
 
   it("requires an archive before first confirmation", async () => {
     respond.mockReturnValueOnce({ ...status, archives: [], candidates: null });
-    expect((await post({ ...limits, reason: "test" })).status).toBe(409);
+    await conform(
+      "POST /backups/retention",
+      await post({ ...limits, reason: "test" }),
+      409,
+    );
     expect(database.settings.get(policyKey)).toBeUndefined();
     expect(respond.mock.calls).toEqual([[previewRequest]]);
   });
@@ -250,7 +304,9 @@ describe("admin backup retention routes", () => {
       confirmedBy: "key_owner",
       confirmedAt: expect.any(String) as unknown,
     };
-    await expect(response.json()).resolves.toEqual({
+    await expect(
+      conform("POST /backups/retention", response, 200),
+    ).resolves.toEqual({
       policy: confirmed,
       prune,
     });

@@ -1,0 +1,371 @@
+openapi: 3.1.0
+info:
+  title: LaTeX Renderer Browser App API
+  version: 1.0.0
+  description: >-
+    Same-origin responses for the signed-in browser application. Cloudflare
+    deployments also accept a verified Access assertion on reads.
+    Mutations require the exact application Origin and an X-CSRF-Token
+    matching both the CSRF cookie and the token bound to the session.
+servers:
+  - url: /app/api/v1
+security: [{ browserSession: [] }, { cloudflareAccess: [] }]
+paths:
+  /environment:
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Capabilities" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /environment/fonts/check:
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { $ref: "gateway.openapi.yaml#/components/schemas/AvailabilityItems" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /environment/fonts/search:
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /environment/packages/check:
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { $ref: "gateway.openapi.yaml#/components/schemas/AvailabilityItems" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /environment/packages/search:
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs:
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/Job" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    delete:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "204": { $ref: "#/components/responses/Deleted" }
+        default: { $ref: "#/components/responses/Error" }
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobDetail" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/access-ticket:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/archive:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      responses:
+        "200": { $ref: "#/components/responses/Zip" }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/artifacts/{path}:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/path" }]
+    get:
+      responses:
+        "200": { $ref: "#/components/responses/Artifact" }
+        "206": { $ref: "#/components/responses/PartialArtifact" }
+        "416": { $ref: "#/components/responses/RangeUnsatisfied" }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { type: object, required: [id, cancelRequestedAt], properties: { id: { type: string }, cancelRequestedAt: { type: string, format: date-time } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/previews/{name}:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/name" }]
+    get:
+      responses:
+        "200": { $ref: "#/components/responses/Preview" }
+        "503": { $ref: "#/components/responses/PreviewPending" }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/retry:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" }, { type: object, required: [retryOfJobId], properties: { retryOfJobId: { type: string } } }] } } } }
+        "202": { description: Accepted, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" }, { type: object, required: [retryOfJobId], properties: { retryOfJobId: { type: string } } }] } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/retry-svg:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" } } } }
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /me:
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        "401": { $ref: "#/components/responses/Error", description: Browser authentication required }
+        default: { $ref: "#/components/responses/Error" }
+  /me/locale:
+    patch:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [displayLocale], properties: { displayLocale: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects:
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    delete:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "204": { $ref: "#/components/responses/Deleted" }
+        default: { $ref: "#/components/responses/Error" }
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDetail" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, displayName], properties: { id: { type: string }, displayName: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/document-state:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/DocumentState" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/document-state/conditions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/UpdatedConditions" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/draft:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/Draft" }, { type: "null" }] } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/draft/file:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [path, version, text], properties: { path: { type: string }, version: { type: integer, minimum: 0 }, text: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/draft/file/content:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/draft/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [latest, successful],
+           properties: { latest: { anyOf: [{ type: object, required: [jobId, version, status], properties: { jobId: { type: string },
+           version: { type: integer, minimum: 0 }, status: { type: string } } }, { type: "null" }] }, successful: { anyOf: [{ type: object,
+           required: [jobId, version, pageCount], properties: { jobId: { type: string }, version: { type: integer, minimum: 0 },
+           pageCount: { type: [integer, "null"], minimum: 0 } } }, { type: "null" }] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [jobId, version, reused], properties: { jobId: { type: string }, version: { type: integer, minimum: 0 }, reused: { const: true } } } } } }
+        "202": { description: Accepted, content: { application/json: { schema: { type: object, required: [jobId, version, reused], properties: { jobId: { type: string }, version: { type: integer, minimum: 0 }, reused: { const: false } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/draft/replace:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/draft/revisions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [revisionId], properties: { revisionId: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revisions/{revisionId}/jobs:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }]
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectJobsPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revisions/{revisionId}/jobs/{jobId}/bundle.zip:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }, { $ref: "#/components/parameters/jobId" }]
+    get:
+      responses:
+        "200": { $ref: "#/components/responses/Zip" }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revisions/{revisionId}/render:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }]
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revisions/{revisionId}/source.zip:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }]
+    get:
+      responses:
+        "200": { $ref: "#/components/responses/Zip" }
+        default: { $ref: "#/components/responses/Error" }
+  /render-tickets:
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /source-tickets:
+    post:
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
+        "201": { description: Created, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    browserSession: { type: apiKey, in: cookie, name: __Host-latex_renderer_session }
+    cloudflareAccess: { type: apiKey, in: header, name: Cf-Access-Jwt-Assertion }
+    csrfHeader: { type: apiKey, in: header, name: X-CSRF-Token }
+    csrfCookie: { type: apiKey, in: cookie, name: __Host-latex_renderer_csrf }
+  parameters:
+    id: { in: path, name: id, required: true, schema: { type: string } }
+    revisionId: { in: path, name: revisionId, required: true, schema: { type: string, pattern: "^revision_[a-f0-9]{32}$" } }
+    jobId: { in: path, name: jobId, required: true, schema: { type: string, pattern: "^job_[a-f0-9]{32}$" } }
+    name: { in: path, name: name, required: true, schema: { type: string, pattern: '^page-[0-9]{1,3}\.png$' } }
+    path: { in: path, name: path, required: true, description: Relative artifact path, schema: { type: string, minLength: 1 } }
+  responses:
+    Error:
+      description: Browser App request failed
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Deleted:
+      description: Deletion accepted
+    Zip:
+      description: ZIP stream
+      content: { application/zip: { schema: { type: string, format: binary } } }
+    Artifact:
+      description: Complete artifact with integrity metadata
+      headers:
+        ETag: { required: true, schema: { type: string } }
+        Content-Digest: { required: true, schema: { type: string } }
+      content: &artifactMedia
+        application/pdf: { schema: { type: string, format: binary } }
+        image/svg+xml: { schema: { type: string, format: binary } }
+        image/png: { schema: { type: string, format: binary } }
+        application/json: { schema: { type: string, format: binary } }
+        text/plain: { schema: { type: string, format: binary } }
+    PartialArtifact:
+      description: Requested byte range with full-artifact integrity metadata
+      headers:
+        Content-Range: { required: true, schema: { type: string } }
+        Repr-Digest: { required: true, schema: { type: string } }
+      content: *artifactMedia
+    RangeUnsatisfied:
+      description: Range cannot be satisfied
+      headers:
+        Content-Range: { required: true, schema: { type: string } }
+    Preview:
+      description: Page preview PNG
+      content: { image/png: { schema: { type: string, format: binary } } }
+    PreviewPending:
+      description: Preview pending or generation temporarily unavailable
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            previewErrorCode: { type: string }
+            retryable: { type: boolean }
+    ProjectRender:
+      allOf:
+        - $ref: "gateway.openapi.yaml#/components/schemas/ProjectRender"
+        - required: [projectRevisionId]
+    Account:
+      type: object
+      required: [userId, displayName, displayLocale, resolvedDisplayLocale, role, isAdmin, sourceLimits]
+      properties:
+        userId: { type: string }
+        displayName: { type: string }
+        displayLocale: { type: [string, "null"] }
+        resolvedDisplayLocale: { type: string }
+        role: { enum: [owner, admin, user] }
+        isAdmin: { type: boolean }
+        sourceLimits: { type: object, required: [maxUploadBytes, maxExtractedBytes, maxFileCount, maxZipEntries], properties: { maxUploadBytes: { type: integer,
+           minimum: 0 }, maxExtractedBytes: { type: integer, minimum: 0 }, maxFileCount: { type: integer, minimum: 0 },
+           maxZipEntries: { type: integer, minimum: 0 } } }
+    Job:
+      type: object
+      required: [id, status, documentName, projectName, projectId, revisionId, entrypoint, engine, createdAt, updatedAt, errorCode]
+      properties:
+        id: { type: string }
+        status: { type: string }
+        documentName: { type: string }
+        projectName: { type: [string, "null"] }
+        projectId: { type: [string, "null"] }
+        revisionId: { type: [string, "null"] }
+        entrypoint: { type: string }
+        engine: { $ref: "gateway.openapi.yaml#/components/schemas/RenderEngine" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        errorCode: { type: [string, "null"] }
+        stages: { type: object }
+    JobDetail:
+      allOf:
+        - { $ref: "#/components/schemas/Job" }
+        - { type: object, required: [canRetry, retryOfJobId, pdfPageCount], properties: { canRetry: { type: boolean }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" } } }
+    PreviewRecovery:
+      type: object
+      required: [page, state, errorCode, retryable, retryUrl]
+      properties:
+        page: { const: 1 }
+        state: { enum: [missing, failed] }
+        errorCode: { type: [string, "null"] }
+        retryable: { type: boolean }
+        retryUrl: { type: [string, "null"] }

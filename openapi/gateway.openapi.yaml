@@ -5,6 +5,9 @@ info:
   description: >-
     Create temporary render jobs, manage saved Projects and renew job-operation tickets.
     JSON requests require Content-Type application/json and Content-Length.
+    Protected operations return 401 for missing or invalid credentials and 403
+    for insufficient scopes. JSON request checks can return 400, 411, 413 or 415.
+    A failed connection to the private service returns 502.
     The ticket request schemas show the default ZIP upload limit. Read the effective
     deployment limit from GET /api/v1/source-tickets.
 servers:
@@ -15,7 +18,7 @@ paths:
       summary: Check Gateway availability
       security: []
       responses:
-        "200": { description: Gateway is available }
+        "200": { description: "Gateway is available", content: { application/json: { schema: { type: object, required: [status], properties: { status: { const: ok } } } } } }
         "503": { description: Service is temporarily unavailable }
     head:
       summary: Check Gateway availability without a response body
@@ -35,10 +38,8 @@ paths:
             schema: { type: integer, minimum: 1, maximum: 100, default: 50 },
           }
       responses:
-        "200":
-          {
-            description: Paginated Project summaries; nextCursor is null at the end,
-          }
+        "200": { description: "Paginated Project summaries; nextCursor is null at the end", content: { application/json: { schema: { $ref: "#/components/schemas/ProjectPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
     post:
       summary: Create a saved Project
       security: [{ renderApiKey: [] }]
@@ -53,7 +54,13 @@ paths:
               properties:
                 displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
       responses:
-        "201": { description: Project ID created }
+        "201": { description: "Project ID created", content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "411": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -68,12 +75,9 @@ paths:
             schema: { type: integer, minimum: 1, maximum: 100, default: 50 },
           }
       responses:
-        "200":
-          {
-            description: Project detail with immutable revision,
-            Source and Job IDs,
-          }
+        "200": { description: "Project detail with immutable revision, Source and Job IDs", content: { application/json: { schema: { $ref: "#/components/schemas/ProjectDetail" } } } }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
     patch:
       summary: Rename a saved Project without rewriting revisions
       security: [{ renderApiKey: [] }]
@@ -88,14 +92,16 @@ paths:
               properties:
                 displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
       responses:
-        "200": { description: Updated Project ID and display name }
+        "200": { description: "Updated Project ID and display name", content: { application/json: { schema: { type: object, required: [id, displayName], properties: { id: { type: string }, displayName: { type: string } } } } } }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
     delete:
       summary: Hide a saved Project; Source and Job retention remains independent
       security: [{ renderApiKey: [] }]
       responses:
-        "200": { description: Project ID and deleted flag }
+        "200": { description: "Project ID and deleted flag", content: { application/json: { schema: { type: object, required: [id, deleted], properties: { id: { type: string }, deleted: { const: true } } } } } }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/document-state:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -127,13 +133,13 @@ paths:
                     description: Include direct file edits, whose draftVersion is null. By default, pagination covers Draft saves only.
       responses:
         "200":
-          {
-            description: Conditions and current adoption with optional revision changes,
-          }
+          description: "Conditions and current adoption with optional revision changes"
+          content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/DocumentState" }, { type: object, required: [revisionChanges], properties: { revisionChanges: { type: [object, "null"] } } }] } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/document-state/conditions:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -189,13 +195,14 @@ paths:
                         basis: { const: user_specified }
                         text: { const: tagged-ja-v1 }
       responses:
-        "200": { description: Current conditions version and change status }
+        "200": { description: "Current conditions version and change status", content: { application/json: { schema: { $ref: "#/components/schemas/UpdatedConditions" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/document-state/adoption:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -217,12 +224,15 @@ paths:
                 expectedRevisionId:
                   { type: [string, "null"], pattern: "^revision_[a-f0-9]{32}$" }
       responses:
-        "200": { description: Project and adopted revision ID }
+        "200":
+          description: "Project and adopted revision ID"
+          content: { application/json: { schema: { type: object, required: [projectId, adoptedRevisionId], properties: { projectId: { type: string }, adoptedRevisionId: { type: [string, "null"] } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/pdf-reviews:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -235,11 +245,14 @@ paths:
           name: offset
           schema: { type: integer, minimum: 0 }
       responses:
-        "200": { description: Page of reviews with nextOffset }
+        "200":
+          description: "Page of reviews with nextOffset"
+          content: { application/json: { schema: { type: object, required: [projectId, items, nextOffset], properties: { projectId: { type: string }, items: { type: array, items: { $ref: "#/components/schemas/PdfReview" } }, nextOffset: { type: [integer, "null"], minimum: 0 } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
     post:
       summary: Record checks for an exact saved revision and Job PDF
       description: Requires the render:project:state:write scope and ownership of the Project.
@@ -328,13 +341,14 @@ paths:
                         items: { type: integer, minimum: 1, maximum: 100 }
                       note: { type: string, maxLength: 1000 }
       responses:
-        "200": { description: Recorded PDF review }
+        "200": { description: "Recorded PDF review", content: { application/json: { schema: { type: object, required: [review], properties: { review: { $ref: "#/components/schemas/PdfReview" } } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/storage-usage:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -343,10 +357,13 @@ paths:
       description: Requires the render:project:read scope and ownership of the Project.
       security: [{ renderApiKey: [] }]
       responses:
-        "200": { description: Project and user storage totals in bytes }
+        "200":
+          description: "Project and user storage totals in bytes"
+          content: { application/json: { schema: { type: object, required: [projectId, measuredAt, project, user], properties: { projectId: { type: string }, measuredAt: { type: string, format: date-time }, project: { type: object }, user: { type: object } } } } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revision-protection:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -366,11 +383,14 @@ paths:
                 revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
                 protected: { type: boolean }
       responses:
-        "200": { description: Project, revision, and protection status }
+        "200":
+          description: "Project, revision, and protection status"
+          content: { application/json: { schema: { type: object, required: [projectId, revisionId, protected], properties: { projectId: { type: string }, revisionId: { type: string }, protected: { type: boolean } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revision-cleanup/plan:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -395,15 +415,17 @@ paths:
                   items: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
       responses:
         "200":
-          {
-            description: Cleanup plan with planHash,
-            protection reasons,
-            and estimated reclaimable Source bytes,
-          }
+          description: "Cleanup plan with planHash, protection reasons, and estimated reclaimable Source bytes"
+          content: { application/json: { schema: { type: object, required: [projectId, planHash, estimatedSourceBytes,
+             entries], properties: { projectId: { type: string }, planHash: { type: string }, estimatedSourceBytes: { type: integer,
+             minimum: 0 }, entries: { type: array, items: { type: object, required: [revisionId, sourceId, reasons,
+             sourceBytes, references], properties: { revisionId: { type: string }, sourceId: { type: string }, reasons: { type: array,
+             items: { type: string } }, sourceBytes: { type: integer, minimum: 0 }, references: { type: integer, minimum: 0 } } } } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revision-cleanup/apply:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -428,15 +450,13 @@ paths:
                   items: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
                 planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
       responses:
-        "200":
-          {
-            description: Removed revision IDs and estimated reclaimable Source bytes,
-          }
+        "200": { description: "Removed revision IDs and estimated reclaimable Source bytes", content: { application/json: { schema: { $ref: "#/components/schemas/RevisionCleanup" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revision-cleanup/status:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -451,11 +471,13 @@ paths:
           schema: { type: string, pattern: "^[a-f0-9]{64}$" }
       responses:
         "200":
-          description: The original apply result in the cleanup field, or null in that field if the result is absent or expired after 24 hours.
+          description: "The original apply result in the cleanup field, or null in that field if the result is absent or expired after 24 hours."
+          content: { application/json: { schema: { type: object, required: [cleanup], properties: { cleanup: { anyOf: [{ $ref: "#/components/schemas/RevisionCleanup" }, { type: "null" }] } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revisions/{revisionId}/source.zip:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -486,6 +508,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -495,11 +518,11 @@ paths:
       security: [{ renderApiKey: [] }]
       responses:
         "200":
-          {
-            description: Shared draft metadata or a null draft when none exists,
-          }
+          description: "Shared draft metadata or a null draft when none exists"
+          content: { application/json: { schema: { type: object, required: [draft], properties: { draft: { anyOf: [{ $ref: "#/components/schemas/Draft" }, { type: "null" }] } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/file:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -522,10 +545,17 @@ paths:
           }
         - { in: query, name: offset, schema: { type: integer, minimum: 0 } }
       responses:
-        "200": { description: Draft file text and continuation information }
+        "200":
+          description: "Draft file text and continuation information"
+          content: { application/json: { schema: { type: object, required: [projectId, path, version, sha256, text,
+             unit, offset, nextOffset, totalUnits], properties: { projectId: { type: string }, path: { type: string },
+             version: { type: integer, minimum: 0 }, sha256: { type: string }, text: { type: string }, unit: { const: utf16 },
+             offset: { type: integer, minimum: 0 }, nextOffset: { type: [integer, "null"], minimum: 0 }, totalUnits: { type: integer,
+             minimum: 0 } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/open:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -545,9 +575,10 @@ paths:
                 revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
                 replaceVersion: { type: integer, minimum: 1 }
       responses:
-        "200": { description: Open or replaced shared draft }
+        "200": { description: "Open or replaced shared draft", content: { application/json: { schema: { type: object, required: [draft], properties: { draft: { $ref: "#/components/schemas/Draft" } } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/changes:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -603,10 +634,15 @@ paths:
                               replacement: { type: string, maxLength: 1048576 }
                               expectedMatches: { type: integer, minimum: 1, maximum: 100, default: 1 }
       responses:
-        "200": { description: Resulting draft version and changed paths }
+        "200":
+          description: "Resulting draft version and changed paths"
+          content: { application/json: { schema: { type: object, required: [projectId, baseVersion, version, changedPaths],
+             properties: { projectId: { type: string }, baseVersion: { type: integer, minimum: 0 }, version: { type: integer,
+             minimum: 0 }, changedPaths: { type: array, items: { type: string } }, summary: { type: object } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/preview:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -641,6 +677,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/save:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -665,10 +702,11 @@ paths:
                   minimum: 1
                   description: Document conditions version used for the edit. Null means no conditions. Defaults to the version current when the save starts.
       responses:
-        "200": { description: Saved revision identity and build settings }
+        "200": { description: "Saved revision identity and build settings", content: { application/json: { schema: { type: object, required: [revision], properties: { revision: { $ref: "#/components/schemas/AttachedRevision" } } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revisions:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -682,15 +720,10 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/AttachRevisionRequest" }
       responses:
-        "201":
-          {
-            description: Revision ID,
-            number,
-            Source ID,
-            entrypoint and default outputs,
-          }
+        "201": { description: "Revision ID, number, Source ID, entrypoint and default outputs", content: { application/json: { schema: { $ref: "#/components/schemas/AttachedRevision" } } } }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revisions/{revisionId}/jobs:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -706,8 +739,9 @@ paths:
             schema: { type: integer, minimum: 1, maximum: 100, default: 50 },
           }
       responses:
-        "200": { description: Paginated Job summaries }
+        "200": { description: "Paginated Job summaries", content: { application/json: { schema: { $ref: "#/components/schemas/ProjectJobsPage" } } } }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revisions/{revisionId}/files:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -730,7 +764,15 @@ paths:
           }
       responses:
         "200":
-          { description: Saved revision identity and a page of files or text }
+          description: "Saved revision identity and a page of files or text"
+          content: { application/json: { schema: { oneOf: [{ type: object, required: [projectId, revisionId, sourceId,
+             sourceSha256, items, nextOffset], properties: { projectId: { type: string }, revisionId: { type: string },
+             sourceId: { type: string }, sourceSha256: { type: string }, items: { type: array, items: { type: object } },
+             nextOffset: { type: [integer, "null"], minimum: 0 } } }, { type: object, required: [projectId, revisionId,
+             sourceId, sourceSha256, path, text, sha256, offset, nextOffset, totalUnits, unit], properties: { projectId: { type: string },
+             revisionId: { type: string }, sourceId: { type: string }, sourceSha256: { type: string }, path: { type: string },
+             text: { type: string }, sha256: { type: string }, offset: { type: integer, minimum: 0 }, nextOffset: { type: [integer,
+             "null"], minimum: 0 }, totalUnits: { type: integer, minimum: 0 }, unit: { const: utf16 } } }] } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -738,6 +780,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "416": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revision-diff:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -794,6 +837,7 @@ paths:
         "416": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revisions/{revisionId}/render:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -819,15 +863,12 @@ paths:
                   $ref: "#/components/schemas/OutputSelection"
                   description: Omit to use the revision's saved output selection.
       responses:
-        "200": { description: Idempotently reused Job and renewed ticket }
-        "201":
-          {
-            description: New Job ID and short-lived ticket,
-            Project and revision IDs,
-          }
+        "200": { description: "Idempotently reused Job and renewed ticket", content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
+        "201": { description: "New Job ID and short-lived ticket, Project and revision IDs", content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/source-tickets:
     get:
       summary: Read the current Source ZIP upload and extraction limits
@@ -853,6 +894,7 @@ paths:
                   maxZipEntries: { type: integer, minimum: 1 }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
     post:
       summary: Reserve or deduplicate an immutable Source
       security: [{ renderApiKey: [] }]
@@ -878,6 +920,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SourceTicketResponse" }
         "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/render-tickets:
     post:
       summary: Create a render job
@@ -904,7 +947,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - { $ref: "#/components/schemas/TicketResponse" }
                   - { $ref: "#/components/schemas/SourceRenderResponse" }
         "201":
@@ -912,7 +955,7 @@ paths:
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - { $ref: "#/components/schemas/TicketResponse" }
                   - { $ref: "#/components/schemas/SourceRenderResponse" }
         "400": { $ref: "#/components/responses/Error" }
@@ -921,6 +964,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/environment:
     get:
       summary: Read Renderer capabilities
@@ -931,16 +975,25 @@ paths:
           name: Prefer
           schema: { type: string, enum: [operation-availability, renderer-mcp-capabilities] }
       responses:
-        "200": { description: Successful operation }
+        "200":
+          description: "Successful operation"
+          content: { application/json: { schema: { anyOf: [{ type: object, required: [capabilities], properties: { capabilities: { allOf: [{ $ref: "#/components/schemas/Capabilities" },
+             { type: object, required: [serverVersion, contractVersion, attachmentImport, guideVersion], properties: { serverVersion: { type: string },
+             contractVersion: { const: 2 }, attachmentImport: { type: boolean }, guideVersion: { type: string } } }] } } },
+             { type: object, required: [operationAvailability], properties: { operationAvailability: { type: object } } }] } } }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/profiles:
     get:
       summary: List authoring profiles
       description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
       responses:
-        "200": { description: Successful operation }
+        "200":
+          description: "Successful operation"
+          content: { application/json: { schema: { type: object, required: [profiles], properties: { profiles: { type: array, items: { type: object, required: [id], properties: { id: { type: string } } } } } } } }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/packages/check:
     post:
       summary: Check named packages
@@ -963,8 +1016,9 @@ paths:
                     items: { type: string, minLength: 1, maxLength: 200 },
                   }
       responses:
-        "200": { description: Successful operation }
+        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [packages], properties: { packages: { $ref: "#/components/schemas/AvailabilityItems" } } } } } }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/packages/search:
     get:
       summary: Search package names
@@ -974,8 +1028,9 @@ paths:
         - { in: query, name: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
         - { in: query, name: cursor, schema: { type: string, pattern: '^\d+$' } }
       responses:
-        "200": { description: Successful operation }
+        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [search], properties: { search: { $ref: "#/components/schemas/EnvironmentSearch" } } } } } }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/fonts/check:
     post:
       summary: Check named fonts
@@ -998,8 +1053,9 @@ paths:
                     items: { type: string, minLength: 1, maxLength: 200 },
                   }
       responses:
-        "200": { description: Successful operation }
+        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [fonts], properties: { fonts: { $ref: "#/components/schemas/AvailabilityItems" } } } } } }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/fonts/search:
     get:
       summary: Search font families
@@ -1009,8 +1065,9 @@ paths:
         - { in: query, name: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
         - { in: query, name: cursor, schema: { type: string, pattern: '^\d+$' } }
       responses:
-        "200": { description: Successful operation }
+        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [search], properties: { search: { $ref: "#/components/schemas/EnvironmentSearch" } } } } } }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/requirements/check:
     post:
       summary: Check document requirements
@@ -1051,8 +1108,11 @@ paths:
                     inspectEntrypoint: { type: boolean }
                 authoringProfile: { type: string, const: tagged-ja-v1 }
       responses:
-        "200": { description: Successful operation }
+        "200":
+          description: "Successful operation"
+          content: { application/json: { schema: { type: object, required: [engine, items], properties: { engine: { $ref: "#/components/schemas/RenderEngine" }, requirements: { type: array, items: { type: object } } } } } }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/requirements/probe:
     post:
       summary: Request or poll a synthetic document probe
@@ -1106,8 +1166,14 @@ paths:
                     properties:
                       engine: { const: lualatex }
       responses:
-        "200": { description: Successful operation }
+        "200":
+          description: "Successful operation"
+          content: { application/json: { schema: { type: object, required: [probeId, requestFingerprint, runtimeDigest,
+             input, scope, state, code, evidence], properties: { probeId: { type: string }, requestFingerprint: { type: string },
+             runtimeDigest: { type: string }, input: { type: object }, scope: { const: isolated_synthetic_document },
+             state: { type: string }, code: { type: [string, "null"] }, evidence: { type: object } } } } }
         "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/retry:
     post:
       summary: Retry a terminal Job with its reusable Source
@@ -1130,7 +1196,9 @@ paths:
               properties:
                 idempotencyKey: { type: string, minLength: 16, maxLength: 200 }
       responses:
-        "200": { description: The queued or replayed Job summary under job }
+        "200":
+          description: "The queued or replayed Job summary under job"
+          content: { application/json: { schema: { type: object, required: [job], properties: { job: { type: object, required: [id, status], properties: { id: { type: string }, status: { type: string } } } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -1138,6 +1206,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/diagnostics:
     get:
       summary: Read a page of render diagnostics
@@ -1158,9 +1227,10 @@ paths:
             schema: { type: integer, minimum: 1, maximum: 25 },
           }
       responses:
-        "200": { description: Successful operation }
+        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [diagnostics], properties: { diagnostics: { type: object } } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/log:
     get:
       summary: Read a compile-log window
@@ -1182,9 +1252,10 @@ paths:
             schema: { type: string, pattern: "^[a-f0-9]{64}$" },
           }
       responses:
-        "200": { description: Successful operation }
+        "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [log], properties: { log: { type: object } } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/manifest:
     get:
       summary: Read a render manifest
@@ -1198,9 +1269,17 @@ paths:
             schema: { type: string, pattern: "^job_[a-f0-9]{32}$" },
           }
       responses:
-        "200": { description: Successful operation }
+        "200":
+          description: "Successful operation"
+          content: { application/json: { schema: { type: object, required: [schemaVersion, jobId, status, projectRevisionId,
+             sourceId, inputSha256, settingsFingerprint, entrypoint, engine, runtimeDigest, outputs, pdfSha256], properties: { schemaVersion: { const: 1 },
+             jobId: { type: string }, status: { type: string }, projectRevisionId: { type: [string, "null"] }, sourceId: { type: [string,
+             "null"] }, inputSha256: { type: string }, settingsFingerprint: { type: string }, entrypoint: { type: string },
+             engine: { $ref: "#/components/schemas/RenderEngine" }, runtimeDigest: { type: [string, "null"] }, outputs: { $ref: "#/components/schemas/RenderOutputs" },
+             pdfSha256: { type: [string, "null"] } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/pdf-inspections/compare:
     post:
       summary: Compare observations for two exact PDFs
@@ -1218,9 +1297,12 @@ paths:
                 before: { $ref: "#/components/schemas/JobPdf" }
                 after: { $ref: "#/components/schemas/JobPdf" }
       responses:
-        "200": { description: Successful operation }
+        "200":
+          description: "Successful operation"
+          content: { application/json: { schema: { type: object, required: [before, after, samePdfBytes, extractedText, fontInventory], properties: { before: { type: object }, after: { type: object }, samePdfBytes: { type: boolean }, extractedText: { type: string }, fontInventory: { type: string } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/pdf-inspection:
     parameters:
       - {
@@ -1244,12 +1326,13 @@ paths:
           name: cursor
           schema: { type: string, minLength: 1, maxLength: 1024 }
       responses:
-        "200": { description: Inspection state and report when available }
+        "200": { description: "Inspection state and report when available", content: { application/json: { schema: { $ref: "#/components/schemas/PdfInspection" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
     post:
       summary: Request or reuse an inspection or page previews of an exact PDF
       description: Requires the render:pdf:inspect scope and Job ownership. The request does not create a new render.
@@ -1278,13 +1361,15 @@ paths:
                 required: [params, pages]
       responses:
         "200":
-          {
-            description: Inspection state or per-page preview states in requested order,
-          }
+          description: "Inspection state or per-page preview states in requested order"
+          content: { application/json: { schema: { oneOf: [{ $ref: "#/components/schemas/PdfInspection" }, { type: object,
+             required: [jobId, pdfSha256, pageCount, pages], properties: { jobId: { type: string }, pdfSha256: { type: string },
+             pageCount: { type: [integer, "null"], minimum: 0 }, pages: { type: array, items: { type: object } } } }] } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}:
     post:
       summary: Renew a job-operation ticket
@@ -1296,19 +1381,11 @@ paths:
           required: true
           schema: { type: string, pattern: "^job_[a-f0-9]{32}$" }
       responses:
-        "200":
-          description: Ticket renewed
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [jobTicket, expiresAt]
-                properties:
-                  jobTicket: { type: string }
-                  expiresAt: { type: string, format: date-time }
+        "200": { description: "Ticket renewed", content: { application/json: { schema: { $ref: "#/components/schemas/RenewedJobTicket" } } } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /health:
     $ref: "#/paths/~1api~1v1~1health"
     summary: Compatibility alias for /api/v1/health
@@ -1340,6 +1417,159 @@ components:
       required: true
       schema: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
   schemas:
+    Draft:
+      type: object
+      required: [projectId, baseRevisionId, version, entrypoint, engine, outputs, files, createdAt, updatedAt]
+      properties:
+        projectId: { type: string }
+        baseRevisionId: { type: [string, "null"] }
+        version: { type: integer, minimum: 0 }
+        entrypoint: { type: string }
+        engine: { $ref: "#/components/schemas/RenderEngine" }
+        outputs: { $ref: "#/components/schemas/RenderOutputs" }
+        files: { type: array, items: { type: object, required: [path, sourceId, sourcePath], properties: { path: { type: string }, sourceId: { type: string }, sourcePath: { type: string } } } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DocumentState:
+      type: object
+      required: [projectId, conditions, adoptedRevisionId]
+      properties:
+        projectId: { type: string }
+        conditions: { anyOf: [{ type: object, required: [version, entries, createdAt], properties: { version: { type: integer,
+           minimum: 0 }, entries: { type: array, items: { type: object, required: [kind, basis, text], properties: { kind: { type: string },
+           basis: { type: string }, text: { type: string } } } }, createdAt: { type: string, format: date-time } } },
+           { type: "null" }] }
+        adoptedRevisionId: { type: [string, "null"] }
+    UpdatedConditions:
+      type: object
+      required: [projectId, version, entries, changed]
+      properties:
+        projectId: { type: string }
+        version: { type: integer, minimum: 0 }
+        entries: { type: array, items: { type: object, required: [kind, basis, text], properties: { kind: { type: string }, basis: { type: string }, text: { type: string } } } }
+        changed: { type: boolean }
+    PdfReview:
+      type: object
+      required: [id, projectId, revisionId, jobId, pdfSha256, conditionsVersion, checks, guideVersion, runtimeDigest, createdAt]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        revisionId: { type: string }
+        jobId: { type: string }
+        pdfSha256: { type: string }
+        conditionsVersion: { type: [integer, "null"], minimum: 0 }
+        checks: { type: array, items: { type: object, required: [type, status], properties: { type: { type: string }, status: { type: string } } } }
+        guideVersion: { type: [string, "null"] }
+        runtimeDigest: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+    RevisionCleanup:
+      { type: object, required: [projectId, removed, estimatedSourceBytes], properties: { projectId: { type: string }, removed: { type: array, items: { type: string } }, estimatedSourceBytes: { type: integer, minimum: 0 } } }
+    RevisionSummary:
+      type: object
+      required: [id, revisionNumber, entrypoint, displayName, originalFilename, createdAt]
+      properties:
+        id: { type: string }
+        revisionNumber: { type: integer, minimum: 0 }
+        entrypoint: { type: string }
+        engine: { $ref: "#/components/schemas/RenderEngine" }
+        displayName: { type: string }
+        originalFilename: { type: string }
+        createdAt: { type: string, format: date-time }
+    RevisionDetail:
+      allOf:
+        - { $ref: "#/components/schemas/RevisionSummary" }
+        - { type: object, required: [sourceId, outputs, jobs, jobCount, jobsHasMore, jobsNextCursor], properties: { sourceId: { type: string },
+           outputs: { $ref: "#/components/schemas/RenderOutputs" }, jobs: { type: array, items: { $ref: "#/components/schemas/ProjectJob" } },
+           jobCount: { type: integer, minimum: 0 }, jobsHasMore: { type: boolean }, jobsNextCursor: { type: [string,
+           "null"] } } }
+    ProjectSummary:
+      type: object
+      required: [id, displayName, createdAt, updatedAt, revisionCount, latestRevision]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        revisionCount: { type: integer, minimum: 0 }
+        latestRevision: { anyOf: [{ $ref: "#/components/schemas/RevisionSummary" }, { type: "null" }] }
+    ProjectDetail:
+      allOf:
+        - { $ref: "#/components/schemas/ProjectSummary" }
+        - { type: object, required: [revisions, revisionsHasMore, revisionsNextCursor, latestRevision], properties: { revisions: { type: array,
+           items: { $ref: "#/components/schemas/RevisionDetail" } }, revisionsHasMore: { type: boolean }, revisionsNextCursor: { type: [string,
+           "null"] }, latestRevision: { anyOf: [{ $ref: "#/components/schemas/RevisionDetail" }, { type: "null" }] } } }
+    ProjectPage:
+      { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/ProjectSummary" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } }
+    ProjectJob:
+      type: object
+      required: [id, status, createdAt, updatedAt, retryOfJobId, errorCode, outputs]
+      properties:
+        id: { type: string }
+        status: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        retryOfJobId: { type: [string, "null"] }
+        errorCode: { type: [string, "null"] }
+        outputs: { $ref: "#/components/schemas/RenderOutputs" }
+        engine: { $ref: "#/components/schemas/RenderEngine" }
+        detailAccess: { enum: [available, different_connection] }
+    ProjectJobsPage:
+      { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/ProjectJob" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } }
+    AttachedRevision:
+      type: object
+      required: [id, projectId, sourceId, revisionNumber, entrypoint, outputs]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        sourceId: { type: string }
+        revisionNumber: { type: integer, minimum: 0 }
+        entrypoint: { type: string }
+        outputs: { $ref: "#/components/schemas/RenderOutputs" }
+        engine: { $ref: "#/components/schemas/RenderEngine" }
+    ProjectRender:
+      allOf:
+        - { $ref: "#/components/schemas/SourceRenderResponse" }
+        - { type: object, required: [projectId, revisionId], properties: { projectId: { type: string }, revisionId: { type: string }, projectRevisionId: { type: string } } }
+    RenewedJobTicket:
+      { type: object, required: [jobTicket, expiresAt], properties: { jobTicket: { type: string }, expiresAt: { type: string, format: date-time } } }
+    Capabilities:
+      type: object
+      required: [rendererVersion, texliveVersion, runtimeDigest, engineVerification, maxInlineArtifactBytes, engines, shellEscape, networkAccess, maxCompileSeconds, maxPdfPages, outputs, sourceLimits]
+      properties:
+        rendererVersion: { type: string }
+        texliveVersion: { type: string }
+        runtimeDigest: { type: [string, "null"] }
+        engineVerification: { enum: [verified, unknown] }
+        maxInlineArtifactBytes: { type: integer, minimum: 0 }
+        engines: { type: array, items: { $ref: "#/components/schemas/RenderEngine" } }
+        engineOutputs: { type: array, items: { type: object, required: [engine, pdf, svg, placement], properties: { engine: { $ref: "#/components/schemas/RenderEngine" }, pdf: { type: boolean }, svg: { type: boolean }, placement: { type: boolean } } } }
+        shellEscape: { const: false }
+        networkAccess: { const: false }
+        maxCompileSeconds: { type: integer, minimum: 0 }
+        maxPdfPages: { type: integer, minimum: 0 }
+        outputs: { $ref: "#/components/schemas/RenderOutputs" }
+        sourceLimits: { type: object, required: [inlineBytes, directBytes, directFiles, directFileBytes, uploadBytes,
+           files, fileBytes, chunkBytes], properties: { inlineBytes: { type: integer, minimum: 0 }, directBytes: { type: integer,
+           minimum: 0 }, directFiles: { type: integer, minimum: 0 }, directFileBytes: { type: integer, minimum: 0 },
+           uploadBytes: { type: integer, minimum: 0 }, files: { type: integer, minimum: 0 }, fileBytes: { type: integer,
+           minimum: 0 }, chunkBytes: { type: integer, minimum: 0 } } }
+    AvailabilityItems:
+      { type: array, items: { type: object, required: [name, available], properties: { name: { type: string }, available: { type: boolean } } } }
+    EnvironmentSearch:
+      { type: object, required: [query, matches, nextCursor], properties: { query: { type: string }, matches: { type: array, items: { type: string } }, nextCursor: { type: [string, "null"] } } }
+    PdfInspection:
+      type: object
+      required: [jobId, revisionId, pdfSha256, generation, inspectorVersion, expiresAt, state, errorCode, report]
+      properties:
+        jobId: { type: string }
+        revisionId: { type: [string, "null"] }
+        pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        generation: { type: [integer, "null"], minimum: 0 }
+        inspectorVersion: { type: integer, minimum: 1 }
+        expiresAt: { type: string, format: date-time }
+        state: { enum: [not_requested, queued, running, ready, failed, expired] }
+        errorCode: { type: [string, "null"] }
+        report: { type: [object, "null"] }
     ProjectDisplayName:
       type: string
       pattern: '^\s*\S[\s\S]{0,199}\s*$'
@@ -1514,6 +1744,8 @@ components:
     SourceTicketResponse:
       type: object
       required: [sourceId, uploadRequired, expiresAt]
+      if: { properties: { uploadRequired: { const: true } } }
+      then: { required: [uploadTicket, uploadUrl] }
       properties:
         sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
         uploadRequired: { type: boolean }
