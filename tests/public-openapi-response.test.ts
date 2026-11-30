@@ -9,6 +9,7 @@ import {
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
 } from "../packages/contracts/src/index.js";
+import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { openApiOperations } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
@@ -269,10 +270,28 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
       200,
     );
   }
-  await check("POST", "/api/v1/environment/requirements/check", 200, {
+  const requirementsPath = "/api/v1/environment/requirements/check";
+  const requirements = await check("POST", requirementsPath, 200, {
     engine: "lualatex",
     requirements: [{ kind: "package", name: "latex" }],
   });
+  const requirementsResult = rendererApiAuthoringTools()
+    .check_document_requirements.outputSchema.shape.result.unwrap()
+    .parse(requirements);
+  await expect(
+    gatewayResponse(
+      `POST ${requirementsPath}`,
+      Response.json({ ...requirementsResult, items: {} }),
+      200,
+    ),
+  ).rejects.toThrow(/\/items must be array/);
+  await expect(
+    gatewayResponse(
+      `POST ${requirementsPath}`,
+      Response.json({ ...requirementsResult, items: [{ name: "latex" }] }),
+      200,
+    ),
+  ).rejects.toThrow(/\/items\/0 must have required property 'kind'/);
   await check("POST", "/api/v1/environment/requirements/probe", 200, {
     engine: "lualatex",
     packages: ["latex"],

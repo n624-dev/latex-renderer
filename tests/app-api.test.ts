@@ -150,9 +150,10 @@ describe("user Web application API", () => {
       await request("bytes=0-1,4-5"),
       await request("bytes=0-1", '"stale"'),
     ]) {
-      expect(full.status).toBe(200);
-      expect(full.headers.has("Content-Digest")).toBe(true);
-      expect(await full.text()).toBe(content.toString());
+      expect(full.headers.get("ETag")).toBe(`"sha256:${row.sha256}"`);
+      await expect(
+        conform("GET /jobs/{id}/artifacts/{path}", full, 200),
+      ).resolves.toEqual(content);
     }
   });
 

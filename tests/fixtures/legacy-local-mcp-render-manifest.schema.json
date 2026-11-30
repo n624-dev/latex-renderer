@@ -1,0 +1,334 @@
+{
+  "$comment": "Local MCP get_render_manifest result schema from main at fd285a3a, before the client sent a Prefer header.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {"type": "number", "const": 1},
+    "jobId": {"type": "string", "pattern": "^job_[a-f0-9]{32}$"},
+    "status": {
+      "type": "string",
+      "enum": [
+        "reserved",
+        "uploading",
+        "queued",
+        "validating",
+        "running",
+        "succeeded",
+        "failed",
+        "timeout",
+        "canceled",
+        "rejected",
+        "deleting",
+        "deleted",
+        "expired"
+      ]
+    },
+    "projectRevisionId": {"anyOf": [{"type": "string", "pattern": "^revision_[a-f0-9]{32}$"}, {"type": "null"}]},
+    "authoringProfile": {"type": "string", "const": "tagged-ja-v1"},
+    "sourceId": {"type": ["string", "null"]},
+    "inputSha256": {"type": "string"},
+    "inputKind": {"type": "string", "enum": ["source_zip", "draft_manifest", "unknown"]},
+    "inputFiles": {
+      "description": "Recorded input file hashes in path order, or null when unavailable.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "files": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {"type": "string"},
+                  "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+                },
+                "required": ["path", "sha256"],
+                "additionalProperties": false
+              }
+            },
+            "truncated": {"type": "boolean"}
+          },
+          "required": ["files", "truncated"],
+          "additionalProperties": false
+        },
+        {"type": "null"}
+      ]
+    },
+    "settingsFingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "entrypoint": {"type": "string"},
+    "engine": {"type": "string", "enum": ["lualatex", "pdflatex", "xelatex", "uplatex", "platex"]},
+    "runtimeDigest": {"type": ["string", "null"]},
+    "outputs": {"type": "array", "items": {"type": "string", "enum": ["pdf", "svg"]}},
+    "pdfSha256": {"type": ["string", "null"]},
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {"type": "string"},
+          "filename": {"type": "string"},
+          "mimeType": {"type": "string"},
+          "relativePath": {"type": "string"},
+          "size": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "pageCount": {
+            "anyOf": [
+              {"type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991},
+              {"type": "null"}
+            ]
+          },
+          "resourceUri": {"type": "string", "pattern": "^latex-renderer:\\/\\/jobs\\/"}
+        },
+        "required": [
+          "type",
+          "filename",
+          "mimeType",
+          "relativePath",
+          "size",
+          "sha256",
+          "pageCount",
+          "resourceUri"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "stages": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "pdf": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "not_requested",
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "timeout",
+                    "canceled",
+                    "skipped"
+                  ]
+                },
+                "completedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {"type": "null"}
+                  ]
+                },
+                "errorCode": {"type": ["string", "null"]},
+                "errorMessage": {"type": ["string", "null"]},
+                "sha256": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]}
+              },
+              "required": ["status", "completedAt", "errorCode", "errorMessage", "sha256"]
+            },
+            "svg": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "not_requested",
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "timeout",
+                    "canceled",
+                    "skipped"
+                  ]
+                },
+                "completedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {"type": "null"}
+                  ]
+                },
+                "errorCode": {"type": ["string", "null"]},
+                "errorMessage": {"type": ["string", "null"]},
+                "attempt": {"type": "integer", "minimum": 1, "maximum": 8}
+              },
+              "required": ["status", "completedAt", "errorCode", "errorMessage", "attempt"]
+            }
+          },
+          "required": ["pdf", "svg"]
+        },
+        {"type": "null"}
+      ]
+    },
+    "recordedTiming": {
+      "type": "object",
+      "properties": {
+        "createdAt": {"type": "string"},
+        "queuedAt": {"type": ["string", "null"]},
+        "startedAt": {"type": ["string", "null"]},
+        "finishedAt": {"type": ["string", "null"]}
+      },
+      "required": ["createdAt", "queuedAt", "startedAt", "finishedAt"],
+      "additionalProperties": false
+    },
+    "workerObservations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "stage": {"type": "string", "enum": ["pdf", "svg"]},
+          "generation": {"type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991},
+          "rendererMs": {
+            "anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}]
+          },
+          "validationMs": {
+            "anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}]
+          },
+          "publicationMs": {
+            "anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}]
+          },
+          "sourcePrepareMs": {
+            "anyOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "null"}]
+          },
+          "workCacheUsed": {"type": ["boolean", "null"]},
+          "runtimePhaseSeconds": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": ["setup", "compile", "pdfinfo", "preview", "svg_capture", "svg_export"]
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+                {"type": "null"}
+              ]
+            }
+          },
+          "workCacheFallbackReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "seed_unavailable",
+                  "seed_invalid",
+                  "seed_load_failed",
+                  "seed_copy_failed",
+                  "warm_compile_failed",
+                  "warm_compile_timeout",
+                  "warm_pdf_missing"
+                ]
+              },
+              {"type": "null"}
+            ]
+          },
+          "containerSampleMissing": {"type": "boolean"},
+          "containerSample": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sampledAt": {"type": "string"},
+                  "memoryPeakBytes": {
+                    "anyOf": [
+                      {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+                      {"type": "null"}
+                    ]
+                  },
+                  "cpuUsageUs": {
+                    "anyOf": [
+                      {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+                      {"type": "null"}
+                    ]
+                  },
+                  "ioReadBytes": {
+                    "anyOf": [
+                      {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+                      {"type": "null"}
+                    ]
+                  },
+                  "ioWriteBytes": {
+                    "anyOf": [
+                      {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+                      {"type": "null"}
+                    ]
+                  },
+                  "oomKills": {
+                    "anyOf": [
+                      {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+                      {"type": "null"}
+                    ]
+                  }
+                },
+                "required": [
+                  "sampledAt",
+                  "memoryPeakBytes",
+                  "cpuUsageUs",
+                  "ioReadBytes",
+                  "ioWriteBytes",
+                  "oomKills"
+                ],
+                "additionalProperties": false
+              },
+              {"type": "null"}
+            ]
+          }
+        },
+        "required": [
+          "stage",
+          "generation",
+          "rendererMs",
+          "validationMs",
+          "publicationMs",
+          "sourcePrepareMs",
+          "workCacheUsed",
+          "containerSample"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pdfSvgMatch": {"type": "string", "const": "not_checked"},
+    "reproducibility": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mode": {"type": "string", "enum": ["fixed", "latest"]},
+            "epochSeconds": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+          },
+          "required": ["mode", "epochSeconds"],
+          "additionalProperties": false
+        },
+        {"type": "null"}
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "jobId",
+    "status",
+    "projectRevisionId",
+    "sourceId",
+    "inputSha256",
+    "inputKind",
+    "entrypoint",
+    "engine",
+    "runtimeDigest",
+    "outputs",
+    "pdfSha256",
+    "artifacts",
+    "stages",
+    "recordedTiming",
+    "workerObservations",
+    "pdfSvgMatch",
+    "reproducibility"
+  ],
+  "additionalProperties": false
+}

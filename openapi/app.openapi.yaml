@@ -297,7 +297,9 @@ components:
     Artifact:
       description: Complete artifact with integrity metadata
       headers:
-        ETag: { required: true, schema: { type: string } }
+        ETag:
+          description: Always returned for PDF artifacts.
+          schema: { type: string }
         Content-Digest: { required: true, schema: { type: string } }
       content: &artifactMedia
         application/pdf: { schema: { type: string, format: binary } }

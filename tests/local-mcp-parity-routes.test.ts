@@ -16,12 +16,16 @@ import {
 } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
+import addFormats from "ajv-formats";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import {
   gatewayRoute,
   proxyGatewayJson,
 } from "../packages/gateway-core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
+import legacyManifestSchema from "./fixtures/legacy-local-mcp-render-manifest.schema.json" with { type: "json" };
+import { responseContract } from "./helpers/openapi-response.js";
 
 const jobId = `job_${"1".repeat(32)}`;
 const secondJob = `job_${"2".repeat(32)}`;
@@ -29,6 +33,10 @@ const sourceId = `source_${"1".repeat(32)}`;
 const runtimeDigest = `sha256:${"a".repeat(64)}`;
 const pdfBytes = "%PDF-1.7\n%%EOF\n";
 const pdfSha256 = sha256Hex(pdfBytes);
+const gatewayResponse = responseContract("gateway");
+const legacyManifestAjv = new Ajv2020({ strict: false });
+addFormats.default(legacyManifestAjv);
+const checkLegacyManifest = legacyManifestAjv.compile(legacyManifestSchema);
 const cleanups: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -499,7 +507,6 @@ describe("Local MCP parity Internal API routes", () => {
           sourceId,
           pdfSha256,
           inputKind: "source_zip",
-          inputFiles: null,
           schemaVersion: 1,
           workerObservations: [
             {
@@ -592,6 +599,8 @@ describe("Local MCP parity Internal API routes", () => {
         f.successor.token,
         "GET",
         `/jobs/${jobId}/manifest`,
+        undefined,
+        localMcpRenderManifestPreference,
       );
       expect(response.status).toBe(200);
       const { settingsFingerprint } = (await response.json()) as {
@@ -662,12 +671,13 @@ describe("Local MCP parity Internal API routes", () => {
             ),
           ),
       });
-    const manifest = async () => {
-      const response = await requestManifest(localMcpRenderManifestPreference);
-      expect(response.status).toBe(200);
-      const result: unknown = await response.json();
-      return result;
-    };
+    const manifestResponse = async (prefer?: string) =>
+      gatewayResponse(
+        "GET /api/v1/job-tickets/{jobId}/manifest",
+        await requestManifest(prefer),
+        200,
+      );
+    const manifest = () => manifestResponse(localMcpRenderManifestPreference);
     const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
     f.database.jobs.recordStageObservation({
       jobId,
@@ -690,13 +700,17 @@ describe("Local MCP parity Internal API routes", () => {
         },
       },
     });
-    const legacy = await requestManifest();
-    expect(legacy.status).toBe(200);
-    const legacyManifest: unknown = await legacy.json();
+    const legacyManifest = await manifestResponse();
+    expect(
+      checkLegacyManifest(legacyManifest),
+      legacyManifestAjv.errorsText(checkLegacyManifest.errors),
+    ).toBe(true);
+    expect(legacyManifest).not.toHaveProperty("inputFiles");
+    expect(legacyManifest).not.toHaveProperty("settingsFingerprint");
     expect(legacyManifest).not.toHaveProperty("canonicalPdf");
     expect(legacyManifest).not.toHaveProperty("workerObservations.0.queueWaitMs");
     expect(await manifest()).not.toHaveProperty("pdfFontResources");
-    const resources = async () => (await requestManifest(localMcpManifestResourcesPreference)).json() as Promise<unknown>;
+    const resources = () => manifestResponse(localMcpManifestResourcesPreference);
     expect(await resources()).toMatchObject({
       workerObservations: [{
         stage: "pdf",
@@ -738,6 +752,7 @@ describe("Local MCP parity Internal API routes", () => {
       }),
     );
     expect(await manifest()).toMatchObject({
+      inputFiles: null,
       runtimeInventory: null,
       canonicalPdf: { sha256: pdfSha256, generation: null, downloadable: true },
       workerObservations: [{ queueWaitMs: 10, errorCode: null }],

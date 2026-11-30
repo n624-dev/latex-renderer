@@ -1149,8 +1149,17 @@ paths:
                 authoringProfile: { type: string, const: tagged-ja-v1 }
       responses:
         "200":
-          description: "Successful operation"
-          content: { application/json: { schema: { type: object, required: [engine, items], properties: { engine: { $ref: "#/components/schemas/RenderEngine" }, requirements: { type: array, items: { type: object } } } } } }
+          description: Runtime evidence for the requested document requirements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [engine, items]
+                properties:
+                  engine: { $ref: "#/components/schemas/RenderEngine" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DocumentRequirementResult" }
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/requirements/probe:
@@ -1299,7 +1308,12 @@ paths:
   /api/v1/job-tickets/{jobId}/manifest:
     get:
       summary: Read a render manifest
-      description: Requires the render:read:own scope and Job ownership.
+      description: >-
+        Requires the render:read:own scope and Job ownership.
+        The original manifest is returned when no supported preference is supplied.
+        The render-manifest-evidence and render-manifest-resources preferences both
+        add input file hashes, a settings fingerprint, and execution evidence.
+        Only render-manifest-resources includes PDF font and Runtime recorder evidence.
       security: [{ renderApiKey: [] }]
       parameters:
         - {
@@ -1308,15 +1322,19 @@ paths:
             required: true,
             schema: { type: string, pattern: "^job_[a-f0-9]{32}$" },
           }
+        - in: header
+          name: Prefer
+          description: Use render-manifest-evidence or render-manifest-resources to request additional evidence.
+          schema: { type: string }
       responses:
         "200":
-          description: "Successful operation"
-          content: { application/json: { schema: { type: object, required: [schemaVersion, jobId, status, projectRevisionId,
-             sourceId, inputSha256, settingsFingerprint, entrypoint, engine, runtimeDigest, outputs, pdfSha256], properties: { schemaVersion: { const: 1 },
-             jobId: { type: string }, status: { type: string }, projectRevisionId: { type: [string, "null"] }, sourceId: { type: [string,
-             "null"] }, inputSha256: { type: string }, settingsFingerprint: { type: string }, entrypoint: { type: string },
-             engine: { $ref: "#/components/schemas/RenderEngine" }, runtimeDigest: { type: [string, "null"] }, outputs: { $ref: "#/components/schemas/RenderOutputs" },
-             pdfSha256: { type: [string, "null"] } } } } }
+          description: Render manifest in the requested evidence format
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/LegacyRenderManifest"
+                  - $ref: "#/components/schemas/RenderManifestWithEvidence"
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
@@ -1686,6 +1704,146 @@ components:
       type: string
       minLength: 1
       maxLength: 2048
+    DocumentRequirementResult:
+      type: object
+      additionalProperties: false
+      required: [kind, name, state, evidence]
+      properties:
+        kind: { type: string, enum: [package, class, distribution, font, feature] }
+        name: { type: string }
+        state:
+          type: string
+          enum: [installed, not_found, missing_style, missing_glyphs, unsupported_by_sandbox, not_checked]
+        evidence: { type: string }
+        canonicalName: { type: [string, "null"] }
+        style: { type: string }
+        characters: { type: string }
+        math: { type: boolean }
+        missingCodePoints: { type: array, items: { type: string } }
+        styles: { type: array, items: { type: string } }
+        loadable: { const: not_checked }
+        mathSupport: { enum: [not_checked, null] }
+    RenderManifestBase:
+      type: object
+      required: [schemaVersion, jobId, status, projectRevisionId, sourceId, inputSha256, inputKind, entrypoint,
+        engine, runtimeDigest, outputs, pdfSha256, artifacts, stages, recordedTiming, workerObservations,
+        reproducibility, pdfSvgMatch]
+      properties:
+        schemaVersion: { const: 1 }
+        jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+        status: { type: string }
+        projectRevisionId: { type: [string, "null"], pattern: "^revision_[a-f0-9]{32}$" }
+        authoringProfile: { const: tagged-ja-v1 }
+        sourceId: { type: [string, "null"] }
+        inputSha256: { type: string }
+        inputKind: { enum: [source_zip, draft_manifest, unknown] }
+        entrypoint: { type: string }
+        engine: { $ref: "#/components/schemas/RenderEngine" }
+        runtimeDigest: { type: [string, "null"] }
+        outputs: { $ref: "#/components/schemas/RenderOutputs" }
+        pdfSha256: { type: [string, "null"] }
+        artifacts:
+          type: array
+          items:
+            type: object
+            required: [type, filename, mimeType, relativePath, size, sha256, pageCount, resourceUri]
+            properties:
+              type: { type: string }
+              filename: { type: string }
+              mimeType: { type: string }
+              relativePath: { type: string }
+              size: { type: integer, minimum: 0 }
+              sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+              pageCount: { type: [integer, "null"], minimum: 1 }
+              resourceUri: { type: string, pattern: "^latex-renderer://jobs/" }
+        stages: { type: [object, "null"] }
+        recordedTiming:
+          type: object
+          required: [createdAt, queuedAt, startedAt, finishedAt]
+          properties:
+            createdAt: { type: string, format: date-time }
+            queuedAt: { type: [string, "null"], format: date-time }
+            startedAt: { type: [string, "null"], format: date-time }
+            finishedAt: { type: [string, "null"], format: date-time }
+        reproducibility:
+          type: [object, "null"]
+          required: [mode, epochSeconds]
+          properties:
+            mode: { enum: [fixed, latest] }
+            epochSeconds: { type: integer, minimum: 0 }
+        pdfSvgMatch: { const: not_checked }
+    RenderManifestWorkerObservation:
+      type: object
+      required: [stage, generation, rendererMs, validationMs, publicationMs, sourcePrepareMs, workCacheUsed, containerSample]
+      properties:
+        stage: { enum: [pdf, svg] }
+        generation: { type: integer, minimum: 1 }
+        rendererMs: { type: [integer, "null"], minimum: 0 }
+        validationMs: { type: [integer, "null"], minimum: 0 }
+        publicationMs: { type: [integer, "null"], minimum: 0 }
+        sourcePrepareMs: { type: [integer, "null"], minimum: 0 }
+        workCacheUsed: { type: [boolean, "null"] }
+        containerSample: { type: [object, "null"] }
+        runtimePhaseSeconds:
+          type: object
+          propertyNames: { enum: [setup, compile, pdfinfo, preview, svg_capture, svg_export] }
+          additionalProperties: { type: [integer, "null"], minimum: 0 }
+        workCacheFallbackReason: { type: [string, "null"] }
+        containerSampleMissing: { type: boolean }
+    LegacyRenderManifest:
+      allOf:
+        - $ref: "#/components/schemas/RenderManifestBase"
+        - properties:
+            workerObservations:
+              type: array
+              items:
+                $ref: "#/components/schemas/RenderManifestWorkerObservation"
+                unevaluatedProperties: false
+      unevaluatedProperties: false
+    RenderManifestWithEvidence:
+      allOf:
+        - $ref: "#/components/schemas/RenderManifestBase"
+        - required: [inputFiles, settingsFingerprint, errorCode, runtimeInventory, canonicalPdf, svgAssociation, reproducibilityPolicy]
+          properties:
+            inputFiles:
+              type: [object, "null"]
+              required: [files, truncated]
+              properties:
+                files:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [path, sha256]
+                    properties:
+                      path: { type: string }
+                      sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+                truncated: { type: boolean }
+            settingsFingerprint: { type: string, pattern: "^[a-f0-9]{64}$" }
+            errorCode: { type: [string, "null"] }
+            runtimeInventory: { type: [object, "null"] }
+            canonicalPdf: { type: [object, "null"] }
+            svgAssociation: { type: [object, "null"] }
+            reproducibilityPolicy: { type: [object, "null"] }
+            pdfFontResources:
+              type: object
+              description: Included with render-manifest-resources.
+            workerObservations:
+              type: array
+              items:
+                allOf:
+                  - $ref: "#/components/schemas/RenderManifestWorkerObservation"
+                  - properties:
+                      queueWaitMs: { type: [integer, "null"], minimum: 0 }
+                      errorCode: { type: [string, "null"] }
+                      svgAttempt: { type: [integer, "null"], minimum: 1 }
+                      runtimeBoundarySamples: { type: object }
+                      containerLimits: { type: [object, "null"] }
+                      recorderResources:
+                        type: [object, "null"]
+                        description: Included with render-manifest-resources.
+                unevaluatedProperties: false
+      unevaluatedProperties: false
     DocumentRequirement:
       oneOf:
         - type: object

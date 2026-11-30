@@ -783,6 +783,17 @@ describe("administrator Job results and Sources", () => {
       await expect(
         adminResponse("GET /jobs/{id}/artifacts/{path}", svgDownload, 200),
       ).resolves.toEqual(Buffer.from(svg));
+      const logDownload = await fixture.app.request(
+        `/app/api/v1/jobs/${jobId}/artifacts/compile.log`,
+        { headers: fixture.headers },
+      );
+      expect(logDownload.headers.has("etag")).toBe(false);
+      expect(logDownload.headers.get("content-digest")).toBe(
+        `sha-256=:${Buffer.from(hash(log), "hex").toString("base64")}:`,
+      );
+      await expect(
+        appResponse("GET /jobs/{id}/artifacts/{path}", logDownload, 200),
+      ).resolves.toEqual(Buffer.from(log));
       const archive = await fixture.app.request(
         `/admin/api/v1/jobs/${jobId}/archive`,
         { headers: fixture.headers },

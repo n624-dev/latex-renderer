@@ -173,17 +173,6 @@ export function renderJobManifest(
     ({ relativePath }) => relativePath === "result.pdf",
   );
   const recordedPdfSha256 = checkpoint?.pdf_sha256 ?? recordedPdf?.sha256;
-  const settingsFingerprint = sha256Hex(
-    JSON.stringify([
-      "render-settings-v1",
-      row.engine,
-      [...summary.outputs].sort(),
-      reproducibility && [reproducibility.mode, reproducibility.epochSeconds],
-      row.runtime_digest,
-      row.entrypoint,
-      ...(summary.authoringProfile ? [summary.authoringProfile] : []),
-    ]),
-  );
   return {
     schemaVersion: 1 as const,
     jobId,
@@ -199,14 +188,24 @@ export function renderJobManifest(
       : database.drafts.isPreviewJob(jobId)
         ? ("draft_manifest" as const)
         : ("unknown" as const),
-    inputFiles: database.jobs.inputFileHashes(jobId),
-    settingsFingerprint,
     entrypoint: row.entrypoint,
     engine: row.engine,
     runtimeDigest: row.runtime_digest,
     outputs: summary.outputs,
     pdfSha256: downloadablePdf?.sha256 ?? null,
     ...(extendedEvidence && {
+      inputFiles: database.jobs.inputFileHashes(jobId),
+      settingsFingerprint: sha256Hex(
+        JSON.stringify([
+          "render-settings-v1",
+          row.engine,
+          [...summary.outputs].sort(),
+          reproducibility && [reproducibility.mode, reproducibility.epochSeconds],
+          row.runtime_digest,
+          row.entrypoint,
+          ...(summary.authoringProfile ? [summary.authoringProfile] : []),
+        ]),
+      ),
       errorCode: row.error_code,
       runtimeInventory:
         inventory?.runtimeDigest === row.runtime_digest ? inventory : null,
