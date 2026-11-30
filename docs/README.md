@@ -55,3 +55,7 @@ rollback have remained stable through the Phase 2 compatibility window.
 ## Architecture
 
 - [Package dependencies and shared document operations](architecture/package-dependencies.md)
+
+## UI translations
+
+- [Display languages and screen-by-state translation coverage](ui-translation-coverage.md)
