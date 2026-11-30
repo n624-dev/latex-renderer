@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { basename, normalize, sep } from "node:path";
+import { staleExportDescriptor } from "@latex-renderer/contracts";
 import {
   artifactStoragePath,
   artifactRetentionExpiresAt,
@@ -21,7 +22,7 @@ import {
   requireMatchingJobPdf,
 } from "@latex-renderer/renderer-core";
 import { addAbortSignal, Readable } from "node:stream";
-import { AppError, newId, nowIso } from "@latex-renderer/shared";
+import { AppError, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
 import yazl from "yazl";
 import type { AdminDependencies, AppActor } from "../types.js";
 
@@ -135,7 +136,7 @@ export async function projectBundleResponse(
   projectId: string,
   revisionId: string,
   readJob: () => JobRow,
-  pdfSha256: string,
+  digests: { pdf: string; manifest: string | undefined; report: string | undefined },
   signal: AbortSignal,
 ): Promise<Response> {
   const { database, storageRoot } = deps;
@@ -145,7 +146,7 @@ export async function projectBundleResponse(
     const { revision, source } = projects.revision(actor, projectId, revisionId);
     const job = readJob();
     assertRevisionJobMatch(job, revision, source);
-    const pdf = requireMatchingJobPdf(database, job.id, pdfSha256, retentionHours);
+    const pdf = requireMatchingJobPdf(database, job.id, digests.pdf, retentionHours);
     return { source, job, pdf };
   };
   const { source, job, pdf } = readTarget();
@@ -169,7 +170,7 @@ export async function projectBundleResponse(
     const { lease, manifest, report } = database.transaction(() => {
       const current = readTarget();
       if (current.pdf.id !== pdf.id) throw pdfUnavailable();
-      const manifest = renderJobManifest(
+      const evidence = renderJobManifest(
         database,
         current.job,
         retentionHours,
@@ -177,7 +178,20 @@ export async function projectBundleResponse(
         // The export bundle is for reproduction, so it carries full evidence.
         { inventory: manifestInventory, extendedEvidence: true },
       );
-      const report = jobQualityReport(database, pdf);
+      const manifest = Buffer.from(JSON.stringify(evidence));
+      const inspection = jobQualityReport(database, pdf);
+      const report = inspection === null ? null : Buffer.from(inspection.json);
+      if (
+        (digests.manifest !== undefined &&
+          sha256Hex(manifest) !== digests.manifest) ||
+        (digests.report !== undefined &&
+          (report === null || sha256Hex(report) !== digests.report))
+      )
+        throw new AppError(
+          staleExportDescriptor.code,
+          staleExportDescriptor.message,
+          409,
+        );
       const lease = leaseArtifact(deps, pdf);
       return { lease, manifest, report };
     });
@@ -195,12 +209,8 @@ export async function projectBundleResponse(
           output.once("close", () => input.destroy());
           archive.addReadStream(input, name, { compress: false, size });
         }
-        archive.addBuffer(
-          Buffer.from(JSON.stringify(manifest)),
-          "production-manifest.json",
-        );
-        if (report !== null)
-          archive.addBuffer(Buffer.from(report.json), "quality-report.json");
+        archive.addBuffer(manifest, "production-manifest.json");
+        if (report !== null) archive.addBuffer(report, "quality-report.json");
       },
       signal,
     );

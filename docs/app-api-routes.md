@@ -58,6 +58,11 @@ POST /app/api/v1/render-tickets
 POST /app/api/v1/source-tickets
 ```
 
+The revision bundle requires `pdfSha256`. Pass `manifestSha256` and/or
+`reportSha256` from the downloads descriptor to require matching evidence
+bytes. Changed or expired evidence returns HTTP 409 with
+`EXPORT_DESCRIPTOR_STALE`. Request the descriptor again to refresh the link.
+
 Job detail includes `canRetry` and `retryOfJobId`. `canRetry` reflects the Job
 state, Source availability and render permission at the time of the read.
 `retryOfJobId` identifies the original owned Job and is `null` when there is no

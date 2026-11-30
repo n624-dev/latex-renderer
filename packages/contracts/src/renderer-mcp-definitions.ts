@@ -67,7 +67,7 @@ const revisionDeliveryFields = {
   expiresAt: z.string().nullable(),
   inlineMaxBytes: z.number().int().positive().nullable(),
   deliveryModes: z.array(deliveryModeSchema),
-  fallbackUnavailableReason: z.literal("gateway_size_limit").optional(),
+  fallbackUnavailableReason: z.enum(["gateway_size_limit", "agent_upgrade_required"]).optional(),
   protectedFallback: z
     .strictObject({
       url: z.url(),

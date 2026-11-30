@@ -166,6 +166,7 @@ export function createGateway(options: {
     maxSourceBytes: limits.maxSourceBytes,
     maxDownloadBytes: limits.maxDownloadBytes,
     transport: (id) => store.transport(id),
+    agentSupportsProductionDownloads: agent.supportsProductionDownloads,
     download: downloads.link,
     browserDownload: downloads.browserLink,
     uploads,

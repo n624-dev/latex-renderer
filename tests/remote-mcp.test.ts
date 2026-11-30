@@ -5801,6 +5801,19 @@ describe("Remote MCP HTTP server", () => {
       retentionHours: 100,
     });
     if (!artifact) throw new Error("Missing PDF fixture");
+    f.database.raw
+      .prepare(
+        `
+      INSERT INTO job_output_stages (
+        job_id, source_sha256, source_id, entrypoint, project_revision_id,
+        renderer_image, pdf_status, pdf_generation, pdf_sha256, synctex_sha256, pdf_completed_at
+      )
+      SELECT id, source_sha256, source_id, entrypoint, project_revision_id,
+        renderer_version, 'succeeded', 1, ?, ?, ?
+      FROM jobs WHERE id=?
+    `,
+      )
+      .run(artifact.sha256, "0".repeat(64), timestamp, jobId);
     const report = '{"checks":{}}';
     const reportExpiry = new Date(Date.now() + 60_000).toISOString();
     f.database.pdfInspections.request(artifact, reportExpiry, timestamp);
@@ -5850,11 +5863,48 @@ describe("Remote MCP HTTP server", () => {
       },
     });
     const manifest = structuredObject(response, "manifest");
-    const relayed = await f.renders.projectDelivery(identity, projectId, revisionId, jobId, true);
-    for (const file of [relayed.sourceZip, relayed.pdf, relayed.manifest, relayed.report])
+    const reportDescriptor = structuredObject(response, "report");
+    const relayed = await f.renders.projectDelivery(
+      identity,
+      projectId,
+      revisionId,
+      jobId,
+      true,
+    );
+    for (const file of [
+      relayed.sourceZip,
+      relayed.pdf,
+      relayed.manifest,
+      relayed.report,
+    ])
       expect(file).not.toHaveProperty("protectedFallback");
-    if (typeof manifest.sha256 !== "string")
-      throw new Error("Missing manifest SHA-256");
+    if (
+      typeof manifest.sha256 !== "string" ||
+      typeof manifest.resourceUri !== "string"
+    )
+      throw new Error("Missing manifest identity");
+    const manifestUri = manifest.resourceUri;
+    expect(manifest.protectedFallback).toMatchObject({
+      url: expect.stringContaining(
+        `&manifestSha256=${manifest.sha256}`,
+      ) as unknown,
+    });
+    expect(reportDescriptor.protectedFallback).toMatchObject({
+      url: expect.stringContaining(
+        `&reportSha256=${digest(report)}`,
+      ) as unknown,
+    });
+    const readManifest = (uri: string) => ({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "resources/read",
+      params: { uri },
+    });
+    const resource = await mcpRequest(f.app, token, readManifest(manifestUri));
+    const resourceText = resource.result.contents?.[0]?.text;
+    if (typeof resourceText !== "string")
+      throw new Error("Missing manifest resource bytes");
+    expect(digest(resourceText)).toBe(manifest.sha256);
     const manifestTarget = {
       kind: "production",
       jobId,
@@ -5892,19 +5942,70 @@ describe("Remote MCP HTTP server", () => {
         0,
         1,
       ),
-    ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND" });
+    ).rejects.toMatchObject({ code: "EXPORT_DESCRIPTOR_STALE", status: 409 });
+
     f.database.raw
-      .prepare("UPDATE jobs SET completed_at=?,updated_at=? WHERE id=?")
-      .run("2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z", jobId);
-    expect(structuredResult(await download())).toMatchObject({
-      pdf: {
-        availability: "expired",
-        inlineMaxBytes: limit,
-        deliveryModes: [],
+      .prepare(
+        `
+      UPDATE job_output_stages SET svg_status='succeeded', svg_generation=2, svg_completed_at=?
+      WHERE job_id=?
+    `,
+      )
+      .run(timestamp, jobId);
+    const stale: unknown = JSON.parse(
+      await mcpWire(f.app, token, readManifest(manifestUri)),
+    );
+    expect(stale).toMatchObject({
+      error: {
+        data: { code: "EXPORT_DESCRIPTOR_STALE" },
+        message: expect.stringContaining(
+          "get_project_revision_downloads",
+        ) as unknown,
       },
-      manifest: { availability: "expired", deliveryModes: [] },
-      report: { availability: "expired", deliveryModes: [] },
     });
+    const refreshed = structuredObject(await download(), "manifest");
+    expect(refreshed.sha256).not.toBe(manifest.sha256);
+    if (typeof refreshed.resourceUri !== "string")
+      throw new Error("Missing refreshed manifest resource");
+    const latest = await mcpRequest(
+      f.app,
+      token,
+      readManifest(refreshed.resourceUri),
+    );
+    const legacy = await mcpRequest(
+      f.app,
+      token,
+      readManifest(
+        `latex-renderer://jobs/${jobId}/manifest/${artifact.sha256}`,
+      ),
+    );
+    expect(legacy.result.contents?.[0]?.text).toBe(
+      latest.result.contents?.[0]?.text,
+    );
+
+    const publishedAt = "2000-01-01T00:00:00.000Z";
+    const expiresAt = "2000-01-02T00:00:00.000Z";
+    f.database.raw
+      .prepare(
+        "UPDATE job_output_stages SET pdf_completed_at=?, svg_status='queued' WHERE job_id=?",
+      )
+      .run(publishedAt, jobId);
+    for (const status of ["queued", "running"]) {
+      f.database.raw
+        .prepare("UPDATE jobs SET status=?, completed_at=NULL WHERE id=?")
+        .run(status, jobId);
+      expect(structuredResult(await download())).toMatchObject({
+        pdf: {
+          status,
+          availability: "expired",
+          expiresAt,
+          inlineMaxBytes: limit,
+          deliveryModes: [],
+        },
+        manifest: { availability: "expired", expiresAt, deliveryModes: [] },
+        report: { availability: "expired", expiresAt, deliveryModes: [] },
+      });
+    }
     await expect(
       f.renders.relayDownload(identity, reportTarget, 0, 1),
     ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND" });
@@ -5930,7 +6031,9 @@ describe("Remote MCP HTTP server", () => {
     const downloads = await callTool(f.app, token, 2, "get_project_revision_downloads", {
       projectId, revisionId, jobId,
     });
-    const bundleUrl = `${ORIGIN}/app/api/v1/projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdfSha256}`;
+    const manifest = structuredObject(downloads, "manifest");
+    if (typeof manifest.sha256 !== "string") throw new Error("Missing manifest digest");
+    const bundleUrl = `${ORIGIN}/app/api/v1/projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdfSha256}&manifestSha256=${manifest.sha256}`;
     expect(structuredObject(downloads, "pdf")).toMatchObject({
       bundle: { downloadUrl: bundleUrl, qualityReportAvailable: false },
     });
@@ -7588,6 +7691,16 @@ function issueAccessToken(
 }
 
 async function mcpRequest(
+  app: Parameters<typeof mcpWire>[0],
+  token: string,
+  body: Record<string, unknown>,
+  protocolVersion?: string,
+  scheme = "Bearer",
+): Promise<JsonRpcResponse> {
+  return parseJsonRpcResponse(await mcpWire(app, token, body, protocolVersion, scheme));
+}
+
+async function mcpWire(
   app: {
     request: (
       input: string,
@@ -7598,7 +7711,7 @@ async function mcpRequest(
   body: Record<string, unknown>,
   protocolVersion?: string,
   scheme = "Bearer",
-): Promise<JsonRpcResponse> {
+): Promise<string> {
   const response = await app.request("/mcp", {
     method: "POST",
     headers: {
@@ -7621,9 +7734,9 @@ async function mcpRequest(
       ?.slice(6);
     if (data === undefined)
       throw new Error("MCP SSE response has no data event");
-    return parseJsonRpcResponse(data);
+    return data;
   }
-  return parseJsonRpcResponse(text);
+  return text;
 }
 
 interface JsonRpcResponse {

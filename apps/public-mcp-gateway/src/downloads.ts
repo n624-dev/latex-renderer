@@ -3,6 +3,7 @@ import {
   rendererRelayDownloadChunkSchema,
   rendererRelayDownloadTargetSchema,
   rendererRelayVersion,
+  staleExportDescriptor,
   type RendererRelayDownloadRequest,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
@@ -244,6 +245,9 @@ export function createDownloads(options: {
       );
     } catch (error) {
       release();
+      if (target.kind === "production" &&
+          error instanceof HttpsResponseError && error.status === 409)
+        return Response.json({ error: staleExportDescriptor }, { status: 409, headers: protectedHeaders });
       if (
         error instanceof HttpsResponseError &&
         [401, 403, 404].includes(error.status)

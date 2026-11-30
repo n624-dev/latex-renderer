@@ -42,7 +42,9 @@ For hosted Claude, add `https://claude.ai/api/mcp/auth_callback` as an exact ent
 
 `get_project_revision_downloads` reports the delivery modes for the exact revision's TeX ZIP, matching PDF, production manifest and any saved quality report. Open `protectedFallback.url` in the browser that approved the Renderer connection. Both HTTPS and agent connections use that browser's approval and recheck Renderer access during the download. The link has its own `linkExpiresAt`. Repeat the tool call for a fresh link while the underlying component is still available. `get_renderer_capabilities` reports the gateway byte limit. If a file exceeds that limit, use the Renderer Web app.
 
-Direct Remote MCP links use the installation's owner sign-in. Its manifest and quality report fallbacks identify the corresponding entry in the protected bundle ZIP. A saved Source ZIP is retained by the revision and has no fixed expiry while that revision exists. Production evidence can change, for example when an inspection completes, so request the descriptor again when its digest changes.
+Signed gateway links for programmatic PDF and Source ZIP downloads are returned in `downloadUrl` for clients using HTTPS links. `protectedFallback.url` uses browser approval. Manifest and report browser downloads through the agent transport require an agent that advertises production downloads. An older agent returns `agent_upgrade_required` in the affected components' `fallbackUnavailableReason`.
+
+Direct Remote MCP links use the installation's owner sign-in. Its manifest and quality report fallbacks identify the corresponding entry in the protected bundle ZIP. A saved Source ZIP is retained by the revision and has no fixed expiry while that revision exists. Manifest resources and evidence download links include the advertised digests. Repeat `get_project_revision_downloads` if a link returns `EXPORT_DESCRIPTOR_STALE`.
 
 ## Hosted Claude release
 

@@ -92,6 +92,7 @@ export const rendererRelaySocketProofSchema = z
       .string()
       .regex(/^[A-Za-z0-9_-]{32}$/)
       .nullable(),
+    productionDownloads: z.literal(true).optional(),
     signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
   })
   .strict();
@@ -113,6 +114,7 @@ export function rendererRelaySocketMessage(
     proof.instanceId,
     proof.transportId,
     proof.generation,
+    ...(proof.productionDownloads ? [proof.productionDownloads] : []),
   ]);
 }
 export const rendererRelayScopeSchema = z.enum(rendererMcpScopes);

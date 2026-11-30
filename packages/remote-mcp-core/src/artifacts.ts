@@ -1,10 +1,11 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import type {
-  JobPdfTarget,
-  PdfCropRequest,
-  PdfInspectionInput,
-  RendererRelayDownloadTarget,
+import {
+  staleExportDescriptor,
+  type JobPdfTarget,
+  type PdfCropRequest,
+  type PdfInspectionInput,
+  type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
 import {
   waitForPreview,
@@ -324,9 +325,13 @@ export class RemoteArtifacts {
           identity.userId,
           target.jobId,
         );
-        const pdf = this.database.artifacts.getDownloadable(job.id, "result.pdf", {
-          retentionHours: this.artifactRetentionHours,
-        });
+        const pdf = this.database.artifacts.getDownloadable(
+          job.id,
+          "result.pdf",
+          {
+            retentionHours: this.artifactRetentionHours,
+          },
+        );
         if (pdf?.sha256 !== target.pdfSha256)
           throw new AppError(
             "ARTIFACT_NOT_FOUND",
@@ -344,9 +349,9 @@ export class RemoteArtifacts {
       }
       if (!bytes || sha256Hex(bytes) !== target.sha256)
         throw new AppError(
-          "ARTIFACT_NOT_FOUND",
-          "Export changed; request fresh downloads",
-          404,
+          staleExportDescriptor.code,
+          staleExportDescriptor.message,
+          409,
         );
       return chunk(
         bytes.length,
@@ -389,13 +394,15 @@ export class RemoteArtifacts {
         ...(resource ? ["mcp_resource"] : []),
         ...(relayed ? [] : ["protected_web_download"]),
       ],
-      ...(relayed ? {} : {
-        protectedFallback: {
-          url,
-          access: "renderer_sign_in" as const,
-          ...(archiveEntry === undefined ? {} : { archiveEntry }),
-        },
-      }),
+      ...(relayed
+        ? {}
+        : {
+            protectedFallback: {
+              url,
+              access: "renderer_sign_in" as const,
+              ...(archiveEntry === undefined ? {} : { archiveEntry }),
+            },
+          }),
     });
     const sourceUrl = url(
       `projects/${projectId}/revisions/${revisionId}/source.zip`,
@@ -413,7 +420,8 @@ export class RemoteArtifacts {
       downloadUrl: sourceUrl,
     };
     const result = { ...revision, entrypoint, engine, sourceZip };
-    if (jobId === undefined) return { ...result, pdf: null, manifest: null, report: null };
+    if (jobId === undefined)
+      return { ...result, pdf: null, manifest: null, report: null };
     const readJob = () => {
       const job = assertReadableJob(this.database, identity.userId, jobId);
       assertRevisionJobMatch(
@@ -427,8 +435,10 @@ export class RemoteArtifacts {
     const pdf = this.database.artifacts.getDownloadable(jobId, "result.pdf", {
       retentionHours: this.artifactRetentionHours,
     });
+    const pdfPublished =
+      this.database.outputStages.checkpoint(jobId)?.pdf_status === "succeeded";
     const expiresAt =
-      pdf || job.completed_at !== null
+      pdf || pdfPublished || job.completed_at !== null
         ? renderArtifactExpiry(this.database, job, this.artifactRetentionHours)
         : null;
     const unavailable = { expiresAt, inlineMaxBytes: null, deliveryModes: [] };
@@ -437,10 +447,15 @@ export class RemoteArtifacts {
         job.status === "expired" ||
         (expiresAt !== null && expiresAt <= nowIso())
           ? "expired"
-          : ["queued", "validating", "running"].includes(job.status)
+          : !pdfPublished &&
+              ["queued", "validating", "running"].includes(job.status)
             ? "pending"
             : "unavailable";
-      const production = { ...unavailable, availability, reason: "pdf_unavailable" };
+      const production = {
+        ...unavailable,
+        availability,
+        reason: "pdf_unavailable",
+      };
       return {
         ...result,
         pdf: {
@@ -472,21 +487,28 @@ export class RemoteArtifacts {
         ? this.database.pdfInspections.forArtifact(pdf, undefined, true)
         : undefined;
     const inspectionExpiry = report?.expiresAt ?? inspection?.expires_at;
-    const reportExpiresAt = inspectionExpiry && (expiresAt === null || inspectionExpiry < expiresAt)
-      ? inspectionExpiry
-      : expiresAt;
-    const bundleUrl = url(
+    const reportExpiresAt =
+      inspectionExpiry && (expiresAt === null || inspectionExpiry < expiresAt)
+        ? inspectionExpiry
+        : expiresAt;
+    const legacyBundleUrl = url(
       `projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdf.sha256}`,
     );
+    const manifestSha256 = sha256Hex(manifestBytes);
+    const reportBytes = report === null ? null : Buffer.from(report.json);
+    const reportSha256 = reportBytes === null ? null : sha256Hex(reportBytes);
+    const manifestBundleUrl = `${legacyBundleUrl}&manifestSha256=${manifestSha256}`;
     const pdfUrl = url(`jobs/${jobId}/artifacts/result.pdf`);
     const pdfResource =
       pdf.size <= this.maxInlineArtifactBytes
         ? resourceUri(jobId, "result.pdf")
         : null;
-    const manifestResourceUri = `latex-renderer://jobs/${jobId}/manifest/${pdf.sha256}`;
+    const manifestResourceUri = `latex-renderer://jobs/${jobId}/manifest/${pdf.sha256}/${manifestSha256}`;
     const productionFile = (
       filename: string,
       bytes: Buffer,
+      sha256: string,
+      bundleUrl: string,
       resource?: string,
     ) => ({
       ...unavailable,
@@ -494,7 +516,7 @@ export class RemoteArtifacts {
       filename,
       mimeType: "application/json",
       size: bytes.length,
-      sha256: sha256Hex(bytes),
+      sha256,
       ...delivery(bundleUrl, resource, filename),
       ...(resource === undefined ? {} : { resourceUri: resource }),
     });
@@ -514,14 +536,23 @@ export class RemoteArtifacts {
         downloadUrl: pdfUrl,
         ...delivery(pdfUrl, pdfResource),
         bundle: {
-          downloadUrl: bundleUrl,
+          downloadUrl:
+            reportSha256 === null
+              ? manifestBundleUrl
+              : `${manifestBundleUrl}&reportSha256=${reportSha256}`,
           qualityReportAvailable: report !== null,
         },
         resourceUri: pdfResource,
       },
-      manifest: productionFile("production-manifest.json", manifestBytes, manifestResourceUri),
+      manifest: productionFile(
+        "production-manifest.json",
+        manifestBytes,
+        manifestSha256,
+        manifestBundleUrl,
+        manifestResourceUri,
+      ),
       report:
-        report === null
+        reportBytes === null || reportSha256 === null
           ? {
               ...unavailable,
               expiresAt: reportExpiresAt,
@@ -535,7 +566,12 @@ export class RemoteArtifacts {
               reason: "quality_report_not_available",
             }
           : {
-              ...productionFile("quality-report.json", Buffer.from(report.json)),
+              ...productionFile(
+                "quality-report.json",
+                reportBytes,
+                reportSha256,
+                `${legacyBundleUrl}&reportSha256=${reportSha256}`,
+              ),
               expiresAt: reportExpiresAt,
             },
     };

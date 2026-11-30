@@ -3,6 +3,7 @@ import {
   createMcpHandler,
   ResourceNotFoundError,
   ProtocolError,
+  ProtocolErrorCode,
   type CallToolResult,
   type Tool,
 } from "@modelcontextprotocol/server";
@@ -14,6 +15,7 @@ import {
 import {
   publicMcpDefaultScopes,
   rendererMcpToolPolicies,
+  staleExportDescriptor,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
 import { z } from "zod";
@@ -64,6 +66,7 @@ export function createPublicMcp(options: {
   maxDownloadBytes?: number;
   uploads?: ReturnType<typeof createNativeUploads>;
   transport: (id: string) => ConnectionTransport | undefined;
+  agentSupportsProductionDownloads?: (transportId: string) => boolean;
   download?: (
     authorization: ConnectionAuthorization,
     target: RendererRelayDownloadTarget,
@@ -158,11 +161,17 @@ export function createPublicMcp(options: {
             const revisionBrowserLinks = new Map<Record<string, unknown>, BrowserDownloadLink>();
             const revisionDownloads = name === "get_project_revision_downloads";
             const nativeFiles = declaresFiles(ctx.mcpReq.envelope, "download");
+            const transportId = authorization.transportId;
+            const supportsProduction = revisionDownloads &&
+              (options.transport(transportId)?.endpoint.kind === "https" ||
+                options.agentSupportsProductionDownloads?.(transportId) === true);
             const structuredContent = options.references.result(
               authorization,
               result.structuredContent,
               (target, file) => {
                 if (revisionDownloads) {
+                  if (target.kind === "production" && !supportsProduction)
+                    return undefined;
                   const { size } = file;
                   if (
                     typeof size !== "number" ||
@@ -174,12 +183,11 @@ export function createPublicMcp(options: {
                   const browserLink = options.browserDownload?.(authorization, target);
                   if (browserLink) revisionBrowserLinks.set(file, browserLink);
                   if (target.kind === "production") return undefined;
-                  if (browserLink && !nativeFiles) return browserLink.url;
                 }
                 const url = options.download?.(authorization, target);
                 if (url && nativeDownloadTools.has(name))
                   links.push({ target, file, url });
-                return revisionBrowserLinks.get(file)?.url ?? url;
+                return url;
               },
             );
             const revisionDetails = revisionDownloads
@@ -187,6 +195,7 @@ export function createPublicMcp(options: {
                   structuredContent.result,
                   revisionBrowserLinks,
                   options.maxDownloadBytes,
+                  supportsProduction,
                 )
               : [];
             if (
@@ -227,7 +236,7 @@ export function createPublicMcp(options: {
                   connection.deliveryModes = connection.deliveryModes.filter(
                     (mode) => mode !== "protected_web_download",
                   );
-                  if (options.download || options.browserDownload)
+                  if (options.download)
                     connection.deliveryModes.push("gateway_download");
                   if (options.browserDownload)
                     connection.deliveryModes.push("protected_web_download");
@@ -336,6 +345,7 @@ export function createPublicMcp(options: {
         resourceTemplates: [],
       }));
       server.setRequestHandler("resources/read", async (request, ctx) => {
+        let staleExport = false;
         try {
           const uri = options.references.resource(
             authorization,
@@ -346,6 +356,10 @@ export function createPublicMcp(options: {
             { method: "resources/read", uri },
             ctx.mcpReq.signal,
           );
+          staleExport = isRecord(response) &&
+            isRecord(response.error) &&
+            isRecord(response.error.data) &&
+            response.error.data.code === staleExportDescriptor.code;
           if (
             isRecord(response) &&
             isRecord(response.result) &&
@@ -379,6 +393,12 @@ export function createPublicMcp(options: {
         } catch {
           /* A protected reference supplies no information on access failure. */
         }
+        if (staleExport)
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            staleExportDescriptor.message,
+            { code: staleExportDescriptor.code },
+          );
         throw new ResourceNotFoundError(request.params.uri);
       });
       return server;
@@ -426,6 +446,7 @@ function describeRevisionDownloads(
   result: unknown,
   browserLinks: Map<Record<string, unknown>, BrowserDownloadLink>,
   maxDownloadBytes: number | undefined,
+  supportsProduction: boolean,
 ): string[] {
   if (!isRecord(result)) return [];
   return Object.entries(revisionDownloadNames).flatMap(([key, label]) => {
@@ -435,6 +456,7 @@ function describeRevisionDownloads(
     delete file.fallbackUnavailableReason;
     const modes = [];
     if (typeof file.resourceUri === "string") modes.push("mcp_resource");
+    if (typeof file.downloadUrl === "string") modes.push("gateway_download");
     const link = browserLinks.get(file);
     if (link) {
       modes.push("protected_web_download");
@@ -443,11 +465,17 @@ function describeRevisionDownloads(
         access: "gateway_approved_browser",
         renewWith: "get_project_revision_downloads",
       };
-    } else if (typeof file.downloadUrl === "string") {
-      modes.push("gateway_download");
     }
-    const exceedsLimit = typeof file.size === "number" && file.size > (maxDownloadBytes ?? Infinity);
-    if (exceedsLimit) file.fallbackUnavailableReason = "gateway_size_limit";
+    const exceedsLimit =
+      typeof file.size === "number" &&
+      file.size > (maxDownloadBytes ?? Infinity);
+    const agentUpgrade =
+      !supportsProduction &&
+      file.availability === "available" &&
+      (key === "manifest" || key === "report");
+    if (agentUpgrade) file.fallbackUnavailableReason = "agent_upgrade_required";
+    else if (exceedsLimit)
+      file.fallbackUnavailableReason = "gateway_size_limit";
     file.deliveryModes = modes;
     const status =
       typeof file.availability === "string" ? file.availability : "available";
@@ -456,9 +484,11 @@ function describeRevisionDownloads(
         (link
           ? ` Open in the browser that approved this Renderer connection: ${link.url}`
           : "") +
-        (exceedsLimit
-          ? " This file exceeds the gateway download limit. Use the Renderer Web app."
-          : ""),
+        (agentUpgrade
+          ? " Upgrade the connected Renderer agent to download this file."
+          : exceedsLimit
+            ? " This file exceeds the gateway download limit. Use the Renderer Web app."
+            : ""),
     ];
   });
 }

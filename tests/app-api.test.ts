@@ -863,6 +863,50 @@ describe("user Web application API", () => {
     });
     expect(exportedSource).toEqual(archive);
 
+    const manifestUrl = `${bundleUrl}&manifestSha256=${createHash("sha256").update(manifestBytes).digest("hex")}`;
+    const reportUrl = `${bundleUrl}&reportSha256=${createHash("sha256").update(reportBytes).digest("hex")}`;
+    expect(
+      (await bundleEntries(await requestBundle(manifestUrl))).get(
+        "production-manifest.json",
+      ),
+    ).toEqual(manifestBytes);
+    expect(
+      (await bundleEntries(await requestBundle(reportUrl))).get(
+        "quality-report.json",
+      ),
+    ).toEqual(reportBytes);
+
+    const assertStale = async (path: string) => {
+      const response = await requestBundle(path);
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        error: {
+          code: "EXPORT_DESCRIPTOR_STALE",
+          message: expect.stringContaining(
+            "get_project_revision_downloads",
+          ) as unknown,
+        },
+      });
+    };
+    database.raw
+      .prepare("UPDATE jobs SET started_at=? WHERE id=?")
+      .run(now, rendered.jobId);
+    await assertStale(manifestUrl);
+    expect(
+      (await bundleEntries(await requestBundle(reportUrl))).get(
+        "quality-report.json",
+      ),
+    ).toEqual(reportBytes);
+    database.raw
+      .prepare("UPDATE pdf_inspections SET expires_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00.000Z", inspection.id);
+    await assertStale(reportUrl);
+    const unpinnedBundle = await bundleEntries(await requestBundle());
+    expect(unpinnedBundle.has("quality-report.json")).toBe(false);
+    expect(unpinnedBundle.get("production-manifest.json")).not.toEqual(
+      manifestBytes,
+    );
+
     const reimport = await app.request("/app/api/v1/source-tickets", {
       method: "POST",
       headers: {

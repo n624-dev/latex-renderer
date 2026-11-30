@@ -15,6 +15,7 @@ import {
   rendererRelaySocketMessage,
   rendererRelayVersion,
   type RendererMcpScope,
+  type RendererRelayDownloadRequest,
   type RendererRelayDownloadTarget,
 } from "../packages/contracts/src/index.js";
 import {
@@ -1964,6 +1965,8 @@ describe("public gateway wire", () => {
         const manifestBytes = Buffer.from('{"manifest":"fixture"}');
         const reportBytes = Buffer.from('{"report":"fixture"}');
         let reportSize = reportBytes.length;
+        let productionSupported = true;
+        let evidenceStale = false;
         const downloads = createDownloads({
           origin,
           references,
@@ -1979,6 +1982,8 @@ describe("public gateway wire", () => {
           ) => {
             expect(owner.id).toBe(auth.id);
             expect(transport.endpoint.kind).toBe(kind);
+            if (evidenceStale && requested.kind === "production")
+              return { relayStatus: 409 };
             const bytes =
               requested.kind === "source"
                 ? sourceBytes
@@ -2028,13 +2033,16 @@ describe("public gateway wire", () => {
         });
         const projectId = `project_${"a".repeat(32)}`;
         const revisionId = `revision_${"b".repeat(32)}`;
-        const forward: DispatchTransport = async ({ operation }) =>
-          Promise.resolve({
+        const forward: DispatchTransport = ({ operation }) => {
+          if (operation.method === "resources/read")
+            return Promise.resolve({
+              error: { data: { code: "EXPORT_DESCRIPTOR_STALE" } },
+            });
+          return Promise.resolve({
             result: {
               structuredContent: {
                 success: true,
                 result:
-                  operation.method === "tools/call" &&
                   operation.name === "get_project_revision_downloads"
                     ? {
                         projectId,
@@ -2082,6 +2090,7 @@ describe("public gateway wire", () => {
               },
             },
           });
+        };
         const mcp = createPublicMcp({
           version: "test",
           tokens,
@@ -2095,6 +2104,7 @@ describe("public gateway wire", () => {
           maxSourceBytes: 1024,
           maxDownloadBytes: 1024,
           transport: (id) => store.transport(id),
+          agentSupportsProductionDownloads: () => productionSupported,
           download: downloads.link,
           browserDownload: downloads.browserLink,
         });
@@ -2267,7 +2277,9 @@ describe("public gateway wire", () => {
             deliveryModes:
               component === "manifest"
                 ? ["mcp_resource", "protected_web_download"]
-                : ["protected_web_download"],
+                : component === "report"
+                  ? ["protected_web_download"]
+                  : ["gateway_download", "protected_web_download"],
             protectedFallback: {
               access: "gateway_approved_browser",
               renewWith: "get_project_revision_downloads",
@@ -2281,6 +2293,44 @@ describe("public gateway wire", () => {
           )
             throw new Error(`Missing ${component} fallback URL`);
           const browserUrl = file.protectedFallback.url;
+          if (component === "sourceZip" || component === "pdf") {
+            if (typeof file.downloadUrl !== "string")
+              throw new Error("Missing signed download URL");
+            expect(new URL(file.downloadUrl).pathname).toMatch(
+              /^\/downloads\//,
+            );
+            const headless = await downloads.handle(
+              new Request(file.downloadUrl),
+            );
+            if (!headless) throw new Error("Missing signed download route");
+            expect(headless.status).toBe(200);
+            expect(Buffer.from(await headless.arrayBuffer())).toEqual(bytes);
+          }
+          if (component === "manifest") {
+            expect(
+              await publicRequest(mcp, token, "resources/read", {
+                uri: file.resourceUri,
+              }),
+            ).toMatchObject({
+              error: {
+                data: { code: "EXPORT_DESCRIPTOR_STALE" },
+                message: expect.stringContaining(
+                  "get_project_revision_downloads",
+                ) as unknown,
+              },
+            });
+          }
+          if (component === "report") {
+            evidenceStale = true;
+            const stale = await downloads.handle(
+              new Request(browserUrl, { headers: { Cookie: cookie } }),
+            );
+            expect(stale?.status).toBe(409);
+            await expect(stale?.json()).resolves.toMatchObject({
+              error: { code: "EXPORT_DESCRIPTOR_STALE" },
+            });
+            evidenceStale = false;
+          }
           expect(new URL(browserUrl).pathname).toMatch(/^\/oauth\/downloads\//);
           expect(
             (await downloads.handle(new Request(browserUrl)))?.status,
@@ -2320,6 +2370,34 @@ describe("public gateway wire", () => {
           overLimit.result.structuredContent.result?.report,
         ).not.toHaveProperty("protectedFallback");
         reportSize = reportBytes.length;
+        if (kind === "agent") {
+          productionSupported = false;
+          const older = await publicRequest<ToolReply>(
+            mcp,
+            token,
+            "tools/call",
+            revisionParams,
+          );
+          const result = older.result.structuredContent.result;
+          for (const key of ["manifest", "report"]) {
+            expect(result?.[key]).toMatchObject({
+              availability: "available",
+              fallbackUnavailableReason: "agent_upgrade_required",
+              deliveryModes: key === "manifest" ? ["mcp_resource"] : [],
+            });
+            expect(result?.[key]).not.toHaveProperty("protectedFallback");
+            expect(result?.[key]).not.toHaveProperty("downloadUrl");
+          }
+          for (const key of ["sourceZip", "pdf"]) {
+            expect(result?.[key]).toMatchObject({
+              deliveryModes: ["gateway_download", "protected_web_download"],
+              downloadUrl: expect.stringContaining(
+                `${origin}/downloads/`,
+              ) as unknown,
+            });
+          }
+          productionSupported = true;
+        }
         const legacy = await publicRequest<ToolReply>(
           mcp,
           token,
@@ -2424,6 +2502,7 @@ describe("public gateway wire", () => {
     async function connect(
       channel: "control" | "files",
       generation: string | null,
+      productionDownloads = false,
     ) {
       const ws = new WebSocket(
         `ws://${authority}${rendererRelayAgentPaths[channel]}`,
@@ -2458,6 +2537,7 @@ describe("public gateway wire", () => {
           const frame = JSON.parse(event.data) as {
             nonce: string;
             generation: string;
+            productionDownloads?: boolean;
           };
           if (handshake++ === 1) {
             resolve(frame.generation);
@@ -2468,17 +2548,33 @@ describe("public gateway wire", () => {
             instanceId: keys.instanceId,
             transportId: transport.id,
             generation,
+            ...(productionDownloads
+              ? { productionDownloads: true as const }
+              : {}),
           } as const;
-          const signature = sign(
-            null,
-            Buffer.from(
-              rendererRelaySocketMessage(
+          expect(frame.productionDownloads).toBe(
+            channel === "files" ? true : undefined,
+          );
+          const message = productionDownloads
+            ? rendererRelaySocketMessage(
                 gatewayOrigin,
                 channel,
                 frame.nonce,
                 proof,
-              ),
-            ),
+              )
+            : JSON.stringify([
+                "latex-renderer-agent-channel",
+                rendererRelayVersion,
+                gatewayOrigin,
+                channel,
+                frame.nonce,
+                keys.instanceId,
+                transport.id,
+                generation,
+              ]);
+          const signature = sign(
+            null,
+            Buffer.from(message),
             keys.agentPrivateKey,
           ).toString("base64url");
           ws.send(JSON.stringify({ ...proof, signature }));
@@ -2502,6 +2598,27 @@ describe("public gateway wire", () => {
       expect(await sockets.dispatch({ ...request, operation: read })).toEqual({
         channel: "files",
       });
+      const pull: RendererRelayDownloadRequest = {
+        version: rendererRelayVersion,
+        instanceId: auth.instanceId,
+        grant: auth.localGrantId,
+        target: {
+          kind: "production",
+          jobId,
+          pdfSha256: target.sha256,
+          filename: "production-manifest.json",
+          sha256: "0".repeat(64),
+        },
+        offset: 0,
+        limit: 0,
+      };
+      expect(sockets.supportsProductionDownloads(transport.id)).toBe(false);
+      await expect(
+        sockets.download(transport.id, pull, request.signal),
+      ).rejects.toMatchObject({ code: "renderer_upgrade_required" });
+      await expect(
+        sockets.download(transport.id, { ...pull, target }, request.signal),
+      ).resolves.toEqual({ channel: "files" });
       const closed = new Promise<void>((resolve) =>
         file.ws.addEventListener("close", () => resolve(), { once: true }),
       );
@@ -2510,11 +2627,23 @@ describe("public gateway wire", () => {
       await expect(
         sockets.dispatch({ ...request, operation: read }),
       ).rejects.toMatchObject({ code: "connection_offline" });
-      const resumed = await connect("files", control.generation);
+      const resumed = await connect("files", control.generation, true);
       expect(await sockets.dispatch({ ...request, operation: read })).toEqual({
         channel: "files",
       });
+      expect(sockets.supportsProductionDownloads(transport.id)).toBe(true);
+      await expect(
+        sockets.download(transport.id, pull, request.signal),
+      ).resolves.toEqual({ channel: "files" });
       resumed.ws.close();
+      await vi.waitFor(() =>
+        expect(sockets.supportsProductionDownloads(transport.id)).toBe(false),
+      );
+      const downgraded = await connect("files", control.generation);
+      await expect(
+        sockets.download(transport.id, pull, request.signal),
+      ).rejects.toMatchObject({ code: "renderer_upgrade_required" });
+      downgraded.ws.close();
       const controlClosed = new Promise<void>((resolve) =>
         control.ws.addEventListener("close", () => resolve(), { once: true }),
       );
