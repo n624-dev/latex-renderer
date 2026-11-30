@@ -161,48 +161,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [expectedVersion, entries]
-              properties:
-                expectedVersion: { type: integer, minimum: 0 }
-                entries:
-                  type: array
-                  maxItems: 50
-                  items:
-                    type: object
-                    additionalProperties: false
-                    required: [kind, basis, text]
-                    properties:
-                      kind:
-                        {
-                          type: string,
-                          enum:
-                            [
-                              purpose,
-                              format,
-                              required,
-                              excluded,
-                              change,
-                              preserve,
-                              unresolved,
-                              authoring_profile,
-                            ],
-                        }
-                      basis:
-                        {
-                          type: string,
-                          enum:
-                            [user_specified, existing_document, unconfirmed],
-                        }
-                      text: { type: string, pattern: '^\s*\S[\s\S]{0,999}\s*$' }
-                    if:
-                      properties:
-                        kind: { const: authoring_profile }
-                    then:
-                      properties:
-                        basis: { const: user_specified }
-                        text: { const: tagged-ja-v1 }
+              $ref: "#/components/schemas/UpdateDocumentConditionsRequest"
       responses:
         "200": { description: "Current conditions version and change status", content: { application/json: { schema: { $ref: "#/components/schemas/UpdatedConditions" } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -1518,6 +1477,32 @@ components:
            basis: { type: string }, text: { type: string } } } }, createdAt: { type: string, format: date-time } } },
            { type: "null" }] }
         adoptedRevisionId: { type: [string, "null"] }
+    UpdateDocumentConditionsRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, entries]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        entries:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, basis, text]
+            properties:
+              kind:
+                type: string
+                enum: [purpose, format, required, excluded, change, preserve, unresolved, authoring_profile]
+              basis: { type: string, enum: [user_specified, existing_document, unconfirmed] }
+              text: { type: string, pattern: '^\s*\S[\s\S]{0,999}\s*$' }
+            if:
+              properties:
+                kind: { const: authoring_profile }
+            then:
+              properties:
+                basis: { const: user_specified }
+                text: { const: tagged-ja-v1 }
     UpdatedConditions:
       type: object
       required: [projectId, version, entries, changed]
