@@ -572,6 +572,7 @@
   "updateApplication": "Anwendung aktualisieren",
   "updateCandidate": "Updatekandidat",
   "updateChannel": "Updatekanal:",
+  "updateOperationReceiptUnconfirmed": "Die Anfrage hat möglicherweise einen Vorgang gestartet. Prüfen Sie vor einem erneuten Versuch die aktuelle Version und das Vorgangsprotokoll.",
   "updatePolicy": "Updaterichtlinie",
   "updaterDetails": "Details zum Aktualisierungsprogramm",
   "updates": "Aktualisierungen",

@@ -572,6 +572,7 @@
   "updateApplication": "애플리케이션 업데이트",
   "updateCandidate": "업데이트 후보",
   "updateChannel": "업데이트 채널:",
+  "updateOperationReceiptUnconfirmed": "요청으로 작업이 시작되었을 수 있습니다. 다시 시도하기 전에 현재 릴리스와 작업 로그를 확인하세요.",
   "updatePolicy": "업데이트 정책",
   "updaterDetails": "업데이트 프로그램 정보",
   "updates": "업데이트",

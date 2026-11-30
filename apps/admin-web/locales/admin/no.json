@@ -572,6 +572,7 @@
   "updateApplication": "Oppdater programmet",
   "updateCandidate": "Foreslått oppdatering",
   "updateChannel": "Oppdateringskanal:",
+  "updateOperationReceiptUnconfirmed": "Forespørselen kan ha startet en operasjon. Sjekk den gjeldende versjonen og operasjonsloggen før du prøver igjen.",
   "updatePolicy": "Oppdateringspolicy",
   "updaterDetails": "Detaljer om oppdateringsprogrammet",
   "updates": "Oppdateringer",

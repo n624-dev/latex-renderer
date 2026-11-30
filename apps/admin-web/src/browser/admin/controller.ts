@@ -12,7 +12,7 @@ import { createSystem } from "./system.js";
 import { createTex } from "./tex.js";
 import { createUpdates } from "./updates.js";
 import { createUsers } from "./users.js";
-import type { AdminIdentity, AdminInput, AdminView } from "./view.js";
+import type { AdminIdentity, AdminInput, AdminRequestOptions, AdminView } from "./view.js";
 
 // esbuild substitutes the requested view so it can drop the other factories.
 declare const __ADMIN_BROWSER_PAGE__: AdminBrowserPage | undefined;
@@ -69,7 +69,7 @@ export function installAdmin(
 
   async function request(
     path: string,
-    options: RequestInit = {},
+    { allowMalformedSuccessBody, ...options }: AdminRequestOptions = {},
     receiptGuidance?: string,
   ): Promise<unknown> {
     const method = options.method ?? "GET";
@@ -88,9 +88,12 @@ export function installAdmin(
       method,
       headers,
     });
-    return receiptGuidance === undefined
-      ? readResponse(await pending)
-      : readApiKeyReceipt(pending, readResponse, receiptGuidance);
+    if (receiptGuidance !== undefined)
+      return readApiKeyReceipt(pending, readResponse, receiptGuidance);
+    const response = await pending;
+    if (allowMalformedSuccessBody && response.ok)
+      return readResponse(response).catch(() => null);
+    return readResponse(response);
   }
 
   async function readResponse(response: Response): Promise<unknown> {
@@ -145,11 +148,12 @@ export function installAdmin(
     __ADMIN_BROWSER_PAGE__ === "tex"
   )
     pages.tex = createTex(context).texEnvironment;
-  if (
+  const updates =
     typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
     __ADMIN_BROWSER_PAGE__ === "updates"
-  )
-    Object.assign(pages, createUpdates(context));
+      ? createUpdates(context)
+      : undefined;
+  if (updates) pages.updates = updates.updates;
   if (
     typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
     __ADMIN_BROWSER_PAGE__ === "system" ||
@@ -159,6 +163,7 @@ export function installAdmin(
 
   const load = async () => {
     const generation = ++loadGeneration;
+    updates?.suspendUpdateActions();
     controls.stopManagerWatch();
     keys?.invalidateKeys();
     err.textContent = "";

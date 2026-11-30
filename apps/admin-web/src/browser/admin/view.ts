@@ -2,6 +2,10 @@ import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import type { createControls } from "./controls.js";
 
+export interface AdminRequestOptions extends RequestInit {
+  allowMalformedSuccessBody?: boolean;
+}
+
 export interface AdminIdentity {
   role: "admin" | "owner";
   userId?: string;
@@ -20,7 +24,7 @@ export interface AdminInput {
   me: AdminIdentity;
   request: (
     path: string,
-    options?: RequestInit,
+    options?: AdminRequestOptions,
     receiptGuidance?: string,
   ) => Promise<unknown>;
 }

@@ -99,6 +99,7 @@ it.each([
   {},
   { complete: true },
   { application: "succeeded", updater: "activating", complete: true },
+  { application: "succeeded", updater: "needs-attention", complete: true },
   { application: "failed", updater: "succeeded", complete: true },
   { application: "succeeded", updater: ["succeeded"], complete: true },
 ])("cannot confirm a missing or inconsistent outcome (%j)", async (outcome) => {
