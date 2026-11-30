@@ -1,7 +1,14 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { AppError } from "./index.js";
-import { SourceZipWriter, sortZipFiles } from "./source-zip.js";
+import {
+  SourceZipWriter,
+  sortZipFiles,
+  sourceZipBlockSize,
+} from "./source-zip.js";
+
+const bufferedBlocksPerTurn = 2;
 
 export type SourceZipFile = {
   path: string;
@@ -19,6 +26,7 @@ export async function* sourceZipChunks(
   signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
   const writer = new SourceZipWriter(maximum, tooLarge);
+  let bufferedBlocks = 0;
   for (const { file, name } of sortZipFiles(files, (file) => file.path)) {
     signal?.throwIfAborted();
     const path = file.path.replaceAll("\\", "/");
@@ -34,8 +42,23 @@ export async function* sourceZipChunks(
         422,
       );
     const member = writer.member();
-    if (file.bytes !== undefined) member.push(file.bytes);
-    else {
+    const bytes = file.bytes;
+    if (bytes !== undefined) {
+      // Count the final push in writer.add even for empty or block-aligned files.
+      for (
+        let offset = 0;
+        offset <= bytes.length;
+        offset += sourceZipBlockSize
+      ) {
+        if (bufferedBlocks === bufferedBlocksPerTurn) {
+          await yieldToEventLoop();
+          signal?.throwIfAborted();
+          bufferedBlocks = 0;
+        }
+        member.push(bytes.subarray(offset, offset + sourceZipBlockSize));
+        bufferedBlocks++;
+      }
+    } else {
       const size = file.size ?? 0;
       const input =
         file.stream ??

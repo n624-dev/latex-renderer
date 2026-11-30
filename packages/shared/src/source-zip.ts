@@ -4,7 +4,7 @@ const zip64 = 0xffffffff;
 const encoder = new TextEncoder();
 const empty = new Uint8Array();
 const sourceTimestamp = Uint8Array.of(0x55, 0x54, 5, 0, 3, 0, 0, 0, 0);
-const blockSize = 64 * 1024;
+export const sourceZipBlockSize = 64 * 1024;
 
 export function zipPath(path: string): Uint8Array {
   return encoder.encode(path.replaceAll("\\", "/"));
@@ -57,17 +57,20 @@ class ZipMember {
     }
     for (let offset = 0; offset < bytes.length;) {
       // fflate consumes full chunks synchronously. Only stage fragments.
-      if (this.buffered === 0 && bytes.length - offset >= blockSize) {
-        this.stream.push(bytes.subarray(offset, offset + blockSize));
-        offset += blockSize;
+      if (this.buffered === 0 && bytes.length - offset >= sourceZipBlockSize) {
+        this.stream.push(bytes.subarray(offset, offset + sourceZipBlockSize));
+        offset += sourceZipBlockSize;
         continue;
       }
-      const block = (this.block ??= new Uint8Array(blockSize));
-      const count = Math.min(blockSize - this.buffered, bytes.length - offset);
+      const block = (this.block ??= new Uint8Array(sourceZipBlockSize));
+      const count = Math.min(
+        sourceZipBlockSize - this.buffered,
+        bytes.length - offset,
+      );
       block.set(bytes.subarray(offset, offset + count), this.buffered);
       this.buffered += count;
       offset += count;
-      if (this.buffered === blockSize) {
+      if (this.buffered === sourceZipBlockSize) {
         this.stream.push(block);
         this.buffered = 0;
       }
