@@ -2,6 +2,7 @@ import { request as httpsRequest } from "node:https";
 import {
   rendererRelayAcceptBeforeHeader,
   rendererRelayAcceptBudgetHeader,
+  rendererRelayMaintenanceHeader,
 } from "@latex-renderer/contracts";
 import { pinPublicHttps } from "@latex-renderer/shared/public-https";
 
@@ -15,6 +16,7 @@ export interface HttpsJsonRequest {
   acceptance?: { before: number; remainingMs: () => number };
   body?: { contentType: string; text: string };
   bearer?: string;
+  onMaintenance?: (active: boolean) => void;
 }
 
 export type HttpsJsonClient = (options: HttpsJsonRequest) => Promise<unknown>;
@@ -123,11 +125,13 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
           response.once("end", () => {
             try {
               const text = Buffer.concat(chunks, size).toString("utf8");
-              resolve(
-                mcpEventStream
-                  ? parseMcpEventStream(text)
-                  : (JSON.parse(text) as unknown),
-              );
+              const payload = mcpEventStream
+                ? parseMcpEventStream(text)
+                : (JSON.parse(text) as unknown);
+              const maintenance = response.headers[rendererRelayMaintenanceHeader.toLowerCase()];
+              if (maintenance === "active" || maintenance === "normal")
+                options.onMaintenance?.(maintenance === "active");
+              resolve(payload);
             } catch {
               reject(new Error("Malformed upstream JSON response"));
             }

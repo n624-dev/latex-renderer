@@ -22,6 +22,8 @@ import {
   connectionRetentionSchema,
   connectionSchemaVersion,
   httpsContactSchema,
+  httpsMaintenanceSchema,
+  isSupportedConnectionSchemaVersion,
 } from "./sqlite-schema.js";
 import { SqliteOAuthTokens } from "./sqlite-oauth-tokens.js";
 import {
@@ -55,6 +57,7 @@ interface TransportRow {
   agent_public_key: string | null;
   disabled_at: number | null;
   last_contact_at: number | null;
+  https_maintenance: number;
 }
 
 interface AuthorizationRow {
@@ -90,15 +93,12 @@ export class SqliteConnectionStore
         const kind = this.#database
           .prepare("PRAGMA application_id")
           .get()?.application_id;
-        if (
-          kind === connectionApplicationId &&
-          version === connectionSchemaVersion
-        )
-          return;
-        if (kind === connectionApplicationId && (version === 1 || version === 2 || version === 3)) {
+        if (kind === connectionApplicationId && isSupportedConnectionSchemaVersion(version)) {
+          if (version === connectionSchemaVersion) return;
           if (version === 1) this.#database.exec(agentRevocationSchema);
           if (version < 3) this.#database.exec(connectionRetentionSchema);
-          this.#database.exec(httpsContactSchema);
+          if (version < 4) this.#database.exec(httpsContactSchema);
+          this.#database.exec(httpsMaintenanceSchema);
           this.#database.exec(`PRAGMA user_version=${connectionSchemaVersion}`);
           return;
         }
@@ -112,6 +112,7 @@ export class SqliteConnectionStore
         this.#database.exec(agentRevocationSchema);
         this.#database.exec(connectionRetentionSchema);
         this.#database.exec(httpsContactSchema);
+        this.#database.exec(httpsMaintenanceSchema);
         this.#database.exec(
           `PRAGMA application_id=${connectionApplicationId}; PRAGMA user_version=${connectionSchemaVersion}`,
         );
@@ -362,7 +363,7 @@ export class SqliteConnectionStore
         endpoint.kind === "https" ? endpoint.mcpUrl : null,
         endpoint.kind === "agent" ? endpoint.publicKey : null,
       );
-    return { id, instanceId, endpoint, disabledAt: null, lastContactAt: null };
+    return { id, instanceId, endpoint, disabledAt: null, lastContactAt: null, httpsMaintenance: false };
   }
 
   transport(id: string): ConnectionTransport | undefined {
@@ -382,15 +383,26 @@ export class SqliteConnectionStore
           : { kind, publicKey: publicKey as string },
       disabledAt: row.disabled_at,
       lastContactAt: row.last_contact_at,
+      httpsMaintenance: row.https_maintenance === 1,
     };
   }
 
-  recordHttpsContact(id: string, now: number): void {
+  recordHttpsContact(id: string, now: number, maintenance?: boolean): void {
+    if (maintenance === undefined) {
+      this.#database.prepare(`
+        UPDATE transports SET last_contact_at = ?
+        WHERE id = ? AND kind = 'https' AND disabled_at IS NULL
+          AND (last_contact_at IS NULL OR last_contact_at < ?)
+      `).run(now, id, now);
+      return;
+    }
     this.#database.prepare(`
-      UPDATE transports SET last_contact_at = ?
+      UPDATE transports SET
+        last_contact_at = MAX(COALESCE(last_contact_at, $now), $now),
+        https_maintenance = $active, https_maintenance_observed_at = $now
       WHERE id = ? AND kind = 'https' AND disabled_at IS NULL
-        AND (last_contact_at IS NULL OR last_contact_at < ?)
-    `).run(now, id, now);
+        AND (https_maintenance_observed_at IS NULL OR https_maintenance_observed_at <= $now)
+    `).run({ $now: now, $active: Number(maintenance) }, id);
   }
 
   disableTransport(id: string, now: number): boolean {

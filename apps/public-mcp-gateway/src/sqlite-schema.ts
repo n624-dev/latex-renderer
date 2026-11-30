@@ -1,6 +1,11 @@
-export const connectionSchemaVersion = 4;
+export const connectionSchemaVersion = 5;
 // SQLite application_id identifies the file independently of schema version.
 export const connectionApplicationId = 0x4c524d43;
+
+export function isSupportedConnectionSchemaVersion(version: unknown): version is number {
+  return typeof version === "number" && Number.isInteger(version) &&
+    version >= 1 && version <= connectionSchemaVersion;
+}
 
 export const agentRevocationSchema = `
   CREATE TABLE agent_revocations (
@@ -28,6 +33,11 @@ export const connectionRetentionSchema = `
 
 export const httpsContactSchema = `
   ALTER TABLE transports ADD COLUMN last_contact_at INTEGER;
+`;
+
+export const httpsMaintenanceSchema = `
+  ALTER TABLE transports ADD COLUMN https_maintenance INTEGER NOT NULL DEFAULT 0 CHECK (https_maintenance IN (0, 1));
+  ALTER TABLE transports ADD COLUMN https_maintenance_observed_at INTEGER;
 `;
 
 export const connectionSchema = `

@@ -187,6 +187,7 @@ export function createHttpsDispatch(options: {
       const call = async (bearer: string) => {
         if (acceptance.remainingMs() <= 0)
           throw new DispatchFailure("operation_expired");
+        let maintenance: boolean | undefined;
         const result = await request({
           url: new URL(rendererRelayOperationPath, connection.issuer),
           trustedOrigin: connection.issuer,
@@ -194,6 +195,7 @@ export function createHttpsDispatch(options: {
           maxResponseBytes: options.maxResponseBytes,
           acceptance,
           signal: requestSignal,
+          onMaintenance: (active) => { maintenance = active; },
           body: {
             contentType: "application/json",
             text: JSON.stringify({
@@ -209,7 +211,7 @@ export function createHttpsDispatch(options: {
             throw new DispatchFailure("operation_expired");
           throw error;
         });
-        recordHttpsContact(options.store, transport.id, clock());
+        recordHttpsContact(options.store, transport.id, clock(), maintenance);
         return result;
       };
       try {
@@ -248,16 +250,18 @@ export function createHttpsDispatch(options: {
       const { credentials } = await credentialsFor(authorizationId, connection, input.grant);
       requestSignal.throwIfAborted();
       const call = async (bearer: string) => {
+        let maintenance: boolean | undefined;
         const result = await request({
           url: new URL(rendererRelayDownloadPath, connection.issuer),
           trustedOrigin: connection.issuer,
           bearer,
           maxResponseBytes: options.maxResponseBytes,
           signal: requestSignal,
+          onMaintenance: (active) => { maintenance = active; },
           body: { contentType: "application/json", text: JSON.stringify(input) },
         });
         if (input.limit === 0)
-          recordHttpsContact(options.store, transport.id, clock());
+          recordHttpsContact(options.store, transport.id, clock(), maintenance);
         return result;
       };
       try {
@@ -283,9 +287,9 @@ export function createHttpsDispatch(options: {
   };
 }
 
-export function recordHttpsContact(store: ConnectionStore, transportId: string, now: number): void {
+export function recordHttpsContact(store: ConnectionStore, transportId: string, now: number, maintenance?: boolean): void {
   try {
-    store.recordHttpsContact(transportId, now);
+    store.recordHttpsContact(transportId, now, maintenance);
   } catch {
     // A status write must not change the result of an accepted operation.
     console.error(JSON.stringify({ event: "public_mcp_gateway.https_contact_write_failed" }));

@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
@@ -59,9 +60,9 @@ const hasAge =
   spawnSync("age", ["--version"]).status === 0 &&
   spawnSync("age-keygen", ["--version"]).status === 0;
 
-it.skipIf(!hasAge)(
-  "restores an age-encrypted backup and invalidates the recovered agents and approvals",
-  async () => {
+it.skipIf(!hasAge).each([4, 5])(
+  "restores an age-encrypted schema %i backup and invalidates the recovered approvals",
+  async (version) => {
     const directory = await mkdtemp(join(tmpdir(), "public-mcp-backup-"));
     try {
       await chmod(directory, 0o700);
@@ -92,6 +93,18 @@ it.skipIf(!hasAge)(
         const recipientFile = join(directory, "age-recipient");
         const { stdout } = await run("age-keygen", ["-y", identity]);
         await writeFile(recipientFile, stdout, { mode: 0o600 });
+        if (version === 4) {
+          const legacy = new DatabaseSync(databasePath);
+          try {
+            legacy.exec(`
+              ALTER TABLE transports DROP COLUMN https_maintenance;
+              ALTER TABLE transports DROP COLUMN https_maintenance_observed_at;
+              PRAGMA user_version=4;
+            `);
+          } finally {
+            legacy.close();
+          }
+        }
         const backup = await backUpGatewayDatabase({
           databasePath,
           backupDirectory: directory,

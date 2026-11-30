@@ -24,6 +24,7 @@ export interface ConnectionTransport {
   endpoint: TransportEndpoint;
   disabledAt: number | null;
   lastContactAt: number | null;
+  httpsMaintenance: boolean;
 }
 
 export interface ConnectionAuthorization {
@@ -82,7 +83,7 @@ export interface ConnectionStore {
     endpoint: TransportEndpoint,
   ): ConnectionTransport;
   transport(id: string): ConnectionTransport | undefined;
-  recordHttpsContact(id: string, now: number): void;
+  recordHttpsContact(id: string, now: number, maintenance?: boolean): void;
   disableTransport(id: string, now: number): boolean;
   createAuthorization(
     input: NewAuthorization,

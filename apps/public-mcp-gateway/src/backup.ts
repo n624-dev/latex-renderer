@@ -15,7 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { SqliteConnectionStore } from "./sqlite-connections.js";
 import {
   connectionApplicationId,
-  connectionSchemaVersion,
+  isSupportedConnectionSchemaVersion,
 } from "./sqlite-schema.js";
 
 export const gatewayBackupRetentionMs = 7 * 86_400_000;
@@ -168,7 +168,7 @@ export function assertGatewayDatabase(db: DatabaseSync): void {
   if (
     db.prepare("PRAGMA application_id").get()?.application_id !==
       connectionApplicationId ||
-    (version !== 1 && version !== 2 && version !== 3 && version !== connectionSchemaVersion)
+    !isSupportedConnectionSchemaVersion(version)
   )
     throw new Error("The database does not belong to the public MCP gateway");
 }

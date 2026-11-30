@@ -138,6 +138,9 @@ export function createPublicMcp(options: {
               /^[A-Z0-9_]{1,64}$/.test(body.error.code)
                 ? body.error.code
                 : "renderer_operation_failed";
+            if (code === "MAINTENANCE" &&
+                options.transport(authorization.transportId)?.endpoint.kind === "https")
+              return failure("renderer_maintenance");
             const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
               body.error,
             );
@@ -360,18 +363,20 @@ function failure(
   recovery?: z.infer<typeof rendererMcpRecoveryDetailsSchema>,
 ): CallToolResult {
   const error = { code, ...recovery };
+  const guidance = code === "renderer_maintenance"
+    ? "The connected Renderer is under maintenance and declined this operation. Try again after maintenance ends."
+    : code === "outcome_unknown"
+      ? "The connection ended after the request was sent. Check the original operation before repeating it. For an operation with a replay key, reuse the same key with identical input."
+      : undefined;
   return {
     isError: true,
     structuredContent: { success: false, error },
     content: [
       {
         type: "text",
-        text:
-          code === "outcome_unknown"
-            ? "The connection ended after the request was sent. Check the original operation before repeating it. For an operation with a replay key, reuse the same key with identical input."
-            : Object.keys(error).length > 1
+        text: guidance ?? (Object.keys(error).length > 1
               ? JSON.stringify(error)
-              : `LaTeX Renderer: ${code}`,
+              : `LaTeX Renderer: ${code}`),
       },
     ],
   };
