@@ -47,30 +47,33 @@ node deploy/ci/measure-browser-pages.mjs
 
 The script emits JSON with revision and browser versions, paired samples, and median/p95 for each measurement. It runs 15 pairs per page and engine by default, discards two warm-up pairs, and alternates order. Each navigation uses a fresh headless browser and context at 1200 × 800 with the Japanese locale. Use `--browser=chromium` or `--browser=webkit` to run one engine, or `--samples=30` for more pairs. Run on an idle host with browser workloads serialized.
 
-The candidate uses the built checkout. The baseline uses the three pinned revisions above, extracting their page servers, templates and assets into temporary directories. The historical TypeScript sources use their compiler options with the current compiler and workspace dependencies. Admin and App use the real Hono frontend and identical local API responses. Both setup pages use their loopback servers, real one-time bootstrap exchanges, and fixture actions. The Admin render comparison exposes the historical template in the fixture because the pinned Web revision redirected that page to App while still serving its controller.
+The candidate uses the built checkout. The baseline uses the three pinned revisions above, extracting their page servers, templates and assets into temporary directories. The historical TypeScript sources use their compiler options with the current compiler and workspace dependencies. Admin and App use the real Hono frontend and identical local API responses. Both setup pages use their loopback servers, real one-time bootstrap exchanges, and fixture actions. The Admin render fixture exposes the historical template because the pinned Web revision redirected that page to App while still serving its controller. Both versions generate the Admin render HTML during the measured GET.
 
 - **First paint** and **first contentful paint (FCP)** come from the browser's Paint Timing entries. WebKit 27.2 exposes FCP in this run.
-- **Controller ready** is navigation to the first DOM update showing the loaded dashboard, render target, project list, diagnostic or settings form. This tracks initialization even when the browser paints the shell early.
+- **Controller ready** is navigation to the first DOM update showing the loaded dashboard, render target, diagnostic, or settings form. On App render, both the fixture project option and the fixture recent-job row must be present. This tracks initialization even when the browser paints the shell early.
 - **Idle memory** is the median of three process-tree PSS snapshots 100 ms apart, starting one second after load, fonts and controller initialization settle. PSS apportions shared resident pages and includes the browser and its renderer, network and graphics processes. Compare the revisions within each engine. This is an idle snapshot of one page with fixture data. Network latency, production API work, sustained interactions and peak memory are outside this run.
+- **Sample validation** rejects page exceptions, HTTP error responses, and failed document, script, stylesheet, font, and API requests. Network errors identify the failed resource by type and path.
+
+In the harness checks, a 900 ms hold on recent jobs moved App readiness by 861–919 ms across the two revisions and engines. The project response had already finished when the jobs response arrived. Aborting the App stylesheet or a requested font rejected the sample and identified the asset in both engines.
 
 ### Results at `458f339e`
 
-15 pairs per row on Debian 13.8 x64 (Intel Core i5-6500T), Node 24.20.0, Playwright 1.65.1, Chromium 159.0.8154.6 and WebKit 27.2. Values are pre-migration → current, with median / p95 in each cell. With 15 pairs, the nearest-rank p95 is the maximum observed value.
+The corrected harness ran 15 pairs per row on Debian 13.8 x64 (Intel Core i5-6500T), Node 24.20.0, Playwright 1.65.1, Chromium 159.0.8154.6 and WebKit 27.2. Values are pre-migration → current, with median / p95 in each cell. With 15 pairs, the nearest-rank p95 is the maximum observed value.
 
 | Engine | Page | First paint (ms) | FCP (ms) | Controller ready (ms) | Idle PSS (MiB) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Chromium | Admin dashboard | 120 / 148 → 124 / 152 | 120 / 148 → 124 / 152 | 153.6 / 183.8 → 157.1 / 186.5 | 194.85 / 195.50 → 194.69 / 194.98 |
-| Chromium | Admin render | 140 / 152 → 140 / 160 | 140 / 152 → 140 / 160 | 144.7 / 159.3 → 148.0 / 175.9 | 194.84 / 200.60 → 200.32 / 205.77 |
-| Chromium | App render | 140 / 156 → 140 / 156 | 140 / 156 → 140 / 156 | 146.3 / 175.7 → 148.4 / 176.2 | 193.81 / 198.71 → 199.70 / 205.10 |
-| Chromium | Client Setup | 96 / 120 → 96 / 120 | 96 / 120 → 96 / 120 | 90.1 / 113.3 → 89.5 / 97.4 | 187.04 / 188.04 → 186.86 / 188.09 |
-| Chromium | Server Setup | 52 / 76 → 52 / 68 | 52 / 76 → 52 / 68 | 58.7 / 77.6 → 59.8 / 84.4 | 186.71 / 187.95 → 186.81 / 187.37 |
-| WebKit | Admin dashboard | — | 557 / 632 → 554 / 644 | 649 / 733 → 642 / 703 | 358.21 / 360.68 → 359.89 / 360.72 |
-| WebKit | Admin render | — | 621 / 718 → 622 / 705 | 704 / 719 → 712 / 763 | 358.94 / 361.12 → 362.14 / 362.60 |
-| WebKit | App render | — | 609 / 707 → 618 / 753 | 640 / 712 → 658 / 756 | 354.79 / 358.33 → 359.06 / 361.65 |
-| WebKit | Client Setup | — | 228 / 238 → 231 / 251 | 272 / 282 → 275 / 296 | 344.74 / 345.24 → 344.52 / 345.19 |
-| WebKit | Server Setup | — | 47 / 56 → 46 / 65 | 74 / 91 → 74 / 92 | 296.02 / 296.55 → 295.70 / 296.43 |
+| Chromium | Admin dashboard | 124 / 144 → 124 / 144 | 124 / 144 → 124 / 144 | 152.2 / 178.3 → 151.0 / 179.2 | 195.33 / 196.16 → 194.97 / 195.63 |
+| Chromium | Admin render | 140 / 168 → 144 / 172 | 140 / 168 → 144 / 172 | 146.8 / 176.1 → 149.4 / 183.9 | 195.01 / 200.70 → 201.28 / 206.36 |
+| Chromium | App render | 132 / 160 → 140 / 148 | 132 / 160 → 140 / 148 | 161.7 / 189.1 → 169.0 / 192.2 | 198.60 / 203.36 → 204.74 / 210.73 |
+| Chromium | Client Setup | 96 / 124 → 96 / 112 | 96 / 124 → 96 / 112 | 89.6 / 115.3 → 88.4 / 103.7 | 187.08 / 188.34 → 187.30 / 187.65 |
+| Chromium | Server Setup | 52 / 60 → 52 / 80 | 52 / 60 → 52 / 80 | 59.7 / 71.8 → 59.6 / 96.0 | 186.88 / 187.47 → 186.54 / 187.61 |
+| WebKit | Admin dashboard | — | 562 / 660 → 560 / 640 | 651 / 806 → 649 / 716 | 358.58 / 361.11 → 360.18 / 360.65 |
+| WebKit | Admin render | — | 615 / 745 → 624 / 712 | 693 / 743 → 705 / 782 | 359.07 / 361.75 → 362.59 / 363.83 |
+| WebKit | App render | — | 606 / 751 → 606 / 715 | 654 / 718 → 649 / 724 | 362.74 / 367.87 → 366.82 / 369.42 |
+| WebKit | Client Setup | — | 232 / 254 → 229 / 277 | 276 / 305 → 272 / 311 | 344.68 / 345.45 → 344.68 / 345.12 |
+| WebKit | Server Setup | — | 47 / 56 → 47 / 58 | 75 / 88 → 75 / 88 | 296.26 / 296.75 → 295.87 / 296.23 |
 
-The largest median increases were 9 ms in FCP and 18 ms to controller ready on WebKit App render (1.5% and 2.8%). Chromium App render had the largest median idle memory increase at 5.89 MiB (3.0%). Admin render's additional 2.2 KiB of gzip size coincided with a median FCP change of 0 ms on Chromium and 1 ms on WebKit. The two revisions had comparable page startup and idle memory in these scenarios.
+Admin render had the largest median increases. In WebKit, FCP rose by 9 ms (1.5%) and controller readiness by 12 ms (1.7%). In Chromium, idle PSS rose by 6.27 MiB (3.2%) and FCP by 4 ms. App render's median readiness with both requests included moved from 161.7 to 169.0 ms in Chromium and from 654 to 649 ms in WebKit. The two revisions had comparable page startup and idle memory in these scenarios.
 
 ## Browser coverage
 

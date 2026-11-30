@@ -25,42 +25,54 @@ const baselines = {
   clientSetup: "9757bb14f1c4740a0d130337d4d2f53cab67de79",
   serverSetup: "4e8b5a3faa5e1a2e5589ac2804c19a5097efa938",
 };
+const fixtureJobId = `job_${"a".repeat(32)}`;
 const pages = [
   {
     name: "Admin dashboard",
     area: "web",
     path: "/admin/",
-    ready: "#updated:not(:empty)",
+    ready: ["#updated:not(:empty)"],
     error: "#error",
   },
   {
     name: "Admin render",
     area: "web",
     path: "/admin/render/",
-    ready: '#render-target option[value="fixture-key"]',
+    ready: ['#render-target option[value="fixture-key"]'],
     error: "#render-error",
   },
   {
     name: "App render",
     area: "web",
     path: "/app/",
-    ready: '#app-project-select option[value="fixture-project"]',
+    ready: [
+      '#app-project-select option[value="fixture-project"]',
+      `#app-recent-jobs tbody a[href="/app/jobs/${fixtureJobId}/"]`,
+    ],
     error: "#app-error",
   },
   {
     name: "Client Setup",
     area: "clientSetup",
-    ready: "#status-summary",
+    ready: ["#status-summary"],
     readyText: "Fixture diagnostic",
   },
   {
     name: "Server Setup",
     area: "serverSetup",
-    ready: "#fields:not([disabled])",
+    ready: ["#fields:not([disabled])"],
   },
 ];
 const options = { locale: "ja-JP", viewport: { width: 1200, height: 800 } };
 const warmups = 2;
+const requiredResources = new Set([
+  "document",
+  "stylesheet",
+  "script",
+  "font",
+  "fetch",
+  "xhr",
+]);
 
 function run(cwd, executable, ...args) {
   execFileSync(executable, args, {
@@ -163,7 +175,18 @@ const api = new Map(
       items: [{ id: "fixture-project", displayName: "Fixture Project" }],
       hasMore: false,
     },
-    "/app/api/v1/jobs": { items: [], hasMore: false },
+    "/app/api/v1/jobs": {
+      items: [
+        {
+          id: fixtureJobId,
+          documentName: "Fixture Document",
+          projectName: "Fixture Project",
+          status: "succeeded",
+          createdAt: "2026-11-26T00:00:00Z",
+        },
+      ],
+      hasMore: false,
+    },
     "/app/api/v1/environment": { engines: ["lualatex"] },
   }),
 );
@@ -180,12 +203,11 @@ async function startWeb(directory, path) {
   const app = createWebApp({ archive: new Uint8Array() });
   // The pinned Web revision served render.js, but redirected the old render
   // page to App. Serve its existing template under the historical response's
-  // headers to compare that controller on the same workflow.
-  const historicalRender =
+  // headers. Generate the HTML during the GET in both revisions.
+  const historicalRenderPage =
     directory !== root && path === "/admin/render/"
-      ? (
-          await importFrom(directory, "apps/admin-web/dist/templates-admin.js")
-        ).adminRenderPage("ja")
+      ? (await importFrom(directory, "apps/admin-web/dist/templates-admin.js"))
+          .adminRenderPage
       : undefined;
   const server = createAdaptorServer({
     async fetch(request) {
@@ -196,11 +218,16 @@ async function startWeb(directory, path) {
           headers: { "Cache-Control": "no-store" },
         });
       const response = await app.fetch(request);
-      if (historicalRender === undefined || pathname !== path) return response;
+      if (
+        historicalRenderPage === undefined ||
+        request.method !== "GET" ||
+        pathname !== path
+      )
+        return response;
       const headers = new globalThis.Headers(response.headers);
       headers.delete("location");
       headers.set("Content-Type", "text/html; charset=utf-8");
-      return new globalThis.Response(historicalRender, { headers });
+      return new globalThis.Response(historicalRenderPage("ja"), { headers });
     },
     overrideGlobalObjects: false,
   });
@@ -338,6 +365,8 @@ async function measure(engine, scene, directory) {
       const browser = await engine.connect(server.wsEndpoint());
       const page = await browser.newPage(options);
       const failures = [];
+      const assertNoFailures = () =>
+        assert.equal(failures.length, 0, failures.join("\n"));
       page.on("pageerror", (error) => failures.push(error.message));
       page.on("response", (response) => {
         if (response.status() >= 400)
@@ -345,16 +374,24 @@ async function measure(engine, scene, directory) {
             `HTTP ${response.status()} ${new URL(response.url()).pathname}`,
           );
       });
+      page.on("requestfailed", (request) => {
+        const type = request.resourceType();
+        if (requiredResources.has(type))
+          failures.push(
+            `Failed ${type} ${new URL(request.url()).pathname}: ${request.failure()?.errorText ?? "Unknown network error"}`,
+          );
+      });
       await page.addInitScript(
         ({ ready, readyText }) => {
           const win = globalThis;
           const observer = new win.MutationObserver(() => {
-            const target = win.document.querySelector(ready);
-            if (
-              !target ||
-              (readyText && !target.textContent.includes(readyText))
-            )
-              return;
+            const allReady = ready.every((selector) => {
+              const target = win.document.querySelector(selector);
+              return (
+                target && (!readyText || target.textContent.includes(readyText))
+              );
+            });
+            if (!allReady) return;
             observer.disconnect();
             win.controllerReadyMs = win.performance.now();
           });
@@ -372,6 +409,7 @@ async function measure(engine, scene, directory) {
         timeout: 10_000,
       });
       assert.equal(response?.status(), 200);
+      assertNoFailures();
       try {
         await page.waitForFunction(
           () => globalThis.controllerReadyMs > 0,
@@ -398,6 +436,7 @@ async function measure(engine, scene, directory) {
           controllerReadyMs: win.controllerReadyMs,
         };
       });
+      assertNoFailures();
       assert(
         timing.firstContentfulPaintMs > 0,
         "Missing first-contentful-paint",
@@ -414,7 +453,7 @@ async function measure(engine, scene, directory) {
         memory.push(await samplePss(server.process().pid));
         if (index < 2) await setTimeout(100);
       }
-      assert.deepEqual(failures, []);
+      assertNoFailures();
       return {
         version: browser.version(),
         ...timing,
