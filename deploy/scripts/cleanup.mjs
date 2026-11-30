@@ -31,8 +31,8 @@ import {
 const databasePath = required("DATABASE_PATH");
 const storageRoot = required("STORAGE_ROOT");
 const cleanupBatchSize = 100;
-const maxSourceBatches = 2;
-const sourceBacklogExitStatus = 75;
+const maxBatchesPerKind = 2;
+const cleanupFollowUpExitStatus = 75;
 const uploadRecoveryDeadline = "9999-12-31T23:59:59.999Z";
 const uploadRecoveryOwnerPrefix = "recovery:";
 const cleanupDeadline =
@@ -207,17 +207,9 @@ for (const row of selectDeletedProjectBatch.all(cleanupBatchSize)) {
 
 const cutoff = artifactAvailabilityCutoff({ retentionHours: artifactHours });
 const maxCleanupAttempts = 10;
-let draftPreviewsScheduled = 0;
-try {
-  const draftCutoff = new Date(
-    Date.parse(now) - draftHours * 3_600_000,
-  ).toISOString();
-  draftPreviewsScheduled = Number(
-    db
-      .prepare(
-        `
+const eligibleDraftPreviewsSql = `
     WITH terminal_drafts AS (
-      SELECT j.id,d.project_id,d.draft_version,j.created_at,
+      SELECT j.id,j.user_id,d.project_id,d.draft_version,j.created_at,
         COALESCE(j.completed_at,j.updated_at) AS finished_at,
         j.error_code,p.deleted_at AS project_deleted,
         (j.status='succeeded' AND EXISTS (
@@ -232,7 +224,7 @@ try {
       SELECT *,
         ROW_NUMBER() OVER (PARTITION BY project_id,usable_pdf ORDER BY draft_version DESC,created_at DESC,id DESC) AS kind_generation
       FROM terminal_drafts
-      WHERE project_deleted IS NULL AND error_code IS NOT 'DRAFT_SUPERSEDED' AND finished_at>?
+      WHERE project_deleted IS NULL AND error_code IS NOT 'DRAFT_SUPERSEDED' AND finished_at>:draftCutoff
     ), retained AS (
       SELECT *, ROW_NUMBER() OVER retention_order AS generation,
         SUM(bytes) OVER (retention_order ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_bytes
@@ -240,41 +232,50 @@ try {
       WINDOW retention_order AS (PARTITION BY project_id ORDER BY
         (usable_pdf=1 AND kind_generation=1) DESC,draft_version DESC,created_at DESC,id DESC)
     ), eligible AS (
-      SELECT id,finished_at FROM terminal_drafts
-        WHERE project_deleted IS NOT NULL OR error_code='DRAFT_SUPERSEDED' OR finished_at<=?
+      SELECT id,user_id,finished_at FROM terminal_drafts
+        WHERE project_deleted IS NOT NULL OR error_code='DRAFT_SUPERSEDED' OR finished_at<=:draftCutoff
       UNION ALL
-      SELECT id,finished_at FROM retained
+      SELECT id,user_id,finished_at FROM retained
         WHERE NOT (usable_pdf=1 AND kind_generation=1)
-          AND ((?>0 AND generation>?) OR (?>0 AND running_bytes>?))
+          AND ((:draftGenerations>0 AND generation>:draftGenerations)
+            OR (:draftProjectBytes>0 AND running_bytes>:draftProjectBytes))
     )
-    UPDATE jobs SET deletion_status='pending',deletion_next_attempt_at=NULL
-    WHERE id IN (
-      SELECT e.id FROM eligible e
-      WHERE NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=e.id AND l.expires_at>?)
-        AND NOT EXISTS (SELECT 1 FROM job_preview_requests q WHERE q.job_id=e.id AND q.status='running')
-      ORDER BY e.finished_at,e.id LIMIT 100
-    )
-  `,
+    SELECT e.id,e.user_id,e.finished_at FROM eligible e
+    WHERE NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=e.id AND l.expires_at>:now)
+      AND NOT EXISTS (SELECT 1 FROM job_preview_requests q WHERE q.job_id=e.id AND q.status='running')`;
+let draftPreviewsScheduled = 0;
+try {
+  draftPreviewsScheduled = Number(
+    db
+      .prepare(
+        `UPDATE jobs SET deletion_status='pending',deletion_next_attempt_at=NULL
+         WHERE id IN (
+           SELECT id FROM (${eligibleDraftPreviewsSql})
+           ORDER BY ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY finished_at,id),finished_at,id
+           LIMIT ${cleanupBatchSize}
+         )`,
       )
-      .run(
-        draftCutoff,
-        draftCutoff,
-        draftGenerations,
-        draftGenerations,
-        draftProjectBytes,
-        draftProjectBytes,
-        now,
-      ).changes,
+      .run(draftCleanupParameters(Date.parse(now))).changes,
   );
 } catch (error) {
   recordFailure("draft-preview-gc", "draft-jobs", error);
 }
 const selectJobBatch = db.prepare(
-  `SELECT j.id FROM jobs j WHERE ${jobCleanupEligibleSql}
-  ORDER BY COALESCE(j.deletion_next_attempt_at,j.completed_at,j.updated_at),j.id LIMIT ?`,
+  `WITH eligible AS (
+     SELECT j.id, j.user_id, j.deletion_status='deleting' AS interrupted,
+       COALESCE(j.deletion_next_attempt_at,j.completed_at,j.updated_at) AS ready_at
+     FROM jobs j WHERE ${jobCleanupEligibleSql}
+   ), ranked AS (
+     SELECT id, ready_at, ROW_NUMBER() OVER (
+       PARTITION BY user_id ORDER BY interrupted DESC,ready_at,id
+     ) AS owner_position
+     FROM eligible
+   )
+   SELECT id FROM ranked ORDER BY owner_position,ready_at,id LIMIT ?`,
 );
 let jobsProcessed = 0;
 let artifactsDeleted = 0;
+let jobCleanupMadeProgress = false;
 for await (const record of cleanupCandidates(() =>
   selectJobBatch.all({ cutoff, now }, cleanupBatchSize),
 )) {
@@ -339,22 +340,26 @@ for await (const record of cleanupCandidates(() =>
       ).run(now, now, String(source.source_id));
     db.exec("COMMIT");
     artifactsDeleted += 1;
+    jobCleanupMadeProgress = true;
   } catch (error) {
     if (db.isTransaction) db.exec("ROLLBACK");
     try {
       const attempt = cleanupAttempt("jobs", id),
         retry = attempt < maxCleanupAttempts;
-      db.prepare(
-        `UPDATE jobs SET status=COALESCE(render_status,status),deletion_status=?,
+      const deferred = db
+        .prepare(
+          `UPDATE jobs SET status=COALESCE(render_status,status),deletion_status=?,
            deletion_error=?,deletion_next_attempt_at=?,updated_at=?
            WHERE id=? AND status='deleting' AND deletion_status='deleting'`,
-      ).run(
-        retry ? "retry" : "failed",
-        errorMessage(error),
-        retry ? nextRetry(attempt) : null,
-        now,
-        id,
-      );
+        )
+        .run(
+          retry ? "retry" : "failed",
+          errorMessage(error),
+          retry ? nextRetry(attempt) : null,
+          now,
+          id,
+        );
+      if (deferred.changes === 1) jobCleanupMadeProgress = true;
     } catch (recordError) {
       recordFailure("job-failure-record", id, recordError);
     }
@@ -385,10 +390,7 @@ const claimSources = db.prepare(
      SELECT id FROM ranked ORDER BY owner_position,eligible_at,id LIMIT :batchSize
    ) RETURNING id,storage_key`,
 );
-for await (const record of cleanupCandidates(
-  claimSourceBatch,
-  maxSourceBatches,
-)) {
+for await (const record of cleanupCandidates(claimSourceBatch)) {
   sourcesProcessed += 1;
   const id = String(record.id),
     storageKey = String(record.storage_key);
@@ -546,11 +548,34 @@ try {
   recordFailure("audit-prune", "audit_logs", error);
 }
 let cleanupBacklog = null;
+let jobCleanupFollowUp = false;
 let sourceCleanupFollowUp = false;
 try {
   cleanupBacklog = readCleanupBacklog(db, artifactHours);
 } catch (error) {
   recordFailure("cleanup-backlog", "jobs-and-sources", error);
+}
+// Check for a follow-up only after a Job leaves the claimable backlog.
+if (jobCleanupMadeProgress) {
+  try {
+    const checkedAt = Date.now();
+    jobCleanupFollowUp =
+      db
+        .prepare(`SELECT 1 FROM jobs j WHERE ${jobCleanupEligibleSql} LIMIT 1`)
+        .get({
+          now: new Date(checkedAt).toISOString(),
+          cutoff: artifactAvailabilityCutoff({
+            retentionHours: artifactHours,
+            now: checkedAt,
+          }),
+        }) !== undefined ||
+      (draftPreviewsScheduled === cleanupBatchSize &&
+        db
+          .prepare(`${eligibleDraftPreviewsSql} LIMIT 1`)
+          .get(draftCleanupParameters(checkedAt)) !== undefined);
+  } catch (error) {
+    recordFailure("job-follow-up", "job-backlog", error);
+  }
 }
 // Recheck with backup coordination so a backup-only backlog cannot keep
 // restarting cleanup. An unproductive pass falls back to the hourly timer.
@@ -581,6 +606,7 @@ console.log(
     sourcesProcessed,
     budgetStopped,
     cleanupBacklog,
+    jobCleanupFollowUp,
     sourceCleanupFollowUp,
     artifactsDeleted,
     deletedProjectsScrubbed,
@@ -604,10 +630,12 @@ console.log(
 );
 db.close();
 if (
-  sourceCleanupFollowUp &&
-  process.argv.includes("--schedule-source-follow-up")
+  ((jobCleanupFollowUp || sourceCleanupFollowUp) &&
+    process.argv.includes("--schedule-cleanup-follow-up")) ||
+  (sourceCleanupFollowUp &&
+    process.argv.includes("--schedule-source-follow-up"))
 )
-  process.exitCode = sourceBacklogExitStatus;
+  process.exitCode = cleanupFollowUpExitStatus;
 
 function required(name) {
   const value = process.env[name];
@@ -618,10 +646,22 @@ function positive(name, fallback) {
   return positiveIntegerEnvironment(process.env, name, fallback);
 }
 
-async function* cleanupCandidates(loadBatch, maxBatches = Infinity) {
+function draftCleanupParameters(timestamp) {
+  return {
+    now: new Date(timestamp).toISOString(),
+    draftCutoff: artifactAvailabilityCutoff({
+      retentionHours: draftHours,
+      now: timestamp,
+    }),
+    draftGenerations,
+    draftProjectBytes,
+  };
+}
+
+async function* cleanupCandidates(loadBatch) {
   for (
     let batches = 0;
-    batches < maxBatches && performance.now() < cleanupDeadline;
+    batches < maxBatchesPerKind && performance.now() < cleanupDeadline;
     batches++
   ) {
     const batch = await loadBatch();

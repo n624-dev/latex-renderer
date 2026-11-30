@@ -161,16 +161,30 @@ Sources that are eligible in the database but delayed by backup coordination.
 When the count is zero, the oldest wait is `null`. If the cleanup run cannot
 read the backlog, it logs a partial result with `cleanupBacklog: null`.
 
-Each run processes up to two Source batches of 100 and stops starting batches
-at the `CLEANUP_MAX_RUN_SECONDS` deadline (600 seconds by default). It finishes
-any batch already claimed. Each batch takes a turn across owners before taking
-more Sources from any one owner. Within each owner's queue, it resumes
-interrupted deletions first and then takes the oldest eligible Sources.
-When deletion made progress and reclaimable Sources remain, cleanup logs
-`sourceCleanupFollowUp: true` and systemd starts another pass after one minute.
-The hourly timer also covers work waiting on backup coordination or a future
-retry. A direct script invocation returns its usual status unless invoked with
-`--schedule-source-follow-up`, which returns 75 when a follow-up is due.
+Each run processes up to two Job batches and two Source batches, with up to 100
+items per batch. Cleanup stops starting batches at the `CLEANUP_MAX_RUN_SECONDS`
+deadline (600 seconds by default) and finishes any batch it has started. Each
+batch takes a turn across owners before taking more items from any one owner.
+Within each owner's queue, interrupted deletions take precedence over other
+eligible items.
+
+When deletion made progress and reclaimable items of the same kind remain,
+cleanup sets `jobCleanupFollowUp` or `sourceCleanupFollowUp` in its completion log.
+Moving a Job to a scheduled retry or terminal deletion failure counts as progress.
+The systemd service uses `--schedule-cleanup-follow-up` to return status 75 in
+either case and arm `latex-renderer-cleanup-follow-up.timer` for one minute.
+This timer requires the hourly cleanup timer to be active. Update recovery stops
+the hourly timer and cancels any pending follow-up before checking for running or
+queued cleanup. The hourly timer also covers work waiting on backup coordination,
+active leases or a future retry. Direct invocations opt in to status 75 with
+`--schedule-cleanup-follow-up`. The legacy `--schedule-source-follow-up` option
+still returns 75 for Source follow-ups.
+
+Each pass marks up to 100 eligible Draft previews for deletion, taking a turn
+across owners before selecting more from the same owner. A full Draft batch can
+trigger a Job follow-up even when all marked Jobs were deleted during that pass.
+The Job backlog counts Draft previews once marked for deletion or eligible under
+the general artifact retention policy.
 
 Completed-Source request deduplication is remembered for a fixed 24 hours in
 Web/Internal API; an unfinished upload reservation still lasts ten minutes.
