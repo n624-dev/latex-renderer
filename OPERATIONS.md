@@ -161,6 +161,17 @@ Sources that are eligible in the database but delayed by backup coordination.
 When the count is zero, the oldest wait is `null`. If the cleanup run cannot
 read the backlog, it logs a partial result with `cleanupBacklog: null`.
 
+Each run processes up to two Source batches of 100 and stops starting batches
+at the `CLEANUP_MAX_RUN_SECONDS` deadline (600 seconds by default). It finishes
+any batch already claimed. Each batch takes a turn across owners before taking
+more Sources from any one owner. Within each owner's queue, it resumes
+interrupted deletions first and then takes the oldest eligible Sources.
+When deletion made progress and reclaimable Sources remain, cleanup logs
+`sourceCleanupFollowUp: true` and systemd starts another pass after one minute.
+The hourly timer also covers work waiting on backup coordination or a future
+retry. A direct script invocation returns its usual status unless invoked with
+`--schedule-source-follow-up`, which returns 75 when a follow-up is due.
+
 Completed-Source request deduplication is remembered for a fixed 24 hours in
 Web/Internal API; an unfinished upload reservation still lasts ten minutes.
 Replay does not renew either deadline or pin Source bytes. Expired request keys

@@ -92,7 +92,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `PATCH`                    | `/api/v1/projects/{projectId}/document-state/conditions`     | 指定版の文書条件を更新 |
 | `POST`                     | `/api/v1/projects/{projectId}/document-state/adoption`       | 採用版を設定または解除 |
 | `GET` / `POST`             | `/api/v1/projects/{projectId}/pdf-reviews`                   | Project の PDF 確認記録を一覧表示または追加 |
-| `GET`                      | `/api/v1/projects/{projectId}/storage-usage`                 | Project の保存量とアカウント上限を取得 |
+| `GET`                      | `/api/v1/projects/{projectId}/storage-usage`                 | Project の保存量、所有者が参照できる Source の保持元、アカウント上限を取得 |
 | `POST`                     | `/api/v1/projects/{projectId}/revision-protection`           | 保存版の明示的な保護を設定または解除 |
 | `POST`                     | `/api/v1/projects/{projectId}/revision-cleanup/plan`         | 指定した保存版の整理を計画 |
 | `POST`                     | `/api/v1/projects/{projectId}/revision-cleanup/apply`        | 現在の計画ハッシュで保存版を整理。同じ選択とハッシュを24時間以内に再送すると元の結果を取得 |

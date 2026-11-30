@@ -28,6 +28,7 @@ security:
 paths:
   /session:
     get:
+      x-admin-cli: { reason: Browser session and CSRF credentials }
       summary: Establish or inspect the provider-neutral browser session
       security:
         - browserSession: []
@@ -40,14 +41,18 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /me:
     get:
+      x-admin-cli: { reason: Browser identity bootstrap }
       summary: Return the authenticated administrator
       responses:
         "200":
           description: "Administrator identity"
           content: { application/json: { schema: { type: object, required: [userId, displayName, role], properties: { userId: { type: string }, displayName: { type: string }, role: { $ref: "#/components/schemas/Role" }, displayLocale: { type: string } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /users:
     get:
+      x-admin-cli: [users list]
       summary: List users
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -56,9 +61,13 @@ paths:
       responses:
         "200":
           description: "Users"
-          content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/User" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean }, total: { type: integer, minimum: 0 } } } } }
+          content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/User" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean }, total: { type: integer, minimum: 0 } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
     post:
+      x-admin-cli: [users create]
       summary: Create a user with an explicit external identity or local credential
       requestBody:
         required: true
@@ -73,11 +82,13 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Id"
     get:
+      x-admin-cli: [users get]
       summary: Get a user
       responses:
         "200": { description: "User", content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
+      x-admin-cli: [users update]
       summary: Update optional email, display name, or role
       requestBody:
         required: true
@@ -98,6 +109,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /users/{id}/enable:
     post:
+      x-admin-cli: [users enable]
       summary: Enable a user
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
@@ -105,6 +117,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /users/{id}/disable:
     post:
+      x-admin-cli: [users disable]
       summary: Disable a user
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
@@ -113,6 +126,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /users/{id}/identities/{identityId}/unlink:
     post:
+      x-admin-cli: [users unlink-identity]
       summary: Unlink a provisioned external identity and revoke the user's sessions
       description: Owner-only. Email attributes never cause automatic relinking.
       parameters:
@@ -138,6 +152,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /users/{id}/password:
     post:
+      x-admin-cli: [users set-password]
       summary: Replace a local login credential and revoke the user's sessions
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
@@ -159,6 +174,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /service-accounts:
     get:
+      x-admin-cli: [service-accounts list]
       summary: List service accounts
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -167,9 +183,13 @@ paths:
       responses:
         "200":
           description: "Service accounts"
-          content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/ServiceAccount" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean }, total: { type: integer, minimum: 0 } } } } }
+          content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/ServiceAccount" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean }, total: { type: integer, minimum: 0 } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
     post:
+      x-admin-cli: [service-accounts create]
       summary: Create a service account
       requestBody:
         required: true
@@ -183,11 +203,13 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Id"
     get:
+      x-admin-cli: [service-accounts get]
       summary: Get a service account
       responses:
         "200": { description: "Service account", content: { application/json: { schema: { $ref: "#/components/schemas/ServiceAccount" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
+      x-admin-cli: [service-accounts update]
       summary: Update a service account
       requestBody:
         required: true
@@ -198,12 +220,14 @@ paths:
         "200": { description: "Updated", content: { application/json: { schema: { type: object, required: [id, updated], properties: { id: { type: string }, updated: { const: true } } } } } }
         default: { $ref: "#/components/responses/Error" }
     delete:
+      x-admin-cli: [service-accounts delete]
       summary: Disable a service account and revoke all related API keys
       responses:
         "204": { description: Disabled and keys revoked }
         default: { $ref: "#/components/responses/Error" }
   /service-accounts/{id}/enable:
     post:
+      x-admin-cli: [service-accounts enable]
       summary: Enable a service account
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
@@ -211,6 +235,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /service-accounts/{id}/disable:
     post:
+      x-admin-cli: [service-accounts disable]
       summary: Disable a service account
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
@@ -218,6 +243,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /service-accounts/{id}/api-keys:
     post:
+      x-admin-cli: [api-keys create]
       summary: Issue an API key for a service account
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
@@ -226,10 +252,12 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CreateApiKey" }
       responses:
-        "201": { description: "Key issued. The secret is returned only once.", content: { application/json: { schema: { $ref: "#/components/schemas/IssuedKey" } } } }
+        "201": { $ref: "#/components/responses/IssuedApiKey" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api-keys:
     get:
+      x-admin-cli: [api-keys list]
       summary: List API keys without secrets
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -242,6 +270,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /api-keys/{id}:
     get:
+      x-admin-cli: [api-keys get]
       summary: Get API key metadata
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
@@ -249,6 +278,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /api-keys/{id}/revoke:
     post:
+      x-admin-cli: [api-keys revoke]
       summary: Revoke an API key
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
@@ -256,15 +286,18 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /api-keys/{id}/rotate:
     post:
+      x-admin-cli: [api-keys rotate]
       summary: Rotate an API key and revoke the previous key
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "201":
           description: "New key issued once"
           content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/IssuedKey" }, { type: object, required: [replaces], properties: { replaces: { type: string } } }] } } }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /jobs:
     get:
+      x-admin-cli: [jobs list]
       summary: List render jobs
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -276,9 +309,11 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/AdminPage" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid cursor or page size" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/render-targets:
     get:
+      x-admin-cli: [jobs render-targets, sources create]
       summary: List active render identities available to administrators
       description: Requires an administrator session or an admin API key with `admin:jobs:write`. Returns identifiers and labels only. API key secrets and hashes are never returned.
       responses:
@@ -297,6 +332,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/render-tickets:
     post:
+      x-admin-cli: { reason: Web submits directly from a ZIP or from a Source selected in the UI }
       summary: Create a render job from a ZIP upload or retained Source
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new Job returns 201 and an idempotent replay returns 200. The ZIP size is in bytes and is bounded by the deployment's maxUploadBytes, which defaults to 20971520. Only ZIP-based requests include upload credentials.
       parameters:
@@ -320,6 +356,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/source-tickets:
     post:
+      x-admin-cli: [sources create]
       summary: Reserve or reuse a Source for administrator registration and rendering
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. The selected render key identifies the Source owner and uploader. The ZIP size in bytes is bounded by the deployment's maxUploadBytes, which defaults to 20971520. A replay or reuse returns 200 and a new reservation returns 201.
       parameters:
@@ -342,6 +379,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/source-refs:
     post:
+      x-admin-cli: { reason: Web hands off a Source from the Jobs workflow }
       summary: Issue a Remote MCP reference for a completed Source using the selected render identity
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. The selected render identity must own the Source.
       parameters:
@@ -366,6 +404,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/bulk-delete:
     post:
+      x-admin-cli: [jobs bulk-delete]
       summary: Mark up to 100 terminal jobs for deletion
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -391,6 +430,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Id"
     get:
+      x-admin-cli: [jobs get]
       summary: Get a render job
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       responses:
@@ -408,6 +448,7 @@ paths:
         "404": { $ref: "#/components/responses/Error", description: "Job not found" }
         default: { $ref: "#/components/responses/Error" }
     delete:
+      x-admin-cli: [jobs delete]
       summary: Mark a terminal render job for deletion
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -419,6 +460,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/cancel:
     post:
+      x-admin-cli: [jobs cancel]
       summary: Request cancellation
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -440,6 +482,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/retry:
     post:
+      x-admin-cli: [jobs retry]
       summary: Retry a terminal job
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new retry returns 202 and an idempotent replay returns 200.
       parameters:
@@ -458,6 +501,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/access-ticket:
     post:
+      x-admin-cli: { reason: Web delegates temporary access to a result }
       summary: Issue a fresh short-lived ticket for an existing render job
       description: Requires an administrator session with CSRF protection or an admin API key with both `admin:jobs:read` and `admin:jobs:write`. Protect the returned bearer ticket as a credential.
       parameters:
@@ -472,6 +516,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/retry-svg:
     post:
+      x-admin-cli: [jobs retry-svg]
       summary: Retry SVG generation using the PDF from an existing job
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -498,6 +543,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/artifacts/{path}:
     get:
+      x-admin-cli: [jobs download]
       summary: Download a retained Job artifact with administrator authorization
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -530,6 +576,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/archive:
     get:
+      x-admin-cli: [jobs download]
       summary: Stream all retained Job artifacts as a ZIP archive
       description: Requires an administrator session or an admin API key with `admin:jobs:read`. The archive is assembled as a bounded stream; artifacts are not aggregated in browser or server memory.
       parameters:
@@ -544,6 +591,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/previews/{name}:
     get:
+      x-admin-cli: [jobs download]
       summary: View a retained page preview inline
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -568,6 +616,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /sources:
     get:
+      x-admin-cli: [sources list]
       summary: List retained Sources with jobCount and latestJob for each Source
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -578,11 +627,13 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/AdminPage" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid cursor or page size" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
     get:
+      x-admin-cli: [sources get]
       summary: Get Source paths, entrypoints, retention, and related Jobs
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -598,6 +649,7 @@ paths:
         "404": { $ref: "#/components/responses/Error", description: "Source not found" }
         default: { $ref: "#/components/responses/Error" }
     delete:
+      x-admin-cli: [sources delete]
       summary: Delete an unreferenced retained Source
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -609,6 +661,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}/render:
     post:
+      x-admin-cli: [sources render, sources create]
       summary: Create a Job from an existing Source and selected entrypoint
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new Job returns 201 and an idempotent replay returns 200.
       parameters:
@@ -632,6 +685,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}/source-ref:
     post:
+      x-admin-cli: [sources reference]
       summary: Issue a short-lived Remote MCP reference for a retained Source
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -650,6 +704,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/state:
     get:
+      x-admin-cli: [tex status]
       summary: Read persisted desired, current, previous, and active TeX image state
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       responses:
@@ -660,6 +715,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/images:
     get:
+      x-admin-cli: [tex images]
       summary: List available Daily and Weekly GHCR image selectors
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       responses:
@@ -668,6 +724,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/languages:
     get:
+      x-admin-cli: [tex languages, tex apply]
       summary: List TeX Live language collections in the shared country-aware order
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*). The server uses its detected country or the persisted country override for ordering only; no language is automatically selected. If live catalog discovery fails, the response sets catalogUnavailable=true and returns persisted choices only.
       responses:
@@ -681,6 +738,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/country:
     post:
+      x-admin-cli: [tex country set, tex country clear]
       summary: Set or clear the persisted country override used for language ordering
       description: Requires admin:tex-environment:write (or emergency compatibility scope admin:*). This changes ordering only, not the active runtime.
       requestBody:
@@ -701,6 +759,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/apply:
     post:
+      x-admin-cli: [tex apply]
       summary: Build, validate, and transactionally activate a TeX runtime from a clean selected base
       description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -709,11 +768,14 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/TexEnvironmentApply" }
       responses:
-        "202": { description: "Image operation accepted", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "202": { $ref: "#/components/responses/AcceptedOperation", description: "Image operation accepted" }
         "409": { $ref: "#/components/responses/Error", description: "Another image operation is active" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/operations/{id}:
     get:
+      x-admin-cli: [tex operation, tex apply, tex rollback, tex revalidate, tex cleanup, tex refresh]
       summary: Read image operation progress and retained log output
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -723,6 +785,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/inventory/{kind}:
     get:
+      x-admin-cli: [tex packages, tex fonts]
       summary: Search the current runtime package or font inventory
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       parameters:
@@ -738,6 +801,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/rollback:
     post:
+      x-admin-cli: [tex rollback]
       summary: Validate and activate the previous known-good runtime
       description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -746,10 +810,11 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/AdminMutationReasonRequest" }
       responses:
-        "202": { description: "Rollback operation accepted", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "202": { $ref: "#/components/responses/AcceptedOperation", description: "Rollback operation accepted" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/revalidate:
     post:
+      x-admin-cli: [tex revalidate]
       summary: Re-run production-equivalent validation for the current runtime
       description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -758,10 +823,11 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/AdminMutationReasonRequest" }
       responses:
-        "202": { description: "Revalidation operation accepted", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "202": { $ref: "#/components/responses/AcceptedOperation", description: "Revalidation operation accepted" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/cleanup:
     post:
+      x-admin-cli: [tex cleanup]
       summary: Remove safe unused locally derived images while preserving current and previous runtimes/bases
       description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -770,10 +836,11 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/AdminMutationReasonRequest" }
       responses:
-        "202": { description: "Cleanup operation accepted", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "202": { $ref: "#/components/responses/AcceptedOperation", description: "Cleanup operation accepted" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/refresh:
     post:
+      x-admin-cli: [tex refresh]
       summary: Follow a newer validated latest image when automatic following is enabled
       description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -782,10 +849,11 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/AdminMutationReasonRequest" }
       responses:
-        "202": { description: "Refresh operation accepted", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "202": { $ref: "#/components/responses/AcceptedOperation", description: "Refresh operation accepted" }
         default: { $ref: "#/components/responses/Error" }
   /updates/state:
     get:
+      x-admin-cli: [update status]
       summary: Read installed, available, previous, and active application update state
       description: >-
         Requires admin:update:read (or emergency compatibility scope admin:*).
@@ -804,6 +872,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /updates/check:
     post:
+      x-admin-cli: [update check]
       summary: Check and verify an immutable stable GitHub Release
       description: Requires admin:update:read (or emergency compatibility scope admin:*).
       requestBody:
@@ -818,6 +887,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /updates/policy:
     post:
+      x-admin-cli: [update policy]
       summary: Select notification-only or opt-in automatic stable application updates
       description: Requires admin:update:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -839,6 +909,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /updates/refresh:
     post:
+      x-admin-cli: [update refresh]
       summary: Check the stable channel and start an update only when automatic mode is enabled
       description: Requires admin:update:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -853,6 +924,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /updates/apply:
     post:
+      x-admin-cli: [update apply]
       summary: Download, verify, stage, and transactionally deploy an immutable application release
       description: Requires admin:update:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -862,12 +934,15 @@ paths:
             schema:
               { $ref: "#/components/schemas/ApplicationUpdateApplyRequest" }
       responses:
-        "202": { description: "Application update operation accepted", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "202": { $ref: "#/components/responses/AcceptedOperation", description: "Application update operation accepted" }
         "409": { $ref: "#/components/responses/Error", description: "A conflicting host mutation or Updater activation is active" }
         "503": { $ref: "#/components/responses/Error", description: "Update state could not be saved or requires recovery" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /updates/rollback:
     post:
+      x-admin-cli: [update rollback]
       summary: Back up current state and redeploy the previous known-good application release
       description: Requires admin:update:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -876,12 +951,13 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/AdminMutationReasonRequest" }
       responses:
-        "202": { description: "Application rollback operation accepted", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "202": { $ref: "#/components/responses/AcceptedOperation", description: "Application rollback operation accepted" }
         "409": { $ref: "#/components/responses/Error", description: "A conflicting host mutation or Updater activation is active" }
         "503": { $ref: "#/components/responses/Error", description: "Update state could not be saved or requires recovery" }
         default: { $ref: "#/components/responses/Error" }
   /updates/operations/{id}:
     get:
+      x-admin-cli: [update operation, update apply, update rollback]
       summary: Read application update progress and retained redacted log output
       description: >-
         Requires admin:update:read (or emergency compatibility scope admin:*).
@@ -900,6 +976,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /system/status:
     get:
+      x-admin-cli: [system status, worker status, maintenance status]
       summary: Read system status
       description: >-
         rendering.queues reports depth and oldestWaitMs for render, pdfInspection,
@@ -918,6 +995,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /system/config:
     get:
+      x-admin-cli: [system config]
       summary: Read effective limits and their configuration sources
       description: SQLite overrides take precedence over host values. The response includes stored overrides in items and resolved limits in effective.
       responses:
@@ -927,6 +1005,7 @@ paths:
         "409": { $ref: "#/components/responses/Error", description: "A stored limit is invalid" }
         default: { $ref: "#/components/responses/Error" }
     patch:
+      x-admin-cli: [system config set]
       summary: Update a mutable limit
       requestBody:
         required: true
@@ -940,6 +1019,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /system/config/reset:
     post:
+      x-admin-cli: [system config reset]
       summary: Clear a runtime setting override
       description: >-
         Requires admin:system:write. Only an owner can reset a limit to a
@@ -964,6 +1044,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /system/maintenance/enable:
     post:
+      x-admin-cli: [maintenance enable]
       summary: Enable maintenance mode
       requestBody:
         required: true
@@ -975,12 +1056,14 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /system/maintenance/disable:
     post:
+      x-admin-cli: [maintenance disable]
       summary: Disable maintenance mode
       responses:
         "200": { description: "Mode updated", content: { application/json: { schema: { type: object, required: [mode], properties: { mode: { const: normal } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /system/ticket-keys:
     get:
+      x-admin-cli: [ticket-keys list]
       summary: List active and verification-only ticket signing key identifiers
       responses:
         "200":
@@ -989,6 +1072,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /system/ticket-keys/{kid}/revoke:
     post:
+      x-admin-cli: [ticket-keys revoke]
       summary: Revoke a ticket signing key identifier
       parameters:
         - in: path
@@ -1016,6 +1100,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /worker/{action}:
     post:
+      x-admin-cli: [worker pause, worker resume, worker drain]
       summary: Pause, resume, or drain the worker
       parameters:
         - in: path
@@ -1023,10 +1108,21 @@ paths:
           required: true
           schema: { type: string, enum: [pause, resume, drain] }
       responses:
-        "200": { description: "Worker mode updated", content: { application/json: { schema: { type: object, required: [mode], properties: { mode: { enum: [running, paused, draining] } } } } } }
+        "200":
+          description: Worker mode updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode]
+                properties:
+                  mode: { type: string, enum: [running, paused, draining] }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /backups/status:
     get:
+      x-admin-cli: [backup status]
       summary: Get the encrypted backup and verification status
       description: Requires an owner session or an owner's admin API key with `admin:system:read`.
       responses:
@@ -1040,6 +1136,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /backups/create:
     post:
+      x-admin-cli: [backup create]
       summary: Request an encrypted backup
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`. Poll backup status to confirm completion.
       parameters:
@@ -1055,6 +1152,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /backups/verify:
     post:
+      x-admin-cli: [backup verify]
       summary: Request verification of the latest completed backup
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`. Poll backup status for the verification result.
       parameters:
@@ -1070,6 +1168,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /backups/retention:
     get:
+      x-admin-cli: [backup retention]
       summary: Get local backup retention status or preview proposed limits
       description: Requires an owner session or an owner's admin API key with `admin:system:read`. Supply all three query parameters together to preview a policy. This request leaves the saved policy and archives untouched.
       parameters:
@@ -1093,6 +1192,7 @@ paths:
         "503": { $ref: "#/components/responses/Error", description: "Backup control is unavailable" }
         default: { $ref: "#/components/responses/Error" }
     post:
+      x-admin-cli: [backup retention set]
       summary: Confirm local backup retention limits and run pruning
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`. Use GET to review the proposed deletion list and warnings, then send its preview token. The token may be omitted when the deletion list is empty. The policy stays saved if immediate pruning fails.
       parameters:
@@ -1130,6 +1230,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /audit-logs:
     get:
+      x-admin-cli: [audit list]
       summary: Search and page audit log entries
       parameters:
         - {
@@ -1153,8 +1254,10 @@ paths:
           description: "Audit log page with items, page, pageSize, total, and totalPages"
           content: { application/json: { schema: { type: object, required: [items, page, pageSize, total, totalPages],
              properties: { items: { type: array, items: { type: object, required: [action, result], properties: { action: { type: string },
-             result: { type: string } } } }, page: { type: integer, minimum: 0 }, pageSize: { type: integer, minimum: 0 },
+             result: { type: string } } } }, page: { type: integer, minimum: 1 }, pageSize: { type: integer, minimum: 1 },
              total: { type: integer, minimum: 0 }, totalPages: { type: integer, minimum: 0 } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 components:
   parameters:
@@ -1190,6 +1293,16 @@ components:
     Error:
       description: Admin request failed
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    IssuedApiKey:
+      description: New key issued once
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/IssuedKey" }
+    AcceptedOperation:
+      description: Accepted operation with an ID for polling
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ManagerOperation" }
     AdminPage:
       description: Cursor-paginated items and total matching count
       content:
@@ -1270,18 +1383,18 @@ components:
     IssuedKey:
       { type: object, required: [id, prefix, apiKey], properties: { id: { type: string }, prefix: { type: string }, apiKey: { type: string } } }
     User:
-      { type: object, required: [id, display_name, role, status, email, identities, credential], properties: { id: { type: string },
+      { type: object, required: [id, display_name, role, status, email, identities, credential, created_at], properties: { id: { type: string },
          display_name: { type: string }, role: { $ref: "#/components/schemas/Role" }, status: { type: string }, email: { type: [string,
-         "null"] }, identities: { type: array, items: { type: object } }, credential: { type: [object, "null"] } } }
+         "null"] }, identities: { type: array, items: { type: object } }, credential: { type: [object, "null"] }, created_at: { type: string } } }
     ServiceAccount:
-      { type: object, required: [id, owner_user_id, name, client_type, status], properties: { id: { type: string }, owner_user_id: { type: string }, name: { type: string }, client_type: { type: string }, status: { type: string } } }
+      { type: object, required: [id, owner_user_id, name, client_type, status, created_at], properties: { id: { type: string }, owner_user_id: { type: string }, name: { type: string }, client_type: { type: string }, status: { type: string }, created_at: { type: string } } }
     ApiKey:
       { type: object, required: [id, service_account_id, name, prefix, kind], properties: { id: { type: string }, service_account_id: { type: string }, name: { type: string }, prefix: { type: string }, kind: { type: string } } }
     ManagerOperation:
       type: object
       required: [id, type, status, startedAt, finishedAt, error]
       properties:
-        id: { type: string }
+        id: { type: string, minLength: 1 }
         type: { type: string }
         status: { type: string }
         startedAt: { type: string, format: date-time }

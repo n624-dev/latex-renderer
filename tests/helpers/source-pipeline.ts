@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
 import { ApiKeyService } from "@latex-renderer/auth";
+import type { RenderApiScope } from "../../packages/contracts/src/index.js";
 import { RendererDatabase } from "@latex-renderer/database";
 import { TicketService } from "@latex-renderer/ticket";
 import {
@@ -49,9 +50,9 @@ export async function sourcePipelineFixture(
   overrides: Partial<ResourceLimits> = {},
   options: {
     lazyPreviews?: boolean;
+    authoringScopes?: readonly RenderApiScope[];
     maxUserStorageBytes?: number;
     inProcess?: boolean;
-    authoringScopes?: readonly string[];
     authoringRuntime?: string;
     listenForHttp?: boolean;
     sameOriginUploads?: boolean;
@@ -316,12 +317,12 @@ export async function sourcePipelineFixture(
       tickets,
       rendererPublicUrl: options.sameOriginUploads ? origin : rendererOrigin,
       rendererVersion: options.authoringRuntime ?? "pipeline-test",
-      ...(options.authoringScopes && {
-        storageRoot: storage,
-        environmentRoot: root,
-      }),
       maxUploadBytes: limits.maxUploadBytes,
       sourceLimits: limits,
+      ...(options.authoringScopes && {
+        storageRoot: storage,
+        environmentRoot: join(root, "environment"),
+      }),
       maxOutputBytes: 1024 * 1024,
       maxQueueLength: 20,
       maxUserStorageBytes,
@@ -497,12 +498,12 @@ export async function sourcePipelineFixture(
     );
     return {
       root,
-      rendererOrigin,
-      internalFetch: (request: Request) => internal.fetch(request),
       config,
       database,
       storage,
       origin,
+      rendererOrigin,
+      internalFetch: (request: Request) => internal.fetch(request),
       token: tokens[0],
       client,
       sibling,

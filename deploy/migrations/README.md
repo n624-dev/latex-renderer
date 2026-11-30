@@ -1,28 +1,29 @@
 # Database migrations
 
 Application startup applies pending migrations through `RendererDatabase.migrate()`.
-The server reads the numbered SQL files for migrations 2 and later.
-The signed server bundle includes these files. The server owns the transaction
-and checks `schema_migrations` while holding the write lock. Migrations 12 and
-14 check for columns already present in the bootstrap schema.
-
-Version 1 still has a separate startup bootstrap. For 15 and 16, TypeScript
-checks compatibility and derives the bootstrap columns and migration statements
-from the numbered files. Use the application preflight for partially initialized
-databases or databases that were restored with older schema markers. The
-numbered SQL remains available for manual inspection and compatibility tests.
+The numbered SQL files are the source for the startup bootstrap and all
+subsequent migrations. The signed server bundle includes these files for runtime
+use, manual inspection and compatibility tests. For versions 002 and later,
+the server owns the transaction and checks `schema_migrations` while holding the
+write lock. Use the application preflight for partially initialized databases
+or databases restored with older schema markers.
 
 ## Legacy bootstrap and migration parity
 
 Startup runs `schemaSql` from `packages/database/src/schema.ts` before
-`applyDatabaseMigrations`. Both bootstrap forms record version 1 and seed
-`maintenance_mode`. Numbered `001` is the original schema. Startup also creates
-missing Sources, Remote MCP and Projects tables and their indexes. It derives the
-Projects definitions from 005, the OAuth authorization security version from
-012, and the revision output column from 014. It creates fresh `users` with the
-migration 2 layout. Existing tables keep their layouts
-until a migration alters or rebuilds them. The startup bootstrap creates Sources
-with the upload columns and fresh API keys with `kind`.
+`applyDatabaseMigrations`. It derives connection settings, base tables and
+indexes, the version 1 marker and the `maintenance_mode` seed from 001. Startup
+uses its historical idempotent statements and runs them without the standalone
+`BEGIN IMMEDIATE` wrapper. It reproduces the historical startup DDL formatting
+because SQLite stores that text in `sqlite_master`.
+
+When tables are missing, startup uses the `users` layout and partial unique
+subject index from 002, Sources from 003, Remote MCP from 004 and Projects from
+005. Jobs indexes that require later columns are installed by those migrations.
+Startup gets the OAuth authorization code security version from 012, the
+revision outputs column from 014, the Sources upload columns from 015 and
+`api_keys.kind` from 016. Existing tables keep their layouts until a migration
+alters or rebuilds them.
 
 | Version | Historical runtime and numbered SQL                                                                                                                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -46,9 +47,10 @@ transaction to the caller. Runtime strips standalone transaction and connection
 directives, so the standalone 30-second busy timeout in 002, 007 and 012 leaves
 the application's connection timeout unchanged.
 
-The SQLite fixtures in `tests/database-migrations.test.ts` compare normalized
-`sqlite_master` at the historical checkpoints and through 016 after startup
-bootstrap. They also compare the bytes sent to SQLite for 005–007 against
+The SQLite fixtures in `tests/database-migrations.test.ts` pin the exact
+`sqlite_master` text from the original startup bootstrap and compare normalized
+schemas at the historical checkpoints and through 016 after startup.
+They also compare the bytes sent to SQLite for 005–007 against
 fingerprints of the former TypeScript statements, exercise fresh startup and
 upgrades from every numbered version, and test rollback and retry for 002–007.
 The schema comparisons account for the timing and placement of the 012 and 014

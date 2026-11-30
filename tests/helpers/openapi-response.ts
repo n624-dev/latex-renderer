@@ -80,7 +80,9 @@ export function responseContract(surface: Surface) {
     if (!schema)
       throw new Error(`Missing response schema for ${label} (${media})`);
     if (schema.type === "string" && schema.format === "binary") {
-      return Buffer.from(await copy.arrayBuffer());
+      const bytes = Buffer.from(await copy.arrayBuffer());
+      expect(bytes.length, `${label} binary body`).toBeGreaterThan(0);
+      return bytes;
     }
     const location = `/content/${pointerSegment(media)}/schema`;
     const body: unknown =

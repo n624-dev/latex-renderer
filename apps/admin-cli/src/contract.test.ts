@@ -4,9 +4,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { Command } from "commander";
+import type { Command } from "commander";
 import { expect, it, vi } from "vitest";
+import { program, runAdminCli } from "./index.js";
 
 const job = `job_${"a".repeat(32)}`;
 const source = `source_${"b".repeat(32)}`;
@@ -436,32 +438,39 @@ async function fixture(
 }
 
 it("audits every registered command for help and a non-TTY JSON invocation", async () => {
-  // Inspect the actual tree before parsing, including any hidden subcommands.
-  const parser = vi
-    .spyOn(Command.prototype, "parseAsync")
-    .mockImplementation(function (this: Command) {
-      return Promise.resolve(this);
-    });
-  let root: Command;
-  try {
-    await import("./index.js");
-    const program = parser.mock.contexts[0];
-    if (!(program instanceof Command))
-      throw new Error("Admin command tree missing");
-    root = program;
-  } finally {
-    parser.mockRestore();
-  }
   const registered = new Map<string, Command>();
   function visit(command: Command, path: string) {
     registered.set(path, command);
     for (const child of command.commands)
       visit(child, [...words(path), child.name()].join(" "));
   }
-  visit(root, "");
+  visit(program, "");
   expect([...registered.keys()].sort()).toEqual(Object.keys(cases).sort());
 
   await fixture(async (env, directory, requests) => {
+    async function invoke(args: string[], input?: string) {
+      let stdout = "";
+      let stderr = "";
+      const stdin = Readable.from(input === undefined ? [] : [input]);
+      const out = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+        stdout += String(chunk);
+        return true;
+      });
+      const err = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+        stderr += String(chunk);
+        return true;
+      });
+      try {
+        for (const [key, value] of Object.entries(env))
+          if (value !== process.env[key]) vi.stubEnv(key, value);
+        const code = await runAdminCli([process.execPath, entry, ...args], stdin);
+        return { code, stdout, stderr };
+      } finally {
+        vi.unstubAllEnvs();
+        out.mockRestore();
+        err.mockRestore();
+      }
+    }
     const project = join(directory, "project");
     const destination = join(directory, "result.pdf");
     await mkdir(project);
@@ -471,7 +480,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         stdout: help,
         stderr,
         code,
-      } = await run([...words(path), "--help"], env);
+      } = await invoke([...words(path), "--help"]);
       expect(code, path).toBe(0);
       expect(stderr, path).toBe("");
       expect(command.description(), path).not.toBe("");
@@ -484,7 +493,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       const test = cases[path];
       expect(requests.splice(0), path).toEqual([]);
       if (test === null || test === undefined) {
-        const invoked = await run([...words(path), "--json"], env);
+        const invoked = await invoke([...words(path), "--json"]);
         expect(invoked.code, path).toBe(1);
         expect(invoked.stdout, path).toBe("");
         expect(JSON.parse(invoked.stderr), path).toMatchObject({
@@ -497,7 +506,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       );
       const names = words(path);
       if (path === "backup retention set") names.splice(2, 0, ...words(limits));
-      const invoked = await run([...names, ...args, "--json"], env, test.stdin);
+      const invoked = await invoke([...names, ...args, "--json"], test.stdin);
       expect(invoked.code, `${path}: ${invoked.stderr}`).toBe(0);
       expect(JSON.parse(invoked.stdout), path).toEqual(
         path === "jobs download"
@@ -532,7 +541,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
     }
     expect(await readFile(destination, "utf8")).toBe("fixture PDF");
   });
-}, 60_000);
+});
 
 it("reports safe codes for parser, local, authentication and transport failures", async () => {
   const privateMarker = "private-fixture-marker";

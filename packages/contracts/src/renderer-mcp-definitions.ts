@@ -34,6 +34,7 @@ import {
   renderOutputsSchema,
   jobStagesSchema,
   previewRecoverySchema,
+  storageQuotaDiagnosticSchema,
   renderApiScopes,
   sourceLimitsSchema,
 } from "./index.js";
@@ -260,6 +261,36 @@ const errorSchema = z
   })
   .strict();
 
+// Tool text carries the localized diagnostic. Describe the structured byte
+// counts as a map so the catalogue stays within the wire size limit.
+const quotaToolDetailsSchema = z.object({
+  storageQuota: storageQuotaDiagnosticSchema.shape.storageQuota
+    .unwrap()
+    .extend({ visible: z.record(z.string(), z.int().nonnegative()) }),
+});
+const quotaErrorSchema = errorSchema.extend({
+  details: quotaToolDetailsSchema.optional(),
+});
+// Avoid repeating the storage breakdown in the advertised schemas of tools
+// that cannot reserve bytes or create a new Source.
+const quotaAdmissionTools = new Set<string>([
+  "apply_project_changes",
+  "begin_source_upload",
+  "create_render",
+  "create_source",
+  "delete_project_file",
+  "delete_source_file",
+  "import_source_attachment",
+  "open_project_draft",
+  "render_project_draft",
+  "render_project_revision",
+  "retry_render",
+  "retry_svg_render",
+  "save_project_draft",
+  "update_project_file",
+  "update_source_file",
+] satisfies RendererMcpTool[]);
+
 function oauthToolMeta(tool: RendererMcpTool) {
   const { scope } = rendererMcpToolPolicies[tool];
   return {
@@ -273,12 +304,13 @@ function operationOutput<T extends z.ZodType, const Name extends string>(
   operation: Name,
   result: T,
 ) {
+  const error = quotaAdmissionTools.has(operation) ? quotaErrorSchema : errorSchema;
   return compactMcpOutputJsonSchema(
     z.strictObject({
       success: z.boolean(),
       operation: z.literal(operation),
       result: result.optional(),
-      error: errorSchema.optional(),
+      error: error.optional(),
     }),
   );
 }
@@ -1550,7 +1582,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("check_document_requirements"),
       title: "Check explicit document requirements against the Runtime",
       description:
-        "Check document requirements for the selected engine and Runtime. Use inspectEntrypoint to list candidate declarations.",
+        "Check document requirements for the selected engine and Runtime. Use inspectEntrypoint to report literal candidates and unknown requirements in a saved entrypoint.",
       inputSchema: constrainInput(
         z.strictObject({
           engine: renderEngineSchema,
@@ -1607,6 +1639,25 @@ function rendererMcpRenderToolDefinitions(
                     })
                     .strict(),
                 ),
+                unknownRequirements: z
+                  .array(
+                    z.strictObject({
+                      state: z.literal("unknown"),
+                      command: z.string(),
+                      line: z.number().int().positive(),
+                      reason: z.enum([
+                        "conditional",
+                        "dynamic_argument",
+                        "included_file",
+                        "unresolved_context",
+                      ]),
+                    }),
+                  )
+                  .max(32)
+                  .optional()
+                  .describe(
+                    "Recognized requirements that the static entrypoint inspection could not resolve.",
+                  ),
                 truncated: z.boolean(),
               })
               .strict()
@@ -2177,7 +2228,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("get_project_storage_usage"),
       title: "Get Project storage use",
       description:
-        "Read logical Source archive, artifact and reservation bytes for this Project and the account's visible usage. Each shared archive counts once within the Project and once in account Source bytes. Other Projects may attribute the same archive. Physical disk usage is unmeasured.",
+        "Read logical Source archive, artifact and reservation bytes for this Project, the account's visible usage and the bytes checked against quota. Sources come from saved revisions, the current Draft and retained Job inputs for this Project. Each shared archive counts once within the Project and once in account Source bytes. Other Projects may attribute the same archive. Physical disk usage is unmeasured.",
       inputSchema: z.object({ projectId }).strict(),
       outputSchema: operationOutput(
         "get_project_storage_usage",
@@ -2202,12 +2253,23 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                           z.object({ projectId, revisionId }).strict(),
                         ),
                         draftProjectIds: z.array(projectId),
+                        jobs: z
+                          .array(
+                            z.strictObject({
+                              jobId,
+                              kind: z.enum(["source", "draft_input"]),
+                            }),
+                          )
+                          .optional()
+                          .describe(
+                            "Owner-visible Jobs that retain the archive. source is a Job's direct archive. draft_input is a pinned input of a Draft preview. A Job can retain the same archive in both ways.",
+                          ),
                       })
                       .strict(),
                   )
                   .optional()
                   .describe(
-                    "Saved revisions and current Drafts in the owner's active Projects that use these archives. Each Draft is identified by its Project ID.",
+                    "Saved revisions, current Drafts and Jobs that retain these archives across the account. References are limited to owner-visible resources. Each Draft is identified by its Project ID.",
                   ),
                 sourceAttributionTruncated: z
                   .boolean()
@@ -2227,7 +2289,10 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 previewReservationBytes: bytes,
                 sourceTreeBytes: z.null(),
                 draftCacheBytes: bytes,
-                totalBytes: bytes,
+                totalBytes: bytes.describe("Visible logical usage in the account breakdown."),
+                quotaUsedBytes: bytes.optional().describe(
+                  "Logical usage checked against quota, including internal accounting such as expanded Source cache reservations excluded from the visible breakdown.",
+                ),
                 quotaBytes: bytes,
               })
               .strict(),
@@ -2241,7 +2306,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("protect_project_revision"),
       title: "Set protection for a saved revision",
       description:
-        "Set or clear explicit protection for one saved revision. The adopted, reviewed, latest and draft-origin rules still apply.",
+        "Set or clear explicit protection for one saved revision. The adopted, reviewed, latest, Draft origin and linked Job history rules still apply.",
       inputSchema: z
         .object({ projectId, revisionId, protected: z.boolean() })
         .strict(),
@@ -2271,7 +2336,9 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 .object({
                   revisionId,
                   sourceId,
-                  reasons: z.array(z.string()),
+                  reasons: z.array(z.string()).describe(
+                    "An empty array means the revision can be selected for cleanup. latest is the newest saved revision, adopted is the selected version, protected is an explicit setting, reviewed preserves a PDF review record, draft_origin is the starting point of a current Draft, and linked_job preserves a Job history record even if its artifacts have expired or been deleted.",
+                  ),
                   sourceBytes: bytes,
                   references: bytes.describe(
                     "The number of current archive-retaining references, including the selected revision.",

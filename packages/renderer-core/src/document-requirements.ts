@@ -184,44 +184,6 @@ function charsetRanges(charset: string): [number, number][] {
   });
 }
 
-// Declarations at the start of a line are candidates. TeX expansion, included
-// files and dynamically selected names are outside this bounded read.
-export function staticEntrypointRequirements(text: string, hasMore: boolean) {
-  const lines = text.split(/\r?\n/);
-  if (hasMore) lines.pop();
-  const items: Array<{
-    kind: "class" | "package" | "font";
-    name: string;
-    line: number;
-  }> = [];
-  const seen = new Set<string>();
-  const declaration =
-    /^\s*\\(documentclass|usepackage|RequirePackage|setmainfont|setmainjfont|setsansfont|setmonofont|setmathfont)\s*(?:\[[^\]\r\n]*\]\s*)?\{([^{}\r\n]*)\}/;
-  for (const [index, line] of lines.entries()) {
-    const [, command, body] = declaration.exec(line) ?? [];
-    if (command === undefined || body === undefined) continue;
-    const kind =
-      command === "documentclass"
-        ? "class"
-        : command === "usepackage" || command === "RequirePackage"
-          ? "package"
-          : "font";
-    for (const value of kind === "package" ? body.split(",") : [body]) {
-      const name = value.trim();
-      const valid =
-        kind === "font"
-          ? /^[\p{L}\p{N} ._+-]{1,100}$/u.test(name)
-          : /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/.test(name);
-      const key = `${kind}:${name}`;
-      if (!valid || seen.has(key)) continue;
-      if (items.length >= 32) return { items, truncated: true };
-      seen.add(key);
-      items.push({ kind, name, line: index + 1 });
-    }
-  }
-  return { items, truncated: hasMore };
-}
-
 export function requirementsFingerprint(input: unknown) {
   return sha256Hex(JSON.stringify(input));
 }

@@ -14,6 +14,10 @@ import {
   routeMapOperations,
 } from "./helpers/http-route-contract.js";
 
+import { responseContract } from "./helpers/openapi-response.js";
+
+const conform = responseContract("admin");
+
 describe("admin route contract", () => {
   it("reports the host queue limit and any SQLite override", () => {
     const database = new RendererDatabase(":memory:");
@@ -293,13 +297,20 @@ describe("admin route contract", () => {
 
   it("enforces dedicated mutation scopes, owner role, reason, and manager payloads at runtime", async () => {
     const audits: Array<Record<string, unknown>> = [];
-    const updateApply = vi.fn(() => {
-      return Promise.resolve({ id: "updop_test" });
-    });
+    const operation = {
+      type: "apply",
+      status: "running",
+      startedAt: "2026-11-30T00:00:00Z",
+      finishedAt: null,
+      error: null,
+    };
+    const updateApply = vi.fn(() =>
+      Promise.resolve({ id: "updop_test", ...operation }),
+    );
     const updatePolicy = vi.fn<(mode: string) => Promise<unknown>>();
-    const imageApply = vi.fn(() => {
-      return Promise.resolve({ id: "imgop_test" });
-    });
+    const imageApply = vi.fn(() =>
+      Promise.resolve({ id: "imgop_test", ...operation }),
+    );
     let role: "owner" | "admin" = "admin";
     let maintenanceMode = "normal";
     let scopes = new Set(["admin:update:write", "admin:tex-environment:write"]);
@@ -362,21 +373,22 @@ describe("admin route contract", () => {
         body: JSON.stringify(body),
       });
 
-    expect((await post("/updates/apply", { reason: "planned" })).status).toBe(
+    await expect(conform(
+      "POST /updates/apply",
+      await post("/updates/apply", { reason: "planned" }),
       403,
-    );
+    )).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
     expect(updateApply).not.toHaveBeenCalled();
 
     role = "owner";
-    expect((await post("/updates/apply", {})).status).toBe(400);
+    await conform("POST /updates/apply", await post("/updates/apply", {}), 400);
     expect(updateApply).not.toHaveBeenCalled();
     maintenanceMode = "reject-new-jobs";
     const blocked = await post("/updates/apply", {
       version: "v1.2.3",
       reason: "planned maintenance",
     });
-    expect(blocked.status).toBe(409);
-    await expect(blocked.json()).resolves.toMatchObject({
+    await expect(conform("POST /updates/apply", blocked, 409)).resolves.toMatchObject({
       error: { code: "UPDATE_MAINTENANCE_ACTIVE" },
     });
     expect(updateApply).not.toHaveBeenCalled();
@@ -385,8 +397,7 @@ describe("admin route contract", () => {
       version: "v1.2.3",
       reason: "  planned maintenance  ",
     });
-    expect(accepted.status).toBe(202);
-    await expect(accepted.json()).resolves.toMatchObject({ id: "updop_test" });
+    await expect(conform("POST /updates/apply", accepted, 202)).resolves.toMatchObject({ id: "updop_test" });
     expect(updateApply).toHaveBeenCalledWith("v1.2.3");
     expect(authenticate).toHaveBeenCalledWith(
       "test-token",
@@ -419,8 +430,7 @@ describe("admin route contract", () => {
     ] as const) {
       updatePolicy.mockRejectedValueOnce(new AppError(code, message, status));
       const result = await post("/updates/policy", policy);
-      expect(result.status).toBe(status);
-      await expect(result.json()).resolves.toMatchObject({
+      await expect(conform("POST /updates/policy", result, status)).resolves.toMatchObject({
         error: { code, message },
       });
       expect(audits).toHaveLength(auditCount);
@@ -439,16 +449,16 @@ describe("admin route contract", () => {
       metadata: { reason: "Confirm policy" },
     });
 
-    expect(
-      (
-        await post("/tex-environment/apply", {
-          selector: { mode: "latest" },
-          languages: [],
-          autoUpdate: false,
-          reason: "  refresh runtime  ",
-        })
-      ).status,
-    ).toBe(202);
+    const applyTex = () => post("/tex-environment/apply", {
+      selector: { mode: "latest" },
+      languages: [],
+      autoUpdate: false,
+      reason: "  refresh runtime  ",
+    });
+    await conform("POST /tex-environment/apply", await applyTex(), 202);
+    role = "admin";
+    await expect(conform("POST /tex-environment/apply", await applyTex(), 403))
+      .resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
     expect(imageApply).toHaveBeenCalledWith({
       selector: { mode: "latest" },
       languages: [],

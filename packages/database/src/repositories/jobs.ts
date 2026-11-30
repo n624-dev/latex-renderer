@@ -370,7 +370,7 @@ export class JobsRepository {
     const { outputBytes, reservedOutputBytes, previewReservationBytes } =
       this.storageBreakdownForJobs(
         userId,
-        `AND j.status NOT IN ('deleted','expired')
+        `AND ${userJobSql("j")} AND j.status NOT IN ('deleted','expired')
          AND (j.project_revision_id IN (SELECT id FROM project_revisions WHERE project_id=?)
            OR j.id IN (SELECT job_id FROM job_draft_inputs WHERE project_id=?))`,
         projectId,

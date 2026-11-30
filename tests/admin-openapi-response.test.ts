@@ -184,7 +184,11 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     if (path === "/session") continue; // Browser-only bootstrap ignores bearer keys.
     const url = path.replace(/\{[^}]+\}/g, "sample");
     const reply = await call(method, url, "bad-key");
-    await conform(`${method} ${path}`, reply, 401);
+    await expect(
+      conform(`${method} ${path}`, reply, 401),
+    ).resolves.toMatchObject({
+      error: { code: "INVALID_API_KEY" },
+    });
   }
   await conform(
     "GET /session",
@@ -205,7 +209,6 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     ).resolves.toMatchObject({ error: { code: "INSUFFICIENT_SCOPE" } });
   }
   await conform("GET /me", await call("GET", "/me", owner), 200);
-  await conform("GET /me", await call("GET", "/me", "bad-key"), 401);
 
   const issue = "POST /service-accounts/{id}/api-keys";
   const issuePath = "/service-accounts/sa_owner/api-keys";

@@ -1,14 +1,23 @@
-import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/server";
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  ResourceTemplate,
+  type McpServer,
+} from "@modelcontextprotocol/server";
 import {
   REMOTE_MCP_MAX_INLINE_ARTIFACT_BYTES,
-  type RemoteMcpIdentity,
   type RemoteRenderService,
 } from "@latex-renderer/remote-mcp-core";
 import { rendererMcpResourceUris } from "@latex-renderer/contracts";
 import type { rendererMcpResourceDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
-import { AppError, safeError } from "@latex-renderer/shared";
+import { AppError, publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
+import {
+  localizedDiagnostic,
+  localizedStorageQuotaDetails,
+} from "@latex-renderer/shared/diagnostic-locale";
 import { getAuthoringGuide } from "./authoring-guide.js";
 import { sanitizeControls } from "./mcp-result-formatters.js";
+import type { LocalizedMcpIdentity } from "./mcp-tool-execution.js";
 
 export function registerGuideResource(
   server: McpServer,
@@ -37,7 +46,7 @@ const MAX_INLINE_RESOURCE_BASE64_BYTES = Math.ceil(
 export function registerJobResources(
   server: McpServer,
   renders: RemoteRenderService,
-  identity: RemoteMcpIdentity,
+  identity: LocalizedMcpIdentity,
   definitions: ReturnType<typeof rendererMcpResourceDefinitions>,
 ): void {
   server.registerResource(
@@ -192,7 +201,7 @@ export function registerJobResources(
 
 async function readResourceArtifact(
   renders: RemoteRenderService,
-  identity: RemoteMcpIdentity,
+  identity: LocalizedMcpIdentity,
   jobIdValue: string,
   relativePath: string,
 ) {
@@ -214,6 +223,17 @@ async function readResourceArtifact(
       code: safe.code,
       status: safe.status,
     });
+    const quota = localizedStorageQuotaDetails(error, identity.locale);
+    if (quota)
+      throw new ProtocolError(
+        ProtocolErrorCode.InternalError,
+        [
+          localizedDiagnostic(safe.message, identity.locale),
+          quota.storageUsage,
+          quota.storageGuidance,
+        ].filter(Boolean).join("\n"),
+        { code: safe.code, ...publicPreviewErrorDetails(error) },
+      );
     throw error;
   }
 }

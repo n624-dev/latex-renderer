@@ -1778,6 +1778,22 @@ describe("Remote MCP HTTP server", () => {
       projectId,
       first.id,
     );
+    const storage = await call(16, "get_project_storage_usage", {});
+    expect(storage.result.structuredContent).toMatchObject({
+      result: {
+        project: {
+          sourceAttribution: expect.arrayContaining([
+            expect.objectContaining({
+              sourceId: first.sourceId,
+              jobs: [{ jobId: retained.id, kind: "source" }],
+            }),
+          ]) as unknown,
+        },
+        user: {
+          quotaUsedBytes: f.database.jobs.storageUsageForUser(identity.userId),
+        },
+      },
+    });
     f.database.raw.prepare("UPDATE jobs SET status='expired' WHERE id=?").run(retained.id);
     const retainedPlan = await call(9, "plan_project_revision_cleanup", selection);
     expect(retainedPlan.result.structuredContent).toMatchObject({
@@ -1818,6 +1834,95 @@ describe("Remote MCP HTTP server", () => {
     expect(f.renders.getProject(identity, projectId).latestRevision?.id).toBe(
       latest.id,
     );
+  });
+
+  it("explains retention and explicit cleanup when a tool hits the storage quota", async () => {
+    const f = await createFixture();
+    f.database.settings.upsert(
+      "max_user_storage_bytes",
+      1,
+      "test",
+      new Date().toISOString(),
+    );
+    const response = await callTool(
+      f.app,
+      issueAccessToken(f.oauth),
+      1,
+      "create_source",
+      { files: [{ path: "main.tex", text: "Quota test" }] },
+    );
+    expect(response.result.structuredContent).toMatchObject({
+      error: {
+        code: "USER_STORAGE_QUOTA",
+        status: 429,
+        message: "User storage quota is exhausted",
+        details: {
+          storageQuota: { used: 0, maximum: 1, visible: { sourceBytes: 0 } },
+        },
+      },
+    });
+    const content = contentText(response);
+    expect(content).toContain("Quota usage is 0 of 1 bytes");
+    expect(content).toContain("Source archives 0");
+    expect(content).toContain("Waiting alone will not free Source archives");
+    expect(content).toContain("get_project_storage_usage");
+    expect(content).toContain("plan_project_revision_cleanup");
+    expect(content).toContain("delete only results you no longer need");
+
+    expect(f.database.users.setDisplayLocale("user_test", "ja")).toBe(true);
+    const localized = await callTool(
+      f.app,
+      issueAccessToken(f.oauth),
+      2,
+      "create_source",
+      { files: [{ path: "main.tex", text: "Quota test" }] },
+    );
+    expect(localized.result.structuredContent).toMatchObject({
+      error: {
+        code: "USER_STORAGE_QUOTA",
+        message: "ユーザーの保存容量を使い切りました。",
+        details: { storageQuota: { used: 0, maximum: 1 } },
+      },
+    });
+    expect(contentText(localized)).toContain("ソースアーカイブ 0");
+    expect(contentText(localized)).toContain("不要になった結果だけを削除");
+  });
+
+  it("returns localized quota guidance when reading a preview resource fails", async () => {
+    const f = await createFixture();
+    f.database.users.setDisplayLocale("user_test", "ja");
+    const artifact = vi.spyOn(f.renders, "artifact").mockRejectedValueOnce(
+      new AppError(
+        "PREVIEW_FAILED",
+        "Preview could not be generated because storage is insufficient. The original PDF is still available.",
+        409,
+        { previewErrorCode: "USER_STORAGE_QUOTA_EXCEEDED", retryable: true },
+      ),
+    );
+    try {
+      const response = await f.app.request("/mcp", {
+        method: "POST",
+        headers: {
+          Host: "latex.example.com",
+          Authorization: `Bearer ${issueAccessToken(f.oauth)}`,
+          Accept: "application/json, text/event-stream",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "resources/read",
+          params: { uri: `latex-renderer://jobs/job_${"a".repeat(32)}/preview/2` },
+        }),
+      });
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).toContain("USER_STORAGE_QUOTA_EXCEEDED");
+      expect(text).toContain("元のPDFは引き続き利用できます");
+      expect(text).toContain("不要になった結果だけを削除");
+    } finally {
+      artifact.mockRestore();
+    }
   });
 
   it("summarizes an atomic Draft edit and replays it across concurrent requests", async () => {
@@ -3247,7 +3352,14 @@ describe("Remote MCP HTTP server", () => {
 % \usepackage{ignored}
 \usepackage{\selectedPackage}
 \setmainjfont{Harano Aji Mincho}
-\input{chapter}`,
+\input{chapter}
+\input\selectedChapter
+\IfFileExists{site.sty}{
+  \usepackage{site}
+}{
+  \usepackage{fallback}
+}
+\usepackage{graphicx}`,
       },
       { path: "chapter.tex", text: String.raw`\usepackage{included}` },
     ]);
@@ -3283,10 +3395,43 @@ describe("Remote MCP HTTP server", () => {
             { kind: "package", name: "amsmath", line: 2 },
             { kind: "package", name: "luatexja", line: 2 },
             { kind: "font", name: "Harano Aji Mincho", line: 5 },
+            { kind: "package", name: "graphicx", line: 13 },
+          ],
+          unknownRequirements: [
+            {
+              state: "unknown",
+              command: "\\usepackage",
+              line: 4,
+              reason: "dynamic_argument",
+            },
+            {
+              state: "unknown",
+              command: "\\input",
+              line: 6,
+              reason: "included_file",
+            },
+            {
+              state: "unknown",
+              command: "\\input",
+              line: 7,
+              reason: "dynamic_argument",
+            },
+            {
+              state: "unknown",
+              command: "\\IfFileExists",
+              line: 8,
+              reason: "conditional",
+            },
           ],
         },
       },
     });
+    expect(contentText(response)).toContain(
+      "Entrypoint line 7 has an unknown requirement from \\input (dynamic_argument).",
+    );
+    expect(contentText(response)).toContain(
+      "Entrypoint line 8 has an unknown requirement from \\IfFileExists (conditional).",
+    );
     expect(f.database.jobs.countActive()).toBe(0);
   });
 
@@ -6940,7 +7085,9 @@ function remoteFixtureServices(
         enforceExactOrigin: true,
       }),
       oauth,
-      mcp: createRemoteMcpHandler(renders, "0.2.0"),
+      mcp: createRemoteMcpHandler(renders, "0.2.0", (userId) =>
+        database.users.displayLocale(userId) ?? "en",
+      ),
       publicOrigin,
     });
   return { app, oauth, renders };

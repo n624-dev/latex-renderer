@@ -3,8 +3,11 @@ import type { RendererDatabase } from "./index.js";
 import type { ProjectActor } from "./project-operations.js";
 import {
   assertSourceWritable,
+  jobRetainsDraftInputSql,
+  jobRetainsSourceSql,
   sourceReferenceSetsSql,
 } from "./source-lifecycle.js";
+import { userJobSql } from "./user-visible.js";
 
 // Keep the reference list within the gateway's JSON response budget.
 const MAX_SOURCE_REFERENCES = 1_000;
@@ -23,38 +26,63 @@ export class ProjectStorage {
     this.assertOwned(actor, projectId);
     const references = this.db.raw
       .prepare(
-        `WITH refs(id) AS (
-      SELECT source_id FROM project_revisions WHERE project_id=?
-      UNION SELECT source_id FROM project_draft_files WHERE project_id=?
+        `WITH project_jobs AS (
+      SELECT j.id,j.source_id,j.status,j.lease_owner FROM jobs j
+      JOIN (
+        SELECT id FROM jobs WHERE project_revision_id IN (
+          SELECT id FROM project_revisions WHERE project_id=:projectId
+        )
+        UNION SELECT job_id FROM job_draft_inputs WHERE project_id=:projectId
+      ) linked ON linked.id=j.id
+      WHERE j.user_id=:userId AND ${userJobSql("j")}
+    ), refs(id) AS (
+      SELECT source_id FROM project_revisions WHERE project_id=:projectId
+      UNION SELECT source_id FROM project_draft_files WHERE project_id=:projectId
+      UNION SELECT j.source_id FROM project_jobs j
+        WHERE j.source_id IS NOT NULL AND ${jobRetainsSourceSql("j")}
+      UNION SELECT f.source_id FROM project_jobs j
+        JOIN job_draft_input_files f ON f.job_id=j.id
+        WHERE ${jobRetainsDraftInputSql("j")}
     ), project_sources AS (
       SELECT s.id,s.size,s.owner_user_id
       FROM refs JOIN sources s ON s.id=refs.id
-      WHERE s.owner_user_id=? AND s.status!='deleted'
-    ), visible_references(sourceId,archiveBytes,projectId,revisionId) AS (
-      SELECT s.id,s.size,p.id,r.id
+      WHERE s.owner_user_id=:userId AND s.purpose='user' AND s.status!='deleted'
+    ), visible_references(sourceId,archiveBytes,kind,referenceId,projectId) AS (
+      SELECT s.id,s.size,'revision',r.id,p.id
       FROM project_sources s JOIN project_revisions r ON r.source_id=s.id
         JOIN projects p ON p.id=r.project_id
       WHERE p.owner_user_id=s.owner_user_id AND p.deleted_at IS NULL
       UNION ALL
-      SELECT DISTINCT s.id,s.size,p.id,NULL
+      SELECT DISTINCT s.id,s.size,'draft',p.id,p.id
       FROM project_sources s JOIN project_draft_files f ON f.source_id=s.id
         JOIN projects p ON p.id=f.project_id
       WHERE p.owner_user_id=s.owner_user_id AND p.deleted_at IS NULL
+      UNION ALL
+      SELECT s.id,s.size,'source',j.id,NULL
+      FROM project_sources s JOIN jobs j ON j.source_id=s.id
+      WHERE j.user_id=s.owner_user_id AND ${userJobSql("j")} AND ${jobRetainsSourceSql("j")}
+      UNION ALL
+      SELECT DISTINCT s.id,s.size,'draft_input',j.id,NULL
+      FROM project_sources s JOIN job_draft_input_files f ON f.source_id=s.id
+        JOIN jobs j ON j.id=f.job_id
+      WHERE j.user_id=s.owner_user_id AND ${userJobSql("j")} AND ${jobRetainsDraftInputSql("j")}
     ), totals AS (
       SELECT COUNT(*) AS sourceCount,COALESCE(SUM(size),0) AS sourceBytes
       FROM project_sources
     )
     SELECT visible_references.*,totals.* FROM visible_references CROSS JOIN totals
-    ORDER BY sourceId,projectId,revisionId LIMIT ?`,
+    ORDER BY sourceId,kind,projectId,referenceId LIMIT :limit`,
       )
-      .all(projectId, projectId, actor.userId, MAX_SOURCE_REFERENCES + 1) as {
+      .all({ projectId, userId: actor.userId, limit: MAX_SOURCE_REFERENCES + 1 }) as ({
       sourceId: string;
       archiveBytes: number;
-      projectId: string;
-      revisionId: string | null;
+      referenceId: string;
       sourceCount: number;
       sourceBytes: number;
-    }[];
+    } & (
+      | { kind: "revision" | "draft"; projectId: string }
+      | { kind: "source" | "draft_input"; projectId: null }
+    ))[];
     const sources = new Map<
       string,
       {
@@ -62,6 +90,7 @@ export class ProjectStorage {
         archiveBytes: number;
         revisions: { projectId: string; revisionId: string }[];
         draftProjectIds: string[];
+        jobs: { jobId: string; kind: "source" | "draft_input" }[];
       }
     >();
     for (const ref of references.slice(0, MAX_SOURCE_REFERENCES)) {
@@ -72,15 +101,17 @@ export class ProjectStorage {
           archiveBytes: ref.archiveBytes,
           revisions: [],
           draftProjectIds: [],
+          jobs: [],
         };
         sources.set(ref.sourceId, source);
       }
-      if (ref.revisionId === null) source.draftProjectIds.push(ref.projectId);
-      else
+      if (ref.kind === "draft") source.draftProjectIds.push(ref.projectId);
+      else if (ref.kind === "revision")
         source.revisions.push({
           projectId: ref.projectId,
-          revisionId: ref.revisionId,
+          revisionId: ref.referenceId,
         });
+      else source.jobs.push({ jobId: ref.referenceId, kind: ref.kind });
     }
     return {
       projectId,
@@ -95,6 +126,7 @@ export class ProjectStorage {
       user: {
         ...this.db.jobs.storageBreakdownForUser(actor.userId, true),
         sourceTreeBytes: null,
+        quotaUsedBytes: this.db.jobs.storageUsageForUser(actor.userId),
         quotaBytes: this.db.settings.value(
           "max_user_storage_bytes",
           defaultMaxBytes,

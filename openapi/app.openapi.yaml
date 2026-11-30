@@ -143,6 +143,19 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, displayName], properties: { id: { type: string }, displayName: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/storage-usage:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: Read logical Project storage and account quota as the Project owner
+      responses:
+        "200":
+          description: Project and account storage totals and owner-visible Source references
+          content:
+            application/json:
+              schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectStorageUsage" }
+        "401": { $ref: "#/components/responses/Error", description: Browser authentication required }
+        "404": { $ref: "#/components/responses/Error", description: Project not found }
+        default: { $ref: "#/components/responses/Error" }
   /projects/{id}/document-state:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get:

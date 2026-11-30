@@ -55,12 +55,14 @@ export function assertUserStorageQuota(
     maxUserStorageBytes,
   );
   const used = db.jobs.storageUsageForUser(userId);
-  if (requestedBytes > maximum - used)
-    throw new AppError(
-      "USER_STORAGE_QUOTA",
-      "User storage quota is exhausted",
-      429,
-    );
+  if (requestedBytes <= maximum - used) return;
+  const visible = db.jobs.storageBreakdownForUser(userId, true);
+  throw new AppError(
+    "USER_STORAGE_QUOTA",
+    "User storage quota is exhausted",
+    429,
+    { requestedBytes, used, maximum, visible },
+  );
 }
 
 // Keep the final check and the reservation in the same database transaction.

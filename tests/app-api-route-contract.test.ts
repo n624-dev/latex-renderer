@@ -8,7 +8,7 @@ import {
   SESSION_COOKIE,
   type CreatedBrowserSession,
 } from "@latex-renderer/auth";
-import { RendererDatabase } from "@latex-renderer/database";
+import { ProjectOperations, RendererDatabase } from "@latex-renderer/database";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 
 import {
@@ -21,6 +21,7 @@ const conform = responseContract("app");
 const origin = "https://latex.example.test";
 const accessHeaders = { "Cf-Access-Jwt-Assertion": "verified-test-assertion" };
 const sampleId = "0".repeat(32);
+const userId = "user_app_route_contract";
 
 function appRoutes(app: ReturnType<typeof createAdminApp>) {
   return app.routes.filter(({ path }) => /^\/app\/api(?:\/|$)/.test(path));
@@ -42,7 +43,6 @@ describe("App API route contract", () => {
   beforeAll(async () => {
     database = new RendererDatabase(":memory:");
     database.migrate();
-    const userId = "user_app_route_contract";
     const subject = "app-route-contract-subject";
     database.users.insertInvitation({
       id: userId,
@@ -221,5 +221,44 @@ describe("App API route contract", () => {
       }),
       200,
     );
+  });
+
+  it("limits Web storage details to the signed-in Project owner", async () => {
+    if (!database) throw new Error("Missing database");
+    const projects = new ProjectOperations(database);
+    const project = projects.create(
+      { id: userId, userId, type: "user" },
+      "Storage",
+    );
+    const path = `/app/api/v1/projects/${project.id}/storage-usage`;
+    const operation = "GET /projects/{id}/storage-usage";
+    await conform(operation, await app.request(path), 401);
+
+    const headers = { Cookie: `${SESSION_COOKIE}=${session.token}` };
+    const owned = await app.request(path, { headers });
+    await expect(conform(operation, owned, 200)).resolves.toMatchObject({
+      projectId: project.id,
+      project: { sourceAttribution: [], sourceCount: 0 },
+      user: { quotaUsedBytes: 0, quotaBytes: 1024 * 1024 },
+      physicalBytes: null,
+    });
+
+    const other = "other-owner";
+    database.users.insertInvitation({
+      id: other,
+      displayName: other,
+      role: "user",
+      createdBy: userId,
+      timestamp: new Date().toISOString(),
+    });
+    const foreign = projects.create(
+      { id: other, userId: other, type: "user" },
+      "Foreign",
+    );
+    const rejected = await app.request(
+      `/app/api/v1/projects/${foreign.id}/storage-usage`,
+      { headers },
+    );
+    await conform(operation, rejected, 404);
   });
 });

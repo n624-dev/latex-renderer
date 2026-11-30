@@ -54,12 +54,21 @@ paths:
               properties:
                 displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
       responses:
-        "201": { description: "Project ID created", content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+        "201":
+          description: Project ID created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string, pattern: "^project_[a-f0-9]{32}$" }
         "401": { $ref: "#/components/responses/Error" }
         "411": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}:
     parameters:
@@ -354,12 +363,21 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     get:
       summary: Read logical storage usage and account quota
-      description: Requires the render:project:read scope and ownership of the Project.
+      description: >-
+        Requires the render:project:read scope and ownership of the Project.
+        Project Source bytes include saved revisions, the current Draft and
+        retained Job inputs. A Source is counted once per Project. Its
+        attribution lists owner-visible revisions, Drafts, and Jobs with direct
+        or pinned Draft input references. The list may be truncated while totals
+        still cover the whole Project. Account quotaUsedBytes includes internal
+        accounting excluded from visible totalBytes. Physical bytes are unmeasured.
       security: [{ renderApiKey: [] }]
       responses:
         "200":
           description: "Project and user storage totals in bytes"
-          content: { application/json: { schema: { type: object, required: [projectId, measuredAt, project, user], properties: { projectId: { type: string }, measuredAt: { type: string, format: date-time }, project: { type: object }, user: { type: object } } } } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectStorageUsage" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -919,6 +937,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SourceTicketResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/render-tickets:
@@ -947,7 +968,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
+                oneOf:
                   - { $ref: "#/components/schemas/TicketResponse" }
                   - { $ref: "#/components/schemas/SourceRenderResponse" }
         "201":
@@ -955,7 +976,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
+                oneOf:
                   - { $ref: "#/components/schemas/TicketResponse" }
                   - { $ref: "#/components/schemas/SourceRenderResponse" }
         "400": { $ref: "#/components/responses/Error" }
@@ -990,8 +1011,23 @@ paths:
       security: [{ renderApiKey: [] }]
       responses:
         "200":
-          description: "Successful operation"
-          content: { application/json: { schema: { type: object, required: [profiles], properties: { profiles: { type: array, items: { type: object, required: [id], properties: { id: { type: string } } } } } } } }
+          description: Authoring profiles and runtime verification state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profiles]
+                properties:
+                  profiles:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, state, runtimeDigest, fixtureSha256]
+                      properties:
+                        id: { type: string }
+                        state: { type: string, enum: [verified_tagged_fixture, not_checked] }
+                        runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+                        fixtureSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/packages/check:
@@ -1071,7 +1107,11 @@ paths:
   /api/v1/environment/requirements/check:
     post:
       summary: Check document requirements
-      description: Requires the render:create scope.
+      description: >-
+        Requires the render:create scope. With revision.inspectEntrypoint, the
+        response lists literal candidates and reports unresolved commands as
+        unknown in sourceCandidates.unknownRequirements with their line and
+        reason. The inspection is bounded to the saved entrypoint.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -1382,6 +1422,7 @@ paths:
           schema: { type: string, pattern: "^job_[a-f0-9]{32}$" }
       responses:
         "200": { description: "Ticket renewed", content: { application/json: { schema: { $ref: "#/components/schemas/RenewedJobTicket" } } } }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -1421,13 +1462,21 @@ components:
       type: object
       required: [projectId, baseRevisionId, version, entrypoint, engine, outputs, files, createdAt, updatedAt]
       properties:
-        projectId: { type: string }
-        baseRevisionId: { type: [string, "null"] }
-        version: { type: integer, minimum: 0 }
-        entrypoint: { type: string }
+        projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
+        baseRevisionId: { type: [string, "null"], pattern: "^revision_[a-f0-9]{32}$" }
+        version: { type: integer, minimum: 1 }
+        entrypoint: { $ref: "#/components/schemas/DraftPath" }
         engine: { $ref: "#/components/schemas/RenderEngine" }
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
-        files: { type: array, items: { type: object, required: [path, sourceId, sourcePath], properties: { path: { type: string }, sourceId: { type: string }, sourcePath: { type: string } } } }
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, sourceId, sourcePath]
+            properties:
+              path: { $ref: "#/components/schemas/DraftPath" }
+              sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+              sourcePath: { $ref: "#/components/schemas/DraftPath" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     DocumentState:
@@ -1561,15 +1610,74 @@ components:
       type: object
       required: [jobId, revisionId, pdfSha256, generation, inspectorVersion, expiresAt, state, errorCode, report]
       properties:
-        jobId: { type: string }
-        revisionId: { type: [string, "null"] }
+        jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+        revisionId: { type: [string, "null"], pattern: "^revision_[a-f0-9]{32}$" }
         pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
         generation: { type: [integer, "null"], minimum: 0 }
         inspectorVersion: { type: integer, minimum: 1 }
         expiresAt: { type: string, format: date-time }
-        state: { enum: [not_requested, queued, running, ready, failed, expired] }
+        state: { type: string, enum: [not_requested, queued, running, ready, failed] }
         errorCode: { type: [string, "null"] }
         report: { type: [object, "null"] }
+    ProjectStorageUsage:
+      type: object
+      required: [projectId, measuredAt, project, user, physicalBytes]
+      properties:
+        projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
+        measuredAt: { type: string, format: date-time }
+        project:
+          type: object
+          required: [sourceCount, sourceBytes, outputBytes, reservedOutputBytes, previewReservationBytes, sourceAttribution, sourceAttributionTruncated]
+          properties:
+            sourceCount: { type: integer, minimum: 0 }
+            sourceBytes: { $ref: "#/components/schemas/StorageBytes" }
+            outputBytes: { $ref: "#/components/schemas/StorageBytes" }
+            reservedOutputBytes: { $ref: "#/components/schemas/StorageBytes" }
+            previewReservationBytes: { $ref: "#/components/schemas/StorageBytes" }
+            sourceAttributionTruncated: { type: boolean }
+            sourceAttribution:
+              type: array
+              items:
+                type: object
+                required: [sourceId, archiveBytes, revisions, draftProjectIds, jobs]
+                properties:
+                  sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+                  archiveBytes: { $ref: "#/components/schemas/StorageBytes" }
+                  revisions:
+                    type: array
+                    items:
+                      type: object
+                      required: [projectId, revisionId]
+                      properties:
+                        projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
+                        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+                  draftProjectIds: { type: array, items: { type: string, pattern: "^project_[a-f0-9]{32}$" } }
+                  jobs:
+                    type: array
+                    items:
+                      type: object
+                      required: [jobId, kind]
+                      properties:
+                        jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+                        kind: { type: string, enum: [source, draft_input] }
+        user:
+          type: object
+          required: [sourceBytes, jobAndReservationBytes, outputBytes, reservedOutputBytes, legacyJobSourceBytes,
+            previewReservationBytes, sourceTreeBytes, draftCacheBytes, totalBytes, quotaUsedBytes, quotaBytes]
+          properties:
+            sourceBytes: { $ref: "#/components/schemas/StorageBytes" }
+            jobAndReservationBytes: { $ref: "#/components/schemas/StorageBytes" }
+            outputBytes: { $ref: "#/components/schemas/StorageBytes" }
+            reservedOutputBytes: { $ref: "#/components/schemas/StorageBytes" }
+            legacyJobSourceBytes: { $ref: "#/components/schemas/StorageBytes" }
+            previewReservationBytes: { $ref: "#/components/schemas/StorageBytes" }
+            sourceTreeBytes: { type: "null" }
+            draftCacheBytes: { $ref: "#/components/schemas/StorageBytes" }
+            totalBytes: { $ref: "#/components/schemas/StorageBytes" }
+            quotaUsedBytes: { $ref: "#/components/schemas/StorageBytes" }
+            quotaBytes: { $ref: "#/components/schemas/StorageBytes" }
+        physicalBytes: { type: "null" }
+    StorageBytes: { type: integer, minimum: 0 }
     ProjectDisplayName:
       type: string
       pattern: '^\s*\S[\s\S]{0,199}\s*$'
@@ -1757,6 +1865,8 @@ components:
       required: [jobId, jobTicket, expiresAt]
       properties:
         jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+        uploadTicket: false
+        uploadUrl: false
         jobTicket: { type: string }
         expiresAt: { type: string, format: date-time }
     Error:

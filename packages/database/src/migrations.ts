@@ -21,11 +21,15 @@ if (numberedSqlFiles.length !== latestDatabaseMigration)
     `Database migration list must include versions 1 through ${latestDatabaseMigration}`,
   );
 
-function numberedMigrationStatements(version: number): string {
+export function readNumberedMigration(version: number): string {
   const name = numberedSqlFiles[version - 1];
   if (name === undefined)
     throw new Error(`Database migration ${version} is missing`);
-  const script = readFileSync(new URL(name, canonicalDirectory), "utf8");
+  return readFileSync(new URL(name, canonicalDirectory), "utf8");
+}
+
+function numberedMigrationStatements(version: number): string {
+  const script = readNumberedMigration(version);
   // Numbered files can also be run by an operator. The runtime owns the
   // transaction and connection settings to check the version under lock.
   // Match full lines so trigger bodies with BEGIN ... END are preserved.

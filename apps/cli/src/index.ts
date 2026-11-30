@@ -7,8 +7,10 @@ import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { RendererClient } from "@latex-renderer/api-client";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import {
   renderFailureRecovery,
+  quotaDiagnostic,
   renderRecoveryMessage,
   compileProjectPdf,
   downloadJobArtifacts,
@@ -837,9 +839,12 @@ if (publicCommand && userArgs[0] === "admin") {
         });
       } else if (!(error instanceof CommanderError)) {
         const recovery = renderRecoveryMessage(renderFailureRecovery(error));
+        const quota = quotaDiagnostic(error);
         process.stderr.write(
           `${commandName}: ${error instanceof Error ? humanDiagnostic(error.message) : humanDiagnostic("Unknown error")}\n`,
         );
+        for (const text of [quota?.storageUsage, quota?.storageGuidance])
+          if (text) process.stderr.write(`${stripVTControlCharacters(text)}\n`);
         if (recovery) process.stderr.write(`${recovery}\n`);
       }
       process.exitCode =
@@ -870,7 +875,9 @@ async function runLocalRenderOperation<T>(
 
 async function configuredClient(): Promise<RendererClient> {
   const { origin, apiKey } = await clientConnections().resolve(activeProfile());
-  return new RendererClient(origin, apiKey);
+  return new RendererClient(origin, apiKey, {
+    displayLocale: terminalDisplayLocale(process.env),
+  });
 }
 
 function activeProfile() {
@@ -939,6 +946,7 @@ function normalizeError(error: unknown): {
   idempotencyKey?: string;
   sourceId?: string;
   retryOfJobId?: string;
+  details?: ReturnType<typeof quotaDiagnostic>;
 } {
   if (error instanceof AppError)
     return {
@@ -946,6 +954,7 @@ function normalizeError(error: unknown): {
       message: error.message,
       status: error.status,
       ...renderFailureRecovery(error),
+      details: quotaDiagnostic(error),
     };
   if (error instanceof CommanderError)
     return {

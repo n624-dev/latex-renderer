@@ -3,6 +3,7 @@ import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import { synchronizeDisplayLocale } from "../../browser-locale.js";
 import type { AdminBrowserPage } from "../../browser-pages.js";
+import { storageDiagnosticMessage } from "../../assets/render-script.js";
 import { createControls } from "./controls.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
@@ -25,11 +26,14 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 function messageFrom(value: unknown, fallback: string): string {
   const error = asRecord(asRecord(value)?.error);
   const code = typeof error?.code === "string" ? "[" + error.code + "] " : "";
-  return (
-    code +
-    (typeof error?.message === "string" && error.message
+  const message =
+    typeof error?.message === "string" && error.message
       ? error.message
-      : fallback)
+      : fallback;
+  return code + (
+    error?.code === "USER_STORAGE_QUOTA"
+      ? storageDiagnosticMessage(message, error.details)
+      : message
   );
 }
 

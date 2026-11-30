@@ -10,6 +10,10 @@ bodies, download media types, and browser authentication requirements.
 Paths use Hono notation. A `:name` segment is a named parameter, and `*` matches
 an artifact path suffix. Update this inventory when a registered operation changes.
 
+Project storage usage requires ownership and a browser session. It returns the
+same logical totals and owner-visible Source references as the render API's
+Project storage endpoint.
+
 ```text
 GET /app/api/v1/environment
 POST /app/api/v1/environment/fonts/check
@@ -33,6 +37,7 @@ POST /app/api/v1/projects
 DELETE /app/api/v1/projects/:id
 GET /app/api/v1/projects/:id
 PATCH /app/api/v1/projects/:id
+GET /app/api/v1/projects/:id/storage-usage
 GET /app/api/v1/projects/:id/document-state
 PATCH /app/api/v1/projects/:id/document-state/conditions
 GET /app/api/v1/projects/:id/draft

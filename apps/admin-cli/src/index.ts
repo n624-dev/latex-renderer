@@ -2,7 +2,7 @@
 import { humanText } from "./messages.js";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, realpathSync } from "node:fs";
 import {
   chmod,
   link,
@@ -18,6 +18,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { RendererClient } from "@latex-renderer/api-client";
 import { uploadProjectSource } from "@latex-renderer/client-core";
@@ -48,8 +49,8 @@ import {
   UpdateOperationUnconfirmedError,
 } from "./update-operation.js";
 
-const credentialPath =
-  process.platform === "win32"
+function adminCredentialPath(): string {
+  return process.platform === "win32"
     ? join(
         process.env.APPDATA ?? homedir(),
         "latex-renderer",
@@ -60,11 +61,12 @@ const credentialPath =
         "latex-renderer",
         "admin-credential",
       );
+}
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const TRANSFER_TIMEOUT_MS = 30 * 60_000;
 
-const program = new Command()
+export const program = new Command()
   .name("latex-render-admin")
   .version(CLIENT_VERSION)
   .option("--json", "write results as JSON and diagnostics as JSON lines")
@@ -751,7 +753,6 @@ retention
         reason: options.reason,
         previewToken: options.previewToken,
       },
-      { "Accept-Language": terminalDisplayLocale(process.env) },
     );
     print(result);
     if (asRecord(asRecord(result).prune).status === "failed")
@@ -1013,20 +1014,54 @@ update
   );
 
 configureAdminHelp(program);
+type AdminStdin = Readable & { readonly isTTY?: boolean };
+let commandInput: AdminStdin | undefined;
 let terminalSecret: string | undefined;
-await run().catch((error: unknown) => reportAdminError(error, jsonOutput()));
+
+export async function runAdminCli(
+  argv = process.argv,
+  stdin: AdminStdin = process.stdin,
+): Promise<number> {
+  // Commander restores its initial option state before every parse.
+  commandInput = stdin;
+  try {
+    await run(argv, stdin);
+    return 0;
+  } catch (error) {
+    return reportAdminError(error, jsonOutput());
+  } finally {
+    commandInput = undefined;
+  }
+}
+
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw error;
+  }
+}
+
+if (isMainModule()) {
+  const code = await runAdminCli();
+  if (code !== 0) process.exitCode = code;
+}
 
 function jsonOutput(): boolean {
   return program.opts<{ json?: boolean }>().json === true;
 }
 
-async function run(): Promise<void> {
+async function run(argv: string[], stdin: AdminStdin): Promise<void> {
   if (
-    process.argv.length !== 2 ||
-    !process.stdin.isTTY ||
+    argv.length !== 2 ||
+    !stdin.isTTY ||
     !process.stdout.isTTY
   ) {
-    await program.parseAsync();
+    await program.parseAsync(argv);
     return;
   }
   const invocation = await openAdminMenu(program);
@@ -1239,6 +1274,7 @@ async function prepareAdminRequest(
       method,
       headers: {
         Authorization: `Bearer ${await loadKey()}`,
+        "Accept-Language": terminalDisplayLocale(process.env),
         ...(accessId && accessSecret
           ? {
               "CF-Access-Client-Id": accessId,
@@ -1467,6 +1503,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function saveKey(key: string): Promise<void> {
+  const credentialPath = adminCredentialPath();
   await mkdir(dirname(credentialPath), { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") {
     const temporary = `${credentialPath}.part-${randomUUID()}`;
@@ -1497,6 +1534,7 @@ async function saveKey(key: string): Promise<void> {
 async function loadKey(): Promise<string> {
   if (process.env.LATEX_RENDER_ADMIN_API_KEY)
     return process.env.LATEX_RENDER_ADMIN_API_KEY;
+  const credentialPath = adminCredentialPath();
   const missing = () =>
     new AppError(
       "CREDENTIAL_MISSING",
@@ -1544,13 +1582,14 @@ async function readStdin(): Promise<string> {
   }
   const guidance =
     "Supply the credential by redirecting stdin, then close the stream.";
-  if (process.stdin.isTTY) throw new AppError("INPUT_REQUIRED", guidance, 400);
+  const stdin = commandInput ?? process.stdin;
+  if (stdin.isTTY) throw new AppError("INPUT_REQUIRED", guidance, 400);
   const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let value = "";
-  process.stdin.setEncoding("utf8");
-  addAbortSignal(signal, process.stdin);
+  stdin.setEncoding("utf8");
+  addAbortSignal(signal, stdin);
   try {
-    for await (const chunk of process.stdin)
+    for await (const chunk of stdin)
       value = boundedCredential(value + String(chunk));
   } catch (error) {
     if (signal.aborted) throw new AppError("INPUT_TIMEOUT", guidance, 400);

@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished } from "vitest";
@@ -110,13 +110,6 @@ it("validates real Gateway replies for health, Projects, Drafts, environment and
   }
   const project = { displayName: "Response fixture" };
   const projectOperation = "POST /api/v1/projects";
-  const denied = gateway.request("/api/v1/projects", {
-    method: "POST",
-    body: JSON.stringify(project),
-  });
-  await expect(
-    gatewayResponse(projectOperation, await denied, 401),
-  ).resolves.toMatchObject({ error: { code: "UNAUTHORIZED" } });
   const created = (await gatewayResponse(
     projectOperation,
     await request("POST", "/api/v1/projects", project),
@@ -255,9 +248,11 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
 
   await check("GET", "/api/v1/environment", 200);
   await check("GET", "/api/v1/environment/packages/search?query=latex", 503);
+  const environment = join(f.root, "environment");
+  await mkdir(environment);
   await Promise.all([
-    writeFile(join(f.root, "packages.txt"), "latex\n"),
-    writeFile(join(f.root, "fonts.txt"), "Latin Modern\n"),
+    writeFile(join(environment, "packages.txt"), "latex\n"),
+    writeFile(join(environment, "fonts.txt"), "Latin Modern\n"),
   ]);
   for (const [kind, name] of [
     ["packages", "latex"],

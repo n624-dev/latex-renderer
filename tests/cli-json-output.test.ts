@@ -38,6 +38,70 @@ const environmentCredential = {
 };
 
 describe("CLI structured output", () => {
+  it.each([false, true])(
+    "surfaces localized quota recovery through the gateway (JSON mode: %s)",
+    async (json) => {
+      const f = await sourcePipelineFixture({}, {
+        maxUserStorageBytes: 1,
+        sameOriginUploads: true,
+      });
+      try {
+        const path = join(f.root, "quota.zip");
+        await writeFile(path, sourceLimitZip(1));
+        const command = promisify(execFile)(
+          process.execPath,
+          ["--import", "tsx", "apps/cli/src/index.ts", "source", "upload", path,
+            ...(json ? ["--json"] : []),
+          ],
+          {
+            cwd: new URL("..", import.meta.url),
+            timeout: 15_000,
+            env: {
+              ...process.env,
+              LC_ALL: "ja_JP.UTF-8",
+              LANGUAGE: "",
+              LATEX_RENDER_PROFILE: undefined,
+              LATEX_RENDER_BASE_URL: f.origin,
+              LATEX_RENDER_API_KEY: f.token,
+            },
+          },
+        );
+        const message = "ユーザーの保存容量を使い切りました。";
+        const usage = "ソースアーカイブ 0";
+        const guidance = "不要になった結果だけを削除";
+        const failure = await command.catch((error: unknown) => error as {
+          code: number;
+          stdout: string;
+          stderr: string;
+        });
+        expect(failure).toMatchObject({ code: 1 });
+        const { stdout, stderr } = failure;
+        if (json) {
+          expect(stderr).toBe("");
+          expect(JSON.parse(stdout)).toMatchObject({
+            success: false,
+            error: {
+              code: "USER_STORAGE_QUOTA",
+              message,
+              details: {
+                storageQuota: { used: 0, maximum: 1, visible: { sourceBytes: 0 } },
+                storageUsage: expect.stringContaining(usage) as unknown,
+                storageGuidance: expect.stringContaining(guidance) as unknown,
+              },
+            },
+          });
+        } else {
+          expect(stdout).toBe("");
+          expect(stderr).toContain(message);
+          expect(stderr).toContain(usage);
+          expect(stderr).toContain(guidance);
+        }
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
   it.each([
     [
       "lowered limits",

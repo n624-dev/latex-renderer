@@ -6,7 +6,6 @@ import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { responseContract } from "./helpers/openapi-response.js";
 
 const conform = responseContract("admin");
-
 const { connect } = vi.hoisted(() => ({ connect: vi.fn() }));
 vi.mock("node:net", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:net")>()),
@@ -21,12 +20,12 @@ const archive = {
   name: "latex-renderer-2026-11-28T00-00-00.000Z.tar.age",
   bytes: 10,
 };
-const emptyPlan = {
+const plan = {
   configured: false,
-  keep: [],
+  keep: [archive.name],
+  protected: [archive.name],
   delete: [],
-  protected: [],
-  keptBytes: 0,
+  keptBytes: archive.bytes,
   deletedBytes: 0,
   warnings: [],
 };
@@ -42,9 +41,9 @@ const status = {
   candidates: { maxAgeDays: 1, maxGenerations: 1, maxTotalBytes: 11 },
   lastRun: null,
   latestVerification: null,
-  plan: emptyPlan,
+  plan,
   proposedPlan: {
-    ...emptyPlan,
+    ...plan,
     configured: true,
     warnings: ["PROTECTED_OVER_BYTES"],
   },
@@ -149,39 +148,11 @@ describe("admin backup retention routes", () => {
       body: JSON.stringify(body),
     });
 
-  it.each([
-    ["GET", "status", 200],
-    ["POST", "create", 202],
-    ["POST", "verify", 202],
-  ] as const)(
-    "validates %s backup %s on success, owner denial and control failure",
-    async (method, action, status) => {
-      const route = `/backups/${action}`;
-      const request = () =>
-        app.request("/admin/api/v1" + route, {
-          method,
-          headers: { Authorization: "Bearer fixture" },
-        });
-      const backup = { active: "inactive", result: "success" };
-      respond.mockReturnValueOnce({
-        backup,
-        verification: backup,
-        latestVerification: null,
-      });
-      await conform(`${method} ${route}`, await request(), status);
-      role = "admin";
-      await expect(
-        conform(`${method} ${route}`, await request(), 403),
-      ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
-      role = "owner";
-      respond.mockReturnValueOnce(new Error("Control socket unavailable"));
-      await conform(`${method} ${route}`, await request(), 503);
-    },
-  );
-
   it("requires an owner, distinct read and write scopes, and browser mutation CSRF", async () => {
     role = "admin";
-    expect((await get()).status).toBe(403);
+    await expect(
+      conform("GET /backups/retention", await get(), 403),
+    ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
     expect((await post({ ...limits, reason: "test" })).status).toBe(403);
     role = "owner";
     scopes.delete("admin:system:read");
@@ -203,13 +174,48 @@ describe("admin backup retention routes", () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["GET", "status", 200],
+    ["POST", "create", 202],
+    ["POST", "verify", 202],
+  ] as const)(
+    "validates %s backup %s success, owner denial, and control failure",
+    async (method, action, expected) => {
+      const path = `/backups/${action}`;
+      const snapshot = {
+        backup: { active: "inactive", result: "success" },
+        verification: { active: "inactive", result: "success" },
+        latestVerification: null,
+      };
+      respond.mockReturnValue(snapshot);
+      const request = () =>
+        app.request(`/admin/api/v1${path}`, {
+          method,
+          headers: { Authorization: "Bearer fixture" },
+        });
+      await expect(
+        conform(`${method} ${path}`, await request(), expected),
+      ).resolves.toEqual(snapshot);
+      expect(respond).toHaveBeenLastCalledWith(`${action}\n`);
+      role = "admin";
+      await expect(
+        conform(`${method} ${path}`, await request(), 403),
+      ).resolves.toMatchObject({
+        error: { code: "OWNER_REQUIRED" },
+      });
+      expect(respond).toHaveBeenCalledTimes(1);
+      role = "owner";
+      respond.mockReturnValueOnce(new Error("Control socket unavailable"));
+      await conform(`${method} ${path}`, await request(), 503);
+    },
+  );
+
   it("forwards the configured reserve and the proposed policy and returns the socket plan", async () => {
     await expect(
       conform("GET /backups/retention", await get(), 200),
     ).resolves.toEqual(status);
     expect(respond).toHaveBeenLastCalledWith(statusRequest);
     const preview = await get("?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0");
-    expect(preview.status).toBe(200);
     await expect(
       conform("GET /backups/retention", preview, 200),
     ).resolves.toEqual(status);
@@ -298,7 +304,6 @@ describe("admin backup retention routes", () => {
       reason: "  Storage budget  ",
       previewToken,
     });
-    expect(response.status).toBe(200);
     const confirmed = {
       ...limits,
       confirmedBy: "key_owner",

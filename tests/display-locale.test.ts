@@ -1,5 +1,10 @@
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { AppError } from "@latex-renderer/shared";
+import {
+  localizedDiagnostic,
+  localizedStorageQuotaDetails,
+} from "@latex-renderer/shared/diagnostic-locale";
 import {
   displayLocales,
   matchDisplayLocale,
@@ -16,6 +21,45 @@ import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 const parameters = (value: string) => value.match(/\{\w+\}/g)?.sort() ?? [];
 
 describe("display locale", () => {
+  it("localizes quota diagnostics and interpolates each visible category in all 18 languages", () => {
+    const message = "User storage quota is exhausted";
+    const error = new AppError("USER_STORAGE_QUOTA", message, 429, {
+      requestedBytes: 101,
+      used: 202,
+      maximum: 303,
+      visible: {
+        sourceBytes: 404,
+        outputBytes: 505,
+        legacyJobSourceBytes: 606,
+        reservedOutputBytes: 707,
+        previewReservationBytes: 808,
+        draftCacheBytes: 909,
+      },
+    });
+    const preview = new AppError("PREVIEW_FAILED", "Preview failed", 409, {
+      previewErrorCode: "USER_STORAGE_QUOTA_EXCEEDED",
+    });
+    const english = localizedStorageQuotaDetails(error, "en");
+    const englishPreview = localizedStorageQuotaDetails(preview, "en");
+    expect(english?.storageGuidance).toContain("revisions linked to retained Job history are protected");
+    expect(englishPreview?.storageGuidance).toContain("Job's output budget");
+    for (const locale of displayLocales) {
+      const diagnostic = localizedStorageQuotaDetails(error, locale);
+      const previewDiagnostic = localizedStorageQuotaDetails(preview, locale);
+      const localized = localizedDiagnostic(message, locale);
+      expect(diagnostic?.storageUsage?.match(/\d+/g)?.map(Number).sort(), locale)
+        .toEqual([101, 202, 303, 404, 505, 606, 707, 808, 909]);
+      expect(diagnostic?.storageUsage, locale).not.toMatch(/\{\w+\}/);
+      expect(diagnostic?.storageGuidance, locale).toBeTruthy();
+      expect(previewDiagnostic?.storageGuidance, locale).toContain(diagnostic?.storageGuidance ?? "");
+      if (locale === "en") continue;
+      expect(localized, locale).not.toBe(message);
+      expect(diagnostic?.storageUsage, locale).not.toBe(english?.storageUsage);
+      expect(diagnostic?.storageGuidance, locale).not.toBe(english?.storageGuidance);
+      expect(previewDiagnostic?.storageGuidance, locale).not.toContain("Job's output budget");
+    }
+  });
+
   it("provides all 18 editor catalogs with matching message parameters and CodeMirror phrases", async () => {
     const root = new URL(
       "../apps/admin-web/src/editor/locales/",

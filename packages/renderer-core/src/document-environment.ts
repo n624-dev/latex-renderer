@@ -19,9 +19,9 @@ import {
   documentProbeEvidence,
   DocumentRequirementInventory,
   requirementsFingerprint,
-  staticEntrypointRequirements,
   type DocumentRequirement,
 } from "./document-requirements.js";
+import { staticEntrypointRequirements } from "./entrypoint-requirements.js";
 import type { RendererEnvironment } from "./environment.js";
 import type { RendererSavedSources } from "./saved-sources.js";
 
