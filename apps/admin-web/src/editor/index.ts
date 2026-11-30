@@ -613,7 +613,7 @@ export async function installEditor(
       }
       return true;
     } catch (error) {
-      showError(error, saveStatus);
+      if (!recovery) showError(error, saveStatus);
       return false;
     } finally {
       if (previousDom?.isConnected) previousDom.contentEditable = "true";
@@ -1232,7 +1232,9 @@ export async function installEditor(
     const restore = element("editor-recovery-restore", HTMLButtonElement);
     const discard = element("editor-recovery-discard", HTMLButtonElement);
     const status = element("editor-recovery-status");
-    element("editor-recovery-path").textContent = recovery.path;
+    setText(element("editor-recovery-path"), "recoveryFile", {
+      path: recovery.path,
+    });
     restore.hidden =
       !editable.test(recovery.path) ||
       !current().files.some(({ path }) => path === recovery.path);
@@ -1250,7 +1252,7 @@ export async function installEditor(
             dialog.close();
             resolve(true);
           } else {
-            status.textContent = saveStatus.textContent;
+            setText(status, "restoreUnsavedFailed");
             restore.disabled = discard.disabled = false;
           }
         });

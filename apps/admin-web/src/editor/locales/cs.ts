@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Úpravy se nepodařilo obnovit. Zkuste to znovu nebo si uložte kopii.",
+    recoveryFile: "Soubor: {path}",
     restoreUnsaved: "Obnovit neuložené úpravy",
     discardUnsaved: "Zahodit neuložené úpravy",
     reviewConflict: "Zkontrolovat konflikt úprav",

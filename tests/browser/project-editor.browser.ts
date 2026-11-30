@@ -5,6 +5,14 @@ import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser } from "playwright";
 import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
+import {
+  english,
+  type EditorMessage,
+} from "../../apps/admin-web/src/editor/messages.js";
+import {
   browserSettings,
   launchTestBrowser,
   newTestPage,
@@ -751,6 +759,133 @@ describe("Project editor", () => {
 });
 
 describe("Project editor failure recovery", () => {
+  it.each(displayLocales)(
+    "%s localizes every visible reload recovery state",
+    async (locale) => {
+      const messagesUrl = new URL(
+        "../../apps/admin-web/dist/editor/messages.js",
+        import.meta.url,
+      );
+      const { loadEditorCatalog } = (await import(
+        messagesUrl.href
+      )) as typeof import("../../apps/admin-web/src/editor/messages.js");
+      const { messages } = await loadEditorCatalog(locale);
+      const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+      const message = (key: EditorMessage) => {
+        expect(Object.hasOwn(messages, key), `${locale}/${key}`).toBe(true);
+        const value = messages[key];
+        expect(value.trim(), `${locale}/${key}`).not.toBe("");
+        if (locale !== "en")
+          expect(normalize(value), `${locale}/${key}`).not.toBe(
+            normalize(english[key]),
+          );
+        return value;
+      };
+      const title = message("unsaved");
+      const restoreLabel = message("restoreUnsaved");
+      const copyLabel = message("saveUnsavedCopy");
+      const discardLabel = message("discardUnsaved");
+      const fileMessage = message("recoveryFile");
+      expect(fileMessage.match(/\{\w+\}/g), locale).toEqual(["{path}"]);
+      const file = fileMessage.replace("{path}", "main.tex");
+      const f = await editorRecoveryFixture({ locale, pausedClock: true });
+      const hold = holdEditorRequest();
+      const dialog = f.page.getByRole("dialog", { name: title, exact: true });
+      const restore = dialog.getByRole("button", {
+        name: restoreLabel,
+        exact: true,
+      });
+      const copy = dialog.getByRole("button", {
+        name: copyLabel,
+        exact: true,
+      });
+      const discard = dialog.getByRole("button", {
+        name: discardLabel,
+        exact: true,
+      });
+      const checkDialog = async (status?: EditorMessage, canRestore = true) => {
+        await dialog.waitFor();
+        const statusText = status ? message(status) : "";
+        const visible = [
+          title,
+          file,
+          statusText,
+          canRestore ? restoreLabel : "",
+          copyLabel,
+          discardLabel,
+        ];
+        await expect
+          .poll(async () => normalize(await dialog.innerText()))
+          .toBe(normalize(visible.join(" ")));
+        expect(await dialog.locator("#editor-recovery-path").textContent()).toBe(
+          file,
+        );
+        expect(await dialog.getByRole("status").textContent()).toBe(statusText);
+        expect(await dialog.getAttribute("aria-describedby")).toBe(
+          "editor-recovery-path editor-recovery-status",
+        );
+        expect(await restore.isVisible()).toBe(canRestore);
+        expect(await copy.isVisible()).toBe(true);
+        expect(await discard.isVisible()).toBe(true);
+      };
+      try {
+        await f.source.press("Home");
+        await f.page.keyboard.insertText("Unsaved ");
+        await f.reloadWithUnsavedEdit();
+        await checkDialog();
+        expect(await f.page.locator("html").getAttribute("lang")).toBe(locale);
+
+        f.state.holdRead = hold.promise;
+        f.state.failRead = "main.tex";
+        await restore.click();
+        await checkDialog("loading");
+        expect(await restore.isDisabled()).toBe(true);
+        expect(await discard.isDisabled()).toBe(true);
+        hold.resolve();
+        await checkDialog("restoreUnsavedFailed");
+        expect(await discard.isEnabled()).toBe(true);
+        expect(f.state.writes).toEqual([]);
+
+        f.state.failRead = undefined;
+        await restore.click();
+        await dialog.waitFor({ state: "hidden" });
+        expect(await f.source.textContent()).toBe("Unsaved Original");
+        expect(await f.saveStatus.textContent()).toBe(title);
+
+        f.state.version++;
+        f.state.files.set("main.tex", "Server changed");
+        await f.reloadWithUnsavedEdit();
+        await checkDialog();
+        await restore.click();
+        await dialog.waitFor({ state: "hidden" });
+        expect(await f.saveStatus.textContent()).toBe(message("conflict"));
+        await f.page
+          .getByRole("button", { name: message("reviewConflict"), exact: true })
+          .waitFor();
+        await f.page
+          .getByRole("button", { name: copyLabel, exact: true })
+          .waitFor();
+
+        f.state.version++;
+        f.state.entrypoint = "replacement.tex";
+        f.state.files.delete("main.tex");
+        f.state.files.set("replacement.tex", "Replacement");
+        await f.reloadWithUnsavedEdit();
+        await checkDialog("conflictFileMissing", false);
+        await discard.click();
+        await dialog.waitFor({ state: "hidden" });
+        await expect
+          .poll(() => f.saveStatus.textContent())
+          .toBe(message("saved"));
+        expect(await f.source.textContent()).toBe("Replacement");
+        expect(f.state.writes).toEqual([]);
+      } finally {
+        hold.resolve();
+        await f.page.close();
+      }
+    },
+  );
+
   it("offers an unsaved edit after reload only for the same user and Project", async () => {
     const f = await editorRecoveryFixture({ pausedClock: true });
     const prompt = f.page.locator("#editor-recovery-dialog");
@@ -1188,11 +1323,13 @@ async function editorRecoveryFixture({
   autoCompile = false,
   extraFiles = {},
   holdPdf,
+  locale = "ja",
   pausedClock = false,
 }: {
   autoCompile?: boolean;
   extraFiles?: Record<string, string>;
   holdPdf?: Promise<void>;
+  locale?: DisplayLocale;
   pausedClock?: boolean;
 } = {}) {
   if (!browser) throw new Error("Test browser did not start");
@@ -1203,8 +1340,10 @@ async function editorRecoveryFixture({
   )) as typeof import("../../apps/admin-web/src/app.js");
   const app = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
   const page = await newTestPage(browser, {
+    locale,
     viewport: { width: 1100, height: 800 },
   });
+  const editorAppScript = localizedAppScript(locale, "editor");
   page.setDefaultTimeout(4000);
   const state = {
     userId: "fixture-user",
@@ -1213,6 +1352,7 @@ async function editorRecoveryFixture({
     files: new Map([["main.tex", "Original"], ...Object.entries(extraFiles)]),
     writes: [] as Array<{ version: number; path: string; text: string }>,
     failRead: undefined as string | undefined,
+    holdRead: undefined as Promise<void> | undefined,
     failSaves: 0,
     holdSave: undefined as Promise<void> | undefined,
     pdfRequests: 0,
@@ -1249,7 +1389,7 @@ async function editorRecoveryFixture({
         error(409, "Stale Draft version", "DRAFT_VERSION_CONFLICT");
       if (path === "/app/assets/app.js")
         return route.fulfill({
-          body: appScript,
+          body: editorAppScript,
           contentType: "text/javascript",
         });
       if (path === "/auth/session") return json({ csrfToken: "fixture" });
@@ -1257,7 +1397,7 @@ async function editorRecoveryFixture({
         return json({
           userId: state.userId,
           isAdmin: false,
-          resolvedDisplayLocale: "ja",
+          resolvedDisplayLocale: locale,
         });
       if (path === "/app/api/v1/environment")
         return json({ engines: ["lualatex"] });
@@ -1300,6 +1440,7 @@ async function editorRecoveryFixture({
           return json(draft());
         }
         const filePath = url.searchParams.get("path") ?? "";
+        if (state.holdRead) await state.holdRead;
         if (Number(url.searchParams.get("version")) !== state.version)
           return staleDraft();
         if (filePath === state.failRead)
