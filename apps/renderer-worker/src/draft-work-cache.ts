@@ -13,6 +13,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
+  DRAFT_WORK_CACHE_VERSION,
   protectArtifactDownloadLeases,
   type DraftWorkCacheIdentity,
   type RendererDatabase,
@@ -24,7 +25,9 @@ import { rendererRuntimeDigest, type WorkerConfig } from "./config.js";
 const directory = ".draft-work";
 const maxEntryBytes = 1024 * 1024;
 const sourceScanLimit = 256 * 1024;
-const seedExtensions = ["aux", "toc", "out", "bbl", "fdb_latexmk"];
+// Keep latexmk's dependency metadata. TeX rebuilds its auxiliary files from
+// empty output because a body edit can change which files it generates.
+const seedExtensions = ["fdb_latexmk"];
 
 export async function identifyDraftWorkCache(
   database: RendererDatabase,
@@ -56,7 +59,7 @@ export async function identifyDraftWorkCache(
       const hash = createHash("sha256");
       hash.update(
         JSON.stringify([
-          1,
+          DRAFT_WORK_CACHE_VERSION,
           owner,
           draft.projectId,
           runtime,
@@ -71,8 +74,7 @@ export async function identifyDraftWorkCache(
         ]),
       );
       hash.update(source.slice(0, begin.index));
-      // Changes to explicit inclusion, bibliography or build directives in the
-      // document body also invalidate the seed, even with unchanged attachments.
+      // Invalidate changes to explicit dependency directives in the body.
       for (const line of source.slice(begin.index).split("\n")) {
         if (
           /\\(?:include(?:only|graphics)?|input|bibliography(?:style)?|addbibresource|nocite|usepackage|newcommand|renewcommand|def)(?![A-Za-z])/.test(

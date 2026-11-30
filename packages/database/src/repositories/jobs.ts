@@ -661,6 +661,7 @@ export class JobsRepository {
     publicationMs?: number;
     sourcePrepareMs?: number;
     workCacheUsed?: boolean;
+    draftWorkCacheVersion?: number;
     containerSample?: object | undefined;
     telemetry?: RendererStageTelemetry | undefined;
   }) {
@@ -668,6 +669,7 @@ export class JobsRepository {
     // additional Runtime observations in the same generation-fenced record.
     const sample =
       input.telemetry !== undefined ||
+      input.draftWorkCacheVersion !== undefined ||
       input.queueWaitMs !== undefined ||
       input.svgAttempt !== undefined ||
       input.errorCode !== undefined
@@ -678,6 +680,7 @@ export class JobsRepository {
             queueWaitMs: input.queueWaitMs,
             svgAttempt: input.svgAttempt,
             errorCode: input.errorCode,
+            draftWorkCacheVersion: input.draftWorkCacheVersion,
           }
         : input.containerSample;
     this.db

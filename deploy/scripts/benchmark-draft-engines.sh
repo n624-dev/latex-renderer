@@ -71,11 +71,7 @@ for engine in lualatex pdflatex xelatex uplatex platex; do
     } > "$input/main.tex"
     chmod -R a+rX "$input"
     render "$baseline" baseline
-    for extension in aux toc out bbl fdb_latexmk; do
-      if [ -s "$baseline/main.$extension" ]; then
-        cp "$baseline/main.$extension" "$seed/"
-      fi
-    done
+    cp "$baseline/main.fdb_latexmk" "$seed/"
     chmod -R a+rX "$seed"
     seed_bytes=$(find "$seed" -maxdepth 1 -type f -printf '%s\n' | awk '{n+=$1} END {print n+0}')
     [ "$seed_bytes" -gt 0 ] && [ "$seed_bytes" -le 1048576 ]

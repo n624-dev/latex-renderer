@@ -46,7 +46,10 @@ import {
 import { notifyWorkerAfterCommit } from "../../../deploy/scripts/worker-demand.mjs";
 export { ProjectOperations, type ProjectActor } from "./project-operations.js";
 export { ProjectDraftOperations, type DraftUpdate } from "./project-drafts.js";
-export type { DraftWorkCacheIdentity } from "./repositories/drafts.js";
+export {
+  DRAFT_WORK_CACHE_VERSION,
+  type DraftWorkCacheIdentity,
+} from "./repositories/drafts.js";
 export {
   SvgRetryOperations,
   type SvgRetryActor,

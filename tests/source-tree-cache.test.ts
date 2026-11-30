@@ -3,6 +3,7 @@ import {
   lstat,
   mkdir,
   readFile,
+  readdir,
   rename,
   rm,
   symlink,
@@ -171,8 +172,12 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       );
       await mkdir(staging);
       await mkdir(output, { recursive: true });
-      await writeFile(join(staging, "main.aux"), "auxiliary");
-      await writeFile(join(staging, "main.pdf"), "never seed public output");
+      await writeFile(join(staging, "main.fdb_latexmk"), "dependency data");
+      for (const extension of ["aux", "toc", "lof", "lot", "out", "bbl", "pdf"])
+        await writeFile(
+          join(staging, "main." + extension),
+          "old generated content",
+        );
       expect(
         await storeDraftWorkCache(
           f.database,
@@ -219,11 +224,11 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       const second = await claim();
       expect(second.key.key).toBe(first.key.key);
       expect(await load(second.key)).toBe("loaded");
-      expect(await readFile(join(seed, "main.aux"), "utf8")).toBe("auxiliary");
-      await expect(lstat(join(seed, "main.pdf"))).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-      await writeFile(join(output, ".draft-work/main.aux"), "different-size");
+      expect(await readdir(seed)).toEqual(["main.fdb_latexmk"]);
+      expect(await readFile(join(seed, "main.fdb_latexmk"), "utf8")).toBe(
+        "dependency data",
+      );
+      await writeFile(join(output, ".draft-work/main.fdb_latexmk"), "corrupted");
       expect(await load(second.key)).toBe("seed_invalid");
       const newRuntime = await identifyDraftWorkCache(
         f.database,
