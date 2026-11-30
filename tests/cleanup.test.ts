@@ -339,8 +339,6 @@ describe("scheduled cleanup", () => {
         );
         expect(service).toMatch(/^Type=exec$/m);
         expect(service).toMatch(/^SuccessExitStatus=75$/m);
-        expect(service).toMatch(/^RestartForceExitStatus=75$/m);
-        expect(service).toMatch(/^RestartSec=1min$/m);
         const serviceArgs =
           service.match(/^ExecStart=.*cleanup\.mjs (.+)$/m)?.[1]?.split(" ") ??
           [];
@@ -871,6 +869,71 @@ describe("scheduled cleanup", () => {
       }
     } finally {
       clock.mockRestore();
+    }
+  });
+
+  it("follows up after the first 100 previews expire under shorter Draft retention", async () => {
+    const f = await cleanupBacklogFixture(1);
+    const { db } = f;
+    const hour = 3_600_000;
+    const completedAt = new Date(f.now - 2 * hour).toISOString();
+    try {
+      const project = new ProjectOperations(db).create(
+        { type: "user", id: "user", userId: "user" },
+        "Draft follow-up",
+      );
+      db.raw
+        .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+        .run(new Date(f.now + hour).toISOString(), f.lastSource.id);
+      const accountPreview = db.raw.prepare(
+        "UPDATE jobs SET completed_at=?,source_size=0,output_size=1 WHERE id=?",
+      );
+      let last = f.lastJob;
+      for (let version = 1; version <= 101; version++) {
+        if (version > 1) last = await f.addJob(version - 1, completedAt);
+        accountPreview.run(completedAt, last.id);
+        db.drafts.attachRender(last.id, project.id, version, null);
+        db.artifacts.insert({
+          id: `preview-${version}`,
+          job_id: last.id,
+          type: "pdf",
+          relative_path: "result.pdf",
+          size: 1,
+          sha256: "a".repeat(64),
+          created_at: completedAt,
+        });
+      }
+      const run = () =>
+        f.runProcess({
+          clock: f.now,
+          args: scheduledCleanupArgs,
+          draftRetentionHours: "1",
+        });
+
+      const first = await run();
+      expect(first.code).toBe(75);
+      expect(JSON.parse(first.stdout)).toMatchObject({
+        result: "success",
+        draftPreviewsScheduled: 100,
+        artifactsDeleted: 100,
+        jobCleanupFollowUp: true,
+        sourceCleanupFollowUp: false,
+      });
+      expect(await readdir(join(f.storageRoot, "jobs"))).toEqual([last.id]);
+      expect(db.jobs.storageBreakdownForUser("user").outputBytes).toBe(1);
+
+      const second = await run();
+      expect(second.code).toBe(0);
+      expect(JSON.parse(second.stdout)).toMatchObject({
+        result: "success",
+        draftPreviewsScheduled: 1,
+        artifactsDeleted: 1,
+        jobCleanupFollowUp: false,
+      });
+      expect(await readdir(join(f.storageRoot, "jobs"))).toEqual([]);
+      expect(db.jobs.storageBreakdownForUser("user").outputBytes).toBe(0);
+    } finally {
+      db.close();
     }
   });
 
@@ -2106,11 +2169,13 @@ async function cleanupBacklogFixture(size = 105) {
     clock,
     stopDuring,
     args = [],
+    draftRetentionHours,
   }: {
     expireDuring?: "jobs" | "sources";
     clock?: number;
     stopDuring?: "jobs" | "sources";
     args?: string[];
+    draftRetentionHours?: string;
   } = {}) {
     // Stop after removing files but before cleanup records the deletion, or
     // advance the time budget after a removal without relying on disk speed.
@@ -2156,6 +2221,7 @@ async function cleanupBacklogFixture(size = 105) {
             BACKUP_SOURCE_COORDINATION_DIR:
               process.platform === "linux" ? coordination : undefined,
             ARTIFACT_RETENTION_HOURS: "24",
+            DRAFT_PREVIEW_RETENTION_HOURS: draftRetentionHours,
             CLEANUP_MAX_RUN_SECONDS: expireDuring ? "1" : undefined,
           },
         },

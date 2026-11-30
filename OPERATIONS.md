@@ -171,10 +171,13 @@ eligible items.
 When deletion made progress and reclaimable items of the same kind remain,
 cleanup sets `jobCleanupFollowUp` or `sourceCleanupFollowUp` in its completion log.
 The systemd service uses `--schedule-cleanup-follow-up` to return status 75 in
-either case and start another pass after one minute. The hourly timer also covers
-work waiting on backup coordination, active leases or a future retry. Direct
-invocations opt in to status 75 with `--schedule-cleanup-follow-up`. The legacy
-`--schedule-source-follow-up` option still returns 75 for Source follow-ups.
+either case and arm `latex-renderer-cleanup-follow-up.timer` for one minute.
+This timer requires the hourly cleanup timer to be active. Update recovery stops
+the hourly timer and cancels any pending follow-up before checking for running or
+queued cleanup. The hourly timer also covers work waiting on backup coordination,
+active leases or a future retry. Direct invocations opt in to status 75 with
+`--schedule-cleanup-follow-up`. The legacy `--schedule-source-follow-up` option
+still returns 75 for Source follow-ups.
 
 Completed-Source request deduplication is remembered for a fixed 24 hours in
 Web/Internal API; an unfinished upload reservation still lasts ten minutes.

@@ -196,15 +196,7 @@ for (const row of selectDeletedProjectBatch.all(cleanupBatchSize)) {
 
 const cutoff = artifactAvailabilityCutoff({ retentionHours: artifactHours });
 const maxCleanupAttempts = 10;
-let draftPreviewsScheduled = 0;
-try {
-  const draftCutoff = new Date(
-    Date.parse(now) - draftHours * 3_600_000,
-  ).toISOString();
-  draftPreviewsScheduled = Number(
-    db
-      .prepare(
-        `
+const eligibleDraftPreviewsSql = `
     WITH terminal_drafts AS (
       SELECT j.id,d.project_id,d.draft_version,j.created_at,
         COALESCE(j.completed_at,j.updated_at) AS finished_at,
@@ -221,7 +213,7 @@ try {
       SELECT *,
         ROW_NUMBER() OVER (PARTITION BY project_id,usable_pdf ORDER BY draft_version DESC,created_at DESC,id DESC) AS kind_generation
       FROM terminal_drafts
-      WHERE project_deleted IS NULL AND error_code IS NOT 'DRAFT_SUPERSEDED' AND finished_at>?
+      WHERE project_deleted IS NULL AND error_code IS NOT 'DRAFT_SUPERSEDED' AND finished_at>:draftCutoff
     ), retained AS (
       SELECT *, ROW_NUMBER() OVER retention_order AS generation,
         SUM(bytes) OVER (retention_order ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_bytes
@@ -230,30 +222,26 @@ try {
         (usable_pdf=1 AND kind_generation=1) DESC,draft_version DESC,created_at DESC,id DESC)
     ), eligible AS (
       SELECT id,finished_at FROM terminal_drafts
-        WHERE project_deleted IS NOT NULL OR error_code='DRAFT_SUPERSEDED' OR finished_at<=?
+        WHERE project_deleted IS NOT NULL OR error_code='DRAFT_SUPERSEDED' OR finished_at<=:draftCutoff
       UNION ALL
       SELECT id,finished_at FROM retained
         WHERE NOT (usable_pdf=1 AND kind_generation=1)
-          AND ((?>0 AND generation>?) OR (?>0 AND running_bytes>?))
+          AND ((:draftGenerations>0 AND generation>:draftGenerations)
+            OR (:draftProjectBytes>0 AND running_bytes>:draftProjectBytes))
     )
-    UPDATE jobs SET deletion_status='pending',deletion_next_attempt_at=NULL
-    WHERE id IN (
-      SELECT e.id FROM eligible e
-      WHERE NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=e.id AND l.expires_at>?)
-        AND NOT EXISTS (SELECT 1 FROM job_preview_requests q WHERE q.job_id=e.id AND q.status='running')
-      ORDER BY e.finished_at,e.id LIMIT 100
-    )
-  `,
+    SELECT e.id FROM eligible e
+    WHERE NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=e.id AND l.expires_at>:now)
+      AND NOT EXISTS (SELECT 1 FROM job_preview_requests q WHERE q.job_id=e.id AND q.status='running')
+    ORDER BY e.finished_at,e.id`;
+let draftPreviewsScheduled = 0;
+try {
+  draftPreviewsScheduled = Number(
+    db
+      .prepare(
+        `UPDATE jobs SET deletion_status='pending',deletion_next_attempt_at=NULL
+         WHERE id IN (${eligibleDraftPreviewsSql} LIMIT ${cleanupBatchSize})`,
       )
-      .run(
-        draftCutoff,
-        draftCutoff,
-        draftGenerations,
-        draftGenerations,
-        draftProjectBytes,
-        draftProjectBytes,
-        now,
-      ).changes,
+      .run(draftCleanupParameters(Date.parse(now))).changes,
   );
 } catch (error) {
   recordFailure("draft-preview-gc", "draft-jobs", error);
@@ -561,7 +549,11 @@ if (artifactsDeleted > 0) {
             retentionHours: artifactHours,
             now: checkedAt,
           }),
-        }) !== undefined;
+        }) !== undefined ||
+      (draftPreviewsScheduled === cleanupBatchSize &&
+        db
+          .prepare(`${eligibleDraftPreviewsSql} LIMIT 1`)
+          .get(draftCleanupParameters(checkedAt)) !== undefined);
   } catch (error) {
     recordFailure("job-follow-up", "job-backlog", error);
   }
@@ -633,6 +625,18 @@ function required(name) {
 }
 function positive(name, fallback) {
   return positiveIntegerEnvironment(process.env, name, fallback);
+}
+
+function draftCleanupParameters(timestamp) {
+  return {
+    now: new Date(timestamp).toISOString(),
+    draftCutoff: artifactAvailabilityCutoff({
+      retentionHours: draftHours,
+      now: timestamp,
+    }),
+    draftGenerations,
+    draftProjectBytes,
+  };
 }
 
 async function* cleanupCandidates(loadBatch) {

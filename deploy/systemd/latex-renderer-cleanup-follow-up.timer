@@ -1,0 +1,11 @@
+[Unit]
+Description=Continue LaTeX renderer cleanup after a productive pass
+Requisite=latex-renderer-cleanup.timer
+After=latex-renderer-cleanup.timer
+PartOf=latex-renderer-cleanup.timer
+
+[Timer]
+OnActiveSec=1min
+AccuracySec=1s
+RemainAfterElapse=no
+Unit=latex-renderer-cleanup.service
