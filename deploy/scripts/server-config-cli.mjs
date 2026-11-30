@@ -1,3 +1,4 @@
+import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
@@ -71,6 +72,10 @@ const errorClasses = {
   MUTATION_LOCK_BUSY: [
     4,
     "Another host operation is running. Check status before retrying.",
+  ],
+  HOST_INVENTORY_UNAVAILABLE: [
+    4,
+    "The installed server release does not provide an effective settings inventory. Update the server release before using config list or get.",
   ],
   OPERATION_FAILED: [
     4,
@@ -599,20 +604,24 @@ async function execute(parsed, context, input, phase) {
           current: resumed ?? initialServerSetupDefaults(),
           overrides: {},
         }
-      : await api.readSetupHost();
+      : await api.readSetupHost({ includeInventory: action === "list" || action === "get" });
   if (action === "list" || action === "get") {
+    if (scope !== "initial" && !Array.isArray(base.inventory))
+      fail("HOST_INVENTORY_UNAVAILABLE");
     const settings = setupSettingsView(
       base.current,
       base.overrides,
       base.configuredEnvironment,
     );
-    if (action === "list") return settingsResult(settings, scope);
+    const inventory = setupEnvironmentInventory(base.current, base);
+    if (action === "list") return { ...settingsResult(settings, scope), inventory };
     const setting = settings.find(
       (item) => item.name === name || item.environment === name,
     );
-    if (!setting)
-      fail("INVALID_INPUT", "Unknown setting. Use server config schema.");
-    return { scope, setting };
+    const entry = inventory.find((item) => item.environment === name || `${item.file}:${item.environment}` === name);
+    if (!setting && !entry)
+      fail("INVALID_INPUT", "Unknown setting. Use server config list or schema.");
+    return { scope, setting: setting ?? entry, ...(setting && entry ? { inventory: entry } : {}) };
   }
 
   if (

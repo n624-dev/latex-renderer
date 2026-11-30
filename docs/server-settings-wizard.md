@@ -110,8 +110,8 @@ apply` with `--set` or `--file`.
 If an Admin database override differs from the host value, Setup displays both
 values and the effective result. Use the System configuration in Admin Web or
 `n624-latex admin system config reset KEY --reason "Use host value" --yes` to
-remove the override. Data retention is managed through the existing Admin
-controls.
+remove the override. Backup retention and orphan Source retention use the
+existing Admin controls.
 
 Application limits use bytes and seconds and apply at the application level. Fixed DB/storage paths are
 `/var/lib/latex-renderer/renderer.sqlite3` and `/var/lib/latex-renderer/storage`.
@@ -328,7 +328,7 @@ transaction result. Failure returns `ok: false` and `error.code` and
 |    0 | Success                      | Apply, unchanged, status, or completed recovery                                                                         |
 |    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER` |
 |    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`, `OIDC_SECRET_REQUIRED`                            |
-|    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`                                                                                |
+|    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`, `HOST_INVENTORY_UNAVAILABLE`                                                                                |
 |    5 | Recovery required            | `RECOVERY_REQUIRED`                                                                                                     |
 
 After an interrupted apply, inspect `config status` before retrying. Pending
@@ -421,3 +421,39 @@ physical Windows/macOS GUI or provider-specific sign-in. Follow
 [prepared-host acceptance](server-setup-acceptance.md) on a disposable host before
 using initial install in production. Check owner login, representative render,
 restart and interrupted recovery. Never test fresh setup on a production DB.
+
+## Effective environment settings
+
+Open **Effective environment settings** in the temporary Web wizard or CUI
+menu, or run `sudo n624-latex server config list` and read the JSON
+`inventory` array. Each row includes the environment key, file, source,
+default, effective value, and edit scopes for Web, CUI and CLI. For a single
+row, use `server config get KEY`. Qualify duplicate keys by file, for example
+`server config get backup.env:DATABASE_PATH`. The Source I/O settings from
+`renderer-io.env.example` live in `renderer.env`. Updater settings can be
+overridden by the latter file for systemd consumers. The inventory resolves the
+managed on-disk configuration and SQLite overrides at read time. It redacts
+credential values and references and identifies profiles that could not be
+read safely. On older server releases without inventory support, list and get
+return `HOST_INVENTORY_UNAVAILABLE`. Custom service drop-ins and externally supplied deployment
+environments require inspection on the host.
+
+Source tree cache, Draft work cache, Draft supersede, artifact and history
+retention, audit cleanup, relay clock tolerance and Admin API writes have typed
+controls under advanced Runtime settings. For example:
+
+```sh
+sudo n624-latex server config preview \
+  --set operator.sourceTreeMaxBytes=134217728 \
+  --set operator.artifactRetentionHours=48
+sudo n624-latex server config preview --reset operator.draftPreviewRetentionHours
+```
+
+An unset Draft preview lifetime inherits the artifact lifetime. Clear the Draft
+lifetime field in Web or enter `default` in CUI to restore inheritance.
+Review warns if a smaller retention window or Draft cleanup threshold can
+remove existing data. Cleanup-only changes in existing setup take effect on
+the next timer run. Worker and HTTP policy changes use the reviewed service
+restart. File and deployment identities, independent Updater activation,
+credentials and host integration hooks have dedicated boundaries listed in the
+inventory.

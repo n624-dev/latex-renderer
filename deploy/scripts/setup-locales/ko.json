@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "유효 환경 설정",
+  "redacted": "숨김",
+  "retentionReduced": "새 정책으로 기존 데이터가 더 일찍 만료되거나 삭제될 수 있습니다.",
   "optionalChatGptConnection": "ChatGPT 연결(선택 사항)",
   "enableChatGptFromTerminal": "연결을 활성화하려면 서버에서 다음 명령을 실행하세요.",
   "skipChatGptConnection": "지금은 건너뛰기",

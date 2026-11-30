@@ -1,3 +1,4 @@
+import { OPERATOR_SETTINGS, operatorSettingValues } from "./operator-settings.mjs";
 import {
   initialServerSetupDefaults,
   SERVER_RUNTIME_LIMITS,
@@ -137,6 +138,8 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
       }),
     ]),
   ),
+  ...Object.fromEntries(Object.entries(OPERATOR_SETTINGS).map(([name, definition]) =>
+    [`operator.${name}`, field(definition.type, allScopes, definition)])),
 });
 
 function readPath(root, name) {
@@ -156,6 +159,7 @@ export function setupSettingsValues(review) {
     authentication: profile.authentication,
     ingress: review.deployment.ingress,
     runtime: review.runtime.limits,
+    operator: operatorSettingValues(review.operator),
     idle: review.idle ?? SERVER_IDLE_DEFAULTS,
     backupSchedule: review.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
     backupPreflight: { ...DEFAULT_BACKUP_PREFLIGHT, ...review.backupPreflight },
@@ -219,7 +223,10 @@ export function patchServerSetupReview(
         (Array.isArray(value) ? value : [value]).some(
           (item) => !definition.values.includes(item),
         )) ||
-      (definition.maximum !== undefined && value > definition.maximum)
+      (!name.startsWith("operator.") &&
+        definition.maximum !== undefined &&
+        value > definition.maximum) ||
+      (definition.minimum !== undefined && value < definition.minimum)
     )
       throw new Error(`Invalid type or value for ${name}`);
     values[name] = value;
@@ -344,8 +351,12 @@ export function patchServerSetupReview(
       .filter((name) => supplied(`backupPreflight.${name}`))
       .map((name) => [name, values[`backupPreflight.${name}`]]),
   );
-  return validateServerSetupReview({
+  const operator = { ...base.operator };
+  for (const name of Object.keys(OPERATOR_SETTINGS))
+    if (supplied(`operator.${name}`)) operator[name] = values[`operator.${name}`];
+  const candidate = {
     ...base,
+    ...(Object.keys(operator).length ? { operator } : {}),
     deployment: {
       ...base.deployment,
       authentication: {
@@ -376,6 +387,9 @@ export function patchServerSetupReview(
     ...(Object.keys(backupPreflight).length
       ? { backupPreflight: { ...base.backupPreflight, ...backupPreflight } }
       : {}),
+  };
+  return validateServerSetupReview(candidate, {
+    previous: scope === "initial" ? undefined : base,
   });
 }
 
@@ -398,7 +412,9 @@ export function setupSettingsView(
       ...schema,
       host,
       override,
-      effective: override ?? host ?? fallback,
+      effective: name === "operator.draftPreviewRetentionHours"
+        ? Math.min(host ?? Infinity, values["operator.artifactRetentionHours"])
+        : override ?? host ?? fallback,
       ...(schema.environment
         ? {
             hostConfigured:
@@ -411,9 +427,14 @@ export function setupSettingsView(
 
 export function setupSettingsDiff(base, candidate, overrides = {}) {
   const previous = base ? setupSettingsValues(base) : {};
+  const draftRetention = "operator.draftPreviewRetentionHours";
+  const previousDraftEffective = Math.min(
+    previous[draftRetention] ?? Infinity, previous["operator.artifactRetentionHours"],
+  );
   return setupSettingsView(
     {
       ...candidate,
+      operator: { ...base?.operator, ...candidate.operator },
       backupSchedule: candidate.backupSchedule ?? base?.backupSchedule,
       backupPreflight: {
         ...base?.backupPreflight,
@@ -425,7 +446,7 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
     .filter(
       (item) =>
         JSON.stringify(previous[item.name] ?? null) !==
-        JSON.stringify(item.host),
+        JSON.stringify(item.host) || (base && item.name === draftRetention && previousDraftEffective !== item.effective),
     )
     .map(({ name, host, effective, override }) => ({
       name,
@@ -433,5 +454,12 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
       after: host,
       effective,
       shadowed: override !== null,
+      ...(base && (
+        name === draftRetention ? effective < previousDraftEffective :
+        /^operator\.(artifactRetentionHours|(?:jobHistory|sourceHistory|auditLog)RetentionDays)$/.test(name)
+          ? host < previous[name] :
+        /^operator\.draftPreview(?:KeepGenerations|MaxRetainedBytesPerProject)$/.test(name) &&
+          host > 0 && (previous[name] === 0 || host < previous[name])
+      ) ? { retentionReduced: true } : {}),
     }));
 }

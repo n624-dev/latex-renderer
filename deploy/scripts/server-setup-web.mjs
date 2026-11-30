@@ -1,3 +1,4 @@
+import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { performance } from "node:perf_hooks";
@@ -270,6 +271,7 @@ export async function startServerSetupWeb(host, options = {}) {
           review,
           reuseTls: canReuseWizardTls(state),
           fields: wizardSettings(state),
+          inventory: setupEnvironmentInventory(review, state.settings),
         });
       } else if (url.pathname === "/api/network") {
         record(body, []);

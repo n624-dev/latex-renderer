@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Effektiva miljöinställningar",
+  "redacted": "Dolt",
+  "retentionReduced": "Den nya policyn kan få befintliga data att upphöra att gälla eller raderas tidigare.",
   "optionalChatGptConnection": "Anslut ChatGPT (valfritt)",
   "enableChatGptFromTerminal": "Kör det här kommandot på servern för att aktivera anslutningen:",
   "skipChatGptConnection": "Hoppa över tills vidare",

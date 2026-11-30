@@ -10,6 +10,7 @@ import {
   link,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
@@ -135,7 +136,7 @@ function isolateStoreParents(store: ServerInstallStore, root: string) {
   });
 }
 async function fixture(kind: "initial" | "ingress" = "initial", lan = false) {
-  const root = await mkdtemp(join(process.cwd(), ".server-install-fixture-"));
+  const root = await mkdtemp(join(tmpdir(), "server-install-fixture-"));
   roots.push(root);
   await chmod(root, 0o700);
   const uid = process.getuid?.() ?? 0,
@@ -399,6 +400,41 @@ it("skips Ingress apply before preflight when only reviewed default bytes differ
   expect(f.host.stop).not.toHaveBeenCalled();
   expect(f.host.start).not.toHaveBeenCalled();
   expect(await f.store.read(f.store.slot("environment"))).toBe(previous);
+});
+
+it("publishes an Ingress apply whose only setting change clears Draft retention", async () => {
+  const f = await fixture("ingress");
+  const previous =
+    serverSetupEnvironmentFile("initial", "", model(), 1001) +
+    "DRAFT_PREVIEW_RETENTION_HOURS=12\n";
+  await f.store.write(f.store.slot("environment"), previous);
+  const current = importServerSetupReview(previous);
+  const candidate = patchServerSetupReview(
+    current,
+    { "operator.draftPreviewRetentionHours": null },
+    "ingress",
+  );
+  const files = await f.store.snapshot(candidate);
+  const after = serverSetupEnvironmentFile(
+    "ingress",
+    previous,
+    candidate,
+    1001,
+  );
+  vi.mocked(f.host.files).mockReturnValue({ ...files, environment: after });
+  f.host.unchanged = installationSettingsUnchanged;
+  expect(
+    installationSettingsUnchanged(files, { ...files, environment: after }),
+  ).toBe(false);
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).resolves.toEqual({ installed: true });
+  expect(await f.store.read(f.store.slot("environment"))).toBe(after);
+  expect(after).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
+  expect(await f.store.journal()).toBeNull();
 });
 
 it.each([

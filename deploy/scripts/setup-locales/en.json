@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Effective environment settings",
+  "redacted": "Redacted",
+  "retentionReduced": "The new policy can expire or delete existing data earlier.",
   "acceptTheSelectedCertificateAuthorityS": "Accept the selected certificate authority’s terms",
   "additionalSwapLimit0DisablesIt": "Additional swap limit (0 disables it)",
   "adminAudience": "Administration authentication audience",

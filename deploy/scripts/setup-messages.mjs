@@ -7,6 +7,9 @@ import {
 } from "../../packages/shared/src/locale.ts";
 
 const english = {
+  environmentInventory: "Effective environment settings",
+  redacted: "Redacted",
+  retentionReduced: "The new policy can expire or delete existing data earlier.",
   reuseTlsHelp:
     "Leave both PEM fields blank to use the installed certificate and key if they match the proposed origin.",
   reuseTlsImpact: "Use the installed HTTPS certificate and private key.",

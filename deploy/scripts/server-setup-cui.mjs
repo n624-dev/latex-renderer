@@ -1,3 +1,4 @@
+import { inventoryLine, setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { networkInterfaces } from "node:os";
 import { terminalSetupText as t } from "./setup-messages.mjs";
 import {
@@ -126,10 +127,14 @@ async function editSetting(io, item, draft, edited) {
         : item.values;
   const entry = (
     await io.ask(
-      `${t(item.label)} [${wizardValue(item, current, t)}${choices ? " / " + choices.join(", ") : ""}; ${t("keepValue")}] `,
+      `${t(item.label)} [${wizardValue(item, current, t)}${choices ? " / " + choices.join(", ") : ""}${item.default === null ? " / default" : ""}; ${t("keepValue")}] `,
     )
   ).trim();
   if (!entry) return;
+  if (item.default === null && entry === "default") {
+    draft[name] = null;
+    return;
+  }
   const parts =
     item.type === "string[]"
       ? entry.split(",").map((value) => value.trim())
@@ -267,6 +272,7 @@ function showConfirmation(io, fields, value, initial, ingress) {
     const before = wizardValue(item, change.before, t);
     const after = wizardValue(item, change.after, t);
     io.print(`${t(item.label)} · ${initial ? after : `${before} → ${after}`}`);
+    if (change.retentionReduced) io.print(t("retentionReduced"));
     if (change.shadowed) {
       io.print(
         `${t("effectiveValue")} · ${wizardValue(item, change.effective, t)}`,
@@ -358,11 +364,17 @@ export async function runServerSetupCui(host, io) {
             t("reviewMenu"),
             t("recoverInterruptedSetup"),
             t("quitMenu"),
+            t("environmentInventory"),
           ],
           t("selectCategory"),
         );
         if (selected === -1 || selected === categories.length + 2)
           return { applied: false };
+        if (selected === categories.length + 3) {
+          for (const row of setupEnvironmentInventory(state.review, state.settings))
+            io.print(inventoryLine(row));
+          continue;
+        }
         if (selected === categories.length + 1) {
           if ((await io.ask(t("confirmRecovery") + " ")).trim() !== "RECOVER")
             continue;
@@ -410,7 +422,7 @@ export async function runServerSetupCui(host, io) {
             .filter(
               (item) =>
                 applicable(item) &&
-                draft[item.name] !== null &&
+                (draft[item.name] !== null || item.default === null) &&
                 (JSON.stringify(draft[item.name]) !==
                   JSON.stringify(baseline[item.name]) ||
                   (initial &&

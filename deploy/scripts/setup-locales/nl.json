@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Effectieve omgevingsinstellingen",
+  "redacted": "Verborgen",
+  "retentionReduced": "Door het nieuwe beleid kunnen bestaande gegevens eerder verlopen of worden verwijderd.",
   "optionalChatGptConnection": "ChatGPT koppelen (optioneel)",
   "enableChatGptFromTerminal": "Voer deze opdracht op de server uit om de verbinding in te schakelen:",
   "skipChatGptConnection": "Voor nu overslaan",

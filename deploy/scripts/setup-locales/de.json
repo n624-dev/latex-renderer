@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Effektive Umgebungseinstellungen",
+  "redacted": "Ausgeblendet",
+  "retentionReduced": "Die neue Richtlinie kann vorhandene Daten früher ablaufen lassen oder löschen.",
   "optionalChatGptConnection": "ChatGPT verbinden (optional)",
   "enableChatGptFromTerminal": "Führen Sie diesen Befehl auf dem Server aus, um die Verbindung zu aktivieren:",
   "skipChatGptConnection": "Jetzt überspringen",

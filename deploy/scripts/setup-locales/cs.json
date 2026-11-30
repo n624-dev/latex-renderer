@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Efektivní nastavení prostředí",
+  "redacted": "Skryto",
+  "retentionReduced": "Nové zásady mohou způsobit dřívější vypršení platnosti nebo odstranění stávajících dat.",
   "optionalChatGptConnection": "Připojit ChatGPT (volitelné)",
   "enableChatGptFromTerminal": "Chcete-li připojení povolit, spusťte na serveru tento příkaz:",
   "skipChatGptConnection": "Zatím přeskočit",

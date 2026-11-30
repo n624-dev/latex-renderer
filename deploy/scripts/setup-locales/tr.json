@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Geçerli ortam ayarları",
+  "redacted": "Gizlendi",
+  "retentionReduced": "Yeni politika, mevcut verilerin daha erken zaman aşımına uğramasına veya silinmesine neden olabilir.",
   "optionalChatGptConnection": "ChatGPT’yi bağla (isteğe bağlı)",
   "enableChatGptFromTerminal": "Bağlantıyı etkinleştirmek için sunucuda şu komutu çalıştırın:",
   "skipChatGptConnection": "Şimdilik atla",

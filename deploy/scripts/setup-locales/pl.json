@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Efektywne ustawienia środowiska",
+  "redacted": "Ukryto",
+  "retentionReduced": "Nowe zasady mogą spowodować wcześniejsze wygaśnięcie lub usunięcie istniejących danych.",
   "optionalChatGptConnection": "Połącz ChatGPT (opcjonalnie)",
   "enableChatGptFromTerminal": "Aby włączyć połączenie, uruchom to polecenie na serwerze:",
   "skipChatGptConnection": "Pomiń na razie",

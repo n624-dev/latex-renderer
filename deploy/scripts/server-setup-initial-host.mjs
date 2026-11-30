@@ -1,3 +1,5 @@
+import { readSettingsInventory } from "./server-settings-inventory.mjs";
+import { operatorSettingsEnvironment } from "../../packages/server-setup-core/src/operator-settings.mjs";
 import { readSetupRuntimeOverrides } from "./server-setup-state.mjs";
 import {
   controlService,
@@ -33,6 +35,7 @@ import {
   validateServerIngressInput,
   validateServerIngressTls,
   serverSetupReviewEnvironment,
+  serverSetupDeploymentReviewEnvironment,
   initialServerSetupDefaults,
   sameServerSetupReview,
   serverIdleChanged,
@@ -251,6 +254,7 @@ export function installationSettingsUnchanged(before, after) {
     sameServerSetupReview(
       importServerSetupReview(before.environment),
       importServerSetupReview(after.environment),
+      { snapshots: true },
     ) &&
     installationCredentialChanges(before, after).length === 0 &&
     installationGeneratedConfigChanges(before, after).length === 0
@@ -260,8 +264,9 @@ export function installationSettingsUnchanged(before, after) {
 export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
   if (!["initial", "ingress"].includes(kind))
     throw new Error("Invalid setup environment mode");
-  if (kind === "ingress") parseEnvironmentFile(contents);
-  const env = serverSetupReviewEnvironment(review);
+  const previous =
+    kind === "ingress" ? importServerSetupReview(contents) : undefined;
+  const env = serverSetupReviewEnvironment(review, { previous });
   if (review.idle) serverIdleReviewEnvironment(review.idle, contents);
   if (kind === "initial")
     for (const [key, value] of Object.entries({
@@ -277,7 +282,16 @@ export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
       ADMIN_API_ENABLED: "true",
       ADMIN_UI_ENABLED: "true",
     }))
-      env.set(key, value);
+      if (!env.has(key)) env.set(key, value);
+  if (previous) {
+    const previousPolicy = new Map(
+      operatorSettingsEnvironment(previous.operator),
+    );
+    for (const [key, value] of operatorSettingsEnvironment(review.operator)) {
+      if (previousPolicy.get(key) === value) env.delete(key);
+      else env.set(key, value);
+    }
+  }
   const lines = (kind === "ingress" ? contents.split("\n") : []).filter(
     (line) => {
       const key = /^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1];
@@ -291,7 +305,8 @@ export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
     },
   );
   while (lines.at(-1) === "") lines.pop();
-  for (const [key, value] of env) lines.push(`${key}=${value}`);
+  for (const [key, value] of env)
+    if (value !== null) lines.push(`${key}=${value}`);
   const result = `${lines.join("\n")}\n`;
   importServerSetupReview(result);
   if (kind === "ingress" && backupScheduleChanged(contents, result))
@@ -839,7 +854,11 @@ export async function createInitialServerSetupHost(
         throw Object.assign(new Error("Recover authentication first"), {
           code: "RECOVERY_REQUIRED",
         });
-      const review = validateServerSetupReview(candidate);
+      const pending = await store.journal();
+      const env = await store.read(store.slot("environment"));
+      const current =
+        kind === "ingress" && env ? importServerSetupReview(env) : undefined;
+      const review = validateServerSetupReview(candidate, { previous: current });
       if (
         review.runtime.databasePath !== databasePath ||
         review.runtime.storageRoot !== "/var/lib/latex-renderer/storage" ||
@@ -849,8 +868,6 @@ export async function createInitialServerSetupHost(
         throw new Error(
           "Prepared application paths, explicit HTTPS and bounded worker drain required",
         );
-      const pending = await store.journal();
-      const env = await store.read(store.slot("environment"));
       if (
         kind === "initial" &&
         !/^sha256:[a-f0-9]{64}$/.test(review.runtime.rendererImage)
@@ -873,9 +890,8 @@ export async function createInitialServerSetupHost(
       )
         throw new Error("Recover the existing initial database first");
       if (kind === "ingress") {
-        if (!env || !db)
+        if (!current || !db)
           throw new Error("Existing configured database required");
-        const current = importServerSetupReview(env);
         if (
           current.deployment.authentication.deployment.mode !== "standalone" ||
           current.deployment.ingress?.mode !== "standalone" ||
@@ -906,7 +922,9 @@ export async function createInitialServerSetupHost(
         try {
           requireAuthenticationOwner(
             database,
-            productionAuthenticationPlan(serverSetupReviewEnvironment(review)),
+            productionAuthenticationPlan(
+              serverSetupDeploymentReviewEnvironment(review.deployment),
+            ),
           );
         } finally {
           database.close();
@@ -1621,20 +1639,16 @@ export async function createInitialServerSetupHost(
           ? importServerSetupReview(await store.read(store.slot("environment")))
           : initialServerSetupDefaults(process.env.N624_INITIAL_RUNTIME);
     },
-    ...(kind === "ingress"
-      ? {
-          settings: async () => {
-            const contents = await store.read(store.slot("environment"));
-            const current = importServerSetupReview(contents);
-            return {
-              overrides: await readSetupRuntimeOverrides(
-                current.runtime.limits,
-              ),
-              configuredEnvironment: [...parseEnvironmentFile(contents).keys()],
-            };
-          },
-        }
-      : {}),
+    settings: async () => {
+      const contents = kind === "ingress" ? await store.read(store.slot("environment")) : null;
+      return {
+        inventory: await readSettingsInventory(contents, gid),
+        ...(contents === null ? {} : {
+          overrides: await readSetupRuntimeOverrides(importServerSetupReview(contents).runtime.limits),
+          configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(([, key]) => key),
+        }),
+      };
+    },
     inspect,
     ...(kind === "ingress"
       ? createIngressSetupWizard(inspect, applyConfirmed)

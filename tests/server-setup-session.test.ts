@@ -153,6 +153,30 @@ describe("common server setup session", () => {
     );
     expect(f.preview).toHaveBeenCalledTimes(1);
   });
+  it("rejects an out-of-range full review and permits preserving an installed legacy value", async () => {
+    const f = fixture();
+    const session = createServerSetupSession(f.host);
+    const submitted = {
+      ...model(),
+      operator: { jobHistoryRetentionDays: 36501 },
+    };
+    await expect(session.preview(submitted)).rejects.toThrow("INVALID_REVIEW");
+    expect(f.preview).not.toHaveBeenCalled();
+
+    f.current.mockReturnValue(
+      importServerSetupReview(env + "JOB_HISTORY_RETENTION_DAYS=36501\n"),
+    );
+    await expect(session.preview(submitted)).resolves.toMatchObject({
+      review: submitted,
+    });
+    await expect(
+      session.preview({
+        ...submitted,
+        operator: { jobHistoryRetentionDays: 36502 },
+      }),
+    ).rejects.toThrow("INVALID_REVIEW");
+  });
+
   it("does not invoke object getters or leak host errors", async () => {
     const f = fixture(),
       session = createServerSetupSession(f.host);
@@ -434,7 +458,7 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
-  it("accepts selected memory limits and backup space reserves", async () => {
+  it("accepts selected memory limits, backup reserves and Source cache limits", async () => {
     const f = fixture();
     const answers = [
       "2",
@@ -448,6 +472,8 @@ describe("CUI adapter", () => {
       "3",
       "22",
       "4096",
+      "24",
+      "134217728",
       "",
       "4",
       "APPLY",
@@ -463,8 +489,11 @@ describe("CUI adapter", () => {
       maximumMemoryBytes: 2 * 1024 ** 3,
       maximumSwapBytes: 0,
     });
+    expect(f.preview.mock.calls[0]?.[0].operator?.sourceTreeMaxBytes).toBe(
+      134217728,
+    );
     expect(f.apply).toHaveBeenCalledOnce();
-    expect(ask).toHaveBeenCalledTimes(14);
+    expect(ask).toHaveBeenCalledTimes(16);
   });
   it.each(["APPLY", "cancel"])(
     "reviews only the selected limit and its impact before %s",
