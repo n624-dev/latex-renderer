@@ -9,6 +9,7 @@ import {
   readdir,
   rename,
   rm,
+  stat,
   symlink,
   truncate,
   writeFile,
@@ -51,7 +52,9 @@ import {
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
 } from "@latex-renderer/database";
-import { AppError, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
+import { AppError, DEFAULT_RESOURCE_LIMITS, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
+import { RendererDrafts } from "../packages/renderer-core/src/drafts.js";
+import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import {
@@ -65,6 +68,7 @@ import {
   AnonymousRegistrationLimiter,
 } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
+import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
 import { rendererIdentityFromEnvironment } from "../apps/remote-mcp/src/relay-identity.js";
 import { createLocalRelay } from "../apps/remote-mcp/src/relay-agent.js";
 import { LocalRelayGrants } from "../apps/remote-mcp/src/relay-grants.js";
@@ -1908,24 +1912,71 @@ describe("Remote MCP HTTP server", () => {
     expect(retainedPlan.result.structuredContent).toMatchObject({
       result: { entries: [{ revisionId: first.id, reasons: ["linked_job"] }] },
     });
+    const artifactId = "cleanup-report-pdf";
+    f.database.artifacts.insert({
+      id: artifactId,
+      job_id: retained.id,
+      type: "pdf",
+      relative_path: "result.pdf",
+      size: 1,
+      sha256: "a".repeat(64),
+      created_at: new Date().toISOString(),
+    });
+    f.database.artifacts.createLease({
+      id: "cleanup-report-lease",
+      jobId: retained.id,
+      artifactId,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
     const retainedResult = await call(10, "apply_project_revision_cleanup", {
       ...selection,
       planHash: structuredResult(retainedPlan).planHash,
     });
     expect(retainedResult.result.structuredContent).toMatchObject({
-      error: { code: "REVISION_CLEANUP_PROTECTED" },
+      error: {
+        code: "REVISION_CLEANUP_PROTECTED",
+        cleanupRetention: {
+          retainedRevisions: [
+            { revisionId: first.id, reasons: ["linked_job", "download_lease"] },
+          ],
+        },
+      },
     });
+    expect(contentText(retainedResult)).toContain("download_lease");
+    f.database.artifacts.deleteLease("cleanup-report-lease");
+    f.database.raw.prepare("DELETE FROM artifacts WHERE id=?").run(artifactId);
     f.database.raw.prepare("DELETE FROM jobs WHERE id=?").run(retained.id);
     const plan = structuredResult(
       await call(11, "plan_project_revision_cleanup", selection),
     );
     const confirmation = { ...selection, planHash: plan.planHash };
-    await call(12, "apply_project_revision_cleanup", confirmation);
+    const coordination = join(f.storage, "backup-coordination");
+    await mkdir(coordination);
+    vi.stubEnv("BACKUP_SOURCE_COORDINATION_DIR", coordination);
+    const lease = await protectBackupSources(coordination, () => [
+      { id: first.sourceId },
+    ]);
     const recovered = {
       projectId,
       removed: [first.id],
       estimatedSourceBytes: plan.estimatedSourceBytes,
+      retainedSources: [
+        {
+          sourceId: first.sourceId,
+          reasons: ["backup_protection", "source_expiry"],
+        },
+      ],
     };
+    try {
+      expect(
+        structuredResult(
+          await call(12, "apply_project_revision_cleanup", confirmation),
+        ),
+      ).toEqual(recovered);
+    } finally {
+      await lease.release();
+    }
     const status = await call(13, "get_project_revision_cleanup_status", {
       planHash: plan.planHash,
     });
@@ -2302,6 +2353,239 @@ describe("Remote MCP HTTP server", () => {
         }),
       ),
     ).toMatchObject({ text: "Web edit" });
+  });
+
+  it("advertises Draft preview replay through the optional key and can enqueue another preview without it", async () => {
+    const definition = rendererMcpToolDefinitions(
+      4 * 1024 * 1024,
+    ).render_project_draft;
+    expect(definition.annotations.idempotentHint).toBe(false);
+    expect(definition.inputSchema.shape.idempotencyKey.description).toMatch(
+      /same key and inputs/,
+    );
+
+    const f = await createFixture();
+    const { call, revisionId } = await draftProject(f, "original");
+    await call("open_project_draft", { revisionId });
+    const input = { version: 1, idempotencyKey: "draft-preview-optional-key" };
+    const first = structuredResult(await call("render_project_draft", input));
+    f.database.raw
+      .prepare("UPDATE jobs SET status='failed' WHERE id=?")
+      .run(String(first.jobId));
+    expect(structuredResult(await call("render_project_draft", input))).toEqual(
+      first,
+    );
+    const keyless = structuredResult(
+      await call("render_project_draft", { version: 1 }),
+    );
+    expect(keyless).toMatchObject({ version: 1, reused: false });
+    expect(keyless.jobId).not.toBe(first.jobId);
+  });
+
+  it("shares a Draft save across database connections when storage quota fits exactly one archive", async () => {
+    const f = await createFixture(undefined, false, ORIGIN, true);
+    const { call, projectId, revisionId, identity } = await draftProject(
+      f,
+      "original",
+      [{ path: "part.tex", text: "unchanged part" }],
+    );
+    await call("open_project_draft", { revisionId });
+    await call("apply_project_changes", {
+      version: 1,
+      idempotencyKey: "draft-edit-for-save-quota",
+      files: [{ path: "main.tex", text: "changed for the saved archive" }],
+    });
+    const actor = {
+      type: "oauth",
+      id: identity.userId,
+      userId: identity.userId,
+    };
+    const replica = new RendererDatabase(join(f.storage, "renderer.sqlite3"));
+    databases.push(replica);
+    const firstStore = new RendererSourceStore(
+      f.database,
+      f.storage,
+      DEFAULT_RESOURCE_LIMITS,
+      100_000,
+    );
+    const secondStore = new RendererSourceStore(
+      replica,
+      f.storage,
+      DEFAULT_RESOURCE_LIMITS,
+      100_000,
+    );
+    const firstDrafts = new RendererDrafts(f.database, firstStore);
+    const secondDrafts = new RendererDrafts(replica, secondStore);
+    const secondPublication = vi.spyOn(secondStore, "storeReadySourceArchive");
+    const used = f.database.jobs.storageUsageForUser(actor.userId);
+    const publish = firstStore.storeReadySourceArchive.bind(firstStore);
+    vi.spyOn(firstStore, "storeReadySourceArchive").mockImplementation(
+      async (...args) => {
+        const { size } = await stat(args[1]);
+        f.database.settings.upsert(
+          "max_user_storage_bytes",
+          used + size,
+          actor.id,
+          new Date().toISOString(),
+        );
+        return publish(...args);
+      },
+    );
+    const insert = f.database.sources.insertReserved.bind(f.database.sources);
+    const reservations = vi.spyOn(f.database.sources, "insertReserved");
+    const reserved = new Promise<number>((resolve) => {
+      reservations.mockImplementation((input) => {
+        insert(input);
+        resolve(input.size);
+      });
+    });
+    const save = (drafts: RendererDrafts, description = "Saved once") =>
+      drafts.saveDraftRevision(
+        actor,
+        projectId,
+        2,
+        "Edited",
+        undefined,
+        description,
+        undefined,
+        "draft-save-overlapping-quota",
+      );
+
+    const first = save(firstDrafts);
+    const archiveBytes = await Promise.race([
+      reserved,
+      first.then(() => {
+        throw new Error("Save finished before reserving its archive");
+      }),
+    ]);
+    expect(replica.jobs.storageUsageForUser(actor.userId)).toBe(
+      used + archiveBytes,
+    );
+    expect(replica.projects.revisionCount(projectId)).toBe(1);
+    const replay = save(secondDrafts);
+    await expect(save(secondDrafts, "Different request")).rejects.toMatchObject(
+      {
+        code: "IDEMPOTENCY_CONFLICT",
+      },
+    );
+    const [winner, follower] = await Promise.all([first, replay]);
+    expect(follower).toEqual(winner);
+    expect(await save(secondDrafts)).toEqual(winner);
+    expect(reservations).toHaveBeenCalledTimes(1);
+    expect(secondPublication).not.toHaveBeenCalled();
+    expect(replica.projects.revisionCount(projectId)).toBe(2);
+    expect(replica.jobs.storageUsageForUser(actor.userId)).toBe(
+      used + archiveBytes,
+    );
+  });
+
+  it("replays a Draft preview and save across a restart and ages their keys without duplicating work", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const acceptedAt = Date.parse("2026-08-12T12:00:00.000Z");
+    vi.setSystemTime(acceptedAt);
+    const f = await createFixture(undefined, false, ORIGIN, true);
+    const { call, projectId, revisionId } = await draftProject(f, "original", [
+      { path: "part.tex", text: "unchanged part" },
+    ]);
+    await call("open_project_draft", { revisionId });
+    const edit = (version: number, text: string) => ({
+      version,
+      idempotencyKey: `draft-edit-for-replay-${version}`,
+      files: [{ path: "main.tex", text }],
+    });
+    await call("apply_project_changes", edit(1, "preview and save this"));
+    // Using one key for both operations is safe. Save has to assemble a new ZIP.
+    const input = { version: 2, idempotencyKey: "draft-preview-save-replay" };
+    const save = {
+      ...input,
+      displayName: "Edited",
+      description: "Accepted save",
+    };
+    const previewResult = structuredResult(
+      await call("render_project_draft", input),
+    );
+    expect(previewResult).toMatchObject({ version: 2, reused: false });
+    const accepted = await Promise.all([
+      call("save_project_draft", save),
+      call("save_project_draft", save),
+    ]);
+    const saveResult = structuredResult(accepted[0]);
+    expect(saveResult).toMatchObject({ revision: { revisionNumber: 2 } });
+    expect(structuredResult(accepted[1])).toEqual(saveResult);
+    expect(f.database.projects.revisionCount(projectId)).toBe(2);
+    expect(draftStorage(f).sources).toHaveLength(3);
+    await call("apply_project_changes", edit(2, "a newer Draft"));
+    await call("render_project_draft", { version: 3 });
+    const work = (database: RendererDatabase) => ({
+      storage: draftStorage({ database }),
+      revisions: database.projects.revisionCount(projectId),
+      jobs: database.raw
+        .prepare("SELECT id,status,reserved_output_bytes FROM jobs ORDER BY id")
+        .all(),
+      snapshots: database.raw
+        .prepare("SELECT * FROM job_draft_inputs ORDER BY job_id")
+        .all(),
+    });
+    const beforeRestart = work(f.database);
+    expect(beforeRestart.jobs).toHaveLength(2);
+    expect(beforeRestart.snapshots).toHaveLength(2);
+
+    f.database.close();
+    databases.splice(databases.indexOf(f.database), 1);
+    const db = new RendererDatabase(join(f.storage, "renderer.sqlite3"));
+    databases.push(db);
+    const restarted = remoteFixtureServices(db, f.storage, ORIGIN);
+    let requestId = 0;
+    const retry = (name: string, args: Record<string, unknown>) =>
+      callTool(
+        restarted.app,
+        issueAccessToken(restarted.oauth),
+        ++requestId,
+        name,
+        { projectId, ...args },
+      );
+    const day = 86_400_000;
+    vi.setSystemTime(acceptedAt + day - 1);
+    expect(
+      structuredResult(await retry("render_project_draft", input)),
+    ).toEqual(previewResult);
+    expect(structuredResult(await retry("save_project_draft", save))).toEqual(
+      saveResult,
+    );
+    for (const [tool, args] of [
+      ["render_project_draft", { ...input, version: 3 }],
+      ["save_project_draft", { ...save, description: "changed" }],
+    ] as const) {
+      expect((await retry(tool, args)).result.structuredContent).toMatchObject({
+        error: { code: "IDEMPOTENCY_CONFLICT", status: 409 },
+      });
+    }
+    for (const time of [acceptedAt + day, acceptedAt + 7 * day - 1]) {
+      vi.setSystemTime(time);
+      db.security.deleteExpiredIdempotency(new Date().toISOString(), 100);
+      for (const [tool, args] of [
+        ["render_project_draft", input],
+        ["save_project_draft", save],
+      ] as const)
+        expect(
+          (await retry(tool, args)).result.structuredContent,
+        ).toMatchObject({
+          error: { code: "IDEMPOTENCY_EXPIRED", status: 410 },
+        });
+    }
+    expect(work(db)).toEqual(beforeRestart);
+    vi.setSystemTime(acceptedAt + 7 * day);
+    const next = structuredResult(
+      await retry("render_project_draft", { ...input, version: 3 }),
+    );
+    expect(next).toMatchObject({ version: 3, reused: true });
+    expect(next.jobId).not.toBe(previewResult.jobId);
+    expect(db.security.deleteExpiredIdempotency(new Date().toISOString(), 100)).toBe(1);
+    expect(
+      structuredResult(
+        await retry("save_project_draft", { ...save, version: 3 }),
+      ),
+    ).toMatchObject({ revision: { revisionNumber: 3 } });
   });
 
   it("rolls back a Source publication failure and replays the accepted edit after reopening the database", async () => {
@@ -5884,6 +6168,257 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("describes delivery for each saved revision component and protects the evidence digest", async () => {
+    const f = await createFixture();
+    const { identity, projectId, revisionId, token } = await draftProject(
+      f,
+      "saved",
+    );
+    const { id: jobId } = await f.renders.renderProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+    );
+    const download = () =>
+      callTool(f.app, token, 2, "get_project_revision_downloads", {
+        projectId,
+        revisionId,
+        jobId,
+      });
+    expect(structuredResult(await download())).toMatchObject({
+      pdf: { availability: "pending", expiresAt: null, deliveryModes: [] },
+      manifest: { availability: "pending", deliveryModes: [] },
+      report: { availability: "pending", deliveryModes: [] },
+    });
+    const timestamp = new Date().toISOString();
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(timestamp, jobId);
+    await mkdir(join(f.storage, "jobs", jobId, "output"), { recursive: true });
+    const limit = f.renders.capabilities(identity).maxInlineArtifactBytes;
+    await seedRemoteArtifact(
+      f,
+      jobId,
+      "pdf",
+      "result.pdf",
+      Buffer.alloc(limit + 1),
+    );
+    const artifact = f.database.artifacts.getDownloadable(jobId, "result.pdf", {
+      retentionHours: 100,
+    });
+    if (!artifact) throw new Error("Missing PDF fixture");
+    f.database.raw
+      .prepare(
+        `
+      INSERT INTO job_output_stages (
+        job_id, source_sha256, source_id, entrypoint, project_revision_id,
+        renderer_image, pdf_status, pdf_generation, pdf_sha256, synctex_sha256, pdf_completed_at
+      )
+      SELECT id, source_sha256, source_id, entrypoint, project_revision_id,
+        renderer_version, 'succeeded', 1, ?, ?, ?
+      FROM jobs WHERE id=?
+    `,
+      )
+      .run(artifact.sha256, "0".repeat(64), timestamp, jobId);
+    const report = '{"checks":{}}';
+    const reportExpiry = new Date(Date.now() + 60_000).toISOString();
+    f.database.pdfInspections.request(artifact, reportExpiry, timestamp);
+    const inspection = f.database.pdfInspections.claim("worker", timestamp);
+    if (!inspection) throw new Error("Missing inspection fixture");
+    f.database.pdfInspections.finish(
+      inspection.id,
+      "worker",
+      { json: report },
+      timestamp,
+    );
+    const response = await download();
+    expect(structuredResult(response)).toMatchObject({
+      entrypoint: "main.tex",
+      sourceZip: {
+        expiresAt: null,
+        inlineMaxBytes: null,
+        deliveryModes: ["protected_web_download"],
+        protectedFallback: { access: "renderer_sign_in" },
+      },
+      pdf: {
+        availability: "available",
+        size: limit + 1,
+        inlineMaxBytes: limit,
+        resourceUri: null,
+        deliveryModes: ["protected_web_download"],
+        protectedFallback: { access: "renderer_sign_in" },
+      },
+      manifest: {
+        availability: "available",
+        deliveryModes: ["mcp_resource", "protected_web_download"],
+        protectedFallback: {
+          access: "renderer_sign_in",
+          archiveEntry: "production-manifest.json",
+        },
+      },
+      report: {
+        availability: "available",
+        size: Buffer.byteLength(report),
+        sha256: digest(report),
+        expiresAt: reportExpiry,
+        deliveryModes: ["protected_web_download"],
+        protectedFallback: {
+          access: "renderer_sign_in",
+          archiveEntry: "quality-report.json",
+        },
+      },
+    });
+    const manifest = structuredObject(response, "manifest");
+    const reportDescriptor = structuredObject(response, "report");
+    const relayed = await f.renders.projectDelivery(
+      identity,
+      projectId,
+      revisionId,
+      jobId,
+      true,
+    );
+    for (const file of [
+      relayed.sourceZip,
+      relayed.pdf,
+      relayed.manifest,
+      relayed.report,
+    ])
+      expect(file).not.toHaveProperty("protectedFallback");
+    if (
+      typeof manifest.sha256 !== "string" ||
+      typeof manifest.resourceUri !== "string"
+    )
+      throw new Error("Missing manifest identity");
+    const manifestUri = manifest.resourceUri;
+    const bundleUrl = `${ORIGIN}/app/api/v1/projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${artifact.sha256}`;
+    const reportDigest = `&reportSha256=${digest(report)}`;
+    const fullBundleUrl = `${bundleUrl}&manifestSha256=${manifest.sha256}${reportDigest}`;
+    expect(structuredObject(response, "pdf")).toMatchObject({
+      bundle: { downloadUrl: fullBundleUrl, qualityReportAvailable: true },
+    });
+    expect(manifest.protectedFallback).toMatchObject({
+      url: fullBundleUrl,
+    });
+    expect(reportDescriptor.protectedFallback).toMatchObject({
+      url: `${bundleUrl}${reportDigest}`,
+    });
+    const readManifest = (uri: string) => ({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "resources/read",
+      params: { uri },
+    });
+    const resource = await mcpRequest(f.app, token, readManifest(manifestUri));
+    const resourceText = resource.result.contents?.[0]?.text;
+    if (typeof resourceText !== "string")
+      throw new Error("Missing manifest resource bytes");
+    expect(digest(resourceText)).toBe(manifest.sha256);
+    const manifestTarget = {
+      kind: "production",
+      jobId,
+      pdfSha256: artifact.sha256,
+      filename: "production-manifest.json",
+      sha256: manifest.sha256,
+    } as const;
+    const reportTarget = {
+      ...manifestTarget,
+      filename: "quality-report.json",
+      sha256: digest(report),
+    } as const;
+    const bytes = await f.renders.relayDownload(
+      identity,
+      manifestTarget,
+      0,
+      512 * 1024,
+    );
+    const decoded = Buffer.from(bytes.data, "base64");
+    expect(digest(decoded)).toBe(manifest.sha256);
+    expect(decoded.length).toBe(manifest.size);
+    expect(JSON.parse(decoded.toString())).toMatchObject({
+      jobId,
+      pdfSha256: artifact.sha256,
+      projectRevisionId: revisionId,
+    });
+    const partial = await f.renders.relayDownload(identity, reportTarget, 2, 4);
+    expect(Buffer.from(partial.data, "base64").toString()).toBe(
+      report.slice(2, 6),
+    );
+    await expect(
+      f.renders.relayDownload(
+        identity,
+        { ...reportTarget, sha256: "0".repeat(64) },
+        0,
+        1,
+      ),
+    ).rejects.toMatchObject({ code: "EXPORT_DESCRIPTOR_STALE", status: 409 });
+
+    f.database.raw
+      .prepare(
+        `
+      UPDATE job_output_stages SET svg_status='succeeded', svg_generation=2, svg_completed_at=?
+      WHERE job_id=?
+    `,
+      )
+      .run(timestamp, jobId);
+    const stale: unknown = JSON.parse(
+      await mcpWire(f.app, token, readManifest(manifestUri)),
+    );
+    expect(stale).toMatchObject({
+      error: {
+        data: { code: "EXPORT_DESCRIPTOR_STALE" },
+        message: expect.stringContaining(
+          "get_project_revision_downloads",
+        ) as unknown,
+      },
+    });
+    const refreshed = structuredObject(await download(), "manifest");
+    expect(refreshed.sha256).not.toBe(manifest.sha256);
+    if (typeof refreshed.resourceUri !== "string")
+      throw new Error("Missing refreshed manifest resource");
+    const latest = await mcpRequest(
+      f.app,
+      token,
+      readManifest(refreshed.resourceUri),
+    );
+    const legacy = await mcpRequest(
+      f.app,
+      token,
+      readManifest(
+        `latex-renderer://jobs/${jobId}/manifest/${artifact.sha256}`,
+      ),
+    );
+    expect(legacy.result.contents?.[0]?.text).toBe(
+      latest.result.contents?.[0]?.text,
+    );
+
+    const publishedAt = "2000-01-01T00:00:00.000Z";
+    const expiresAt = "2000-01-02T00:00:00.000Z";
+    f.database.raw
+      .prepare(
+        "UPDATE job_output_stages SET pdf_completed_at=?, svg_status='queued' WHERE job_id=?",
+      )
+      .run(publishedAt, jobId);
+    for (const status of ["queued", "running"]) {
+      f.database.raw
+        .prepare("UPDATE jobs SET status=?, completed_at=NULL WHERE id=?")
+        .run(status, jobId);
+      expect(structuredResult(await download())).toMatchObject({
+        pdf: {
+          status,
+          availability: "expired",
+          expiresAt,
+          inlineMaxBytes: limit,
+          deliveryModes: [],
+        },
+        manifest: { availability: "expired", expiresAt, deliveryModes: [] },
+        report: { availability: "expired", expiresAt, deliveryModes: [] },
+      });
+    }
+    await expect(
+      f.renders.relayDownload(identity, reportTarget, 0, 1),
+    ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND" });
+  });
+
   it("keeps a saved PDF downloadable during inspection retry and terminal failure until PDF retention expires", async () => {
     const f = await createFixture();
     const { identity, projectId, revisionId, token } = await draftProject(
@@ -5904,10 +6439,13 @@ describe("Remote MCP HTTP server", () => {
     const downloads = await callTool(f.app, token, 2, "get_project_revision_downloads", {
       projectId, revisionId, jobId,
     });
-    const bundleUrl = `${ORIGIN}/app/api/v1/projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdfSha256}`;
+    const manifest = structuredObject(downloads, "manifest");
+    if (typeof manifest.sha256 !== "string") throw new Error("Missing manifest digest");
+    const bundleUrl = `${ORIGIN}/app/api/v1/projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${pdfSha256}&manifestSha256=${manifest.sha256}`;
     expect(structuredObject(downloads, "pdf")).toMatchObject({
       bundle: { downloadUrl: bundleUrl, qualityReportAvailable: false },
     });
+    expect(manifest.protectedFallback).toMatchObject({ url: bundleUrl });
     expect(contentText(downloads)).toContain(bundleUrl);
     const inspect = (name: string) =>
       callTool(f.app, token, 1, name, { jobId, pdfSha256 });
@@ -7562,6 +8100,16 @@ function issueAccessToken(
 }
 
 async function mcpRequest(
+  app: Parameters<typeof mcpWire>[0],
+  token: string,
+  body: Record<string, unknown>,
+  protocolVersion?: string,
+  scheme = "Bearer",
+): Promise<JsonRpcResponse> {
+  return parseJsonRpcResponse(await mcpWire(app, token, body, protocolVersion, scheme));
+}
+
+async function mcpWire(
   app: {
     request: (
       input: string,
@@ -7572,7 +8120,7 @@ async function mcpRequest(
   body: Record<string, unknown>,
   protocolVersion?: string,
   scheme = "Bearer",
-): Promise<JsonRpcResponse> {
+): Promise<string> {
   const response = await app.request("/mcp", {
     method: "POST",
     headers: {
@@ -7595,9 +8143,9 @@ async function mcpRequest(
       ?.slice(6);
     if (data === undefined)
       throw new Error("MCP SSE response has no data event");
-    return parseJsonRpcResponse(data);
+    return data;
   }
-  return parseJsonRpcResponse(text);
+  return text;
 }
 
 interface JsonRpcResponse {

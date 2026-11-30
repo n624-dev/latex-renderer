@@ -753,6 +753,13 @@ describe("local MCP v2", () => {
         expect(new Headers(init?.headers).get("Authorization")).toBe(
           `Bearer ${secret}`,
         );
+        if (
+          name === "apply_project_revision_cleanup" ||
+          name === "get_project_revision_cleanup_status"
+        )
+          expect(new Headers(init?.headers).get("Prefer")).toBe(
+            "revision-cleanup-retention",
+          );
         if (method === "GET") {
           expect(init?.body).toBeUndefined();
         } else {

@@ -21,6 +21,13 @@ import { ProjectOperations, type ProjectActor } from "./project-operations.js";
 import { assertRenderAdmission } from "./render-admission.js";
 import type { RenderRegistrationLimits } from "./render-registration.js";
 import type { DraftFileRow, DraftRow } from "./repositories/drafts.js";
+import {
+  draftOperationActor,
+  findOperationRequestRecord,
+  operationRequest,
+  recordOperationRequest,
+} from "./operation-requests.js";
+import { draftRequestOperation } from "./repositories/security.js";
 import { assertSourceWritable } from "./source-lifecycle.js";
 
 export interface DraftUpdate {
@@ -33,6 +40,8 @@ export interface DraftUpdate {
     | { path: string; sourceId: string; sourcePath: string }
   )[];
 }
+
+type DraftPreviewResult = { jobId: string; version: number; reused: boolean };
 
 export class ProjectDraftOperations {
   constructor(
@@ -225,9 +234,41 @@ export class ProjectDraftOperations {
       apiKeyId: string;
       runtime: string | null;
       retentionHours?: number | undefined;
+      idempotencyKey?: string | undefined;
     },
-  ): { jobId: string; version: number; reused: boolean } {
+  ): DraftPreviewResult {
+    const request = operationRequest(
+      draftRequestOperation.preview,
+      options.idempotencyKey,
+      {
+        projectId,
+        version,
+      },
+    );
+    const requestActor = draftOperationActor(actor);
     return this.db.transaction(() => {
+      if (request !== undefined) this.assertOwned(actor, projectId);
+      const timestamp = nowIso();
+      const replay = findOperationRequestRecord(
+        this.db,
+        requestActor,
+        request,
+        timestamp,
+      );
+      if (replay?.responseJson != null)
+        return JSON.parse(replay.responseJson) as DraftPreviewResult;
+      const accept = (jobId: string, reused: boolean) => {
+        const result = { jobId, version, reused };
+        recordOperationRequest(
+          this.db,
+          requestActor,
+          request,
+          jobId,
+          timestamp,
+          result,
+        );
+        return result;
+      };
       const row = this.db.drafts.getOwned(projectId, actor.userId);
       if (row === undefined)
         throw new AppError("DRAFT_NOT_FOUND", "Draft does not exist", 404);
@@ -242,8 +283,7 @@ export class ProjectDraftOperations {
         version,
         options.runtime,
       );
-      if (existing !== undefined)
-        return { jobId: existing, version, reused: true };
+      if (existing !== undefined) return accept(existing, true);
       const files = this.db.drafts.files(projectId);
       this.checkPaths(
         files.map(({ path }) => path),
@@ -271,11 +311,10 @@ export class ProjectDraftOperations {
           );
         if (completed !== undefined) {
           this.db.drafts.supersedeQueued(projectId, nowIso());
-          return { jobId: completed, version, reused: true };
+          return accept(completed, true);
         }
       }
-      const timestamp = nowIso(),
-        jobId = newId("job");
+      const jobId = newId("job");
       // Rollback restores the older queued request if admission or insertion fails.
       this.db.drafts.supersedeQueued(projectId, timestamp);
       assertRenderAdmission(
@@ -306,7 +345,7 @@ export class ProjectDraftOperations {
         result: "success",
         metadata: { projectId, draftVersion: version, jobId },
       });
-      return { jobId, version, reused: false };
+      return accept(jobId, false);
     });
   }
 

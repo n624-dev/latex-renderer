@@ -11,6 +11,7 @@ import {
   localMcpManifestResourcesPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpDocumentRequirementsPreference,
+  localMcpCleanupRetentionPreference,
   projectPageSchema,
   projectDetailSchema,
   projectRevisionJobsPageSchema,
@@ -33,6 +34,7 @@ import {
   type TicketResponse,
 } from "@latex-renderer/contracts";
 import {
+  cleanupRecovery,
   rendererApiAuthoringRoutes,
   savedRevisionFilesPageSchema,
   savedRevisionFileTextSchema,
@@ -444,8 +446,12 @@ export class RendererClient {
             ? { Prefer: localMcpSplitPdfComparisonPreference }
             : {}),
           ...(operation === "check_document_requirements" ||
-            operation === "probe_document_requirements"
+          operation === "probe_document_requirements"
             ? { Prefer: localMcpDocumentRequirementsPreference }
+            : {}),
+          ...(operation === "apply_project_revision_cleanup" ||
+          operation === "get_project_revision_cleanup_status"
+            ? { Prefer: localMcpCleanupRetentionPreference }
             : {}),
         }),
       ),
@@ -1018,6 +1024,7 @@ function throwFromValue(status: number, value: unknown): never {
           previewErrorCode?: unknown;
           retryable?: unknown;
           currentVersion?: unknown;
+          cleanupRetention?: unknown;
           details?: unknown;
         };
       }
@@ -1047,7 +1054,7 @@ function throwFromValue(status: number, value: unknown): never {
                   Number.isSafeInteger(error.currentVersion) &&
                   error.currentVersion >= 0))
             ? { currentVersion: error.currentVersion }
-            : quota,
+            : (cleanupRecovery(error.code, error.cleanupRetention) ?? quota),
       );
     }
   }

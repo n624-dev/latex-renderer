@@ -8,6 +8,12 @@ import {
   ProjectDraftOperations,
   ProjectOperations,
   assertSourceWritable,
+  draftOperationActor,
+  draftRequestOperation,
+  findOperationRequestRecord,
+  operationRequest,
+  recordOperationRequest,
+  type OperationRequest,
   type ProjectActor,
   type RendererDatabase,
 } from "@latex-renderer/database";
@@ -37,11 +43,30 @@ import { RendererSourceStore, SOURCE_UPLOAD_MS } from "./source-store.js";
 import { directSourceLimits } from "./environment.js";
 import { sourceFileKind, sourceTextPage } from "./saved-sources.js";
 import { decodeSourceBase64 } from "./source-content.js";
-import {
-  findOperationRequestRecord,
-  operationRequest,
-  recordOperationRequest,
-} from "./operation-requests.js";
+
+type ProjectRevisionRow = ReturnType<
+  ProjectOperations["attachRevisionInTransaction"]
+>;
+type DraftSaveInput = {
+  projectId: string;
+  version: number;
+  displayName: string;
+  outputs?: readonly RenderOutput[] | undefined;
+  changeDescription?: string | undefined;
+  conditionsVersion?: number | null | undefined;
+};
+
+type DraftSaveInFlight = {
+  requestHash: string;
+  result: Promise<ProjectRevisionRow>;
+};
+
+// Authoring routes can construct a new RendererDrafts for each request.
+// Share the admission guard across instances and connections to the same DB.
+const draftSavesInFlight = new Map<
+  string | RendererDatabase,
+  Map<string, DraftSaveInFlight>
+>();
 
 type DraftSnapshot = NonNullable<ReturnType<ProjectDraftOperations["get"]>>;
 type DraftFile = DraftSnapshot["files"][number];
@@ -147,9 +172,7 @@ export class RendererDrafts {
         ),
       },
     );
-    const requestActor = actor.jobReader?.kind === "api-key"
-      ? { type: "api_key", id: actor.jobReader.credentialOwnerId }
-      : actor;
+    const requestActor = draftOperationActor(actor);
     const result = (version: number) => ({
       projectId: input.projectId,
       baseVersion: input.version,
@@ -702,7 +725,76 @@ export class RendererDrafts {
     outputs?: readonly RenderOutput[],
     changeDescription?: string,
     conditionsVersion?: number | null,
+    idempotencyKey?: string,
   ) {
+    const input = {
+      projectId,
+      version,
+      displayName,
+      outputs,
+      changeDescription,
+      conditionsVersion,
+    };
+    const request = operationRequest(draftRequestOperation.save, idempotencyKey, input);
+    const requestActor = draftOperationActor(actor);
+    const replay = (timestamp: string): ProjectRevisionRow | undefined => {
+      const receipt = findOperationRequestRecord(
+        this.database,
+        requestActor,
+        request,
+        timestamp,
+      );
+      if (receipt?.responseJson == null) return undefined;
+      if (!this.database.projects.getOwned(projectId, actor.userId))
+        throw new AppError("PROJECT_NOT_FOUND", "Project does not exist", 404);
+      return JSON.parse(receipt.responseJson) as ProjectRevisionRow;
+    };
+    const persist = () => this.persistDraftRevision(actor, input, request, replay);
+    if (request === undefined) return persist();
+
+    if (!this.database.projects.getOwned(projectId, actor.userId))
+      throw new AppError("PROJECT_NOT_FOUND", "Project does not exist", 404);
+    const accepted = replay(nowIso());
+    if (accepted !== undefined) return accepted;
+
+    const database = this.database.raw.location() ?? this.database;
+    const key = JSON.stringify([
+      requestActor.type,
+      requestActor.id,
+      request.operation,
+      request.keyHash,
+    ]);
+    const saves = draftSavesInFlight.get(database) ?? new Map<string, DraftSaveInFlight>();
+    const inFlight = saves.get(key);
+    if (inFlight !== undefined) {
+      if (inFlight.requestHash !== request.requestHash)
+        throw new AppError(
+          "IDEMPOTENCY_CONFLICT",
+          "Idempotency key was reused with different inputs",
+          409,
+        );
+      return inFlight.result;
+    }
+    const result = persist();
+    saves.set(key, { requestHash: request.requestHash, result });
+    draftSavesInFlight.set(database, saves);
+    try {
+      return await result;
+    } finally {
+      saves.delete(key);
+      if (saves.size === 0) draftSavesInFlight.delete(database);
+    }
+  }
+
+  private async persistDraftRevision(
+    actor: ProjectActor,
+    input: DraftSaveInput,
+    request: OperationRequest | undefined,
+    replay: (timestamp: string) => ProjectRevisionRow | undefined,
+  ): Promise<ProjectRevisionRow> {
+    const {
+      projectId, version, displayName, outputs, changeDescription, conditionsVersion,
+    } = input;
     assertSourceWritable(this.database);
     const drafts = new ProjectDraftOperations(
       this.database,
@@ -730,7 +822,7 @@ export class RendererDrafts {
       files.push(file);
       groups.set(file.sourceId, files);
     }
-    const save = (sourceId: string) => {
+    const save = (sourceId: string, timestamp: string) => {
       const current = this.database.drafts.getOwned(projectId, actor.userId);
       if (current?.version !== version)
         throw new AppError(
@@ -759,6 +851,14 @@ export class RendererDrafts {
         description: changeDescription ?? "",
       });
       this.database.drafts.setBaseRevision(projectId, version, revision.id);
+      recordOperationRequest(
+        this.database,
+        draftOperationActor(actor),
+        request,
+        revision.id,
+        timestamp,
+        revision,
+      );
       return revision;
     };
     const [group] = groups;
@@ -769,11 +869,18 @@ export class RendererDrafts {
         files.length === this.database.sources.paths(source).length &&
         files.every(({ path, sourcePath }) => path === sourcePath)
       )
-        return this.database.transaction(() => save(source.id));
+        return this.database.transaction(() => {
+          const timestamp = nowIso();
+          return replay(timestamp) ?? save(source.id, timestamp);
+        });
     }
     const directory = await mkdtemp(
       join(this.sources.storageRoot, ".remote-archive-"),
     );
+    // If another save won while this archive was being prepared, roll back
+    // publication of this archive and return the already committed revision.
+    const alreadySaved = new Error("Draft save already committed");
+    let revision: ProjectRevisionRow | undefined;
     try {
       const input = join(directory, "input");
       await mkdir(input, { mode: 0o700 });
@@ -807,18 +914,23 @@ export class RendererDrafts {
       });
       const archive = join(directory, "source.zip");
       await writeZipFiles(files, archive, limits);
-      let revision: ReturnType<typeof save> | undefined;
       await this.sources.storeReadySourceArchive(
         actor.userId,
         archive,
         draft.files.map(({ path }) => path),
         (sourceId) => {
-          revision = save(sourceId);
+          const timestamp = nowIso();
+          revision = replay(timestamp);
+          if (revision !== undefined) throw alreadySaved;
+          revision = save(sourceId, timestamp);
         },
       );
       if (revision === undefined)
         throw new Error("Draft revision did not commit");
       return revision;
+    } catch (error) {
+      if (error === alreadySaved && revision !== undefined) return revision;
+      throw error;
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

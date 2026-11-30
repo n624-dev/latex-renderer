@@ -214,6 +214,11 @@ paths:
            pageCount: { type: [integer, "null"], minimum: 0 } } }, { type: "null" }] } } } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: Replay identical requests for 24 hours. The key remains reserved for seven days.
+          schema: { type: string, minLength: 16, maxLength: 200 }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [jobId, version, reused], properties: { jobId: { type: string }, version: { type: integer, minimum: 0 }, reused: { const: true } } } } } }
@@ -229,6 +234,11 @@ paths:
   /projects/{id}/draft/revisions:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: Replay identical requests for 24 hours. The key remains reserved for seven days.
+          schema: { type: string, minLength: 16, maxLength: 200 }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [revisionId], properties: { revisionId: { type: string } } } } } }

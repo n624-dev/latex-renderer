@@ -33,7 +33,7 @@ export {
   operationRequest,
   recordOperationRequest,
   type OperationRequest,
-} from "./operation-requests.js";
+} from "@latex-renderer/database";
 
 export {
   RendererDocumentEnvironment,

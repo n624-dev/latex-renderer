@@ -57,6 +57,7 @@ export const INITIAL_APPLICATION_UNITS = Object.freeze([
   "latex-renderer-audit-export.timer",
   "latex-renderer-cleanup.service",
   "latex-renderer-cleanup.timer",
+  "latex-renderer-cleanup-follow-up.timer",
   "latex-renderer-update-manager.service",
   "latex-renderer-updater-recovery.service",
   "latex-renderer-updater-activate.service",

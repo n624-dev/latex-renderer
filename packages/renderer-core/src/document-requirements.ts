@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import {
   documentProbeCharacters,
   documentProbeFontReportPrefix,
@@ -8,6 +9,9 @@ import {
 } from "@latex-renderer/contracts";
 import type { DocumentProbeRow } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
+
+// Match the raw scan limit in deploy/scripts/document-requirements-inventory.mjs.
+const maxUncompressedInventoryBytes = 16 * 1024 * 1024;
 
 export type DocumentRequirement =
   | { kind: "package" | "class" | "distribution"; name: string }
@@ -21,7 +25,7 @@ export type DocumentRequirement =
   | { kind: "feature"; name: "network" | "shell_escape" };
 
 export class DocumentRequirementInventory {
-  private cached?: { fingerprint: string; data: string };
+  private cached?: { fingerprint: string; version: 1 | 2; data: string };
   constructor(
     private readonly root: string,
     private readonly runtime: string,
@@ -32,6 +36,7 @@ export class DocumentRequirementInventory {
     if (!digest || digest !== runtimeDigest || !(await this.read())) return null;
     return {
       runtimeDigest: digest,
+      // The manifest reference has its own schema version.
       version: 1 as const,
       scope: "installed" as const,
     };
@@ -39,8 +44,9 @@ export class DocumentRequirementInventory {
 
   async check(requirements: readonly DocumentRequirement[]) {
     const inventory = await this.read();
+    const inventoryVersion = inventory?.version ?? null;
     if (requirements.length === 0)
-      return { items: [], inventoryVersion: inventory ? 1 : null };
+      return { items: [], inventoryVersion };
     const data = new Set(inventory?.data.split("\n") ?? []);
     const indexedFaces = [...data].flatMap((line) => {
       if (!line.startsWith("font\t")) return [];
@@ -138,7 +144,7 @@ export class DocumentRequirementInventory {
         evidence: "fontconfig_face_and_charset",
       };
     });
-    return { items, inventoryVersion: inventory ? 1 : null };
+    return { items, inventoryVersion };
   }
 
   private async read() {
@@ -160,12 +166,19 @@ export class DocumentRequirementInventory {
           entries?: string;
         } | null;
         if (
-          value?.version !== 1 ||
+          (value?.version !== 1 && value?.version !== 2) ||
           value.runtime !== this.runtime ||
           typeof value.entries !== "string"
         )
           return undefined;
-        this.cached = { fingerprint, data: value.entries };
+        const { version, entries } = value;
+        const data =
+          version === 1
+            ? entries
+            : gunzipSync(Buffer.from(entries, "base64"), {
+                maxOutputLength: maxUncompressedInventoryBytes,
+              }).toString("utf8");
+        this.cached = { fingerprint, version, data };
         return this.cached;
       } finally {
         await file.close();

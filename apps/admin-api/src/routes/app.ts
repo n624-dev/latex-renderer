@@ -414,13 +414,18 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       if (c.req.raw.method === "HEAD")
         return new Response(null, { status: 405, headers: { Allow: "GET" } });
       const id = parse(jobId, c.req.param("jobId"));
+      const digest = z.string().regex(/^[a-f0-9]{64}$/);
       return projectBundleResponse(
         deps,
         actor,
         parse(projectId, c.req.param("id")),
         parse(projectRevisionIdSchema, c.req.param("revisionId")),
         () => assertOwnedJob(deps, actor, id),
-        parse(z.string().regex(/^[a-f0-9]{64}$/), c.req.query("pdfSha256")),
+        {
+          pdf: parse(digest, c.req.query("pdfSha256")),
+          manifest: parse(digest.optional(), c.req.query("manifestSha256")),
+          report: parse(digest.optional(), c.req.query("reportSha256")),
+        },
         c.req.raw.signal,
       );
     },
@@ -562,6 +567,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         id,
         input.version,
         principal,
+        c.req.header("Idempotency-Key"),
       );
     return c.json(result, result.reused ? 200 : 202);
   });
@@ -587,6 +593,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       input.outputs,
       input.description,
       input.conditionsVersion,
+      c.req.header("Idempotency-Key"),
     );
     return c.json({ revisionId: revision.id });
   });

@@ -14,6 +14,7 @@ import {
   RendererDatabase,
 } from "@latex-renderer/database";
 import { RendererClient } from "../packages/api-client/src/index.js";
+import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
   downloadJobArtifacts,
   getJob,
@@ -488,7 +489,14 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
   );
   expect(stale.status).toBe(409);
   await expect(stale.json()).resolves.toMatchObject({
-    error: { code: "REVISION_CLEANUP_CHANGED" },
+    error: {
+      code: "REVISION_CLEANUP_CHANGED",
+      cleanupRetention: {
+        retainedRevisions: [
+          { revisionId: oldRevision, reasons: ["protected"] },
+        ],
+      },
+    },
   });
   await call(render.token, "POST", "/revision-protection", {
     ...protection,
@@ -507,16 +515,80 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
   await expect(readStatus()).resolves.toEqual({ cleanup: null });
   f.database.raw.exec("DROP TRIGGER reject_cleanup_receipt");
 
-  expect((await apply()).status).toBe(200);
-  const result = {
+  const tools = rendererApiAuthoringTools();
+  const previousReceipt =
+    tools.apply_project_revision_cleanup.outputSchema.shape.result
+      .unwrap()
+      .omit({ retainedSources: true })
+      .strict();
+  const previousStatus =
+    tools.get_project_revision_cleanup_status.outputSchema.shape.result
+      .unwrap()
+      .extend({ cleanup: previousReceipt.nullable() });
+  const legacyResult = {
     projectId,
     removed: [oldRevision],
     estimatedSourceBytes: 0,
   };
-  await expect(readStatus()).resolves.toEqual({ cleanup: result });
+  const firstApply = await apply();
+  expect(firstApply.status).toBe(200);
+  expect(previousReceipt.parse(await firstApply.json())).toEqual(legacyResult);
+  expect(previousStatus.parse(await readStatus())).toEqual({
+    cleanup: legacyResult,
+  });
+
+  const result = {
+    ...legacyResult,
+    retainedSources: [
+      {
+        sourceId,
+        reasons: ["revision_reference", "job_reference", "source_expiry"],
+      },
+    ],
+  };
+  expect(previousReceipt.safeParse(result).success).toBe(false);
+  expect(previousStatus.safeParse({ cleanup: result }).success).toBe(false);
+  vi.stubGlobal("fetch", async (url: URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    if (typeof init?.body === "string")
+      headers.set("Content-Length", String(Buffer.byteLength(init.body)));
+    const request = new Request(url, { ...init, headers });
+    const route = gatewayRoute(url.pathname, request.method);
+    if (typeof route !== "object") throw new Error("Missing Gateway route");
+    return proxyGatewayJson({
+      ...route,
+      request,
+      requestId: "revision-cleanup-fixture",
+      fetchUpstream: (target, options) =>
+        Promise.resolve(f.app.request(target, options)),
+    });
+  });
+  const writeClient = new RendererClient("https://example.com", cleanup.token);
+  const readClient = new RendererClient(
+    "https://example.com",
+    projectRead.token,
+  );
+  await expect(
+    writeClient.runAuthoringOperation("apply_project_revision_cleanup", {
+      projectId,
+      ...confirmation,
+    }),
+  ).resolves.toEqual(result);
+  await expect(
+    readClient.runAuthoringOperation("get_project_revision_cleanup_status", {
+      projectId,
+      planHash: confirmation.planHash,
+    }),
+  ).resolves.toEqual({ cleanup: result });
+
   expect((await request(cleanup.token, "GET", status)).status).toBe(403);
   expect((await request(outsider.token, "GET", status)).status).toBe(404);
-  await expect((await apply()).json()).resolves.toEqual(result);
+  expect(previousReceipt.parse(await (await apply()).json())).toEqual(
+    legacyResult,
+  );
+  expect(previousStatus.parse(await readStatus())).toEqual({
+    cleanup: legacyResult,
+  });
   const audit = f.database.raw.prepare(
     "SELECT id FROM audit_logs WHERE action='project.revisions_removed' AND target_id=?",
   );

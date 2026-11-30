@@ -259,6 +259,13 @@ export function sourceReferenceSetsSql(alias: SourceAlias): string {
   return `json_array(${sets.join(",")})`;
 }
 
+export function sourceReferenceKindsSql(alias: SourceAlias): string {
+  const kinds = sourceReferences(alias, false).map(
+    ({ from }) => `EXISTS(SELECT 1 ${from})`,
+  );
+  return `json_array(${kinds.join(",")})`;
+}
+
 /** One timestamp parameter; neither references nor expiry revive a non-ready row. */
 export function readySourceSql(alias: "s" | "sources"): string {
   return `${alias}.status='ready' AND

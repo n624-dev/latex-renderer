@@ -375,18 +375,44 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   await check("POST", projectPath + "/draft/changes", 200, edit);
   await check("POST", projectPath + "/draft/changes", 200, edit);
   await check("GET", projectPath + "/draft/file?version=1&path=main.tex", 409);
-  const { revision } = (await check("POST", projectPath + "/draft/save", 200, {
+  const save = {
     version: 2,
     displayName: "Revised",
-  })) as { revision: { id: string } };
+    idempotencyKey: "draft-save-contract",
+  };
+  const saved = (await check(
+    "POST",
+    projectPath + "/draft/save",
+    200,
+    save,
+  )) as {
+    revision: { id: string };
+  };
+  const { revision } = saved;
+  expect(await check("POST", projectPath + "/draft/save", 200, save)).toEqual(
+    saved,
+  );
+  await check("POST", projectPath + "/draft/save", 409, {
+    ...save,
+    displayName: "Changed",
+  });
   await check("POST", projectPath + "/revision-diff", 200, {
     before: { revisionId },
     after: { revisionId: revision.id },
     path: "main.tex",
   });
   await check("POST", projectPath + "/draft/preview", 409, { version: 1 });
-  await check("POST", projectPath + "/draft/preview", 200, { version: 2 });
+  const draftPreview = { version: 2, idempotencyKey: "draft-preview-contract" };
+  const previewResult = await check(
+    "POST",
+    projectPath + "/draft/preview",
+    200,
+    draftPreview,
+  );
   await f.runNext();
+  expect(
+    await check("POST", projectPath + "/draft/preview", 200, draftPreview),
+  ).toEqual(previewResult);
   const projectJob = sourceRenderResponseSchema.parse(
     await check(
       "POST",

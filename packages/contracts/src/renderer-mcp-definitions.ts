@@ -61,17 +61,60 @@ export {
   sanitizeMcpTextControls,
 } from "./render-diagnostics-text.js";
 
+const deliveryModeSchema = z.enum([
+  "inline_image",
+  "mcp_resource",
+  "protected_web_download",
+  "gateway_download",
+  "native_file_download",
+  "local_file",
+]);
+
+const revisionDeliveryFields = {
+  expiresAt: z.string().nullable(),
+  inlineMaxBytes: z.number().int().positive().nullable(),
+  deliveryModes: z.array(deliveryModeSchema),
+  fallbackUnavailableReason: z.enum(["gateway_size_limit", "agent_upgrade_required"]).optional(),
+  protectedFallback: z
+    .strictObject({
+      url: z.url(),
+      access: z.enum(["renderer_sign_in", "gateway_approved_browser"]),
+      archiveEntry: z.string().optional(),
+      linkExpiresAt: z.string().optional(),
+      renewWith: z.literal("get_project_revision_downloads").optional(),
+    })
+    .optional(),
+};
+
+const revisionExportAvailability = z.enum([
+  "unavailable",
+  "expired",
+  "pending",
+]);
+const unavailableDelivery = z.strictObject({
+  ...revisionDeliveryFields,
+  availability: revisionExportAvailability,
+});
+const revisionFileFields = {
+  size: z.number().int().nonnegative(),
+  sha256: z.string(),
+  filename: z.string(),
+  availability: z.literal("available"),
+};
+const revisionProductionFile = z.union([
+  unavailableDelivery.extend({ reason: z.string() }),
+  z.strictObject({
+    ...revisionDeliveryFields,
+    ...revisionFileFields,
+    mimeType: z.literal("application/json"),
+    resourceUri: z.string().optional(),
+  }),
+]);
+
 export const mcpConnectionCapabilitiesSchema = z.strictObject({
   operations: z.array(z.string()),
-  deliveryModes: z.array(
-    z.enum([
-      "inline_image",
-      "mcp_resource",
-      "protected_web_download",
-      "gateway_download",
-      "local_file",
-    ]),
-  ),
+  deliveryModes: z.array(deliveryModeSchema),
+  gatewayMaxDownloadBytes: z.int().positive().optional(),
   previewLimits: z.strictObject({
     selectedPagesPerRequest: z.int().positive().optional(),
     sheetPagesPerRequest: z.int().positive().optional(),
@@ -118,6 +161,9 @@ const idempotencyKey = z
   .describe(
     "Reuse this key with exactly the same inputs after a lost reply. Use a new key for an intentional new run. Keys are scoped per user and operation for 24 hours.",
   );
+const draftIdempotencyKey = idempotencyKey.describe(
+  "Reuse the same key and inputs to replay for 24h. Keys are reserved for 7 days.",
+);
 const chatGptFile = z
   .object({
     download_url: z.string().min(1).max(8192),
@@ -249,6 +295,50 @@ const jobSchema = z
     stages: jobStagesSchema.optional(),
   })
   .strict();
+const retainedSourcesSchema = z
+  .array(
+    z.strictObject({
+      sourceId,
+      reasons: z.array(z.string()).max(12),
+    }),
+  )
+  .max(50);
+const cleanupRetentionSchema = z.strictObject({
+  retainedRevisions: z
+    .array(
+      z.strictObject({
+        revisionId: projectRevisionIdSchema,
+        reasons: z.array(z.string()).max(10),
+      }),
+    )
+    .max(50),
+  retainedSources: retainedSourcesSchema,
+});
+const cleanupReasons = new Set([
+  "latest", "adopted", "protected", "reviewed", "linked_job", "draft_origin",
+  "plan_changed", "selection_protected",
+  "revision_reference", "draft_reference", "job_reference", "draft_input_reference",
+  "job_lease", "download_lease", "backup_protection", "backup_check_pending",
+  "source_expiry", "cleanup_retry", "cleanup_failed", "awaiting_source_cleanup",
+]);
+
+export function cleanupRecovery(code: string, retention: unknown) {
+  if (
+    code !== "REVISION_CLEANUP_CHANGED" &&
+    code !== "REVISION_CLEANUP_PROTECTED"
+  )
+    return undefined;
+  const { data } = cleanupRetentionSchema.safeParse(retention);
+  if (
+    data === undefined ||
+    [...data.retainedRevisions, ...data.retainedSources].some(
+      ({ reasons }) => !reasons.every((reason) => cleanupReasons.has(reason)),
+    )
+  )
+    return undefined;
+  return { cleanupRetention: data };
+}
+
 export const rendererMcpRecoveryDetailsSchema = z.object({
   retryAfterSeconds: z.number().int().positive().optional(),
   expectedOffset: z.number().int().nonnegative().optional(),
@@ -311,7 +401,14 @@ function operationOutput<T extends z.ZodType, const Name extends string>(
   operation: Name,
   result: T,
 ) {
-  const error = quotaAdmissionTools.has(operation) ? quotaErrorSchema : errorSchema;
+  const error =
+    operation === "apply_project_revision_cleanup"
+      ? errorSchema.extend({
+          cleanupRetention: cleanupRetentionSchema.optional(),
+        })
+      : quotaAdmissionTools.has(operation)
+        ? quotaErrorSchema
+        : errorSchema;
   return compactMcpOutputJsonSchema(
     z.strictObject({
       success: z.boolean(),
@@ -2046,6 +2143,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     projectId,
     removed: z.array(revisionId),
     estimatedSourceBytes: bytes,
+    retainedSources: retainedSourcesSchema.optional(),
   });
   const path = draftPath;
   const draftSchema = z
@@ -2491,7 +2589,11 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       title: "Render a shared draft preview",
       description:
         "Render a fixed shared draft version as a PDF preview. The draft stays editable and no saved revision is created. Check the returned Job with get_render_status.",
-      inputSchema: z.object({ projectId, version: draftVersion }).strict(),
+      inputSchema: z.strictObject({
+        projectId,
+        version: draftVersion,
+        idempotencyKey: draftIdempotencyKey,
+      }),
       outputSchema: operationOutput(
         "render_project_draft",
         z
@@ -2514,6 +2616,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           projectId,
           version: draftVersion,
           displayName,
+          idempotencyKey: draftIdempotencyKey,
           ...projectRevisionChangeSchema.shape,
         })
         .strict(),
@@ -2525,13 +2628,13 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           })
           .strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, idempotentHint: true },
     },
     get_project_revision_downloads: {
       _meta: oauthToolMeta("get_project_revision_downloads"),
       title: "Get downloads for the exact saved revision",
       description:
-        "Get download links for the exact saved TeX ZIP and optional matching Job PDF. " +
+        "Get the available delivery modes and protected browser fallback for the exact saved TeX ZIP and optional matching Job PDF, production manifest and quality report. " +
         translate("revisionBundleDescription"),
       inputSchema: z
         .object({ projectId, revisionId, jobId: jobId.optional() })
@@ -2541,13 +2644,13 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
         z
           .object({
             ...revisionFileIdentity,
+            entrypoint: path,
+            engine: renderEngineSchema,
             sourceZip: z
               .object({
-                size: z.number().int().nonnegative(),
-                sha256: z.string(),
-                filename: z.string(),
+                ...revisionDeliveryFields,
+                ...revisionFileFields,
                 mimeType: z.literal("application/zip"),
-                availability: z.literal("available"),
                 downloadUrl: z.url(),
               })
               .strict(),
@@ -2555,19 +2658,18 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
               .union([
                 z
                   .object({
+                    ...revisionDeliveryFields,
                     jobId,
-                    availability: z.enum(["unavailable", "expired", "pending"]),
+                    availability: revisionExportAvailability,
                     status: jobStatus,
                   })
                   .strict(),
                 z
                   .object({
+                    ...revisionDeliveryFields,
+                    ...revisionFileFields,
                     jobId,
-                    availability: z.literal("available"),
                     status: jobStatus,
-                    size: z.number().int().nonnegative(),
-                    sha256: z.string(),
-                    filename: z.string(),
                     mimeType: z.string(),
                     expiresAt: z.string(),
                     inlineMaxBytes: z.number().int().positive(),
@@ -2582,6 +2684,8 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                   .strict(),
               ])
               .nullable(),
+            manifest: revisionProductionFile.nullable(),
+            report: revisionProductionFile.nullable(),
           })
           .strict(),
       ),

@@ -68,8 +68,8 @@ Japanese bold face, a missing face and glyph, OpenType MATH data, and the
 engine dependency of `fontspec`, a missing package import, and an unchecked
 variation sequence. The report records the checker version and describes the
 fixture on its pinned Runtime. The PDF inspection tests independently observe
-which fonts appear in a saved PDF. Set `DOCUMENT_REQUIREMENTS_EVIDENCE_PATH` to a new
-file path to save the report when running the fixture locally.
+which fonts appear in a saved PDF. Set `DOCUMENT_REQUIREMENTS_EVIDENCE_PATH` to
+a new file path to save the report when running the fixture locally.
 
 For an isolated Linux development host with an **already available** compatible
 Runtime and Docker bind-mount permissions:

@@ -8,10 +8,10 @@ Group=latex-renderer
 WorkingDirectory=/opt/latex-renderer/current
 EnvironmentFile=/etc/latex-renderer/renderer.env
 Environment=BACKUP_SOURCE_COORDINATION_DIR=/run/latex-renderer-backup-coordination
-ExecStart=/usr/local/bin/node deploy/scripts/cleanup.mjs --schedule-source-follow-up
+ExecStart=/usr/local/bin/node deploy/scripts/cleanup.mjs --schedule-cleanup-follow-up
 SuccessExitStatus=75
-RestartForceExitStatus=75
-RestartSec=1min
+# Queue a separate timer so the cleanup service is idle between passes.
+ExecStopPost=-!:/bin/sh -c 'if [ "$EXIT_CODE" = exited ] && [ "$EXIT_STATUS" = 75 ]; then exec /usr/bin/systemctl --no-block --job-mode=fail restart latex-renderer-cleanup-follow-up.timer; fi'
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

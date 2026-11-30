@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   authoringGuideToolDefinition,
+  cleanupRecovery,
   rendererApiAuthoringRoutes,
   pdfInspectionToolResult,
   rendererApiAuthoringTools,
@@ -468,7 +469,16 @@ function registerAuthoringTools(
             isError: true,
             structuredContent: outputSchema.parse({
               ...failure,
-              error: { ...failure.error, ...recovery },
+              error: {
+                ...failure.error,
+                ...recovery,
+                ...cleanupRecovery(
+                  failure.error.code,
+                  error instanceof AppError
+                    ? error.details?.cleanupRetention
+                    : undefined,
+                ),
+              },
             }),
           };
         }

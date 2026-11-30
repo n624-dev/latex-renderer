@@ -3,17 +3,20 @@ import {
   createMcpHandler,
   ResourceNotFoundError,
   ProtocolError,
+  ProtocolErrorCode,
   type CallToolResult,
   type Tool,
 } from "@modelcontextprotocol/server";
 import {
   mcpConnectionCapabilitiesSchema,
+  cleanupRecovery,
   rendererMcpRecoveryDetailsSchema,
   rendererMcpToolDefinitions,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   publicMcpDefaultScopes,
   rendererMcpToolPolicies,
+  staleExportDescriptor,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
 import { z } from "zod";
@@ -22,7 +25,9 @@ import type {
   ConnectionTransport,
 } from "./connections.js";
 import type { GatewayOAuthTokens } from "./oauth-tokens.js";
+import type { BrowserDownloadLink } from "./downloads.js";
 import {
+  declaresFiles,
   filesExtension,
   withNativeDownloads,
   type GatewayDownload,
@@ -45,6 +50,12 @@ const nativeDownloadTools = new Set([
   "get_render_artifacts",
   "get_render_preview",
 ]);
+const revisionDownloadNames = {
+  sourceZip: "Source ZIP",
+  pdf: "PDF",
+  manifest: "Production manifest",
+  report: "Quality report",
+};
 
 export function createPublicMcp(options: {
   version: string;
@@ -56,10 +67,15 @@ export function createPublicMcp(options: {
   maxDownloadBytes?: number;
   uploads?: ReturnType<typeof createNativeUploads>;
   transport: (id: string) => ConnectionTransport | undefined;
+  agentSupportsProductionDownloads?: (transportId: string) => boolean;
   download?: (
     authorization: ConnectionAuthorization,
     target: RendererRelayDownloadTarget,
   ) => string | undefined;
+  browserDownload?: (
+    authorization: ConnectionAuthorization,
+    target: RendererRelayDownloadTarget,
+  ) => BrowserDownloadLink | undefined;
 }) {
   const definitions = rendererMcpToolDefinitions(options.maxSourceBytes);
   const tools: Tool[] = Object.entries(definitions).flatMap(([name, definition]) => {
@@ -138,20 +154,62 @@ export function createPublicMcp(options: {
               const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
                 body.error,
               );
-              return failure(code, recovery.success ? recovery.data : undefined);
+              const retention = cleanupRecovery(
+                code,
+                isRecord(body.error) ? body.error.cleanupRetention : undefined,
+              );
+              return failure(
+                code,
+                recovery.success ? recovery.data : undefined,
+                false,
+                retention &&
+                  options.references.result(authorization, retention)
+                    .cleanupRetention,
+              );
             }
             if (!isRecord(result.structuredContent))
               return failure("renderer_unavailable");
             const links: GatewayDownload[] = [];
+            const revisionBrowserLinks = new Map<Record<string, unknown>, BrowserDownloadLink>();
+            const revisionDownloads = name === "get_project_revision_downloads";
+            const nativeFiles = declaresFiles(ctx.mcpReq.envelope, "download");
+            const transportId = authorization.transportId;
+            const supportsProduction = revisionDownloads &&
+              (options.transport(transportId)?.endpoint.kind === "https" ||
+                options.agentSupportsProductionDownloads?.(transportId) === true);
             const structuredContent = options.references.result(
               authorization,
               result.structuredContent,
               (target, file) => {
+                if (revisionDownloads) {
+                  if (target.kind === "production" && !supportsProduction)
+                    return undefined;
+                  const { size } = file;
+                  if (
+                    typeof size !== "number" ||
+                    !Number.isSafeInteger(size) ||
+                    size < 0 ||
+                    size > (options.maxDownloadBytes ?? Infinity)
+                  )
+                    return undefined;
+                  const browserLink = options.browserDownload?.(authorization, target);
+                  if (browserLink) revisionBrowserLinks.set(file, browserLink);
+                  if (target.kind === "production") return undefined;
+                }
                 const url = options.download?.(authorization, target);
-                if (url && nativeDownloadTools.has(name)) links.push({ target, file, url });
+                if (url && nativeDownloadTools.has(name))
+                  links.push({ target, file, url });
                 return url;
               },
             );
+            const revisionDetails = revisionDownloads
+              ? describeRevisionDownloads(
+                  structuredContent.result,
+                  revisionBrowserLinks,
+                  options.maxDownloadBytes,
+                  supportsProduction,
+                )
+              : [];
             if (
               name === "get_renderer_capabilities" &&
               isRecord(structuredContent.result)
@@ -174,6 +232,8 @@ export function createPublicMcp(options: {
                 text: "See the structured result from the selected LaTeX Renderer.",
               },
             ];
+            if (revisionDetails.length)
+              content.push({ type: "text", text: revisionDetails.join("\n") });
             if (name === "get_renderer_capabilities") {
               const body = structuredContent.result;
               if (isRecord(body) && isRecord(body.capabilities)) {
@@ -190,6 +250,13 @@ export function createPublicMcp(options: {
                   );
                   if (options.download)
                     connection.deliveryModes.push("gateway_download");
+                  if (options.browserDownload)
+                    connection.deliveryModes.push("protected_web_download");
+                  if (options.download && nativeFiles)
+                    connection.deliveryModes.push("native_file_download");
+                  if (options.maxDownloadBytes !== undefined)
+                    connection.gatewayMaxDownloadBytes =
+                      options.maxDownloadBytes;
                   body.capabilities.connection = connection;
                   content.push({
                     type: "text",
@@ -290,6 +357,7 @@ export function createPublicMcp(options: {
         resourceTemplates: [],
       }));
       server.setRequestHandler("resources/read", async (request, ctx) => {
+        let staleExport = false;
         try {
           const uri = options.references.resource(
             authorization,
@@ -300,6 +368,10 @@ export function createPublicMcp(options: {
             { method: "resources/read", uri },
             ctx.mcpReq.signal,
           );
+          staleExport = isRecord(response) &&
+            isRecord(response.error) &&
+            isRecord(response.error.data) &&
+            response.error.data.code === staleExportDescriptor.code;
           if (
             isRecord(response) &&
             isRecord(response.result) &&
@@ -333,6 +405,12 @@ export function createPublicMcp(options: {
         } catch {
           /* A protected reference supplies no information on access failure. */
         }
+        if (staleExport)
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            staleExportDescriptor.message,
+            { code: staleExportDescriptor.code },
+          );
         throw new ResourceNotFoundError(request.params.uri);
       });
       return server;
@@ -376,15 +454,72 @@ export function createPublicMcp(options: {
   };
 }
 
+function describeRevisionDownloads(
+  result: unknown,
+  browserLinks: Map<Record<string, unknown>, BrowserDownloadLink>,
+  maxDownloadBytes: number | undefined,
+  supportsProduction: boolean,
+): string[] {
+  if (!isRecord(result)) return [];
+  return Object.entries(revisionDownloadNames).flatMap(([key, label]) => {
+    const file = result[key];
+    if (!isRecord(file)) return [];
+    delete file.protectedFallback;
+    delete file.fallbackUnavailableReason;
+    const modes = [];
+    if (typeof file.resourceUri === "string") modes.push("mcp_resource");
+    if (typeof file.downloadUrl === "string") modes.push("gateway_download");
+    const link = browserLinks.get(file);
+    if (link) {
+      modes.push("protected_web_download");
+      file.protectedFallback = {
+        ...link,
+        access: "gateway_approved_browser",
+        renewWith: "get_project_revision_downloads",
+      };
+    }
+    const exceedsLimit =
+      typeof file.size === "number" &&
+      file.size > (maxDownloadBytes ?? Infinity);
+    const agentUpgrade =
+      !supportsProduction &&
+      file.availability === "available" &&
+      (key === "manifest" || key === "report");
+    if (agentUpgrade) file.fallbackUnavailableReason = "agent_upgrade_required";
+    else if (exceedsLimit)
+      file.fallbackUnavailableReason = "gateway_size_limit";
+    file.deliveryModes = modes;
+    const status =
+      typeof file.availability === "string" ? file.availability : "available";
+    return [
+      `${label} is ${status}.` +
+        (link
+          ? ` Open in the browser that approved this Renderer connection: ${link.url}`
+          : "") +
+        (agentUpgrade
+          ? " Upgrade the connected Renderer agent to download this file."
+          : exceedsLimit
+            ? " This file exceeds the gateway download limit. Use the Renderer Web app."
+            : ""),
+    ];
+  });
+}
+
 function failure(
   code: string,
   recovery?: z.infer<typeof rendererMcpRecoveryDetailsSchema>,
   nativeCompletion = false,
+  cleanupRetention?: unknown,
 ): CallToolResult {
-  const error = { code, ...recovery };
-  let text = Object.keys(error).length > 1
-    ? JSON.stringify(error)
-    : `LaTeX Renderer: ${code}`;
+  const error = {
+    code,
+    ...recovery,
+    ...(cleanupRetention === undefined ? {} : { cleanupRetention }),
+  };
+  let text =
+    Object.keys(error).length > 1
+      ? JSON.stringify(error)
+      : `LaTeX Renderer: ${code}`;
   if (code === "renderer_maintenance") {
     text = "The connected Renderer is under maintenance and declined this operation. Try again after maintenance ends.";
   } else if (code === "outcome_unknown") {

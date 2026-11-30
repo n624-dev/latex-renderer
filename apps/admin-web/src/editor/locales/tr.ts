@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Düzenlemeleriniz geri yüklenemedi. Yeniden deneyin veya bir kopyasını kaydedin.",
+    recoveryFile: "Dosya: {path}",
     restoreUnsaved: "Kaydedilmemiş düzenlemeleri geri yükle",
     discardUnsaved: "Kaydedilmemiş düzenlemeleri at",
     reviewConflict: "Düzenleme çakışmasını incele",

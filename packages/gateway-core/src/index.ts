@@ -143,6 +143,7 @@ export async function proxyGatewayJson(input: {
     upstreamUrl.pathname === "/internal/v1/environment/requirements/check" ||
     upstreamUrl.pathname === "/internal/v1/environment/requirements/probe" ||
     upstreamUrl.pathname === "/internal/v1/pdf-inspections/compare" ||
+    /^\/internal\/v1\/projects\/project_[a-f0-9]{32}\/revision-cleanup\/(apply|status)$/.test(upstreamUrl.pathname) ||
     /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/manifest$/.test(upstreamUrl.pathname)
   ) {
     const prefer = input.request.headers.get("Prefer");

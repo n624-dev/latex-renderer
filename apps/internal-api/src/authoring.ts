@@ -1,3 +1,4 @@
+import { withBackupSourceProtection } from "../../../deploy/scripts/backup-source-protection.mjs";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import {
   localMcpManifestResourcesPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpDocumentRequirementsPreference,
+  localMcpCleanupRetentionPreference,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
 import {
@@ -56,6 +58,15 @@ const definitions = rendererApiAuthoringTools();
 const projectDraft = "/projects/:id/draft";
 const numericQuery = z.string().max(16).regex(/^\d+$/).transform(Number);
 const projectPath = "/projects/:id";
+
+function cleanupReceiptForHttp(
+  result: ReturnType<ProjectStorage["applyCleanup"]>,
+  prefer: string | undefined,
+) {
+  if (prefer === localMcpCleanupRetentionPreference) return result;
+  const { projectId, removed, estimatedSourceBytes } = result;
+  return { projectId, removed, estimatedSourceBytes };
+}
 const historyQuery = z.string().transform((value, ctx): unknown => {
   try {
     return JSON.parse(value) as unknown;
@@ -209,9 +220,12 @@ export function mountAuthoringRoutes(
       c,
       definitions.apply_project_revision_cleanup.inputSchema,
     );
-    return c.json(
-      storage.applyCleanup(owner, projectId, revisionIds, planHash),
+    const receipt = await withBackupSourceProtection(
+      process.env.BACKUP_SOURCE_COORDINATION_DIR,
+      (backupSources) =>
+        storage.applyCleanup(owner, projectId, revisionIds, planHash, backupSources),
     );
+    return c.json(cleanupReceiptForHttp(receipt, c.req.header("Prefer")));
   });
   router.get(`${projectPath}/revision-cleanup/status`, (c) => {
     const owner = actor(c, "render:project:read");
@@ -219,7 +233,11 @@ export function mountAuthoringRoutes(
       definitions.get_project_revision_cleanup_status.inputSchema,
       { ...c.req.query(), projectId: c.req.param("id") },
     );
-    return c.json(storage.cleanupStatus(owner, projectId, planHash));
+    const { cleanup } = storage.cleanupStatus(owner, projectId, planHash);
+    return c.json({
+      cleanup:
+        cleanup === null ? null : cleanupReceiptForHttp(cleanup, c.req.header("Prefer")),
+    });
   });
   router.get(projectDraft, (c) => {
     const owner = actor(c, scopes.get_project_draft);
@@ -303,12 +321,17 @@ export function mountAuthoringRoutes(
         "Draft preview requires rendering and draft editing permissions",
         403,
       );
-    const { projectId, version } = await projectInput(
+    const { projectId, version, idempotencyKey } = await projectInput(
       c,
       definitions.render_project_draft.inputSchema,
     );
     return c.json(
-      await tickets.createDraftPreview(identity, projectId, version),
+      await tickets.createDraftPreview(
+        identity,
+        projectId,
+        version,
+        idempotencyKey,
+      ),
     );
   });
   router.post(`${projectDraft}/save`, async (c) => {
@@ -325,6 +348,7 @@ export function mountAuthoringRoutes(
       undefined,
       input.description,
       input.conditionsVersion,
+      input.idempotencyKey,
     );
     return c.json({
       revision: {

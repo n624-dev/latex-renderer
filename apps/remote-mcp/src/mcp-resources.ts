@@ -8,9 +8,9 @@ import {
   REMOTE_MCP_MAX_INLINE_ARTIFACT_BYTES,
   type RemoteRenderService,
 } from "@latex-renderer/remote-mcp-core";
-import { rendererMcpResourceUris } from "@latex-renderer/contracts";
+import { rendererMcpResourceUris, staleExportDescriptor } from "@latex-renderer/contracts";
 import type { rendererMcpResourceDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
-import { AppError, publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
+import { AppError, publicPreviewErrorDetails, safeError, sha256Hex } from "@latex-renderer/shared";
 import {
   localizedDiagnostic,
   localizedStorageQuotaDetails,
@@ -66,44 +66,66 @@ export function registerJobResources(
         ),
       ),
   );
-  server.registerResource(
-    "render-manifest",
-    new ResourceTemplate(rendererMcpResourceUris["render-manifest"], {
-      list: undefined,
-    }),
-    definitions["render-manifest"],
-    async (uri, variables) => {
-      const id = resourceJobId(variables.jobId);
-      const sha256 = resourceVariable(variables.pdfSha256);
-      if (!/^[a-f0-9]{64}$/.test(sha256))
-        throw new AppError(
-          "PDF_CHECKSUM_INVALID",
-          "The PDF digest is invalid",
-          400,
+  for (const name of ["render-manifest", "saved-revision-manifest"] as const) {
+    server.registerResource(
+      name,
+      new ResourceTemplate(rendererMcpResourceUris[name], { list: undefined }),
+      definitions["render-manifest"],
+      async (uri, variables) => {
+        const id = resourceJobId(variables.jobId);
+        const sha256 = resourceVariable(variables.pdfSha256);
+        if (!/^[a-f0-9]{64}$/.test(sha256))
+          throw new AppError(
+            "PDF_CHECKSUM_INVALID",
+            "The PDF digest is invalid",
+            400,
+          );
+        renders.enforceRateLimit(
+          identity.userId,
+          "read_render_manifest_resource",
+          60,
         );
-      renders.enforceRateLimit(
-        identity.userId,
-        "read_render_manifest_resource",
-        60,
-      );
-      const manifest = await renders.renderManifest(identity, id);
-      if (manifest.pdfSha256 !== sha256)
-        throw new AppError(
-          "PDF_CHECKSUM_MISMATCH",
-          "The requested PDF is unavailable or has changed",
-          409,
-        );
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: "application/json",
-            text: JSON.stringify(manifest),
-          },
-        ],
-      };
-    },
-  );
+        const manifestSha256 =
+          name === "saved-revision-manifest"
+            ? resourceVariable(variables.manifestSha256)
+            : undefined;
+        if (
+          manifestSha256 !== undefined &&
+          !/^[a-f0-9]{64}$/.test(manifestSha256)
+        )
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            "The manifest digest is invalid",
+          );
+        const manifest = await renders.renderManifest(identity, id);
+        const text = JSON.stringify(manifest);
+        if (
+          manifestSha256 !== undefined &&
+          (manifest.pdfSha256 !== sha256 || sha256Hex(text) !== manifestSha256)
+        )
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            staleExportDescriptor.message,
+            { code: staleExportDescriptor.code },
+          );
+        if (manifest.pdfSha256 !== sha256)
+          throw new AppError(
+            "PDF_CHECKSUM_MISMATCH",
+            "The requested PDF is unavailable or has changed",
+            409,
+          );
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              mimeType: "application/json",
+              text,
+            },
+          ],
+        };
+      },
+    );
+  }
   server.registerResource(
     "compile-log",
     new ResourceTemplate(rendererMcpResourceUris["compile-log"], {
