@@ -87,7 +87,6 @@ afterAll(async () => {
 async function openPage(locale: DisplayLocale) {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser, {
-    locale,
     viewport: { width: 320, height: 800 },
   });
   page.setDefaultTimeout(5000);
@@ -104,8 +103,11 @@ async function openPage(locale: DisplayLocale) {
       errors.push(`Unexpected API request: ${request.method()} ${path}`);
       return route.fulfill({ status: 404 });
     }
+    // WebKit's intercepted navigations may omit the browser's language header.
+    const headers = new Headers(await request.allHeaders());
+    headers.set("Accept-Language", locale);
     const response = await app.request(request.url(), {
-      headers: await request.allHeaders(),
+      headers,
       redirect: "manual",
     });
     return route.fulfill({
