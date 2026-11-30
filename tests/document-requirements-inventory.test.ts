@@ -164,6 +164,18 @@ describe.skipIf(process.platform !== "linux")(
               style: "Bold",
               characters: "日本",
             },
+             {
+               kind: "font",
+               name: "Example Sans",
+               style: "Bold",
+               characters: "A字\uFE0F",
+             },
+             {
+               kind: "font",
+               name: "Example Sans",
+               style: "Bold",
+               characters: "字字\uFE0F",
+             },
             { kind: "font", name: "Example Sans", style: "Italic" },
             {
               kind: "font",
@@ -190,6 +202,16 @@ describe.skipIf(process.platform !== "linux")(
             },
             { state: "missing_glyphs", missingCodePoints: ["U+20003"] },
             { state: "missing_glyphs", missingCodePoints: ["U+65E5"] },
+             {
+               state: "not_checked",
+               missingCodePoints: [],
+               uncheckedCodePoints: ["U+5B57", "U+FE0F"],
+             },
+             {
+               state: "missing_glyphs",
+               missingCodePoints: ["U+5B57"],
+               uncheckedCodePoints: ["U+5B57", "U+FE0F"],
+             },
             { state: "missing_style", styles: ["Regular", "Bold", "太字"] },
             {
               state: "installed",

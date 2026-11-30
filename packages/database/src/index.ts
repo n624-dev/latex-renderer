@@ -6,7 +6,10 @@ export {
   type PdfInspectionRow,
   type PdfInspectionUpload,
 } from "./repositories/pdf-inspections.js";
-export type { DocumentProbeRow } from "./repositories/document-probes.js";
+export {
+  documentProbeFingerprint,
+  type DocumentProbeRow,
+} from "./repositories/document-probes.js";
 import { DocumentProbesRepository } from "./repositories/document-probes.js";
 import { PdfInspectionsRepository } from "./repositories/pdf-inspections.js";
 export { ProjectStorage } from "./project-storage.js";

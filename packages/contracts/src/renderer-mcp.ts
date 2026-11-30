@@ -349,6 +349,7 @@ export const localMcpOperationAvailabilityPreference = "operation-availability";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
 export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
+export const localMcpDocumentRequirementsPreference = "document-requirements-evidence";
 export const localMcpCleanupRetentionPreference = "revision-cleanup-retention";
 export const maxPreviewPagesPerRequest = 8;
 export const maxPreviewSheetPages = 4;

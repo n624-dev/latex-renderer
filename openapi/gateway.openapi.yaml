@@ -1119,6 +1119,8 @@ paths:
         unknown in sourceCandidates.unknownRequirements with their line and
         reason. The inspection is bounded to the saved entrypoint.
       security: [{ renderApiKey: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DocumentRequirementsPreference"
       requestBody:
         required: true
         content:
@@ -1160,9 +1162,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [engine, items]
+                required: [runtimeDigest, engine, inventoryVersion, requirementFingerprint, items]
                 properties:
+                  checkerVersion: { type: integer, minimum: 1 }
+                  runtimeDigest: { type: [string, "null"] }
                   engine: { $ref: "#/components/schemas/RenderEngine" }
+                  inventoryVersion: { type: [integer, "null"], minimum: 1 }
+                  requirementFingerprint: { type: string }
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/DocumentRequirementResult" }
@@ -1173,6 +1179,8 @@ paths:
       summary: Request or poll a synthetic document probe
       description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
+      parameters:
+        - $ref: "#/components/parameters/DocumentRequirementsPreference"
       requestBody:
         required: true
         content:
@@ -1222,12 +1230,36 @@ paths:
                       engine: { const: lualatex }
       responses:
         "200":
-          description: "Successful operation"
-          content: { application/json: { schema: { type: object, required: [probeId, requestFingerprint, runtimeDigest,
-             input, scope, state, code, evidence], properties: { probeId: { type: string }, requestFingerprint: { type: string },
-             runtimeDigest: { type: string }, input: { type: object }, scope: { const: isolated_synthetic_document },
-             state: { type: string }, code: { type: [string, "null"] }, evidence: { type: object } } } } }
+          description: Synthetic probe state and evidence. With the preference, capacity exhaustion returns not_checked without a queued probe.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [probeId, requestFingerprint, runtimeDigest, input, scope, state, code, evidence, expiresAt]
+                properties:
+                  probeId: { type: [string, "null"] }
+                  checkerVersion: { type: integer, minimum: 1 }
+                  requestFingerprint: { type: string }
+                  runtimeDigest: { type: string }
+                  input: { type: object }
+                  scope: { const: isolated_synthetic_document }
+                  state: { enum: [queued, running, ready, failed, not_checked] }
+                  code: { type: [string, "null"] }
+                  expiresAt: { type: [string, "null"] }
+                  evidence:
+                    type: object
+                    required: [version, outcome]
+                    properties:
+                      version: { const: 1 }
+                      outcome: { enum: [compiled, missing_import, incompatible_engine, load_failed, timeout, not_checked] }
+                      reason: { type: string }
+                    if:
+                      properties:
+                        outcome: { const: not_checked }
+                    then:
+                      required: [reason]
         "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/retry:
     post:
@@ -1471,6 +1503,11 @@ paths:
     summary: Compatibility alias for /api/v1/job-tickets/{jobId}
 components:
   parameters:
+    DocumentRequirementsPreference:
+      in: header
+      name: Prefer
+      description: Request the checker version, unchecked glyph evidence, and distinct probe outcomes. Requests without this preference receive the legacy response.
+      schema: { type: string, enum: [document-requirements-evidence] }
     CleanupRetentionPreference:
       in: header
       name: Prefer
@@ -1758,6 +1795,7 @@ components:
         characters: { type: string }
         math: { type: boolean }
         missingCodePoints: { type: array, items: { type: string } }
+        uncheckedCodePoints: { type: array, items: { type: string } }
         styles: { type: array, items: { type: string } }
         loadable: { const: not_checked }
         mathSupport: { enum: [not_checked, null] }

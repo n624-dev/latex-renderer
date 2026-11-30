@@ -11,7 +11,7 @@ export const documentProbeFontFaceSchema = z.strictObject({
 
 export const documentProbeFontResultSchema = z.strictObject({
   postScriptName: documentProbeFontFaceSchema.shape.postScriptName,
-  load: z.enum(["loaded", "load_failed", "timeout", "not_checked"]),
+  load: z.enum(["loaded", "load_failed", "not_checked"]),
   mathSupport: z
     .enum(["present", "missing", "not_checked"])
     .optional()
@@ -23,6 +23,7 @@ export const documentProbeFontResultSchema = z.strictObject({
       z.strictObject({
         codePoint: z.string().regex(/^U\+[0-9A-F]{4,6}$/),
         outcome: z.enum(["rendered", "missing_glyph", "not_checked"]),
+        sequenceCoverage: z.literal("not_checked").optional(),
       }),
     )
     .max(32),
@@ -38,11 +39,23 @@ export const documentProbeFontReportPrefix =
   "DOCUMENT_PROBE_COMPILED:fonts-v1:";
 export const documentProbeFontMarker = "LR-FONT-PROBE-1";
 
+let graphemes: Intl.Segmenter | undefined;
+
 export function documentProbeCharacters(characters = "") {
+  graphemes ??= new Intl.Segmenter("und", { granularity: "grapheme" });
+  const standalone = new Set<string>();
+  const inSequences = new Set<string>();
+  for (const { segment } of graphemes.segment(characters)) {
+    const codePoints = Array.from(segment);
+    if (codePoints.length === 1) standalone.add(segment);
+    else for (const character of codePoints) inSequences.add(character);
+  }
   return [...new Set(characters)].map((character) => ({
     point: character.codePointAt(0) ?? 0,
     isolated:
+      standalone.has(character) &&
       /^[\p{L}\p{N}\p{P}\p{S}]$/u.test(character) &&
       !/[\p{Default_Ignorable_Code_Point}\p{Emoji_Modifier}]/u.test(character),
+    inSequence: inSequences.has(character),
   }));
 }
