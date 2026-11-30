@@ -10,6 +10,7 @@ import {
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
   localMcpSplitPdfComparisonPreference,
+  localMcpDocumentRequirementsPreference,
   projectPageSchema,
   projectDetailSchema,
   projectRevisionJobsPageSchema,
@@ -441,6 +442,10 @@ export class RendererClient {
             : {}),
           ...(operation === "compare_render_quality"
             ? { Prefer: localMcpSplitPdfComparisonPreference }
+            : {}),
+          ...(operation === "check_document_requirements" ||
+            operation === "probe_document_requirements"
+            ? { Prefer: localMcpDocumentRequirementsPreference }
             : {}),
         }),
       ),

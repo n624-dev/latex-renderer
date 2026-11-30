@@ -1,6 +1,7 @@
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  DOCUMENT_CHECKER_VERSION,
   documentProbeSchema,
   taggedJapaneseProfile,
   taggedJapaneseProfileId,
@@ -11,6 +12,7 @@ import {
 import { getAuthoringGuide } from "@latex-renderer/contracts/authoring-guide";
 import {
   assertRenderAvailable,
+  documentProbeFingerprint,
   type ProjectActor,
   type RendererDatabase,
 } from "@latex-renderer/database";
@@ -181,6 +183,7 @@ export class RendererDocumentEnvironment {
       ));
     return {
       version: 1 as const,
+      checkerVersion: DOCUMENT_CHECKER_VERSION,
       runtimeDigest: capabilities.runtimeDigest,
       engine,
       engineState: capabilities.engineOutputs?.some(
@@ -265,31 +268,55 @@ export class RendererDocumentEnvironment {
         "The active Runtime is not pinned",
         503,
       );
-    const result = this.database.transaction(() =>
-      this.database.documentProbes.request(
-        userId,
-        this.rendererVersion,
-        probe,
-        nowIso(),
-      ),
-    );
-    const evidence = documentProbeEvidence(result, probe);
-    return {
-      probeId: result.id,
-      requestFingerprint: result.fingerprint,
+    const context = {
+      checkerVersion: DOCUMENT_CHECKER_VERSION,
       runtimeDigest,
       input: probe,
       scope: "isolated_synthetic_document" as const,
-      state: result.status,
-      code:
-        evidence.outcome === "compiled"
-          ? "DOCUMENT_PROBE_COMPILED"
-          : evidence.outcome === "load_failed"
-            ? "DOCUMENT_PROBE_DID_NOT_COMPILE"
-            : result.result_code,
-      evidence,
-      expiresAt: result.expires_at,
     };
+    try {
+      const result = this.database.transaction(() =>
+        this.database.documentProbes.request(
+          userId,
+          this.rendererVersion,
+          probe,
+          nowIso(),
+        ),
+      );
+      const evidence = documentProbeEvidence(result, probe);
+      return {
+        ...context,
+        probeId: result.id,
+        requestFingerprint: result.fingerprint,
+        state: result.status,
+        code:
+          evidence.outcome === "compiled"
+            ? "DOCUMENT_PROBE_COMPILED"
+            : evidence.outcome === "load_failed"
+              ? "DOCUMENT_PROBE_DID_NOT_COMPILE"
+              : result.result_code,
+        evidence,
+        expiresAt: result.expires_at,
+      };
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== "DOCUMENT_PROBE_BUSY")
+        throw error;
+      return {
+        ...context,
+        probeId: null,
+        requestFingerprint: documentProbeFingerprint(
+          this.rendererVersion,
+          probe,
+        ),
+        state: "not_checked" as const,
+        code: error.code,
+        evidence: documentProbeEvidence(
+          { status: "failed", result_code: error.code },
+          probe,
+        ),
+        expiresAt: null,
+      };
+    }
   }
 
   private requirementInventory?: DocumentRequirementInventory;

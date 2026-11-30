@@ -4,6 +4,7 @@ import {
   recoverPdfInspections,
 } from "../apps/renderer-worker/src/pdf-inspection.js";
 import {
+  DOCUMENT_CHECKER_VERSION,
   documentProbeSchema,
   type DocumentProbe,
   type PdfInspectionInput,
@@ -700,6 +701,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(inventory).toMatchObject({
           runtimeDigest,
           engine: "lualatex",
+          checkerVersion: DOCUMENT_CHECKER_VERSION,
           inventoryVersion: 1,
           items: [
             ...texRequirements.map(({ kind, name }) => ({
@@ -743,11 +745,15 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           expect(finished).toMatchObject({
             probeId: started.probeId,
             runtimeDigest,
+            checkerVersion: DOCUMENT_CHECKER_VERSION,
             requestFingerprint: started.requestFingerprint,
             scope: "isolated_synthetic_document",
           });
-          const { state, code, evidence, scope, requestFingerprint } = finished;
-          return { input, state, code, evidence, scope, requestFingerprint };
+          const { state, code, evidence, scope, requestFingerprint, checkerVersion } =
+            finished;
+          return {
+            input, state, code, evidence, scope, requestFingerprint, checkerVersion,
+          };
         };
         const japanese = await probe(
           documentProbeSchema.parse({
@@ -761,7 +767,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
               { postScriptName: "HaranoAjiMincho-Bold", characters: "字" },
               {
                 postScriptName: "LMRoman10-Bold",
-                characters: "A字\uFE0F",
+                characters: "A日字\uFE0F",
                 math: true,
               },
               { postScriptName: "LatinModernMath-Regular", math: true },
@@ -786,7 +792,8 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
                 mathSupport: "missing",
                 glyphs: [
                   { codePoint: "U+0041", outcome: "rendered" },
-                  { codePoint: "U+5B57", outcome: "missing_glyph" },
+                  { codePoint: "U+65E5", outcome: "missing_glyph" },
+                  { codePoint: "U+5B57", outcome: "not_checked" },
                   { codePoint: "U+FE0F", outcome: "not_checked" },
                 ],
               },
@@ -817,7 +824,17 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         );
         expect(incompatible).toMatchObject({
           state: "failed",
-          evidence: { outcome: "load_failed" },
+          evidence: { outcome: "incompatible_engine" },
+        });
+        const missingImport = await probe(
+          documentProbeSchema.parse({
+            engine: "lualatex",
+            packages: ["lrprobemissing370"],
+          }),
+        );
+        expect(missingImport).toMatchObject({
+          state: "failed",
+          evidence: { outcome: "missing_import" },
         });
         expect(
           f.database.raw
@@ -836,7 +853,9 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
                 schemaVersion: 1,
                 runtimeDigest,
                 inventoryCheck: { requirements: checks, result: inventory },
-                syntheticProbes: [japanese, compatible, incompatible],
+                syntheticProbes: [
+                  japanese, compatible, incompatible, missingImport,
+                ],
               },
               null,
               2,

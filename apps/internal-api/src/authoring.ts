@@ -8,6 +8,7 @@ import {
   localMcpRenderManifestPreference,
   localMcpManifestResourcesPreference,
   localMcpSplitPdfComparisonPreference,
+  localMcpDocumentRequirementsPreference,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
 import {
@@ -457,7 +458,7 @@ export function mountAuthoringRoutes(
       definitions.check_document_requirements.inputSchema,
       await json(c),
     );
-    return c.json(
+    const { checkerVersion, items, ...result } =
       await documents.documentRequirements(
         {
           userId: identity.userId,
@@ -468,8 +469,18 @@ export function mountAuthoringRoutes(
         requirements,
         revision,
         authoringProfile,
-      ),
-    );
+      );
+    if (c.req.header("Prefer") === localMcpDocumentRequirementsPreference)
+      return c.json({ ...result, checkerVersion, items });
+    return c.json({
+      ...result,
+      items: items.map((item) => {
+        if (!("uncheckedCodePoints" in item)) return item;
+        const legacy = { ...item };
+        delete legacy.uncheckedCodePoints;
+        return legacy;
+      }),
+    });
   });
   router.post(routes.probe_document_requirements.suffix, async (c) => {
     const identity = renderKey(c, scopes.probe_document_requirements);
@@ -477,7 +488,44 @@ export function mountAuthoringRoutes(
       definitions.probe_document_requirements.inputSchema,
       await json(c),
     );
-    return c.json(documents.documentProbe(identity.userId, input));
+    const { checkerVersion, ...result } = documents.documentProbe(
+      identity.userId,
+      input,
+    );
+    if (c.req.header("Prefer") === localMcpDocumentRequirementsPreference)
+      return c.json({ ...result, checkerVersion });
+    if (result.state === "not_checked")
+      throw new AppError(result.code, "Document probe capacity is in use", 503);
+
+    const { evidence } = result;
+    const timedOut = result.code === "DOCUMENT_PROBE_TIMEOUT";
+    const loadFailed =
+      evidence.outcome === "incompatible_engine" ||
+      evidence.outcome === "missing_import";
+    return c.json({
+      ...result,
+      code: loadFailed ? "DOCUMENT_PROBE_DID_NOT_COMPILE" : result.code,
+      evidence: {
+        version: evidence.version,
+        outcome: timedOut
+          ? "timeout"
+          : loadFailed
+            ? "load_failed"
+            : evidence.outcome,
+        ...(evidence.outcome === "not_checked" &&
+          !timedOut && { reason: evidence.reason }),
+        ...("fontFaces" in evidence && {
+          fontFaces: evidence.fontFaces.map((face) => ({
+            ...face,
+            load: timedOut && input.engine === "lualatex" ? "timeout" : face.load,
+            glyphs: face.glyphs.map(({ codePoint, outcome }) => ({
+              codePoint,
+              outcome,
+            })),
+          })),
+        }),
+      },
+    });
   });
 
   const retentionHours = deps.artifactRetentionHours ?? 24;

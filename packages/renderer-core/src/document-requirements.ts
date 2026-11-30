@@ -105,20 +105,17 @@ export class DocumentRequirementInventory {
           ].slice(0, 20),
           evidence: "runtime_font_inventory",
         };
-      const codePoints = [
-        ...new Set(
-          Array.from(
-            requirement.characters ?? "",
-            (char) => char.codePointAt(0) ?? 0,
-          ),
-        ),
-      ];
+      const characters = documentProbeCharacters(requirement.characters);
+      const codePoints = characters.filter(({ isolated }) => isolated);
+      const uncheckedCodePoints = characters
+        .filter(({ isolated, inSequence }) => !isolated || inSequence)
+        .map(({ point }) => formatCodePoint(point));
       // Coverage applies to one concrete face. Never union multiple faces to
       // claim the requested style renders characters in the document.
       const coverage = candidates.map(({ charset }) => {
         const ranges = charsetRanges(charset);
         return codePoints.filter(
-          (point) =>
+          ({ point }) =>
             !ranges.some(([lower, upper]) => point >= lower && point <= upper),
         );
       });
@@ -126,12 +123,16 @@ export class DocumentRequirementInventory {
         (best, found) => (found.length < best.length ? found : best),
         codePoints,
       );
-      const matchingFace = coverage.some((candidate) => candidate.length === 0);
       return {
         ...requirement,
         canonicalName: candidates[0]?.name,
-        state: matchingFace ? "installed" : "missing_glyphs",
-        missingCodePoints: missing.map(formatCodePoint),
+        state: missing.length
+          ? "missing_glyphs"
+          : uncheckedCodePoints.length
+            ? "not_checked"
+            : "installed",
+        missingCodePoints: missing.map(({ point }) => formatCodePoint(point)),
+        ...(uncheckedCodePoints.length && { uncheckedCodePoints }),
         loadable: "not_checked",
         mathSupport: requirement.math === true ? "not_checked" : null,
         evidence: "fontconfig_face_and_charset",
@@ -212,9 +213,7 @@ export function documentProbeEvidence(
       const [, glyphReport, mathReport] =
         /^L([GMU]*)(?::([PMU]))?$/.exec(report) ?? [];
       let load: DocumentProbeFontResult["load"] = "not_checked";
-      if (input.engine === "lualatex" && evidence.outcome === "timeout")
-        load = "timeout";
-      else if (report === "F") load = "load_failed";
+      if (report === "F") load = "load_failed";
       else if (glyphReport?.length === points.length) load = "loaded";
       let mathSupport: DocumentProbeFontResult["mathSupport"];
       if (math === true) {
@@ -226,7 +225,7 @@ export function documentProbeEvidence(
         postScriptName,
         load,
         ...(mathSupport && { mathSupport }),
-        glyphs: points.map(({ point, isolated }, glyph) => {
+        glyphs: points.map(({ point, isolated, inSequence }, glyph) => {
           const marker =
             load === "loaded" && isolated ? glyphReport?.[glyph] : "U";
           return {
@@ -237,6 +236,7 @@ export function documentProbeEvidence(
                 : marker === "M"
                   ? "missing_glyph"
                   : "not_checked",
+            ...(inSequence && { sequenceCoverage: "not_checked" }),
           };
         }),
       };
@@ -255,8 +255,10 @@ function syntheticDocumentEvidence(
       return { version, outcome: "compiled" } as const;
     case "DOCUMENT_PROBE_LOAD_FAILED":
       return { version, outcome: "load_failed" } as const;
-    case "DOCUMENT_PROBE_TIMEOUT":
-      return { version, outcome: "timeout" } as const;
+    case "DOCUMENT_PROBE_MISSING_IMPORT":
+      return { version, outcome: "missing_import" } as const;
+    case "DOCUMENT_PROBE_INCOMPATIBLE_ENGINE":
+      return { version, outcome: "incompatible_engine" } as const;
     default:
       return {
         version,

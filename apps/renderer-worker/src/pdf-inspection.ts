@@ -1,6 +1,7 @@
 import { readPdfSheet, sheetProgram } from "./pdf-sheet.js";
 import { readSyncResult, syncArguments, syncProgram } from "./pdf-sync.js";
 import {
+  DOCUMENT_CHECKER_VERSION,
   documentProbeCharacters,
   documentProbeFontMarker,
   documentProbeFontReportPrefix,
@@ -822,23 +823,47 @@ async function compiledProbeCode(
   );
 }
 
-async function probeLoadFailed(output: string, maxOutputBytes: number) {
+async function probeCompileFailure(
+  output: string,
+  maxOutputBytes: number,
+  engine: DocumentProbe["engine"],
+) {
   const log = await readBoundedText(
     join(output, "compile.log"),
     maxOutputBytes,
     "",
   ).catch(() => "");
-  // Match fatal load diagnostics from the synthetic run as a whole.
-  // Dependencies can emit these errors, so they do not identify which request failed.
+  // Dependencies can emit these errors. Evidence applies to the synthetic run
+  // as a whole, including transitive imports.
   const diagnostics = log.replace(/\r?\n\(fontspec\)[ \t]*/g, " ");
-  return (
-    /^(?:[^\r\n]+:\d+: |! )?LaTeX Error: File .+?\.(?:cls|sty)' not found\./m.test(
-      diagnostics,
-    ) ||
-    /^(?:[^\r\n]+:\d+: |! )?(?:Fatal )?Package fontspec Error: +The (?:font "[^"\r\n]+" +cannot be found|fontspec package requires either XeTeX or)/m.test(
+  if (
+    engine !== "lualatex" &&
+    /^(?:[^\r\n]+:\d+: |! )?Package luatexja-core Error: This package requires Lua\(HB\)\(La\)TeX\./m.test(
       diagnostics,
     )
-  );
+  )
+    return "DOCUMENT_PROBE_INCOMPATIBLE_ENGINE";
+  if (
+    engine !== "lualatex" &&
+    engine !== "xelatex" &&
+    /^(?:[^\r\n]+:\d+: |! )?(?:Fatal )?Package fontspec Error: +The fontspec package requires either XeTeX or[ \t\r\n]+LuaTeX(?: to function)?\./m.test(
+      diagnostics,
+    )
+  )
+    return "DOCUMENT_PROBE_INCOMPATIBLE_ENGINE";
+  if (
+    /^(?:[^\r\n]+:\d+: |! )?LaTeX Error: File [`'][^'\r\n]+\.(?:cls|sty)' not found\./m.test(
+      diagnostics,
+    )
+  )
+    return "DOCUMENT_PROBE_MISSING_IMPORT";
+  if (
+    /^(?:[^\r\n]+:\d+: |! )?(?:Fatal )?Package fontspec Error: +The font "[^"\r\n]+" +cannot be found/m.test(
+      diagnostics,
+    )
+  )
+    return "DOCUMENT_PROBE_LOAD_FAILED";
+  return "DOCUMENT_PROBE_DID_NOT_COMPILE";
 }
 
 export async function processDocumentProbe(
@@ -858,7 +883,17 @@ export async function processDocumentProbe(
         "The active Runtime changed",
         409,
       );
-    const input = documentProbeSchema.parse(JSON.parse(request.input_json));
+    const stored = JSON.parse(request.input_json) as {
+      checkerVersion?: number;
+      input?: unknown;
+    } | null;
+    if (stored?.checkerVersion !== DOCUMENT_CHECKER_VERSION)
+      throw new AppError(
+        "DOCUMENT_PROBE_CHECKER_CHANGED",
+        "The document checker version changed",
+        409,
+      );
+    const input = documentProbeSchema.parse(stored.input);
     const maxOutputBytes = Math.min(config.maxOutputBytes, 4 * 1024 * 1024);
     const space = await statfs(config.storageRoot);
     if (
@@ -901,13 +936,12 @@ export async function processDocumentProbe(
     if (result.status === "timeout") {
       code = "DOCUMENT_PROBE_TIMEOUT";
     } else if (result.status === "failed") {
-      // Docker launcher failures and signal exits cannot establish a load failure.
       code =
-        result.errorCode === "LATEX_COMPILE_FAILED" &&
-        execution.exitCode < 125 &&
-        (await probeLoadFailed(work.output, maxOutputBytes))
-          ? "DOCUMENT_PROBE_LOAD_FAILED"
-          : "DOCUMENT_PROBE_DID_NOT_COMPILE";
+        result.errorCode === "LATEX_COMPILE_FAILED"
+          ? execution.exitCode < 125
+            ? await probeCompileFailure(work.output, maxOutputBytes, input.engine)
+            : "DOCUMENT_PROBE_DID_NOT_COMPILE"
+          : (result.errorCode ?? "DOCUMENT_PROBE_FAILED");
     } else {
       const pdf = join(work.output, "result.pdf");
       await readArtifactSinglePass(pdf, "pdf", await lstat(pdf));

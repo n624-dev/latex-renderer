@@ -13,6 +13,7 @@ import {
 } from "@latex-renderer/mcp-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RendererClient } from "@latex-renderer/api-client";
+import { DOCUMENT_CHECKER_VERSION } from "@latex-renderer/contracts";
 import { rendererApiAuthoringRoutes } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { createLatexRendererMcpServer } from "./server.js";
 
@@ -327,6 +328,7 @@ describe("local MCP v2", () => {
       runAuthoringOperation: () =>
         Promise.resolve({
           version: 1,
+          checkerVersion: DOCUMENT_CHECKER_VERSION,
           runtimeDigest: null,
           engine: "lualatex",
           engineState: "not_checked",
@@ -364,6 +366,109 @@ describe("local MCP v2", () => {
       "content.0.text",
       "Unknown entrypoint requirements (1) are listed in sourceCandidates.unknownRequirements. Entrypoint inspection was truncated.",
     );
+  });
+
+  it("requests versioned document evidence and accepts legacy API responses", async () => {
+    const origin = "https://renderer.example.test";
+    const client = new RendererClient(origin, secret);
+    const fontFaces = [{ postScriptName: "Fixture-Bold", characters: "A" }];
+    const queued = {
+      probeId: `probe_${"1".repeat(32)}`,
+      requestFingerprint: "2".repeat(64),
+      runtimeDigest: `sha256:${"3".repeat(64)}`,
+      input: {
+        engine: "lualatex",
+        documentClass: "article",
+        packages: [],
+        japanese: false,
+        fontFaces,
+      },
+      scope: "isolated_synthetic_document",
+      state: "queued",
+      code: null,
+      evidence: { version: 1, outcome: "not_checked", reason: "queued" },
+      expiresAt: job.retentionExpiresAt,
+    };
+    const cases = [
+      {
+        name: "check_document_requirements",
+        path: "/check",
+        input: {
+          engine: "lualatex",
+          requirements: [{ kind: "class", name: "article" }],
+        },
+        result: {
+          version: 1,
+          runtimeDigest: queued.runtimeDigest,
+          engine: "lualatex",
+          engineState: "verified",
+          inventoryVersion: 1,
+          requirementFingerprint: "4".repeat(64),
+          revision: null,
+          sourceCandidates: null,
+          items: [
+            {
+              kind: "class",
+              name: "article",
+              state: "installed",
+              evidence: "runtime_inventory",
+            },
+          ],
+        },
+      },
+      {
+        name: "probe_document_requirements",
+        path: "/probe",
+        input: queued.input,
+        result: queued,
+      },
+      {
+        name: "probe_document_requirements",
+        path: "/probe",
+        input: queued.input,
+        result: {
+          ...queued,
+          state: "failed",
+          code: "DOCUMENT_PROBE_TIMEOUT",
+          evidence: {
+            version: 1,
+            outcome: "timeout",
+            fontFaces: [
+              {
+                postScriptName: "Fixture-Bold",
+                load: "timeout",
+                glyphs: [{ codePoint: "U+0041", outcome: "not_checked" }],
+              },
+            ],
+          },
+        },
+      },
+    ];
+    const fetch = vi.spyOn(globalThis, "fetch");
+    try {
+      const connection = await connect(
+        createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
+      );
+      for (const { name, path, input, result } of cases) {
+        fetch.mockResolvedValueOnce(Response.json(result));
+        const reply = await connection.request("tools/call", {
+          name,
+          arguments: input,
+        });
+        expect(reply).toMatchObject({
+          structuredContent: { success: true, operation: name, result },
+        });
+        const [url, init] = fetch.mock.lastCall ?? [];
+        expect(url).toEqual(
+          new URL(`${origin}/api/v1/environment/requirements${path}`),
+        );
+        expect(new Headers(init?.headers).get("Prefer")).toBe(
+          "document-requirements-evidence",
+        );
+      }
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it("serves a scoped operation report and preserves older capability responses", async () => {

@@ -3729,7 +3729,7 @@ describe("Remote MCP HTTP server", () => {
     ]);
   });
 
-  it("keeps complex character requirements at code-point coverage with loadability unchecked", async () => {
+  it("reports complex character sequences as unchecked without hiding isolated glyph gaps", async () => {
     const f = await createFixture();
     const token = issueAccessToken(f.oauth);
     await writeFile(
@@ -3745,21 +3745,35 @@ describe("Remote MCP HTTP server", () => {
         engine: "lualatex",
         requirements: [
           { kind: "font", name: "Fixture Face", characters: "e\u0301" },
-          { kind: "font", name: "Fixture Face", characters: "邊\u{E0100}" },
+          { kind: "font", name: "Fixture Face", characters: "邊\u{E0100}Z" },
+          { kind: "font", name: "Fixture Face", characters: "👩‍🔬" },
+          { kind: "font", name: "Fixture Face", characters: "AA\u0301" },
         ],
       }),
     );
     expect(result.items).toMatchObject([
       {
-        state: "installed",
+        state: "not_checked",
         missingCodePoints: [],
+        uncheckedCodePoints: ["U+0065", "U+0301"],
         loadable: "not_checked",
         evidence: "fontconfig_face_and_charset",
       },
       {
         state: "missing_glyphs",
-        missingCodePoints: ["U+E0100"],
+        missingCodePoints: ["U+005A"],
+        uncheckedCodePoints: ["U+908A", "U+E0100"],
         loadable: "not_checked",
+      },
+      {
+        state: "not_checked",
+        missingCodePoints: [],
+        uncheckedCodePoints: ["U+1F469", "U+200D", "U+1F52C"],
+      },
+      {
+        state: "missing_glyphs",
+        missingCodePoints: ["U+0041"],
+        uncheckedCodePoints: ["U+0041", "U+0301"],
       },
     ]);
   });

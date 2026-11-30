@@ -1615,6 +1615,7 @@ function rendererMcpRenderToolDefinitions(
         z
           .object({
             version: z.literal(1),
+            checkerVersion: z.number().int().positive(),
             runtimeDigest: z.string().nullable(),
             engine: renderEngineSchema,
             engineState: z.enum(["verified", "not_checked"]),
@@ -1692,6 +1693,7 @@ function rendererMcpRenderToolDefinitions(
                   characters: z.string().optional(),
                   math: z.boolean().optional(),
                   missingCodePoints: z.array(z.string()).optional(),
+                  uncheckedCodePoints: z.array(z.string()).optional(),
                   styles: z.array(z.string()).optional(),
                   loadable: z.literal("not_checked").optional(),
                   mathSupport: z.literal("not_checked").nullable().optional(),
@@ -1717,18 +1719,24 @@ function rendererMcpRenderToolDefinitions(
         "probe_document_requirements",
         z
           .object({
-            probeId: z.string(),
+            probeId: z.string().nullable(),
+            checkerVersion: z.number().int().positive(),
             requestFingerprint: z.string(),
             runtimeDigest: z.string(),
             input: documentProbeSchema,
             scope: z.literal("isolated_synthetic_document"),
-            state: z.enum(["queued", "running", "ready", "failed"]),
+            state: z.enum(["queued", "running", "ready", "failed", "not_checked"]),
             code: z.string().nullable(),
             evidence: z
               .union([
                 z.strictObject({
                   version: z.literal(1),
-                  outcome: z.enum(["compiled", "load_failed", "timeout"]),
+                  outcome: z.enum([
+                    "compiled",
+                    "missing_import",
+                    "incompatible_engine",
+                    "load_failed",
+                  ]),
                   fontFaces: z
                     .array(documentProbeFontResultSchema)
                     .max(4)
@@ -1745,10 +1753,9 @@ function rendererMcpRenderToolDefinitions(
                 }),
               ])
               .describe(
-                "Observation for the synthetic document as a whole. A load failure requires a recognized TeX load error. An inconclusive or pending probe returns not_checked.",
-              )
-              .optional(),
-            expiresAt: z.string(),
+                "Observation for the synthetic document as a whole. Engine incompatibility and missing imports require recognized TeX diagnostics. Pending, budget-limited, and inconclusive probes return not_checked with a reason.",
+              ),
+            expiresAt: z.string().nullable(),
           })
           .strict(),
       ),
@@ -2973,8 +2980,59 @@ export function rendererApiAuthoringTools() {
   const tool = tools.get_renderer_capabilities;
   const result = tool.outputSchema.shape.result.unwrap();
   const capabilities = result.shape.capabilities;
+  const check = tools.check_document_requirements;
+  const checkResult = check.outputSchema.shape.result.unwrap();
+  const legacyCheck = checkResult.omit({ checkerVersion: true }).extend({
+    items: z.array(
+      checkResult.shape.items.element.omit({ uncheckedCodePoints: true }),
+    ),
+  });
+  const probe = tools.probe_document_requirements;
+  const probeResult = probe.outputSchema.shape.result.unwrap();
+  const [observed, unchecked] = probeResult.shape.evidence.options;
+  const legacyFontFaces = z
+    .array(
+      documentProbeFontResultSchema.extend({
+        load: z.enum(["loaded", "load_failed", "timeout", "not_checked"]),
+        glyphs: z
+          .array(
+            documentProbeFontResultSchema.shape.glyphs.element.omit({
+              sequenceCoverage: true,
+            }),
+          )
+          .max(32),
+      }),
+    )
+    .max(4)
+    .optional();
+  const legacyProbe = probeResult.omit({ checkerVersion: true }).extend({
+    probeId: z.string(),
+    state: z.enum(["queued", "running", "ready", "failed"]),
+    expiresAt: z.string(),
+    evidence: z.union([
+      observed.extend({
+        outcome: z.enum(["compiled", "load_failed", "timeout"]),
+        fontFaces: legacyFontFaces,
+      }),
+      unchecked.extend({ fontFaces: legacyFontFaces }),
+    ]).optional(),
+  });
   return {
     ...tools,
+    check_document_requirements: {
+      ...check,
+      outputSchema: operationOutput(
+        "check_document_requirements",
+        z.union([checkResult, legacyCheck]),
+      ),
+    },
+    probe_document_requirements: {
+      ...probe,
+      outputSchema: operationOutput(
+        "probe_document_requirements",
+        z.union([probeResult, legacyProbe]),
+      ),
+    },
     get_renderer_capabilities: {
       ...tool,
       outputSchema: operationOutput(
