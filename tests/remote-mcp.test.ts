@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
@@ -2877,7 +2877,13 @@ describe("Remote MCP HTTP server", () => {
             },
           ],
         );
-      updateConditions(0);
+      if (conditionsVersion !== null) updateConditions(0);
+      const documentState = await call("get_project_document_state", {});
+      const observedVersion =
+        structuredResult(documentState).conditions === null
+          ? null
+          : structuredObject(documentState, "conditions").version;
+      expect(observedVersion).toBe(conditionsVersion === null ? null : 1);
       await call("open_project_draft", { revisionId });
       const draft = structuredResult(
         await call("apply_project_changes", {
@@ -2892,6 +2898,7 @@ describe("Remote MCP HTTP server", () => {
           .result.structuredContent,
       ).toMatchObject({ error: { code: "DOCUMENT_CONDITIONS_NOT_FOUND" } });
       expect(f.database.projects.revisionCount(projectId)).toBe(1);
+      if (conditionsVersion === null) updateConditions(0);
       if (nextVersion === 2) updateConditions(1);
       const sources = f.database.sources;
       const findReady = sources.findReady.bind(sources);
@@ -2900,7 +2907,11 @@ describe("Remote MCP HTTP server", () => {
         return findReady(...args);
       });
       const saved = structuredObject(
-        await call("save_project_draft", { ...save, conditionsVersion }),
+        await call("save_project_draft", {
+          ...save,
+          conditionsVersion:
+            conditionsVersion === undefined ? undefined : observedVersion,
+        }),
         "revision",
       );
       expect(
@@ -3267,26 +3278,47 @@ describe("Remote MCP HTTP server", () => {
         await readFile(join(pluginRoot, path)),
       );
     expect(claude.get("LICENSE")).toBe(await readFile("LICENSE", "utf8"));
-    const versions = new Set<unknown>();
-    let requestId = 0;
+    const resource = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "resources/read",
+      params: { uri: rendererMcpResourceUris["remote-mcp-guide"] },
+    });
+    const capabilities = structuredObject(
+      await callTool(f.app, token, 2, "get_renderer_capabilities", {}),
+      "capabilities",
+    );
+    expect(capabilities.guideVersion).toMatch(/^[a-f0-9]{64}$/);
+    const skillDirectory = "skills/latex-renderer";
+    const catalogPaths = Object.values(guideFiles).map((file) =>
+      posix.join(skillDirectory, file),
+    );
+    let requestId = 2;
     for (const [topic, file] of Object.entries(guideFiles)) {
       const guide = structuredResult(
         await callTool(f.app, token, ++requestId, "get_authoring_guide", {
           topic,
         }),
       );
-      const body = packaged.get("skills/latex-renderer/" + file);
-      expect(body).toBeTruthy();
-      expect(chatgpt.get("skills/latex-renderer/" + file)).toBe(body);
-      expect(claude.get("skills/latex-renderer/" + file)).toBe(body);
+      const path = posix.join(skillDirectory, file);
+      const body = packaged.get(path);
+      if (!body) throw new Error(`Missing guide topic ${topic} in the ZIP`);
+      expect(chatgpt.get(path)).toBe(body);
+      expect(claude.get(path)).toBe(body);
       expect(guide).toMatchObject({
         topic,
         body,
-        version: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
+        version: capabilities.guideVersion,
       });
-      versions.add(guide.version);
+      if (topic === "remote")
+        expect(resource.result.contents?.[0]?.text).toBe(body);
+      if (file.endsWith(".md")) {
+        const relativeLinks =
+          /\]\(((?:\.\.\/|assets\/|references\/)[^\s)#]+)(?:#[^\s)]*)?\)/g;
+        for (const [, target = ""] of body.matchAll(relativeLinks))
+          expect(catalogPaths).toContain(posix.join(posix.dirname(path), target));
+      }
     }
-    expect(versions.size).toBe(1);
   });
 
   it("carries forward paper, math, and exclusion conditions during a limited edit to a saved revision", async () => {
@@ -5597,6 +5629,50 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("only reports a PDF page count when metadata matches the published PDF", async () => {
+    const fixture = await createFixture();
+    const { app, database, oauth } = fixture;
+    const token = issueAccessToken(oauth);
+    const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
+    const getArtifacts = async (id: number) =>
+      structuredObject(
+        await callTool(app, token, id, "get_render_artifacts", { jobId }),
+        "job",
+      );
+    const withoutMetadata = await getArtifacts(1);
+    expect(withoutMetadata.previewPages).toEqual([1]);
+    expect(withoutMetadata.artifacts).toContainEqual(
+      expect.objectContaining({ filename: "result.pdf", pageCount: null }),
+    );
+
+    const pdf = database.artifacts.getDownloadable(jobId, "result.pdf", {});
+    if (!pdf) throw new Error("Missing PDF fixture");
+    database.previews.register({
+      job_id: jobId,
+      pdf_artifact_id: pdf.id,
+      pdf_sha256: pdf.sha256,
+      page_count: 3,
+      runtime_image: "test-runtime",
+      created_at: pdf.created_at,
+    });
+    const verified = await getArtifacts(2);
+    expect(verified.artifacts).toContainEqual(
+      expect.objectContaining({ filename: "result.pdf", pageCount: 3 }),
+    );
+    expect(verified.artifacts).toContainEqual(
+      expect.objectContaining({ relativePath: "previews/page-1.png" }),
+    );
+    expect(verified.artifacts).toHaveLength(2);
+
+    database.raw
+      .prepare("UPDATE job_preview_documents SET pdf_sha256 = ? WHERE job_id = ?")
+      .run("0".repeat(64), jobId);
+    const stale = await getArtifacts(3);
+    expect(stale.artifacts).toContainEqual(
+      expect.objectContaining({ filename: "result.pdf", pageCount: null }),
+    );
+  });
+
   it("reads every advertised PDF and SVG artifact URI through the MCP resource handler", async () => {
     const fixture = await createFixture(),
       token = issueAccessToken(fixture.oauth),
@@ -7289,35 +7365,43 @@ describe("Remote MCP HTTP server", () => {
         text: "tagged-ja-v1",
       },
     ]);
+    const token = issueAccessToken(fixture.oauth);
+    const { version: conditionsVersion } = structuredObject(
+      await callTool(fixture.app, token, 1, "get_project_document_state", {
+        projectId: project.id,
+      }),
+      "conditions",
+    );
+    if (typeof conditionsVersion !== "number")
+      throw new Error("Expected the reviewed conditions version");
     fixture.renders.updateProjectDocumentConditions(
       identity,
       project.id,
-      1,
+      conditionsVersion,
       [],
     );
-    const token = issueAccessToken(fixture.oauth),
-      update = {
-        projectId: project.id,
-        revisionId: first.id,
-        conditionsVersion: 1,
-        description: "Replace the introduction",
-        file: {
-          path: "main.tex",
-          text: "\\documentclass{article}\\begin{document}second\\end{document}",
-        },
+    const update = {
+      projectId: project.id,
+      revisionId: first.id,
+      conditionsVersion,
+      description: "Replace the introduction",
+      file: {
+        path: "main.tex",
+        text: "\\documentclass{article}\\begin{document}second\\end{document}",
       },
-      edited = await fixture.renders.updateProjectFile(identity, update);
+    };
+    const edited = await fixture.renders.updateProjectFile(identity, update);
     expect(edited.revision).toMatchObject({ authoringProfile: "tagged-ja-v1" });
     expect(
       structuredObject(
-        await callTool(fixture.app, token, 1, "update_project_file", update),
+        await callTool(fixture.app, token, 2, "update_project_file", update),
         "revision",
       ).id,
     ).toBe(edited.revision.id);
     const history = await callTool(
       fixture.app,
       token,
-      2,
+      3,
       "get_project_document_state",
       {
         projectId: project.id,

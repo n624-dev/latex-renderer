@@ -508,7 +508,7 @@ export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
   title: "Get the LaTeX authoring guide",
   description:
-    "Read the LaTeX Renderer authoring guide by topic. Start with overview.",
+    "Read one topic of the LaTeX authoring guide before creating or revising a document. Start with overview, then request remote or local for the connected interface. The result contains the full topic, guide version, and topic names for further calls. Use renderer capabilities to check the actual environment.",
   inputSchema: z
     .object({ topic: authoringTopic.default("overview") })
     .strict(),

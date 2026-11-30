@@ -111,7 +111,7 @@ Pro opravu nezměněných registrací vytvořených staženým instalátorem pou
 >
 > - **Jeden či více dokumentů.** Pro jeden dokument provede celý postup `render_project`. Výchozí hodnotou `entrypoint` je `main.tex` a hodnotou `outputs` je `["pdf"]`. Chcete-li i SVG, použijte `["pdf","svg"]`. Pokud uživatel určí více hlavních dokumentů, zavolejte jednou `upload_source` a vrácené `sourceId` využijte k volání `create_render_job` pro každý dokument. Nepřekládejte z vlastní iniciativy všechny `.tex` ve složce.
 > - **Uložené projekty.** Po `upload_source` použijte `attach_project_revision` pro uložení revize. Můžete zároveň používat dočasné operace `render_project` bez uložení projektu.
-> - **Náhledy.** `download_render_artifacts` běžně ukládá pouze již vytvořené PNG. Pro další strany uveďte například `previewPages: [2, 5]`. Všechny strany se automaticky negenerují. Při selhání čekání již uložené místní soubory zůstanou zachovány.
+> - **Náhledy.** `download_render_artifacts` běžně ukládá pouze již vytvořené PNG. Pro další strany uveďte například `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`. Všechny strany se automaticky negenerují. Při selhání čekání již uložené místní soubory zůstanou zachovány.
 > - **Odpověď.** Každý nástroj zveřejňuje `outputSchema` s objektem na nejvyšší úrovni. Vrací strojově zpracovatelné `structuredContent` (například stav, ID vstupu a úlohy, cesty a strukturované chyby) a krátký TextContent pro starší klienty.
 > - **Destruktivní operace.** Volejte `cancel_render` a `delete_render` pouze na výslovnou žádost uživatele.
 

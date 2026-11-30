@@ -111,7 +111,7 @@ Do naprawy niezmodyfikowanych wpisów utworzonych przez pobrany instalator użyj
 >
 > - **Jeden lub kilka dokumentów.** Dla jednego dokumentu `render_project` wykonuje cały proces. Domyślna wartość `entrypoint` to `main.tex`, a `outputs` to `["pdf"]`. Aby uzyskać także SVG, ustaw `["pdf","svg"]`. Jeśli użytkownik wskazuje kilka dokumentów głównych, wywołaj raz `upload_source` i ponownie wykorzystaj zwrócony `sourceId`, wywołując `create_render_job` dla każdego dokumentu. Nie kompiluj z własnej inicjatywy wszystkich `.tex` w katalogu.
 > - **Zapisane projekty.** Po `upload_source` użyj `attach_project_revision`, aby zapisać rewizję. Można łączyć to z tymczasowymi operacjami `render_project` bez zapisywania projektu.
-> - **Podglądy.** `download_render_artifacts` domyślnie zapisuje tylko już wygenerowane PNG. Dla dodatkowych stron podaj np. `previewPages: [2, 5]`. Wszystkie strony nie są generowane automatycznie. Jeśli oczekiwanie się nie powiedzie, wcześniej zapisane pliki lokalne pozostają na dysku.
+> - **Podglądy.** `download_render_artifacts` domyślnie zapisuje tylko już wygenerowane PNG. Dla dodatkowych stron podaj np. `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`. Wszystkie strony nie są generowane automatycznie. Jeśli oczekiwanie się nie powiedzie, wcześniej zapisane pliki lokalne pozostają na dysku.
 > - **Odpowiedź.** Każde narzędzie udostępnia `outputSchema` z obiektem na najwyższym poziomie. Zwraca przetwarzalne `structuredContent` (m.in. stan, identyfikatory wejścia i zadania, ścieżki i ustrukturyzowane błędy) i krótki TextContent dla starszych klientów.
 > - **Operacje niszczące.** Wywołuj `cancel_render` i `delete_render` tylko na wyraźną prośbę użytkownika.
 

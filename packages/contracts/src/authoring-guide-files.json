@@ -2,6 +2,7 @@
   "overview": "SKILL.md",
   "remote": "references/workflow-remote.md",
   "local": "references/workflow.md",
+  "planning": "references/document-planning.md",
   "layout": "references/latex-rules.md",
   "quality": "references/quality-review.md",
   "diagnostics": "references/error-handling.md",

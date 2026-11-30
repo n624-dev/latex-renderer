@@ -29,7 +29,9 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 
 途中の編集はWebと共有するDraftに保存できます。変更前の版を確認し、複数ファイルを `apply_project_changes` でまとめて更新します。試し描画には `render_project_draft` を使い、履歴に残すときは `save_project_draft` で保存します。
 
-最終版を描画したら、成功時も診断を確認し、PDFの総ページ数をもとに全ページを確認します。保存したTeX ZIPと対応するPDFは `get_project_revision_downloads` で確認できます。PDFの取得期限も結果に表示されます。Webのリンクを開くには、保存したアカウントでログインしてください。
+編集前に `get_project_document_state` で確認した `conditions.version` を、`update_project_file` または `save_project_draft` の `conditionsVersion` に指定します。取得結果が `conditions: null` の場合は `conditionsVersion: null` を指定します。
+
+保存した最終版を `render_project_revision` で描画し、成功時も同じJobで `get_render_diagnostics` を確認します。`get_render_artifacts` のPDFの `pageCount` を使い、`get_render_preview` で必要な物理ページを取得して全ページを確認します。保存したTeX ZIPと確認済みのPDFを取得するときは、`get_project_revision_downloads` に `projectId`、`revisionId`、確認した `jobId` を指定します。PDFのSHA-256と取得期限を結果で確認できます。
 
 ### ChatGPTに添付したPDFを検査する
 
@@ -128,6 +130,8 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 
 ## Local MCPのツール
 
+制作手順は `get_authoring_guide` の `local` で取得できます。成功時も診断を確認し、`get_render_status` の `previewPageCount` をもとに全ページを確認します。後続ページのPNGを取得するには `download_render_artifacts` に `jobId`、`previewPages`、最初の描画で返った `structuredContent.result.outputDirectory` を `outputDirectory` として渡します。保存先が不明な場合や別のJobの成果物がある場合は、対象Job専用のディレクトリを指定します。CLIでは `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3` のように指定します。
+
 | ツール                                                                                                     | 操作                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `upload_source`                                                                                            | ディレクトリまたは ZIP を 1 つの Source として準備                                                                                   |
@@ -165,7 +169,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 >
 > - **単一文書と複数文書**：単一文書は `render_project` で一括実行できます（`entrypoint` 省略時は `main.tex`、`outputs` 省略時は `["pdf"]`、SVG も必要な場合は `["pdf","svg"]`）。利用者が複数の本文を指定した場合は、`upload_source` を 1 回呼び、返された `sourceId` を使って文書ごとに `create_render_job` を呼びます。対象が未指定のときにフォルダ内の全 `.tex` を推測して一斉実行することはありません。
 > - **保存 Project 連携**：改訂を保存する場合は `upload_source` の後に `attach_project_revision` を呼びます（保存 Project を使わない一時的な `render_project` も併用可能）。
-> - **プレビュー取得**：`download_render_artifacts` は通常、生成済みの PNG のみを保存します。追加ページが必要な場合のみ `previewPages: [2, 5]` のように指定します（全ページの暗黙生成は行わず、生成待ちが失敗しても既存の保存済み成果物は切り替えません）。
+> - **プレビュー取得**：`download_render_artifacts` は通常、生成済みの PNG のみを保存します。追加ページが必要な場合は `outputDirectory: "<job-output-directory>", previewPages: [2, 5]` のように指定します。同じ呼び出しでPDFなどの成果物も保存し直します。生成待ちが失敗した場合は既存の成果物を維持します。
 > - **応答形式**：各ツールは object-root の `outputSchema` を公開し、機械処理用の `structuredContent`（状態、Source ID、Job ID、成果物パス、構造化エラー等）と、旧クライアント向けの短い TextContent を返します。
 > - **破壊的操作**：`cancel_render` と `delete_render` は利用者の明示的な依頼があるときだけ呼び出してください。
 
