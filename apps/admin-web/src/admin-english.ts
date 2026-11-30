@@ -661,6 +661,8 @@ export const english = {
   updateApplication: "Update application",
   updateCandidate: "Update candidate",
   updateChannel: "Update channel:",
+  updateOperationReceiptUnconfirmed:
+    "The request may have started an operation. Check the current release and operation log before retrying.",
   updatePolicy: "Update policy",
   updaterDetails: "Updater details",
   updates: "Updates",

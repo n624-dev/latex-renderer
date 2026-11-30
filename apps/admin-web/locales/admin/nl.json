@@ -572,6 +572,7 @@
   "updateApplication": "Applicatie bijwerken",
   "updateCandidate": "Voorgestelde update",
   "updateChannel": "Updatekanaal:",
+  "updateOperationReceiptUnconfirmed": "Het verzoek heeft mogelijk een bewerking gestart. Controleer de huidige versie en het logboek van de bewerking voordat je het opnieuw probeert.",
   "updatePolicy": "Updatebeleid",
   "updaterDetails": "Details van het updateprogramma",
   "updates": "Updates",

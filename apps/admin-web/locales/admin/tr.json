@@ -572,6 +572,7 @@
   "updateApplication": "Uygulamayı güncelle",
   "updateCandidate": "Güncelleme adayı",
   "updateChannel": "Güncelleme kanalı:",
+  "updateOperationReceiptUnconfirmed": "İstek bir işlem başlatmış olabilir. Yeniden denemeden önce mevcut sürümü ve işlem günlüğünü kontrol edin.",
   "updatePolicy": "Güncelleme ilkesi",
   "updaterDetails": "Güncelleyici ayrıntıları",
   "updates": "Güncellemeler",

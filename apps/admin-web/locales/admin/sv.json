@@ -572,6 +572,7 @@
   "updateApplication": "Uppdatera programmet",
   "updateCandidate": "Föreslagen uppdatering",
   "updateChannel": "Uppdateringskanal:",
+  "updateOperationReceiptUnconfirmed": "Begäran kan ha startat en åtgärd. Kontrollera den aktuella versionen och åtgärdsloggen innan du försöker igen.",
   "updatePolicy": "Uppdateringspolicy",
   "updaterDetails": "Information om uppdateringsprogrammet",
   "updates": "Uppdateringar",
