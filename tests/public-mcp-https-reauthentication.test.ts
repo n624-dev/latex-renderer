@@ -1,5 +1,6 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { displayLocales } from "@latex-renderer/shared/locale";
 import {
   rendererRelayIdentityMessage,
   rendererRelayPublicIdentityPath,
@@ -260,6 +261,53 @@ function fixture() {
 }
 
 describe("renewing an HTTPS connection", () => {
+  it.each(displayLocales)("renders consent and managed status in %s", async (locale) => {
+    using f = fixture();
+    f.store.recordHttpsContact(f.authorization.transportId, f.clock(), true);
+    const headers = {
+      Cookie: f.manageCookie,
+      "Accept-Language": `xx-YY, ${locale};q=0.8, *;q=0.1`,
+    };
+    const consent = await f.browser.showConsent(new Request(`${gateway}/oauth/authorize`, { headers }), {
+      clientId: "fixture",
+      redirectUri: "https://client.example.com/callback",
+      resource: `${gateway}/mcp`,
+      codeChallenge: "a".repeat(43),
+      state: null,
+      scopes,
+    });
+    const index = await f.browser.handle(new Request(manage, { headers }));
+    for (const page of [consent, index]) {
+      expect(page?.status).toBe(200);
+      expect(page?.headers.get("Content-Language")).toBe(locale);
+      expect(page?.headers.get("Vary")).toContain("Accept-Language");
+      const html = await page?.text();
+      expect(html).toContain(`<html lang="${locale}">`);
+      if (locale !== "en") {
+        expect(html).not.toMatch(/Connect with HTTPS|View connections|Under maintenance|Sign in again/);
+      }
+    }
+  });
+
+  it("shows localized maintenance and recovery alongside the independent sign-in state", async () => {
+    using f = fixture();
+    const index = () => f.browser.handle(new Request(manage, {
+      headers: { Cookie: f.manageCookie, "Accept-Language": "ja-JP" },
+    }));
+    f.store.recordHttpsContact(f.authorization.transportId, f.clock(), true);
+    expect(await (await index())?.text()).toContain("再ログイン · メンテナンス中 · HTTPS");
+    f.advance(1000);
+    f.store.recordHttpsContact(f.authorization.transportId, f.clock(), false);
+    const normal = await (await index())?.text();
+    expect(normal).toContain("再ログイン · HTTPS");
+    expect(normal).not.toContain("メンテナンス中");
+    const invalidCallback = await f.browser.handle(new Request(callback, {
+      headers: { "Accept-Language": "fr-CA" },
+    }));
+    expect(invalidCallback?.status).toBe(400);
+    expect(await invalidCallback?.text()).toContain("La demande de connexion a expiré");
+  });
+
   it("requires both browser proofs and preserves the original grant, profile and expiry", async () => {
     using f = fixture();
     const index = await f.browser.handle(

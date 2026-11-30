@@ -106,6 +106,33 @@ function dispatchFixture(
 }
 
 describe("downstream HTTPS OAuth", () => {
+  it("records reported maintenance and recovers on normal contact without requiring sign-in", async () => {
+    let now = 1000;
+    const request = vi.fn<HttpsJsonClient>()
+      .mockImplementationOnce(({ onMaintenance }) => {
+        onMaintenance?.(true);
+        return Promise.resolve({ result: { isError: true } });
+      })
+      .mockRejectedValueOnce(new HttpsResponseError(503))
+      .mockImplementationOnce(({ onMaintenance }) => {
+        onMaintenance?.(false);
+        return Promise.resolve({ accepted: true });
+      });
+    using fixture = dispatchFixture(request, () => now);
+    const { store, authorization } = fixture;
+    const status = () => store.transport(authorization.transportId)?.httpsMaintenance;
+    await fixture.call();
+    expect(status()).toBe(true);
+    now++;
+    await expect(fixture.call()).rejects.toMatchObject({ status: 503 });
+    expect(status()).toBe(true);
+    expect(fixture.lastContact()).toBe(now - 1);
+    now++;
+    await fixture.call();
+    expect(status()).toBe(false);
+    expect(store.authorization(authorization.id)?.reauthRequired).toBe(false);
+  });
+
   it("reports a confirmed rejection at the acceptance deadline without replaying the operation", async () => {
     const request = vi.fn<HttpsJsonClient>()
       .mockRejectedValueOnce(new HttpsAcceptanceExpired());

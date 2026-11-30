@@ -24,7 +24,7 @@ The gateway stores connection and authorization identifiers, the mapping to your
 
 The deployed reverse proxy, monitoring, and crash handling must preserve the same data boundary as the application. Keep request bodies, downloads, secrets and protected URLs out of persistent logs and caches.
 
-The gateway migrates its connection database to schema version 4 for HTTPS contact times. A gateway release that supports schema version 3 requires a pre-upgrade backup to roll back. Use the recovery procedure below to handle authorizations when restoring it.
+The gateway migrates its connection database to schema version 5 for observed HTTPS maintenance status. Rolling back to a gateway release with an older schema requires a pre-upgrade backup. Use the recovery procedure below to handle authorizations when restoring it.
 
 ## Install the gateway on a prepared host
 
@@ -75,6 +75,8 @@ For a public HTTPS installation, generate an Ed25519 installation key and a uniq
 If the gateway reports that HTTPS sign-in is required, open `/oauth/connection` in the browser that approved the connection and choose **Sign in again**. Approve the original account and permissions in Renderer and confirm the sign-in at the gateway. The connection retains its existing profile, permissions, and original expiry. To connect a different account or replace an expired grant, start a new OAuth connection in the MCP client.
 
 The HTTPS connection page shows the last successful contact in UTC. Verified sign-in, successful tool or resource responses, and successful download metadata responses update this time. The display reflects observed traffic and the gateway does not poll the Renderer.
+
+The gateway shows **Under maintenance** when an authenticated HTTPS relay response reports an active Renderer maintenance mode. A later response reporting normal operation clears the state. Tools declined by maintenance return `renderer_maintenance`. Renderer still permits operations allowed by its current mode. An unreachable listener or a generic upstream error provides no maintenance signal. The gateway browser pages use the browser’s preferred supported language.
 
 For a private installation, the optional agent setup starts after Renderer setup succeeds:
 

@@ -5,7 +5,7 @@ import {
   rendererRelayAcceptBeforeHeader, rendererRelayAcceptBudgetHeader,
   rendererRelayAgentDownloadPath, rendererRelayAgentOperationPath, rendererRelayAgentRevokePath,
   rendererRelayDownloadPath, rendererRelayDownloadRequestSchema, rendererRelayOperationPath,
-  rendererRelayPublicIdentityPath, rendererRelayRequestSchema, rendererRelayRevokePath,
+  rendererRelayMaintenanceHeader, rendererRelayPublicIdentityPath, rendererRelayRequestSchema, rendererRelayRevokePath,
 } from "@latex-renderer/contracts";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
@@ -522,9 +522,11 @@ export function createRemoteMcpApp(
             [rendererRelayAcceptBeforeHeader]: acceptBefore,
           });
       }
-      return dispatchRelayOperation({ handler: deps.mcp, publicOrigin: deps.publicOrigin, operation: input.operation,
+      const response = await dispatchRelayOperation({ handler: deps.mcp, publicOrigin: deps.publicOrigin, operation: input.operation,
         userId: access.userId, clientId: access.clientId, scopes: input.scopes.filter((scope) => access.scopes.includes(scope)),
         signal: c.req.raw.signal });
+      response.headers.set(rendererRelayMaintenanceHeader, relayMaintenance());
+      return response;
     });
   }
 
@@ -538,7 +540,8 @@ export function createRemoteMcpApp(
       const { instanceId, grant, target, offset, limit } = parsed.data;
       if (instanceId !== instance.id || grant !== access.grantId || access.scopes.includes("mcp"))
         throw new AppError("INVALID_RELAY_GRANT", "Renderer relay grant is not authorized", 403);
-      return c.json(await download(access, target, offset, limit));
+      const result = await download(access, target, offset, limit);
+      return c.json(result, 200, { [rendererRelayMaintenanceHeader]: relayMaintenance() });
     });
   }
 
@@ -613,6 +616,12 @@ export function createRemoteMcpApp(
     c.json({ error: { code: "NOT_FOUND", message: "Route not found" } }, 404),
   );
   return app;
+
+  function relayMaintenance(): "active" | "normal" {
+    return deps.database.settings.value<string>("maintenance_mode", "normal") === "normal"
+      ? "normal"
+      : "active";
+  }
 }
 
 class RegistrationError extends AppError {

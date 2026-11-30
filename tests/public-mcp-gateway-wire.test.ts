@@ -195,6 +195,7 @@ function catalogFixture(
 
 interface ToolReply {
   result: {
+    isError?: boolean;
     structuredContent: {
       result?: Record<string, unknown>;
       error?: Record<string, unknown>;
@@ -492,6 +493,20 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
 }
 
 describe("public gateway wire", () => {
+  it("reports a Renderer maintenance refusal as a distinct tool error", async () => {
+    await using fixture = await rendererFixture();
+    fixture.database.settings.upsert("maintenance_mode", "reject-new-jobs", "test", new Date().toISOString());
+    const blocked = await fixture.gateway.call("create_render", {
+      inlineSource: "\\documentclass{article}\n\\begin{document}Test\\end{document}",
+    });
+    expect(blocked.result.isError).toBe(true);
+    expect(blocked.result.structuredContent.error).toEqual({ code: "renderer_maintenance" });
+    expect(blocked.result.content[0]?.text).toContain("Try again after maintenance ends");
+    expect(fixture.database.jobs.countActive()).toBe(0);
+    const allowed = await fixture.gateway.call("get_authoring_guide", { topic: "remote" });
+    expect(allowed.result.structuredContent).toMatchObject({ success: true, result: { topic: "remote" } });
+  });
+
   it("preserves selected Renderer capabilities and enforces the distinct public upload ceiling", async () => {
     const publicMaxBytes = 1024 ** 2;
     await using fixture = await rendererFixture(

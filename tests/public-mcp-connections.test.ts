@@ -20,6 +20,7 @@ import {
   connectionRetentionSchema,
   connectionSchema,
   connectionSchemaVersion,
+  httpsContactSchema,
 } from "../apps/public-mcp-gateway/src/sqlite-schema.js";
 import { publicGatewayBearer } from "./helpers/public-mcp.js";
 
@@ -227,7 +228,7 @@ describe("public MCP connection storage", () => {
     expect(revokeHttps).not.toHaveBeenCalled();
   });
 
-  it.each([2, 3])("migrates a populated version %i database and preserves DCR authorization references", async (version) => {
+  it.each([2, 3, 4])("migrates a populated version %i database and preserves DCR authorization references", async (version) => {
     const dir = await mkdtemp(join(tmpdir(), "public-mcp-legacy-database-"));
     directories.push(dir);
     const path = join(dir, "legacy.sqlite");
@@ -264,18 +265,28 @@ describe("public MCP connection storage", () => {
           `INSERT INTO oauth_tokens VALUES ('refresh-hash', 'access-hash', 'legacy-approval', 0, '["mcp:read"]', ?, NULL)`,
         )
         .run(liveUntil);
-      if (version === 3) legacy.exec(connectionRetentionSchema);
+      if (version >= 3) legacy.exec(connectionRetentionSchema);
+      if (version === 4) {
+        legacy.exec(httpsContactSchema);
+        legacy.prepare("UPDATE transports SET last_contact_at = ? WHERE id = 'https'").run(now - 2);
+      }
     } finally {
       legacy.close();
     }
     const store = open(path);
-    expect(store.transport("https")?.lastContactAt).toBeNull();
-    store.recordHttpsContact("https", now);
-    store.recordHttpsContact("https", now - 1);
-    store.recordHttpsContact("agent", now);
+    expect(store.transport("https")).toMatchObject({
+      lastContactAt: version === 4 ? now - 2 : null, httpsMaintenance: false,
+    });
+    store.recordHttpsContact("https", now, true);
+    store.recordHttpsContact("https", now - 1, false);
+    store.recordHttpsContact("agent", now, true);
     const reopened = open(path);
-    expect(reopened.transport("https")?.lastContactAt).toBe(now);
-    expect(reopened.transport("agent")?.lastContactAt).toBeNull();
+    expect(reopened.transport("https")).toMatchObject({ lastContactAt: now, httpsMaintenance: true });
+    expect(reopened.transport("agent")).toMatchObject({ lastContactAt: null, httpsMaintenance: false });
+    reopened.recordHttpsContact("https", now + 2);
+    expect(reopened.transport("https")?.httpsMaintenance).toBe(true);
+    reopened.recordHttpsContact("https", now + 1, false);
+    expect(reopened.transport("https")).toMatchObject({ lastContactAt: now + 2, httpsMaintenance: false });
     const aged = now + dcrClientRetentionMs + 60_000;
     store.pruneExpiredCredentials(aged);
     expect(store.dcrClient(clientId)?.clientName).toBe("Legacy client");
