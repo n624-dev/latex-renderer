@@ -17,6 +17,8 @@ export const RELEASE_RENDERER_FILES_V2 = Object.freeze([
 ]);
 
 export const RUNTIME_IDENTITY_VERSION = "runtime-v1";
+// These are build inputs. The installer generates resource-inventory.tsv
+// from the pinned Base and selected language collections during the build.
 export const RENDERER_RUNTIME_FILES = Object.freeze([
   "texmf.cnf",
   "latexmkrc",
