@@ -228,8 +228,7 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
       const completedAt = f.database.jobs.get(f.job.id)?.completed_at;
       if (!completedAt) throw new Error("Missing fixture completion time");
       const policy = {
-        retentionHours: 1,
-        now: Date.parse(completedAt) + 3_600_000,
+        now: Date.parse(completedAt) + 168 * 3_600_000,
       };
       for (const page of [1, 2]) {
         const request = waitForPreview(f.database, f.job.id, page, policy);

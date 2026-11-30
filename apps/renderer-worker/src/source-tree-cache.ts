@@ -219,7 +219,7 @@ async function prepareSourceTree(
   const source =
     job.source_id === null
       ? undefined
-      : db.sources.getReady(job.source_id, nowIso());
+      : db.sources.getReadyForRender(job.source_id, nowIso());
   if (
     source &&
     (source.owner_user_id !== owner ||

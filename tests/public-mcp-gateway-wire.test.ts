@@ -1620,7 +1620,7 @@ describe("public gateway wire", () => {
 
       database.raw
         .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
-        .run(new Date(Date.now() - 24 * 3_600_000).toISOString(), job.id);
+        .run(new Date(Date.now() - 168 * 3_600_000).toISOString(), job.id);
       const expired = {
         page: 1,
         state: "expired",

@@ -222,7 +222,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Being deleted, deleted, or expired | Create a new job if needed |
 
 **Retention and active downloads**
-Once `ARTIFACT_RETENTION_HOURS` (24 hours by default) has elapsed from completion, or from the last update for older jobs without a completion time, no new download can start even if files await cleanup. This applies to the web app, API, renderer, and Remote MCP. Downloads, ZIP retrievals, and MCP reads started before expiry automatically renew a deletion-prevention reservation only during transfer and release it on completion or disconnect. After abnormal termination the reservation expires 5 minutes after its last renewal. Failure to renew aborts the transfer. Expired artifacts cannot be revived.
+For new Jobs, artifacts expire by default after 7 days for one-off renders and 30 days for Project revision renders. Retention starts at PDF publication, falling back to completion or the last update for older Jobs. After expiry, no new download can start even if files await cleanup. This applies to the web app, API, renderer, and Remote MCP. Downloads, ZIP retrievals, and MCP reads started before expiry automatically renew a deletion-prevention reservation only during transfer and release it on completion or disconnect. After abnormal termination the reservation expires 5 minutes after its last renewal. Failure to renew aborts the transfer. Expired artifacts cannot be revived.
 
 ## Common errors {#共通エラー}
 

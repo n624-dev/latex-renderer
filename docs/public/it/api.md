@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | In eliminazione, eliminato o scaduto | Creare un nuovo processo se occorre |
 
 **Conservazione e protezione dei download in corso**
-Trascorso `ARTIFACT_RETENTION_HOURS` (24 ore per impostazione predefinita) dal completamento o, per i processi precedenti privi di questo dato, dall’ultimo aggiornamento, non si possono iniziare download anche se restano file in attesa di pulizia. La regola vale per web, API, renderer e Remote MCP. Download, recuperi di ZIP e letture MCP iniziati in tempo rinnovano la protezione dall’eliminazione solo durante il trasferimento dei dati. La protezione viene rilasciata al termine o alla disconnessione. In caso di interruzione anomala scade 5 minuti dopo l’ultimo rinnovo. Se il rinnovo fallisce, il trasferimento viene interrotto senza riattivare file scaduti.
+I risultati dei nuovi processi scadono per impostazione predefinita dopo 7 giorni per i rendering singoli e dopo 30 giorni per i rendering delle revisioni di progetto. Il termine decorre dalla pubblicazione del PDF oppure dal completamento o dall’ultimo aggiornamento del processo. Dopo la scadenza, non si possono iniziare download anche se restano file in attesa di pulizia. La regola vale per web, API, renderer e Remote MCP. Download, recuperi di ZIP e letture MCP iniziati in tempo rinnovano la protezione dall’eliminazione solo durante il trasferimento dei dati. La protezione viene rilasciata al termine o alla disconnessione. In caso di interruzione anomala scade 5 minuti dopo l’ultimo rinnovo. Se il rinnovo fallisce, il trasferimento viene interrotto senza riattivare file scaduti.
 
 ## Errori comuni {#共通エラー}
 

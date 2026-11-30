@@ -8,6 +8,7 @@ import {
   type RenderManifestInputFiles,
 } from "@latex-renderer/contracts";
 import {
+  artifactHoursForJob,
   artifactRetentionExpiresAt,
   PDF_INSPECTOR_VERSION,
   ProjectDocumentState,
@@ -304,7 +305,7 @@ function jobPdfInspectionLookup(
         job.id,
         job.completed_at ?? job.updated_at,
       ),
-      options.retentionHours,
+      artifactHoursForJob(job, options.retentionHours),
     );
     const document = database.previews.document(jobId);
     if (geometry && "direction" in geometry) {

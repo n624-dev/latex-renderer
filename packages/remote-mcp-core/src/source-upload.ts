@@ -16,6 +16,7 @@ import { basename, dirname, join } from "node:path";
 import {
   assertSourceWritable,
   registerReservedSourceBatch,
+  sourceRetentionDeadline,
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
@@ -90,7 +91,7 @@ export class RemoteSourceUploads {
         sourceId: existing.id,
         expectedBytes,
         receivedBytes: expectedBytes,
-        expiresAt: existing.expires_at,
+        expiresAt: sourceRetentionDeadline(existing),
         maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
       };
     const [upload] = await this.reserveUploads(
@@ -715,7 +716,7 @@ function uploadProgress(
     sourceId: source.id,
     expectedBytes: source.size,
     receivedBytes,
-    expiresAt: source.expires_at,
+    expiresAt: sourceRetentionDeadline(source),
     maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
   };
 }

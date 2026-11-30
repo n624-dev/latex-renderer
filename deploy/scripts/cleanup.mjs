@@ -5,7 +5,7 @@ import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
-import { artifactAvailabilityCutoff } from "../../packages/database/dist/artifact-availability.js";
+import { artifactAvailabilityCutoff, artifactAvailabilityParameters } from "../../packages/database/dist/artifact-availability.js";
 import {
   cleanupTerminalJobStatuses as terminalStatuses,
   jobCleanupEligibleSql,
@@ -83,6 +83,8 @@ const db = new DatabaseSync(databasePath, {
 db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
 // Resolve the current schema before any filesystem deletion. An interrupted
 // application migration must not erase outputs while SQL still cannot retire them.
+db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
+  sources.render_retained_until FROM jobs,sources LIMIT 0`);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );
@@ -205,7 +207,10 @@ for (const row of selectDeletedProjectBatch.all(cleanupBatchSize)) {
   }
 }
 
-const cutoff = artifactAvailabilityCutoff({ retentionHours: artifactHours });
+const jobCleanupParameters = (timestamp) => ({
+  ...artifactAvailabilityParameters({ retentionHours: artifactHours, now: Date.parse(timestamp) }),
+  now: timestamp,
+});
 const maxCleanupAttempts = 10;
 const eligibleDraftPreviewsSql = `
     WITH terminal_drafts AS (
@@ -277,7 +282,7 @@ let jobsProcessed = 0;
 let artifactsDeleted = 0;
 let jobCleanupMadeProgress = false;
 for await (const record of cleanupCandidates(() =>
-  selectJobBatch.all({ cutoff, now }, cleanupBatchSize),
+  selectJobBatch.all(jobCleanupParameters(now), cleanupBatchSize),
 )) {
   jobsProcessed += 1;
   const id = String(record.id);
@@ -291,7 +296,7 @@ for await (const record of cleanupCandidates(() =>
           deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=:now
         WHERE id=? AND ${jobCleanupEligibleSql}`,
       )
-      .run({ cutoff, now }, id);
+      .run(jobCleanupParameters(now), id);
     db.exec("COMMIT");
     if (changed.changes !== 1) continue;
   } catch (error) {
@@ -335,7 +340,7 @@ for await (const record of cleanupCandidates(() =>
       throw new Error("Job deletion ownership changed concurrently");
     if (source?.source_id)
       db.prepare(
-        `UPDATE sources SET expires_at=?,updated_at=? WHERE id=? AND status='ready'
+        `UPDATE sources SET expires_at=?,updated_at=? WHERE id=? AND status='ready' AND render_retained_until IS NULL
       AND ${sourceReferenceCountSql("sources")}=0`,
       ).run(now, now, String(source.source_id));
     db.exec("COMMIT");
@@ -560,21 +565,15 @@ try {
 // Check for a follow-up only after a Job leaves the claimable backlog.
 if (jobCleanupMadeProgress) {
   try {
-    const checkedAt = Date.now();
+    const checkedAt = new Date();
     jobCleanupFollowUp =
       db
         .prepare(`SELECT 1 FROM jobs j WHERE ${jobCleanupEligibleSql} LIMIT 1`)
-        .get({
-          now: new Date(checkedAt).toISOString(),
-          cutoff: artifactAvailabilityCutoff({
-            retentionHours: artifactHours,
-            now: checkedAt,
-          }),
-        }) !== undefined ||
+        .get(jobCleanupParameters(checkedAt.toISOString())) !== undefined ||
       (draftPreviewsScheduled === cleanupBatchSize &&
         db
           .prepare(`${eligibleDraftPreviewsSql} LIMIT 1`)
-          .get(draftCleanupParameters(checkedAt)) !== undefined);
+          .get(draftCleanupParameters(checkedAt.getTime())) !== undefined);
   } catch (error) {
     recordFailure("job-follow-up", "job-backlog", error);
   }

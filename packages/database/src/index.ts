@@ -59,12 +59,13 @@ export {
 } from "./svg-retry-operations.js";
 export {
   sourceRequestExpiresAt,
+  sourceRetentionDeadline,
   assertSourceWritable,
   createSourceReference,
   registerReservedSource,
   registerReservedSourceBatch,
 } from "./source-lifecycle.js";
-export { artifactRetentionExpiresAt } from "./artifact-availability.js";
+export { artifactHoursForJob, artifactRetentionExpiresAt } from "./artifact-availability.js";
 export { waitForPreview } from "./preview-wait.js";
 export {
   bindArtifactDownloadLeases,

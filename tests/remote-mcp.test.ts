@@ -754,7 +754,7 @@ describe("Remote MCP HTTP server", () => {
       jobId = await seedCompletedRemoteJob(f, "failed"),
       identity = { userId: "user_test", scopes: ["mcp:read"] as const };
     const completed = f.database.jobs.get(jobId)?.completed_at;
-    const deadline = Date.parse(completed ?? "") + 24 * 3_600_000;
+    const deadline = Date.parse(completed ?? "") + 168 * 3_600_000;
     const clock = vi.spyOn(Date, "now").mockReturnValue(deadline - 1);
     expect(
       (await f.renders.diagnostics(identity, jobId)).diagnostics.length,
@@ -777,14 +777,8 @@ describe("Remote MCP HTTP server", () => {
       undefined,
       undefined,
       undefined,
-      48,
+      336,
     );
-    expect(
-      (await longer.artifact(identity, jobId, "compile.log")).bytes.length,
-    ).toBeGreaterThan(0);
-    f.database.raw
-      .prepare("UPDATE jobs SET status='expired' WHERE id=?")
-      .run(jobId);
     await expect(
       longer.artifact(identity, jobId, "compile.log"),
     ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND" });
@@ -5576,10 +5570,17 @@ describe("Remote MCP HTTP server", () => {
           identity.userId,
           timestamp,
         );
-      else
+      else {
         fixture.database.raw
           .prepare("UPDATE jobs SET status='deleted' WHERE source_id=?")
           .run(source.id);
+        await expect(fixture.renders.finalizeSourceUpload(identity, upload.uploadId))
+          .resolves.toMatchObject({ id: source.id, status: "ready" });
+        fixture.database.raw
+          .prepare("UPDATE sources SET render_retained_until='2000-01-01T00:00:00.000Z' WHERE id=?")
+          .run(source.id);
+      }
+      const expired = fixture.database.sources.get(source.id);
       await expect(
         fixture.renders.finalizeSourceUpload(identity, upload.uploadId),
       ).rejects.toMatchObject({ code: "SOURCE_NOT_READY", status: 409 });
@@ -5591,7 +5592,7 @@ describe("Remote MCP HTTP server", () => {
           "ignored",
         ),
       ).rejects.toMatchObject({ code: "SOURCE_NOT_READY", status: 409 });
-      expect(fixture.database.sources.get(source.id)).toEqual(before);
+      expect(fixture.database.sources.get(source.id)).toEqual(expired);
     },
   );
 
@@ -5641,6 +5642,11 @@ describe("Remote MCP HTTP server", () => {
     ).toMatch(/^source_ref_/);
     fixture.database.raw
       .prepare("UPDATE jobs SET status='deleted' WHERE source_id=?")
+      .run(source.id);
+    expect(fixture.renders.createSourceReference(identity, source.id).sourceRef)
+      .toMatch(/^source_ref_/);
+    fixture.database.raw
+      .prepare("UPDATE sources SET render_retained_until='2000-01-01T00:00:00.000Z' WHERE id=?")
       .run(source.id);
     expect(() =>
       fixture.renders.createSourceReference(identity, source.id),
@@ -6697,7 +6703,7 @@ describe("Remote MCP HTTP server", () => {
     );
 
     const publishedAt = "2000-01-01T00:00:00.000Z";
-    const expiresAt = "2000-01-02T00:00:00.000Z";
+    const expiresAt = "2000-01-31T00:00:00.000Z";
     f.database.raw
       .prepare(
         "UPDATE job_output_stages SET pdf_completed_at=?, svg_status='queued' WHERE job_id=?",

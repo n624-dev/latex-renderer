@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import {
   ARTIFACT_AVAILABLE_SQL,
-  artifactAvailabilityCutoff,
+  artifactAvailabilityParameters,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
 
@@ -134,8 +134,8 @@ export class ArtifactsRepository {
       JOIN jobs j ON j.id=a.job_id WHERE a.job_id=? AND ${ARTIFACT_AVAILABLE_SQL} ORDER BY a.relative_path`,
       )
       .all(
+        artifactAvailabilityParameters(policy),
         jobId,
-        artifactAvailabilityCutoff(policy),
       ) as unknown as ArtifactRow[];
   }
 
@@ -150,9 +150,9 @@ export class ArtifactsRepository {
       JOIN jobs j ON j.id=a.job_id WHERE a.job_id=? AND a.relative_path=? AND ${ARTIFACT_AVAILABLE_SQL}`,
       )
       .get(
+        artifactAvailabilityParameters(policy),
         jobId,
         relativePath,
-        artifactAvailabilityCutoff(policy),
       ) as unknown as ArtifactRow | undefined;
   }
 

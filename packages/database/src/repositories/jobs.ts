@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { userJobSql } from "../user-visible.js";
 import { readySourceSql } from "../source-lifecycle.js";
 import { jobCredentialId } from "../job-credentials.js";
+import { readRenderRetention } from "../artifact-availability.js";
 import {
   defaultRenderEngine,
   renderManifestInputFilesSchema,
@@ -56,6 +57,8 @@ export interface JobRow {
   deletion_attempts: number;
   deletion_error: string | null;
   deletion_next_attempt_at: string | null;
+  artifact_retention_hours?: number | null;
+  auxiliary_retention_hours?: number | null;
 }
 
 export interface OwnedJobListRow extends Pick<
@@ -126,7 +129,17 @@ const TERMINAL =
   "'succeeded','failed','timeout','canceled','rejected','expired'";
 
 export class JobsRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly retention = readRenderRetention(process.env),
+  ) {}
+
+  private newJobRetention(projectRevisionId?: string | null) {
+    const { projectHours, oneOffHours, auxiliaryHours, sourceHours } = this.retention;
+    return projectRevisionId === undefined || projectRevisionId === null
+      ? [oneOffHours, auxiliaryHours, sourceHours] as const
+      : [projectHours, auxiliaryHours, null] as const;
+  }
 
   list(
     limit = 500,
@@ -257,7 +270,8 @@ export class JobsRepository {
         `SELECT id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
       created_at,updated_at,queued_at,started_at,completed_at,exit_code,error_code,error_message,output_size,
       cancel_requested_at,retry_of_job_id,lease_owner,lease_expires_at,heartbeat_at,lease_generation,deleted_at,source_id,entrypoint,project_revision_id,outputs_json,engine,runtime_digest,reserved_output_bytes,
-      render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at FROM jobs WHERE id=?`,
+      render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at,
+      artifact_retention_hours,auxiliary_retention_hours FROM jobs WHERE id=?`,
       )
       .get(id) as unknown as JobRow | undefined;
   }
@@ -320,7 +334,8 @@ export class JobsRepository {
         `SELECT id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
       created_at,updated_at,queued_at,started_at,completed_at,exit_code,error_code,error_message,output_size,
       cancel_requested_at,retry_of_job_id,lease_owner,lease_expires_at,heartbeat_at,lease_generation,deleted_at,source_id,entrypoint,project_revision_id,outputs_json,engine,runtime_digest,reserved_output_bytes,
-      render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at FROM jobs
+      render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at,
+      artifact_retention_hours,auxiliary_retention_hours FROM jobs
       WHERE id=? AND user_id=? AND service_account_id=? AND deleted_at IS NULL`,
       )
       .get(id, userId, serviceAccountId) as unknown as JobRow | undefined;
@@ -509,8 +524,9 @@ export class JobsRepository {
   }): void {
     this.db
       .prepare(
-        `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes)
-      VALUES (?,?,?,?, 'reserved',?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes,
+      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours)
+      VALUES (?,?,?,?, 'reserved',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         input.id,
@@ -528,6 +544,7 @@ export class JobsRepository {
         JSON.stringify(input.outputs ?? ["pdf"]),
         input.engine ?? defaultRenderEngine,
         input.reservedOutputBytes,
+        ...this.newJobRetention(input.projectRevisionId),
       );
   }
 
@@ -550,8 +567,9 @@ export class JobsRepository {
       this.db
         .prepare(
           `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
-      created_at,updated_at,queued_at,retry_of_job_id,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes)
-      SELECT ?,?,?,?,'queued',?,s.size,s.sha256,?,?,?,?,s.id,?,?,?,?,?
+      created_at,updated_at,queued_at,retry_of_job_id,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes,
+      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours)
+      SELECT ?,?,?,?,'queued',?,s.size,s.sha256,?,?,?,?,s.id,?,?,?,?,?,?,?,?
       FROM sources s WHERE s.id=? AND s.owner_user_id=? AND ${readySourceSql("s")}`,
         )
         .run(
@@ -569,6 +587,7 @@ export class JobsRepository {
           JSON.stringify(input.outputs ?? ["pdf"]),
           input.engine ?? defaultRenderEngine,
           input.reservedOutputBytes,
+          ...this.newJobRetention(input.projectRevisionId),
           input.sourceId,
           input.userId,
           input.timestamp,
@@ -620,7 +639,8 @@ export class JobsRepository {
     this.db
       .prepare(
         `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
-      created_at,updated_at,queued_at,retry_of_job_id,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes) VALUES (?,?,?,?, 'queued',?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      created_at,updated_at,queued_at,retry_of_job_id,source_id,entrypoint,project_revision_id,outputs_json,engine,reserved_output_bytes,
+      artifact_retention_hours,auxiliary_retention_hours,source_retention_hours) VALUES (?,?,?,?, 'queued',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         input.id,
@@ -640,6 +660,7 @@ export class JobsRepository {
         input.source.outputs_json,
         input.source.engine,
         input.reservedOutputBytes,
+        ...this.newJobRetention(input.source.project_revision_id),
       );
     const profile = this.reproducibility(input.source.id);
     if (profile)
@@ -813,7 +834,7 @@ export class JobsRepository {
         `SELECT id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
         created_at,updated_at,queued_at,started_at,completed_at,exit_code,error_code,error_message,output_size,
         cancel_requested_at,retry_of_job_id,lease_owner,lease_expires_at,heartbeat_at,lease_generation,deleted_at,source_id,entrypoint,project_revision_id,outputs_json,engine,runtime_digest,reserved_output_bytes,
-        render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at
+        render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at,artifact_retention_hours,auxiliary_retention_hours
         FROM jobs WHERE user_id=? AND ${userJobSql()} AND deleted_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=jobs.id)
         ORDER BY created_at DESC LIMIT ?`,
@@ -979,7 +1000,7 @@ export class JobsRepository {
         `SELECT id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
         created_at,updated_at,queued_at,started_at,completed_at,exit_code,error_code,error_message,output_size,
         cancel_requested_at,retry_of_job_id,lease_owner,lease_expires_at,heartbeat_at,lease_generation,deleted_at,source_id,entrypoint,project_revision_id,outputs_json,engine,runtime_digest,reserved_output_bytes,
-        render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at
+        render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at,artifact_retention_hours,auxiliary_retention_hours
         FROM jobs WHERE project_revision_id=? AND ${userJobSql()} AND deleted_at IS NULL ORDER BY created_at DESC`,
       )
       .all(revisionId) as unknown as JobRow[];

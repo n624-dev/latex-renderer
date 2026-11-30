@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Poistettavana, poistettu tai vanhentunut | Luo tarvittaessa uusi työ |
 
 **Säilytys ja käynnissä olevien latausten suojaus**
-Kun `ARTIFACT_RETENTION_HOURS` (oletuksena 24 tuntia) on kulunut työn päättymisestä tai vanhan työn viimeisimmästä päivityksestä, jos päättymisaikaa ei ole, uusia latauksia ei voi aloittaa, vaikka tiedostoja ei olisi vielä siivottu. Tämä koskee verkkoa, API:a, käännöspalvelua ja etä-MCP:tä. Ajoissa alkaneet lataukset, ZIP-noudot ja MCP-lukuoperaatiot uusivat poiston estävää varausta vain tiedonsiirron aikana. Varaus vapautuu siirron valmistuttua tai yhteyden sulkeutuessa. Poikkeavasti katkenneen siirron varaus vanhenee viiden minuutin kuluttua viimeisestä uusimisesta. Jos uusiminen epäonnistuu, siirto keskeytetään. Vanhentuneita tiedostoja ei aktivoida uudelleen.
+Uusien töiden tulokset vanhenevat oletuksena 7 päivässä kertaluonteisissa töissä ja 30 päivässä projektiversioita luotaessa. Aika lasketaan PDF:n julkaisusta tai työn päättymisestä tai viimeisimmästä päivityksestä. Vanhentumisen jälkeen uusia latauksia ei voi aloittaa, vaikka tiedostoja ei olisi vielä siivottu. Tämä koskee verkkoa, API:a, käännöspalvelua ja etä-MCP:tä. Ajoissa alkaneet lataukset, ZIP-noudot ja MCP-lukuoperaatiot uusivat poiston estävää varausta vain tiedonsiirron aikana. Varaus vapautuu siirron valmistuttua tai yhteyden sulkeutuessa. Poikkeavasti katkenneen siirron varaus vanhenee viiden minuutin kuluttua viimeisestä uusimisesta. Jos uusiminen epäonnistuu, siirto keskeytetään. Vanhentuneita tiedostoja ei aktivoida uudelleen.
 
 ## Yleisimmät virheet {#共通エラー}
 

@@ -1,5 +1,6 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
+  artifactHoursForJob,
   artifactRetentionExpiresAt,
   type ArtifactRow,
 } from "@latex-renderer/database";
@@ -53,7 +54,7 @@ export class RendererJobsService {
           id,
           row.completed_at ?? row.updated_at,
         ),
-        this.deps.artifactRetentionHours,
+        artifactHoursForJob(row, this.deps.artifactRetentionHours),
       ),
       artifacts,
       previews,

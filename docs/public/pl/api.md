@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Trwa usuwanie, usunięto lub wygasło | W razie potrzeby utwórz nowe zadanie |
 
 **Przechowywanie i ochrona trwającego pobierania**
-Po upływie `ARTIFACT_RETENTION_HOURS` (domyślnie 24 godziny) od zakończenia, a dla starych zadań bez tej informacji od ostatniej aktualizacji, nie można rozpocząć pobierania, nawet jeśli pliki czekają jeszcze na usunięcie. Dotyczy to strony, API, renderera i Remote MCP. Pobieranie, odzyskiwanie ZIP i odczyty MCP rozpoczęte w terminie odnawiają ochronę przed usunięciem wyłącznie podczas przesyłania danych. Ochrona kończy się po ukończeniu lub rozłączeniu. Jeśli przesyłanie zostanie nietypowo przerwane, ochrona wygasa 5 minut po ostatnim odnowieniu. Błąd odnowienia przerywa transfer bez przywracania wygasłych plików.
+Wyniki nowych zadań wygasają domyślnie po 7 dniach dla renderowania jednorazowego i po 30 dniach dla renderowania wersji projektu. Termin liczy się od publikacji PDF, a w razie braku tej informacji od ukończenia lub ostatniej aktualizacji zadania. Po wygaśnięciu nie można rozpocząć pobierania, nawet jeśli pliki czekają jeszcze na usunięcie. Dotyczy to strony, API, renderera i Remote MCP. Pobieranie, odzyskiwanie ZIP i odczyty MCP rozpoczęte w terminie odnawiają ochronę przed usunięciem wyłącznie podczas przesyłania danych. Ochrona kończy się po ukończeniu lub rozłączeniu. Jeśli przesyłanie zostanie nietypowo przerwane, ochrona wygasa 5 minut po ostatnim odnowieniu. Błąd odnowienia przerywa transfer bez przywracania wygasłych plików.
 
 ## Typowe błędy {#共通エラー}
 

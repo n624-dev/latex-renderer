@@ -25,6 +25,7 @@ export interface SourceRow {
   created_at: string;
   updated_at: string;
   expires_at: string;
+  render_retained_until?: string | null;
   uploaded_at: string | null;
   paths_json: string | null;
   dedupe_eligible: number;
@@ -137,6 +138,12 @@ export class SourcesRepository {
       .get(id, timestamp) as unknown as SourceRow | undefined;
   }
 
+  getReadyForRender(id: string, timestamp: string): SourceRow | undefined {
+    return this.db
+      .prepare(`SELECT * FROM sources WHERE id=? AND purpose='user' AND ${readySourceSql("sources", true)}`)
+      .get(id, timestamp) as unknown as SourceRow | undefined;
+  }
+
   isProjectRetained(id: string): boolean {
     return (
       this.db
@@ -151,7 +158,7 @@ export class SourcesRepository {
     return (
       this.db
         .prepare(
-          `SELECT 1 FROM sources s WHERE s.id=? AND ${sourceReferenceCountSql("s", true)}>0`,
+          `SELECT 1 FROM sources s WHERE s.id=? AND ${sourceReferenceCountSql("s", true, false)}>0`,
         )
         .get(id) !== undefined
     );
@@ -199,7 +206,7 @@ export class SourcesRepository {
     const rows = this.db
       .prepare(
         `SELECT s.id,s.owner_user_id,s.size,s.sha256,s.storage_key,s.status,s.created_at,s.updated_at,
-           s.expires_at,s.uploaded_at,s.paths_json,s.dedupe_eligible,s.native_attachment,s.deleted_at,
+           s.expires_at,s.render_retained_until,s.uploaded_at,s.paths_json,s.dedupe_eligible,s.native_attachment,s.deleted_at,
            s.upload_received_bytes,s.upload_lease_owner,s.upload_lease_expires_at,
            COUNT(j.id) AS job_count,
            ${sourceReferenceCountSql("s")} AS blocking_reference_count,

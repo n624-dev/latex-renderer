@@ -5,6 +5,7 @@ import type {
   RenderEngine,
 } from "@latex-renderer/contracts";
 import {
+  artifactHoursForJob,
   artifactRetentionExpiresAt,
   type JobRow,
   type RendererDatabase,
@@ -137,7 +138,7 @@ export function renderArtifactExpiry(
       job.id,
       job.completed_at ?? job.updated_at,
     ),
-    retentionHours,
+    artifactHoursForJob(job, retentionHours),
   );
 }
 

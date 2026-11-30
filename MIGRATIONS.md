@@ -236,6 +236,19 @@ Adds indexes for bounded cleanup of Remote render receipts by acceptance time, o
 
 Deploy the application and scheduled cleanup together after backup, restore testing, and migration preflight. Verify schema 37 at startup. Previous application versions reject schema 37, so `rollbackCompatible` stays `false` and downgrade requires the pre-migration backup.
 
+## Migration 041: Render and Source retention
+
+The application migrator records the installed `ARTIFACT_RETENTION_HOURS`
+value on every existing Job, with a 24-hour fallback. Run the migrator with the
+installed renderer environment so it captures any explicit legacy value. The
+numbered SQL by itself uses the 24-hour fallback. New one-off and Project
+revision Jobs record their own settings. Existing Source references and history
+stay in place. The migration claims no files and performs no cleanup.
+
+Version 040 is reserved and can be absent in a release bundle. Keep
+`rollbackCompatible: false` and use a verified pre-upgrade recovery point for
+downgrade. Reverting a setting cannot restore files already removed by cleanup.
+
 ## Migration 039: Job reproducibility policy
 
 Adds a date-policy version to each job's reproducibility record. Existing jobs

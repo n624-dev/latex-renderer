@@ -4,6 +4,7 @@ import { AppError } from "@latex-renderer/shared";
 import { ArtifactsRepository, type ArtifactRow } from "./artifacts.js";
 import {
   artifactAvailabilityCutoff,
+  artifactHoursForJob,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
 import { DraftsRepository } from "./drafts.js";
@@ -171,13 +172,16 @@ export class PreviewsRepository {
       new OutputStagesRepository(this.db).retentionStart(
         jobId,
         job.completed_at ?? job.updated_at,
-      ) > artifactAvailabilityCutoff(policy) ||
+      ) > artifactAvailabilityCutoff({
+        ...policy,
+        retentionHours: artifactHoursForJob(job, policy.retentionHours, true),
+      }) ||
       !new ArtifactsRepository(this.db).hasPublishedPdf(jobId)
     )
       return undefined;
     return new AppError(
       "PREVIEW_EXPIRED",
-      "The PDF and its previews have expired",
+      "Previews are no longer available for this PDF",
       410,
       { retryable: false },
     );

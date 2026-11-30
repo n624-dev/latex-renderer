@@ -1063,7 +1063,7 @@ describe("user Web application API", () => {
       fixture.database.raw.prepare("SELECT * FROM jobs ORDER BY id").all(),
     ).toEqual(jobsBeforeDenial);
 
-    const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
     setSucceeded.run(old, old, rerendered.jobId);
     const expired = await fixture.app.request(
       `/app/api/v1/jobs/${rerendered.jobId}/access-ticket`,

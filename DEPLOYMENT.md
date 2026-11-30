@@ -22,16 +22,19 @@ Migration 036 adds the optional authoring profile to the Project revision key.
 Migration 037 indexes idempotency receipt cleanup and Source history lookups.
 Migration 038 records which Source uploads were reserved for native attachments.
 Migration 039 records the date policy that each job was admitted under.
+Migration 041 records the retention policy for one-off and Project revision Jobs.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 39 after
+application services and scheduled cleanup together. Verify schema 41 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
 [036](MIGRATIONS.md#migration-036-saved-revision-authoring-profile),
-[037](MIGRATIONS.md#migration-037-idempotency-cleanup-indexes), and
-[038](MIGRATIONS.md#migration-038-native-attachment-reservations).
+[037](MIGRATIONS.md#migration-037-idempotency-cleanup-indexes),
+[038](MIGRATIONS.md#migration-038-native-attachment-reservations),
+[039](MIGRATIONS.md#migration-039-job-reproducibility-policy), and
+[041](MIGRATIONS.md#migration-041-render-and-source-retention).
 
-Draft previews are subject to the regular artifact lifetime. The cleanup timer
+Draft previews are subject to the legacy artifact limit. The cleanup timer
 keeps up to three completed previews and targets 32 MiB of retained preview
 files per project. `DRAFT_PREVIEW_KEEP_GENERATIONS` and
 `DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT` override those thresholds. Zero

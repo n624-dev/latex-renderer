@@ -3,6 +3,7 @@ import type { JobStatus, RenderEngine } from "@latex-renderer/contracts";
 import {
   ARTIFACT_AVAILABLE_SQL,
   artifactAvailabilityCutoff,
+  artifactAvailabilityParameters,
 } from "../artifact-availability.js";
 
 export interface DraftRow {
@@ -109,11 +110,11 @@ export class DraftsRepository {
     `,
       )
       .get(
+        artifactAvailabilityParameters({ retentionHours }),
         input.userId,
         input.projectId,
         input.key,
         input.version,
-        artifactAvailabilityCutoff({ retentionHours }),
       ) as
       | { jobId: string; artifactId: string; generation: number; bytes: number }
       | undefined;
@@ -269,7 +270,9 @@ export class DraftsRepository {
     runtime: string | null,
     retentionHours: number,
   ) {
-    const cutoff = artifactAvailabilityCutoff({ retentionHours });
+    const policy = { retentionHours, now: Date.now() };
+    const parameters = artifactAvailabilityParameters(policy);
+    const cutoff = artifactAvailabilityCutoff(policy);
     const latest = this.db
       .prepare(
         `SELECT j.id AS jobId,d.draft_version AS version,j.status
@@ -284,7 +287,7 @@ export class DraftsRepository {
               AND a.type='pdf' AND ${ARTIFACT_AVAILABLE_SQL})))
       ORDER BY d.draft_version DESC,j.created_at DESC,j.rowid DESC LIMIT 1`,
       )
-      .get(projectId, userId, runtime, cutoff, cutoff) as
+      .get(parameters, projectId, userId, runtime, cutoff) as
       { jobId: string; version: number; status: JobStatus } | undefined;
     const successful = this.db
       .prepare(
@@ -297,7 +300,7 @@ export class DraftsRepository {
         AND j.deleted_at IS NULL AND ${ARTIFACT_AVAILABLE_SQL}
       ORDER BY d.draft_version DESC,j.completed_at DESC,j.rowid DESC LIMIT 1`,
       )
-      .get(projectId, userId, cutoff) as
+      .get(parameters, projectId, userId) as
       { jobId: string; version: number; pageCount: number | null } | undefined;
     return { latest: latest ?? null, successful: successful ?? null };
   }

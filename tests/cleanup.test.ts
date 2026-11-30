@@ -39,6 +39,108 @@ afterEach(async () => {
 });
 
 describe("scheduled cleanup", () => {
+  it("uses recorded one-off, Source and Project deadlines for availability and cleanup", async () => {
+    const f = await cleanupBacklogFixture(1);
+    const { db, now } = f;
+    const day = 86_400_000;
+    const iso = (time: number) => new Date(time).toISOString();
+    const actor = { type: "user", id: "user", userId: "user" };
+    const principal = db.webPrincipals.ensure(actor.userId);
+    const source = await f.addSource(1, iso(now + 3_600_000));
+    const projectSource = await f.addSource(2, iso(now + 3_600_000));
+    db.raw.prepare("UPDATE sources SET paths_json='[\"main.tex\"]' WHERE id=?").run(projectSource.id);
+    const projects = new ProjectOperations(db);
+    const project = projects.create(actor, "Retention split");
+    const revision = projects.attachRevision(actor, {
+      projectId: project.id, sourceId: projectSource.id, entrypoint: "main.tex",
+      displayName: "Saved", originalFilename: "source.zip", outputs: ["pdf"],
+    });
+    db.raw.exec("DELETE FROM jobs");
+    const queue = (id: string, sourceId: string, timestamp: string, projectRevisionId?: string) => {
+      expect(db.jobs.insertQueued({
+        id, sourceId, timestamp, userId: actor.userId,
+        serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+        rendererVersion: "test", entrypoint: "main.tex", reservedOutputBytes: 0,
+        ...(projectRevisionId === undefined ? {} : { projectRevisionId }),
+      })).toBe(1);
+    };
+    const oneOff = `job_${"a".repeat(32)}`;
+    const saved = `job_${"b".repeat(32)}`;
+    try {
+      queue(oneOff, source.id, iso(now));
+      queue(saved, projectSource.id, iso(now), revision.id);
+      for (const id of [oneOff, saved]) {
+        const completedAt = iso(now + day);
+        db.transitionJob(id, ["queued"], "succeeded", { completed_at: completedAt });
+        for (const [type, path] of [["pdf", "result.pdf"], ["log", "compile.log"]] as const) {
+          const file = join(f.storageRoot, "jobs", id, "output", path);
+          await mkdir(dirname(file), { recursive: true });
+          await writeFile(file, "x");
+          db.raw.prepare(`INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
+            VALUES (?,?,?,?,1,?,?)`).run(id + type, id, type, path, "a".repeat(64), completedAt);
+        }
+      }
+      expect(db.artifacts.listDownloadable(oneOff, { now: now + 8 * day - 1 })).toHaveLength(2);
+      expect(db.artifacts.listDownloadable(oneOff, { now: now + 8 * day, retentionHours: 1000 })).toEqual([]);
+      expect(db.artifacts.listDownloadable(saved, { now: now + 8 * day, retentionHours: 1 })
+        .map((artifact) => artifact.type)).toEqual(["pdf"]);
+      expect(db.artifacts.listDownloadable(saved, { now: now + 31 * day })).toEqual([]);
+      expect(db.sources.getOwnedReady(source.id, actor.userId, iso(now + 7 * day - 1))).toBeDefined();
+      expect(db.sources.getOwnedReady(source.id, actor.userId, iso(now + 7 * day))).toBeUndefined();
+      expect(db.sources.getOwnedReady(projectSource.id, actor.userId, iso(now + 31 * day))).toBeDefined();
+
+      const cleanup = await f.runProcess({ clock: now + 7 * day });
+      expect(cleanup.code).toBe(0);
+      expect(db.sources.get(source.id)?.status).toBe("deleted");
+      expect(db.jobs.get(oneOff)?.status).toBe("succeeded");
+      expect((await f.runProcess({ clock: now + 8 * day })).code).toBe(0);
+      expect(db.jobs.get(oneOff)?.status).toBe("deleted");
+      expect(db.jobs.get(saved)?.status).toBe("succeeded");
+      expect((await f.runProcess({ clock: now + 31 * day })).code).toBe(0);
+      expect(db.jobs.get(saved)?.status).toBe("deleted");
+      expect(db.sources.get(projectSource.id)?.status).toBe("ready");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("preserves a shared Source after shorter one-off artifact cleanup", async () => {
+    vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "24");
+    vi.stubEnv("SOURCE_RETENTION_HOURS", "336");
+    const f = await cleanupBacklogFixture(1);
+    const { db, now } = f;
+    const day = 86_400_000;
+    const iso = (time: number) => new Date(time).toISOString();
+    try {
+      const source = await f.addSource(1, iso(now + 3_600_000));
+      const principal = db.webPrincipals.ensure("user");
+      const queue = (offset: number) => {
+        const id = `job_${String(offset).padStart(32, "a")}`;
+        const timestamp = iso(now + offset * day);
+        expect(db.jobs.insertQueued({
+          id, sourceId: source.id, timestamp, userId: "user",
+          serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+          rendererVersion: "test", entrypoint: "main.tex", reservedOutputBytes: 0,
+        })).toBe(1);
+        db.transitionJob(id, ["queued"], "succeeded", { completed_at: timestamp });
+      };
+      queue(0);
+      queue(1);
+      expect((await f.runProcess({ clock: now + 2 * day })).code).toBe(0);
+      expect(db.jobs.listOwned("user")).toEqual([]);
+      expect(db.sources.get(source.id)?.render_retained_until).toBe(iso(now + 15 * day));
+      expect(await readFile(source.path, "utf8")).toBe("x");
+      queue(2);
+      expect(db.sources.getOwnedReady(source.id, "user", iso(now + 16 * day - 1))).toBeDefined();
+      expect(db.sources.getOwnedReady(source.id, "user", iso(now + 16 * day))).toBeUndefined();
+      expect((await f.runProcess({ clock: now + 16 * day })).code).toBe(0);
+      expect(db.sources.get(source.id)?.status).toBe("deleted");
+    } finally {
+      db.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("resumes a bounded Project scrub after upgrading a database with retained history", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-cleanup-projects-"));
     roots.push(root);
@@ -1322,6 +1424,7 @@ describe("scheduled cleanup", () => {
           rendererVersion: "test",
           sourceId,
           entrypoint: "main.tex",
+          projectRevisionId: "revision_retained",
           timestamp: new Date().toISOString(),
           reservedOutputBytes: 0,
         }),
