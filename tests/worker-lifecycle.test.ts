@@ -157,8 +157,8 @@ function schedulingFixture() {
   let inspectionLine = 0;
   const enqueue = {
     render: () => insertJob(`job_queued_${++renderSequence}`, "queued", at()),
-    inspection: () =>
-      database.pdfInspections.request(pdf, at(120_000), at(), {
+    inspection: (timestamp = at()) =>
+      database.pdfInspections.request(pdf, at(120_000), timestamp, {
         direction: "source_to_pdf",
         path: "main.tex",
         line: ++inspectionLine,
@@ -447,12 +447,13 @@ describe("worker stop and orphan-recovery lifecycle", () => {
         ["probe", 29_998],
         ["render", 29_998],
         ["preview", 30_998],
-        ["inspection", 30_998],
+        ["render", 30_998],
+        ["inspection", 31_998],
       ]);
-      expect(f.failed).toHaveBeenCalledTimes(outcome === "fails" ? 3 : 0);
+      expect(f.failed).toHaveBeenCalledTimes(outcome === "fails" ? 4 : 0);
       expect(database.worker.queueStatus(at())).toEqual({
         render: { depth: 2, oldestWaitMs: 1_000 },
-        pdfInspection: { depth: 3, oldestWaitMs: 1_001 },
+        pdfInspection: { depth: 4, oldestWaitMs: 2_001 },
         preview: { depth: 0, oldestWaitMs: null },
         documentProbe: { depth: 0, oldestWaitMs: null },
       });
@@ -478,6 +479,39 @@ describe("worker stop and orphan-recovery lifecycle", () => {
       ["render", 0],
       ["probe", 0],
     ]);
+  });
+
+  it("gives both queues turns while aged auxiliary work is still waiting", async () => {
+    const f = schedulingFixture();
+    const { database, config, enqueue, at, dispatched, abort } = f;
+    for (let i = 0; i < 3; i++) enqueue.inspection(at(-31_000));
+    enqueue.render();
+    enqueue.render();
+
+    let renders = 0;
+    f.processed.mockImplementation((_db, _config, request) => {
+      f.record("render");
+      f.finishRender(request);
+      renders++;
+      if (renders === 2) abort.abort();
+      return Promise.resolve();
+    });
+
+    await runWorker(database, config, abort.signal, {
+      idleDelay: () =>
+        Promise.reject(new Error("Worker went idle with claimable work")),
+    });
+
+    expect(dispatched).toEqual([
+      ["inspection", 0],
+      ["render", 0],
+      ["inspection", 0],
+      ["render", 0],
+    ]);
+    expect(database.worker.queueStatus(at())).toMatchObject({
+      render: { depth: 0 },
+      pdfInspection: { depth: 1, oldestWaitMs: 31_000 },
+    });
   });
 
   it.each(["render", "inspection", "preview", "probe"] as const)(
