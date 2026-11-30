@@ -25,7 +25,10 @@ import {
   inspectZipCandidates,
   zipStoredFiles,
 } from "../apps/admin-web/src/assets/render-script.js";
-import { collectDocumentRequirementsInventory } from "../deploy/scripts/document-requirements-inventory.mjs";
+import {
+  collectDocumentRequirementsInventory,
+  documentRequirementsInventoryMaxBytes,
+} from "../deploy/scripts/document-requirements-inventory.mjs";
 import { diagnosticWriter } from "../deploy/scripts/service-diagnostics.mjs";
 import { describe, expect, it } from "vitest";
 import {
@@ -654,16 +657,17 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       try {
         const runtimeDigest = defined(realPipelineImage);
         expect(f.config.image).toBe(runtimeDigest);
-        const inventoryFile = defined(
-          await collectDocumentRequirementsInventory(
-            runtimeDigest,
-            (args: string[]) =>
-              execFileSync("docker", args, {
-                encoding: "utf8",
-                timeout: 30_000,
-                maxBuffer: 2 * 1024 * 1024 + 1,
-              }),
-          ),
+        const inventoryFile = await collectDocumentRequirementsInventory(
+          runtimeDigest,
+          (args: string[]) =>
+            execFileSync("docker", args, {
+              encoding: "utf8",
+              timeout: 30_000,
+              maxBuffer: documentRequirementsInventoryMaxBytes + 1,
+            }),
+        );
+        expect(Buffer.byteLength(inventoryFile)).toBeLessThan(
+          documentRequirementsInventoryMaxBytes / 2,
         );
         const environment = join(f.root, "environment");
         await mkdir(environment);
@@ -700,7 +704,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(inventory).toMatchObject({
           runtimeDigest,
           engine: "lualatex",
-          inventoryVersion: 1,
+          inventoryVersion: 2,
           items: [
             ...texRequirements.map(({ kind, name }) => ({
               kind,
