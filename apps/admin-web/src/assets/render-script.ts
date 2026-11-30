@@ -310,11 +310,12 @@ export function inspectZipCandidates(
 
 type BrowserZipFile = { name: string; bytes: Uint8Array };
 type ArchiveLimit = { maxBytes: number; error: () => Error };
+const sourceFileReadSize = 1024 * 1024;
 
 export function zipSingleTex(
   bytes: Uint8Array,
   limit?: ArchiveLimit,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   return zipSourceFiles([{ name: "main.tex", bytes }], 1, limit);
 }
 
@@ -322,7 +323,7 @@ export function zipSourceFiles(
   files: readonly BrowserZipFile[],
   maxFiles = 100,
   limit?: ArchiveLimit,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   return zipBrowserFiles(files, maxFiles, true, limit);
 }
 
@@ -338,25 +339,83 @@ function zipBrowserFiles(
   maxFiles: number,
   compress: boolean,
   limit?: ArchiveLimit,
-): Uint8Array {
-  const entryLimit = Math.min(maxFiles, 65_534);
-  if (files.length === 0 || files.length > entryLimit)
-    throw UploadDiagnostic.create("zipPackCount", { limit: entryLimit });
-  const writer = new SourceZipWriter(
-    Math.min(limit?.maxBytes ?? 0xfffffffe, 0xfffffffe),
-    limit?.error ?? (() => UploadDiagnostic.create("zipPackFile")),
-  );
+): Uint8Array<ArrayBuffer> {
+  const writer = browserZipWriter(files.length, maxFiles, limit);
   const entries = compress
     ? sortZipFiles(files, (file) => file.name)
     : files.map((file) => ({ file, name: zipPath(file.name) }));
   const chunks: Uint8Array[] = [];
   for (const { file, name } of entries) {
-    if (name.length === 0 || name.length > 0xffff)
-      throw UploadDiagnostic.create("zipPackFile");
+    checkZipEntryName(name);
     const member = writer.member(compress);
     member.push(file.bytes);
     for (const chunk of writer.add(name, member)) chunks.push(chunk);
   }
+  return finishBrowserZip(writer, chunks);
+}
+
+function browserZipWriter(
+  count: number,
+  maxFiles: number,
+  limit?: ArchiveLimit,
+): SourceZipWriter {
+  const entryLimit = Math.min(maxFiles, 65_534);
+  if (count === 0 || count > entryLimit)
+    throw UploadDiagnostic.create("zipPackCount", { limit: entryLimit });
+  return new SourceZipWriter(
+    Math.min(limit?.maxBytes ?? 0xfffffffe, 0xfffffffe),
+    limit?.error ?? (() => UploadDiagnostic.create("zipPackFile")),
+  );
+}
+
+function checkZipEntryName(name: Uint8Array): void {
+  if (name.length === 0 || name.length > 0xffff)
+    throw UploadDiagnostic.create("zipPackFile");
+}
+
+async function zipSelectedFiles(
+  files: readonly { name: string; size: number; file: File }[],
+  maxFiles: number,
+  limit: ArchiveLimit,
+  isCurrent: () => boolean,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const writer = browserZipWriter(files.length, maxFiles, limit);
+  const chunks: Uint8Array[] = [];
+  for (const { file: entry, name } of sortZipFiles(files, (item) => item.name)) {
+    checkZipEntryName(name);
+    const member = writer.member();
+    const { file, size } = entry;
+    if (size === 0) {
+      // Missing file metadata can also yield size zero. Read the original File.
+      const reader = file.stream().getReader();
+      try {
+        const { done } = await reader.read();
+        if (!done) {
+          await reader.cancel();
+          throw UploadDiagnostic.create("zipPackFile");
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      if (!isCurrent()) return;
+    }
+    for (let offset = 0; offset < size; offset += sourceFileReadSize) {
+      // The writer splits these reads into the canonical 64 KiB DEFLATE blocks.
+      const block = await file
+        .slice(offset, offset + sourceFileReadSize)
+        .arrayBuffer();
+      if (!isCurrent()) return;
+      member.push(new Uint8Array(block));
+    }
+    for (const chunk of writer.add(name, member)) chunks.push(chunk);
+  }
+  return finishBrowserZip(writer, chunks);
+}
+
+function finishBrowserZip(
+  writer: SourceZipWriter,
+  chunks: Uint8Array[],
+): Uint8Array<ArrayBuffer> {
   for (const chunk of writer.finish()) chunks.push(chunk);
   const result = new Uint8Array(
     chunks.reduce((size, chunk) => size + chunk.length, 0),
@@ -370,10 +429,12 @@ function zipBrowserFiles(
 }
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest(
-    "SHA-256",
-    bytes.slice().buffer,
-  );
+  // Web Crypto accepts ArrayBuffer views and snapshots their bytes itself.
+  const input =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : new Uint8Array(bytes);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(digest), (value) =>
     value.toString(16).padStart(2, "0"),
   ).join("");
@@ -1384,6 +1445,7 @@ export function installRenderWorkflow(
     };
     try {
       const { sourceLimits } = await renderTargets;
+      if (current !== generation) return;
       let prepared: Prepared[] = [],
         sharedBlob: Blob | undefined,
         sharedSize = 0;
@@ -1403,7 +1465,7 @@ export function installRenderWorkflow(
         const bytes = new Uint8Array(await file.arrayBuffer()),
           found = inspectZipCandidates(bytes, sourceLimits),
           sha = await sha256Hex(bytes);
-        sharedBlob = new Blob([bytes.slice().buffer], {
+        sharedBlob = new Blob([bytes], {
           type: "application/zip",
         });
         sharedSize = bytes.length;
@@ -1437,7 +1499,7 @@ export function installRenderWorkflow(
               error: archiveTooLarge,
             },
           );
-          const blob = new Blob([archive.slice().buffer], {
+          const blob = new Blob([archive], {
             type: "application/zip",
           });
           prepared.push({
@@ -1488,23 +1550,22 @@ export function installRenderWorkflow(
           sourceLimits.maxExtractedBytes
         )
           throw UploadDiagnostic.create("zipExpandedSize", { limit: sourceLimits.maxExtractedBytes });
-        const archived: { name: string; bytes: Uint8Array }[] = [];
-        for (const { name, file } of entries) {
-          archived.push({
-            name,
-            bytes: new Uint8Array(await file.arrayBuffer()),
-          });
-        }
-        const archive = zipSourceFiles(archived, maxFiles, {
-          maxBytes: sourceLimits.maxUploadBytes,
-          error: () => UploadDiagnostic.create("zipSize", { limit: sourceLimits.maxUploadBytes }),
-        });
-        const entrypoints = archived
+        const archive = await zipSelectedFiles(
+          entries,
+          maxFiles,
+          {
+            maxBytes: sourceLimits.maxUploadBytes,
+            error: () => UploadDiagnostic.create("zipSize", { limit: sourceLimits.maxUploadBytes }),
+          },
+          () => current === generation,
+        );
+        if (archive === undefined || current !== generation) return;
+        const entrypoints = entries
           .map((file) => file.name)
           .filter((name) => name.toLowerCase().endsWith(".tex"));
         if (entrypoints.length === 0)
           throw UploadDiagnostic.create("noTex");
-        sharedBlob = new Blob([archive.slice().buffer], {
+        sharedBlob = new Blob([archive], {
           type: "application/zip",
         });
         sharedSize = archive.length;
@@ -1512,9 +1573,9 @@ export function installRenderWorkflow(
           fileList = document.createElement("details"),
           fileSummary = document.createElement("summary"),
           list = document.createElement("ul");
-        fileSummary.textContent = `送信ファイル ${archived.length}件`;
+        fileSummary.textContent = `送信ファイル ${entries.length}件`;
         list.className = "source-tree";
-        for (const file of archived) {
+        for (const file of entries) {
           const item = document.createElement("li"),
             code = document.createElement("code");
           code.textContent = file.name;
