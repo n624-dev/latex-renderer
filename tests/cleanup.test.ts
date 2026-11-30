@@ -32,6 +32,7 @@ import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 
 const execFileAsync = promisify(execFile),
   roots: string[] = [];
+const scheduledCleanupArgs = ["--schedule-cleanup-follow-up"];
 afterEach(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
@@ -250,6 +251,7 @@ describe("scheduled cleanup", () => {
         artifactsDeleted: 100,
         sourcesProcessed: 0,
         budgetStopped: true,
+        jobCleanupFollowUp: true,
         sourceCleanupFollowUp: false,
         cleanupBacklog: { count: 110, oldestPendingSeconds: 172_800 },
       });
@@ -269,6 +271,7 @@ describe("scheduled cleanup", () => {
         sourcesProcessed: 100,
         sourcesDeleted: 100,
         budgetStopped: true,
+        jobCleanupFollowUp: false,
         sourceCleanupFollowUp: true,
         cleanupBacklog: { count: 5, oldestPendingSeconds: 172_800 },
       });
@@ -336,12 +339,10 @@ describe("scheduled cleanup", () => {
         );
         expect(service).toMatch(/^Type=exec$/m);
         expect(service).toMatch(/^SuccessExitStatus=75$/m);
-        expect(service).toMatch(/^RestartForceExitStatus=75$/m);
-        expect(service).toMatch(/^RestartSec=1min$/m);
         const serviceArgs =
           service.match(/^ExecStart=.*cleanup\.mjs (.+)$/m)?.[1]?.split(" ") ??
           [];
-        expect(serviceArgs).toEqual(["--schedule-source-follow-up"]);
+        expect(serviceArgs).toEqual(scheduledCleanupArgs);
         const run = async (clock: number, exitCode: number) => {
           const result = await f.runProcess({ clock, args: serviceArgs });
           expect(result.code).toBe(exitCode);
@@ -400,7 +401,7 @@ describe("scheduled cleanup", () => {
         const stopped = await f.runProcess({
           clock: secondClock,
           args: serviceArgs,
-          stopDuringSourceDeletion: true,
+          stopDuring: "sources",
         });
         expect(stopped.signal).toBe("SIGKILL");
         expect(
@@ -439,6 +440,192 @@ describe("scheduled cleanup", () => {
         expect(await readdir(join(f.storageRoot, "sources"))).toEqual([]);
       } finally {
         f.db.close();
+      }
+    },
+  );
+
+  it.runIf(process.platform === "linux")(
+    "schedules bounded Job-only follow-ups as multiple owners keep adding expired work",
+    async () => {
+      const f = await cleanupBacklogFixture(1);
+      const { db } = f;
+      const hour = 3_600_000;
+      const at = (time: number) => new Date(time).toISOString();
+      const quietOwners = ["quiet-a", "quiet-b"];
+      try {
+        for (const owner of quietOwners)
+          db.users.insertInvitation({
+            id: owner,
+            displayName: owner,
+            role: "user",
+            createdBy: "test",
+            timestamp: at(f.now),
+          });
+        const setOutputSize = db.raw.prepare(
+          "UPDATE jobs SET output_size=1 WHERE id=?",
+        );
+        const recordArtifact = (id: string) => {
+          setOutputSize.run(id);
+          db.artifacts.insert({
+            id,
+            job_id: id,
+            type: "pdf",
+            relative_path: "result.pdf",
+            size: 1,
+            sha256: "a".repeat(64),
+            created_at: at(f.now - 48 * hour),
+          });
+        };
+        let index = 1;
+        const addJob = async (owner: string, completedAt: number) => {
+          const job = await f.addJob(index++, at(completedAt), owner);
+          recordArtifact(job.id);
+          return job;
+        };
+        const addExpiredJobs = async (
+          owner: string,
+          count: number,
+          expiredAt: number,
+        ) => {
+          for (let entry = 0; entry < count; entry++)
+            await addJob(owner, expiredAt - 24 * hour);
+        };
+        recordArtifact(f.lastJob.id);
+        await addExpiredJobs("user", 310, f.now - 4 * hour);
+        for (const owner of quietOwners)
+          await addExpiredJobs(owner, 10, f.now - hour);
+
+        const leased = await addJob("user", f.now - 48 * hour);
+        db.artifacts.createLease({
+          id: "download",
+          jobId: leased.id,
+          artifactId: leased.id,
+          createdAt: at(f.now),
+          expiresAt: at(f.now + hour),
+        });
+        db.raw
+          .prepare("UPDATE jobs SET source_id=? WHERE id=?")
+          .run(f.lastSource.id, leased.id);
+        const running = await addJob("user", f.now - 48 * hour);
+        db.raw
+          .prepare(
+            "UPDATE jobs SET status='running',lease_owner='worker' WHERE id=?",
+          )
+          .run(running.id);
+        const preview = await addJob("user", f.now - 48 * hour);
+        db.previews.register({
+          job_id: preview.id,
+          pdf_artifact_id: preview.id,
+          pdf_sha256: "a".repeat(64),
+          page_count: 1,
+          runtime_image: "test",
+          created_at: at(f.now),
+        });
+        db.raw
+          .prepare(
+            `INSERT INTO job_preview_requests(job_id,page,status,reserved_bytes,created_at,updated_at)
+           VALUES (?,1,'running',1,?,?)`,
+          )
+          .run(preview.id, at(f.now), at(f.now));
+        const retry = await addJob("user", f.now - 48 * hour);
+        db.raw
+          .prepare(
+            "UPDATE jobs SET deletion_status='retry',deletion_next_attempt_at=? WHERE id=?",
+          )
+          .run(at(f.now + hour), retry.id);
+        const recent = await addJob("user", f.now);
+        const ineligibleJobs = [leased, running, preview, retry, recent];
+
+        const run = async (clock: number, exitCode: number) => {
+          const result = await f.runProcess({
+            clock,
+            args: scheduledCleanupArgs,
+          });
+          expect(result.code).toBe(exitCode);
+          return JSON.parse(result.stdout) as unknown;
+        };
+        const assertRemaining = async (count: number) => {
+          for (const owner of quietOwners)
+            expect(db.jobs.storageUsageForUser(owner)).toBe(0);
+          expect(db.jobs.storageBreakdownForUser("user").outputBytes).toBe(
+            count + ineligibleJobs.length,
+          );
+          expect(await readdir(join(f.storageRoot, "jobs"))).toHaveLength(
+            count + ineligibleJobs.length,
+          );
+        };
+
+        expect(await run(f.now, 75)).toMatchObject({
+          result: "success",
+          jobsProcessed: 200,
+          artifactsDeleted: 200,
+          sourcesProcessed: 0,
+          budgetStopped: true,
+          jobCleanupFollowUp: true,
+          sourceCleanupFollowUp: false,
+          cleanupBacklog: { count: 131, oldestPendingSeconds: 14_400 },
+        });
+        await assertRemaining(131);
+
+        const secondClock = f.now + 60_000;
+        const addWave = async (clock: number) => {
+          await addExpiredJobs("user", 100, clock - 1000);
+          for (const owner of quietOwners)
+            await addExpiredJobs(owner, 10, clock - 1000);
+        };
+        await addWave(secondClock);
+        const stopped = await f.runProcess({
+          clock: secondClock,
+          args: scheduledCleanupArgs,
+          stopDuring: "jobs",
+        });
+        expect(stopped.signal).toBe("SIGKILL");
+        const interrupted = db.raw
+          .prepare("SELECT id FROM jobs WHERE deletion_status='deleting'")
+          .all();
+        expect(interrupted).toHaveLength(1);
+        const interruptedId = String(interrupted[0]?.id);
+        await expect(
+          stat(join(f.storageRoot, "jobs", interruptedId)),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+
+        expect(await run(secondClock, 75)).toMatchObject({
+          result: "success",
+          jobsProcessed: 200,
+          artifactsDeleted: 200,
+          sourceCleanupFollowUp: false,
+          jobCleanupFollowUp: true,
+          cleanupBacklog: { count: 51, oldestPendingSeconds: 1 },
+        });
+        await assertRemaining(51);
+        expect(db.jobs.get(interruptedId)).toMatchObject({
+          status: "deleted",
+          render_status: "succeeded",
+          deletion_attempts: 2,
+        });
+
+        const thirdClock = secondClock + 60_000;
+        await addWave(thirdClock);
+        expect(await run(thirdClock, 0)).toMatchObject({
+          result: "success",
+          jobsProcessed: 171,
+          artifactsDeleted: 171,
+          historyDeleted: 0,
+          sourceCleanupFollowUp: false,
+          jobCleanupFollowUp: false,
+          cleanupBacklog: { count: 0, oldestPendingSeconds: null },
+        });
+        await assertRemaining(0);
+        expect(
+          db.raw.prepare("SELECT COUNT(*) AS count FROM artifacts").get(),
+        ).toEqual({ count: ineligibleJobs.length });
+        for (const { id, path } of ineligibleJobs) {
+          expect(db.jobs.get(id)?.deletion_attempts).toBe(0);
+          expect(await readFile(path, "utf8")).toBe("x");
+        }
+        expect(await readFile(f.lastSource.path, "utf8")).toBe("x");
+      } finally {
+        db.close();
       }
     },
   );
@@ -682,6 +869,71 @@ describe("scheduled cleanup", () => {
       }
     } finally {
       clock.mockRestore();
+    }
+  });
+
+  it("follows up after the first 100 previews expire under shorter Draft retention", async () => {
+    const f = await cleanupBacklogFixture(1);
+    const { db } = f;
+    const hour = 3_600_000;
+    const completedAt = new Date(f.now - 2 * hour).toISOString();
+    try {
+      const project = new ProjectOperations(db).create(
+        { type: "user", id: "user", userId: "user" },
+        "Draft follow-up",
+      );
+      db.raw
+        .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+        .run(new Date(f.now + hour).toISOString(), f.lastSource.id);
+      const accountPreview = db.raw.prepare(
+        "UPDATE jobs SET completed_at=?,source_size=0,output_size=1 WHERE id=?",
+      );
+      let last = f.lastJob;
+      for (let version = 1; version <= 101; version++) {
+        if (version > 1) last = await f.addJob(version - 1, completedAt);
+        accountPreview.run(completedAt, last.id);
+        db.drafts.attachRender(last.id, project.id, version, null);
+        db.artifacts.insert({
+          id: `preview-${version}`,
+          job_id: last.id,
+          type: "pdf",
+          relative_path: "result.pdf",
+          size: 1,
+          sha256: "a".repeat(64),
+          created_at: completedAt,
+        });
+      }
+      const run = () =>
+        f.runProcess({
+          clock: f.now,
+          args: scheduledCleanupArgs,
+          draftRetentionHours: "1",
+        });
+
+      const first = await run();
+      expect(first.code).toBe(75);
+      expect(JSON.parse(first.stdout)).toMatchObject({
+        result: "success",
+        draftPreviewsScheduled: 100,
+        artifactsDeleted: 100,
+        jobCleanupFollowUp: true,
+        sourceCleanupFollowUp: false,
+      });
+      expect(await readdir(join(f.storageRoot, "jobs"))).toEqual([last.id]);
+      expect(db.jobs.storageBreakdownForUser("user").outputBytes).toBe(1);
+
+      const second = await run();
+      expect(second.code).toBe(0);
+      expect(JSON.parse(second.stdout)).toMatchObject({
+        result: "success",
+        draftPreviewsScheduled: 1,
+        artifactsDeleted: 1,
+        jobCleanupFollowUp: false,
+      });
+      expect(await readdir(join(f.storageRoot, "jobs"))).toEqual([]);
+      expect(db.jobs.storageBreakdownForUser("user").outputBytes).toBe(0);
+    } finally {
+      db.close();
     }
   });
 
@@ -1870,15 +2122,10 @@ async function cleanupBacklogFixture(size = 105) {
     )
     .run(old, old);
   db.webPrincipals.ensureAll();
-  const principal = db.raw
-    .prepare(
-      "SELECT service_account_id,api_key_id FROM web_principals WHERE user_id='user'",
-    )
-    .get() as { service_account_id: string; api_key_id: string };
   const insertJob = db.raw.prepare(
     `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,
       source_size,source_sha256,created_at,updated_at,completed_at)
-     VALUES (?,'user',?,?,'succeeded','test',1,?,?,?,?)`,
+     VALUES (?,?,?,?,'succeeded','test',1,?,?,?,?)`,
   );
   const insertSource = db.raw.prepare(
     `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
@@ -1889,10 +2136,12 @@ async function cleanupBacklogFixture(size = 105) {
     await writeFile(path, "x");
     return { id, path };
   };
-  const addJob = (index: number, completedAt = old) => {
+  const addJob = (index: number, completedAt = old, owner = "user") => {
     const id = `job_${index.toString(16).padStart(32, "0")}`;
+    const principal = db.webPrincipals.ensure(owner);
     insertJob.run(
       id,
+      owner,
       principal.service_account_id,
       principal.api_key_id,
       sha256,
@@ -1918,16 +2167,18 @@ async function cleanupBacklogFixture(size = 105) {
   async function runProcess({
     expireDuring,
     clock,
-    stopDuringSourceDeletion = false,
+    stopDuring,
     args = [],
+    draftRetentionHours,
   }: {
     expireDuring?: "jobs" | "sources";
     clock?: number;
-    stopDuringSourceDeletion?: boolean;
+    stopDuring?: "jobs" | "sources";
     args?: string[];
+    draftRetentionHours?: string;
   } = {}) {
-    // Intercept the first removal in the chosen batch to test time and crash
-    // recovery after the claim without depending on host or disk speed.
+    // Stop after removing files but before cleanup records the deletion, or
+    // advance the time budget after a removal without relying on disk speed.
     const preload = `
       import fs from "node:fs/promises";
       import { syncBuiltinESMExports } from "node:module";
@@ -1939,19 +2190,19 @@ async function cleanupBacklogFixture(size = 105) {
       };
       let elapsed = 0;
       Object.defineProperty(performance, "now", { value: () => elapsed });
-      const parent = join(process.env.STORAGE_ROOT, ${JSON.stringify(expireDuring ?? "sources")});
+      const parent = join(process.env.STORAGE_ROOT, ${JSON.stringify(stopDuring ?? expireDuring ?? "sources")});
       const rm = fs.rm;
-      fs.rm = (path, options) => {
+      fs.rm = async (path, options) => {
+        await rm(path, options);
         if (path.startsWith(parent + sep)) {
-          if (${JSON.stringify(stopDuringSourceDeletion)}) process.kill(process.pid, "SIGKILL");
+          if (${JSON.stringify(stopDuring !== undefined)}) process.kill(process.pid, "SIGKILL");
           if (${JSON.stringify(expireDuring !== undefined)}) elapsed = 1000;
         }
-        return rm(path, options);
       };
       syncBuiltinESMExports();
     `;
     const nodeArgs =
-      expireDuring || clock !== undefined || stopDuringSourceDeletion
+      expireDuring || clock !== undefined || stopDuring
         ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`]
         : [];
     try {
@@ -1970,6 +2221,7 @@ async function cleanupBacklogFixture(size = 105) {
             BACKUP_SOURCE_COORDINATION_DIR:
               process.platform === "linux" ? coordination : undefined,
             ARTIFACT_RETENTION_HOURS: "24",
+            DRAFT_PREVIEW_RETENTION_HOURS: draftRetentionHours,
             CLEANUP_MAX_RUN_SECONDS: expireDuring ? "1" : undefined,
           },
         },

@@ -194,7 +194,7 @@ it("drains the authenticated producer through EOF even with delayed tar zero pad
   await writeFile(
     join(commands, "age"),
     `#!/usr/bin/env node
-const {spawn} = require('node:child_process');
+import { spawn } from 'node:child_process';
 const child = spawn('/usr/bin/age', process.argv.slice(2), {stdio:['inherit','pipe','inherit']});
 child.stdout.pipe(process.stdout, {end:false});
 child.on('error', () => process.exit(1));
@@ -486,6 +486,72 @@ it("quiesces writers through deployment, restores only original units, and remov
     "latex-renderer-admin-web.service",
   ]);
   expect(await readdir(f.store.root)).not.toContain("operation.json");
+});
+it("cancels the cleanup delay before recovery and keeps follow-ups stopped through deployment", async () => {
+  const f = await quiescedFixture();
+  const hourly = "latex-renderer-cleanup.timer";
+  const followUp = "latex-renderer-cleanup-follow-up.timer";
+  const cleanup = "latex-renderer-cleanup.service";
+  const [service, timer] = await Promise.all([
+    readFile(`deploy/systemd/${cleanup}`, "utf8"),
+    readFile(`deploy/systemd/${followUp}`, "utf8"),
+  ]);
+  expect(service).not.toMatch(/^Restart(=|ForceExitStatus=)/m);
+  expect(timer.split("\n")).toEqual(
+    expect.arrayContaining([
+      `Requisite=${hourly}`,
+      `After=${hourly}`,
+      `PartOf=${hourly}`,
+      `Unit=${cleanup}`,
+      "OnActiveSec=1min",
+    ]),
+  );
+  const hook = service.match(/^ExecStopPost=-!:\/bin\/sh -c '(.+)'$/m)?.[1];
+  expect(hook).toContain("/usr/bin/systemctl");
+  const command = (hook ?? "").replace(
+    "/usr/bin/systemctl",
+    "/usr/bin/printf '%s\\n'",
+  );
+
+  // Execute the service's exit-status hook against a stand-in for systemctl.
+  // Model the timer's Requisite and PartOf dependencies in the recovery fixture.
+  const armFollowUp = (status: string) => {
+    const output = execFileSync("/bin/sh", ["-c", command], {
+      env: { ...process.env, EXIT_CODE: "exited", EXIT_STATUS: status },
+      encoding: "utf8",
+    });
+    if (!output) return false;
+    expect(output.trim().split("\n")).toEqual([
+      "--no-block",
+      "--job-mode=fail",
+      "restart",
+      followUp,
+    ]);
+    if (!f.enabled.has(hourly)) return false;
+    f.enabled.add(followUp);
+    return true;
+  };
+  const run = (...args: string[]) => {
+    f.options.run(...args);
+    if (args[0] === "stop" && args[1] === hourly) f.enabled.delete(followUp);
+  };
+  const elapseDelay = () => {
+    if (f.enabled.delete(followUp)) f.enabled.add(cleanup);
+  };
+
+  expect(armFollowUp("0")).toBe(false);
+  expect(armFollowUp("75")).toBe(true);
+  expect(f.enabled.has(cleanup)).toBe(false);
+  await withQuiescedRecovery({ ...f.options, run }, () => {
+    expect(armFollowUp("75")).toBe(false);
+    elapseDelay();
+    expect(f.enabled.has(cleanup)).toBe(false);
+    expect(f.enabled.has(followUp)).toBe(false);
+    return Promise.resolve();
+  });
+  expect(f.enabled.has(hourly)).toBe(true);
+  expect(f.enabled.has(followUp)).toBe(false);
+  expect(armFollowUp("75")).toBe(true);
 });
 it("rejects non-normal maintenance before stopping writers or protecting a recovery point", async () => {
   const f = await quiescedFixture();
