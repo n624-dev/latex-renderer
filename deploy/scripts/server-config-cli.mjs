@@ -520,6 +520,7 @@ function previewResult(
       hostPreflight: reviewed.unchanged ? "not-needed" : "deferred-until-apply",
       requiredCredentialFiles: reviewServerSetupReadiness(
         candidate,
+        { previous: scope === "initial" ? undefined : reviewed.current },
       ).requiredCredentialFiles.map((file) => file.id),
     },
     diff: reviewed.unchanged ? [] : diff,

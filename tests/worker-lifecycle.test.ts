@@ -591,6 +591,50 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     });
   });
 
+  it("keeps the 30-second promotion threshold when another worker takes the preferred render", async () => {
+    const f = schedulingFixture();
+    const { database, config, enqueue, advance, at, dispatched, abort } = f;
+    enqueue.inspection(at(-30_000));
+    enqueue.inspection(at(-29_999));
+    enqueue.render();
+    enqueue.render();
+    const claimNextJob = queue.claimNextJob;
+    const claim = vi.spyOn(queue, "claimNextJob").mockImplementationOnce(
+      (db, workerId, queuedBefore, expectedJobId) => {
+        const other = claimNextJob(db, "other-worker");
+        expect(other?.id).toBe("job_queued_1");
+        if (!other) throw new Error("Competing worker could not claim the render");
+        expect(db.worker.transitionOwned(
+          other.id,
+          "other-worker",
+          other.lease_generation,
+          ["validating"],
+          "succeeded",
+          at(),
+          { completed_at: at(), lease_owner: null, lease_expires_at: null },
+        )).toBe(1);
+        return claimNextJob(db, workerId, queuedBefore, expectedJobId ?? "job_queued_1");
+      },
+    );
+    await runWorker(database, config, abort.signal, {
+      idleDelay: () => {
+        if (claim.mock.calls.length > 1) {
+          abort.abort();
+        } else {
+          expect(dispatched).toEqual([["inspection", 0]]);
+          expect(database.worker.queueStatus(at()).render.depth).toBe(1);
+          advance(1);
+        }
+        return Promise.resolve();
+      },
+    });
+    expect(dispatched).toEqual([
+      ["inspection", 0],
+      ["render", 1],
+      ["inspection", 1],
+    ]);
+  });
+
   it.each(["render", "inspection", "preview", "probe"] as const)(
     "exits with empty queues and handles a fresh %s on demand",
     async (kind) => {

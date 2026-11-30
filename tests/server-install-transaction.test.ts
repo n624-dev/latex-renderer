@@ -32,11 +32,15 @@ import {
   type InstallationFiles,
 } from "../deploy/scripts/server-install-transaction.mjs";
 import {
+  checkServerSetupOidc,
   importServerSetupReview,
   patchServerSetupReview,
   validateServerInitialInput,
   validateServerIngressInput,
   createServerSetupSession,
+  productionAuthenticationPlan,
+  parseEnvironmentFile,
+  serverSetupDeploymentReviewEnvironment,
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
 import { createSetupOwner } from "../deploy/scripts/server-setup-owner.mjs";
@@ -359,6 +363,93 @@ getent() { echo 'latex-render-worker:x:1980:1980::/home/latex-render-worker:/bin
   );
   expect(f.host.createOwner).toHaveBeenCalledOnce();
   expect(await f.store.journal()).toBeNull();
+});
+
+it.each(["full review", "apply"] as const)("uses the installed EnvironmentFile for Ingress preflight during %s", async (phase) => {
+  const f = await fixture("ingress");
+  const env =
+    serverSetupEnvironmentFile("initial", "", model(), 1001) +
+    "JOB_HISTORY_RETENTION_DAYS=36501\n";
+  await f.store.write(f.store.slot("environment"), env);
+  const installed = importServerSetupReview(env);
+  const nextEnv = env.replaceAll("https://localhost", "https://localhost:8443");
+  const candidate = importServerSetupReview(nextEnv);
+  const before = await f.store.snapshot(candidate);
+  const after = { ...before, environment: nextEnv };
+  vi.mocked(f.host.files).mockReturnValue(after);
+
+  const source = await readFile(
+    new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url),
+    "utf8",
+  );
+  const start = source.indexOf("    async preflight(review, before, after) {");
+  const end = source.indexOf("    validateCredentials:", start);
+  assert(start >= 0 && end > start);
+  const oidc = vi.fn(checkServerSetupOidc);
+  const recovery = vi.fn();
+  const sockets = vi.fn<typeof assertServerSetupSockets>();
+  const databasePath = join(f.root, "renderer.sqlite3");
+  new DatabaseSync(databasePath).close();
+  // Exercise the production method without running privileged host operations.
+  const preflight = new Script(`({${source.slice(start, end)}}).preflight`)
+    .runInNewContext({
+      kind: "ingress",
+      store: f.store,
+      importServerSetupReview,
+      databasePath,
+      DatabaseSync,
+      requireAuthenticationOwner: vi.fn(),
+      productionAuthenticationPlan,
+      serverSetupDeploymentReviewEnvironment,
+      parseEnvironmentFile,
+      runtimeUnits: f.host.units(candidate),
+      ingressUnit: "latex-renderer-ingress.service",
+      adapter: { active: () => true },
+      systemctl: (_action: string, property: string) =>
+        property === "--property=LoadState"
+          ? "loaded"
+          : "latex-renderer-authentication-recovery.service",
+      requireServerSetupRecoveryOrdering: vi.fn(),
+      withScopedContainerEngine: vi.fn(),
+      runtimeEnvironment,
+      verifyIngressInterface: vi.fn(),
+      installationIngressNeedsRepair,
+      ingressListenerChanged,
+      command: vi.fn(() => ""),
+      serviceCgroup: vi.fn(),
+      assertServerSetupSockets: sockets,
+      checkServerSetupOidc: oidc,
+      keys: { directory: vi.fn() },
+      tickets: { directory: vi.fn() },
+      prepareServerSetupDirectory: vi.fn(),
+      gid: 1001,
+      rendererUid: 1001,
+      checkAuthenticationHealth: vi.fn(),
+      checkIngressHttpsHealth: vi.fn(),
+      preflightIngressRecovery: recovery,
+    }) as InstallationHost["preflight"];
+  const runPreflight = vi.fn(preflight);
+  f.host.preflight = runPreflight;
+
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: phase === "apply",
+  });
+  if (phase === "apply") {
+    await expect(applyInstallation(f.store, f.host, envelope, {}))
+      .resolves.toEqual({ installed: true });
+    expect(runPreflight).toHaveBeenCalledExactlyOnceWith(candidate, before, after);
+    expect(recovery).toHaveBeenCalledExactlyOnceWith(
+      before, after, expect.any(Function), expect.any(Function), expect.any(Function),
+    );
+    expect(await f.store.read(f.store.slot("environment"))).toBe(nextEnv);
+  } else {
+    expect(runPreflight).toHaveBeenCalledExactlyOnceWith(candidate);
+    expect(recovery).not.toHaveBeenCalled();
+  }
+  expect(oidc).toHaveBeenCalledExactlyOnceWith(candidate, { previous: installed });
+  expect(sockets).toHaveBeenCalledExactlyOnceWith(
+    "", candidate.deployment.ingress, expect.objectContaining({ checkIngressPort: true }),
+  );
 });
 
 it("skips Ingress apply before preflight when only reviewed default bytes differ", async () => {

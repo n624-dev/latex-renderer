@@ -403,8 +403,10 @@ export function createAuthenticationChangeHost(setupOperation = true) {
       }
       host.requireOwner(contents);
       failurePhase = "oidc-discovery";
-      if (setupOperation)
-        await checkServerSetupOidc(importServerSetupReview(contents));
+      if (setupOperation) {
+        const review = importServerSetupReview(contents);
+        await checkServerSetupOidc(review, { previous: review });
+      }
     },
   };
   return { store, host, gid };

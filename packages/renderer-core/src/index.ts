@@ -29,6 +29,7 @@ export {
 } from "./pdf-inspection.js";
 export {
   findOperationRequest,
+  findOperationRequestRecord,
   operationRequest,
   recordOperationRequest,
   type OperationRequest,

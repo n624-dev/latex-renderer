@@ -236,6 +236,17 @@ Adds indexes for bounded cleanup of Remote render receipts by acceptance time, o
 
 Deploy the application and scheduled cleanup together after backup, restore testing, and migration preflight. Verify schema 37 at startup. Previous application versions reject schema 37, so `rollbackCompatible` stays `false` and downgrade requires the pre-migration backup.
 
+## Migration 038: Native attachment reservations
+
+Adds a marker for new native attachment reservations. Existing reservations
+retain their upload progress and remain unmarked, including any native intake
+that was still pending at upgrade. Restart those native intakes after upgrading.
+Ordinary resumable uploads can continue using their existing upload IDs.
+
+Deploy after the backup, restore test and migration preflight. Verify schema
+38. Previous versions reject this schema, so downgrades require restoring the
+pre-migration backup.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

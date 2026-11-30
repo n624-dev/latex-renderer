@@ -909,10 +909,9 @@ export async function createInitialServerSetupHost(
     async preflight(review, before, after) {
       const pending = await store.journal();
       const env = await store.read(store.slot("environment"));
-      const previousIngress =
-        kind === "ingress"
-          ? importServerSetupReview(env).deployment.ingress
-          : null;
+      const previous =
+        kind === "ingress" ? importServerSetupReview(env) : undefined;
+      const previousIngress = previous?.deployment.ingress;
       const automatic = review.deployment.ingress.tlsProvider === "automatic";
       const previousAutomatic = previousIngress?.tlsProvider === "automatic";
       const lanUnits =
@@ -1070,7 +1069,7 @@ export async function createInitialServerSetupHost(
         }
       } else if (!(await adapter.active("cloudflared.service")))
         throw new Error("Existing Cloudflare connector required");
-      await checkServerSetupOidc(review);
+      await checkServerSetupOidc(review, { previous });
       await keys.directory();
       await tickets.directory();
       if (after && review.deployment.ingress.mode === "standalone")

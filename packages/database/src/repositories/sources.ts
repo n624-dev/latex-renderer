@@ -28,6 +28,7 @@ export interface SourceRow {
   uploaded_at: string | null;
   paths_json: string | null;
   dedupe_eligible: number;
+  native_attachment: 0 | 1;
   deleted_at: string | null;
   upload_received_bytes: number;
   upload_lease_owner: string | null;
@@ -198,7 +199,7 @@ export class SourcesRepository {
     const rows = this.db
       .prepare(
         `SELECT s.id,s.owner_user_id,s.size,s.sha256,s.storage_key,s.status,s.created_at,s.updated_at,
-           s.expires_at,s.uploaded_at,s.paths_json,s.dedupe_eligible,s.deleted_at,
+           s.expires_at,s.uploaded_at,s.paths_json,s.dedupe_eligible,s.native_attachment,s.deleted_at,
            s.upload_received_bytes,s.upload_lease_owner,s.upload_lease_expires_at,
            COUNT(j.id) AS job_count,
            ${sourceReferenceCountSql("s")} AS blocking_reference_count,
@@ -282,12 +283,13 @@ export class SourcesRepository {
     timestamp: string;
     expiresAt: string;
     dedupeEligible?: boolean;
+    nativeAttachment?: boolean;
     serviceAccountId?: string;
   }): void {
     this.db
       .prepare(
-        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,dedupe_eligible,purpose)
-      VALUES (?,?,?,?,?,'reserved',?,?,?,?,COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user'))`,
+        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at,dedupe_eligible,native_attachment,purpose)
+      VALUES (?,?,?,?,?,'reserved',?,?,?,?,?,COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user'))`,
       )
       .run(
         input.id,
@@ -299,6 +301,7 @@ export class SourcesRepository {
         input.timestamp,
         input.expiresAt,
         input.dedupeEligible === false ? 0 : 1,
+        input.nativeAttachment === true ? 1 : 0,
         input.serviceAccountId ?? "",
       );
   }

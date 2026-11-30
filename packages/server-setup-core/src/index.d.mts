@@ -411,10 +411,11 @@ export interface ServerSetupReadiness {
 }
 export function reviewServerSetupReadiness(
   input: unknown,
+  options?: { previous?: ServerSetupReview },
 ): Readonly<ServerSetupReadiness>;
 export function checkServerSetupOidc(
   input: unknown,
-  options?: ServerOidcDiscoveryOptions,
+  options?: ServerOidcDiscoveryOptions & { previous?: ServerSetupReview },
 ): Promise<
   Readonly<
     | { status: "not-required"; metadata: null }
