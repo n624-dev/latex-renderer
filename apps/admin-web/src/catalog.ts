@@ -5,7 +5,7 @@ import {
 } from "@latex-renderer/shared/locale";
 
 export function createCatalogReader<Key extends string>(
-  namespace: "site" | "app" | "admin",
+  namespace: "site" | "app" | "admin" | "upload",
   english: Readonly<Record<Key, string>>,
 ) {
   type Catalog = Readonly<Record<Key, string>>;

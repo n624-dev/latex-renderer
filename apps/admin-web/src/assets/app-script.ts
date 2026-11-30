@@ -4,6 +4,7 @@ import type { AppMessage } from "../app-messages.js";
 import { english } from "../app-english.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
 import type { AppBrowserPage } from "../browser-pages.js";
+import { UploadDiagnostic, uploadMessages, type UploadCatalog, type UploadMessages } from "./upload-messages.js";
 import {
   formatBytes,
   inspectZipCandidates,
@@ -29,6 +30,7 @@ declare const __APP_BROWSER_PAGE__: AppBrowserPage | "all" | undefined;
 
 export interface AppBrowserConfig {
   messages: Readonly<Partial<Record<AppMessage, string>>>;
+  upload?: UploadCatalog;
   jobDetails?: string;
   jobActions?: Readonly<{
     cancel: string;
@@ -142,19 +144,16 @@ function friendly(error: unknown): { message: string; detail: string } {
   };
 }
 
-function showError(error: unknown) {
-  const output = document.querySelector<HTMLElement>("#app-error");
-  if (!output) return;
+function errorNodes(error: unknown): ChildNode[] {
   const value = error as { code?: string; message?: string } | null;
   if (value?.code === "USER_STORAGE_QUOTA" && value.message) {
     const history = document.createElement("a");
     history.href = "/app/history/";
     history.textContent = appMessage("history");
-    output.replaceChildren(document.createTextNode(`${value.message} `), history);
-    return;
+    return [document.createTextNode(`${value.message} `), history];
   }
   const shown = friendly(error);
-  output.replaceChildren(document.createTextNode(shown.message));
+  const nodes: ChildNode[] = [document.createTextNode(shown.message)];
   if (shown.detail) {
     const details = document.createElement("details"),
       summary = document.createElement("summary"),
@@ -162,8 +161,14 @@ function showError(error: unknown) {
     summary.textContent = appMessage("showTechnicalDetails");
     code.textContent = shown.detail;
     details.append(summary, code);
-    output.append(details);
+    nodes.push(details);
   }
+  return nodes;
+}
+
+function showError(error: unknown) {
+  const output = document.querySelector<HTMLElement>("#app-error");
+  if (output) output.replaceChildren(...errorNodes(error));
 }
 
 function escape(value: unknown): string {
@@ -894,6 +899,7 @@ function installRender(
   fetcher: Fetcher,
   limits: Readonly<ResourceLimits>,
   jobDetails: string,
+  upload: UploadMessages,
 ) {
   const form = document.querySelector<HTMLFormElement>("#app-render-form"),
     input = document.querySelector<HTMLInputElement>("#app-files"),
@@ -938,6 +944,7 @@ function installRender(
     bytes: Uint8Array;
     selected: boolean;
   };
+  let fileNotices: ChildNode[] = [];
   let tasks: Task[] = [],
     generation = 0,
     busy = false;
@@ -946,6 +953,8 @@ function installRender(
   };
   const inspect = async () => {
     const current = ++generation;
+    for (const notice of fileNotices) notice.remove();
+    fileNotices = [];
     tasks = [];
     choices.replaceChildren();
     choices.hidden = true;
@@ -1031,7 +1040,12 @@ function installRender(
       if (current !== generation) return;
       tasks = [];
       start.disabled = true;
-      showError(error);
+      const output = document.querySelector("#app-error");
+      if (!output) return;
+      fileNotices = error instanceof UploadDiagnostic
+        ? [document.createTextNode(upload.error(error))]
+        : errorNodes(error);
+      output.replaceChildren(...fileNotices);
     }
   };
   input.onchange = () => void inspect();
@@ -1746,9 +1760,14 @@ export function installApp(
           __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "render") &&
         page === "render"
       ) {
-        if (config.jobDetails === undefined)
-          throw new Error("Missing job details message");
-        installRender(fetcher, readSourceLimits(authenticated.sourceLimits), config.jobDetails);
+        if (config.jobDetails === undefined || config.upload === undefined)
+          throw new Error("Missing render messages");
+        installRender(
+          fetcher,
+          readSourceLimits(authenticated.sourceLimits),
+          config.jobDetails,
+          uploadMessages(config.upload, appLanguage()),
+        );
       }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||

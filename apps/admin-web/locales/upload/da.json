@@ -1,0 +1,21 @@
+{
+  "zipRootMain": "ZIP-arkivet mangler main.tex i rodmappen.",
+  "zipSize": "ZIP-arkivet må højst fylde {limit} B.",
+  "zipTruncated": "ZIP-arkivet er ufuldstændigt.",
+  "zipInvalid": "Vælg en gyldig ZIP-fil.",
+  "zipDirectory": "ZIP-arkivets centrale katalog mangler eller er ugyldigt.",
+  "zipSplit": "Opdelte ZIP-arkiver understøttes ikke.",
+  "zip64": "ZIP64-arkiver understøttes ikke.",
+  "zipEntries": "ZIP-arkivet må højst indeholde {limit} poster.",
+  "zipEntryUnreadable": "En post i ZIP-arkivet kunne ikke læses.",
+  "zipEncrypted": "Krypterede ZIP-arkiver understøttes ikke.",
+  "zipNameEncoding": "Filnavne i ZIP-arkivet skal være kodet i UTF-8.",
+  "fileCount": "Inputtet må højst indeholde {limit} filer.",
+  "zipMemberSize": "Hver fil i ZIP-arkivet må højst fylde {limit} B.",
+  "zipExpandedSize": "Det udpakkede indhold må højst fylde {limit} B.",
+  "noTex": "De valgte filer indeholder ingen TeX-dokumenter.",
+  "zipPackCount": "Vælg mellem 1 og {limit} filer for at oprette et ZIP-arkiv.",
+  "zipPackFile": "En eller flere filer kunne ikke føjes til ZIP-arkivet.",
+  "mixedZipSelection": "Vælg én ZIP-fil uden andre filer.",
+  "candidatesReady": "Dokumenter til valg ({count})"
+}

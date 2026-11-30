@@ -1,0 +1,21 @@
+{
+  "zipRootMain": "ZIP arşivinin kök dizininde main.tex yok.",
+  "zipSize": "ZIP arşivinin boyutu en fazla {limit} B olabilir.",
+  "zipTruncated": "ZIP arşivi eksik.",
+  "zipInvalid": "Geçerli bir ZIP dosyası seçin.",
+  "zipDirectory": "ZIP arşivinin merkez dizini eksik veya geçersiz.",
+  "zipSplit": "Parçalara ayrılmış ZIP arşivleri desteklenmiyor.",
+  "zip64": "ZIP64 arşivleri desteklenmiyor.",
+  "zipEntries": "ZIP arşivi en fazla {limit} girdi içerebilir.",
+  "zipEntryUnreadable": "ZIP arşivindeki bir girdi okunamadı.",
+  "zipEncrypted": "Şifrelenmiş ZIP arşivleri desteklenmiyor.",
+  "zipNameEncoding": "ZIP içindeki dosya adları UTF-8 ile kodlanmalıdır.",
+  "fileCount": "Girdi en fazla {limit} dosya içerebilir.",
+  "zipMemberSize": "ZIP arşivindeki her dosya en fazla {limit} B olabilir.",
+  "zipExpandedSize": "ZIP içeriği açıldığında boyutu en fazla {limit} B olabilir.",
+  "noTex": "Seçilen dosyalar TeX belgesi içermiyor.",
+  "zipPackCount": "ZIP oluşturmak için 1 ile {limit} arasında dosya seçin.",
+  "zipPackFile": "Bir veya daha fazla dosya ZIP arşivine eklenemedi.",
+  "mixedZipSelection": "Başka dosya eklemeden tek bir ZIP dosyası seçin.",
+  "candidatesReady": "Seçilebilecek belgeler ({count})"
+}

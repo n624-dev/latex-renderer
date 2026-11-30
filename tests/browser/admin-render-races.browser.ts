@@ -10,6 +10,7 @@ import { localizedAdminRenderScript } from "../../apps/admin-web/src/assets/admi
 import { adminRenderPage } from "../../apps/admin-web/src/templates-admin.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
+import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
   zipSingleTex,
   zipStoredFiles,
@@ -34,6 +35,7 @@ afterAll(async () => {
 async function fixture(
   intercept: (route: Route) => Promise<boolean>,
   slowFile = false,
+  locale: DisplayLocale = "ja",
 ) {
   const page = await newTestPage(browser);
   page.setDefaultTimeout(8_000);
@@ -75,12 +77,12 @@ async function fixture(
     if (url.pathname === "/admin/render/")
       return route.fulfill({
         contentType: "text/html",
-        body: adminRenderPage(),
+        body: adminRenderPage(locale),
       });
     if (url.pathname === "/admin/assets/render.js")
       return route.fulfill({
         contentType: "application/javascript",
-        body: localizedAdminRenderScript("ja"),
+        body: localizedAdminRenderScript(locale),
       });
     if (url.pathname === "/admin/assets/site.js")
       return route.fulfill({
@@ -167,6 +169,51 @@ async function prepare(page: (typeof pages)[number], names = ["main.tex"]) {
   await page.locator("#render-target").selectOption("key_fixture");
   await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
 }
+
+it("shows the French ZIP limit in the admin alert and reports readiness after reselection", async () => {
+  const { page, errors } = await fixture(async (route) => {
+    if (!route.request().url().endsWith("/render-targets")) return false;
+    await route.fulfill({
+      json: {
+        items: [],
+        sourceLimits: {
+          maxUploadBytes: 10_000,
+          maxExtractedBytes: 1_234,
+          maxFileCount: 5,
+          maxZipEntries: 5,
+        },
+      },
+    });
+    return true;
+  }, false, "fr");
+  const files = page.locator("#project-files");
+  const inspect = page.locator("#inspect-files");
+  const alert = page.getByRole("alert").and(page.locator("#render-error"));
+  await files.setInputFiles({
+    name: "too-large.zip",
+    mimeType: "application/zip",
+    buffer: zip(["main.tex"], "%".repeat(1_235)),
+  });
+  await inspect.click();
+  const limit = new Intl.NumberFormat("fr").format(1_234);
+  await expect.poll(() => alert.textContent()).toBe(
+    `Le contenu extrait du ZIP doit faire au plus ${limit} B.`,
+  );
+  expect(await page.locator("#render-status").textContent()).toBe("");
+  expect(await page.locator("#render-summary").isHidden()).toBe(true);
+
+  await files.setInputFiles({
+    name: "valid.zip",
+    mimeType: "application/zip",
+    buffer: zip(),
+  });
+  await inspect.click();
+  await expect.poll(() => page.locator("#render-status").textContent()).toBe(
+    "Documents disponibles à la sélection (1)",
+  );
+  expect(await alert.textContent()).toBe("");
+  expect(errors).toEqual([]);
+});
 
 it.each(["zip", "tex"])(
   "only uploads the latest %s selection when the previous read completes late",

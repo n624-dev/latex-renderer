@@ -1,0 +1,21 @@
+{
+  "zipRootMain": "ZIPのルートに main.tex がありません。",
+  "zipSize": "ZIPのサイズは{limit} B以下にしてください。",
+  "zipTruncated": "ZIPのデータが途中で切れています。",
+  "zipInvalid": "有効なZIPファイルを選択してください。",
+  "zipDirectory": "ZIPの中央ディレクトリが見つからないか、不正です。",
+  "zipSplit": "分割ZIPには対応していません。",
+  "zip64": "ZIP64形式には対応していません。",
+  "zipEntries": "ZIPエントリは{limit}件までです。",
+  "zipEntryUnreadable": "ZIPエントリを読み取れません。",
+  "zipEncrypted": "暗号化ZIPには対応していません。",
+  "zipNameEncoding": "ZIP内のファイル名にはUTF-8を使用してください。",
+  "fileCount": "入力に含められるファイルは{limit}件までです。",
+  "zipMemberSize": "ZIP内の各ファイルは{limit} B以下にしてください。",
+  "zipExpandedSize": "ZIPの展開後サイズは{limit} B以下にしてください。",
+  "noTex": "選択したファイルにTeX文書がありません。",
+  "zipPackCount": "ZIPを作成するには1〜{limit}件のファイルを選択してください。",
+  "zipPackFile": "一部のファイルをZIPに格納できませんでした。",
+  "mixedZipSelection": "ZIPファイルを1件だけ選択してください。",
+  "candidatesReady": "選択できる文書（{count}件）"
+}
