@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Browser, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
@@ -22,6 +22,12 @@ import {
   zipStoredFiles,
   inspectZipCandidates,
 } from "../../apps/admin-web/src/assets/render-script.js";
+import {
+  readSourceZipEntries,
+  sourceArchiveBenchmarkFiles,
+  sourceArchiveBenchmarkSha256,
+  sourceArchiveEntrypoint,
+} from "../fixtures/source-archive.mjs";
 
 const origin = "https://renderer.invalid",
   sourceId = `source_${"a".repeat(32)}`;
@@ -886,10 +892,24 @@ it("packages a folder and links to the Source and Job under the selected render 
   }, { slowFile: true });
   const folder = await mkdtemp(join(tmpdir(), "admin-web-source-"));
   try {
-    await mkdir(join(folder, "reports"));
-    await writeFile(join(folder, "reports", "report.tex"), "fixture");
+    for (const { path, bytes } of sourceArchiveBenchmarkFiles) {
+      const file = join(folder, path);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, bytes);
+    }
+    await f.page.evaluate(() => {
+      // The packer uses bounded reads for file contents. The upload itself
+      // still uses Blob.arrayBuffer in fixture().
+      File.prototype.arrayBuffer = () => {
+        throw new Error("Folder packing read an entire input File");
+      };
+    });
     await f.page.locator("#project-directory").setInputFiles(folder);
     await f.page.locator("#inspect-files").click();
+    await f.page
+      .locator("#render-selection")
+      .getByRole("checkbox", { name: new RegExp(sourceArchiveEntrypoint) })
+      .check();
     await f.page.locator("#render-target").selectOption("key_fixture");
     expect(await f.page.locator("#render-now").isChecked()).toBe(true);
     await f.page.locator("#render-svg").check();
@@ -904,18 +924,25 @@ it("packages a folder and links to the Source and Job under the selected render 
           .uploadBodies,
     );
     const bytes = new Uint8Array(body ?? []);
-    expect(inspectZipCandidates(bytes).texFiles).toEqual([
-      "reports/report.tex",
-    ]);
+    expect(inspectZipCandidates(bytes).texFiles).toContain(
+      sourceArchiveEntrypoint,
+    );
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(
+      sourceArchiveBenchmarkSha256,
+    );
+    const entries = await readSourceZipEntries(Buffer.from(bytes));
+    expect(
+      entries.find(({ path }) => path === "report/notes.tex")?.central,
+    ).toMatchObject({ uncompressedSize: 0 });
     expect(reservation).toEqual({
       apiKeyId: "key_fixture",
       size: bytes.length,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
+      sha256: sourceArchiveBenchmarkSha256,
     });
     expect(render).toEqual({
       apiKeyId: "key_fixture",
       sourceId,
-      entrypoint: "reports/report.tex",
+      entrypoint: sourceArchiveEntrypoint,
       outputs: ["pdf", "svg"],
     });
     expect(f.errors).toEqual([]);
@@ -923,3 +950,57 @@ it("packages a folder and links to the Source and Job under the selected render 
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+it.each([
+  ["unreadable", "Cannot read the selected bibliography."],
+  ["nonempty", "One or more files could not be added to the ZIP."],
+] as const)(
+  "blocks Source tickets when a reported zero-byte file is %s",
+  async (condition, message) => {
+    let reservations = 0;
+    const { page, errors } = await fixture((route) => {
+      if (route.request().url().endsWith("/source-tickets")) reservations++;
+      return Promise.resolve(false);
+    }, { locale: "en" });
+    const folder = await mkdtemp(join(tmpdir(), "admin-web-zero-byte-"));
+    try {
+      await writeFile(join(folder, "main.tex"), "Fixture");
+      await writeFile(join(folder, "refs.bib"), "");
+      await page.evaluate((condition) => {
+        File.prototype.stream = function () {
+          if (this.name !== "refs.bib") return Blob.prototype.stream.call(this);
+          return new ReadableStream<Uint8Array<ArrayBuffer>>({
+            start(controller) {
+              if (condition === "unreadable") {
+                controller.error(
+                  new DOMException(
+                    "Cannot read the selected bibliography.",
+                    "NotReadableError",
+                  ),
+                );
+              } else {
+                controller.enqueue(Uint8Array.of(0x61));
+                controller.close();
+              }
+            },
+          });
+        };
+      }, condition);
+      await page.locator("#project-directory").setInputFiles(folder);
+      await page
+        .locator("#render-target")
+        .selectOption("key_fixture", { force: true });
+      await page.locator("#inspect-files").click();
+      await expect
+        .poll(() => page.locator("#render-error").textContent())
+        .toBe(message);
+      expect(await page.locator("#render-summary").isHidden()).toBe(true);
+      expect(await page.locator("#start-render").isDisabled()).toBe(true);
+      expect(await page.locator("#create-source-ref").isDisabled()).toBe(true);
+      expect(reservations).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  },
+);
