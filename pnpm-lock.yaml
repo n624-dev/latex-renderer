@@ -16,6 +16,7 @@ overrides:
   tmp: 0.2.7
 
 patchedDependencies:
+  fflate@0.8.3: 4b3eccf2c2ba4bb4652b5fbd8726a4cb37d9e2fc2b3b561c86a75dcc93d92cbc
   js-yaml@3.15.2: d340e337f72801215a8dd2daf6d3b8c8dbaa4d41b74cfe7b648789475f3db592
   wrangler@4.152.0: 7400da05688be96cb70c26e551416109242c0daf1983714f389d3a61033f2725
 
@@ -611,7 +612,7 @@ importers:
     dependencies:
       fflate:
         specifier: 0.8.3
-        version: 0.8.3
+        version: 0.8.3(patch_hash=4b3eccf2c2ba4bb4652b5fbd8726a4cb37d9e2fc2b3b561c86a75dcc93d92cbc)
 
   packages/ticket:
     dependencies:
@@ -3545,7 +3546,7 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
-  fflate@0.8.3: {}
+  fflate@0.8.3(patch_hash=4b3eccf2c2ba4bb4652b5fbd8726a4cb37d9e2fc2b3b561c86a75dcc93d92cbc): {}
 
   file-entry-cache@11.1.5:
     dependencies:

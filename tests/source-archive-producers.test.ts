@@ -10,11 +10,14 @@ import {
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { crc32, inflateRawSync } from "node:zlib";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import { expect, it } from "vitest";
 import { zipSourceFiles } from "../apps/admin-web/src/assets/render-script.js";
 import { createProjectArchive } from "../packages/client-core/src/index.js";
+import { directSourceLimits } from "../packages/renderer-core/src/environment.js";
 import {
   readDirectoryFiles,
   zipFiles,
@@ -22,6 +25,8 @@ import {
 } from "../packages/renderer-core/src/source-archive.js";
 import {
   readSourceZipEntries,
+  sourceArchiveBenchmarkFiles,
+  sourceArchiveBenchmarkSha256,
   sourceArchiveEntrypoint,
   sourceArchiveFiles,
 } from "./fixtures/source-archive.mjs";
@@ -156,6 +161,84 @@ it("gives an uploaded Draft file the same bytes with different input chunk bound
   expect(
     await zipFiles([{ path, size: bytes.length, stream: fragments() }], limits),
   ).toEqual(await zipFiles([content], limits));
+});
+
+it("preserves the shared ZIP hash when two streamed archives overlap", async () => {
+  const firstChunkSize = 64 * 1024;
+  function streamedFiles(chunkSize: number) {
+    return sourceArchiveBenchmarkFiles.map(({ path, bytes }) => ({
+      path,
+      size: bytes.length,
+      stream: (function* () {
+        const buffer = new Uint8Array(firstChunkSize);
+        for (let offset = 0; offset < bytes.length;) {
+          const size = offset === 0 ? firstChunkSize : chunkSize;
+          const input = bytes.subarray(offset, offset + size);
+          buffer.set(input);
+          offset += input.length;
+          yield buffer.subarray(0, input.length);
+        }
+      })(),
+    }));
+  }
+
+  const archives = await Promise.all([
+    zipFiles(streamedFiles(7001), limits),
+    zipFiles(streamedFiles(64 * 1024).reverse(), limits),
+  ]);
+  for (const archive of archives)
+    expect(createHash("sha256").update(archive).digest("hex")).toBe(
+      sourceArchiveBenchmarkSha256,
+    );
+});
+
+it("keeps timers responsive while compressing a buffered ZIP near the direct Source limit", async () => {
+  const direct = directSourceLimits(DEFAULT_RESOURCE_LIMITS);
+  const total = direct.contentBytes - 1;
+  const files = Array.from(
+    { length: Math.ceil(total / direct.fileBytes) },
+    (_, index) => ({
+      path: index === 0 ? "main.tex" : `payload-${index}.dat`,
+      bytes: createHash("shake256", {
+        outputLength: Math.min(
+          direct.fileBytes,
+          total - index * direct.fileBytes,
+        ),
+      })
+        .update(`buffered-source-responsiveness-${index}`)
+        .digest(),
+    }),
+  );
+  let ticks = 0;
+  let maxDelay = 0;
+  let lastTick = performance.now();
+  const timer = setInterval(() => {
+    const now = performance.now();
+    maxDelay = Math.max(maxDelay, now - lastTick);
+    lastTick = now;
+    ticks++;
+  }, 0);
+  let archive: Buffer;
+  try {
+    archive = await zipFiles(files, {
+      ...limits,
+      maxArchiveBytes: DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
+      maxExtractedBytes: direct.contentBytes,
+      maxFileBytes: direct.fileBytes,
+    });
+    maxDelay = Math.max(maxDelay, performance.now() - lastTick);
+  } finally {
+    clearInterval(timer);
+  }
+  expect(
+    ticks,
+    `maximum timer gap was ${maxDelay.toFixed(1)} ms`,
+  ).toBeGreaterThan(1);
+  expect(maxDelay).toBeLessThan(150);
+  const web = zipSourceFiles(
+    files.map(({ path: name, bytes }) => ({ name, bytes })),
+  );
+  expect(archive.equals(web)).toBe(true);
 });
 
 async function writeSourceFiles(project: string) {

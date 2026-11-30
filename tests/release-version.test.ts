@@ -1,13 +1,15 @@
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { selectSetupVersion } from "../deploy/scripts/n624-setup-version.mjs";
@@ -19,6 +21,10 @@ import {
   validStableVersion,
 } from "../deploy/scripts/release-version.mjs";
 import { verifyPromotionContent } from "../deploy/scripts/verify-release-candidate-promotion.mjs";
+import { readZipTextFiles } from "./fixtures/zip-text-files.mjs";
+
+const claudeManifestPath =
+  "integrations/latex-renderer/.claude-plugin/plugin.json";
 
 describe("initial Debian server setup version", () => {
   it("uses the installed Stable package by default", () => {
@@ -63,19 +69,62 @@ describe("application release versions", () => {
         ? metadata.version
         : undefined;
     if (!version?.includes("-rc.")) return;
-    const paths = activeReleaseReferences(".", version);
-    expect(paths).toContain("package.json");
-    for (const path of paths) {
-      const allowed =
-        path === "CHANGELOG.md" ||
-        path === "client/mcpb/manifest.json" ||
-        path === "docs/public/self-hosting.md" ||
-        path === "openapi/admin.openapi.yaml" ||
-        path === "package.json" ||
-        path === "packages/shared/src/version.ts" ||
-        path === "tests/markdown-docs.test.ts" ||
-        /^(?:apps|packages)\/[^/]+\/package\.json$/.test(path);
-      expect(allowed, `unexpected active RC string in ${path}`).toBe(true);
+    expectAllowedReleaseReferences(activeReleaseReferences(".", version));
+  });
+
+  it("builds the Claude plugin with the RC version accepted by the source inventory", async () => {
+    const root = mkdtempSync(join(tmpdir(), "release-authoring-plugin-"));
+    const version = "7.8.9-rc.4";
+    const build = "client/build-authoring-plugin.mjs";
+    const references = [claudeManifestPath, "package.json"];
+    try {
+      runGit(root, "init", "--quiet");
+      writeFileSync(join(root, ".gitignore"), "client-dist/\nnode_modules/\n");
+      writeFileSync(join(root, "package.json"), JSON.stringify({ version }));
+      mkdirSync(join(root, "client"));
+      cpSync(build, join(root, build));
+      cpSync(
+        "integrations/latex-renderer",
+        join(root, "integrations/latex-renderer"),
+        {
+          recursive: true,
+        },
+      );
+      const manifestPath = join(root, claudeManifestPath);
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+        version: string;
+      };
+      writeFileSync(manifestPath, JSON.stringify({ ...manifest, version }));
+      expect(activeReleaseReferences(root, version)).toEqual(references);
+      runGit(root, "add", ".");
+      symlinkSync(
+        resolve("node_modules"),
+        join(root, "node_modules"),
+        "junction",
+      );
+
+      const result = spawnSync(process.execPath, [build], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+      expect(result.status, result.error?.message ?? result.stderr).toBe(0);
+      const paths = activeReleaseReferences(root, version);
+      expect(paths).toEqual(references);
+      expectAllowedReleaseReferences(paths);
+
+      const archive = await readZipTextFiles(
+        join(
+          root,
+          "client-dist",
+          `latex-renderer-claude-plugin-${version}.zip`,
+        ),
+      );
+      expect(archive.get(".claude-plugin/plugin.json")).toBe(
+        readFileSync(manifestPath, "utf8"),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -267,6 +316,23 @@ describe("application release versions", () => {
   });
 });
 
+function expectAllowedReleaseReferences(paths: string[]): void {
+  expect(paths).toContain("package.json");
+  for (const path of paths) {
+    const allowed =
+      path === "CHANGELOG.md" ||
+      path === "client/mcpb/manifest.json" ||
+      path === "docs/public/self-hosting.md" ||
+      path === claudeManifestPath ||
+      path === "openapi/admin.openapi.yaml" ||
+      path === "package.json" ||
+      path === "packages/shared/src/version.ts" ||
+      path === "tests/markdown-docs.test.ts" ||
+      /^(?:apps|packages)\/[^/]+\/package\.json$/.test(path);
+    expect(allowed, `unexpected active RC string in ${path}`).toBe(true);
+  }
+}
+
 function activeReleaseReferences(root: string, version: string): string[] {
   const paths = new Set<string>();
   // Retain the whole tracked-tree check. Also inspect untracked source and
@@ -280,6 +346,7 @@ function activeReleaseReferences(root: string, version: string): string[] {
           "tests",
           "deploy",
           "client",
+          "integrations",
           ".github",
           ":(top,glob)*",
         ]

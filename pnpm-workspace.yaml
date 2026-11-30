@@ -25,6 +25,8 @@ overrides:
   nanoid: 3.3.18
   tmp: 0.2.7
 patchedDependencies:
+  # Reuse DEFLATE scratch tables without changing the shared Source ZIP bytes.
+  fflate@0.8.3: patches/fflate@0.8.3.patch
   # Wrangler embeds a separate Undici copy; the override cannot replace it.
   # Backport nodejs/undici@07ded4941b1e72afec862958c3b8ddf468f3b429.
   wrangler@4.152.0: patches/wrangler@4.152.0.patch
