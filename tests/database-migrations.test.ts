@@ -777,6 +777,17 @@ describe("database migrations 003 and 004", () => {
 });
 
 describe("legacy migration schema parity", () => {
+  it("preserves the exact sqlite_master text of the original startup bootstrap", () => {
+    using db = new DatabaseSync(":memory:");
+    db.exec(schemaSql);
+
+    // Captured from ff27a6fd before deriving schemaSql from numbered SQL.
+    const bytes = JSON.stringify(sqliteMasterRows(db));
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(
+      "3c1210c3542d99b5bd19682d5f3cfce2616b46c6be12afbdddbffcfe3e860138",
+    );
+  });
+
   it("matches the numbered SQL at each historical migration checkpoint", () => {
     using runtime = new DatabaseSync(":memory:");
     using numbered = new DatabaseSync(":memory:");
@@ -971,18 +982,21 @@ function normalizeSql(sql: string): string {
   return sql.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|\w+|[^\s]/g)?.join(" ") ?? "";
 }
 
-function normalizedSchema(db: DatabaseSync) {
+function sqliteMasterRows(db: DatabaseSync) {
   return db
     .prepare(
       "SELECT type, name, tbl_name, sql FROM main.sqlite_master ORDER BY type, name",
     )
-    .all()
-    .map(({ type, name, tbl_name, sql }) => ({
-      type,
-      name,
-      tbl_name,
-      sql: typeof sql === "string" ? normalizeSql(sql) : null,
-    }));
+    .all();
+}
+
+function normalizedSchema(db: DatabaseSync) {
+  return sqliteMasterRows(db).map(({ type, name, tbl_name, sql }) => ({
+    type,
+    name,
+    tbl_name,
+    sql: typeof sql === "string" ? normalizeSql(sql) : null,
+  }));
 }
 
 function alignEarlyColumns(
@@ -1084,6 +1098,9 @@ describe("numbered SQL application lifecycle", () => {
         expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
         expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
         expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+        expect(db.prepare("PRAGMA integrity_check").all()).toEqual([
+          { integrity_check: "ok" },
+        ]);
         expect(
           db.prepare("PRAGMA table_info(project_revisions)").all(),
         ).toContainEqual(
