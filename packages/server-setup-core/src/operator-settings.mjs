@@ -27,25 +27,30 @@ export const OPERATOR_SETTINGS = Object.freeze({
   },
 });
 
-export function validateOperatorSettings(settings) {
+export function validateOperatorSettings(settings, installed) {
   for (const [name, value] of Object.entries(settings)) {
     const field = OPERATOR_SETTINGS[name];
     if (value === null && field.default === null) continue;
-    // Only new retention inputs use the narrower bounds. Existing hosts may
-    // have configured a larger value accepted by the consumer.
-    const maximum = ["hours", "days"].includes(field.unit)
-      ? Number.MAX_SAFE_INTEGER : field.maximum;
+    // A snapshot can describe older values. An input can only preserve
+    // a legacy value that exactly matches the installed setting.
+    const legacyRetention =
+      ["hours", "days"].includes(field.unit) &&
+      (installed === null || installed[name] === value);
+    const maximum = legacyRetention ? Number.MAX_SAFE_INTEGER : field.maximum;
     const valid = field.type === "boolean"
       ? typeof value === "boolean"
       : Number.isSafeInteger(value) && value >= field.minimum && value <= maximum;
     if (!valid) throw new Error(`Invalid value for ${field.environment}`);
   }
 
+  return Object.freeze(settings);
+}
+
+export function validateSourceTreeBudgets(settings) {
   const total = settings.sourceTreeMaxBytes ?? OPERATOR_SETTINGS.sourceTreeMaxBytes.default;
   const user = settings.sourceTreeUserMaxBytes ?? OPERATOR_SETTINGS.sourceTreeUserMaxBytes.default;
   if (total !== 0 && user > total)
     throw new Error("SOURCE_TREE_USER_MAX_BYTES must not exceed SOURCE_TREE_MAX_BYTES");
-  return Object.freeze(settings);
 }
 
 export function importOperatorSettings(contents) {
@@ -62,8 +67,12 @@ export function importOperatorSettings(contents) {
 }
 
 export function operatorSettingsEnvironment(settings = {}) {
-  return Object.entries(settings).map(([name, value]) =>
-    [OPERATOR_SETTINGS[name].environment, value === null ? null : String(value)]);
+  return Object.entries(OPERATOR_SETTINGS)
+    .filter(([name]) => Object.hasOwn(settings, name))
+    .map(([name, { environment }]) => [
+      environment,
+      settings[name] === null ? null : String(settings[name]),
+    ]);
 }
 
 export function operatorSettingValues(settings = {}) {

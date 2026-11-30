@@ -4,6 +4,7 @@ import {
   operatorSettingValues,
   operatorSettingsEnvironment,
   validateOperatorSettings,
+  validateSourceTreeBudgets,
 } from "./operator-settings.mjs";
 import {
   importServerIdleReview,
@@ -203,7 +204,7 @@ export function serverRuntimeReviewEnvironment(input) {
 
 // Format 3 stays compatible. Format 4 is its explicit, secret-free extension;
 // importing never copies secret references, mutable-image overrides or policy.
-export function validateServerSetupReview(input) {
+function normalizeServerSetupReview(input, installedOperator) {
   const model = profileRecord(input, "server setup review", [
     "format",
     "deployment",
@@ -220,7 +221,16 @@ export function validateServerSetupReview(input) {
     deployment: validateServerSetupDeploymentReview(model.deployment),
     runtime: validateServerRuntimeReview(model.runtime),
     ...(Object.hasOwn(model, "operator")
-      ? { operator: validateOperatorSettings(profileRecord(model.operator, "operator settings", Object.keys(OPERATOR_SETTINGS))) }
+      ? {
+          operator: validateOperatorSettings(
+            profileRecord(
+              model.operator,
+              "operator settings",
+              Object.keys(OPERATOR_SETTINGS),
+            ),
+            installedOperator,
+          ),
+        }
       : {}),
     ...(Object.hasOwn(model, "idle")
       ? { idle: validateServerIdleReview(model.idle) }
@@ -233,13 +243,25 @@ export function validateServerSetupReview(input) {
       : {}),
   });
 }
+export function validateServerSetupReview(input, { previous } = {}) {
+  const review = normalizeServerSetupReview(input, previous?.operator ?? {});
+  validateSourceTreeBudgets({ ...previous?.operator, ...review.operator });
+  return review;
+}
+
+// Inspect a snapshot or project an already admitted review. Host-side writes
+// must use validateServerSetupReview with the actual installed baseline.
+export function readServerSetupReview(input) {
+  return normalizeServerSetupReview(input, null);
+}
+
 export function importServerSetupReview(contents) {
   const backupSchedule = importBackupSchedule(contents);
   const operator = importOperatorSettings(contents);
   const backupPreflight = backupPreflightFromEnvironment(
     parseEnvironmentFile(contents),
   );
-  return validateServerSetupReview({
+  const review = readServerSetupReview({
     format: 4,
     deployment: importServerSetupDeploymentReview(contents),
     runtime: importServerRuntimeReview(contents),
@@ -252,9 +274,11 @@ export function importServerSetupReview(contents) {
     ...(backupSchedule === undefined ? {} : { backupSchedule }),
     ...(backupPreflight === undefined ? {} : { backupPreflight }),
   });
+  validateSourceTreeBudgets(review.operator ?? {});
+  return review;
 }
-export function serverSetupReviewEnvironment(input) {
-  const model = validateServerSetupReview(input);
+export function serverSetupReviewEnvironment(input, options) {
+  const model = validateServerSetupReview(input, options);
   return new Map([
     ...serverSetupDeploymentReviewEnvironment(model.deployment),
     ...serverRuntimeReviewEnvironment(model.runtime),
@@ -267,17 +291,16 @@ export function serverSetupReviewEnvironment(input) {
   ]);
 }
 
-// Keep the host's idle and backup settings when older frontends omit them.
-// Provider allowlists and client networks carry no ordering semantics.
-export function sameServerSetupReview(before, after) {
-  const left = validateServerSetupReview(before);
-  const right = validateServerSetupReview(after);
-  const idle = left.idle ?? validateServerIdleReview({});
-  const backupSchedule = left.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE;
-  const backupPreflight = {
-    ...DEFAULT_BACKUP_PREFLIGHT,
-    ...left.backupPreflight,
-  };
+// Partial candidates inherit omitted settings. Two environment snapshots
+// resolve omissions independently, since an absent key may be a reset.
+export function sameServerSetupReview(
+  before,
+  after,
+  { snapshots = false } = {},
+) {
+  const left = readServerSetupReview(before);
+  const right = readServerSetupReview(after);
+  const inherited = snapshots ? null : left;
   const effective = (review) => {
     const profile = review.deployment.authentication;
     const auth = profile.authentication;
@@ -285,10 +308,18 @@ export function sameServerSetupReview(before, after) {
     return {
       format: review.format,
       runtime: review.runtime,
-      idle: review.idle ?? idle,
-      operator: operatorSettingValues({ ...left.operator, ...review.operator }),
-      backupSchedule: review.backupSchedule ?? backupSchedule,
-      backupPreflight: { ...backupPreflight, ...review.backupPreflight },
+      idle: review.idle ?? inherited?.idle ?? validateServerIdleReview({}),
+      operator: operatorSettingValues({
+        ...inherited?.operator,
+        ...review.operator,
+      }),
+      backupSchedule:
+        review.backupSchedule ?? inherited?.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
+      backupPreflight: {
+        ...DEFAULT_BACKUP_PREFLIGHT,
+        ...inherited?.backupPreflight,
+        ...review.backupPreflight,
+      },
       deployment: {
         ...review.deployment,
         authentication: {

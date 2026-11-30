@@ -158,12 +158,14 @@ export function serverRuntimeReviewEnvironment(
 ): Map<string, string>;
 export function validateServerSetupReview(
   input: unknown,
+  options?: { previous?: ServerSetupReview },
 ): Readonly<ServerSetupReview>;
 export function importServerSetupReview(
   contents: string,
 ): Readonly<ServerSetupReview>;
 export function serverSetupReviewEnvironment(
   input: unknown,
+  options?: { previous?: ServerSetupReview },
 ): Map<string, string>;
 
 export type ServerIngressReview =
@@ -460,7 +462,11 @@ export function serverIdleReviewEnvironment(
   contents?: string,
 ): Map<string, string>;
 export function serverIdleChanged(before: string, after: string): boolean;
-export function sameServerSetupReview(before: unknown, after: unknown): boolean;
+export function sameServerSetupReview(
+  before: unknown,
+  after: unknown,
+  options?: { snapshots?: boolean },
+): boolean;
 export function initialServerSetupDefaults(
   rendererImage?: string,
 ): Readonly<ServerSetupReview>;

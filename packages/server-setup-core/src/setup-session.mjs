@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { performance } from "node:perf_hooks";
 import {
+  readServerSetupReview,
   sameServerSetupReview,
   validateServerSetupReview,
 } from "./runtime-review.mjs";
@@ -83,7 +84,7 @@ export function createServerSetupSession(host, options = {}) {
       if (installed === null) {
         await exclusive(async () => {
           try {
-            installed = validateServerSetupReview(await host.current());
+            installed = readServerSetupReview(await host.current());
           } catch {
             throw new ServerSetupSessionError("HOST_UNAVAILABLE");
           }
@@ -109,8 +110,7 @@ export function createServerSetupSession(host, options = {}) {
           )
             throw new Error("Owner preparation requires an existing host");
           if (options.patch) {
-            if (!installed)
-              installed = validateServerSetupReview(await host.current());
+            installed ??= readServerSetupReview(await host.current());
             candidate = patchServerSetupReview(
               installed,
               input,
@@ -119,7 +119,13 @@ export function createServerSetupSession(host, options = {}) {
                 preserveOmittedIdle: true,
               },
             );
-          } else candidate = validateServerSetupReview(input);
+          } else {
+            const previous =
+              scope === "initial-prepared-host"
+                ? undefined
+                : (installed ?? readServerSetupReview(await host.current()));
+            candidate = validateServerSetupReview(input, { previous });
+          }
         } catch {
           throw new ServerSetupSessionError("INVALID_REVIEW");
         }
@@ -147,7 +153,7 @@ export function createServerSetupSession(host, options = {}) {
           if (
             options.patch &&
             current &&
-            !sameServerSetupReview(installed, current)
+            !sameServerSetupReview(installed, current, { snapshots: true })
           )
             throw new ServerSetupSessionError("SETTINGS_CHANGED");
           pendingReview = candidate;

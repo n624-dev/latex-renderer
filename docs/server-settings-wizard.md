@@ -328,7 +328,7 @@ transaction result. Failure returns `ok: false` and `error.code` and
 |    0 | Success                      | Apply, unchanged, status, or completed recovery                                                                         |
 |    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER` |
 |    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`, `OIDC_SECRET_REQUIRED`                            |
-|    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`                                                                                |
+|    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`, `HOST_INVENTORY_UNAVAILABLE`                                                                                |
 |    5 | Recovery required            | `RECOVERY_REQUIRED`                                                                                                     |
 
 After an interrupted apply, inspect `config status` before retrying. Pending
@@ -434,7 +434,8 @@ row, use `server config get KEY`. Qualify duplicate keys by file, for example
 overridden by the latter file for systemd consumers. The inventory resolves the
 managed on-disk configuration and SQLite overrides at read time. It redacts
 credential values and references and identifies profiles that could not be
-read safely. Custom service drop-ins and externally supplied deployment
+read safely. On older server releases without inventory support, list and get
+return `HOST_INVENTORY_UNAVAILABLE`. Custom service drop-ins and externally supplied deployment
 environments require inspection on the host.
 
 Source tree cache, Draft work cache, Draft supersede, artifact and history

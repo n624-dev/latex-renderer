@@ -1,3 +1,4 @@
+import { supplementalInventory } from "../deploy/scripts/server-settings-inventory.mjs";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -476,7 +477,7 @@ describe("non-interactive approval and secret channels", () => {
       }),
       installed: () => ({
         requireSetupIdle: vi.fn(),
-        readSetupHost: () => ({ current }),
+        readSetupHost: () => ({ current, inventory: supplementalInventory() }),
         setupApprovalKey: () => Buffer.alloc(32, 11),
         inspectSetupOperation: inspect,
       }),
@@ -570,6 +571,44 @@ describe("non-interactive approval and secret channels", () => {
       setting: { environment: "DATABASE_PATH", file: "backup.env" },
     });
   });
+
+  it.each([{ args: ["list"] }, { args: ["get", "ADMIN_API_WRITE_ENABLED"] }])(
+    "reports an inventory version mismatch with the previous release adapter for $args",
+    async ({ args }) => {
+      const current = initialServerSetupDefaults();
+      const output = vi.fn();
+      const readSetupHost = vi.fn(() => ({
+        current,
+        overrides: {},
+        configuredEnvironment: ["ADMIN_API_WRITE_ENABLED"],
+      }));
+      const context = {
+        authorized: true,
+        invokingUid: 0,
+        machineIdentity: () => "1".repeat(32),
+        state: () => ({
+          configured: true,
+          release: "previous-release",
+          preparation: null,
+        }),
+        installed: () => ({ readSetupHost }),
+      };
+      expect(
+        await runServerConfigCommand(["config", ...args], context, {
+          input: Readable.from([]),
+          output,
+        }),
+      ).toBe(4);
+      expect(readSetupHost).toHaveBeenCalledWith({ includeInventory: true });
+      expect(output).toHaveBeenCalledOnce();
+      expect(output.mock.lastCall?.[0]).toHaveProperty(
+        "error.code",
+        "HOST_INVENTORY_UNAVAILABLE",
+      );
+      expect(output.mock.lastCall?.[0]).not.toHaveProperty("setting");
+      expect(output.mock.lastCall?.[0]).not.toHaveProperty("settings");
+    },
+  );
 
   it("previews the same bounded backup schedule exposed to both wizards", async () => {
     const current = initialServerSetupDefaults();

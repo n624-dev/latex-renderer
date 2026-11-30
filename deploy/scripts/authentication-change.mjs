@@ -1,4 +1,5 @@
 import {
+  OPERATOR_SETTINGS,
   operatorSettingsEnvironment,
   operatorSettingValues,
 } from "../../packages/server-setup-core/src/operator-settings.mjs";
@@ -216,8 +217,8 @@ export function serverSetupChangeReview(
   input,
   preserveLegacyRendering = false,
 ) {
-  const review = validateServerSetupReview(input);
   const previous = importServerSetupReview(contents);
+  const review = validateServerSetupReview(input, { previous });
   if (
     previous.deployment.authentication.deployment.mode !==
     review.deployment.authentication.deployment.mode
@@ -389,7 +390,6 @@ function checkedJournal(value) {
   for (const text of [value.before, value.after]) {
     checkedEnvironment(text);
     productionAuthenticationPlan(parseEnvironmentFile(text));
-    if (value.format === 2) importServerSetupReview(text);
   }
   if (value.format === 3) {
     if (
@@ -416,15 +416,23 @@ function checkedJournal(value) {
         ownerPreparationUnits(value),
       );
   }
-  if (
-    value.format === 2 &&
-    serverSetupChangeReview(
-      value.before,
-      importServerSetupReview(value.after),
-      true,
-    ).after !== value.after
-  )
-    throw new Error("Invalid server setup recovery journal");
+  if (value.format === 2) {
+    const before = importServerSetupReview(value.before);
+    const after = importServerSetupReview(value.after);
+    const operator = { ...after.operator };
+    // Environment snapshots omit removed keys. Replay the explicit reset so
+    // the partial review does not inherit the setting from the old file.
+    for (const [name, field] of Object.entries(OPERATOR_SETTINGS))
+      if (
+        field.default === null &&
+        Object.hasOwn(before.operator ?? {}, name) &&
+        !Object.hasOwn(operator, name)
+      )
+        operator[name] = null;
+    const replay = serverSetupChangeReview(value.before, { ...after, operator }, true);
+    if (replay.after !== value.after)
+      throw new Error("Invalid server setup recovery journal");
+  }
   return value;
 }
 

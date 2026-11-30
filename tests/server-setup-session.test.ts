@@ -153,6 +153,30 @@ describe("common server setup session", () => {
     );
     expect(f.preview).toHaveBeenCalledTimes(1);
   });
+  it("rejects an out-of-range full review and permits preserving an installed legacy value", async () => {
+    const f = fixture();
+    const session = createServerSetupSession(f.host);
+    const submitted = {
+      ...model(),
+      operator: { jobHistoryRetentionDays: 36501 },
+    };
+    await expect(session.preview(submitted)).rejects.toThrow("INVALID_REVIEW");
+    expect(f.preview).not.toHaveBeenCalled();
+
+    f.current.mockReturnValue(
+      importServerSetupReview(env + "JOB_HISTORY_RETENTION_DAYS=36501\n"),
+    );
+    await expect(session.preview(submitted)).resolves.toMatchObject({
+      review: submitted,
+    });
+    await expect(
+      session.preview({
+        ...submitted,
+        operator: { jobHistoryRetentionDays: 36502 },
+      }),
+    ).rejects.toThrow("INVALID_REVIEW");
+  });
+
   it("does not invoke object getters or leak host errors", async () => {
     const f = fixture(),
       session = createServerSetupSession(f.host);

@@ -223,7 +223,9 @@ export function patchServerSetupReview(
         (Array.isArray(value) ? value : [value]).some(
           (item) => !definition.values.includes(item),
         )) ||
-      (definition.maximum !== undefined && value > definition.maximum) ||
+      (!name.startsWith("operator.") &&
+        definition.maximum !== undefined &&
+        value > definition.maximum) ||
       (definition.minimum !== undefined && value < definition.minimum)
     )
       throw new Error(`Invalid type or value for ${name}`);
@@ -352,7 +354,7 @@ export function patchServerSetupReview(
   const operator = { ...base.operator };
   for (const name of Object.keys(OPERATOR_SETTINGS))
     if (supplied(`operator.${name}`)) operator[name] = values[`operator.${name}`];
-  return validateServerSetupReview({
+  const candidate = {
     ...base,
     ...(Object.keys(operator).length ? { operator } : {}),
     deployment: {
@@ -385,6 +387,9 @@ export function patchServerSetupReview(
     ...(Object.keys(backupPreflight).length
       ? { backupPreflight: { ...base.backupPreflight, ...backupPreflight } }
       : {}),
+  };
+  return validateServerSetupReview(candidate, {
+    previous: scope === "initial" ? undefined : base,
   });
 }
 

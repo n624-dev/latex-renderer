@@ -28,7 +28,7 @@ import {
 import {
   importServerSetupReview,
   productionAuthenticationPlan,
-  serverSetupReviewEnvironment,
+  serverSetupDeploymentReviewEnvironment,
   isBrowserAuthenticationMethodEnabled,
   validateSetupOwnerRequest,
 } from "../../packages/server-setup-core/src/index.mjs";
@@ -145,7 +145,9 @@ export async function setupApprovalKey() {
 }
 
 function planFor(review) {
-  return productionAuthenticationPlan(serverSetupReviewEnvironment(review));
+  return productionAuthenticationPlan(
+    serverSetupDeploymentReviewEnvironment(review.deployment),
+  );
 }
 
 function ownerReady(review) {

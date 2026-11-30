@@ -2,7 +2,7 @@ import { validateServerSetupDeploymentReview } from "./deployment-review.mjs";
 import { serverSetupInitialOwnerPlan } from "./authentication-review.mjs";
 import { discoverServerOidcProvider } from "./oidc-discovery.mjs";
 import { SERVER_INGRESS_TLS_PATHS } from "./ingress-nginx.mjs";
-import { validateServerSetupReview } from "./runtime-review.mjs";
+import { readServerSetupReview } from "./runtime-review.mjs";
 import { profileRecord } from "./profile-shape.mjs";
 
 function checkedReview(input) {
@@ -18,7 +18,7 @@ function checkedReview(input) {
     "operator",
   ]);
   return record.format === 4
-    ? validateServerSetupReview(record)
+    ? readServerSetupReview(record)
     : validateServerSetupDeploymentReview(record);
 }
 

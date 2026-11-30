@@ -7,10 +7,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { promisify } from "node:util";
-import {
-  importServerSetupReview,
-  validateServerSetupReview,
-} from "../../packages/server-setup-core/src/index.mjs";
+import { importServerSetupReview } from "../../packages/server-setup-core/src/index.mjs";
 import { runServerSetupCui } from "./server-setup-cui.mjs";
 import {
   controlledServerSetupRelease,
@@ -132,7 +129,7 @@ export async function createPreparedServerSetupHost() {
       ? importServerSetupReview(journal.before)
       : (await readSetupHost()).current;
   }
-  validateServerSetupReview(await current());
+  await current();
   const host = createExistingSetupWizardHost(release, current);
   return Object.freeze({
     ...host,

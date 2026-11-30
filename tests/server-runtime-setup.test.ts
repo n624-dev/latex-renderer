@@ -7,6 +7,7 @@ import { loadResourceLimits } from "@latex-renderer/shared";
 import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
 import {
   importServerSetupReview,
+  patchServerSetupReview,
   importServerRuntimeReview,
   validateServerSetupReview,
   serverSetupReviewEnvironment,
@@ -815,6 +816,108 @@ describe("server setup runtime review", () => {
 });
 
 describe("coordinated authentication and runtime settings transaction", () => {
+  it.each(["reset", "reordered fields"] as const)(
+    "publishes and recovers the committed operator change for %s through the journal validator",
+    async (scenario) => {
+      const f = await fixture();
+      const installed = before + "DRAFT_PREVIEW_RETENTION_HOURS=12\n";
+      await writeFile(f.environmentPath, installed);
+      const current = importServerSetupReview(installed);
+      const operator =
+        scenario === "reset"
+          ? { draftPreviewRetentionHours: null }
+          : { adminApiWriteEnabled: false, artifactRetentionHours: 48 };
+      const prepared = serverSetupChangeReview(installed, {
+        ...current,
+        operator,
+      });
+      if (scenario === "reset")
+        expect(prepared.after).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
+      else
+        expect(prepared.after).toMatch(
+          /ARTIFACT_RETENTION_HOURS=48\nADMIN_API_WRITE_ENABLED=false\n/,
+        );
+
+      // Leave the real committed journal on disk, then validate it again as
+      // recovery would after a crash between commit and cleanup.
+      vi.spyOn(f.store, "clear").mockRejectedValueOnce(
+        new Error("fixture interrupted cleanup"),
+      );
+      await expect(
+        applyServerSetupChange(f.store, f.host, prepared.envelope),
+      ).rejects.toThrow("fixture interrupted cleanup");
+      expect(await f.store.environment()).toBe(prepared.after);
+      expect(await f.store.journal()).toMatchObject({
+        phase: "committed",
+        after: prepared.after,
+      });
+      await recoverAuthenticationChange(f.store, f.host);
+      expect(await f.store.environment()).toBe(prepared.after);
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
+
+  it("bounds new full and patch reviews and preserves an exact installed legacy value", async () => {
+    const f = await fixture();
+    const current = importServerSetupReview(before);
+    const invalid = {
+      ...current,
+      operator: { jobHistoryRetentionDays: 200_000_000 },
+    };
+    expect(() => validateServerSetupReview(invalid)).toThrow(
+      /JOB_HISTORY_RETENTION_DAYS/,
+    );
+    expect(() => serverSetupChangeReview(before, invalid)).toThrow(
+      /JOB_HISTORY_RETENTION_DAYS/,
+    );
+    expect(() =>
+      patchServerSetupReview(
+        current,
+        {
+          "operator.jobHistoryRetentionDays": 200_000_000,
+        },
+        "existing",
+      ),
+    ).toThrow(/JOB_HISTORY_RETENTION_DAYS/);
+
+    const installed = before.replace(
+      "JOB_HISTORY_RETENTION_DAYS=73",
+      "JOB_HISTORY_RETENTION_DAYS=36501",
+    );
+    const legacy = importServerSetupReview(installed);
+    expect(() => validateServerSetupReview(legacy)).toThrow(
+      /JOB_HISTORY_RETENTION_DAYS/,
+    );
+    expect(() =>
+      serverSetupChangeReview(installed, {
+        ...legacy,
+        operator: { jobHistoryRetentionDays: 36502 },
+      }),
+    ).toThrow(/JOB_HISTORY_RETENTION_DAYS/);
+    const prepared = serverSetupChangeReview(
+      installed,
+      patchServerSetupReview(
+        legacy,
+        {
+          "operator.jobHistoryRetentionDays": 36501,
+          "operator.adminApiWriteEnabled": false,
+        },
+        "existing",
+      ),
+    );
+    await writeFile(f.environmentPath, installed);
+    const applied = await applyServerSetupChange(
+      f.store,
+      f.host,
+      prepared.envelope,
+    );
+    expect(applied.operator).toMatchObject({
+      jobHistoryRetentionDays: 36501,
+      adminApiWriteEnabled: false,
+    });
+    expect(await f.store.journal()).toBeNull();
+  });
+
   it("preserves full private env, sandbox and retention settings and exposes only a hash-bound review", () => {
     const prepared = serverSetupChangeReview(before, candidate());
     expect(prepared.after).toContain("# operator annotation");

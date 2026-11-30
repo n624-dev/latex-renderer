@@ -73,6 +73,10 @@ const errorClasses = {
     4,
     "Another host operation is running. Check status before retrying.",
   ],
+  HOST_INVENTORY_UNAVAILABLE: [
+    4,
+    "The installed server release does not provide an effective settings inventory. Update the server release before using config list or get.",
+  ],
   OPERATION_FAILED: [
     4,
     "Setup failed. Check server config status and the local service state before retrying.",
@@ -602,6 +606,8 @@ async function execute(parsed, context, input, phase) {
         }
       : await api.readSetupHost({ includeInventory: action === "list" || action === "get" });
   if (action === "list" || action === "get") {
+    if (scope !== "initial" && !Array.isArray(base.inventory))
+      fail("HOST_INVENTORY_UNAVAILABLE");
     const settings = setupSettingsView(
       base.current,
       base.overrides,
