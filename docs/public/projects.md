@@ -2,7 +2,7 @@
 slug: projects
 category: プロジェクト
 title: TeX ファイルと ZIP の準備
-description: 送信対象、制限、LuaLaTeX向けの最小構成を説明します。
+description: 送信対象、制限、エンジン別のテンプレートと書誌設定を説明します。
 navOrder: 50
 updated: "2026-11-22"
 since: "v1.0.0"
@@ -39,6 +39,34 @@ project/
 ```
 
 利用可能なパッケージとフォントは、[レンダリング環境](/app/environment/)の画面から検索できます（デプロイ時に実際の Renderer コンテナから生成される一覧で、Remote MCP の環境検索と共通です）。不足するパッケージ等があった場合は、`compile.log` のメッセージをサーバー管理者へ伝えてください。
+
+## エンジン別のテンプレートと書誌
+
+UTF-8 の `main.tex` で始めます。エディターの空の本文には `article` と
+`report` のテンプレートがあり、pLaTeX または upLaTeX を選ぶと
+`jsarticle` の日本語テンプレートも使えます。上の LuaLaTeX 用の
+`ltjsarticle` は日本語コレクションがある環境で使えます。
+
+| エンジン | 文書クラスの例 | フォント設定の例 | 従来の BibTeX 書誌 | `biblatex` の Biber 書誌 |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec` と `texgyrepagella-regular.otf` | BibTeX、`plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` または `\documentclass{report}` | `fontenc` の `T1` と `lmodern` | BibTeX、`plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec` と `texgyrepagella-regular.otf` | BibTeX、`plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | 日本語 Runtime のフォントマップ | upBibTeX、`jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | 日本語 Runtime のフォントマップ | pBibTeX、`jplain` | Biber |
+
+pLaTeX と upLaTeX には日本語コレクションが必要です。`fontspec` は
+LuaLaTeX と XeLaTeX で使用できます。表の例は UTF-8 で検証します。
+エディターで Shift_JIS や EUC-JP のファイルを編集する場合は、
+[UTF-8 のコピーの準備](/docs/web/#ブラウザーで文書を編集する)を参照してください。
+
+書誌の処理方法は文書で指定します。従来の書誌では `\bibliographystyle{plain}`
+（日本語の例では `jplain`）と `\bibliography{references}` を使います。
+Biber を使う場合は、プリアンブルに `\usepackage[backend=biber]{biblatex}` と
+`\addbibresource{references.bib}` を置き、本文に `\printbibliography` を
+置きます。どちらも `\cite{sample}` と、対応する項目を含む `.bib` を用意します。
+表の組み合わせは、Renderer のイメージ CI で解決済みの引用と書誌を確認する
+代表例です。
 
 ## 保存Projectと改訂
 
