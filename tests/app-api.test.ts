@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import yazl from "yazl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   artifactStoragePath,
   ProjectOperations,
@@ -58,20 +58,20 @@ describe("user Web application API", () => {
     ).toBe(0);
   });
 
-  it("serves single PDF ranges only to the owning user", async () => {
+  it("serves PDF ranges and nested SVG downloads to the owning user", async () => {
     const { app, database, root } = setup();
-    const post = (path: string, body: string) =>
+    const post = (path: string, body?: string) =>
       app.request("/app/api/v1" + path, {
         method: "POST",
         headers: mutation("user"),
-        body,
+        ...(body === undefined ? {} : { body }),
       });
     const created = await post("/projects", '{"displayName":"Range test"}');
     const { id } = (await conform("POST /projects", created, 201)) as {
       id: string;
     };
     const base = `/projects/${id}/draft`;
-    await conform("POST /projects/{id}/draft", await post(base, "{}"), 200);
+    await conform("POST /projects/{id}/draft", await post(base), 200);
     const queued = await post(base + "/preview", '{"version":1}');
     const { jobId } = (await conform(
       "POST /projects/{id}/draft/preview",
@@ -102,7 +102,9 @@ describe("user Web application API", () => {
     const path = artifactStoragePath(root, row);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content);
-    const url = `/app/api/v1/jobs/${jobId}/artifacts/result.pdf?disposition=inline`;
+    const artifactsUrl = `/app/api/v1/jobs/${jobId}/artifacts`;
+    const url = `${artifactsUrl}/result.pdf?disposition=inline`;
+    const operation = "GET /jobs/{id}/artifacts/{path}";
     const request = (range: string, ifRange?: string) =>
       app.request(url, {
         headers: {
@@ -121,13 +123,16 @@ describe("user Web application API", () => {
     expect(other.status).toBe(404);
     expect(other.headers.has("Content-Range")).toBe(false);
     const partial = await request("bytes=0-3");
-    await expect(
-      conform("GET /jobs/{id}/artifacts/{path}", partial, 206),
-    ).resolves.toEqual(content.subarray(0, 4));
+    await expect(conform(operation, partial, 206)).resolves.toEqual(
+      content.subarray(0, 4),
+    );
     expect(partial.status).toBe(206);
     expect(partial.headers.get("Accept-Ranges")).toBe("bytes");
     expect(partial.headers.get("Content-Range")).toBe("bytes 0-3/9");
     expect(partial.headers.get("Content-Length")).toBe("4");
+    expect(partial.headers.get("Content-Disposition")).toBe(
+      'inline; filename="result.pdf"',
+    );
     expect(partial.headers.get("Cache-Control")).toContain("no-store");
     expect(partial.headers.has("Content-Digest")).toBe(false);
     expect(partial.headers.get("Repr-Digest")).toBe(
@@ -142,7 +147,7 @@ describe("user Web application API", () => {
     expect(tail.status).toBe(206);
     expect(await tail.text()).toBe("test");
     const unsatisfied = await request("bytes=9-");
-    await conform("GET /jobs/{id}/artifacts/{path}", unsatisfied, 416);
+    await conform(operation, unsatisfied, 416);
     expect(unsatisfied.status).toBe(416);
     expect(unsatisfied.headers.get("Content-Range")).toBe("bytes */9");
     expect(await unsatisfied.text()).toBe("");
@@ -151,10 +156,141 @@ describe("user Web application API", () => {
       await request("bytes=0-1", '"stale"'),
     ]) {
       expect(full.headers.get("ETag")).toBe(`"sha256:${row.sha256}"`);
-      await expect(
-        conform("GET /jobs/{id}/artifacts/{path}", full, 200),
-      ).resolves.toEqual(content);
+      expect(full.headers.get("Content-Disposition")).toBe(
+        'inline; filename="result.pdf"',
+      );
+      await expect(conform(operation, full, 200)).resolves.toEqual(content);
     }
+
+    const svgPath = "svg/objects/math-000001.svg";
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const svgRow = {
+      ...row,
+      id: "artifact_nested_svg",
+      type: "svg",
+      relative_path: svgPath,
+      size: svg.length,
+      sha256: createHash("sha256").update(svg).digest("hex"),
+    };
+    database.artifacts.insert(svgRow);
+    const svgFile = artifactStoragePath(root, svgRow);
+    mkdirSync(dirname(svgFile), { recursive: true });
+    writeFileSync(svgFile, svg);
+
+    const download = (suffix: string, user: "user" | "other" = "user") =>
+      app.request(`${artifactsUrl}/${suffix}?disposition=inline`, {
+        headers: assertion(user),
+      });
+    const encodedPath = encodeURIComponent(svgPath);
+    for (const suffix of [svgPath, encodedPath]) {
+      const response = await download(suffix);
+      expect(response.headers.get("Content-Disposition")).toBe(
+        'attachment; filename="math-000001.svg"',
+      );
+      await expect(conform(operation, response, 200)).resolves.toEqual(svg);
+    }
+    await expect(
+      conform(operation, await download(encodedPath, "other"), 404),
+    ).resolves.toMatchObject({ error: { code: "JOB_NOT_FOUND" } });
+    for (const invalid of [
+      encodeURIComponent(encodedPath),
+      encodeURIComponent(`svg/../${svgPath}`),
+      encodeURIComponent(svgPath.replaceAll("/", "\\")),
+      encodeURIComponent(svgPath + "\0"),
+      `${encodedPath}%ZZ`,
+      `extra/artifacts/${svgPath}`,
+    ]) {
+      await expect(
+        conform(operation, await download(invalid), 404),
+        invalid,
+      ).resolves.toMatchObject({ error: { code: "ARTIFACT_NOT_FOUND" } });
+    }
+  });
+
+  it("replays fresh Source reservations for 10 minutes and revision renders for 24 hours", async () => {
+    const { app, database } = setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const initial = Date.now();
+    const post = (path: string, key: string, body?: string) =>
+      app.request("/app/api/v1" + path, {
+        method: "POST",
+        headers: { ...mutation("user"), "Idempotency-Key": key },
+        ...(body === undefined ? {} : { body }),
+      });
+    const reserve = () =>
+      post(
+        "/source-tickets",
+        "source-replay-window",
+        JSON.stringify({
+          size: 123,
+          sha256: "a".repeat(64),
+        }),
+      );
+    const sourceOperation = "POST /source-tickets";
+    const first = (await conform(sourceOperation, await reserve(), 201)) as {
+      sourceId: string;
+    };
+    const reservationDeadline = initial + 10 * 60_000;
+    vi.setSystemTime(reservationDeadline - 1);
+    await expect(
+      conform(sourceOperation, await reserve(), 200),
+    ).resolves.toMatchObject({
+      sourceId: first.sourceId,
+      uploadRequired: true,
+      expiresAt: new Date(reservationDeadline).toISOString(),
+    });
+    vi.setSystemTime(reservationDeadline);
+    const fresh = (await conform(sourceOperation, await reserve(), 201)) as {
+      sourceId: string;
+    };
+    expect(fresh.sourceId).not.toBe(first.sourceId);
+    database.raw
+      .prepare(
+        "UPDATE sources SET status='ready',paths_json='[\"main.tex\"]' WHERE id=?",
+      )
+      .run(fresh.sourceId);
+    const projects = new ProjectOperations(database);
+    const actor = { type: "user", id: "user_one", userId: "user_one" };
+    const project = projects.create(actor, "Replay window");
+    const revision = projects.attachRevision(actor, {
+      projectId: project.id,
+      sourceId: fresh.sourceId,
+      entrypoint: "main.tex",
+      displayName: "Original",
+      originalFilename: "source.zip",
+      outputs: ["pdf"],
+    });
+    const revisionPath = `/projects/${project.id}/revisions/${revision.id}`;
+    const render = () => post(`${revisionPath}/render`, "render-replay-window");
+    const renderOperation = "POST /projects/{id}/revisions/{revisionId}/render";
+    const original = (await conform(renderOperation, await render(), 201)) as {
+      jobId: string;
+    };
+    const renderDeadline = reservationDeadline + 24 * 60 * 60_000;
+    vi.setSystemTime(renderDeadline - 1);
+    await expect(
+      conform(renderOperation, await render(), 200),
+    ).resolves.toMatchObject({
+      jobId: original.jobId,
+    });
+    vi.setSystemTime(renderDeadline);
+    const list = () =>
+      app.request(`/app/api/v1${revisionPath}/jobs`, {
+        headers: assertion("user"),
+      });
+    const listOperation = "GET /projects/{id}/revisions/{revisionId}/jobs";
+    await expect(
+      conform(listOperation, await list(), 200),
+    ).resolves.toMatchObject({
+      items: [{ id: original.jobId }],
+    });
+    const duplicate = (await conform(renderOperation, await render(), 201)) as {
+      jobId: string;
+    };
+    expect(duplicate.jobId).not.toBe(original.jobId);
   });
 
   it("opens a blank draft, replaces it only at the confirmed version, and keeps previews in the editor", async () => {
@@ -267,8 +403,12 @@ describe("user Web application API", () => {
     expect(
       (await app.request(base, { method: "POST", headers, body: "{}" })).status,
     ).toBe(200);
-    const text = "% Japanese draft test\n".repeat(4000);
-    const upload = (user: "user" | "other") =>
+    const text = "% 日本語 Draft\n".repeat(4000);
+    const operation = "PUT /projects/{id}/draft/file/content";
+    const upload = (
+      user: "user" | "other",
+      contentHeaders: Record<string, string> = {},
+    ) =>
       app.request(
         `${base}/file/content?path=chapter.tex&version=1&size=${Buffer.byteLength(text)}`,
         {
@@ -276,15 +416,45 @@ describe("user Web application API", () => {
           headers: {
             ...mutation(user),
             "Content-Type": "text/plain; charset=utf-8",
+            ...contentHeaders,
           },
           body: text,
         },
       );
-    expect((await upload("other")).status).toBe(404);
-    expect((await upload("user")).status).toBe(200);
+    await conform(operation, await upload("other"), 404);
+    await expect(
+      conform(
+        operation,
+        await upload("user", { "Content-Type": "text/plain" }),
+        415,
+      ),
+    ).resolves.toMatchObject({ error: { code: "INVALID_REQUEST" } });
+    await expect(
+      conform(
+        operation,
+        await upload("user", { "Content-Length": String(text.length) }),
+        400,
+      ),
+    ).resolves.toMatchObject({ error: { code: "CONTENT_LENGTH_MISMATCH" } });
+    await conform(operation, await upload("user"), 200);
+    await conform(
+      operation,
+      await app.request(
+        `${base}/file/content?path=empty.txt&version=2&size=0`,
+        {
+          method: "PUT",
+          headers: {
+            ...headers,
+            "Content-Type": "application/octet-stream",
+            "Content-Length": "0",
+          },
+        },
+      ),
+      200,
+    );
     await expect(
       (
-        await app.request(`${base}/file?path=chapter.tex&version=2`, {
+        await app.request(`${base}/file?path=chapter.tex&version=3`, {
           headers: assertion("user"),
         })
       ).json(),
@@ -294,7 +464,7 @@ describe("user Web application API", () => {
         await app.request(`${base}/file`, {
           method: "PUT",
           headers,
-          body: JSON.stringify({ version: 2, path: "chapter.tex", text }),
+          body: JSON.stringify({ version: 3, path: "chapter.tex", text }),
         })
       ).status,
     ).toBe(413);
