@@ -8,6 +8,27 @@ export * from "./document-probe-fonts.js";
 export * from "./renderer-mcp.js";
 export * from "./renderer-relay.js";
 
+export const storageQuotaDiagnosticSchema = z.object({
+  storageQuota: z
+    .object({
+      requestedBytes: z.int().nonnegative(),
+      used: z.int().nonnegative(),
+      maximum: z.int().nonnegative(),
+      visible: z.object({
+        sourceBytes: z.int().nonnegative(),
+        outputBytes: z.int().nonnegative(),
+        legacyJobSourceBytes: z.int().nonnegative(),
+        reservedOutputBytes: z.int().nonnegative(),
+        previewReservationBytes: z.int().nonnegative(),
+        draftCacheBytes: z.int().nonnegative(),
+      }),
+    })
+    .optional(),
+  storageUsage: z.string().max(1024).optional(),
+  storageGuidance: z.string().max(2048),
+});
+export type StorageQuotaDiagnostic = z.infer<typeof storageQuotaDiagnosticSchema>;
+
 export const jobStatuses = [
   "reserved",
   "uploading",

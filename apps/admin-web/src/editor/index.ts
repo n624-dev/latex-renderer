@@ -475,16 +475,20 @@ export async function installEditor(
       showVersion();
       return true;
     } catch (error) {
-      conflicted =
-        (error as { code?: string } | null)?.code === "DRAFT_VERSION_CONFLICT";
-      const status = (error as { status?: number } | null)?.status;
+      const failure = error as { code?: string; status?: number } | null;
+      conflicted = failure?.code === "DRAFT_VERSION_CONFLICT";
+      const status = failure?.status;
       const retryable =
         !conflicted &&
         (status === undefined ||
           status === 408 ||
           status === 429 ||
           status >= 500);
-      if (retryable && saveRetries < maximumSaveRetries) {
+      if (
+        retryable &&
+        failure?.code !== "USER_STORAGE_QUOTA" &&
+        saveRetries < maximumSaveRetries
+      ) {
         retryDelay = Math.min(1000 * 2 ** saveRetries++, 8000);
         schedule();
       }

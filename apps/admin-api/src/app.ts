@@ -1,4 +1,7 @@
-import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
+import {
+  localizedDiagnostic,
+  localizedStorageQuotaDetails,
+} from "@latex-renderer/shared/diagnostic-locale";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -44,6 +47,7 @@ export function createAdminApp(deps: AdminDependencies): Hono {
   });
   app.onError((error, c) => {
     const safe = safeError(error);
+    const language = c.req.header("Accept-Language");
     if (safe.status === 503 && safe.code.startsWith("PREVIEW_"))
       c.header("Retry-After", "2");
     console.error(
@@ -57,10 +61,8 @@ export function createAdminApp(deps: AdminDependencies): Hono {
       {
         error: {
           code: safe.code,
-          message: localizedDiagnostic(
-            safe.message,
-            c.req.header("Accept-Language"),
-          ),
+          message: localizedDiagnostic(safe.message, language),
+          details: localizedStorageQuotaDetails(error, language),
           ...publicPreviewErrorDetails(error),
         },
       },

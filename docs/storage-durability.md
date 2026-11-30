@@ -64,10 +64,17 @@ each parent whose change needs to survive a crash. [Linux fsync](https://man7.or
   directories before renaming the candidate to a generation-specific output
   directory. It then syncs the destination ancestors through `STORAGE_ROOT`
   before the lease-fenced DB transaction publishes artifact rows and Job or stage
-  state. A file can be present on disk before publication. Only a committed row
-  selects a downloadable generation. Stale-lease recovery can remove the
-  unpublished generation after confirming the writer has stopped.
-  [Worker publication](../apps/renderer-worker/src/job-processor.ts), [Staged publication](../apps/renderer-worker/src/staged-job-processor.ts), [Recovery](../apps/renderer-worker/src/recovery.ts)
+  state. On-demand previews use the same ordering. A file can be present on disk
+  before publication. Only a committed row selects a downloadable generation.
+  Stale-lease recovery can remove the unpublished generation after confirming
+  the writer has stopped.
+  [Worker publication](../apps/renderer-worker/src/job-processor.ts), [Staged publication](../apps/renderer-worker/src/staged-job-processor.ts), [Preview publication](../apps/renderer-worker/src/preview-processor.ts), [Recovery](../apps/renderer-worker/src/recovery.ts)
+- **PDF inspection reports.** The Worker saves reports for Job PDFs in SQLite.
+  For an attached PDF, it syncs the staged report, renames it into the private
+  upload directory, and syncs the destination ancestors through `STORAGE_ROOT`
+  before committing the inspection as `ready`. Recovery removes an unpublished
+  report before making an interrupted request eligible for retry.
+  [PDF inspection](../apps/renderer-worker/src/pdf-inspection.ts)
 - **Runtime activation.** The Image Manager writes each replacement to a
   sibling temporary file, syncs it, renames it, and syncs its parent. It makes
   `activation-journal.json` durable before changing `renderer.env`. After any
@@ -144,14 +151,14 @@ counts, sizes, and writer load.
 
 ## Recovery coverage
 
-The merged Source and Worker PDF tests inject errors and stop processes at
-write, file sync, rename, directory sync, and commit boundaries. They check
-recovery before commit and file/row consistency after commit. The Runtime tests
-model the loss of unsynced changes at journal, env, state, and unlink boundaries,
-and exercise errors and ambiguous recovery. The full file/DB fault matrix covers
-the ordinary Source and Worker PDF paths. A job-backed Source also has a
-rename-stop case. The legacy direct Job path and other Worker publishers are
-outside this fault matrix.
+The publication tests inject errors and stop processes at write, file sync,
+rename, directory sync, and commit boundaries for ordinary Source uploads,
+legacy direct Job uploads, Worker PDF and staged SVG artifacts, on-demand
+previews, and attached-PDF inspection reports. They exercise recovery before
+commit and verify files referenced by committed rows after a stop. A job-backed
+Source also has a rename-stop case. The Runtime tests model the loss of unsynced
+changes at journal, env, state, and unlink boundaries and exercise errors and
+ambiguous recovery.
 [Source tests](../tests/source-sharing.test.ts), [Worker tests](../tests/renderer-artifact-publication-faults.test.ts), [Runtime tests](../tests/runtime-activation-journal.test.ts)
 
 ### Physical power-loss validation (outstanding)

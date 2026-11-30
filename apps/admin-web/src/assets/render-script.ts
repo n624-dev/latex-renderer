@@ -608,6 +608,17 @@ export function parseJobArtifact(
   };
 }
 
+export function storageDiagnosticMessage(
+  message: string,
+  details: unknown,
+): string {
+  if (typeof details !== "object" || details === null) return message;
+  const { storageUsage, storageGuidance } = details as Record<string, unknown>;
+  return [message, storageUsage, storageGuidance]
+    .filter((text) => typeof text === "string" && text.length > 0)
+    .join(" ");
+}
+
 export async function responseError(response: Response): Promise<Error> {
   let code = "HTTP_ERROR";
   let message = `サーバーがHTTP ${response.status}を返しました。`;
@@ -619,6 +630,11 @@ export async function responseError(response: Response): Promise<Error> {
         const record = error as Record<string, unknown>;
         if (typeof record.code === "string") code = record.code;
         if (typeof record.message === "string") message = record.message;
+        if (
+          code === "USER_STORAGE_QUOTA" ||
+          record.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
+        )
+          message = storageDiagnosticMessage(message, record.details);
       }
     }
   } catch {
@@ -1209,8 +1225,14 @@ export function installRenderWorkflow(
     generation = 0,
     targetsReady = false,
     running = false;
-  const fetcher = globalThis.fetch.bind(globalThis),
-    origin = globalThis.location.origin,
+  const fetcher: RenderFetch = (input, init) => {
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    headers.set("Accept-Language", document.documentElement.lang || "en");
+    return globalThis.fetch(input, { ...init, headers });
+  };
+  const origin = globalThis.location.origin,
     renderTargets = fetchAdminRenderTargets(fetcher, origin),
     sleep = (ms: number) =>
       new Promise((resolve) => globalThis.setTimeout(resolve, ms));

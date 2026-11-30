@@ -15,7 +15,15 @@ paths:
       summary: Check Gateway availability
       security: []
       responses:
-        "200": { description: Gateway is available }
+        "200":
+          description: Gateway is available
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { const: ok }
         "503": { description: Service is temporarily unavailable }
     head:
       summary: Check Gateway availability without a response body
@@ -53,7 +61,17 @@ paths:
               properties:
                 displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
       responses:
-        "201": { description: Project ID created }
+        "201":
+          description: Project ID created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string, pattern: "^project_[a-f0-9]{32}$" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -340,7 +358,14 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     get:
       summary: Read logical storage usage and account quota
-      description: Requires the render:project:read scope and ownership of the Project.
+      description: >-
+        Requires the render:project:read scope and ownership of the Project.
+        Project Source bytes include saved revisions, the current Draft and
+        retained Job inputs. A Source is counted once per Project. Its
+        attribution lists owner-visible revisions, Drafts, and Jobs with direct
+        or pinned Draft input references. The list may be truncated while totals
+        still cover the whole Project. Account quotaUsedBytes includes internal
+        accounting excluded from visible totalBytes. Physical bytes are unmeasured.
       security: [{ renderApiKey: [] }]
       responses:
         "200": { description: Project and user storage totals in bytes }
@@ -495,9 +520,34 @@ paths:
       security: [{ renderApiKey: [] }]
       responses:
         "200":
-          {
-            description: Shared draft metadata or a null draft when none exists,
-          }
+          description: Shared draft metadata or a null draft when none exists
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [draft]
+                properties:
+                  draft:
+                    type: [object, "null"]
+                    required: [projectId, baseRevisionId, version, entrypoint, engine, outputs, files, createdAt, updatedAt]
+                    properties:
+                      projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
+                      baseRevisionId: { type: [string, "null"], pattern: "^revision_[a-f0-9]{32}$" }
+                      version: { type: integer, minimum: 1 }
+                      entrypoint: { $ref: "#/components/schemas/DraftPath" }
+                      engine: { type: string }
+                      outputs: { $ref: "#/components/schemas/RenderOutputs" }
+                      files:
+                        type: array
+                        items:
+                          type: object
+                          required: [path, sourceId, sourcePath]
+                          properties:
+                            path: { $ref: "#/components/schemas/DraftPath" }
+                            sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+                            sourcePath: { $ref: "#/components/schemas/DraftPath" }
+                      createdAt: { type: string, format: date-time }
+                      updatedAt: { type: string, format: date-time }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/draft/file:
@@ -877,6 +927,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SourceTicketResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
   /api/v1/render-tickets:
     post:
@@ -939,7 +992,24 @@ paths:
       description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
       responses:
-        "200": { description: Successful operation }
+        "200":
+          description: Authoring profiles and runtime verification state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profiles]
+                properties:
+                  profiles:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, state, runtimeDigest, fixtureSha256]
+                      properties:
+                        id: { type: string }
+                        state: { type: string, enum: [verified_tagged_fixture, not_checked] }
+                        runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+                        fixtureSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/environment/packages/check:
     post:
@@ -1014,7 +1084,11 @@ paths:
   /api/v1/environment/requirements/check:
     post:
       summary: Check document requirements
-      description: Requires the render:create scope.
+      description: >-
+        Requires the render:create scope. With revision.inspectEntrypoint, the
+        response lists literal candidates and reports unresolved commands as
+        unknown in sourceCandidates.unknownRequirements with their line and
+        reason. The inspection is bounded to the saved entrypoint.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -1244,7 +1318,23 @@ paths:
           name: cursor
           schema: { type: string, minLength: 1, maxLength: 1024 }
       responses:
-        "200": { description: Inspection state and report when available }
+        "200":
+          description: Inspection state and report when available
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, revisionId, pdfSha256, generation, inspectorVersion, expiresAt, state, errorCode, report]
+                properties:
+                  jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+                  revisionId: { type: [string, "null"], pattern: "^revision_[a-f0-9]{32}$" }
+                  pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+                  generation: { type: [integer, "null"], minimum: 0 }
+                  inspectorVersion: { type: integer, minimum: 1 }
+                  expiresAt: { type: string, format: date-time }
+                  state: { type: string, enum: [not_requested, queued, running, ready, failed] }
+                  errorCode: { type: [string, "null"] }
+                  report: { type: [object, "null"] }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -1306,6 +1396,7 @@ paths:
                 properties:
                   jobTicket: { type: string }
                   expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -1525,6 +1616,8 @@ components:
       required: [jobId, jobTicket, expiresAt]
       properties:
         jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+        uploadTicket: false
+        uploadUrl: false
         jobTicket: { type: string }
         expiresAt: { type: string, format: date-time }
     Error:

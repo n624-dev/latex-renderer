@@ -199,6 +199,54 @@ afterEach(async () => {
 });
 
 describe("local MCP v2", () => {
+  it("includes quota recovery in authoring tool text responses", async () => {
+    const message = "User storage quota is exhausted";
+    const details = {
+      storageQuota: {
+        requestedBytes: 12,
+        used: 20,
+        maximum: 30,
+        visible: {
+          sourceBytes: 20,
+          outputBytes: 0,
+          legacyJobSourceBytes: 0,
+          reservedOutputBytes: 0,
+          previewReservationBytes: 0,
+          draftCacheBytes: 0,
+        },
+      },
+      storageUsage: "Quota usage is 20 of 30 bytes. Source archives 20.",
+      storageGuidance: "Waiting alone will not free referenced Source archives.",
+    };
+    const connection = await connect({
+      ...operations,
+      runAuthoringOperation: () =>
+        Promise.reject(new AppError("USER_STORAGE_QUOTA", message, 429, details)),
+    });
+    await expect(
+      connection.request("tools/call", {
+        name: "render_project_draft",
+        arguments: { projectId, version: 1 },
+      }),
+    ).resolves.toMatchObject({
+      isError: true,
+      structuredContent: {
+        error: {
+          code: "USER_STORAGE_QUOTA",
+          message,
+          details: { storageQuota: details.storageQuota },
+        },
+      },
+      content: [
+        {
+          type: "text",
+          text: expect.stringContaining(
+            `${message}\n${details.storageUsage}\n${details.storageGuidance}\nget_project_storage_usage · plan_project_revision_cleanup`,
+          ) as unknown,
+        },
+      ],
+    });
+  });
   it("requests expanded manifest evidence without adding query parameters", async () => {
     const renderer = new RendererClient("https://renderer.example.test", secret);
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
@@ -263,6 +311,59 @@ describe("local MCP v2", () => {
     } finally {
       fetch.mockRestore();
     }
+  });
+
+  it("reports unknown requirements and truncation in Local MCP entrypoint checks", async () => {
+    const unknownRequirements = [
+      {
+        state: "unknown",
+        command: "\\input",
+        line: 2,
+        reason: "dynamic_argument",
+      },
+    ];
+    const server = await connect({
+      ...operations,
+      runAuthoringOperation: () =>
+        Promise.resolve({
+          version: 1,
+          runtimeDigest: null,
+          engine: "lualatex",
+          engineState: "not_checked",
+          inventoryVersion: null,
+          requirementFingerprint: "d".repeat(64),
+          revision: {
+            projectId,
+            revisionId,
+            sourceId,
+            sourceSha256: "e".repeat(64),
+          },
+          sourceCandidates: {
+            path: "main.tex",
+            sha256: "f".repeat(64),
+            coverage: "literal_entrypoint_declarations",
+            items: [],
+            unknownRequirements,
+            truncated: true,
+          },
+          items: [],
+        }),
+    });
+    const result = await server.request("tools/call", {
+      name: "check_document_requirements",
+      arguments: {
+        engine: "lualatex",
+        revision: { projectId, revisionId, inspectEntrypoint: true },
+      },
+    });
+    expect(result).toHaveProperty(
+      "structuredContent.result.sourceCandidates.unknownRequirements",
+      unknownRequirements,
+    );
+    expect(result).toHaveProperty(
+      "content.0.text",
+      "Unknown entrypoint requirements (1) are listed in sourceCandidates.unknownRequirements. Entrypoint inspection was truncated.",
+    );
   });
 
   it("serves a scoped operation report and preserves older capability responses", async () => {

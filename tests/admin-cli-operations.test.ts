@@ -544,7 +544,8 @@ it("previews and confirms backup retention through the admin API", async () => {
       }
       return Promise.resolve(Response.json(value));
     };
-    await import(cli);
+    const { runAdminCli } = await import(cli);
+    process.exitCode = await runAdminCli();
   `;
   const fixtureUrl = new URL(
     "data:text/javascript," + encodeURIComponent(fixture),

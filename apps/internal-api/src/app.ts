@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { AppError, safeError } from "@latex-renderer/shared";
+import {
+  localizedDiagnostic,
+  localizedStorageQuotaDetails,
+} from "@latex-renderer/shared/diagnostic-locale";
 import { createInternalV1Router } from "./routes.js";
 import type { InternalApiDependencies } from "./types.js";
 export type { InternalApiDependencies } from "./types.js";
@@ -38,7 +42,21 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         currentVersion >= 0)
         ? { currentVersion }
         : {};
-    return c.json({ error: { code, message, ...recovery } }, status as 400);
+    const language = c.req.header("Accept-Language");
+    return c.json(
+      {
+        error: {
+          code,
+          message:
+            code === "USER_STORAGE_QUOTA"
+              ? localizedDiagnostic(message, language)
+              : message,
+          details: localizedStorageQuotaDetails(error, language),
+          ...recovery,
+        },
+      },
+      status as 400,
+    );
   });
   app.notFound((c) =>
     c.json({ error: { code: "NOT_FOUND", message: "Route not found" } }, 404),

@@ -247,7 +247,24 @@ async function fixture(beforeSession?: (page: Page) => Promise<void>) {
         key: request.headers()["idempotency-key"],
       });
       if (state.ticketError) {
-        await json({ error: { code: state.ticketError } }, 503);
+        const quota = state.ticketError === "USER_STORAGE_QUOTA";
+        await json(
+          {
+            error: {
+              code: state.ticketError,
+              ...(quota
+                ? {
+                    message: "User storage quota is exhausted",
+                    details: {
+                      storageUsage: "Quota usage is 12 of 12 bytes. Source archives 12.",
+                      storageGuidance: "Waiting alone will not free referenced Source archives.",
+                    },
+                  }
+                : {}),
+            },
+          },
+          quota ? 429 : 503,
+        );
         return;
       }
       if (
@@ -1469,6 +1486,28 @@ describe("App render in the selected browser", () => {
       expect(errors).toEqual([]);
     },
   );
+
+  it("shows quota usage, cleanup guidance and a History link without retrying admission", async () => {
+    const { page, state, errors } = await fixture();
+    state.ticketError = "USER_STORAGE_QUOTA";
+    await fastTimers(page);
+    await page.locator("#app-files").setInputFiles(tex("quota.tex"));
+    await ready(page);
+    await start(page).click();
+    await ready(page);
+    const message = page.locator("#app-error");
+    expect(await message.textContent()).toContain(
+      "User storage quota is exhausted Quota usage is 12 of 12 bytes. Source archives 12.",
+    );
+    expect(await message.textContent()).toContain(
+      "Waiting alone will not free referenced Source archives.",
+    );
+    expect(await message.locator("a").getAttribute("href")).toBe(
+      "/app/history/",
+    );
+    expect(state.requests).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
 
   it("does not admit more queued Jobs after status tracking is exhausted", async () => {
     const { page, state, errors } = await fixture();

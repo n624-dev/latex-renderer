@@ -13,6 +13,7 @@ import {
   resourceWaitLabel,
   runBoundedBatch,
   sha256Hex,
+  storageDiagnosticMessage,
   uploadSourceZip,
   zipSingleTex,
 } from "./render-script.js";
@@ -97,10 +98,12 @@ async function json(
       });
     try {
       const body = (await response.json()) as {
-        error?: { code?: string; message?: string };
+        error?: { code?: string; message?: string; details?: unknown };
       };
       code = body.error?.code ?? code;
       message = body.error?.message ?? message;
+      if (code === "USER_STORAGE_QUOTA")
+        message = storageDiagnosticMessage(message, body.error?.details);
     } catch {
       // Use the safe status message.
     }
@@ -142,6 +145,14 @@ function friendly(error: unknown): { message: string; detail: string } {
 function showError(error: unknown) {
   const output = document.querySelector<HTMLElement>("#app-error");
   if (!output) return;
+  const value = error as { code?: string; message?: string } | null;
+  if (value?.code === "USER_STORAGE_QUOTA" && value.message) {
+    const history = document.createElement("a");
+    history.href = "/app/history/";
+    history.textContent = appMessage("history");
+    output.replaceChildren(document.createTextNode(`${value.message} `), history);
+    return;
+  }
   const shown = friendly(error);
   output.replaceChildren(document.createTextNode(shown.message));
   if (shown.detail) {
@@ -441,7 +452,10 @@ function artifactButton(
         let response!: Response;
         for (let attempt = 0; attempt < 5; attempt++) {
           response = await fetcher(url, {
-            headers: { Authorization: `Bearer ${access.jobTicket}` },
+            headers: {
+              Authorization: `Bearer ${access.jobTicket}`,
+              "Accept-Language": appLanguage(),
+            },
             cache: "no-store",
             signal: AbortSignal.timeout(15000),
           });
@@ -453,6 +467,23 @@ function artifactButton(
         if (!response.ok) {
           if (recovery && response.status === 409)
             await tracker.get().then(recovery.update, () => {});
+          if (lazyPage && response.status === 409) {
+            const body = (await response.json().catch(() => null)) as {
+              error?: {
+                previewErrorCode?: string;
+                message?: string;
+                details?: unknown;
+              };
+            } | null;
+            if (
+              body?.error?.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED" &&
+              typeof body.error.message === "string"
+            )
+              throw Object.assign(
+                new Error(storageDiagnosticMessage(body.error.message, body.error.details)),
+                { code: "USER_STORAGE_QUOTA" },
+              );
+          }
           throw new Error(
             appMessage("couldNotDownloadArtifactHttpStatus", {
               status: response.status,

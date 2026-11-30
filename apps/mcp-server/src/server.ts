@@ -1,5 +1,6 @@
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { AppError } from "@latex-renderer/shared";
+import type { StorageQuotaDiagnostic } from "@latex-renderer/contracts";
 import { mcpText } from "./mcp-messages.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -378,6 +379,20 @@ function registerAuthoringTools(
                   )
                   .join("\n")
               : undefined;
+          const sourceInspection =
+            structuredContent.operation === "check_document_requirements"
+              ? structuredContent.result?.sourceCandidates
+              : undefined;
+          const unknownCount =
+            sourceInspection?.unknownRequirements?.length ?? 0;
+          const requirementsSummary = [
+            ...(unknownCount > 0
+              ? [`Unknown entrypoint requirements (${unknownCount}) are listed in sourceCandidates.unknownRequirements.`]
+              : []),
+            ...(sourceInspection?.truncated
+              ? ["Entrypoint inspection was truncated."]
+              : []),
+          ].join(" ");
           return {
             content: [
               {
@@ -400,7 +415,8 @@ function registerAuthoringTools(
                         }),
                         diff.text,
                       ].join("\n")
-                    : pageStates ?? `${definition.title} completed.`,
+                    : (pageStates ??
+                      (requirementsSummary || `${definition.title} completed.`)),
               },
               ...(connection === undefined
                 ? []
@@ -430,7 +446,9 @@ function registerAuthoringTools(
             content: [
               {
                 type: "text" as const,
-                text: `${definition.title} failed (${failure.error.code}).`,
+                text: failure.error.code === "USER_STORAGE_QUOTA"
+                  ? storageQuotaSummary(failure.error)
+                  : `${definition.title} failed (${failure.error.code}).`,
               },
             ],
             isError: true,
@@ -698,6 +716,8 @@ async function runTool(
 function shortSummary(output: McpToolOutput): string {
   if (!output.success) {
     const error = output.error;
+    if (error && (error.code === "USER_STORAGE_QUOTA" || error.details))
+      return storageQuotaSummary(error);
     const summary = `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`;
     if (error?.jobId)
       return `${summary} The server Job was not canceled by this client. Call get_render_status with jobId ${error.jobId} (last observed status: ${error.lastStatus ?? "unknown"}).`;
@@ -756,6 +776,18 @@ function shortSummary(output: McpToolOutput): string {
         value: output.result?.jobId ?? "render job",
       });
   }
+}
+
+function storageQuotaSummary(error: {
+  message: string;
+  details?: StorageQuotaDiagnostic | undefined;
+}): string {
+  return [
+    error.message,
+    error.details?.storageUsage,
+    error.details?.storageGuidance,
+    "get_project_storage_usage · plan_project_revision_cleanup",
+  ].filter(Boolean).join("\n");
 }
 
 function outputStageLabel(

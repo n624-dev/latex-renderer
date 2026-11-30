@@ -5,6 +5,10 @@ import type {
   PdfSheetQuery,
 } from "@latex-renderer/contracts";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  localizedDiagnostic,
+  localizedStorageQuotaDetails,
+} from "@latex-renderer/shared/diagnostic-locale";
 import type {
   RemoteMcpIdentity,
   RemoteRenderService,
@@ -123,9 +127,12 @@ function toolFailure(
   const safe = safeError(error),
     message = attachmentErrorMessages.get(safe.code),
     details = error instanceof AppError ? error.details : undefined,
+    quota = localizedStorageQuotaDetails(error, identity.locale),
     structuredError = {
       ...safe,
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
+      ...(quota && { message: localizedDiagnostic(safe.message, identity.locale) }),
+      ...(quota?.storageQuota && { details: { storageQuota: quota.storageQuota } }),
       ...(typeof details?.retryAfterSeconds === "number"
         ? { retryAfterSeconds: details.retryAfterSeconds }
         : {}),
@@ -151,7 +158,12 @@ function toolFailure(
     isError: true,
     ...authenticationFailure(identity, safe),
     structuredContent: output,
-    content: modelReadableFailure(identity.locale, operation, structuredError),
+    content: modelReadableFailure(
+      identity.locale,
+      operation,
+      structuredError,
+      quota,
+    ),
   };
 }
 

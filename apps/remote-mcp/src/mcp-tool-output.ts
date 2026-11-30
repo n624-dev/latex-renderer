@@ -89,8 +89,8 @@ export function modelReadableContent(
       const project = recordField(result, "project"),
         user = recordField(result, "user");
       return textContent([
-        `This Project attributes ${numberField(project, "sourceCount")} Source archives totaling ${numberField(project, "sourceBytes")} bytes. Each archive counts once per Project and once in account Source bytes, even if several revisions or Drafts use it. Project totals can overlap.`,
-        "See sourceAttribution in structuredContent for the saved revisions and current Drafts that use each archive across your active Projects.",
+        `This Project attributes ${numberField(project, "sourceCount")} Source archives totaling ${numberField(project, "sourceBytes")} bytes. Each archive counts once per Project and once in account Source bytes, even if several revisions, Drafts or Jobs use it. Project totals can overlap.`,
+        "See sourceAttribution in structuredContent for owner-visible saved revisions, current Drafts, and Jobs retaining each archive. A Job may retain a direct Source or pin it as a Draft preview input.",
         ...(project.sourceAttributionTruncated === true
           ? [
               "The reference list is partial. Source counts and bytes cover the whole Project.",
@@ -98,6 +98,7 @@ export function modelReadableContent(
           : []),
         `This Project uses ${numberField(project, "outputBytes")} artifact bytes, with ${numberField(project, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(project, "previewReservationBytes")} for previews.`,
         `The account has ${numberField(user, "outputBytes")} visible artifact bytes, with ${numberField(user, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(user, "previewReservationBytes")} for previews. Visible logical usage is ${numberField(user, "totalBytes")} bytes and the configured quota is ${numberField(user, "quotaBytes")} bytes. Physical disk usage is unmeasured.`,
+        `Quota checks use ${numberField(user, "quotaUsedBytes")} logical bytes, which include internal accounting such as expanded Source cache reservations. Use plan_project_revision_cleanup for protection reasons and a release estimate for selected revisions.`,
       ]);
     }
     case "protect_project_revision":
@@ -107,6 +108,7 @@ export function modelReadableContent(
     case "plan_project_revision_cleanup":
       return textContent([
         `Plan hash: ${stringField(result, "planHash")}. Estimated Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+        "The latest, adopted, explicitly protected, reviewed and Draft-origin revisions are kept. linked_job means a Job history record still references the revision, even if its artifacts are gone. Shared Source archives can remain after a revision is removed.",
         ...recordArray(result.entries).map(
           (item) =>
             `${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ") || "eligible"}.`,
@@ -504,7 +506,8 @@ export function modelReadableContent(
       return textContent([mcpText(locale, "renderPreviewReady")]);
     case "get_renderer_capabilities":
       return capabilitiesContent(locale, recordField(result, "capabilities"));
-    case "check_document_requirements":
+    case "check_document_requirements": {
+      const source = recordField(result, "sourceCandidates");
       return textContent([
         `Runtime: ${nullableString(result.runtimeDigest) ?? "unknown"}. Engine ${stringField(result, "engine")}: ${stringField(result, "engineState")}.`,
         ...(result.profileAssessment ? [`Profile assessment is ${stringField(recordField(result, "profileAssessment"), "state")}. See structuredContent for the evidence.`] : []),
@@ -512,8 +515,16 @@ export function modelReadableContent(
           (item) =>
             `${stringField(item, "kind")} ${quoted(stringField(item, "name"))}: ${stringField(item, "state")} (${stringField(item, "evidence")}).`,
         ),
+        ...recordArray(source.unknownRequirements).map(
+          (item) =>
+            `Entrypoint line ${numberField(item, "line")} has an unknown requirement from ${stringField(item, "command")} (${stringField(item, "reason")}).`,
+        ),
+        ...(source.truncated === true
+          ? ["Entrypoint inspection was truncated."]
+          : []),
         "Package loadability and OpenType MATH verification require a Runtime probe. Check structuredContent for missing characters and available styles.",
       ]);
+    }
     case "check_packages":
       return availabilityContent("Package", arrayField(result, "packages"));
     case "check_fonts":
@@ -554,7 +565,11 @@ export function modelReadableFailure(
     retryable?: boolean;
     currentVersion?: number | null;
   },
+  quota?: { storageUsage?: string | undefined; storageGuidance: string },
 ): ContentBlock[] {
+  const storageQuota =
+    error.code === "USER_STORAGE_QUOTA" ||
+    error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED";
   return textContent([
     mcpText(locale, "toolOperationFailed"),
     `Operation: ${operation}`,
@@ -563,6 +578,11 @@ export function modelReadableFailure(
     mcpText(locale, "messageUntrustedDataValue", {
       value: quoted(error.message),
     }),
+    ...(quota?.storageUsage ? [quota.storageUsage] : []),
+    ...(quota?.storageGuidance ? [quota.storageGuidance] : []),
+    ...(storageQuota
+      ? ["get_project_storage_usage · plan_project_revision_cleanup"]
+      : []),
     ...(error.currentVersion === undefined
       ? []
       : [

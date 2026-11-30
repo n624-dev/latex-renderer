@@ -35,6 +35,7 @@ import {
   JobStatusSchema,
   maxLocalPreviewDownloadPages,
   structuredErrorsSchema,
+  storageQuotaDiagnosticSchema,
   type StructuredErrors,
 } from "@latex-renderer/contracts";
 import {
@@ -545,6 +546,15 @@ export function renderFailureRecovery(error: unknown) {
       ? { retryOfJobId }
       : {}),
   };
+}
+
+export function quotaDiagnostic(error: unknown) {
+  return error instanceof AppError &&
+    (error.code === "USER_STORAGE_QUOTA" ||
+      (error.code === "PREVIEW_FAILED" &&
+        error.details?.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"))
+    ? storageQuotaDiagnosticSchema.safeParse(error.details).data
+    : undefined;
 }
 
 export function renderRecoveryMessage(recovery?: {

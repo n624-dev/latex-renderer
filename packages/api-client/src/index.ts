@@ -20,6 +20,7 @@ import {
   sourceLimitsSchema,
   sourceTicketResponseSchema,
   ticketResponseSchema,
+  storageQuotaDiagnosticSchema,
   type JobResponse,
   type ProjectPage,
   type ProjectDetail,
@@ -44,17 +45,20 @@ import {
   trustedCredentialUrl,
   type ResourceLimits,
 } from "@latex-renderer/shared";
+import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { z } from "zod";
 
 export class RendererClient {
   readonly #baseUrl: URL;
   readonly #trustedOrigins: readonly string[];
+  readonly #displayLocale: DisplayLocale | undefined;
   constructor(
     baseUrl: string,
     private readonly apiKey: string,
     options: RendererClientOptions = {},
   ) {
     this.#baseUrl = credentialUrl(baseUrl);
+    this.#displayLocale = options.displayLocale;
     this.#trustedOrigins = [
       this.#baseUrl.origin,
       ...(options.trustedRendererOrigins ?? []),
@@ -669,7 +673,7 @@ export class RendererClient {
     const response = await fetch(
       freshUrl(this.credentialTarget(new URL(path, base))),
       {
-        headers: noStoreRequestHeaders({ Authorization: `Bearer ${ticket}` }),
+        headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
         cache: "no-store",
         redirect: "error",
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -723,7 +727,7 @@ export class RendererClient {
       ),
       response = await fetch(url, {
         method: action === "cancel" ? "POST" : "DELETE",
-        headers: { Authorization: `Bearer ${ticket}` },
+        headers: this.headers({ Authorization: `Bearer ${ticket}` }),
         redirect: "error",
       });
     if (!response.ok) await throwResponse(response);
@@ -771,7 +775,7 @@ export class RendererClient {
           ? AbortSignal.any([options.signal, timeout])
           : timeout;
       const response = await fetch(freshUrl(target), {
-        headers: noStoreRequestHeaders({ Authorization: `Bearer ${ticket}` }),
+        headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
         cache: "no-store",
         redirect: "error",
         signal,
@@ -828,7 +832,7 @@ export class RendererClient {
         502,
       );
     const response = await fetch(freshUrl(target), {
-      headers: noStoreRequestHeaders({ Authorization: `Bearer ${ticket}` }),
+      headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
       cache: "no-store",
       redirect: "error",
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -921,7 +925,11 @@ export class RendererClient {
   private headers(
     extra: Readonly<Record<string, string>> = {},
   ): Record<string, string> {
-    return { Authorization: `Bearer ${this.apiKey}`, ...extra };
+    return {
+      Authorization: `Bearer ${this.apiKey}`,
+      ...(this.#displayLocale ? { "Accept-Language": this.#displayLocale } : {}),
+      ...extra,
+    };
   }
 }
 export interface RendererRequestOptions {
@@ -929,6 +937,7 @@ export interface RendererRequestOptions {
 }
 export interface RendererClientOptions {
   readonly trustedRendererOrigins?: readonly string[];
+  readonly displayLocale?: DisplayLocale;
 }
 function freshUrl(url: URL): URL {
   url.searchParams.set("fresh", `${Date.now()}-${randomUUID()}`);
@@ -1004,10 +1013,16 @@ function throwFromValue(status: number, value: unknown): never {
           previewErrorCode?: unknown;
           retryable?: unknown;
           currentVersion?: unknown;
+          details?: unknown;
         };
       }
     ).error;
-    if (typeof error?.code === "string" && typeof error.message === "string")
+    if (typeof error?.code === "string" && typeof error.message === "string") {
+      const quota = error.code === "USER_STORAGE_QUOTA" ||
+        (error.code === "PREVIEW_FAILED" &&
+          error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED")
+        ? storageQuotaDiagnosticSchema.safeParse(error.details).data
+        : undefined;
       throw new AppError(
         error.code,
         error.message,
@@ -1018,6 +1033,7 @@ function throwFromValue(status: number, value: unknown): never {
           ? {
               previewErrorCode: error.previewErrorCode,
               retryable: error.retryable,
+              ...quota,
             }
           : (error.code === "DRAFT_VERSION_CONFLICT" ||
                 error.code === "DOCUMENT_CONDITIONS_CONFLICT") &&
@@ -1026,8 +1042,9 @@ function throwFromValue(status: number, value: unknown): never {
                   Number.isSafeInteger(error.currentVersion) &&
                   error.currentVersion >= 0))
             ? { currentVersion: error.currentVersion }
-            : undefined,
+            : quota,
       );
+    }
   }
   throw new AppError(
     "HTTP_ERROR",

@@ -25,6 +25,16 @@ import { SourceTicketsService } from "../apps/internal-api/src/services/source-t
 const execFileAsync = promisify(execFile),
   databases: RendererDatabase[] = [],
   roots: string[] = [];
+const publicationPhases = [
+  "write",
+  "file-sync",
+  "rename",
+  "directory-sync",
+  "commit",
+] as const;
+const uploadCases = (["source", "legacy-job"] as const).flatMap((kind) =>
+  publicationPhases.map((phase) => [kind, phase] as const),
+);
 afterEach(async () => {
   vi.useRealTimers();
   for (const db of databases.splice(0)) db.close();
@@ -86,10 +96,10 @@ describe("immutable shared Sources", () => {
     },
   );
 
-  it.each(["write", "file-sync", "rename", "directory-sync", "commit"])(
-    "rolls back Source publication on a %s error and allows a retry",
-    async (phase) => {
-      const f = await publicationFixture();
+  it.each(uploadCases)(
+    "rolls back %s publication on a %s error and allows a retry",
+    async (kind, phase) => {
+      const f = await publicationFixture(kind);
       expect(await f.upload("error", phase)).toBe(500);
       expect(f.state()).toEqual(["reserved", "released"]);
       expect(await f.files()).toEqual([]);
@@ -99,46 +109,45 @@ describe("immutable shared Sources", () => {
   );
 
   it.each([
-    ["write", false],
-    ["file-sync", false],
-    ["rename", false],
-    ["directory-sync", false],
-    ["commit", false],
-    ["committed", false],
-    ["rename", true],
-  ] as const)(
-    "recovers a Source publication stopped at %s (job-backed: %s)",
-    async (phase, jobBacked) => {
-      const f = await publicationFixture(jobBacked);
-      await expect(f.upload("stop", phase)).rejects.toMatchObject({
-        signal: "SIGKILL",
-      });
-      if (phase === "committed") {
-        await f.recover(0);
-        await f.expectPublished();
-      } else {
-        expect(f.state()).toEqual(["uploading", "claimed"]);
-        const files = await f.files();
-        expect(files).toContainEqual(
-          ["write", "file-sync"].includes(phase)
-            ? expect.stringMatching(/^source\.zip\.upload_.*\.tmp$/)
-            : "source.zip",
-        );
-        if (phase === "file-sync" || phase === "rename")
-          expect(files).toContainEqual(
-            expect.stringMatching(/^\.inspect-upload_/),
-          );
-        await f.recover(1);
-        expect(f.state()).toEqual(["reserved", "released"]);
-        if (f.jobId)
-          expect(f.database.jobs.get(f.jobId)?.status).toBe("reserved");
-        expect(await f.files()).toEqual([]);
-        await f.recover(0);
-      }
-      expect(await f.upload()).toBe(204);
+    ...uploadCases,
+    ["source", "committed"],
+    ["legacy-job", "committed"],
+    ["job-backed-source", "rename"],
+  ] as const)("recovers %s publication stopped at %s", async (kind, phase) => {
+    const f = await publicationFixture(kind);
+    await expect(f.upload("stop", phase)).rejects.toMatchObject({
+      signal: "SIGKILL",
+      killed: false,
+      stderr: expect.stringContaining(`Stopped at ${phase}\n`) as unknown,
+    });
+    if (phase === "committed") {
+      await f.recover(0);
       await f.expectPublished();
-    },
-  );
+    } else {
+      expect(f.state()).toEqual(["uploading", "claimed"]);
+      const files = await f.files();
+      expect(files).toContainEqual(
+        ["write", "file-sync"].includes(phase)
+          ? expect.stringMatching(/^source\.zip\.upload_.*\.tmp$/)
+          : "source.zip",
+      );
+      if (
+        kind !== "legacy-job" &&
+        (phase === "file-sync" || phase === "rename")
+      )
+        expect(files).toContainEqual(
+          expect.stringMatching(/^\.inspect-upload_/),
+        );
+      await f.recover(1);
+      expect(f.state()).toEqual(["reserved", "released"]);
+      if (f.jobId)
+        expect(f.database.jobs.get(f.jobId)?.status).toBe("reserved");
+      expect(await f.files()).toEqual([]);
+      await f.recover(0);
+    }
+    expect(await f.upload()).toBe(204);
+    await f.expectPublished();
+  });
 
   it.each(["read-only", "lockdown", "reject-new-jobs"])(
     "rechecks maintenance for a previously reserved Source upload (%s)",
@@ -773,7 +782,9 @@ describe("immutable shared Sources", () => {
   });
 });
 
-async function publicationFixture(jobBacked = false) {
+async function publicationFixture(
+  kind: "source" | "job-backed-source" | "legacy-job",
+) {
   const {
     database,
     databasePath,
@@ -789,6 +800,7 @@ async function publicationFixture(jobBacked = false) {
     size: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   };
+  const jobBacked = kind !== "source";
   const job = jobBacked
     ? await renderService.create(actor, input, "publication-fault-job")
     : undefined;
@@ -801,15 +813,28 @@ async function publicationFixture(jobBacked = false) {
   if (typeof uploadTicket !== "string")
     throw new Error("Missing upload ticket");
   const jobId = job?.value.jobId;
-  const sourceId =
+  const reservedSourceId =
     jobId === undefined
       ? source?.value.sourceId
       : database.jobs.get(jobId)?.source_id;
-  if (!sourceId) throw new Error("Missing Source reservation");
-  const directory = join(storageRoot, "sources", sourceId);
+  if (!reservedSourceId) throw new Error("Missing Source reservation");
+  const legacy = kind === "legacy-job";
+  if (legacy) {
+    if (!jobId) throw new Error("Missing Job reservation");
+    database.raw
+      .prepare("UPDATE jobs SET source_id=NULL WHERE id=?")
+      .run(jobId);
+  }
+  const sourceId = legacy ? "" : reservedSourceId;
+  const directory =
+    legacy && jobId
+      ? join(storageRoot, "jobs", jobId, "input")
+      : join(storageRoot, "sources", sourceId);
   const nonceTable = jobBacked ? "used_nonces" : "source_upload_nonces";
   const state = () => [
-    database.sources.get(sourceId)?.status,
+    legacy && jobId
+      ? database.jobs.get(jobId)?.status
+      : database.sources.get(sourceId)?.status,
     database.raw.prepare(`SELECT state FROM ${nonceTable}`).get()?.state,
   ];
   const files = () => readdir(directory);
@@ -824,7 +849,7 @@ async function publicationFixture(jobBacked = false) {
     state,
     files,
     async upload(mode = "", phase = "") {
-      const { stdout } = await execFileAsync(
+      const { stdout, stderr } = await execFileAsync(
         process.execPath,
         [
           "--import",
@@ -839,6 +864,7 @@ async function publicationFixture(jobBacked = false) {
         ],
         { env, timeout: 10_000 },
       );
+      if (mode === "error") expect(stderr).toContain(`Injected ${phase} failure`);
       return Number(stdout.trim());
     },
     async recover(count: number) {
@@ -860,7 +886,7 @@ async function publicationFixture(jobBacked = false) {
       });
     },
     async expectPublished() {
-      expect(state()).toEqual(["ready", "consumed"]);
+      expect(state()).toEqual([legacy ? "queued" : "ready", "consumed"]);
       if (jobId) expect(database.jobs.get(jobId)?.status).toBe("queued");
       expect(await files()).toEqual(["source.zip"]);
       expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
