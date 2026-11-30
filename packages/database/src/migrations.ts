@@ -5,7 +5,7 @@ const canonicalDirectory = new URL(
   "../../../deploy/migrations/",
   import.meta.url,
 );
-export const latestDatabaseMigration = 38;
+export const latestDatabaseMigration = 39;
 const numberedSqlFiles = readdirSync(canonicalDirectory)
   .filter((name) => name.endsWith(".sql"))
   .sort();
@@ -172,6 +172,7 @@ export function applyDatabaseMigrations(db: DatabaseSync): void {
   applyNumberedMigrations(db, 36, 36);
   applyNumberedMigrations(db, 37, 37);
   applyNumberedMigrations(db, 38, 38);
+  applyNumberedMigrations(db, 39, 39);
 }
 
 // The initial schema already contains some columns when bringing up a fresh

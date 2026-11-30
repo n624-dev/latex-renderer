@@ -516,7 +516,13 @@ export function compareJobPdfInspections(
       database.jobs.inputFileHashes(leftJob.id),
       database.jobs.inputFileHashes(rightJob.id),
     ),
-    renderSettingsDiff: compareRenderSettings(database, leftJob, rightJob),
+    ...compareRenderSettings(
+      database,
+      leftJob,
+      rightJob,
+      left.pdfSha256,
+      right.pdfSha256,
+    ),
     documentMeaning: "not_checked" as const,
     sameEngine: leftJob.engine === rightJob.engine,
     sameRuntime:
@@ -553,10 +559,21 @@ function compareInputFiles(
   };
 }
 
+export function recordedPdfDate(
+  observations: ReturnType<RendererDatabase["jobs"]["stageObservations"]>,
+  generation: number | null,
+) {
+  return observations.find(
+    (record) => record.stage === "pdf" && record.generation === generation,
+  )?.telemetry?.appliedReproducibility;
+}
+
 function compareRenderSettings(
   database: RendererDatabase,
   before: JobRow,
   after: JobRow,
+  beforeSha256: string,
+  afterSha256: string,
 ) {
   const profile = (job: JobRow) => {
     if (job.project_revision_id === null) return null;
@@ -576,17 +593,45 @@ function compareRenderSettings(
     JSON.stringify(before) === JSON.stringify(after)
       ? undefined
       : { before, after };
+  const requestedDate = (jobId: string) => {
+    const recorded = database.jobs.reproducibility(jobId);
+    return recorded
+      ? { mode: recorded.mode, epochSeconds: recorded.epochSeconds }
+      : null;
+  };
+  const appliedEpoch = (job: JobRow, pdfSha256: string) => {
+    const pdf = database.artifacts.recordedPdf(job.id);
+    if (pdf?.sha256 !== pdfSha256) return null;
+    return recordedPdfDate(
+      database.jobs.stageObservations(job.id),
+      pdf.storage_generation ?? null,
+    )?.epochSeconds ?? null;
+  };
+  const beforeDate = requestedDate(before.id);
+  const afterDate = requestedDate(after.id);
+  const beforeEpochSeconds = beforeDate && appliedEpoch(before, beforeSha256);
+  const afterEpochSeconds = afterDate && appliedEpoch(after, afterSha256);
   return {
-    engine: change(before.engine, after.engine),
-    outputs: change(
-      database.jobs.outputs(before).sort(),
-      database.jobs.outputs(after).sort(),
-    ),
-    entrypoint: change(before.entrypoint, after.entrypoint),
-    dateProfile: change(
-      database.jobs.reproducibility(before.id) ?? null,
-      database.jobs.reproducibility(after.id) ?? null,
-    ),
-    authoringProfile: change(profile(before), profile(after)),
+    renderSettingsDiff: {
+      engine: change(before.engine, after.engine),
+      outputs: change(
+        database.jobs.outputs(before).sort(),
+        database.jobs.outputs(after).sort(),
+      ),
+      entrypoint: change(before.entrypoint, after.entrypoint),
+      dateProfile: change(beforeDate, afterDate),
+      authoringProfile: change(profile(before), profile(after)),
+    },
+    ...((beforeDate || afterDate) && {
+      appliedDateComparison: {
+        status: beforeEpochSeconds === null || afterEpochSeconds === null
+          ? ("not_checked" as const)
+          : beforeEpochSeconds === afterEpochSeconds
+            ? ("same_observation" as const)
+            : ("changed_observation" as const),
+        beforeEpochSeconds,
+        afterEpochSeconds,
+      },
+    }),
   };
 }

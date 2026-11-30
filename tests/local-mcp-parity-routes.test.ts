@@ -7,6 +7,8 @@ import {
   localMcpCapabilitiesPreference,
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
+  localMcpManifestStageDatesPreference,
+  localMcpPdfComparisonDatesPreference,
   localMcpRenderManifestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpDocumentRequirementsPreference,
@@ -182,6 +184,7 @@ async function fixture(withStorage = true) {
     relativePath: string,
     type: string,
     content: string,
+    generation?: number,
   ) {
     const row = {
       id: `artifact_${sha256Hex(id + relativePath).slice(0, 32)}`,
@@ -191,6 +194,7 @@ async function fixture(withStorage = true) {
       size: Buffer.byteLength(content),
       sha256: sha256Hex(content),
       created_at: now,
+      ...(generation !== undefined && { storage_generation: generation }),
     };
     const path = artifactStoragePath(root, row);
     await mkdir(dirname(path), { recursive: true });
@@ -842,6 +846,54 @@ describe("Local MCP parity Internal API routes", () => {
     expect(await fingerprint()).not.toBe(latest);
   });
 
+  it("keeps the Job settings fingerprint stable across preferences for the same PDF", async () => {
+    const f = await fixture();
+    await f.artifact(jobId, "result.pdf", "pdf", pdfBytes, 1);
+    f.database.jobs.setReproducibility(jobId, "latest", 1_700_000_000);
+    const preferences = [
+      localMcpRenderManifestPreference,
+      localMcpManifestResourcesPreference,
+      localMcpManifestStageDatesPreference,
+    ];
+    const read = async (prefer: string) =>
+      gatewayResponse(
+        "GET /api/v1/job-tickets/{jobId}/manifest",
+        await f.request(f.successor.token, "GET", `/jobs/${jobId}/manifest`, undefined, prefer),
+        200,
+      );
+    const before = await read(localMcpManifestStageDatesPreference);
+    expect(before).not.toHaveProperty("appliedPdfSettingsFingerprint");
+    const { settingsFingerprint } = before as { settingsFingerprint: string };
+    expect(settingsFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    f.database.jobs.recordStageObservation({
+      jobId,
+      stage: "pdf",
+      generation: 1,
+      rendererMs: 1,
+      telemetry: {
+        runtimePhaseSeconds: {},
+        appliedReproducibility: { mode: "latest", epochSeconds: 1_700_000_030 },
+      },
+    });
+    for (const preference of preferences) {
+      const manifest = await read(preference);
+      expect(manifest).toMatchObject({
+        settingsFingerprint,
+        canonicalPdf: { sha256: pdfSha256, generation: 1 },
+      });
+      if (preference === localMcpManifestStageDatesPreference) {
+        const { appliedPdfSettingsFingerprint: applied } = manifest as {
+          appliedPdfSettingsFingerprint: { version: number; sha256: string };
+        };
+        expect(applied.version).toBe(1);
+        expect(applied.sha256).toMatch(/^[a-f0-9]{64}$/);
+        expect(applied.sha256).not.toBe(settingsFingerprint);
+      } else {
+        expect(manifest).not.toHaveProperty("appliedPdfSettingsFingerprint");
+      }
+    }
+  });
+
   it("binds installed inventory to the recorded Runtime and separates PDF identity from retention", async () => {
     const f = await fixture();
     const path = `/jobs/${jobId}/manifest`;
@@ -875,6 +927,8 @@ describe("Local MCP parity Internal API routes", () => {
       );
     const manifest = () => manifestResponse(localMcpRenderManifestPreference);
     const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    const appliedReproducibility = { mode: "latest", epochSeconds: 1_700_000_030 } as const;
+    f.database.jobs.setReproducibility(jobId, "latest", 1_700_000_000);
     f.database.jobs.recordStageObservation({
       jobId,
       stage: "pdf",
@@ -884,6 +938,7 @@ describe("Local MCP parity Internal API routes", () => {
       errorCode: null,
       telemetry: {
         runtimePhaseSeconds: {},
+        appliedReproducibility,
         recorderResources: {
           evidence: "tex_recorder_final_pass",
           truncated: false,
@@ -907,6 +962,15 @@ describe("Local MCP parity Internal API routes", () => {
     expect(legacyManifest).not.toHaveProperty("workerObservations.0.queueWaitMs");
     expect(await manifest()).not.toHaveProperty("pdfFontResources");
     const resources = () => manifestResponse(localMcpManifestResourcesPreference);
+    expect(await resources()).not.toHaveProperty("workerObservations.0.appliedReproducibility");
+    expect(await manifestResponse(localMcpManifestStageDatesPreference)).toMatchObject({
+      reproducibility: { mode: "latest", epochSeconds: 1_700_000_000 },
+      workerObservations: [{
+        stage: "pdf",
+        appliedReproducibility,
+        recorderResources: { items: [{ state: "read" }] },
+      }],
+    });
     expect(await resources()).toMatchObject({
       workerObservations: [{
         stage: "pdf",
@@ -1152,6 +1216,59 @@ describe("Local MCP parity Internal API routes", () => {
     expect(await compare(localMcpSplitPdfComparisonPreference)).toMatchObject({
       pdfMetadata: "changed_observation", pageInfo: "not_checked",
     });
+  });
+
+  it("reports a legacy latest versus fixed mode change with missing epoch evidence", async () => {
+    const f = await fixture();
+    f.database.raw.prepare("UPDATE jobs SET api_key_id=? WHERE id=?")
+      .run(f.successor.id, secondJob);
+    await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    await f.artifact(secondJob, "result.pdf", "pdf", pdfBytes, 1);
+    const epoch = 1_700_000_000;
+    f.database.raw.prepare(
+      "INSERT INTO job_reproducibility(job_id,mode,epoch_seconds) VALUES (?, 'latest', ?)",
+    ).run(jobId, epoch);
+    f.database.jobs.setReproducibility(secondJob, "fixed", epoch);
+    f.database.jobs.recordStageObservation({
+      jobId: secondJob,
+      stage: "pdf",
+      generation: 1,
+      rendererMs: 1,
+      telemetry: {
+        runtimePhaseSeconds: {},
+        appliedReproducibility: { mode: "fixed", epochSeconds: epoch },
+      },
+    });
+    const before = { jobId, pdfSha256 };
+    const after = { jobId: secondJob, pdfSha256 };
+    const compare = async (prefer: string, left = before) =>
+      gatewayResponse(
+        "POST /api/v1/pdf-inspections/compare",
+        await f.request(f.successor.token, "POST", "/pdf-inspections/compare", { before: left, after }, prefer),
+        200,
+      );
+    const dateProfile = {
+      before: { mode: "latest", epochSeconds: epoch },
+      after: { mode: "fixed", epochSeconds: epoch },
+    };
+    expect(await compare(localMcpPdfComparisonDatesPreference)).toMatchObject({
+      renderSettingsDiff: { dateProfile },
+      appliedDateComparison: {
+        status: "not_checked",
+        beforeEpochSeconds: null,
+        afterEpochSeconds: epoch,
+      },
+    });
+    expect(await compare(localMcpPdfComparisonDatesPreference, after)).toMatchObject({
+      appliedDateComparison: {
+        status: "same_observation",
+        beforeEpochSeconds: epoch,
+        afterEpochSeconds: epoch,
+      },
+    });
+    const legacy = await compare(localMcpSplitPdfComparisonPreference);
+    expect(legacy).toMatchObject({ renderSettingsDiff: { dateProfile } });
+    expect(legacy).not.toHaveProperty("appliedDateComparison");
   });
 
   it("polls individual PNG previews in order through the owned PDF inspection route", async () => {
