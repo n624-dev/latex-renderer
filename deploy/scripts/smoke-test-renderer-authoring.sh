@@ -44,6 +44,9 @@ TEX
       cp "$repo_root/integrations/latex-renderer/skills/latex-renderer/assets/$sample.tex" "$root/input/main.tex"
       ;;
   esac
+  if [ "$sample" = japanese-tagged-semantics ]; then
+    set -- --mount "type=bind,src=$repo_root/deploy/scripts/smoke-test-renderer-tagged-semantics.pl,dst=/work/tagged-semantics.pl,readonly" "$@"
+  fi
   output="$root/$sample"
   mkdir -m 0700 "$output"
   run_smoke_container "$image" "$output" \
@@ -85,10 +88,7 @@ TEX
         [ "$(grep -c "開始.*終了" /tmp/smoke-layout)" -ge 2 ]
         pdfinfo /work/output/result.pdf | grep -E "^Tagged: +yes$"
         qpdf --json=2 --json-stream-data=none --json-key=qpdf /work/output/result.pdf > /tmp/smoke-structure
-        for role in H1 L Figure Table TH Formula math mfrac msub msup mtable; do
-          grep -q "\"/S\": \"/$role\"" /tmp/smoke-structure
-        done
-        grep -Eq "\"/S\": \"/(msubsup|munderover)\"" /tmp/smoke-structure
+        perl /work/tagged-semantics.pl < /tmp/smoke-structure
       fi
     ' > "$root/$sample.log" 2>&1 || {
       cat "$root/$sample.log" >&2

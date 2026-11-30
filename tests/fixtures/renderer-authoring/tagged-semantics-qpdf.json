@@ -1,0 +1,75 @@
+{
+  "version": 2,
+  "parameters": {"decodelevel": "generalized"},
+  "qpdf": [
+    {
+      "jsonversion": 2,
+      "pdfversion": "2.0",
+      "pushedinheritedpageresources": false,
+      "calledgetallpages": false,
+      "maxobjectid": 359
+    },
+    {
+      "obj:5 0 R": {"value": {"/K": "21 0 R", "/RoleMap": "7 0 R", "/Type": "/StructTreeRoot"}},
+      "obj:7 0 R": {"value": {"/enumerate": "/L", "/section-heading": "/H1"}},
+      "obj:11 0 R": {"value": {"/NS": "u:http://iso.org/pdf2/ssn", "/Type": "/Namespace"}},
+      "obj:13 0 R": {"value": {"/NS": "u:http://www.w3.org/1998/Math/MathML", "/Type": "/Namespace"}},
+      "obj:15 0 R": {
+        "value": {"/NS": "u:https://www.latex-project.org/ns/dflt", "/RoleMapNS": "16 0 R", "/Type": "/Namespace"}
+      },
+      "obj:16 0 R": {"value": {"/enumerate": ["/L", "11 0 R"], "/section-heading": ["/H1", "11 0 R"]}},
+      "obj:21 0 R": {
+        "value": {"/NS": "11 0 R", "/S": "/Document", "/Type": "/StructElem", "/K": ["29 0 R", "67 0 R", "184 0 R", "23 0 R"]}
+      },
+      "obj:23 0 R": {"value": {"/NS": "15 0 R", "/S": "/figures", "/Type": "/StructElem", "/K": "44 0 R"}},
+      "obj:29 0 R": {
+        "value": {"/NS": "15 0 R", "/S": "/section", "/Type": "/StructElem", "/K": ["30 0 R", "32 0 R"]}
+      },
+      "obj:30 0 R": {"value": {"/NS": "15 0 R", "/S": "/section-heading", "/Type": "/StructElem"}},
+      "obj:32 0 R": {
+        "value": {"/NS": "15 0 R", "/S": "/semantic-para", "/Type": "/StructElem", "/K": "33 0 R"}
+      },
+      "obj:33 0 R": {"value": {"/NS": "15 0 R", "/S": "/enumerate", "/Type": "/StructElem"}},
+      "obj:44 0 R": {"value": {"/NS": "15 0 R", "/S": "/float", "/Type": "/StructElem", "/K": ["45 0 R"]}},
+      "obj:45 0 R": {
+        "value": {"/NS": "15 0 R", "/S": "/semantic-para", "/Type": "/StructElem", "/K": "46 0 R"}
+      },
+      "obj:46 0 R": {
+        "value": {"/NS": "15 0 R", "/S": "/text-block", "/Type": "/StructElem", "/K": ["47 0 R"]}
+      },
+      "obj:47 0 R": {"value": {"/NS": "11 0 R", "/S": "/Figure", "/Type": "/StructElem"}},
+      "obj:67 0 R": {"value": {"/NS": "15 0 R", "/S": "/section", "/Type": "/StructElem", "/K": ["70 0 R"]}},
+      "obj:70 0 R": {"value": {"/NS": "11 0 R", "/S": "/Table", "/Type": "/StructElem", "/K": ["71 0 R"]}},
+      "obj:71 0 R": {"value": {"/NS": "11 0 R", "/S": "/TR", "/Type": "/StructElem", "/K": ["72 0 R"]}},
+      "obj:72 0 R": {"value": {"/NS": "11 0 R", "/S": "/TH", "/Type": "/StructElem"}},
+      "obj:184 0 R": {
+        "value": {"/NS": "15 0 R", "/S": "/section", "/Type": "/StructElem", "/K": ["187 0 R"]}
+      },
+      "obj:187 0 R": {
+        "value": {"/NS": "15 0 R", "/S": "/semantic-para", "/Type": "/StructElem", "/K": ["188 0 R", "199 0 R"]}
+      },
+      "obj:188 0 R": {
+        "value": {"/NS": "15 0 R", "/S": "/text-block", "/Type": "/StructElem", "/K": ["189 0 R"]}
+      },
+      "obj:189 0 R": {
+        "value": {"/NS": "11 0 R", "/S": "/Formula", "/Type": "/StructElem", "/K": ["190 0 R"]}
+      },
+      "obj:190 0 R": {"value": {"/NS": "13 0 R", "/S": "/math", "/Type": "/StructElem", "/K": "191 0 R"}},
+      "obj:191 0 R": {"value": {"/NS": "13 0 R", "/S": "/msub", "/Type": "/StructElem"}},
+      "obj:199 0 R": {
+        "value": {"/NS": "11 0 R", "/S": "/Formula", "/Type": "/StructElem", "/K": ["208 0 R"]}
+      },
+      "obj:208 0 R": {
+        "value": {"/NS": "13 0 R", "/S": "/math", "/Type": "/StructElem", "/K": ["213 0 R", "228 0 R", "233 0 R", "243 0 R"]}
+      },
+      "obj:213 0 R": {"value": {"/NS": "13 0 R", "/S": "/mfrac", "/Type": "/StructElem"}},
+      "obj:228 0 R": {"value": {"/NS": "13 0 R", "/S": "/msubsup", "/Type": "/StructElem"}},
+      "obj:233 0 R": {"value": {"/NS": "13 0 R", "/S": "/msup", "/Type": "/StructElem"}},
+      "obj:243 0 R": {"value": {"/NS": "13 0 R", "/S": "/mrow", "/Type": "/StructElem", "/K": ["248 0 R"]}},
+      "obj:248 0 R": {"value": {"/NS": "13 0 R", "/S": "/mrow", "/Type": "/StructElem", "/K": ["251 0 R"]}},
+      "obj:251 0 R": {"value": {"/NS": "13 0 R", "/S": "/mtable", "/Type": "/StructElem"}},
+      "obj:357 0 R": {"value": {"/StructTreeRoot": "5 0 R", "/Type": "/Catalog"}},
+      "trailer": {"value": {"/Root": "357 0 R"}}
+    }
+  ]
+}
