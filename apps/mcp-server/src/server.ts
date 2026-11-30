@@ -378,6 +378,20 @@ function registerAuthoringTools(
                   )
                   .join("\n")
               : undefined;
+          const sourceInspection =
+            structuredContent.operation === "check_document_requirements"
+              ? structuredContent.result?.sourceCandidates
+              : undefined;
+          const unknownCount =
+            sourceInspection?.unknownRequirements?.length ?? 0;
+          const requirementsSummary = [
+            ...(unknownCount > 0
+              ? [`Unknown entrypoint requirements (${unknownCount}) are listed in sourceCandidates.unknownRequirements.`]
+              : []),
+            ...(sourceInspection?.truncated
+              ? ["Entrypoint inspection was truncated."]
+              : []),
+          ].join(" ");
           return {
             content: [
               {
@@ -400,7 +414,8 @@ function registerAuthoringTools(
                         }),
                         diff.text,
                       ].join("\n")
-                    : pageStates ?? `${definition.title} completed.`,
+                    : (pageStates ??
+                      (requirementsSummary || `${definition.title} completed.`)),
               },
               ...(connection === undefined
                 ? []
