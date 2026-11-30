@@ -37,13 +37,27 @@ function makePdf() {
 export async function startEditorBrowserFixture({
   saveConflict = false,
   renderFailure = false,
+  nextEditorAssetsDirectory,
   onRequest,
 } = {}) {
   // Serve the emitted scripts with native Node. Vitest's import rewriting
   // changes the function strings sent by the application.
   const { createWebApp } = require("./dist/app.js");
-  const app = createWebApp({ archive: new Uint8Array() });
+  const { createEditorAssets } = require("./dist/editor-assets.js");
+  const distribution = { archive: new Uint8Array() };
+  let app = createWebApp(distribution);
+  const nextApp =
+    nextEditorAssetsDirectory &&
+    createWebApp(
+      distribution,
+      undefined,
+      createEditorAssets(nextEditorAssetsDirectory),
+    );
   const pdf = makePdf();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+    "base64",
+  );
   const state = {
     text: "\\documentclass{article}\n\\begin{document}\nOriginal\n\\end{document}",
     version: 1,
@@ -119,6 +133,10 @@ export async function startEditorBrowserFixture({
         return new globalThis.Response(pdf, {
           headers: { "Content-Type": "application/pdf" },
         });
+      if (path === jobPath + "/previews/page-1.png")
+        return new globalThis.Response(png, {
+          headers: { "Content-Type": "image/png" },
+        });
     }
     return app.fetch(request);
   }
@@ -130,6 +148,7 @@ export async function startEditorBrowserFixture({
         method: request.method,
         path: new URL(request.url).pathname,
         status: response.status,
+        cacheControl: response.headers.get("Cache-Control"),
         elapsedMs: Date.now() - started,
       });
       return response;
@@ -144,6 +163,10 @@ export async function startEditorBrowserFixture({
     origin: `http://127.0.0.1:${port}`,
     editorPath: `/app/projects/${projectId}/edit/`,
     state,
+    activateUpdate() {
+      if (!nextApp) throw new Error("No candidate editor assets configured");
+      app = nextApp;
+    },
     close: () =>
       new Promise((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
