@@ -81,7 +81,7 @@ interface RenderTarget {
   userLabel: string;
 }
 
-function jobDocument(job: Pick<JobRow, "entrypoint" | "engine">): string {
+export function jobDocument(job: Pick<JobRow, "entrypoint" | "engine">): string {
   const entrypoint = job.entrypoint || "—";
   return job.engine ? `${entrypoint} · ${job.engine}` : entrypoint;
 }
