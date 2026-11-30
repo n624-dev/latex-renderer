@@ -19,6 +19,10 @@ import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import { readOpenApi } from "./helpers/http-route-contract.js";
+import { responseContract } from "./helpers/openapi-response.js";
+
+const adminResponse = responseContract("admin");
+const appResponse = responseContract("app");
 
 const databases: RendererDatabase[] = [],
   roots: string[] = [];
@@ -70,6 +74,50 @@ describe("administrator Job results and Sources", () => {
     await check("post /jobs/{id}/retry", 200, jobId);
     await check("delete /jobs/{id}", 202, jobId);
     await check("post /jobs/bulk-delete", 202, { ids: [jobId] });
+
+    const { jobId: svgJobId } = (await check("post /jobs/render-tickets", 201, {
+      ...render,
+      outputs: ["pdf", "svg"],
+    })) as { jobId: string };
+    const now = new Date().toISOString(),
+      sha256 = "e".repeat(64);
+    fixture.database.raw
+      .prepare("UPDATE jobs SET status='failed', completed_at=? WHERE id=?")
+      .run(now, svgJobId);
+    fixture.database.raw
+      .prepare(
+        `
+      INSERT INTO job_output_stages
+        (job_id,source_sha256,source_id,entrypoint,project_revision_id,renderer_image,
+         pdf_status,svg_status,pdf_generation,pdf_sha256,synctex_sha256,pdf_completed_at)
+      SELECT id,source_sha256,source_id,entrypoint,project_revision_id,?,
+             'succeeded','failed',1,?,?,?
+      FROM jobs WHERE id=?
+    `,
+      )
+      .run(
+        process.env.RENDERER_IMAGE ?? "fixture",
+        sha256,
+        "f".repeat(64),
+        now,
+        svgJobId,
+      );
+    fixture.database.artifacts.insert({
+      id: "artifact_svg_retry_pdf",
+      job_id: svgJobId,
+      type: "pdf",
+      relative_path: "result.pdf",
+      storage_generation: 1,
+      size: 5,
+      sha256,
+      created_at: now,
+    });
+    await expect(
+      check("post /jobs/{id}/retry-svg", 202, svgJobId),
+    ).resolves.toEqual({ id: svgJobId, reused: false });
+    await expect(
+      check("post /jobs/{id}/retry-svg", 200, svgJobId),
+    ).resolves.toEqual({ id: svgJobId, reused: true });
   });
 
   it("matches the Admin Sources OpenAPI request, response, status and auth contracts", async () => {
@@ -126,7 +174,9 @@ describe("administrator Job results and Sources", () => {
     });
     const appJob = () => app.request(`/app/api/v1/jobs/${id}`, { headers });
     const retryUrl = `/app/api/v1/jobs/${id}/previews/page-1.png`;
-    expect(await (await appJob()).json()).toMatchObject({
+    expect(
+      await appResponse("GET /jobs/{id}", await appJob(), 200),
+    ).toMatchObject({
       status: "succeeded",
       previewRecovery: {
         page: 1,
@@ -153,7 +203,9 @@ describe("administrator Job results and Sources", () => {
       SET status='failed',attempt=3,error_code='PREVIEW_CONVERSION_FAILED' WHERE job_id=?`,
       )
       .run(id);
-    expect(await (await appJob()).json()).toMatchObject({
+    expect(
+      await appResponse("GET /jobs/{id}", await appJob(), 200),
+    ).toMatchObject({
       status: "succeeded",
       previewRecovery: {
         page: 1,
@@ -449,9 +501,11 @@ describe("administrator Job results and Sources", () => {
     await expect(
       internal.create(actor, { retrySvgJobId: jobId }, key),
     ).rejects.toMatchObject(pressure);
-    await expectStoragePressure(
-      await post(`/admin/api/v1/jobs/${jobId}/retry-svg`, key),
-    );
+    const denied = await post(`/admin/api/v1/jobs/${jobId}/retry-svg`, key);
+    await expect(
+      adminResponse("POST /jobs/{id}/retry-svg", denied, 503),
+    ).resolves.toMatchObject({ error: { code: "STORAGE_PRESSURE" } });
+    await expectStoragePressure(denied);
     await expectStoragePressure(
       await post(`/app/api/v1/jobs/${jobId}/retry-svg`, key),
     );
@@ -477,18 +531,20 @@ describe("administrator Job results and Sources", () => {
       "UPDATE sources SET status=? WHERE id=?",
     );
     setSourceStatus.run("expired", sourceId);
-    expect((await adminRetry()).status).toBe(410);
+    await adminResponse("POST /jobs/{id}/retry", await adminRetry(), 410);
     expect(remoteRetry).toThrow(
       expect.objectContaining({ code: "SOURCE_NOT_READY", status: 409 }),
     );
     setSourceStatus.run("ready", sourceId);
-    for (const retry of [adminRetry, webRetry]) {
-      const response = await retry();
-      expect(response.status).toBe(202);
-      await expect(response.json()).resolves.toMatchObject({
-        retryOfJobId: jobId,
-      });
-    }
+    await expect(
+      adminResponse("POST /jobs/{id}/retry", await adminRetry(), 202),
+    ).resolves.toMatchObject({ retryOfJobId: jobId });
+    await expect(
+      appResponse("POST /jobs/{id}/retry", await webRetry(), 202),
+    ).resolves.toMatchObject({ retryOfJobId: jobId });
+    await expect(
+      appResponse("POST /jobs/{id}/retry", await webRetry(), 200),
+    ).resolves.toMatchObject({ retryOfJobId: jobId });
     expect(remoteRetry()).toMatchObject({
       retryOf: remoteJob.id,
       status: "queued",
@@ -679,8 +735,11 @@ describe("administrator Job results and Sources", () => {
       const detail = await fixture.app.request(`/admin/api/v1/jobs/${jobId}`, {
         headers: fixture.headers,
       });
-      expect(detail.status).toBe(200);
-      const detailBody = (await detail.json()) as {
+      const detailBody = (await adminResponse(
+        "GET /jobs/{id}",
+        detail,
+        200,
+      )) as {
         artifacts: Array<{ relative_path: string; size: number }>;
         previews: Array<{ relative_path: string }>;
         [key: string]: unknown;
@@ -708,7 +767,9 @@ describe("administrator Job results and Sources", () => {
       );
       expect(download.headers.get("x-artifact-sha256")).toBe(hash(pdf));
       expect(download.headers.get("cache-control")).toContain("no-store");
-      expect(new Uint8Array(await download.arrayBuffer())).toEqual(pdf);
+      await expect(
+        adminResponse("GET /jobs/{id}/artifacts/{path}", download, 200),
+      ).resolves.toEqual(Buffer.from(pdf));
       const svgDownload = await fixture.app.request(
         `/admin/api/v1/jobs/${jobId}/artifacts/svg/objects/math-000001.svg?disposition=inline`,
         { headers: fixture.headers },
@@ -719,7 +780,20 @@ describe("administrator Job results and Sources", () => {
         "attachment",
       );
       expect(svgDownload.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(new Uint8Array(await svgDownload.arrayBuffer())).toEqual(svg);
+      await expect(
+        adminResponse("GET /jobs/{id}/artifacts/{path}", svgDownload, 200),
+      ).resolves.toEqual(Buffer.from(svg));
+      const logDownload = await fixture.app.request(
+        `/app/api/v1/jobs/${jobId}/artifacts/compile.log`,
+        { headers: fixture.headers },
+      );
+      expect(logDownload.headers.has("etag")).toBe(false);
+      expect(logDownload.headers.get("content-digest")).toBe(
+        `sha-256=:${Buffer.from(hash(log), "hex").toString("base64")}:`,
+      );
+      await expect(
+        appResponse("GET /jobs/{id}/artifacts/{path}", logDownload, 200),
+      ).resolves.toEqual(Buffer.from(log));
       const archive = await fixture.app.request(
         `/admin/api/v1/jobs/${jobId}/archive`,
         { headers: fixture.headers },
@@ -727,7 +801,11 @@ describe("administrator Job results and Sources", () => {
       expect(archive.status).toBe(200);
       expect(archive.headers.get("content-type")).toBe("application/zip");
       expect(archive.headers.get("cache-control")).toContain("no-store");
-      const archiveBytes = Buffer.from(await archive.arrayBuffer());
+      const archiveBytes = (await adminResponse(
+        "GET /jobs/{id}/archive",
+        archive,
+        200,
+      )) as Buffer;
       expect(archiveBytes.subarray(0, 4).toString("hex")).toBe("504b0304");
       for (const name of [
         "result.pdf",
@@ -743,10 +821,11 @@ describe("administrator Job results and Sources", () => {
             `${prefix}/jobs/${jobId}/previews/${name}`,
             { headers: fixture.headers },
           );
-          expect(response.status).toBe(200);
-          expect(new Uint8Array(await response.arrayBuffer())).toEqual(
-            new Uint8Array([1, 2, 3]),
-          );
+          const conform =
+            prefix === "/admin/api/v1" ? adminResponse : appResponse;
+          await expect(
+            conform("GET /jobs/{id}/previews/{name}", response, 200),
+          ).resolves.toEqual(Buffer.from([1, 2, 3]));
         }
       expect(
         fixture.database.raw
@@ -789,7 +868,11 @@ describe("administrator Job results and Sources", () => {
         `/admin/api/v1/jobs/${jobId}/artifacts/result.pdf`,
         { headers: fixture.headers },
       );
-      expect(expiredDownload.status).toBe(410);
+      await adminResponse(
+        "GET /jobs/{id}/artifacts/{path}",
+        expiredDownload,
+        410,
+      );
       for (const prefix of ["/admin/api/v1", "/app/api/v1"]) {
         const preview = await fixture.app.request(
           `${prefix}/jobs/${jobId}/previews/${previewName}`,
@@ -797,7 +880,11 @@ describe("administrator Job results and Sources", () => {
         );
         expect(preview.status).toBe(410);
         expect(preview.headers.get("Retry-After")).toBeNull();
-        await expect(preview.json()).resolves.toMatchObject({
+        const conform =
+          prefix === "/admin/api/v1" ? adminResponse : appResponse;
+        await expect(
+          conform("GET /jobs/{id}/previews/{name}", preview, 410),
+        ).resolves.toMatchObject({
           error: { code: "PREVIEW_EXPIRED", retryable: false },
         });
       }
@@ -1084,16 +1171,14 @@ async function setup(readFreeStorageBytes?: () => number) {
   };
 }
 
-type OpenApiResponse = {
-  $ref?: string;
-  content?: { "application/json"?: { schema: object } };
-};
 type OpenApiOperation = {
   security?: object[];
   description: string;
   parameters?: { $ref?: string }[];
-  requestBody?: OpenApiResponse & { required: boolean };
-  responses: Record<string, OpenApiResponse>;
+  requestBody?: {
+    required: boolean;
+    content?: { "application/json"?: { schema: object } };
+  };
 };
 
 function jobSourceContract(fixture: Awaited<ReturnType<typeof setup>>) {
@@ -1103,7 +1188,6 @@ function jobSourceContract(fixture: Awaited<ReturnType<typeof setup>>) {
     paths: Record<string, Record<string, OpenApiOperation>>;
     components: {
       parameters: Record<string, { required?: boolean }>;
-      responses: Record<string, OpenApiResponse>;
     };
   };
   const ajv = new Ajv2020({ strict: false });
@@ -1183,21 +1267,7 @@ function jobSourceContract(fixture: Awaited<ReturnType<typeof setup>>) {
     const response = await send(credentials);
     const scopes = authenticate.mock.calls.map(([, scope]) => scope);
     expect(scopes, operation).toEqual(op.description.match(/admin:jobs:\w+/g));
-    expect(response.status, operation).toBe(status);
-    const documented = op.responses[status];
-    expect(documented, operation).toBeDefined();
-    const content = documented?.$ref
-      ? doc.components.responses[documented.$ref.split("/")[3] ?? ""]?.content
-      : documented?.content;
-    if (!response.ok) return;
-    if (method === "delete") {
-      expect(content, operation).toBeUndefined();
-      expect(await response.text(), operation).toBe("");
-      return;
-    }
-    const result: unknown = await response.json();
-    validate(content?.["application/json"]?.schema, result, true);
-    return result;
+    return adminResponse(`${method.toUpperCase()} ${path}`, response, status);
   };
 }
 

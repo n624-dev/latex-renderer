@@ -4,6 +4,9 @@ The user-scoped App API is mounted under `/app/api/v1`. Every mutation requires
 an active browser session, an exact `Origin` match, and an `X-CSRF-Token` header
 that matches the CSRF cookie and the token bound to that session.
 
+The [Browser App OpenAPI](../openapi/app.openapi.yaml) describes the response
+bodies, download media types, and browser authentication requirements.
+
 Paths use Hono notation. A `:name` segment is a named parameter, and `*` matches
 an artifact path suffix. Update this inventory when a registered operation changes.
 

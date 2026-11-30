@@ -174,7 +174,8 @@ export async function projectBundleResponse(
         current.job,
         retentionHours,
         deps.publicOrigin,
-        { inventory: manifestInventory },
+        // The export bundle is for reproduction, so it carries full evidence.
+        { inventory: manifestInventory, extendedEvidence: true },
       );
       const report = jobQualityReport(database, pdf);
       const lease = leaseArtifact(deps, pdf);

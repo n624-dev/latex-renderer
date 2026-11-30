@@ -297,13 +297,20 @@ describe("admin route contract", () => {
 
   it("enforces dedicated mutation scopes, owner role, reason, and manager payloads at runtime", async () => {
     const audits: Array<Record<string, unknown>> = [];
-    const updateApply = vi.fn(() => {
-      return Promise.resolve({ id: "updop_test" });
-    });
+    const operation = {
+      type: "apply",
+      status: "running",
+      startedAt: "2026-11-30T00:00:00Z",
+      finishedAt: null,
+      error: null,
+    };
+    const updateApply = vi.fn(() =>
+      Promise.resolve({ id: "updop_test", ...operation }),
+    );
     const updatePolicy = vi.fn<(mode: string) => Promise<unknown>>();
-    const imageApply = vi.fn(() => {
-      return Promise.resolve({ id: "imgop_test" });
-    });
+    const imageApply = vi.fn(() =>
+      Promise.resolve({ id: "imgop_test", ...operation }),
+    );
     let role: "owner" | "admin" = "admin";
     let maintenanceMode = "normal";
     let scopes = new Set(["admin:update:write", "admin:tex-environment:write"]);

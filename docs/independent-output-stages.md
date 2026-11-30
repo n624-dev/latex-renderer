@@ -93,3 +93,10 @@ lease喪失は確定PDFを上書きしません。停止を確認できないコ
 
 この機能はフォントの変更やメモリ上限の引上げを必要としません。PDF本体とSVG抽出用の
 複数TeXパス間の参照一致を新たに保証する機能ではありません。
+
+Runtime CIの `pdf-svg-comparison` は、同じSourceから先にPDFを確定し、そのPDFとSyncTeXを
+読み取り専用で渡して別のLuaLaTeX実行でSVGを抽出します。fixtureの表示テキストで
+ページ番号・`\pageref`・`\jobname` の差を確認し、日時とLua乱数seedを個別に変えて
+該当する値の差を確認します。SVGを出力したcaptureページからテキストを抽出し、
+同じページをCairoで再変換して出力SVGと照合します。この検査はfixture内の値が対象です。
+通常のJobの `pdfSvgMatch` は引き続き `not_checked` です。

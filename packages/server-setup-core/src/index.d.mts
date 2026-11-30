@@ -56,7 +56,17 @@ export function validateServerIngressInput(
   credentials: unknown,
   options?: { allowInstalledTls?: boolean },
 ): ServerIngressCredentials;
-interface SetupHostSettings {
+export interface SetupHostSettings {
+  inventory?: {
+    environment: string;
+    file: string;
+    default: ServerSetupSettingValue;
+    effective: ServerSetupSettingValue;
+    source: string;
+    changes: Record<"web" | "cui" | "cli", readonly ServerSetupScope[]>;
+    reason: string;
+    secret: boolean;
+  }[];
   overrides?: Record<string, number | null>;
   configuredEnvironment?: string[];
 }
@@ -130,6 +140,7 @@ export interface ServerSetupReview {
   readonly deployment: ServerSetupDeploymentReview;
   readonly runtime: Readonly<ServerRuntimeReview>;
   readonly idle?: Readonly<ServerIdleReview>;
+  readonly operator?: Readonly<Record<string, number | boolean | null>>;
   readonly backupSchedule?: "daily" | "every-12-hours" | "weekly";
   readonly backupPreflight?: Readonly<{
     temporaryReserveBytes?: number;
@@ -147,12 +158,14 @@ export function serverRuntimeReviewEnvironment(
 ): Map<string, string>;
 export function validateServerSetupReview(
   input: unknown,
+  options?: { previous?: ServerSetupReview },
 ): Readonly<ServerSetupReview>;
 export function importServerSetupReview(
   contents: string,
 ): Readonly<ServerSetupReview>;
 export function serverSetupReviewEnvironment(
   input: unknown,
+  options?: { previous?: ServerSetupReview },
 ): Map<string, string>;
 
 export type ServerIngressReview =
@@ -449,7 +462,11 @@ export function serverIdleReviewEnvironment(
   contents?: string,
 ): Map<string, string>;
 export function serverIdleChanged(before: string, after: string): boolean;
-export function sameServerSetupReview(before: unknown, after: unknown): boolean;
+export function sameServerSetupReview(
+  before: unknown,
+  after: unknown,
+  options?: { snapshots?: boolean },
+): boolean;
 export function initialServerSetupDefaults(
   rendererImage?: string,
 ): Readonly<ServerSetupReview>;
@@ -458,7 +475,8 @@ export interface ServerSetupSettingSchema {
   readonly type: "string" | "integer" | "boolean" | "string[]";
   readonly scopes: readonly ServerSetupScope[];
   readonly environment?: string;
-  readonly default?: string | number | boolean | readonly string[];
+  readonly default?: string | number | boolean | readonly string[] | null;
+  readonly description?: string;
   readonly values?: readonly string[];
   readonly minimum?: number;
   readonly maximum?: number;
@@ -505,6 +523,7 @@ export function setupSettingsDiff(
   after: ServerSetupSettingValue;
   effective: ServerSetupSettingValue;
   shadowed: boolean;
+  retentionReduced?: true;
 }[];
 export function validateServerOidcClientSecret(input: unknown): string;
 

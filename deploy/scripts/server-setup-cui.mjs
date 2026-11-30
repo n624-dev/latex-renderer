@@ -1,3 +1,4 @@
+import { inventoryLine, setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { networkInterfaces } from "node:os";
 import { terminalSetupText as t } from "./setup-messages.mjs";
 import {
@@ -126,10 +127,14 @@ async function editSetting(io, item, draft, edited) {
         : item.values;
   const entry = (
     await io.ask(
-      `${t(item.label)} [${wizardValue(item, current, t)}${choices ? " / " + choices.join(", ") : ""}; ${t("keepValue")}] `,
+      `${t(item.label)} [${wizardValue(item, current, t)}${choices ? " / " + choices.join(", ") : ""}${item.default === null ? " / default" : ""}; ${t("keepValue")}] `,
     )
   ).trim();
   if (!entry) return;
+  if (item.default === null && entry === "default") {
+    draft[name] = null;
+    return;
+  }
   const parts =
     item.type === "string[]"
       ? entry.split(",").map((value) => value.trim())
@@ -267,6 +272,7 @@ function showConfirmation(io, fields, value, initial, ingress) {
     const before = wizardValue(item, change.before, t);
     const after = wizardValue(item, change.after, t);
     io.print(`${t(item.label)} · ${initial ? after : `${before} → ${after}`}`);
+    if (change.retentionReduced) io.print(t("retentionReduced"));
     if (change.shadowed) {
       io.print(
         `${t("effectiveValue")} · ${wizardValue(item, change.effective, t)}`,
@@ -358,11 +364,17 @@ export async function runServerSetupCui(host, io) {
             t("reviewMenu"),
             t("recoverInterruptedSetup"),
             t("quitMenu"),
+            t("environmentInventory"),
           ],
           t("selectCategory"),
         );
         if (selected === -1 || selected === categories.length + 2)
           return { applied: false };
+        if (selected === categories.length + 3) {
+          for (const row of setupEnvironmentInventory(state.review, state.settings))
+            io.print(inventoryLine(row));
+          continue;
+        }
         if (selected === categories.length + 1) {
           if ((await io.ask(t("confirmRecovery") + " ")).trim() !== "RECOVER")
             continue;
@@ -410,7 +422,7 @@ export async function runServerSetupCui(host, io) {
             .filter(
               (item) =>
                 applicable(item) &&
-                draft[item.name] !== null &&
+                (draft[item.name] !== null || item.default === null) &&
                 (JSON.stringify(draft[item.name]) !==
                   JSON.stringify(baseline[item.name]) ||
                   (initial &&
@@ -537,5 +549,67 @@ export async function runServerSetupCui(host, io) {
     }
   } finally {
     session.close();
+  }
+}
+
+export async function runSetupBackupCui(retention, io) {
+  io.print(t("initialBackupRetention"));
+  io.print(t("initialBackupRetentionHelp"));
+  try {
+    let review = await retention({});
+    while (review.status === "awaiting-backup" || review.status === "review") {
+      io.print(
+        t("backupCapacity", {
+          schedule: t(review.schedule),
+          free: review.freeBytes,
+          size: review.firstBackup?.bytes ?? "—",
+        }),
+      );
+      if (review.status === "review") break;
+      io.print(
+        t("backupWaiting") +
+          ` (${review.backup.active} / ${review.backup.result})`,
+      );
+      const selected = await choose(
+        io,
+        [t("createFirstBackup"), t("refreshBackup")],
+        t("backupChoose"),
+      );
+      if (selected === -1) return;
+      review = await retention(selected === 0 ? { create: true } : {});
+    }
+    if (review.status !== "review") return;
+    const policy = {};
+    for (const [key, suggested] of Object.entries(review.candidates)) {
+      const value = (await io.ask(`${t(key)} [${suggested}] `)).trim();
+      policy[key] =
+        value === "" ? suggested : /^\d+$/.test(value) ? Number(value) : NaN;
+    }
+    const plan = await retention({ policy });
+    if (!plan.previewToken) return;
+    io.print(
+      t("backupDeleteCount", { count: plan.proposedPlan.delete.length }),
+    );
+    for (const archive of plan.proposedPlan.delete) io.print(`  ${archive}`);
+    for (const warning of plan.proposedPlan.warnings) io.print(t(warning));
+    if ((await io.ask(t("backupConfirmPrompt") + " ")).trim() !== "PRUNE")
+      return;
+    const result = await retention({ policy, confirmation: plan.previewToken });
+    io.print(
+      t(
+        result.prune.status === "succeeded"
+          ? "backupConfirmed"
+          : "backupPrunePending",
+      ),
+    );
+    for (const warning of result.prune.warnings) io.print(t(warning));
+  } catch (error) {
+    io.print(
+      t(
+        error.code === "RETENTION_CONFIRMATION_REQUIRED"
+          ? error.code
+          : "backupSetupFailed",
+      ),
+    );
   }
 }

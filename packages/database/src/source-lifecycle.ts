@@ -20,84 +20,105 @@ export function assertSourceWritable(
     );
 }
 
+type SourceReservation = {
+  sourceId: string;
+  ownerUserId: string;
+  size: number;
+  sha256: string;
+  timestamp: string;
+  expiresAt: string;
+} & (
+  | {
+      chunkUpload?: never;
+      serviceAccountId?: string;
+      nonce: string;
+      idempotency: {
+        actorType: string;
+        actorId: string;
+        operation:
+          | "source.create"
+          | "source.create_for_render"
+          | "admin.source.create";
+        keyHash: string;
+        requestHash: string;
+      };
+    }
+  | {
+      chunkUpload: true;
+      serviceAccountId?: never;
+      nonce?: never;
+      idempotency?: never;
+    }
+);
+
+type SourceReservationLimits = {
+  maxUserStorageBytes: number;
+  freeStorage?: RenderStorageLimits;
+};
+
 export function registerReservedSource(
   db: RendererDatabase,
-  limits: { maxUserStorageBytes: number; freeStorage?: RenderStorageLimits },
-  input: {
-    sourceId: string;
-    ownerUserId: string;
-    size: number;
-    sha256: string;
-    timestamp: string;
-    expiresAt: string;
-  } & (
-    | {
-        chunkUpload?: never;
-        serviceAccountId?: string;
-        nonce: string;
-        idempotency: {
-          actorType: string;
-          actorId: string;
-          operation:
-            | "source.create"
-            | "source.create_for_render"
-            | "admin.source.create";
-          keyHash: string;
-          requestHash: string;
-        };
-      }
-    | {
-        chunkUpload: true;
-        serviceAccountId?: never;
-        nonce?: never;
-        idempotency?: never;
-      }
-  ),
+  limits: SourceReservationLimits,
+  input: SourceReservation,
+): string {
+  return db.transaction(() => reserveSource(db, limits, input));
+}
+
+export function registerReservedSourceBatch(
+  db: RendererDatabase,
+  limits: SourceReservationLimits,
+  inputs: readonly Extract<SourceReservation, { chunkUpload: true }>[],
+): string[] {
+  return db.transaction(() => inputs.map((input) => reserveSource(db, limits, input)));
+}
+
+function reserveSource(
+  db: RendererDatabase,
+  limits: SourceReservationLimits,
+  input: SourceReservation,
 ): string {
   const { freeStorage, maxUserStorageBytes } = limits;
   const { sourceId, chunkUpload, nonce, idempotency, ...source } = input;
   const { ownerUserId, size, sha256, timestamp, expiresAt } = source;
   const storageKey = `sources/${sourceId}/source.zip`;
-  return db.transaction(() => {
-    // Web checks disk and quota before maintenance. Remote MCP checks
-    // maintenance before ready-Source lookup and rechecks here after quota.
-    const checkMaintenanceFirst = !chunkUpload && freeStorage === undefined;
-    if (checkMaintenanceFirst) assertSourceWritable(db);
-    if (freeStorage !== undefined)
-      assertMinimumFreeStorage(
-        freeStorage.storageRoot,
-        freeStorage.minFreeStorageBytes,
-        freeStorage.readFreeStorageBytes,
-      );
-    assertUserStorageQuota(db, ownerUserId, maxUserStorageBytes, size);
-    if (!checkMaintenanceFirst) assertSourceWritable(db);
-    db.sources.insertReserved({
-      ...source,
-      id: sourceId,
-      storageKey,
-      dedupeEligible: !chunkUpload,
-    });
-    if (idempotency !== undefined) {
-      db.security.insertSourceNonce(nonce, sourceId, expiresAt);
-      db.security.insertIdempotency({
-        ...idempotency,
-        resourceId: sourceId,
-        responseCode: 201,
-        expiresAt,
-        createdAt: timestamp,
-      });
-    }
-    db.audit({
-      actorType: idempotency?.actorType ?? "oauth",
-      actorId: idempotency?.actorId ?? ownerUserId,
-      action: "source.reserved",
-      targetType: "source",
-      targetId: sourceId,
-      result: "success",
-      metadata: { size, sha256 },
-    });
-    return storageKey;
+  // Web checks disk and quota before maintenance. Remote MCP checks
+  // maintenance before ready-Source lookup and rechecks here after quota.
+  const checkMaintenanceFirst = !chunkUpload && freeStorage === undefined;
+  if (checkMaintenanceFirst) assertSourceWritable(db);
+  if (freeStorage !== undefined)
+    assertMinimumFreeStorage(
+      freeStorage.storageRoot,
+      freeStorage.minFreeStorageBytes,
+      freeStorage.readFreeStorageBytes,
+    );
+  assertUserStorageQuota(db, ownerUserId, maxUserStorageBytes, size);
+  if (!checkMaintenanceFirst) assertSourceWritable(db);
+  db.sources.insertReserved({
+    ...source,
+    id: sourceId,
+    storageKey,
+    dedupeEligible: !chunkUpload,
   });
+  if (idempotency !== undefined) {
+    db.security.insertSourceNonce(nonce, sourceId, expiresAt);
+    db.security.insertIdempotency({
+      ...idempotency,
+      resourceId: sourceId,
+      responseCode: 201,
+      expiresAt,
+      createdAt: timestamp,
+    });
+  }
+  db.audit({
+    actorType: idempotency?.actorType ?? "oauth",
+    actorId: idempotency?.actorId ?? ownerUserId,
+    action: "source.reserved",
+    targetType: "source",
+    targetId: sourceId,
+    result: "success",
+    metadata: { size, sha256 },
+  });
+  return storageKey;
 }
 
 export function createSourceReference(

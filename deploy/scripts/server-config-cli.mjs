@@ -1,3 +1,4 @@
+import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
@@ -72,6 +73,10 @@ const errorClasses = {
     4,
     "Another host operation is running. Check status before retrying.",
   ],
+  HOST_INVENTORY_UNAVAILABLE: [
+    4,
+    "The installed server release does not provide an effective settings inventory. Update the server release before using config list or get.",
+  ],
   OPERATION_FAILED: [
     4,
     "Setup failed. Check server config status and the local service state before retrying.",
@@ -79,6 +84,14 @@ const errorClasses = {
   RECOVERY_REQUIRED: [
     5,
     "Inspect server config status, then run server config recover.",
+  ],
+  RETENTION_ALREADY_CONFIGURED: [
+    2,
+    "Use the Admin Web or admin backup retention to change an existing policy.",
+  ],
+  RETENTION_CONFIRMATION_REQUIRED: [
+    2,
+    "Review the current backup deletion plan and confirm again.",
   ],
 };
 
@@ -92,13 +105,20 @@ const commands = [
   "apply",
   "status",
   "recover",
+  "backup-retention",
 ];
+const retentionFlags = {
+  "max-age-days": "maxAgeDays",
+  "max-generations": "maxGenerations",
+  "max-total-bytes": "maxTotalBytes",
+};
 const usage = [
   "server config schema",
   "server config list [--scope initial|existing|ingress]",
   "server config get NAME [--scope initial|existing|ingress]",
   "server config preview|apply [--scope initial|existing|ingress] --set NAME=VALUE [--set ...] [--reset NAME] [--file PATCH.json] [--approval ID]",
   "server config status|recover",
+  "server config backup-retention [--create | --max-age-days DAYS --max-generations COUNT --max-total-bytes BYTES [--confirm PREVIEW_TOKEN]]",
   "server auth prepare-owner --owner-id ID --method password|oidc|cloudflare-access [--set NAME=VALUE] [--approval ID]",
 ];
 
@@ -155,6 +175,15 @@ export function parseServerConfigArgs(args) {
         }
       : {}),
     ...(action === "apply" || owner ? { approval: string } : {}),
+    ...(action === "backup-retention"
+      ? {
+          create: boolean,
+          confirm: string,
+          ...Object.fromEntries(
+            Object.keys(retentionFlags).map((flag) => [flag, string]),
+          ),
+        }
+      : {}),
     ...(owner
       ? {
           "owner-id": string,
@@ -532,6 +561,39 @@ async function execute(parsed, context, input, phase) {
   let state = await context.state();
   let api = state.release ? await context.installed(state.release) : null;
   phase.api = api;
+  if (action === "backup-retention") {
+    phase.value = "input";
+    const limits = Object.entries(retentionFlags);
+    const hasPolicy = limits.some(([flag]) => Object.hasOwn(values, flag));
+    if (
+      (values.create && (hasPolicy || values.confirm !== undefined)) ||
+      (values.confirm !== undefined &&
+        (!hasPolicy || !/^[a-f0-9]{64}$/.test(values.confirm))) ||
+      (hasPolicy &&
+        limits.some(
+          ([flag, name]) =>
+            !/^\d+$/.test(values[flag] ?? "") ||
+            !Number.isSafeInteger(Number(values[flag])) ||
+            Number(values[flag]) < (name === "maxTotalBytes" ? 0 : 1),
+        ))
+    )
+      fail("INVALID_INPUT");
+    phase.value = "host";
+    if (!state.configured || !state.hasDb || !api)
+      fail("INVALID_INPUT", "Complete initial server setup first.");
+    if (state.installationPending) fail("RECOVERY_REQUIRED");
+    return api.setupBackupRetention({
+      ...(values.create ? { create: true } : {}),
+      ...(hasPolicy
+        ? {
+            policy: Object.fromEntries(
+              limits.map(([flag, name]) => [name, Number(values[flag])]),
+            ),
+          }
+        : {}),
+      ...(values.confirm !== undefined ? { confirmation: values.confirm } : {}),
+    });
+  }
   if (action === "status")
     return {
       status: "inspected",
@@ -599,20 +661,24 @@ async function execute(parsed, context, input, phase) {
           current: resumed ?? initialServerSetupDefaults(),
           overrides: {},
         }
-      : await api.readSetupHost();
+      : await api.readSetupHost({ includeInventory: action === "list" || action === "get" });
   if (action === "list" || action === "get") {
+    if (scope !== "initial" && !Array.isArray(base.inventory))
+      fail("HOST_INVENTORY_UNAVAILABLE");
     const settings = setupSettingsView(
       base.current,
       base.overrides,
       base.configuredEnvironment,
     );
-    if (action === "list") return settingsResult(settings, scope);
+    const inventory = setupEnvironmentInventory(base.current, base);
+    if (action === "list") return { ...settingsResult(settings, scope), inventory };
     const setting = settings.find(
       (item) => item.name === name || item.environment === name,
     );
-    if (!setting)
-      fail("INVALID_INPUT", "Unknown setting. Use server config schema.");
-    return { scope, setting };
+    const entry = inventory.find((item) => item.environment === name || `${item.file}:${item.environment}` === name);
+    if (!setting && !entry)
+      fail("INVALID_INPUT", "Unknown setting. Use server config list or schema.");
+    return { scope, setting: setting ?? entry, ...(setting && entry ? { inventory: entry } : {}) };
   }
 
   if (

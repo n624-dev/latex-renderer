@@ -65,6 +65,7 @@ run_stage engines sh "$script_root/smoke-test-renderer-engines.sh" "$validation_
 run_stage svg sh "$script_root/smoke-test-renderer-svg.sh" "$validation_runtime"
 run_stage biber sh "$script_root/smoke-test-renderer-biber.sh" "$validation_runtime"
 run_stage compat sh "$script_root/smoke-test-renderer-compat.sh" "$validation_runtime"
+run_stage pdf-svg-comparison sh "$script_root/smoke-test-renderer-pdf-svg.sh" "$validation_runtime"
 authoring_status=0
 if [ "${CI_RENDERER_AUTHORING:-0}" = 1 ]; then
   runtime_id=$(docker image inspect --format '{{.Id}}' "$validation_runtime")

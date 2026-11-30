@@ -178,6 +178,87 @@ describe("backup capacity preflight", () => {
       database.close();
     }
   });
+
+  it("passes preflight when most SQLite pages are on the freelist", () => {
+    const fixture = backupFixture({ generateAgeKeys: false });
+    const database = new DatabaseSync(fixture.databasePath);
+    try {
+      database.exec(`
+        CREATE TABLE retained_history (value BLOB);
+        INSERT INTO retained_history VALUES (zeroblob(16*1024*1024));
+        DELETE FROM retained_history;
+      `);
+      const freelist = Number(
+        database.prepare("PRAGMA freelist_count").get()?.freelist_count,
+      );
+      expect(freelist).toBeGreaterThan(1_000);
+    } finally {
+      database.close();
+    }
+    const result = runCapacityCheck(
+      fixture,
+      { filesystem: "shared", temporaryMiB: 4, destinationMiB: 4 },
+      fixture.backupDirectory,
+      {
+        BACKUP_TEMPORARY_RESERVE_BYTES: "0",
+        BACKUP_DESTINATION_RESERVE_BYTES: "0",
+      },
+    );
+    expect(result.stderr).toContain("Backup reached staging");
+  });
+
+  it.each([
+    {
+      reusedMiB: 4,
+      error: "Insufficient space for backup on shared filesystem",
+    },
+    {
+      reusedMiB: 8,
+      error:
+        "Could not create the SQLite snapshot with a 6225920-byte file limit",
+    },
+  ])(
+    "preserves the reserve when a writer reuses $reusedMiB MiB after preflight",
+    ({ reusedMiB, error }) => {
+      const fixture = backupFixture({ generateAgeKeys: false });
+      updateDatabase(
+        fixture,
+        `
+      CREATE TABLE retained_history (value BLOB);
+      INSERT INTO retained_history VALUES (zeroblob(16*1024*1024));
+      DELETE FROM retained_history;
+    `,
+      );
+      const existing = join(fixture.backupDirectory, "existing.tar.age");
+      writeFileSync(existing, "previous backup");
+      const result = runCapacityCheck(
+        fixture,
+        { filesystem: "shared", temporaryMiB: 8, destinationMiB: 8 },
+        fixture.backupDirectory,
+        {
+          BACKUP_TEMPORARY_RESERVE_BYTES: "0",
+          BACKUP_DESTINATION_RESERVE_BYTES: String(2 * 1024 ** 2),
+        },
+        reusedMiB,
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(error);
+      const staged = Number(
+        readFileSync(join(fixture.root, "snapshot-bytes"), "utf8"),
+      );
+      expect(staged).toBeGreaterThan(0);
+      expect(staged).toBeLessThanOrEqual(6 * 1024 ** 2 - 64 * 1024);
+      if (reusedMiB === 4) expect(staged).toBeGreaterThan(4 * 1024 ** 2);
+      expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
+      expect(
+        readdirSync(join(fixture.root, "coordination")),
+      ).not.toContainEqual(expect.stringMatching(/^lease-/));
+      expect(readdirSync(fixture.backupDirectory)).toEqual([
+        "existing.tar.age",
+      ]);
+      expect(readFileSync(existing, "utf8")).toBe("previous backup");
+    },
+  );
 });
 
 it.runIf(linuxDescriptorAccess)(
@@ -1721,6 +1802,7 @@ function runCapacityCheck(
   },
   destination = fixture.backupDirectory,
   environment: NodeJS.ProcessEnv = {},
+  reuseMiB?: number,
 ) {
   const temporaryRoot = join(fixture.root, "tmp");
   const coordination = join(fixture.root, "coordination");
@@ -1731,9 +1813,22 @@ function runCapacityCheck(
     hook,
     `import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-const stat = fs.stat;
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+const { stat, mkdtemp, rm } = fs;
 const temporaryRoot = ${JSON.stringify(temporaryRoot)};
 const destinationProbe = ${JSON.stringify(fixture.backupDirectory)};
+const reuseMiB = ${JSON.stringify(reuseMiB ?? null)};
+let work;
+async function snapshotSize() {
+  if (!work) return 0n;
+  try {
+    return (await stat(join(work, "renderer.sqlite3"), { bigint: true })).size;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return 0n;
+  }
+}
 fs.stat = async (path, ...options) => {
   const info = await stat(path, ...options);
   if (path === temporaryRoot) info.dev = 1;
@@ -1742,11 +1837,34 @@ fs.stat = async (path, ...options) => {
 };
 fs.statfs = async (path, options) => {
   if (options.bigint !== true) throw new Error("Expected bigint disk probe");
-  if (path === temporaryRoot) return { bsize: 4096n, bavail: ${capacity.temporaryMiB}n * 256n };
-  if (path === destinationProbe) return { bsize: 4096n, bavail: ${capacity.destinationMiB}n * 256n };
+  const stagedBlocks = ((await snapshotSize()) + 4095n) / 4096n;
+  if (path === temporaryRoot) return { bsize: 4096n, bavail: ${capacity.temporaryMiB}n * 256n - stagedBlocks };
+  if (path === destinationProbe) return { bsize: 4096n, bavail: ${capacity.destinationMiB}n * 256n - (${capacity.filesystem === "shared"} ? stagedBlocks : 0n) };
   throw new Error("Unexpected disk probe: " + path);
 };
-fs.mkdtemp = async () => { throw new Error("Backup tried to stage files before the capacity check"); };
+fs.mkdtemp = async (prefix) => {
+  if (reuseMiB === null) throw new Error("Backup reached staging");
+  const database = new DatabaseSync(process.env.DATABASE_PATH);
+  try {
+    const pages = database.prepare("PRAGMA page_count");
+    const before = pages.get().page_count;
+    database.prepare("INSERT INTO retained_history VALUES (zeroblob(?))").run(reuseMiB * 1024 ** 2);
+    if (pages.get().page_count !== before) throw new Error("Writer did not reuse freelist pages");
+  } finally {
+    database.close();
+  }
+  work = await mkdtemp(prefix);
+  return work;
+};
+fs.rm = async (path, options) => {
+  if (path === work) {
+    await fs.writeFile(join(${JSON.stringify(fixture.root)}, "snapshot-bytes"), String(await snapshotSize()));
+    const copied = await fs.readdir(work);
+    if (copied.includes("project-sources") || copied.some((name) => name.endsWith(".tar")))
+      throw new Error("Backup copied archive data before rechecking capacity");
+  }
+  return rm(path, options);
+};
 syncBuiltinESMExports();
 `,
   );

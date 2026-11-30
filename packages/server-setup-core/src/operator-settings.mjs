@@ -1,0 +1,81 @@
+// The bounds mirror the managed Worker, HTTP and cleanup consumers. Time-based
+// retention inputs also keep date arithmetic within a practical range.
+const integer = (environment, fallback, unit, description, minimum = 1, maximum = Number.MAX_SAFE_INTEGER) =>
+  ({ environment, default: fallback, type: "integer", unit, minimum, maximum, description });
+
+export const OPERATOR_SETTINGS = Object.freeze({
+  sourceTreeMaxBytes: integer("SOURCE_TREE_MAX_BYTES", 64 * 1024 ** 2, "bytes", "Total Source tree cache budget. Zero disables new fills and reuse.", 0, 1024 ** 3),
+  sourceTreeUserMaxBytes: integer("SOURCE_TREE_USER_MAX_BYTES", 32 * 1024 ** 2, "bytes", "Source tree cache budget per user.", 0, 1024 ** 3),
+  sourceTreeTtlSeconds: integer("SOURCE_TREE_TTL_SECONDS", 21600, "seconds", "Lifetime of new Source cache entries.", 60, 86400),
+  draftWorkCacheBytes: integer("DRAFT_WORK_CACHE_BYTES", 0, "bytes", "Draft work cache budget. Zero disables the cache.", 0, 256 * 1024 ** 2),
+  draftPreviewSupersedeAfterSeconds: integer("DRAFT_PREVIEW_SUPERSEDE_AFTER_SECONDS", 30, "seconds", "Delay before a newer preview can supersede a running one. Zero disables this.", 0, 86400),
+  artifactRetentionHours: integer("ARTIFACT_RETENTION_HOURS", 24, "hours", "Lifetime of job artifacts. Shortening can make existing artifacts unavailable and eligible for deletion.", 1, 876000),
+  draftPreviewRetentionHours: integer("DRAFT_PREVIEW_RETENTION_HOURS", null, "hours", "Lifetime of Draft previews, capped at the artifact lifetime. Clear to inherit. Shortening can delete existing previews.", 1, 876000),
+  draftPreviewKeepGenerations: integer("DRAFT_PREVIEW_KEEP_GENERATIONS", 3, "count", "Draft preview generations per project before early cleanup. Zero disables this threshold.", 0, 1000),
+  draftPreviewMaxRetainedBytesPerProject: integer("DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT", 32 * 1024 ** 2, "bytes", "Draft preview bytes per project before early cleanup. Zero disables this threshold.", 0),
+  jobHistoryRetentionDays: integer("JOB_HISTORY_RETENTION_DAYS", 30, "days", "Job history lifetime. Shortening can delete existing history.", 1, 36500),
+  sourceHistoryRetentionDays: integer("SOURCE_HISTORY_RETENTION_DAYS", 30, "days", "Expired and deleted Source history lifetime. Shortening can delete existing history.", 1, 36500),
+  auditLogRetentionDays: integer("AUDIT_LOG_RETENTION_DAYS", 365, "days", "Exported audit history lifetime. Shortening can prune existing exported records.", 1, 36500),
+  cleanupMaxRunSeconds: integer("CLEANUP_MAX_RUN_SECONDS", 600, "seconds", "Time budget for job artifact and Source cleanup batches."),
+  auditPruneBatchSize: integer("AUDIT_PRUNE_BATCH_SIZE", 10000, "count", "Maximum audit rows pruned per batch.", 1, 100000),
+  relayClockSkewMs: integer("RENDERER_RELAY_CLOCK_SKEW_MS", 2000, "milliseconds", "Clock tolerance for signed HTTPS relay requests.", 0, 10000),
+  adminApiWriteEnabled: {
+    environment: "ADMIN_API_WRITE_ENABLED",
+    type: "boolean",
+    default: true,
+    description: "Allow writes through the normal Admin API under its existing authorization checks.",
+  },
+});
+
+export function validateOperatorSettings(settings, installed) {
+  for (const [name, value] of Object.entries(settings)) {
+    const field = OPERATOR_SETTINGS[name];
+    if (value === null && field.default === null) continue;
+    // A snapshot can describe older values. An input can only preserve
+    // a legacy value that exactly matches the installed setting.
+    const legacyRetention =
+      ["hours", "days"].includes(field.unit) &&
+      (installed === null || installed[name] === value);
+    const maximum = legacyRetention ? Number.MAX_SAFE_INTEGER : field.maximum;
+    const valid = field.type === "boolean"
+      ? typeof value === "boolean"
+      : Number.isSafeInteger(value) && value >= field.minimum && value <= maximum;
+    if (!valid) throw new Error(`Invalid value for ${field.environment}`);
+  }
+
+  return Object.freeze(settings);
+}
+
+export function validateSourceTreeBudgets(settings) {
+  const total = settings.sourceTreeMaxBytes ?? OPERATOR_SETTINGS.sourceTreeMaxBytes.default;
+  const user = settings.sourceTreeUserMaxBytes ?? OPERATOR_SETTINGS.sourceTreeUserMaxBytes.default;
+  if (total !== 0 && user > total)
+    throw new Error("SOURCE_TREE_USER_MAX_BYTES must not exceed SOURCE_TREE_MAX_BYTES");
+}
+
+export function importOperatorSettings(contents) {
+  const values = new Map([...contents.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)]
+    .map(([, key, value]) => [key, value]));
+  return Object.fromEntries(Object.entries(OPERATOR_SETTINGS)
+    .filter(([, field]) => values.has(field.environment))
+    .map(([name, field]) => {
+      const raw = values.get(field.environment);
+      const value = /^(["']).*\1$/.test(raw) ? raw.slice(1, -1) : raw;
+      if (field.type === "boolean") return [name, value !== "false"];
+      return [name, /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN];
+    }));
+}
+
+export function operatorSettingsEnvironment(settings = {}) {
+  return Object.entries(OPERATOR_SETTINGS)
+    .filter(([name]) => Object.hasOwn(settings, name))
+    .map(([name, { environment }]) => [
+      environment,
+      settings[name] === null ? null : String(settings[name]),
+    ]);
+}
+
+export function operatorSettingValues(settings = {}) {
+  return Object.fromEntries(Object.entries(OPERATOR_SETTINGS)
+    .map(([name, field]) => [name, settings[name] ?? field.default]));
+}

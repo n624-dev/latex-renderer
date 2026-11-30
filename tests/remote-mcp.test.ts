@@ -34,6 +34,7 @@ import {
 import {
   rendererRelayAcceptBeforeHeader,
   rendererRelayAcceptBudgetHeader,
+  rendererRelayMaintenanceHeader,
   rendererRelayAgentDownloadPath,
   rendererRelayAgentOperationPath,
   rendererRelayAgentRevokePath,
@@ -3234,6 +3235,7 @@ describe("Remote MCP HTTP server", () => {
     const operation = { method: "tools/call", name: "get_authoring_guide", arguments: { topic: "remote" } };
     const badBinding = await post(rendererRelayOperationPath, { ...binding, grant: "wrong", scopes, operation });
     expect(badBinding.status).toBe(403);
+    expect(badBinding.headers.has(rendererRelayMaintenanceHeader)).toBe(false);
     const expired = await post(rendererRelayOperationPath, {
       ...binding, scopes,
       operation: { method: "tools/call", name: "create_render", arguments: { inlineSource: "Expired" } },
@@ -3243,6 +3245,7 @@ describe("Remote MCP HTTP server", () => {
     expect(f.database.jobs.countActive()).toBe(0);
     const guide = await post(rendererRelayOperationPath, { ...binding, scopes, operation });
     expect(guide.status).toBe(200);
+    expect(guide.headers.get(rendererRelayMaintenanceHeader)).toBe("normal");
     expect(await guide.json()).toMatchObject({ result: { structuredContent: { success: true, result: { topic: "remote" } } } });
     {
       const gatewayNow = Date.now();
@@ -3283,9 +3286,21 @@ describe("Remote MCP HTTP server", () => {
     }
     const jobId = await seedCompletedRemoteJob(f, "succeeded");
     const target = { kind: "artifact", jobId, path: "result.pdf", sha256: createHash("sha256").update(TEST_PDF).digest("hex") };
+    f.database.settings.upsert("maintenance_mode", "reject-new-jobs", "test", new Date().toISOString());
+    const blocked = await post(rendererRelayOperationPath, {
+      ...binding, scopes,
+      operation: { method: "tools/call", name: "create_render", arguments: { inlineSource: "\\documentclass{article}\n\\begin{document}Test\\end{document}" } },
+    });
+    expect(blocked.headers.get(rendererRelayMaintenanceHeader)).toBe("active");
+    expect(await blocked.json()).toMatchObject({
+      result: { isError: true, structuredContent: { error: { code: "MAINTENANCE" } } },
+    });
+    expect(f.database.jobs.countActive()).toBe(0);
     const downloaded = await post(rendererRelayDownloadPath, { ...binding, target, offset: 0, limit: 4 });
     expect(downloaded.status).toBe(200);
+    expect(downloaded.headers.get(rendererRelayMaintenanceHeader)).toBe("active");
     expect(await downloaded.json()).toMatchObject({ data: Buffer.from("%PDF").toString("base64"), size: TEST_PDF.length });
+    f.database.settings.upsert("maintenance_mode", "normal", "test", new Date().toISOString());
     expect((await post(rendererRelayRevokePath, {})).status).toBe(200);
     expect((await post(rendererRelayOperationPath, { ...binding, scopes, operation })).status).toBe(401);
     const user = f.database.users.get("user_test");

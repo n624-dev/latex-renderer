@@ -1,3 +1,8 @@
+import {
+  OPERATOR_SETTINGS,
+  operatorSettingsEnvironment,
+  operatorSettingValues,
+} from "../../packages/server-setup-core/src/operator-settings.mjs";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import {
@@ -66,15 +71,18 @@ export function serverSetupConsumerUnits(contents) {
     : cloudflareServerSetupUnits;
 }
 export const serverSetupManagerUnits = setupManagerUnits;
+const workerOrHttpPolicy = new Set([
+  "sourceTreeMaxBytes", "sourceTreeUserMaxBytes", "sourceTreeTtlSeconds",
+  "draftWorkCacheBytes", "draftPreviewSupersedeAfterSeconds",
+  "artifactRetentionHours", "relayClockSkewMs", "adminApiWriteEnabled",
+]);
+
 export function serverSetupChangeUnits(before, after) {
   const preflight = (contents) => ({
     ...DEFAULT_BACKUP_PREFLIGHT,
     ...backupPreflightFromEnvironment(parseEnvironmentFile(contents)),
   });
-  if (
-    backupScheduleChanged(before, after) ||
-    JSON.stringify(preflight(before)) !== JSON.stringify(preflight(after))
-  ) {
+  if (before !== after) {
     const previous = importServerSetupReview(before);
     const target = importServerSetupReview(after);
     if (
@@ -82,6 +90,11 @@ export function serverSetupChangeUnits(before, after) {
         ...target,
         backupSchedule: previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
         backupPreflight: preflight(before),
+        operator: {
+          ...target.operator,
+          ...Object.fromEntries(Object.entries(operatorSettingValues(previous.operator))
+            .filter(([name]) => !workerOrHttpPolicy.has(name))),
+        },
       })
     )
       return [];
@@ -204,8 +217,8 @@ export function serverSetupChangeReview(
   input,
   preserveLegacyRendering = false,
 ) {
-  const review = validateServerSetupReview(input);
   const previous = importServerSetupReview(contents);
+  const review = validateServerSetupReview(input, { previous });
   if (
     previous.deployment.authentication.deployment.mode !==
     review.deployment.authentication.deployment.mode
@@ -239,6 +252,11 @@ export function serverSetupChangeReview(
     review.deployment.authentication,
   );
   const values = serverRuntimeReviewEnvironment(review.runtime);
+  const currentPolicy = operatorSettingValues(previous.operator);
+  const policyChanges = Object.fromEntries(
+    Object.entries(review.operator ?? {}).filter(([name, value]) => value !== currentPolicy[name]),
+  );
+  for (const entry of operatorSettingsEnvironment(policyChanges)) values.set(...entry);
   const previousPreflight = new Map(
     backupPreflightEnvironment({
       ...DEFAULT_BACKUP_PREFLIGHT,
@@ -268,7 +286,8 @@ export function serverSetupChangeReview(
     .split("\n")
     .filter((line) => !values.has(/^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1]));
   while (lines.at(-1) === "") lines.pop();
-  for (const [key, value] of values) lines.push(`${key}=${value}`);
+  for (const [key, value] of values)
+    if (value !== null) lines.push(`${key}=${value}`);
   const after =
     unchanged && !preserveLegacyRendering ? contents : `${lines.join("\n")}\n`;
   importServerSetupReview(after);
@@ -371,7 +390,6 @@ function checkedJournal(value) {
   for (const text of [value.before, value.after]) {
     checkedEnvironment(text);
     productionAuthenticationPlan(parseEnvironmentFile(text));
-    if (value.format === 2) importServerSetupReview(text);
   }
   if (value.format === 3) {
     if (
@@ -398,15 +416,23 @@ function checkedJournal(value) {
         ownerPreparationUnits(value),
       );
   }
-  if (
-    value.format === 2 &&
-    serverSetupChangeReview(
-      value.before,
-      importServerSetupReview(value.after),
-      true,
-    ).after !== value.after
-  )
-    throw new Error("Invalid server setup recovery journal");
+  if (value.format === 2) {
+    const before = importServerSetupReview(value.before);
+    const after = importServerSetupReview(value.after);
+    const operator = { ...after.operator };
+    // Environment snapshots omit removed keys. Replay the explicit reset so
+    // the partial review does not inherit the setting from the old file.
+    for (const [name, field] of Object.entries(OPERATOR_SETTINGS))
+      if (
+        field.default === null &&
+        Object.hasOwn(before.operator ?? {}, name) &&
+        !Object.hasOwn(operator, name)
+      )
+        operator[name] = null;
+    const replay = serverSetupChangeReview(value.before, { ...after, operator }, true);
+    if (replay.after !== value.after)
+      throw new Error("Invalid server setup recovery journal");
+  }
   return value;
 }
 

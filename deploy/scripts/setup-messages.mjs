@@ -7,6 +7,9 @@ import {
 } from "../../packages/shared/src/locale.ts";
 
 const english = {
+  environmentInventory: "Effective environment settings",
+  redacted: "Redacted",
+  retentionReduced: "The new policy can expire or delete existing data earlier.",
   reuseTlsHelp:
     "Leave both PEM fields blank to use the installed certificate and key if they match the proposed origin.",
   reuseTlsImpact: "Use the installed HTTPS certificate and private key.",
@@ -61,6 +64,39 @@ const english = {
   advancedSettings: "Advanced settings",
   backupTemporaryReserve: "Backup temporary space reserve",
   backupDestinationReserve: "Backup destination space reserve",
+  initialBackupRetention: "Initial backup retention",
+  initialBackupRetentionHelp:
+    "Suggestions use the completed backup size and available disk space. Review the limits and the deletion plan before enabling cleanup. You can finish setup and configure retention later in Admin Web or with server config backup-retention.",
+  backupCapacity:
+    "{schedule} · Free space {free} bytes · Backup size {size} bytes",
+  backupWaiting: "Waiting for a completed backup.",
+  backupChoose: "Choose an action or press Enter to finish setup.",
+  createFirstBackup: "Create first backup",
+  refreshBackup: "Check backup status",
+  maxAgeDays: "Maximum age (days)",
+  maxGenerations: "Maximum generations",
+  maxTotalBytes: "Total archive budget (bytes)",
+  backupDeleteCount: "Archives to delete immediately: {count}",
+  backupConfirm: "Confirm retention and allow cleanup",
+  backupConfirmPrompt:
+    "Type PRUNE to confirm these limits and allow cleanup, or Enter to finish setup.",
+  backupConfirmed: "Backup retention is enabled.",
+  backupPrunePending:
+    "The policy was saved. Check the first cleanup result in Admin Web or Admin CLI before retrying.",
+  backupSetupFailed:
+    "Could not complete retention setup. Check backup status and review again.",
+  INVALID_INPUT: "Check the retention limits and review again.",
+  RETENTION_CONFIRMATION_REQUIRED:
+    "The deletion plan changed. Review it again before confirming.",
+  RETENTION_ALREADY_CONFIGURED:
+    "Retention is already configured. Use Admin Web or Admin CLI to change it.",
+  finishSetup: "Finish setup",
+  PROTECTED_OVER_BYTES:
+    "Protected backups exceed the archive budget and will be kept.",
+  PROTECTED_OVER_GENERATIONS:
+    "Protected backups exceed the generation limit and will be kept.",
+  PROTECTED_OVER_AGE:
+    "Protected backups exceed the age limit and will be kept.",
   backupSpaceReserveHelp:
     "Free bytes to leave beyond the estimated space needed for the backup. A shared filesystem uses the larger reserve.",
   currentValue: "Current",

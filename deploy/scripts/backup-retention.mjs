@@ -65,6 +65,7 @@ export function backupRetentionCandidates({
   archives,
   freeBytes,
   minFreeStorageBytes,
+  schedule = "daily",
 }) {
   if (archives.length === 0) return null;
   const totalBytes = archives.reduce(
@@ -85,9 +86,14 @@ export function backupRetentionCandidates({
         ? 30
         : Math.max(1, Math.min(Number(budget / size), 30));
   return {
-    maxAgeDays: generations,
+    maxAgeDays:
+      schedule === "weekly"
+        ? generations * 7
+        : schedule === "every-12-hours"
+          ? Math.ceil(generations / 2)
+          : generations,
     maxGenerations: generations,
-    maxTotalBytes: Number(budget),
+    maxTotalBytes: Math.min(Number(budget), Number.MAX_SAFE_INTEGER),
   };
 }
 

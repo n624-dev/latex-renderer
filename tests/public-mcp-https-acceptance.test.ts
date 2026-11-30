@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   rendererRelayAcceptBeforeHeader,
   rendererRelayAcceptBudgetHeader,
+  rendererRelayMaintenanceHeader,
   rendererRelayOperationPath,
 } from "../packages/contracts/src/renderer-relay.js";
 import {
@@ -33,6 +34,44 @@ beforeEach(() => {
 });
 
 describe("HTTPS acceptance header exchange", () => {
+  it.each([
+    [200, "active", true],
+    [200, "normal", false],
+    [200, "unknown", undefined],
+    [503, "active", undefined],
+  ])("observes only recognized maintenance signals on JSON replies (%s, %s)", async (status, marker, active) => {
+    upstream.pin.mockResolvedValue({ hostname: "93.184.215.14" });
+    upstream.request.mockImplementation((_, reply) => {
+      const response = Object.assign(new EventEmitter(), {
+        statusCode: status,
+        headers: {
+          "content-type": "application/json",
+          [rendererRelayMaintenanceHeader.toLowerCase()]: marker,
+        },
+        destroy: vi.fn(),
+      });
+      reply(response);
+      return Object.assign(new EventEmitter(), {
+        end: () => {
+          response.emit("data", Buffer.from("{}"));
+          response.emit("end");
+        },
+      });
+    });
+    const onMaintenance = vi.fn();
+    const result = requestHttpsJson({
+      url: new URL(rendererRelayOperationPath, origin),
+      trustedOrigin: origin,
+      signal: new AbortController().signal,
+      maxResponseBytes: 1024,
+      onMaintenance,
+    });
+    if (status === 200) await expect(result).resolves.toEqual({});
+    else await expect(result).rejects.toMatchObject({ status });
+    if (active === undefined) expect(onMaintenance).not.toHaveBeenCalled();
+    else expect(onMaintenance).toHaveBeenCalledExactlyOnceWith(active);
+  });
+
   it.each([true, false])("classifies an upstream 412 as confirmed expiry only when it echoes the deadline (%s)", async (matches) => {
     let budget = 60_000;
     upstream.pin.mockImplementation(() => {

@@ -7,7 +7,7 @@ import { isArtifactStorageFull, recordFailure } from "./failure.js";
 import { startWorkerHeartbeat } from "./heartbeat.js";
 import { processJob } from "./job-processor.js";
 import { createPeriodicLeaseRecovery } from "./periodic-recovery.js";
-import { claimNextJob } from "./queue.js";
+import { claimNextJob, workerClaimsAllowed } from "./queue.js";
 import {
   assessHostResources,
   readHostResources,
@@ -150,6 +150,7 @@ export async function runWorker(
   let admissionAfter: { queued_at: string; id: string } | undefined;
   let nextPreviewRecovery = 0;
   let nextSourceTreeCollection = 0;
+  let lastClaimWasAuxiliary = false;
   try {
     while (!isShuttingDown()) {
       await recoverExpiredLeases();
@@ -215,10 +216,8 @@ export async function runWorker(
         await idleDelay();
         continue;
       }
-      const mode = database.settings.value<string>("worker_mode", "running");
       if (
-        mode === "draining" ||
-        mode === "paused" ||
+        !workerClaimsAllowed(database) ||
         (await runtimeActivationPending(config.runtimeActivationJournal))
       ) {
         await idleDelay();
@@ -307,6 +306,20 @@ export async function runWorker(
         workerHasDemand(database.raw, { includeMaintenance: false })
           ? await withHostRuntimeAdmission(config.hostRuntimeRoot, () => {
               if (isShuttingDown()) return;
+              const claimRender = () =>
+                claimNextJob(
+                  database,
+                  config.workerId,
+                  undefined,
+                  selected?.candidate.id,
+                );
+              // Give renders a turn after an auxiliary claim. If the render
+              // claim fails, auxiliary work can still use this slot.
+              const preferRender = renderReady && lastClaimWasAuxiliary;
+              if (preferRender) {
+                const job = claimRender();
+                if (job) return { job };
+              }
               const minimum = config.minimumAvailableMemoryBytes;
               let allowPreview = true,
                 allowProbe = true;
@@ -318,27 +331,19 @@ export async function runWorker(
                 allowProbe =
                   assessHostResources(auxiliaryResources, minimum) === "ready";
               }
-              // Re-evaluate ageing at every free slot, including after an
-              // auxiliary claim and when starting with an existing backlog.
               const auxiliary = claimAuxiliaryWork(database, config, {
-                renderReady,
+                renderReady: renderReady && !preferRender,
                 allowPreview,
                 allowProbe,
               });
               if (auxiliary) return { auxiliary };
-              if (admission !== "ready") return;
-              return {
-                job: claimNextJob(
-                  database,
-                  config.workerId,
-                  undefined,
-                  selected?.candidate.id,
-                ),
-              };
+              if (!preferRender && admission === "ready")
+                return { job: claimRender() };
             })
           : undefined;
       const { auxiliary, job } = work ?? {};
       if (auxiliary) {
+        lastClaimWasAuxiliary = true;
         try {
           switch (auxiliary.kind) {
             case "inspection":
@@ -365,6 +370,7 @@ export async function runWorker(
         await idleDelay();
         continue;
       }
+      lastClaimWasAuxiliary = false;
       const samples = new Map<string, number>();
       const completeRun = !database.artifacts.hasPublishedPdf(job.id);
       const executionConfig: WorkerConfig = {

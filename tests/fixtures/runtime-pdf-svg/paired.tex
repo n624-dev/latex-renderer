@@ -1,0 +1,30 @@
+\documentclass{article}
+\usepackage{tikz}
+\pagestyle{empty}
+\begin{document}
+% These pages ship in the canonical PDF. The SVG wrapper ships only objects.
+First prose page.
+\newpage
+Second prose page.
+\newpage
+
+\begin{tikzpicture}
+  \node {Reference target\label{target}};
+\end{tikzpicture}
+\newpage
+
+% Seed Lua explicitly so the same sample is expected across latexmk passes.
+\directlua{
+  math.randomseed(assert(tonumber(os.getenv("LR_FIXTURE_SEED"))))
+  token.set_macro("FixtureSample", math.random(100000, 999999) .. "/" .. math.random(100000, 999999))
+}
+\begin{tikzpicture}
+  \node[align=left] {
+    Page: \thepage\\
+    Pageref: \pageref{target}\\
+    Jobname: \jobname\\
+    Date: \number\year/\number\month/\number\day/\number\time\\
+    Lua sample: \FixtureSample
+  };
+\end{tikzpicture}
+\end{document}

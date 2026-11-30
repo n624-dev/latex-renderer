@@ -1,5 +1,8 @@
 import { profileRecord } from "./profile-shape.mjs";
-import { validateServerSetupReview } from "./runtime-review.mjs";
+import {
+  readServerSetupReview,
+  validateServerSetupReview,
+} from "./runtime-review.mjs";
 import { serverSetupInitialOwnerPlan } from "./authentication-review.mjs";
 import { validateServerIngressTls } from "./ingress-tls.mjs";
 import { Buffer } from "node:buffer";
@@ -171,7 +174,7 @@ export function validateServerIngressInput(
   input,
   { allowInstalledTls = false } = {},
 ) {
-  const review = validateServerSetupReview(reviewInput);
+  const review = readServerSetupReview(reviewInput);
   const credentials = profileRecord(input, "ingress credentials", [
     "tls",
     "lanInvitation",

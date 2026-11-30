@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 import { buffer } from "node:stream/consumers";
 import yauzl from "yauzl";
 
@@ -26,6 +27,19 @@ export const sourceArchiveFiles = [
   { path: "report/Zebra.tex", bytes: Buffer.from("% Appendix\n") },
   { path: "素材/Ｑ.tex", bytes: Buffer.from("% Supplement\n") },
 ];
+
+export const sourceArchiveBenchmarkFiles = [
+  ...sourceArchiveFiles,
+  {
+    path: "素材/noise.dat",
+    bytes: createHash("shake256", { outputLength: 256 * 1024 })
+      .update("source-archive-benchmark-v1")
+      .digest(),
+  },
+];
+
+export const sourceArchiveBenchmarkSha256 =
+  "746120c8afd7c53a3c7f301789d0e2a2429a780128ca5e91854e6d151ff5bf30";
 
 /**
  * @typedef {{

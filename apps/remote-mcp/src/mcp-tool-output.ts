@@ -330,6 +330,9 @@ export function modelReadableContent(
       ]);
     }
     case "begin_source_upload":
+      if (Array.isArray(result.uploads))
+        return textContent([`Reserved ${result.uploads.length} attachment uploads.`]);
+      return uploadContent(locale, operation, recordField(result, "upload"));
     case "upload_source_chunk":
       return uploadContent(locale, operation, recordField(result, "upload"));
     case "create_source_ref":

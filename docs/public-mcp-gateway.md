@@ -24,7 +24,7 @@ The gateway stores connection and authorization identifiers, the mapping to your
 
 The deployed reverse proxy, monitoring, and crash handling must preserve the same data boundary as the application. Keep request bodies, downloads, secrets and protected URLs out of persistent logs and caches.
 
-The gateway migrates its connection database to schema version 4 for HTTPS contact times. A gateway release that supports schema version 3 requires a pre-upgrade backup to roll back. Use the recovery procedure below to handle authorizations when restoring it.
+The gateway migrates its connection database to schema version 5 for observed HTTPS maintenance status. Rolling back to a gateway release with an older schema requires a pre-upgrade backup. Use the recovery procedure below to handle authorizations when restoring it.
 
 ## Install the gateway on a prepared host
 
@@ -46,7 +46,9 @@ For hosted Claude, add `https://claude.ai/api/mcp/auth_callback` as an exact ent
 - Use the versioned GitHub folder `integrations/latex-renderer` at the corresponding release tag for the Claude Plugin bundle. Submit the connector separately under the same publisher, using the fixed URL `https://latex-mcp.n624.jp/mcp` from `.mcp.json` in both submissions. Installing the plugin and authorizing the connector are separate actions.
 - The bundle's 512 px PNG uses the [site favicon](../apps/admin-web/public/favicon.svg). Re-export it if that artwork changes.
 - The gateway offers native delivery for available PDFs, PNG previews and saved TeX ZIPs on MCP revision `2026-07-28` when the call declares the files download capability. It uses the existing authorized HTTPS download path for both Renderer transports. Download URLs expire after ten minutes by default. Repeat the original read operation to reissue expired links. Verify delayed and resumed retrieval in hosted Claude before deciding whether the operator should adjust the lifetime.
-- A custom connector can test OAuth and tool calls. Native delivery needs a directory-linked connector, Anthropic approval for `latex-mcp.n624.jp` as a file host, and an eligible account with downloads enabled. The repository contains the bundle and download protocol implementation. The release workflow, hosted end-to-end acceptance with both Renderer transports, host and account approval, directory review and publication still need verification. Native uploads are pending.
+- Native intake on the same MCP revision supports one TeX ZIP, up to ten nonempty loose Source files per operation, or one PDF for inspection. It requires the call's upload capability and an updated Renderer. The Renderer reserves all files in a batch together. The gateway streams bounded chunks to the selected Renderer and keeps expiring upload receipts and completion results in memory. Retrying an identical PUT within the target lifetime or an identical completion within the request-state lifetime recovers a lost response. Incomplete uploads expire on the Renderer. After a gateway restart, start a fresh upload. Poll `get_attached_pdf_inspection` with the returned reference and digest.
+- Forward `PUT /uploads/` through the gateway proxy with buffering and logging disabled. Match its request size limit to `GATEWAY_MAX_SOURCE_BYTES`. Single-file targets last 20 minutes and multi-file targets last 75 minutes.
+- A custom connector can test OAuth and tool calls. Native uploads and downloads need a directory-linked connector, Anthropic approval for `latex-mcp.n624.jp` as a file host, and an eligible account with file transfers enabled. The release workflow, hosted end-to-end acceptance with both Renderer transports, host and account approval, directory review and publication still need verification.
 
 See the [Claude publishing guide](https://claude.com/docs/directory/publish) and [file transfer requirements](https://claude.com/docs/connectors/building/files).
 
@@ -75,6 +77,8 @@ For a public HTTPS installation, generate an Ed25519 installation key and a uniq
 If the gateway reports that HTTPS sign-in is required, open `/oauth/connection` in the browser that approved the connection and choose **Sign in again**. Approve the original account and permissions in Renderer and confirm the sign-in at the gateway. The connection retains its existing profile, permissions, and original expiry. To connect a different account or replace an expired grant, start a new OAuth connection in the MCP client.
 
 The HTTPS connection page shows the last successful contact in UTC. Verified sign-in, successful tool or resource responses, and successful download metadata responses update this time. The display reflects observed traffic and the gateway does not poll the Renderer.
+
+The gateway shows **Under maintenance** when an authenticated HTTPS relay response reports an active Renderer maintenance mode. A later response reporting normal operation clears the state. Tools declined by maintenance return `renderer_maintenance`. Renderer still permits operations allowed by its current mode. An unreachable listener or a generic upstream error provides no maintenance signal. The gateway browser pages use the browser’s preferred supported language.
 
 For a private installation, the optional agent setup starts after Renderer setup succeeds:
 

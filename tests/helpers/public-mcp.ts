@@ -9,6 +9,13 @@ export function publicGatewayBearer(
   tokens: GatewayOAuthTokens,
   auth: ConnectionAuthorization,
 ) {
+  return publicGatewayTokenPair(tokens, auth).access_token;
+}
+
+export function publicGatewayTokenPair(
+  tokens: GatewayOAuthTokens,
+  auth: ConnectionAuthorization,
+) {
   const redirect = "https://client.example.com/callback",
     verifier = "a".repeat(43),
     client = "test-client";
@@ -44,5 +51,5 @@ export function publicGatewayBearer(
       redirect_uri: redirect,
       resource: tokens.resource,
     }),
-  ).access_token;
+  );
 }

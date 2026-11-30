@@ -1,3 +1,4 @@
+import { readSettingsInventory } from "./server-settings-inventory.mjs";
 import { readFile } from "node:fs/promises";
 import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ import {
 import {
   importServerSetupReview,
   productionAuthenticationPlan,
-  serverSetupReviewEnvironment,
+  serverSetupDeploymentReviewEnvironment,
   isBrowserAuthenticationMethodEnabled,
   validateSetupOwnerRequest,
 } from "../../packages/server-setup-core/src/index.mjs";
@@ -50,6 +51,7 @@ import { ServerSetupSecrets } from "./server-setup-secrets.mjs";
 import { applicationDatabaseIdentity } from "./application-database-file.mjs";
 import { backupTimer } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
+import { setupInitialBackupRetention } from "./server-setup-backup.mjs";
 
 const slots = [
   "environment",
@@ -120,19 +122,45 @@ export async function recoverSetupOperation() {
   return { recovered: false };
 }
 
-export async function readSetupHost() {
-  const { store } = createAuthenticationChangeHost();
+export async function readSetupHost({ includeInventory = false } = {}) {
+  const { store, gid } = createAuthenticationChangeHost();
   const contents = await store.environment();
   const current = importServerSetupReview(contents);
   if (current.runtime.databasePath !== setupDatabasePath)
     throw new Error("Server setup requires the existing managed database path");
   return {
     current,
+    ...(includeInventory ? { inventory: await readSettingsInventory(contents, gid) } : {}),
     overrides: await readSetupRuntimeOverrides(current.runtime.limits),
     configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(
       ([, name]) => name,
     ),
   };
+}
+
+export async function setupBackupRetention(request) {
+  const run = async () => {
+    if (
+      import.meta.filename !==
+      join(
+        await controlledServerSetupRelease(),
+        "deploy/scripts/server-setup-operations.mjs",
+      )
+    )
+      throw Object.assign(new Error("The installed release changed"), {
+        code: "STALE_APPROVAL",
+      });
+    await requireSetupIdle();
+    const { current } = await readSetupHost();
+    return setupInitialBackupRetention(
+      request,
+      Math.max(
+        current.runtime.limits.minFreeStorageBytes,
+        current.backupPreflight?.destinationReserveBytes ?? 0,
+      ),
+    );
+  };
+  return request?.create || request?.confirmation ? withLock(run) : run();
 }
 
 export async function setupApprovalKey() {
@@ -143,7 +171,9 @@ export async function setupApprovalKey() {
 }
 
 function planFor(review) {
-  return productionAuthenticationPlan(serverSetupReviewEnvironment(review));
+  return productionAuthenticationPlan(
+    serverSetupDeploymentReviewEnvironment(review.deployment),
+  );
 }
 
 function ownerReady(review) {
@@ -247,8 +277,8 @@ export function createExistingSetupWizardHost(
     apply = applySetupOperation,
     requireIdle = requireSetupIdle,
     settings = async () => {
-      const { overrides, configuredEnvironment } = await readSetupHost();
-      return { overrides, configuredEnvironment };
+      const { overrides, configuredEnvironment, inventory } = await readSetupHost({ includeInventory: true });
+      return { overrides, configuredEnvironment, inventory };
     },
   } = {},
 ) {

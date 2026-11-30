@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 import { startServerSetupWeb } from "../../deploy/scripts/server-setup-web.mjs";
+import type { SetupBackupRetention } from "../../deploy/scripts/server-setup-backup.mjs";
 import { runServerSetupCui } from "../../deploy/scripts/server-setup-cui.mjs";
 import { createIngressSetupWizard } from "../../deploy/scripts/server-setup-initial-host.mjs";
 import { createExistingSetupWizardHost } from "../../deploy/scripts/server-setup-operations.mjs";
@@ -241,7 +242,9 @@ describe("real server-settings Web flow", () => {
     ).toEqual({ local: 0, session: 0 });
     expect(
       await f.page
-        .locator("#limits input:not([id^='setting-backupPreflight.'])")
+        .locator(
+          "#limits input:not([id^='setting-backupPreflight.'], [id^='setting-operator.'])",
+        )
         .count(),
     ).toBe(Object.keys(model().runtime.limits).length);
     expect(
@@ -753,6 +756,16 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
     "admin system config reset max_queue_length",
   );
   await queue.fill("42");
+  const inventory = f.page.getByText("環境設定の実効値", { exact: true });
+  await inventory.click();
+  expect(await inventory.locator("..").textContent()).toContain(
+    "MAX_QUEUE_LENGTH (renderer.env) · 35 · SQLite",
+  );
+  const history = f.page.locator(
+    "[id='setting-operator.jobHistoryRetentionDays']",
+  );
+  await history.locator("xpath=ancestor::details").locator("summary").click();
+  await history.fill("25");
   await f.page
     .getByRole("button", { name: "変更内容を確認", exact: true })
     .click();
@@ -760,6 +773,9 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
   const summary = await f.page.locator("#summary").textContent();
   expect(summary).toContain("100 count → 42 count");
   expect(summary).toContain("35 count");
+  expect(summary).toContain("30 days → 25 days");
+  expect(summary).toContain("既存のデータ");
+  expect(preview.mock.calls[0]?.[0].operator?.jobHistoryRetentionDays).toBe(25);
   expect(summary).not.toContain("2048 MiB");
   expect(preview.mock.calls[0]?.[0].runtime.limits).toEqual({
     ...model().runtime.limits,
@@ -997,7 +1013,7 @@ it.each([
   },
 );
 
-it("carries the prepared managed image digest through review and apply in Web and CUI", async () => {
+it("carries the managed image through setup and reviews retention after Web apply", async () => {
   const digest = `sha256:${"b".repeat(64)}`;
   const current = patchServerSetupReview(
     initialServerSetupDefaults(digest),
@@ -1015,7 +1031,40 @@ it("carries the prepared managed image digest through review and apply in Web an
     preview,
     apply,
   };
-  const { page, web } = await fixture(false, host);
+  const policy = { maxAgeDays: 7, maxGenerations: 7, maxTotalBytes: 1000 };
+  const archive = "latex-renderer-2026-11-25T02-00-00.000Z.tar.age";
+  const previewToken = "a".repeat(64);
+  const backupRetention = vi.fn<SetupBackupRetention>((input) => {
+    if ("confirmation" in input && input.confirmation)
+      return Promise.resolve({
+        status: "confirmed",
+        prune: { status: "succeeded", warnings: [] },
+      });
+    return Promise.resolve({
+      status: "review",
+      schedule: "daily",
+      freeBytes: 10000,
+      candidates: policy,
+      firstBackup: { name: archive, bytes: 100 },
+      proposedPlan:
+        "policy" in input
+          ? {
+              configured: true,
+              delete: [archive],
+              keep: [],
+              protected: [],
+              keptBytes: 0,
+              deletedBytes: 100,
+              warnings: [],
+            }
+          : null,
+      previewToken: "policy" in input ? previewToken : null,
+    });
+  });
+  const { page, web } = await fixture(false, host, { backupRetention });
+  expect(
+    await page.getByText("環境設定の実効値", { exact: true }).isVisible(),
+  ).toBe(true);
   await page.locator("#network-settings details").evaluate((details) => {
     (details as HTMLDetailsElement).open = true;
   });
@@ -1029,7 +1078,26 @@ it("carries the prepared managed image digest through review and apply in Web an
     .getByRole("button", { name: "変更内容を確認", exact: true })
     .click();
   await page.locator("#confirmation").waitFor();
+  expect(await page.locator("#backup-retention").isHidden()).toBe(true);
+  expect(backupRetention).not.toHaveBeenCalled();
   await page.locator("#apply").click();
+  await page.locator("#backup-limits").waitFor();
+  expect(await page.locator("#maxAgeDays").inputValue()).toBe("7");
+  await page.locator("#backup-preview").click();
+  await page.locator("#backup-confirm").waitFor();
+  expect(await page.locator("#backup-deletions").textContent()).toContain(
+    archive,
+  );
+  await page.locator("#maxAgeDays").fill("8");
+  expect(await page.locator("#backup-confirm").isHidden()).toBe(true);
+  await page.locator("#backup-preview").click();
+  await page.locator("#backup-confirm").click();
+  await page.locator("#backup-retention").waitFor({ state: "hidden" });
+  expect(backupRetention).toHaveBeenLastCalledWith({
+    policy: { ...policy, maxAgeDays: 8 },
+    confirmation: previewToken,
+  });
+  await page.locator("#close").click();
   await web.closed;
 
   const lines: string[] = [];
@@ -1061,6 +1129,29 @@ it("carries the prepared managed image digest through review and apply in Web an
     expect(envelope).toMatchObject({
       candidate: { runtime: { rendererImage: digest } },
     });
+});
+
+it("offers retention after Web recovery completes initial installation", async () => {
+  const backupRetention = vi.fn<SetupBackupRetention>(() =>
+    Promise.resolve({ status: "configured" }),
+  );
+  const { page, web } = await fixture(
+    false,
+    {
+      scope: "initial-prepared-host",
+      current: model,
+      preview: (review) => ({ review }),
+      apply: () => undefined,
+      recover: () => ({ committed: true }),
+    },
+    { backupRetention },
+  );
+  expect(backupRetention).not.toHaveBeenCalled();
+  await page.locator("#recover").click();
+  await page.getByText(setupText("ja")("RETENTION_ALREADY_CONFIGURED")).waitFor();
+  expect(backupRetention).toHaveBeenCalledExactlyOnceWith({});
+  await page.locator("#close").click();
+  await web.closed;
 });
 
 it.each([

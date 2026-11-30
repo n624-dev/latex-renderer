@@ -1,4 +1,9 @@
 import type { ServerSetupSessionHost } from "../../packages/server-setup-core/src/index.mjs";
+import type { SetupBackupRetention } from "./server-setup-backup.mjs";
+export function runSetupBackupCui(
+  retention: SetupBackupRetention,
+  io: Pick<Parameters<typeof runServerSetupCui>[1], "ask" | "print">,
+): Promise<void>;
 export function runServerSetupCui(
   host: ServerSetupSessionHost,
   io: {

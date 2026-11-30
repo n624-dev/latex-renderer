@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, fork } from "node:child_process";
+import { once } from "node:events";
 import {
   chmod,
   mkdtemp,
@@ -1476,7 +1477,7 @@ describe("scheduled cleanup", () => {
     permanent.close();
   });
 
-  it("recovers crashed upload claims while preserving a live upload lease", async () => {
+  it("fences legacy cleanup and upload retries while recovery is interrupted", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-renderer-upload-lease-"));
     roots.push(root);
     const databasePath = join(root, "renderer.sqlite3"),
@@ -1504,10 +1505,7 @@ describe("scheduled cleanup", () => {
         "INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by) VALUES ('upload_key','upload_sa','upload','upload-prefix','hash','v1','[]',?,'test')",
       )
       .run(timestamp);
-    for (const [id, expiresAt] of [
-      [jobSourceId, future],
-      [activeSourceId, past],
-    ] as const)
+    for (const id of [jobSourceId, activeSourceId])
       db.sources.insertReserved({
         id,
         ownerUserId: "upload_user",
@@ -1515,7 +1513,7 @@ describe("scheduled cleanup", () => {
         sha256: "0".repeat(64),
         storageKey: `sources/${id}/source.zip`,
         timestamp,
-        expiresAt,
+        expiresAt: future,
       });
     db.jobs.insertReserved({
       id: jobId,
@@ -1552,22 +1550,214 @@ describe("scheduled cleanup", () => {
       .run(past);
     db.close();
 
+    const script = join(process.cwd(), "deploy/scripts/cleanup.mjs");
+    const env = {
+      ...process.env,
+      DATABASE_PATH: databasePath,
+      STORAGE_ROOT: storageRoot,
+    };
     const run = () =>
-      execFileAsync(
-        process.execPath,
-        [join(process.cwd(), "deploy/scripts/cleanup.mjs")],
-        {
-          env: {
-            ...process.env,
-            DATABASE_PATH: databasePath,
-            STORAGE_ROOT: storageRoot,
-          },
-        },
-      );
+      execFileAsync(process.execPath, [script], { env, timeout: 10_000 });
+
+    const interruptRecovery = async (
+      kind: "job" | "source",
+      sourceId: string,
+      owner: string,
+      step: "remove" | "sync",
+    ) => {
+      const directory = join(storageRoot, "sources", sourceId);
+      const inspection = join(directory, `.inspect-${owner}`);
+      const archive = join(directory, "source.zip");
+      const staging = `${archive}.${owner}.tmp`;
+      await mkdir(join(inspection, "nested"), { recursive: true });
+      await writeFile(join(inspection, "nested", "main.tex"), "contents");
+      await writeFile(archive, "published by the crashed uploader");
+      await writeFile(staging, "staging from the crashed uploader");
+
+      const preload = `
+        import fs from "node:fs/promises";
+        import { syncBuiltinESMExports } from "node:module";
+        const pause = (phase) => new Promise((resume) => {
+          process.once("message", resume);
+          process.send(phase);
+        });
+        const { rm, open } = fs;
+        fs.rm = async (path, ...args) => {
+          if (${step === "remove"} && path === ${JSON.stringify(inspection)})
+            await pause("inspection");
+          if (${step === "remove"} && path === ${JSON.stringify(archive)})
+            await pause("archive");
+          return rm(path, ...args);
+        };
+        fs.open = async (path, ...args) => {
+          const handle = await open(path, ...args);
+          if (${step === "sync"} && path === ${JSON.stringify(directory)})
+            handle.sync = () => pause("sync");
+          return handle;
+        };
+        syncBuiltinESMExports();
+      `;
+      const child = fork(script, [], {
+        env,
+        execArgv: [
+          "--import",
+          `data:text/javascript,${encodeURIComponent(preload)}`,
+        ],
+        stdio: ["ignore", "ignore", "inherit", "ipc"],
+      });
+      const exited = once(child, "exit");
+      const writer = new RendererDatabase(databasePath);
+      const waitForPause = async (): Promise<unknown> =>
+        (
+          await once(child, "message", { signal: AbortSignal.timeout(5_000) })
+        )[0];
+      try {
+        expect(await waitForPause()).toBe(
+          step === "remove" ? "inspection" : "sync",
+        );
+        writer.raw.exec("PRAGMA busy_timeout=0");
+        // Succeeds immediately while removal or directory sync is stalled.
+        writer.transaction(() =>
+          writer.settings.upsert("fixture_write", kind, "test", timestamp),
+        );
+        if (step === "remove") {
+          const unlinkPaused = waitForPause();
+          child.send("continue");
+          expect(await unlinkPaused).toBe("archive");
+        }
+        const nonce = `${kind}-upload-nonce`;
+        const table = kind === "job" ? "used_nonces" : "source_upload_nonces";
+        const reservation = writer.raw
+          .prepare(
+            `SELECT state,claim_owner,claim_expires_at FROM ${table} WHERE nonce=?`,
+          )
+          .get(nonce);
+        const legacyChanges = writer.transaction(() => {
+          // Run the previous release's recovery CAS using the owner it would
+          // read now. It has no knowledge of the new filesystem lock.
+          const result = writer.raw
+            .prepare(
+              `UPDATE ${table} SET
+             state=CASE WHEN expires_at>? THEN 'released' ELSE 'expired' END,
+             claim_owner=NULL,claimed_at=NULL,claim_expires_at=NULL
+             WHERE nonce=? AND state='claimed' AND claim_owner=?
+             AND (claim_expires_at IS NULL OR claim_expires_at<=?)`,
+            )
+            .run(timestamp, nonce, String(reservation?.claim_owner), timestamp);
+          if (result.changes === 1) {
+            if (kind === "job")
+              writer.transitionJob(jobId, ["uploading"], "reserved");
+            writer.sources.transition(
+              sourceId,
+              ["uploading"],
+              "reserved",
+              timestamp,
+            );
+          }
+          return Number(result.changes);
+        });
+        const publishRetry = async () => {
+          writer.transaction(() => {
+            if (kind === "job") {
+              writer.claimNonce(nonce, jobId, "retry-owner", future);
+              writer.transitionJob(jobId, ["reserved"], "uploading");
+            } else {
+              writer.claimSourceNonce(nonce, sourceId, "retry-owner", future);
+            }
+            writer.sources.transition(
+              sourceId,
+              ["reserved"],
+              "uploading",
+              timestamp,
+            );
+          });
+          await writeFile(archive, "replacement archive");
+          writer.transaction(() => {
+            if (kind === "job") {
+              writer.consumeNonce(nonce, "retry-owner");
+              writer.transitionJob(jobId, ["uploading"], "queued", {
+                queued_at: timestamp,
+              });
+            } else writer.consumeSourceNonce(nonce, "retry-owner");
+            writer.sources.transition(
+              sourceId,
+              ["uploading"],
+              "ready",
+              timestamp,
+            );
+          });
+        };
+        await expect(publishRetry()).rejects.toMatchObject({
+          code: "UPLOAD_TICKET_REPLAYED",
+        });
+        expect(legacyChanges).toBe(0);
+        expect(reservation?.state).toBe("claimed");
+        expect(reservation?.claim_owner).not.toBe(owner);
+        expect(String(reservation?.claim_expires_at) > future).toBe(true);
+        const renew =
+          kind === "job"
+            ? writer.extendNonceClaim(nonce, owner, timestamp, future)
+            : writer.extendSourceNonceClaim(nonce, owner, timestamp, future);
+        expect(renew).toBe(0);
+        expect(writer.sources.get(sourceId)?.status).toBe("uploading");
+        expect(
+          writer.sources.claimUploadLease(
+            sourceId,
+            "upload_user",
+            "chunk-writer",
+            timestamp,
+            future,
+          ),
+        ).toBeUndefined();
+        await expect(stat(staging)).rejects.toMatchObject({ code: "ENOENT" });
+        if (kind === "job") {
+          expect(writer.jobs.get(jobId)?.status).toBe("uploading");
+          expect(await readFile(archive, "utf8")).toBe(
+            "published by the crashed uploader",
+          );
+        } else {
+          await expect(stat(archive)).rejects.toMatchObject({ code: "ENOENT" });
+          await expect(stat(inspection)).rejects.toMatchObject({
+            code: "ENOENT",
+          });
+          writer.raw
+            .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+            .run(past, sourceId);
+          const overlap = JSON.parse((await run()).stdout) as Record<
+            string,
+            unknown
+          >;
+          expect(overlap).toMatchObject({
+            staleSourceUploadsRecovered: 0,
+            sourcesDeleted: 0,
+          });
+          expect(writer.sources.get(sourceId)?.status).toBe("uploading");
+        }
+      } finally {
+        writer.close();
+        child.kill("SIGKILL");
+        await exited;
+      }
+      await expect(exited).resolves.toEqual([null, "SIGKILL"]);
+      return { archive, inspection };
+    };
+
+    const jobFiles = await interruptRecovery(
+      "job",
+      jobSourceId,
+      "crashed-owner",
+      "remove",
+    );
     const first = JSON.parse((await run()).stdout) as Record<string, unknown>;
     expect(first).toMatchObject({
       staleJobUploadsRecovered: 1,
       staleSourceUploadsRecovered: 0,
+    });
+    await expect(stat(jobFiles.archive)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(stat(jobFiles.inspection)).rejects.toMatchObject({
+      code: "ENOENT",
     });
     const recovered = new RendererDatabase(databasePath);
     expect(recovered.jobs.get(jobId)?.status).toBe("reserved");
@@ -1591,6 +1781,7 @@ describe("scheduled cleanup", () => {
       .run(past);
     recovered.close();
 
+    await interruptRecovery("source", activeSourceId, "live-owner", "sync");
     const second = JSON.parse((await run()).stdout) as Record<string, unknown>;
     expect(second).toMatchObject({
       event: "cleanup.completed",

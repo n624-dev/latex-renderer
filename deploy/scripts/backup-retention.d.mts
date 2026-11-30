@@ -60,6 +60,7 @@ export function backupRetentionCandidates(options: {
   archives: BackupArchive[];
   freeBytes: bigint | number;
   minFreeStorageBytes: number;
+  schedule?: string;
 }): BackupRetentionPolicy | null;
 
 export function readBackupRetentionPolicy(
