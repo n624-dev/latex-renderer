@@ -232,9 +232,15 @@ function estimateBackupBytes() {
     database.exec("PRAGMA busy_timeout=30000; BEGIN");
     const sources = projectSourceRows(database);
     const revisions = projectRevisionRows(database);
-    // The live page count includes committed pages still in the WAL.
+    // Account for committed pages in the WAL, but omit pages VACUUM INTO discards.
+    const pageCount = BigInt(
+      database.prepare("PRAGMA page_count").get().page_count,
+    );
+    const freePages = BigInt(
+      database.prepare("PRAGMA freelist_count").get().freelist_count,
+    );
     const databaseBytes =
-      BigInt(database.prepare("PRAGMA page_count").get().page_count) *
+      (pageCount - freePages) *
       BigInt(database.prepare("PRAGMA page_size").get().page_size);
     let dataBytes = databaseBytes;
     for (const source of sources) {

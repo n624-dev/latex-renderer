@@ -7,7 +7,7 @@ import { isArtifactStorageFull, recordFailure } from "./failure.js";
 import { startWorkerHeartbeat } from "./heartbeat.js";
 import { processJob } from "./job-processor.js";
 import { createPeriodicLeaseRecovery } from "./periodic-recovery.js";
-import { claimNextJob } from "./queue.js";
+import { claimNextJob, workerClaimsAllowed } from "./queue.js";
 import {
   assessHostResources,
   readHostResources,
@@ -215,10 +215,8 @@ export async function runWorker(
         await idleDelay();
         continue;
       }
-      const mode = database.settings.value<string>("worker_mode", "running");
       if (
-        mode === "draining" ||
-        mode === "paused" ||
+        !workerClaimsAllowed(database) ||
         (await runtimeActivationPending(config.runtimeActivationJournal))
       ) {
         await idleDelay();

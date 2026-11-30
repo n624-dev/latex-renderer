@@ -178,6 +178,34 @@ describe("backup capacity preflight", () => {
       database.close();
     }
   });
+
+  it("passes preflight when most SQLite pages are on the freelist", () => {
+    const fixture = backupFixture({ generateAgeKeys: false });
+    const database = new DatabaseSync(fixture.databasePath);
+    try {
+      database.exec(`
+        CREATE TABLE retained_history (value BLOB);
+        INSERT INTO retained_history VALUES (zeroblob(16*1024*1024));
+        DELETE FROM retained_history;
+      `);
+      const freelist = Number(
+        database.prepare("PRAGMA freelist_count").get()?.freelist_count,
+      );
+      expect(freelist).toBeGreaterThan(1_000);
+    } finally {
+      database.close();
+    }
+    const result = runCapacityCheck(
+      fixture,
+      { filesystem: "shared", temporaryMiB: 4, destinationMiB: 4 },
+      fixture.backupDirectory,
+      {
+        BACKUP_TEMPORARY_RESERVE_BYTES: "0",
+        BACKUP_DESTINATION_RESERVE_BYTES: "0",
+      },
+    );
+    expect(result.stderr).toContain("Backup reached staging");
+  });
 });
 
 it.runIf(linuxDescriptorAccess)(
@@ -1746,7 +1774,7 @@ fs.statfs = async (path, options) => {
   if (path === destinationProbe) return { bsize: 4096n, bavail: ${capacity.destinationMiB}n * 256n };
   throw new Error("Unexpected disk probe: " + path);
 };
-fs.mkdtemp = async () => { throw new Error("Backup tried to stage files before the capacity check"); };
+fs.mkdtemp = async () => { throw new Error("Backup reached staging"); };
 syncBuiltinESMExports();
 `,
   );

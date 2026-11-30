@@ -17,6 +17,7 @@ import * as inspections from "../apps/renderer-worker/src/pdf-inspection.js";
 import * as previews from "../apps/renderer-worker/src/preview-processor.js";
 import { documentProbeSchema } from "../packages/contracts/src/index.js";
 import { runWorker } from "../apps/renderer-worker/src/worker.js";
+import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { replaceHostRuntimeLink } from "../deploy/scripts/host-runtime-generation.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
 import { tryAcquireHostRuntimeActivation } from "../deploy/scripts/refresh-host-runtime.mjs";
@@ -91,12 +92,12 @@ function fixture(databasePath = ":memory:") {
   };
 }
 
-function schedulingFixture() {
+function schedulingFixture(databasePath?: string) {
   vi.useFakeTimers({ toFake: ["Date"] });
   const start = Date.now();
   const at = (offsetMs = Date.now() - start) =>
     new Date(start + offsetMs).toISOString();
-  const f = fixture();
+  const f = fixture(databasePath);
   const { database, config } = f;
   f.claimed.mockRestore();
   vi.spyOn(sourceTrees, "collectSourceTrees").mockResolvedValue();
@@ -378,6 +379,82 @@ describe("worker stop and orphan-recovery lifecycle", () => {
         await expect(
           tryAcquireHostRuntimeActivation(root, path),
         ).resolves.toBeUndefined();
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([
+    { action: "pause", mode: "paused", next: "render" },
+    { action: "pause", mode: "paused", next: "probe" },
+    { action: "drain", mode: "draining", next: "render" },
+    { action: "drain", mode: "draining", next: "probe" },
+  ] as const)(
+    "leaves both queues intact when $action commits before the $next claim transaction",
+    async ({ action, mode, next }) => {
+      const root = await mkdtemp(join(tmpdir(), "worker-mode-"));
+      try {
+        const databasePath = join(root, "renderer.sqlite3");
+        const { database, config, enqueue, at, abort, dispatched } =
+          schedulingFixture(databasePath);
+        config.hostRuntimeRoot = root;
+        const adminDatabase = new RendererDatabase(databasePath);
+        databases.push(adminDatabase);
+        const admin = new AdminSystemService({
+          database: adminDatabase,
+        } as never);
+        enqueue.render();
+        const probe = enqueue.probe(next === "probe" ? at(-30_000) : at());
+
+        const oldestAuxiliary = database.worker.oldestAuxiliary.bind(
+          database.worker,
+        );
+        const exec = database.raw.exec.bind(database.raw);
+        let committedMode: string | undefined;
+        vi.spyOn(database.worker, "oldestAuxiliary").mockImplementationOnce(
+          (...args) => {
+            const candidates = oldestAuxiliary(...args);
+            // Commit on a second connection after selection, just before the
+            // worker takes the writer lock for the first eligible claim.
+            vi.spyOn(database.raw, "exec").mockImplementationOnce((sql) => {
+              expect(sql).toBe("BEGIN IMMEDIATE");
+              committedMode = admin.worker(
+                {
+                  type: "user",
+                  id: "operator",
+                  role: "owner",
+                  userId: "operator",
+                },
+                action,
+              );
+              exec(sql);
+            });
+            return candidates;
+          },
+        );
+
+        await runWorker(database, config, abort.signal, {
+          idleDelay: () => {
+            abort.abort();
+            return Promise.resolve();
+          },
+        });
+
+        expect(committedMode).toBe(mode);
+        expect(dispatched).toEqual([]);
+        expect(database.worker.runtimeState("job_queued_1")).toMatchObject({
+          status: "queued",
+          lease_owner: null,
+          lease_generation: 0,
+        });
+        expect(
+          database.raw
+            .prepare(
+              "SELECT status,lease_owner,lease_until FROM document_probes WHERE id=?",
+            )
+            .get(probe.id),
+        ).toEqual({ status: "queued", lease_owner: null, lease_until: null });
       } finally {
         await rm(root, { recursive: true, force: true });
       }

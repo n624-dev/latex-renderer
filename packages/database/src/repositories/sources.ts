@@ -388,6 +388,10 @@ export class SourcesRepository {
          SET upload_lease_owner=?,upload_lease_expires_at=?
          WHERE id=? AND owner_user_id=? AND status='uploading'
            AND expires_at>?
+           AND NOT EXISTS (SELECT 1 FROM source_upload_nonces n
+                           WHERE n.source_id=sources.id AND n.state='claimed')
+           AND NOT EXISTS (SELECT 1 FROM jobs j JOIN used_nonces n ON n.job_id=j.id
+                           WHERE j.source_id=sources.id AND n.state='claimed')
            AND (upload_lease_owner IS NULL OR upload_lease_expires_at IS NULL
                 OR upload_lease_expires_at<=? OR upload_lease_owner=?)`,
       )
