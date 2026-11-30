@@ -340,7 +340,14 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     get:
       summary: Read logical storage usage and account quota
-      description: Requires the render:project:read scope and ownership of the Project.
+      description: >-
+        Requires the render:project:read scope and ownership of the Project.
+        Project Source bytes include saved revisions, the current Draft and
+        retained Job inputs. A Source is counted once per Project. Its
+        attribution lists owner-visible revisions, Drafts, and Jobs with direct
+        or pinned Draft input references. The list may be truncated while totals
+        still cover the whole Project. Account quotaUsedBytes includes internal
+        accounting excluded from visible totalBytes. Physical bytes are unmeasured.
       security: [{ renderApiKey: [] }]
       responses:
         "200": { description: Project and user storage totals in bytes }

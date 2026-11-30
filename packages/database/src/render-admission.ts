@@ -44,6 +44,12 @@ export function assertRenderAvailable(
     );
 }
 
+export const storageCleanupGuidance = [
+  "Review completed Jobs in History and delete only results you no longer need. Active processing and downloads can delay reclamation.",
+  "For saved history, plan cleanup of selected unneeded revisions first. The latest, adopted, explicitly protected and reviewed revisions, a Draft's starting revision, and revisions linked to retained Job history are protected.",
+  "Waiting alone will not free Source archives still referenced by saved revisions, Drafts, or Jobs. Cleanup can reclaim an archive after its last retaining reference is gone and its expiry and backup protection allow removal.",
+].join(" ");
+
 export function assertUserStorageQuota(
   db: AdmissionDatabase,
   userId: string,
@@ -55,12 +61,17 @@ export function assertUserStorageQuota(
     maxUserStorageBytes,
   );
   const used = db.jobs.storageUsageForUser(userId);
-  if (requestedBytes > maximum - used)
-    throw new AppError(
-      "USER_STORAGE_QUOTA",
-      "User storage quota is exhausted",
-      429,
-    );
+  if (requestedBytes <= maximum - used) return;
+  const visible = db.jobs.storageBreakdownForUser(userId, true);
+  throw new AppError(
+    "USER_STORAGE_QUOTA",
+    [
+      `Storage quota reached. The request needs ${requestedBytes} more bytes. Quota usage is ${used} of ${maximum} bytes.`,
+      `Visible usage in bytes: Source archives ${visible.sourceBytes}, Job artifacts ${visible.outputBytes}, legacy Job inputs ${visible.legacyJobSourceBytes}, Job output reservations ${visible.reservedOutputBytes}, preview reservations ${visible.previewReservationBytes}, Draft cache ${visible.draftCacheBytes}.`,
+      storageCleanupGuidance,
+    ].join(" "),
+    429,
+  );
 }
 
 // Keep the final check and the reservation in the same database transaction.

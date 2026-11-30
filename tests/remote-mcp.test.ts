@@ -1778,6 +1778,22 @@ describe("Remote MCP HTTP server", () => {
       projectId,
       first.id,
     );
+    const storage = await call(16, "get_project_storage_usage", {});
+    expect(storage.result.structuredContent).toMatchObject({
+      result: {
+        project: {
+          sourceAttribution: expect.arrayContaining([
+            expect.objectContaining({
+              sourceId: first.sourceId,
+              jobs: [{ jobId: retained.id, kind: "source" }],
+            }),
+          ]) as unknown,
+        },
+        user: {
+          quotaUsedBytes: f.database.jobs.storageUsageForUser(identity.userId),
+        },
+      },
+    });
     f.database.raw.prepare("UPDATE jobs SET status='expired' WHERE id=?").run(retained.id);
     const retainedPlan = await call(9, "plan_project_revision_cleanup", selection);
     expect(retainedPlan.result.structuredContent).toMatchObject({
@@ -1818,6 +1834,35 @@ describe("Remote MCP HTTP server", () => {
     expect(f.renders.getProject(identity, projectId).latestRevision?.id).toBe(
       latest.id,
     );
+  });
+
+  it("explains retention and explicit cleanup when a tool hits the storage quota", async () => {
+    const f = await createFixture();
+    f.database.settings.upsert(
+      "max_user_storage_bytes",
+      1,
+      "test",
+      new Date().toISOString(),
+    );
+    const response = await callTool(
+      f.app,
+      issueAccessToken(f.oauth),
+      1,
+      "create_source",
+      { files: [{ path: "main.tex", text: "Quota test" }] },
+    );
+    expect(response.result.structuredContent).toMatchObject({
+      error: {
+        code: "USER_STORAGE_QUOTA",
+        status: 429,
+        message: expect.stringContaining("Quota usage is 0 of 1 bytes") as unknown,
+      },
+    });
+    const content = contentText(response);
+    expect(content).toContain("Waiting alone will not free Source archives");
+    expect(content).toContain("get_project_storage_usage");
+    expect(content).toContain("plan_project_revision_cleanup");
+    expect(content).toContain("only for a deletable Job the user chose");
   });
 
   it("summarizes an atomic Draft edit and replays it across concurrent requests", async () => {

@@ -430,7 +430,9 @@ function registerAuthoringTools(
             content: [
               {
                 type: "text" as const,
-                text: `${definition.title} failed (${failure.error.code}).`,
+                text: failure.error.code === "USER_STORAGE_QUOTA"
+                  ? storageQuotaSummary(failure.error.message)
+                  : `${definition.title} failed (${failure.error.code}).`,
               },
             ],
             isError: true,
@@ -698,6 +700,13 @@ async function runTool(
 function shortSummary(output: McpToolOutput): string {
   if (!output.success) {
     const error = output.error;
+    if (
+      error?.code === "USER_STORAGE_QUOTA" ||
+      (error &&
+        "previewErrorCode" in error &&
+        error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED")
+    )
+      return storageQuotaSummary(error.message);
     const summary = `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`;
     if (error?.jobId)
       return `${summary} The server Job was not canceled by this client. Call get_render_status with jobId ${error.jobId} (last observed status: ${error.lastStatus ?? "unknown"}).`;
@@ -756,6 +765,10 @@ function shortSummary(output: McpToolOutput): string {
         value: output.result?.jobId ?? "render job",
       });
   }
+}
+
+function storageQuotaSummary(message: string): string {
+  return `${message}\nCall get_project_storage_usage and plan_project_revision_cleanup if available. Use delete_render only for a deletable Job the user chose to remove. Apply revision cleanup only for the selection the user confirms.`;
 }
 
 function outputStageLabel(
