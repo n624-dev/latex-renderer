@@ -30,8 +30,8 @@ import {
 const databasePath = required("DATABASE_PATH");
 const storageRoot = required("STORAGE_ROOT");
 const cleanupBatchSize = 100;
-const maxSourceBatches = 2;
-const sourceBacklogExitStatus = 75;
+const maxBatchesPerKind = 2;
+const cleanupFollowUpExitStatus = 75;
 const uploadRecoveryDeadline = "9999-12-31T23:59:59.999Z";
 const uploadRecoveryOwnerPrefix = "recovery:";
 const cleanupDeadline =
@@ -259,8 +259,17 @@ try {
   recordFailure("draft-preview-gc", "draft-jobs", error);
 }
 const selectJobBatch = db.prepare(
-  `SELECT j.id FROM jobs j WHERE ${jobCleanupEligibleSql}
-  ORDER BY COALESCE(j.deletion_next_attempt_at,j.completed_at,j.updated_at),j.id LIMIT ?`,
+  `WITH eligible AS (
+     SELECT j.id, j.user_id, j.deletion_status='deleting' AS interrupted,
+       COALESCE(j.deletion_next_attempt_at,j.completed_at,j.updated_at) AS ready_at
+     FROM jobs j WHERE ${jobCleanupEligibleSql}
+   ), ranked AS (
+     SELECT id, ready_at, ROW_NUMBER() OVER (
+       PARTITION BY user_id ORDER BY interrupted DESC,ready_at,id
+     ) AS owner_position
+     FROM eligible
+   )
+   SELECT id FROM ranked ORDER BY owner_position,ready_at,id LIMIT ?`,
 );
 let jobsProcessed = 0;
 let artifactsDeleted = 0;
@@ -374,10 +383,7 @@ const claimSources = db.prepare(
      SELECT id FROM ranked ORDER BY owner_position,eligible_at,id LIMIT :batchSize
    ) RETURNING id,storage_key`,
 );
-for await (const record of cleanupCandidates(
-  claimSourceBatch,
-  maxSourceBatches,
-)) {
+for await (const record of cleanupCandidates(claimSourceBatch)) {
   sourcesProcessed += 1;
   const id = String(record.id),
     storageKey = String(record.storage_key);
@@ -535,11 +541,30 @@ try {
   recordFailure("audit-prune", "audit_logs", error);
 }
 let cleanupBacklog = null;
+let jobCleanupFollowUp = false;
 let sourceCleanupFollowUp = false;
 try {
   cleanupBacklog = readCleanupBacklog(db, artifactHours);
 } catch (error) {
   recordFailure("cleanup-backlog", "jobs-and-sources", error);
+}
+// Require progress before restarting and count only Jobs that can be claimed.
+if (artifactsDeleted > 0) {
+  try {
+    const checkedAt = Date.now();
+    jobCleanupFollowUp =
+      db
+        .prepare(`SELECT 1 FROM jobs j WHERE ${jobCleanupEligibleSql} LIMIT 1`)
+        .get({
+          now: new Date(checkedAt).toISOString(),
+          cutoff: artifactAvailabilityCutoff({
+            retentionHours: artifactHours,
+            now: checkedAt,
+          }),
+        }) !== undefined;
+  } catch (error) {
+    recordFailure("job-follow-up", "job-backlog", error);
+  }
 }
 // Recheck with backup coordination so a backup-only backlog cannot keep
 // restarting cleanup. An unproductive pass falls back to the hourly timer.
@@ -570,6 +595,7 @@ console.log(
     sourcesProcessed,
     budgetStopped,
     cleanupBacklog,
+    jobCleanupFollowUp,
     sourceCleanupFollowUp,
     artifactsDeleted,
     deletedProjectsScrubbed,
@@ -593,10 +619,12 @@ console.log(
 );
 db.close();
 if (
-  sourceCleanupFollowUp &&
-  process.argv.includes("--schedule-source-follow-up")
+  ((jobCleanupFollowUp || sourceCleanupFollowUp) &&
+    process.argv.includes("--schedule-cleanup-follow-up")) ||
+  (sourceCleanupFollowUp &&
+    process.argv.includes("--schedule-source-follow-up"))
 )
-  process.exitCode = sourceBacklogExitStatus;
+  process.exitCode = cleanupFollowUpExitStatus;
 
 function required(name) {
   const value = process.env[name];
@@ -607,10 +635,10 @@ function positive(name, fallback) {
   return positiveIntegerEnvironment(process.env, name, fallback);
 }
 
-async function* cleanupCandidates(loadBatch, maxBatches = Infinity) {
+async function* cleanupCandidates(loadBatch) {
   for (
     let batches = 0;
-    batches < maxBatches && performance.now() < cleanupDeadline;
+    batches < maxBatchesPerKind && performance.now() < cleanupDeadline;
     batches++
   ) {
     const batch = await loadBatch();
