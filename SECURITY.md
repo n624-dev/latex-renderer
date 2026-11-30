@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are provided for the latest `1.3.x` release. Deployments should follow the immutable image and dependency pins in the latest release rather than a mutable branch or image tag.
+Security fixes are provided for the latest stable release published on [GitHub Releases](https://github.com/n624-dev/latex-renderer/releases/latest). Older releases and release candidates do not receive separate fixes; update to the latest stable release. Deployments should follow the immutable image and dependency pins in the latest release rather than a mutable branch or image tag.
 
 ## Reporting a vulnerability
 
