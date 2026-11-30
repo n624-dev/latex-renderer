@@ -506,7 +506,8 @@ export function modelReadableContent(
       return textContent([mcpText(locale, "renderPreviewReady")]);
     case "get_renderer_capabilities":
       return capabilitiesContent(locale, recordField(result, "capabilities"));
-    case "check_document_requirements":
+    case "check_document_requirements": {
+      const source = recordField(result, "sourceCandidates");
       return textContent([
         `Runtime: ${nullableString(result.runtimeDigest) ?? "unknown"}. Engine ${stringField(result, "engine")}: ${stringField(result, "engineState")}.`,
         ...(result.profileAssessment ? [`Profile assessment is ${stringField(recordField(result, "profileAssessment"), "state")}. See structuredContent for the evidence.`] : []),
@@ -514,8 +515,16 @@ export function modelReadableContent(
           (item) =>
             `${stringField(item, "kind")} ${quoted(stringField(item, "name"))}: ${stringField(item, "state")} (${stringField(item, "evidence")}).`,
         ),
+        ...recordArray(source.unknownRequirements).map(
+          (item) =>
+            `Entrypoint line ${numberField(item, "line")} has an unknown requirement from ${stringField(item, "command")} (${stringField(item, "reason")}).`,
+        ),
+        ...(source.truncated === true
+          ? ["Entrypoint inspection was truncated."]
+          : []),
         "Package loadability and OpenType MATH verification require a Runtime probe. Check structuredContent for missing characters and available styles.",
       ]);
+    }
     case "check_packages":
       return availabilityContent("Package", arrayField(result, "packages"));
     case "check_fonts":

@@ -291,6 +291,59 @@ describe("local MCP v2", () => {
     }
   });
 
+  it("reports unknown requirements and truncation in Local MCP entrypoint checks", async () => {
+    const unknownRequirements = [
+      {
+        state: "unknown",
+        command: "\\input",
+        line: 2,
+        reason: "dynamic_argument",
+      },
+    ];
+    const server = await connect({
+      ...operations,
+      runAuthoringOperation: () =>
+        Promise.resolve({
+          version: 1,
+          runtimeDigest: null,
+          engine: "lualatex",
+          engineState: "not_checked",
+          inventoryVersion: null,
+          requirementFingerprint: "d".repeat(64),
+          revision: {
+            projectId,
+            revisionId,
+            sourceId,
+            sourceSha256: "e".repeat(64),
+          },
+          sourceCandidates: {
+            path: "main.tex",
+            sha256: "f".repeat(64),
+            coverage: "literal_entrypoint_declarations",
+            items: [],
+            unknownRequirements,
+            truncated: true,
+          },
+          items: [],
+        }),
+    });
+    const result = await server.request("tools/call", {
+      name: "check_document_requirements",
+      arguments: {
+        engine: "lualatex",
+        revision: { projectId, revisionId, inspectEntrypoint: true },
+      },
+    });
+    expect(result).toHaveProperty(
+      "structuredContent.result.sourceCandidates.unknownRequirements",
+      unknownRequirements,
+    );
+    expect(result).toHaveProperty(
+      "content.0.text",
+      "Unknown entrypoint requirements (1) are listed in sourceCandidates.unknownRequirements. Entrypoint inspection was truncated.",
+    );
+  });
+
   it("serves a scoped operation report and preserves older capability responses", async () => {
     const legacy = {
       capabilities: {

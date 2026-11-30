@@ -3292,7 +3292,14 @@ describe("Remote MCP HTTP server", () => {
 % \usepackage{ignored}
 \usepackage{\selectedPackage}
 \setmainjfont{Harano Aji Mincho}
-\input{chapter}`,
+\input{chapter}
+\input\selectedChapter
+\IfFileExists{site.sty}{
+  \usepackage{site}
+}{
+  \usepackage{fallback}
+}
+\usepackage{graphicx}`,
       },
       { path: "chapter.tex", text: String.raw`\usepackage{included}` },
     ]);
@@ -3328,10 +3335,43 @@ describe("Remote MCP HTTP server", () => {
             { kind: "package", name: "amsmath", line: 2 },
             { kind: "package", name: "luatexja", line: 2 },
             { kind: "font", name: "Harano Aji Mincho", line: 5 },
+            { kind: "package", name: "graphicx", line: 13 },
+          ],
+          unknownRequirements: [
+            {
+              state: "unknown",
+              command: "\\usepackage",
+              line: 4,
+              reason: "dynamic_argument",
+            },
+            {
+              state: "unknown",
+              command: "\\input",
+              line: 6,
+              reason: "included_file",
+            },
+            {
+              state: "unknown",
+              command: "\\input",
+              line: 7,
+              reason: "dynamic_argument",
+            },
+            {
+              state: "unknown",
+              command: "\\IfFileExists",
+              line: 8,
+              reason: "conditional",
+            },
           ],
         },
       },
     });
+    expect(contentText(response)).toContain(
+      "Entrypoint line 7 has an unknown requirement from \\input (dynamic_argument).",
+    );
+    expect(contentText(response)).toContain(
+      "Entrypoint line 8 has an unknown requirement from \\IfFileExists (conditional).",
+    );
     expect(f.database.jobs.countActive()).toBe(0);
   });
 

@@ -1084,7 +1084,11 @@ paths:
   /api/v1/environment/requirements/check:
     post:
       summary: Check document requirements
-      description: Requires the render:create scope.
+      description: >-
+        Requires the render:create scope. With revision.inspectEntrypoint, the
+        response lists literal candidates and reports unresolved commands as
+        unknown in sourceCandidates.unknownRequirements with their line and
+        reason. The inspection is bounded to the saved entrypoint.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true

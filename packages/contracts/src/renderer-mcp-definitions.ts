@@ -1550,7 +1550,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("check_document_requirements"),
       title: "Check explicit document requirements against the Runtime",
       description:
-        "Check document requirements for the selected engine and Runtime. Use inspectEntrypoint to list candidate declarations.",
+        "Check document requirements for the selected engine and Runtime. Use inspectEntrypoint to report literal candidates and unknown requirements in a saved entrypoint.",
       inputSchema: constrainInput(
         z.strictObject({
           engine: renderEngineSchema,
@@ -1607,6 +1607,25 @@ function rendererMcpRenderToolDefinitions(
                     })
                     .strict(),
                 ),
+                unknownRequirements: z
+                  .array(
+                    z.strictObject({
+                      state: z.literal("unknown"),
+                      command: z.string(),
+                      line: z.number().int().positive(),
+                      reason: z.enum([
+                        "conditional",
+                        "dynamic_argument",
+                        "included_file",
+                        "unresolved_context",
+                      ]),
+                    }),
+                  )
+                  .max(32)
+                  .optional()
+                  .describe(
+                    "Recognized requirements that the static entrypoint inspection could not resolve.",
+                  ),
                 truncated: z.boolean(),
               })
               .strict()
