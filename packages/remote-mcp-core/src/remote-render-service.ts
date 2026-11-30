@@ -5,6 +5,7 @@ import type {
   RevisionHistoryRequest,
 } from "@latex-renderer/database";
 import {
+  AppError,
   DEFAULT_RESOURCE_LIMITS,
   type ResourceLimits,
 } from "@latex-renderer/shared";
@@ -38,6 +39,7 @@ import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { RemoteArtifacts, type RemoteArtifactContent } from "./artifacts.js";
 import {
   RemoteAttachments,
+  type ReadStagedAttachment,
   type SourceAttachmentInput,
 } from "./attachments.js";
 import { RemoteJobs, type RenderInput } from "./jobs.js";
@@ -280,17 +282,37 @@ export class RemoteRenderService {
     idempotencyKey: string,
     staged = false,
   ) {
-    return this.attachments.importSourceAttachment(
+    return this.completeAttachments(
       identity,
-      input,
-      idempotencyKey,
-      staged ? this.stagedAttachmentReader(identity) : undefined,
+      staged ? input.files : undefined,
+      (readStaged) =>
+        this.attachments.importSourceAttachment(identity, input, idempotencyKey, readStaged),
     );
   }
 
-  private stagedAttachmentReader(identity: RemoteMcpIdentity) {
-    return (uploadId: string, path: string, maxBytes: number) =>
-      this.uploads.copyStagedAttachment(identity, uploadId, path, maxBytes);
+  private async completeAttachments<T>(
+    identity: RemoteMcpIdentity,
+    stagedFiles: readonly { file_id: string }[] | undefined,
+    complete: (readStaged?: ReadStagedAttachment) => Promise<T>,
+  ): Promise<T> {
+    if (!stagedFiles) return complete();
+    const discard = async () => {
+      for (const uploadId of new Set(stagedFiles.map(({ file_id }) => file_id)))
+        await this.uploads.discardStagedAttachment(identity, uploadId);
+    };
+    let result: T;
+    try {
+      result = await complete((uploadId, path, maxBytes) =>
+        this.uploads.copyStagedAttachment(identity, uploadId, path, maxBytes),
+      );
+    } catch (error) {
+      // The gateway keeps the same upload state for retryable failures.
+      if (error instanceof AppError && [400, 404, 410, 422].includes(error.status))
+        await discard();
+      throw error;
+    }
+    await discard();
+    return result;
   }
 
   requestAttachedPdfInspection(
@@ -299,11 +321,11 @@ export class RemoteRenderService {
     idempotencyKey: string,
     staged = false,
   ) {
-    return this.attachments.requestAttachedPdfInspection(
+    return this.completeAttachments(
       identity,
-      attachment,
-      idempotencyKey,
-      staged ? this.stagedAttachmentReader(identity) : undefined,
+      staged ? [attachment] : undefined,
+      (readStaged) =>
+        this.attachments.requestAttachedPdfInspection(identity, attachment, idempotencyKey, readStaged),
     );
   }
 

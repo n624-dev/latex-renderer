@@ -200,6 +200,39 @@ export class RemoteSourceUploads {
       throw new AppError("SOURCE_UPLOAD_MISMATCH", "Attachment SHA-256 does not match", 422);
   }
 
+  async discardStagedAttachment(identity: RemoteMcpIdentity, uploadId: string) {
+    requireScope(identity.scopes, "mcp:render");
+    const owner = randomUUID();
+    const timestamp = nowIso();
+    const leased = this.database.transaction(() => {
+      const source = this.database.sources.getOwned(uploadId, identity.userId);
+      if (
+        source?.status !== "uploading" ||
+        source.dedupe_eligible !== 0 ||
+        this.database.sources.blockingReferenceCount(uploadId) !== 0
+      )
+        return undefined;
+      assertSourceWritable(this.database);
+      return this.database.sources.claimUploadLease(
+        uploadId,
+        identity.userId,
+        owner,
+        timestamp,
+        new Date(Date.parse(timestamp) + SOURCE_UPLOAD_LEASE_MS).toISOString(),
+      );
+    });
+    if (!leased) return;
+    try {
+      await rm(dirname(this.sources.sourcePath(leased)), {
+        recursive: true,
+        force: true,
+      });
+      this.database.sources.discardReservation(uploadId);
+    } finally {
+      this.database.sources.releaseUploadLease(uploadId, owner);
+    }
+  }
+
   sourceUploadStatus(identity: RemoteMcpIdentity, uploadId: string) {
     requireScope(identity.scopes, "mcp:render");
     const source = this.database.sources.getVisible(uploadId);

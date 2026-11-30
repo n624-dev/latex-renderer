@@ -1070,7 +1070,9 @@ export async function createInitialServerSetupHost(
         }
       } else if (!(await adapter.active("cloudflared.service")))
         throw new Error("Existing Cloudflare connector required");
-      await checkServerSetupOidc(review);
+      await checkServerSetupOidc(review, {
+        previous: kind === "ingress" ? importServerSetupReview(before) : undefined,
+      });
       await keys.directory();
       await tickets.directory();
       if (after && review.deployment.ingress.mode === "standalone")

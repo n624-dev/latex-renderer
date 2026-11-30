@@ -269,4 +269,33 @@ describe("effective setup environment inventory", () => {
     expect(serverSetupChangeUnits(contents, after)).toEqual([]);
     expect(serverSetupChangeReview(after, candidate).unchanged).toBe(true);
   });
+
+  it.each([
+    ["operator.adminApiWriteEnabled", true, ["admin-api"]],
+    ["operator.relayClockSkewMs", 3500, ["remote-mcp"]],
+    ["operator.artifactRetentionHours", 48, [
+      "api", "admin-api", "remote-mcp", "standalone-gateway", "internal-api", "worker",
+    ]],
+  ] as const)("restarts the startup consumers of %s", (name, value, services) => {
+    const current = importServerSetupReview(before);
+    const candidate = patchServerSetupReview(current, { [name]: value }, "existing");
+    const { after } = serverSetupChangeReview(before, candidate);
+    expect(serverSetupChangeUnits(before, after)).toEqual(
+      services.map((service) => `latex-renderer-${service}.service`),
+    );
+  });
+
+  it("restarts the worker when an EnvironmentFile snapshot clears a cache override", () => {
+    const customized = before + "SOURCE_TREE_MAX_BYTES=134217728\n";
+    const worker = ["latex-renderer-worker.service"];
+    expect(serverSetupChangeUnits(customized, before)).toEqual(worker);
+    const candidate = patchServerSetupReview(
+      importServerSetupReview(customized),
+      { "operator.sourceTreeMaxBytes": null },
+      "existing",
+    );
+    const { after } = serverSetupChangeReview(customized, candidate);
+    expect(serverSetupChangeUnits(customized, after)).toEqual(worker);
+    expect(serverSetupChangeUnits(customized, customized + "# comment\n")).toEqual([]);
+  });
 });

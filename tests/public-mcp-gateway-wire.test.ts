@@ -534,6 +534,8 @@ describe("public gateway wire", () => {
       let chunksSent = 0;
       let pdfCompletions = 0;
       const batchReservations: unknown[] = [];
+      let loseLooseReply = true;
+      let losePdfReply = false;
       const forward: DispatchTransport = async (input) => {
         expect(input.transport.endpoint.kind).toBe(kind);
         const reply = await fixture.gateway.forward(input);
@@ -549,6 +551,14 @@ describe("public gateway wire", () => {
           if (input.operation.name === "finalize_source_upload" && loseFinalizeReply) {
             loseFinalizeReply = false;
             throw new Error("Lost reply after local finalization");
+          }
+          if (input.operation.name === "import_source_attachment" && loseLooseReply) {
+            loseLooseReply = false;
+            throw new Error("Lost reply after local loose-file import");
+          }
+          if (input.operation.name === "request_attached_pdf_inspection" && losePdfReply) {
+            losePdfReply = false;
+            throw new Error("Lost reply after local PDF acceptance");
           }
         }
         return reply;
@@ -753,6 +763,9 @@ describe("public gateway wire", () => {
       expect(await readdir(join(fixture.storage, "sources"))).toEqual(beforeDirectories);
       database.sources.discardReservation(blocker.uploadId);
       const batch = await rpc<Handshake>(toolsCall, loose);
+      const batchIds = database.sources.list()
+        .filter((source) => !beforeBatch.some(({ id }) => id === source.id))
+        .map(({ id }) => id);
       expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(quota);
       database.sources.discardReservation(filler.uploadId);
       expect(batch.result.uploads).toMatchObject([{ fileId: "tex" }, { fileId: "style" }]);
@@ -760,6 +773,11 @@ describe("public gateway wire", () => {
       expect(await put(batch.result.uploads[1]?.url ?? "", sty, sty.length)).toBe(204);
       expect(await rpc(toolsCall, batchSecond)).toMatchObject({ result: { isError: true } });
       expect(await put(batch.result.uploads[0]?.url ?? "", tex, tex.length)).toBe(204);
+      expect(await rpc(toolsCall, batchSecond)).toMatchObject({
+        result: { structuredContent: { error: { code: "outcome_unknown" } } },
+      });
+      expect(batchIds).toHaveLength(2);
+      await expectStagingDiscarded(batchIds);
       const imported = await rpc<ToolReply>(toolsCall, batchSecond);
       expect(returnedReference(imported, "source")).toMatch(/^lrref_/);
       expect(imported.result.structuredContent.result).toMatchObject({
@@ -771,6 +789,67 @@ describe("public gateway wire", () => {
         ],
       });
 
+      function currentSourceIds() {
+        return new Set(database.sources.list().map(({ id }) => id));
+      }
+      function newSourceIds(before: ReadonlySet<string>) {
+        return [...currentSourceIds()].filter((id) => !before.has(id));
+      }
+      async function expectStagingDiscarded(ids: string[]) {
+        const directories = await readdir(join(fixture.storage, "sources"));
+        for (const id of ids) {
+          expect(database.sources.get(id)).toBeUndefined();
+          expect(directories).not.toContain(id);
+        }
+      }
+      const single = {
+        ...loose,
+        arguments: {
+          files: [loose.arguments.files[0]],
+          paths: ["single/main.tex"],
+          entrypoint: "single/main.tex",
+        },
+      };
+      const beforeSingle = currentSourceIds();
+      const singleRequest = await rpc<Handshake>(toolsCall, single);
+      expect(singleRequest.result.uploads).toHaveLength(1);
+      const singleIds = newSourceIds(beforeSingle);
+      expect(singleIds).toHaveLength(1);
+      expect(await put(singleRequest.result.uploads[0]?.url ?? "", tex, tex.length)).toBe(204);
+      const singleCompletion = { ...single, requestState: singleRequest.result.requestState };
+      const quotaFiller = await fixture.renders.beginSourceUpload(
+        identity,
+        quota - database.jobs.storageUsageForUser(fixture.userId),
+        "3".repeat(64),
+      );
+      expect(await rpc(toolsCall, singleCompletion)).toMatchObject({
+        result: { structuredContent: { error: { code: "USER_STORAGE_QUOTA" } } },
+      });
+      expect(database.sources.get(singleIds[0] ?? "")?.status).toBe("uploading");
+      database.sources.discardReservation(quotaFiller.uploadId);
+      expect(await rpc(toolsCall, singleCompletion)).toMatchObject({
+        result: {
+          structuredContent: {
+            result: { source: { paths: ["single/main.tex"] }, entrypoint: "single/main.tex" },
+          },
+        },
+      });
+      await expectStagingDiscarded(singleIds);
+
+      const invalidLoose = {
+        ...loose,
+        arguments: { ...loose.arguments, paths: ["../main.tex", "styles/style.sty"] },
+      };
+      const beforeInvalidLoose = currentSourceIds();
+      const invalidBatch = await rpc<Handshake>(toolsCall, invalidLoose);
+      const invalidLooseIds = newSourceIds(beforeInvalidLoose);
+      expect(invalidLooseIds).toHaveLength(2);
+      expect(await put(invalidBatch.result.uploads[0]?.url ?? "", tex, tex.length)).toBe(204);
+      expect(await put(invalidBatch.result.uploads[1]?.url ?? "", sty, sty.length)).toBe(204);
+      expect(await rpc(toolsCall, { ...invalidLoose, requestState: invalidBatch.result.requestState }))
+        .toMatchObject({ result: { isError: true } });
+      await expectStagingDiscarded(invalidLooseIds);
+
       async function uploadPdf(bytes: Buffer) {
         const args = {
           name: "inspect_attached_pdf",
@@ -780,12 +859,25 @@ describe("public gateway wire", () => {
         expect(await put(request.result.uploads[0]?.url ?? "", bytes, bytes.length)).toBe(204);
         return { ...args, requestState: request.result.requestState };
       }
+      const beforeInvalidPdf = currentSourceIds();
+      const quotaBeforePdf = database.jobs.storageUsageForUser(fixture.userId);
       const invalidPdf = await uploadPdf(Buffer.from("This is not a PDF"));
+      const invalidPdfIds = newSourceIds(beforeInvalidPdf);
+      expect(invalidPdfIds).toHaveLength(1);
       expect(await rpc(toolsCall, invalidPdf)).toMatchObject({
         result: { structuredContent: { error: { code: "PDF_UPLOAD_INVALID" } } },
       });
+      await expectStagingDiscarded(invalidPdfIds);
+      expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(quotaBeforePdf);
       const pdfCompletion = await uploadPdf(pdf);
+      const pdfIds = newSourceIds(beforeInvalidPdf);
+      expect(pdfIds).toHaveLength(1);
       const beforePdf = pdfCompletions;
+      losePdfReply = true;
+      expect(await rpc(toolsCall, pdfCompletion)).toMatchObject({
+        result: { structuredContent: { error: { code: "outcome_unknown" } } },
+      });
+      await expectStagingDiscarded(pdfIds);
       // The first successful response is dropped on the client side. The
       // retry must recover the exact reference without calling the Renderer.
       const droppedPdfReply = await rpc<ToolReply>(toolsCall, pdfCompletion);
@@ -796,7 +888,7 @@ describe("public gateway wire", () => {
       })).toMatchObject({ error: { code: -32602 } });
       const retriedPdf = await rpc<ToolReply>(toolsCall, pdfCompletion, { bearer: renewed });
       expect(retriedPdf).toEqual(droppedPdfReply);
-      expect(pdfCompletions - beforePdf).toBe(1);
+      expect(pdfCompletions - beforePdf).toBe(2);
       const acceptedPdf = retriedPdf.result.structuredContent.result;
       expect(acceptedPdf).toMatchObject({ pdfSha256: target.sha256, state: "queued" });
       expect(acceptedPdf?.uploadId).toMatch(/^lrref_/);

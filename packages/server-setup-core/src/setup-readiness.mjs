@@ -2,10 +2,10 @@ import { validateServerSetupDeploymentReview } from "./deployment-review.mjs";
 import { serverSetupInitialOwnerPlan } from "./authentication-review.mjs";
 import { discoverServerOidcProvider } from "./oidc-discovery.mjs";
 import { SERVER_INGRESS_TLS_PATHS } from "./ingress-nginx.mjs";
-import { readServerSetupReview } from "./runtime-review.mjs";
+import { validateServerSetupReview } from "./runtime-review.mjs";
 import { profileRecord } from "./profile-shape.mjs";
 
-function checkedReview(input) {
+function checkedReview(input, previous) {
   const record = profileRecord(input, "setup readiness", [
     "format",
     "authentication",
@@ -18,14 +18,14 @@ function checkedReview(input) {
     "operator",
   ]);
   return record.format === 4
-    ? readServerSetupReview(record)
+    ? validateServerSetupReview(record, { previous })
     : validateServerSetupDeploymentReview(record);
 }
 
 // Common CUI/Web readiness summary. No credential input or file/provider access.
 // This is explicitly not a completed installation or authorization to apply it.
-export function reviewServerSetupReadiness(input) {
-  const review = checkedReview(input);
+export function reviewServerSetupReadiness(input, { previous } = {}) {
+  const review = checkedReview(input, previous);
   const deployment = review.format === 4 ? review.deployment : review;
   const authentication = deployment.authentication.authentication;
   const credentials = [];
@@ -77,7 +77,7 @@ export function reviewServerSetupReadiness(input) {
 // Explicit opt-in network check. Password/Access never read stale OIDC values,
 // request a provider, fetch JWKS/tokens, create owners or link identities.
 export async function checkServerSetupOidc(input, options = {}) {
-  const review = checkedReview(input);
+  const review = checkedReview(input, options.previous);
   const auth = (review.format === 4 ? review.deployment : review).authentication
     .authentication;
   if (auth.backend !== "native" || !auth.oidcEnabled)

@@ -109,6 +109,20 @@ describe("common server setup session", () => {
     expect(result.readiness.readyForApply).toBe(false);
     expect(f.apply).not.toHaveBeenCalled();
   });
+  it("accepts an existing retention value during a preview and rejects new out-of-bound values", async () => {
+    const f = fixture();
+    const installed = importServerSetupReview(env + "JOB_HISTORY_RETENTION_DAYS=36501\n");
+    f.current.mockReturnValue(installed);
+    const session = createServerSetupSession(f.host);
+    await expect(session.preview(installed)).resolves.toMatchObject({
+      readiness: { review: installed },
+    });
+    await expect(session.preview({
+      ...installed,
+      operator: { jobHistoryRetentionDays: 36_502 },
+    })).rejects.toThrow("INVALID_REVIEW");
+    expect(f.preview).toHaveBeenCalledOnce();
+  });
   it("binds one-use approval to the exact reviewed candidate and never reuses approval", async () => {
     const f = fixture(),
       session = createServerSetupSession(f.host);
