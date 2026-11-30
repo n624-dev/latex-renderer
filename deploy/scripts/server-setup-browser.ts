@@ -11,6 +11,10 @@ import type {
   setupSettingsView,
 } from "../../packages/server-setup-core/src/index.mjs";
 import type { setupTexts } from "./setup-messages.mjs";
+import type {
+  SetupBackupRequest,
+  SetupBackupResult,
+} from "./server-setup-backup.mjs";
 
 type Settings = Record<string, ServerSetupSettingValue | undefined>;
 type Field = ReturnType<typeof setupSettingsView>[number] & {
@@ -44,6 +48,7 @@ type Status = Pick<
 > & {
   fields?: Field[];
   reuseTls?: boolean;
+  backupRetention?: boolean;
 };
 type Preview = Pick<
   Awaited<ReturnType<ServerSetupSession["preview"]>>,
@@ -94,6 +99,7 @@ type SetupApi = {
     Awaited<ReturnType<ServerSetupSession["recover"]>>,
   ];
   "/api/close": [Record<string, never>, { closed: boolean }];
+  "/api/backup-retention": [SetupBackupRequest, SetupBackupResult];
 };
 type InputId =
   | "lan-invitation"
@@ -111,12 +117,24 @@ type InputId =
   | "prepare-confirm"
   | "prepare-subject"
   | "prepare-secret"
-  | "prepare-secret-only";
+  | "prepare-secret-only"
+  | "maxAgeDays"
+  | "maxGenerations"
+  | "maxTotalBytes";
 type SetupElements = Record<InputId, HTMLInputElement> &
   Record<"setup-auth" | "prepare-method", HTMLSelectElement> &
   Record<"tls-certificate" | "tls-key", HTMLTextAreaElement> &
-  Record<"apply" | "close" | "recover", HTMLButtonElement> & {
+  Record<
+    | "apply"
+    | "close"
+    | "recover"
+    | "backup-create"
+    | "backup-refresh"
+    | "backup-confirm",
+    HTMLButtonElement
+  > & {
     fields: HTMLFieldSetElement;
+    "backup-limits": HTMLFieldSetElement;
   };
 
 function installSetup() {
@@ -933,6 +951,111 @@ function installSetup() {
     }
     return result;
   }
+  const backupKeys = ["maxAgeDays", "maxGenerations", "maxTotalBytes"] as const;
+  let backupApproval: SetupBackupRequest | undefined;
+  function clearBackupReview() {
+    backupApproval = undefined;
+    el("backup-confirm").hidden = true;
+    el("backup-plan").textContent = "";
+    el("backup-deletions").hidden = true;
+  }
+  async function backupReview(request: SetupBackupRequest) {
+    clearBackupReview();
+    const controls = [
+      "backup-limits",
+      "backup-create",
+      "backup-refresh",
+      "close",
+    ] as const;
+    for (const id of controls) el(id).disabled = true;
+    try {
+      const review = await post("/api/backup-retention", request);
+      if (review.status === "confirmed" || review.status === "configured") {
+        el("backup-retention").hidden = true;
+        status(
+          t(
+            review.status === "configured"
+              ? "RETENTION_ALREADY_CONFIGURED"
+              : review.prune.status === "succeeded"
+                ? "backupConfirmed"
+                : "backupPrunePending",
+          ),
+        );
+        return;
+      }
+      el("backup-information").textContent = t("backupCapacity", {
+        schedule: t(review.schedule),
+        free: String(review.freeBytes),
+        size: String(review.firstBackup?.bytes ?? "—"),
+      });
+      el("backup-create").hidden =
+        review.status !== "awaiting-backup" ||
+        review.backup?.active === "activating" ||
+        review.backup?.active === "active";
+      el("backup-limits").hidden = !review.candidates;
+      if (review.backup)
+        el("backup-plan").textContent =
+          t("backupWaiting") +
+          ` (${review.backup.active} / ${review.backup.result})`;
+      if (review.candidates) {
+        for (const key of backupKeys)
+          if (el(key).value === "")
+            el(key).value = String(review.candidates[key]);
+      }
+      if ("policy" in request && review.previewToken && review.proposedPlan) {
+        const plan = review.proposedPlan;
+        el("backup-plan").textContent = [
+          t("backupDeleteCount", { count: String(plan.delete.length) }),
+          ...plan.warnings.map((warning) => t(warning)),
+        ].join(" ");
+        el("backup-deletions").textContent = plan.delete.join("\n");
+        el("backup-deletions").hidden = plan.delete.length === 0;
+        backupApproval = {
+          policy: request.policy,
+          confirmation: review.previewToken,
+        };
+        el("backup-confirm").hidden = false;
+      }
+    } catch (error) {
+      el("backup-plan").textContent = t(
+        errorMessage(error) === "REQUEST_FAILED"
+          ? "backupSetupFailed"
+          : errorMessage(error),
+      );
+    } finally {
+      for (const id of controls) el(id).disabled = false;
+    }
+  }
+  for (const key of backupKeys)
+    el(key).addEventListener("input", clearBackupReview);
+  onClick("backup-create", () => backupReview({ create: true }));
+  onClick("backup-refresh", () => backupReview({}));
+  onClick("backup-preview", async () => {
+    if (backupKeys.every((key) => el(key).reportValidity()))
+      await backupReview({
+        policy: {
+          maxAgeDays: el("maxAgeDays").valueAsNumber,
+          maxGenerations: el("maxGenerations").valueAsNumber,
+          maxTotalBytes: el("maxTotalBytes").valueAsNumber,
+        },
+      });
+  });
+  onClick("backup-confirm", async () => {
+    if (backupApproval) await backupReview(backupApproval);
+  });
+  async function showInitialCompletion() {
+    if (!initial) return;
+    el("chatgpt-setup").hidden = false;
+    if (state.backupRetention) {
+      el("settings").hidden =
+        el("confirmation").hidden =
+        el("recover").hidden =
+          true;
+      el("close").textContent = t("finishSetup");
+      el("backup-retention").hidden = false;
+      await backupReview({});
+    }
+  }
   onClick("apply", async () => {
     if (!confirmation) return;
     const body: ApplyRequest = { confirmation };
@@ -948,7 +1071,7 @@ function installSetup() {
     try {
       await post("/api/apply", body);
       status(t("applied"));
-      if (initial) el("chatgpt-setup").hidden = false;
+      await showInitialCompletion();
     } catch (error) {
       const message = errorMessage(error);
       const needsReview = [
@@ -996,7 +1119,7 @@ function installSetup() {
       const result = await post("/api/recover", { confirmation: "RECOVER" });
       if (result.phase === "complete") {
         status(t("recovered"));
-        if (initial) el("chatgpt-setup").hidden = false;
+        await showInitialCompletion();
         return;
       }
       requirements = null;
@@ -1016,6 +1139,7 @@ function installSetup() {
   onClick("close", async () => {
     try {
       await post("/api/close", {});
+      el("backup-retention").hidden = el("chatgpt-setup").hidden = true;
       el("fields").disabled =
         el("close").disabled =
         el("apply").disabled =

@@ -539,3 +539,65 @@ export async function runServerSetupCui(host, io) {
     session.close();
   }
 }
+
+export async function runSetupBackupCui(retention, io) {
+  io.print(t("initialBackupRetention"));
+  io.print(t("initialBackupRetentionHelp"));
+  try {
+    let review = await retention({});
+    while (review.status === "awaiting-backup" || review.status === "review") {
+      io.print(
+        t("backupCapacity", {
+          schedule: t(review.schedule),
+          free: review.freeBytes,
+          size: review.firstBackup?.bytes ?? "—",
+        }),
+      );
+      if (review.status === "review") break;
+      io.print(
+        t("backupWaiting") +
+          ` (${review.backup.active} / ${review.backup.result})`,
+      );
+      const selected = await choose(
+        io,
+        [t("createFirstBackup"), t("refreshBackup")],
+        t("backupChoose"),
+      );
+      if (selected === -1) return;
+      review = await retention(selected === 0 ? { create: true } : {});
+    }
+    if (review.status !== "review") return;
+    const policy = {};
+    for (const [key, suggested] of Object.entries(review.candidates)) {
+      const value = (await io.ask(`${t(key)} [${suggested}] `)).trim();
+      policy[key] =
+        value === "" ? suggested : /^\d+$/.test(value) ? Number(value) : NaN;
+    }
+    const plan = await retention({ policy });
+    if (!plan.previewToken) return;
+    io.print(
+      t("backupDeleteCount", { count: plan.proposedPlan.delete.length }),
+    );
+    for (const archive of plan.proposedPlan.delete) io.print(`  ${archive}`);
+    for (const warning of plan.proposedPlan.warnings) io.print(t(warning));
+    if ((await io.ask(t("backupConfirmPrompt") + " ")).trim() !== "PRUNE")
+      return;
+    const result = await retention({ policy, confirmation: plan.previewToken });
+    io.print(
+      t(
+        result.prune.status === "succeeded"
+          ? "backupConfirmed"
+          : "backupPrunePending",
+      ),
+    );
+    for (const warning of result.prune.warnings) io.print(t(warning));
+  } catch (error) {
+    io.print(
+      t(
+        error.code === "RETENTION_CONFIRMATION_REQUIRED"
+          ? error.code
+          : "backupSetupFailed",
+      ),
+    );
+  }
+}

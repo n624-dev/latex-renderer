@@ -1,4 +1,6 @@
 import type { runServerSetupChild } from "./server-setup-child.mjs";
+import type { SetupBackupRetention } from "./server-setup-backup.mjs";
+export const setupBackupRetention: SetupBackupRetention;
 import type {
   ServerSetupReview,
   ServerSetupSessionHost,

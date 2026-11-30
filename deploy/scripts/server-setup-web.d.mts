@@ -1,4 +1,5 @@
 import type { ServerSetupSessionHost } from "../../packages/server-setup-core/src/index.mjs";
+import type { SetupBackupRetention } from "./server-setup-backup.mjs";
 export function startServerSetupWeb(
   host: ServerSetupSessionHost,
   options?: {
@@ -8,6 +9,7 @@ export function startServerSetupWeb(
     allowedNetworks?: string[];
     acknowledgePlaintextLan?: boolean;
     interfaces?: ReturnType<typeof import("node:os").networkInterfaces>;
+    backupRetention?: SetupBackupRetention;
   },
 ): Promise<
   Readonly<{

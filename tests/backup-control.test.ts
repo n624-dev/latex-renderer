@@ -125,7 +125,7 @@ describe.skipIf(process.platform !== "linux")(
         }),
       ).resolves.toMatchObject({
         schedule: "every-12-hours",
-        candidates: { maxAgeDays: 5, maxGenerations: 5, maxTotalBytes: 100 },
+        candidates: { maxAgeDays: 3, maxGenerations: 5, maxTotalBytes: 100 },
         plan: { delete: [] },
         proposedPlan: {
           delete: [recent],

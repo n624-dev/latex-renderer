@@ -11,7 +11,7 @@ import {
   importServerSetupReview,
   validateServerSetupReview,
 } from "../../packages/server-setup-core/src/index.mjs";
-import { runServerSetupCui } from "./server-setup-cui.mjs";
+import { runServerSetupCui, runSetupBackupCui } from "./server-setup-cui.mjs";
 import {
   controlledServerSetupRelease,
   createInitialServerSetupHost,
@@ -20,6 +20,7 @@ import { prepareServerApplication } from "./server-setup-prepare.mjs";
 import {
   createExistingSetupWizardHost,
   readSetupHost,
+  setupBackupRetention,
 } from "./server-setup-operations.mjs";
 import { createAuthenticationChangeHost } from "./configure-authentication.mjs";
 
@@ -229,7 +230,7 @@ async function main() {
       historySize: 0,
     });
     try {
-      await runServerSetupCui(host, {
+      const io = {
         ask: (prompt) => terminal.question(prompt),
         askSecret: async (prompt) => {
           process.stdout.write(prompt);
@@ -260,7 +261,10 @@ async function main() {
           }
         },
         print: (message) => process.stdout.write(`${message}\n`),
-      });
+      };
+      const result = await runServerSetupCui(host, io);
+      if (scope === "--initial" && result.applied)
+        await runSetupBackupCui(setupBackupRetention, io);
     } finally {
       terminal.close();
     }
@@ -270,7 +274,12 @@ async function main() {
       process.stdout.write(
         "WARNING: temporary plaintext HTTP on a trusted LAN exposes bootstrap credentials to that network. Prefer SSH forwarding. Never use an untrusted/public network.\n",
       );
-    const web = await startServerSetupWeb(host, webOptions);
+    const web = await startServerSetupWeb(host, {
+      ...webOptions,
+      ...(scope === "--initial"
+        ? { backupRetention: setupBackupRetention }
+        : {}),
+    });
     process.stdout.write(
       `Private one-use setup URL (expires in 5 minutes):\n${web.bootstrapUrl}\nUse a same-host browser or SSH port forwarding. Never publish this port or share this URL.\n`,
     );

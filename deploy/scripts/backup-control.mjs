@@ -80,6 +80,7 @@ export async function handleBackupRequest(
     log = console.error,
     writeState = writeBackupState,
     backupSchedule = readBackupSchedule,
+    readPolicy = readLiveBackupRetentionPolicy,
   } = {},
 ) {
   const match = /^(status|create|verify|retention|prune)(?: ([ -~]+))?\n$/.exec(
@@ -117,7 +118,7 @@ export async function handleBackupRequest(
       });
     const { minFreeStorageBytes, proposedPolicy } =
       parseRetentionOptions(input);
-    const { policy, warning } = readLiveBackupRetentionPolicy(databasePath);
+    const { policy, warning } = readPolicy(databasePath);
     const [archives, freeBytes, latestVerification, lastRun, schedule] =
       await Promise.all([
         listBackupArchives(directory, fs),
@@ -161,6 +162,7 @@ export async function handleBackupRequest(
         archives,
         freeBytes,
         minFreeStorageBytes,
+        schedule,
       }),
       plan,
       proposedPlan,

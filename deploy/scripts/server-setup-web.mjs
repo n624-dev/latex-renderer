@@ -114,6 +114,10 @@ export async function startServerSetupWeb(host, options = {}) {
   if (!Number.isSafeInteger(idleMs) || idleMs < 1000 || idleMs > lifetimeMs)
     throw new ServerSetupSessionError("INVALID_LIFETIME");
   const session = createServerSetupSession(host, { lifetimeMs });
+  const backupRetention =
+    host.scope === "initial-prepared-host"
+      ? options.backupRetention
+      : undefined;
   const bootstrap = token(),
     sessionToken = token(),
     csrf = token();
@@ -122,6 +126,7 @@ export async function startServerSetupWeb(host, options = {}) {
     failures = 0,
     origin,
     applying = false,
+    retentionReady = false,
     closed = false,
     idle,
     deadline;
@@ -220,6 +225,7 @@ export async function startServerSetupWeb(host, options = {}) {
           "/api/apply",
           "/api/close",
           "/api/recover",
+          "/api/backup-retention",
         ].includes(url.pathname)
       )
         throw new ServerSetupSessionError("NOT_FOUND");
@@ -270,7 +276,30 @@ export async function startServerSetupWeb(host, options = {}) {
           review,
           reuseTls: canReuseWizardTls(state),
           fields: wizardSettings(state),
+          ...(backupRetention ? { backupRetention: true } : {}),
         });
+      } else if (url.pathname === "/api/backup-retention") {
+        if (!backupRetention || !retentionReady)
+          throw new ServerSetupSessionError("FORBIDDEN");
+        if (applying) throw new ServerSetupSessionError("SESSION_BUSY");
+        applying = true;
+        clearTimeout(idle);
+        try {
+          send(response, 200, await backupRetention(body));
+        } catch (error) {
+          if (
+            [
+              "INVALID_INPUT",
+              "RETENTION_CONFIRMATION_REQUIRED",
+              "RETENTION_ALREADY_CONFIGURED",
+            ].includes(error.code)
+          )
+            throw new ServerSetupSessionError(error.code);
+          throw error;
+        } finally {
+          applying = false;
+          touch();
+        }
       } else if (url.pathname === "/api/network") {
         record(body, []);
         send(response, 200, {
@@ -319,7 +348,8 @@ export async function startServerSetupWeb(host, options = {}) {
             body.confirmation,
             body.credentials,
           );
-          response.once("finish", shutdown);
+          if (backupRetention) retentionReady = true;
+          else response.once("finish", shutdown);
           send(response, 200, result);
         } finally {
           applying = false;
@@ -334,7 +364,10 @@ export async function startServerSetupWeb(host, options = {}) {
         clearTimeout(idle);
         try {
           const result = await session.recover();
-          if (result.phase === "complete") response.once("finish", shutdown);
+          if (result.phase === "complete") {
+            if (backupRetention) retentionReady = true;
+            else response.once("finish", shutdown);
+          }
           send(response, 200, result);
         } finally {
           applying = false;
@@ -342,6 +375,7 @@ export async function startServerSetupWeb(host, options = {}) {
         }
       } else {
         record(body, []);
+        if (applying) throw new ServerSetupSessionError("SESSION_BUSY");
         session.close();
         response.once("finish", shutdown);
         send(response, 200, { closed: true });

@@ -50,6 +50,7 @@ import { ServerSetupSecrets } from "./server-setup-secrets.mjs";
 import { applicationDatabaseIdentity } from "./application-database-file.mjs";
 import { backupTimer } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
+import { setupInitialBackupRetention } from "./server-setup-backup.mjs";
 
 const slots = [
   "environment",
@@ -133,6 +134,31 @@ export async function readSetupHost() {
       ([, name]) => name,
     ),
   };
+}
+
+export async function setupBackupRetention(request) {
+  const run = async () => {
+    if (
+      import.meta.filename !==
+      join(
+        await controlledServerSetupRelease(),
+        "deploy/scripts/server-setup-operations.mjs",
+      )
+    )
+      throw Object.assign(new Error("The installed release changed"), {
+        code: "STALE_APPROVAL",
+      });
+    await requireSetupIdle();
+    const { current } = await readSetupHost();
+    return setupInitialBackupRetention(
+      request,
+      Math.max(
+        current.runtime.limits.minFreeStorageBytes,
+        current.backupPreflight?.destinationReserveBytes ?? 0,
+      ),
+    );
+  };
+  return request?.create || request?.confirmation ? withLock(run) : run();
 }
 
 export async function setupApprovalKey() {
