@@ -1,3 +1,4 @@
+import { withBackupSourceProtection } from "../../../deploy/scripts/backup-source-protection.mjs";
 import {
   ProjectDocumentState,
   ProjectOperations,
@@ -72,11 +73,10 @@ export class RemoteProjects {
     planHash: string,
   ) {
     requireScope(identity.scopes, "mcp:delete");
-    return new ProjectStorage(this.database).applyCleanup(
-      projectActor(identity),
-      projectId,
-      revisionIds,
-      planHash,
+    const storage = new ProjectStorage(this.database);
+    const actor = projectActor(identity);
+    return withBackupSourceProtection(process.env.BACKUP_SOURCE_COORDINATION_DIR, (backupSources) =>
+      storage.applyCleanup(actor, projectId, revisionIds, planHash, backupSources),
     );
   }
 
@@ -217,6 +217,7 @@ export class RemoteProjects {
     displayName: string,
     description?: string,
     conditionsVersion?: number | null,
+    idempotencyKey?: string,
   ) {
     requireScope(identity.scopes, "mcp:render");
     const revision = await this.draftFiles.saveDraftRevision(
@@ -227,6 +228,7 @@ export class RemoteProjects {
       undefined,
       description,
       conditionsVersion,
+      idempotencyKey,
     );
     return {
       id: revision.id,

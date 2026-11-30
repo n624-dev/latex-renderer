@@ -28,6 +28,7 @@ export class RenderTicketsService {
     actor: AuthenticatedServiceAccount,
     projectId: string,
     version: number,
+    idempotencyKey?: string,
   ) {
     const { database, sourceLimits, storageRoot } = this.deps;
     if (storageRoot === undefined)
@@ -47,6 +48,12 @@ export class RenderTicketsService {
           userId: actor.userId,
           type: "service_account",
           id: actor.serviceAccountId,
+          jobReader: {
+            kind: "api-key",
+            serviceAccountId: actor.serviceAccountId,
+            credentialOwnerId:
+              database.apiKeys.jobOwnerId(actor.apiKeyId) ?? actor.apiKeyId,
+          },
         },
         projectId,
         version,
@@ -56,6 +63,7 @@ export class RenderTicketsService {
           runtime: process.env.RENDERER_IMAGE ?? null,
           retentionHours: this.deps.artifactRetentionHours,
           ...this.deps,
+          idempotencyKey,
         },
       ),
     );

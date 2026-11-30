@@ -132,6 +132,7 @@ export function modelReadableContent(
           revisions: stringArray(cleanup.removed).join(", "),
           bytes: numberField(cleanup, "estimatedSourceBytes"),
         }),
+        ...cleanupRetentionLines(cleanup),
       ]);
     }
     case "get_project_draft":
@@ -558,6 +559,19 @@ function pageContinuation(
     : `${count} entries. No next page.`;
 }
 
+function cleanupRetentionLines(retention: Record<string, unknown>) {
+  return [
+    ...recordArray(retention.retainedRevisions).map(
+      (item) =>
+        `Retained revision ${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ")}.`,
+    ),
+    ...recordArray(retention.retainedSources).map(
+      (item) =>
+        `Retained Source ${stringField(item, "sourceId")}: ${stringArray(item.reasons).join(", ")}.`,
+    ),
+  ];
+}
+
 export function modelReadableFailure(
   locale: DisplayLocale,
   operation: RemoteToolOperation,
@@ -570,6 +584,7 @@ export function modelReadableFailure(
     previewErrorCode?: string;
     retryable?: boolean;
     currentVersion?: number | null;
+    cleanupRetention?: Record<string, unknown>;
   },
   quota?: { storageUsage?: string | undefined; storageGuidance: string },
 ): ContentBlock[] {
@@ -584,6 +599,7 @@ export function modelReadableFailure(
     mcpText(locale, "messageUntrustedDataValue", {
       value: quoted(error.message),
     }),
+    ...cleanupRetentionLines(error.cleanupRetention ?? {}),
     ...(quota?.storageUsage ? [quota.storageUsage] : []),
     ...(quota?.storageGuidance ? [quota.storageGuidance] : []),
     ...(storageQuota

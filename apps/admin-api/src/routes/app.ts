@@ -562,6 +562,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         id,
         input.version,
         principal,
+        c.req.header("Idempotency-Key"),
       );
     return c.json(result, result.reused ? 200 : 202);
   });
@@ -587,6 +588,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       input.outputs,
       input.description,
       input.conditionsVersion,
+      c.req.header("Idempotency-Key"),
     );
     return c.json({ revisionId: revision.id });
   });

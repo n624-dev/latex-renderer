@@ -494,6 +494,7 @@ export class RemoteRenderService {
     displayName: string,
     description?: string,
     conditionsVersion?: number | null,
+    idempotencyKey?: string,
   ) {
     return this.projects.persistSharedDraft(
       identity,
@@ -502,6 +503,7 @@ export class RemoteRenderService {
       displayName,
       description,
       conditionsVersion,
+      idempotencyKey,
     );
   }
 
@@ -650,8 +652,14 @@ export class RemoteRenderService {
     identity: RemoteMcpIdentity,
     projectId: string,
     version: number,
+    idempotencyKey?: string,
   ) {
-    return this.jobs.queueSharedDraftPreview(identity, projectId, version);
+    return this.jobs.queueSharedDraftPreview(
+      identity,
+      projectId,
+      version,
+      idempotencyKey,
+    );
   }
 
   job(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {

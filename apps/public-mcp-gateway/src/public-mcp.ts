@@ -8,6 +8,7 @@ import {
 } from "@modelcontextprotocol/server";
 import {
   mcpConnectionCapabilitiesSchema,
+  cleanupRecovery,
   rendererMcpRecoveryDetailsSchema,
   rendererMcpToolDefinitions,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -138,7 +139,18 @@ export function createPublicMcp(options: {
               const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
                 body.error,
               );
-              return failure(code, recovery.success ? recovery.data : undefined);
+              const retention = cleanupRecovery(
+                code,
+                isRecord(body.error) ? body.error.cleanupRetention : undefined,
+              );
+              return failure(
+                code,
+                recovery.success ? recovery.data : undefined,
+                false,
+                retention &&
+                  options.references.result(authorization, retention)
+                    .cleanupRetention,
+              );
             }
             if (!isRecord(result.structuredContent))
               return failure("renderer_unavailable");
@@ -380,11 +392,17 @@ function failure(
   code: string,
   recovery?: z.infer<typeof rendererMcpRecoveryDetailsSchema>,
   nativeCompletion = false,
+  cleanupRetention?: unknown,
 ): CallToolResult {
-  const error = { code, ...recovery };
-  let text = Object.keys(error).length > 1
-    ? JSON.stringify(error)
-    : `LaTeX Renderer: ${code}`;
+  const error = {
+    code,
+    ...recovery,
+    ...(cleanupRetention === undefined ? {} : { cleanupRetention }),
+  };
+  let text =
+    Object.keys(error).length > 1
+      ? JSON.stringify(error)
+      : `LaTeX Renderer: ${code}`;
   if (code === "renderer_maintenance") {
     text = "The connected Renderer is under maintenance and declined this operation. Try again after maintenance ends.";
   } else if (code === "outcome_unknown") {

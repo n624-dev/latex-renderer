@@ -40,6 +40,7 @@ export class AdminJobsService {
     projectId: string,
     version: number,
     principal: { api_key_id: string; service_account_id: string },
+    idempotencyKey?: string,
   ) {
     const drafts = new ProjectDraftOperations(
       this.deps.database,
@@ -53,6 +54,7 @@ export class AdminJobsService {
         serviceAccountId: principal.service_account_id,
         runtime: process.env.RENDERER_IMAGE ?? null,
         retentionHours: this.deps.artifactRetentionHours,
+        idempotencyKey,
       }),
     );
   }

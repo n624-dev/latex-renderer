@@ -286,7 +286,7 @@ export const rendererMcpToolPolicies = {
   },
   render_project_draft: {
     scope: "mcp:render",
-    replay: "check_state",
+    replay: "optional_key",
   },
   render_project_revision: {
     scope: "mcp:render",
@@ -310,7 +310,7 @@ export const rendererMcpToolPolicies = {
   },
   save_project_draft: {
     scope: "mcp:render",
-    replay: "check_state",
+    replay: "optional_key",
   },
   search_fonts: {
     scope: "mcp:read",
@@ -349,6 +349,7 @@ export const localMcpOperationAvailabilityPreference = "operation-availability";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
 export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
+export const localMcpCleanupRetentionPreference = "revision-cleanup-retention";
 export const maxPreviewPagesPerRequest = 8;
 export const maxPreviewSheetPages = 4;
 export const maxLocalPreviewDownloadPages = 100;
