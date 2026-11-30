@@ -17,7 +17,7 @@ interface PagedChoices<Item> {
 
 interface ManagerWatch<Operation> {
   signal: AbortSignal;
-  endpoint: string;
+  read: (id: string, signal: AbortSignal) => Promise<Operation | null>;
   target: Element;
   pending: (operation: Operation) => boolean;
   render: (operation: Operation, reconnecting?: boolean) => void;
@@ -135,7 +135,7 @@ function waitForManagerPoll(milliseconds: number,signal: AbortSignal) {
     signal.addEventListener('abort',done,{once:true});
   });
 }
-async function watchManagerOperation<Operation extends { id: string }>(operation: Operation,{signal,endpoint,target,pending,render,finish,reconnectMessage,maxFailures}: ManagerWatch<Operation>) {
+async function watchManagerOperation<Operation extends { id: string }>(operation: Operation,{signal,read,target,pending,render,finish,reconnectMessage,maxFailures}: ManagerWatch<Operation>) {
   let failures=0;
   const watching=()=>!signal.aborted&&target.isConnected;
   while(watching()){
@@ -144,7 +144,7 @@ async function watchManagerOperation<Operation extends { id: string }>(operation
     await waitForManagerPoll(1500,signal);
     if(!watching())return;
     try {
-      const next=await request(endpoint+encodeURIComponent(operation.id),{signal}) as Operation | null;
+      const next=await read(operation.id,signal);
       if(next?.id!==operation.id)throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       operation=next;
       failures=0;

@@ -572,6 +572,7 @@
   "updateApplication": "更新应用程序",
   "updateCandidate": "候选更新",
   "updateChannel": "更新频道：",
+  "updateOperationReceiptUnconfirmed": "请求可能已启动操作。请在重试前检查当前版本和操作日志。",
   "updatePolicy": "更新策略",
   "updaterDetails": "更新程序详情",
   "updates": "更新",

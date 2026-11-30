@@ -571,6 +571,7 @@
   "updateApplication": "Päivitä sovellus",
   "updateCandidate": "Ehdotettu päivitys",
   "updateChannel": "Päivityskanava:",
+  "updateOperationReceiptUnconfirmed": "Pyyntö on saattanut käynnistää toiminnon. Tarkista nykyinen julkaisu ja toimintoloki ennen kuin yrität uudelleen.",
   "updatePolicy": "Päivityskäytäntö",
   "updaterDetails": "Päivitysohjelman tiedot",
   "updates": "Päivitykset",

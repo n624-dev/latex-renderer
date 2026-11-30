@@ -572,6 +572,7 @@
   "updateApplication": "Opdater programmet",
   "updateCandidate": "Foreslået opdatering",
   "updateChannel": "Opdateringskanal:",
+  "updateOperationReceiptUnconfirmed": "Anmodningen kan have startet en handling. Kontrollér den aktuelle version og handlingsloggen, før du prøver igen.",
   "updatePolicy": "Opdateringspolitik",
   "updaterDetails": "Oplysninger om opdateringsprogrammet",
   "updates": "Opdateringer",
