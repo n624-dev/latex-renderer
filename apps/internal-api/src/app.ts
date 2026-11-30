@@ -1,3 +1,4 @@
+import { cleanupRecovery } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { AppError, safeError } from "@latex-renderer/shared";
@@ -53,6 +54,12 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
               : message,
           details: localizedStorageQuotaDetails(error, language),
           ...recovery,
+          ...cleanupRecovery(
+            code,
+            error instanceof AppError
+              ? error.details?.cleanupRetention
+              : undefined,
+          ),
         },
       },
       status as 400,

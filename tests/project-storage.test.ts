@@ -202,6 +202,30 @@ it("attributes direct and pinned Job inputs, including an archive only held by a
     .prepare("UPDATE jobs SET status='succeeded',lease_owner='worker' WHERE id=?")
     .run(preview);
   expect(storage.usage(actor, projectId, 1000).project.sourceCount).toBe(2);
+
+  const otherProject = projects.create(actor, "Cleanup selection").id;
+  const oldRevision = addRevision(otherProject, shared, 2);
+  addRevision(otherProject, addSource("3", 5), 3);
+  const selection = [oldRevision];
+  const plan = storage.cleanupPlan(actor, otherProject, selection);
+  expect(
+    storage.applyCleanup(actor, otherProject, selection, plan.planHash),
+  ).toMatchObject({
+    removed: selection,
+    retainedSources: [
+      {
+        sourceId: shared,
+        reasons: [
+          "revision_reference",
+          "draft_reference",
+          "job_reference",
+          "draft_input_reference",
+          "job_lease",
+          "source_expiry",
+        ],
+      },
+    ],
+  });
   db.raw.prepare("UPDATE jobs SET lease_owner=NULL WHERE id=?").run(preview);
   expect(storage.usage(actor, projectId, 1000).project).toMatchObject({
     sourceCount: 1,
@@ -357,6 +381,9 @@ it("invalidates a cleanup plan when a retaining revision changes without changin
     projectId: project,
     removed: selection,
     estimatedSourceBytes: 0,
+    retainedSources: [
+      { sourceId: shared, reasons: ["revision_reference", "source_expiry"] },
+    ],
   });
   expect(db.projects.latestRevision(project)?.id).toBe(latest);
   expect(db.projects.revisionOwned(retainingRevision, other.userId)?.id).toBe(
@@ -386,7 +413,25 @@ it("rolls back a mixed selection when protection changes or a delete fails", () 
   ).toEqual(["protected"]);
   expect(() =>
     storage.applyCleanup(actor, project, selection, protectedPlan.planHash),
-  ).toThrow(expect.objectContaining({ code: "REVISION_CLEANUP_PROTECTED" }));
+  ).toThrow(
+    expect.objectContaining({
+      code: "REVISION_CLEANUP_PROTECTED",
+      details: {
+        cleanupRetention: {
+          retainedRevisions: [
+            { revisionId: first, reasons: ["selection_protected"] },
+            { revisionId: second, reasons: ["protected"] },
+          ],
+          retainedSources: [
+            {
+              sourceId: source,
+              reasons: ["revision_reference", "source_expiry"],
+            },
+          ],
+        },
+      },
+    }),
+  );
   expect(db.projects.revisionCount(project)).toBe(3);
 
   storage.protect(actor, project, second, false);

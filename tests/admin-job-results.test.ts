@@ -564,12 +564,11 @@ describe("administrator Job results and Sources", () => {
       identity,
     } = f;
     const pressure = { code: "STORAGE_PRESSURE", status: 503 };
-    const preview = (version: number) =>
-      post(
-        `/app/api/v1/projects/${projectId}/draft/preview`,
-        "draft-preview-1234567890",
-        { version },
-      );
+    const preview = (
+      version: number,
+      key = `draft-preview-1234567890-${version}`,
+    ) =>
+      post(`/app/api/v1/projects/${projectId}/draft/preview`, key, { version });
     const queue = [
       () => internal.createDraftPreview(actor, projectId, 1),
       async () => {
@@ -595,7 +594,18 @@ describe("administrator Job results and Sources", () => {
       f.setFreeBytes(1);
       const { jobId } = await create();
       f.setFreeBytes(0);
-      await expect((await preview(version)).json()).resolves.toMatchObject({
+      if (version === 2) {
+        const replay = await preview(version);
+        expect(replay.status).toBe(202);
+        await expect(replay.json()).resolves.toEqual({
+          jobId,
+          version,
+          reused: false,
+        });
+      }
+      await expect(
+        (await preview(version, `draft-preview-reuse-${version}`)).json(),
+      ).resolves.toMatchObject({
         jobId,
         reused: true,
       });

@@ -1,4 +1,7 @@
 import {
+  findOperationRequest,
+  operationRequest,
+  recordOperationRequest,
   registerWholeRenderRetry,
   type JobRow,
   type ProjectActor,
@@ -6,11 +9,6 @@ import {
   type RenderRegistrationLimits,
 } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
-import {
-  findOperationRequest,
-  operationRequest,
-  recordOperationRequest,
-} from "./operation-requests.js";
 
 export function retryRenderJob(
   database: RendererDatabase,

@@ -161,6 +161,9 @@ const idempotencyKey = z
   .describe(
     "Reuse this key with exactly the same inputs after a lost reply. Use a new key for an intentional new run. Keys are scoped per user and operation for 24 hours.",
   );
+const draftIdempotencyKey = idempotencyKey.describe(
+  "Reuse the same key and inputs to replay for 24h. Keys are reserved for 7 days.",
+);
 const chatGptFile = z
   .object({
     download_url: z.string().min(1).max(8192),
@@ -292,6 +295,50 @@ const jobSchema = z
     stages: jobStagesSchema.optional(),
   })
   .strict();
+const retainedSourcesSchema = z
+  .array(
+    z.strictObject({
+      sourceId,
+      reasons: z.array(z.string()).max(12),
+    }),
+  )
+  .max(50);
+const cleanupRetentionSchema = z.strictObject({
+  retainedRevisions: z
+    .array(
+      z.strictObject({
+        revisionId: projectRevisionIdSchema,
+        reasons: z.array(z.string()).max(10),
+      }),
+    )
+    .max(50),
+  retainedSources: retainedSourcesSchema,
+});
+const cleanupReasons = new Set([
+  "latest", "adopted", "protected", "reviewed", "linked_job", "draft_origin",
+  "plan_changed", "selection_protected",
+  "revision_reference", "draft_reference", "job_reference", "draft_input_reference",
+  "job_lease", "download_lease", "backup_protection", "backup_check_pending",
+  "source_expiry", "cleanup_retry", "cleanup_failed", "awaiting_source_cleanup",
+]);
+
+export function cleanupRecovery(code: string, retention: unknown) {
+  if (
+    code !== "REVISION_CLEANUP_CHANGED" &&
+    code !== "REVISION_CLEANUP_PROTECTED"
+  )
+    return undefined;
+  const { data } = cleanupRetentionSchema.safeParse(retention);
+  if (
+    data === undefined ||
+    [...data.retainedRevisions, ...data.retainedSources].some(
+      ({ reasons }) => !reasons.every((reason) => cleanupReasons.has(reason)),
+    )
+  )
+    return undefined;
+  return { cleanupRetention: data };
+}
+
 export const rendererMcpRecoveryDetailsSchema = z.object({
   retryAfterSeconds: z.number().int().positive().optional(),
   expectedOffset: z.number().int().nonnegative().optional(),
@@ -354,7 +401,14 @@ function operationOutput<T extends z.ZodType, const Name extends string>(
   operation: Name,
   result: T,
 ) {
-  const error = quotaAdmissionTools.has(operation) ? quotaErrorSchema : errorSchema;
+  const error =
+    operation === "apply_project_revision_cleanup"
+      ? errorSchema.extend({
+          cleanupRetention: cleanupRetentionSchema.optional(),
+        })
+      : quotaAdmissionTools.has(operation)
+        ? quotaErrorSchema
+        : errorSchema;
   return compactMcpOutputJsonSchema(
     z.strictObject({
       success: z.boolean(),
@@ -2082,6 +2136,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
     projectId,
     removed: z.array(revisionId),
     estimatedSourceBytes: bytes,
+    retainedSources: retainedSourcesSchema.optional(),
   });
   const path = draftPath;
   const draftSchema = z
@@ -2527,7 +2582,11 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       title: "Render a shared draft preview",
       description:
         "Render a fixed shared draft version as a PDF preview. The draft stays editable and no saved revision is created. Check the returned Job with get_render_status.",
-      inputSchema: z.object({ projectId, version: draftVersion }).strict(),
+      inputSchema: z.strictObject({
+        projectId,
+        version: draftVersion,
+        idempotencyKey: draftIdempotencyKey,
+      }),
       outputSchema: operationOutput(
         "render_project_draft",
         z
@@ -2550,6 +2609,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           projectId,
           version: draftVersion,
           displayName,
+          idempotencyKey: draftIdempotencyKey,
           ...projectRevisionChangeSchema.shape,
         })
         .strict(),
@@ -2561,7 +2621,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           })
           .strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, idempotentHint: true },
     },
     get_project_revision_downloads: {
       _meta: oauthToolMeta("get_project_revision_downloads"),

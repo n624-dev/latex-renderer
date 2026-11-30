@@ -63,10 +63,21 @@ export async function protectBackupSources(directory, snapshot) {
   }
 }
 
-export async function claimUnprotectedSources(directory, claim) {
-  if (!directory) return claim([]);
-  const registration = await tryLock(join(directory, "snapshot.lock"));
-  if (!registration) return [];
+export function claimUnprotectedSources(directory, claim) {
+  return withBackupSourceProtection(directory, (ids) => ids === null ? [] : claim([...ids]), true);
+}
+
+// Read existing leases under the guard. Null means protection could not be observed.
+export async function withBackupSourceProtection(directory, use, removeStale = false) {
+  if (!directory) return use(new Set());
+  const guard = join(directory, "snapshot.lock");
+  const registration = await (removeStale ? tryLock(guard) : tryReadOnlyLock(guard))
+    .catch((error) => {
+      if (removeStale) throw error;
+      return null;
+    });
+  if (!registration) return use(null);
+  let scanning = true;
   try {
     const protectedIds = new Set();
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -94,7 +105,7 @@ export async function claimUnprotectedSources(directory, claim) {
         const stale = await tryLock(`/proc/${process.pid}/fd/${handle.fd}`);
         if (stale) {
           await stale.release();
-          await rm(path, { force: true });
+          if (removeStale) await rm(path, { force: true });
           continue;
         }
         const ids = JSON.parse(await handle.readFile("utf8"));
@@ -108,8 +119,22 @@ export async function claimUnprotectedSources(directory, claim) {
         await handle.close();
       }
     }
-    return claim([...protectedIds]);
+    scanning = false;
+    return use(protectedIds);
+  } catch (error) {
+    if (removeStale || !scanning) throw error;
+    return use(null);
   } finally {
     await registration.release();
+  }
+}
+
+async function tryReadOnlyLock(path) {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!(await handle.stat()).isFile()) return null;
+    return await tryLock(`/proc/${process.pid}/fd/${handle.fd}`);
+  } finally {
+    await handle.close();
   }
 }

@@ -1,12 +1,24 @@
-import type { ProjectActor, RendererDatabase } from "@latex-renderer/database";
+import type { RendererDatabase } from "./index.js";
+import type { ProjectActor } from "./project-operations.js";
+import {
+  draftRequestOperation,
+  idempotencyStorageDeadline,
+} from "./repositories/security.js";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
 
 type RequestActor = Pick<ProjectActor, "type" | "id">;
+
+export function draftOperationActor(actor: ProjectActor): RequestActor {
+  return actor.jobReader?.kind === "api-key"
+    ? { type: "api_key", id: actor.jobReader.credentialOwnerId }
+    : actor;
+}
 
 export type OperationRequest = {
   keyHash: string;
   requestHash: string;
   operation:
+    | (typeof draftRequestOperation)[keyof typeof draftRequestOperation]
     | "remote_mcp.create_render"
     | "remote_mcp.retry_render"
     | "render.retry"
@@ -113,6 +125,6 @@ export function recordOperationRequest(
     responseCode: 202,
     responseJson: response === undefined ? null : JSON.stringify(response),
     createdAt: timestamp,
-    expiresAt: new Date(Date.parse(timestamp) + 86_400_000).toISOString(),
+    expiresAt: idempotencyStorageDeadline(request.operation, timestamp),
   });
 }
