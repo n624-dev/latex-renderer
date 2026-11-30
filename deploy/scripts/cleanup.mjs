@@ -9,6 +9,7 @@ import {
   cleanupTerminalJobStatuses as terminalStatuses,
   jobCleanupEligibleSql,
   readCleanupBacklog,
+  sourceCleanupEligibleAtSql,
   sourceCleanupEligibleSql,
 } from "../../packages/database/dist/cleanup-backlog.js";
 import { sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
@@ -28,6 +29,8 @@ import {
 const databasePath = required("DATABASE_PATH");
 const storageRoot = required("STORAGE_ROOT");
 const cleanupBatchSize = 100;
+const maxSourceBatches = 2;
+const sourceBacklogExitStatus = 75;
 const cleanupDeadline =
   performance.now() + positive("CLEANUP_MAX_RUN_SECONDS", 600) * 1000;
 let budgetStopped = false;
@@ -347,7 +350,31 @@ for await (const record of cleanupCandidates(() =>
 
 let sourcesProcessed = 0;
 let sourcesDeleted = 0;
-for await (const record of cleanupCandidates(claimSourceBatch)) {
+const unprotectedSourceSql = `${sourceCleanupEligibleSql}
+  AND s.id NOT IN (SELECT value FROM json_each(:protectedIds))`;
+const claimSources = db.prepare(
+  `WITH eligible AS (
+     SELECT s.id, s.owner_user_id, s.deletion_status='deleting' AS interrupted,
+       ${sourceCleanupEligibleAtSql} AS eligible_at
+     FROM sources s WHERE ${unprotectedSourceSql}
+   ), ranked AS (
+     SELECT id, eligible_at,
+       ROW_NUMBER() OVER (
+         PARTITION BY owner_user_id ORDER BY interrupted DESC,eligible_at,id
+       ) AS owner_position
+     FROM eligible
+   )
+   UPDATE sources SET status='deleting',deletion_status='deleting',
+     deletion_attempts=deletion_attempts+1,deletion_error=NULL,
+     deletion_next_attempt_at=NULL,updated_at=:now
+   WHERE id IN (
+     SELECT id FROM ranked ORDER BY owner_position,eligible_at,id LIMIT :batchSize
+   ) RETURNING id,storage_key`,
+);
+for await (const record of cleanupCandidates(
+  claimSourceBatch,
+  maxSourceBatches,
+)) {
   sourcesProcessed += 1;
   const id = String(record.id),
     storageKey = String(record.storage_key);
@@ -504,10 +531,32 @@ try {
   recordFailure("audit-prune", "audit_logs", error);
 }
 let cleanupBacklog = null;
+let sourceCleanupFollowUp = false;
 try {
   cleanupBacklog = readCleanupBacklog(db, artifactHours);
 } catch (error) {
   recordFailure("cleanup-backlog", "jobs-and-sources", error);
+}
+// Recheck with backup coordination so a backup-only backlog cannot keep
+// restarting cleanup. An unproductive pass falls back to the hourly timer.
+if (sourcesDeleted > 0) {
+  try {
+    const pending = await claimUnprotectedSources(
+      process.env.BACKUP_SOURCE_COORDINATION_DIR,
+      (protectedIds) =>
+        db
+          .prepare(
+            `SELECT 1 FROM sources s WHERE ${unprotectedSourceSql} LIMIT 1`,
+          )
+          .all({
+            now: new Date(Date.now()).toISOString(),
+            protectedIds: JSON.stringify(protectedIds),
+          }),
+    );
+    sourceCleanupFollowUp = pending.length > 0;
+  } catch (error) {
+    recordFailure("source-follow-up", "source-backlog", error);
+  }
 }
 console.log(
   JSON.stringify({
@@ -517,6 +566,7 @@ console.log(
     sourcesProcessed,
     budgetStopped,
     cleanupBacklog,
+    sourceCleanupFollowUp,
     artifactsDeleted,
     deletedProjectsScrubbed,
     draftPreviewsScheduled,
@@ -538,6 +588,11 @@ console.log(
   }),
 );
 db.close();
+if (
+  sourceCleanupFollowUp &&
+  process.argv.includes("--schedule-source-follow-up")
+)
+  process.exitCode = sourceBacklogExitStatus;
 
 function required(name) {
   const value = process.env[name];
@@ -548,8 +603,12 @@ function positive(name, fallback) {
   return positiveIntegerEnvironment(process.env, name, fallback);
 }
 
-async function* cleanupCandidates(loadBatch) {
-  while (performance.now() < cleanupDeadline) {
+async function* cleanupCandidates(loadBatch, maxBatches = Infinity) {
+  for (
+    let batches = 0;
+    batches < maxBatches && performance.now() < cleanupDeadline;
+    batches++
+  ) {
     const batch = await loadBatch();
     yield* batch;
     if (batch.length < cleanupBatchSize) return;
@@ -562,18 +621,11 @@ async function claimSourceBatch() {
     return await claimUnprotectedSources(
       process.env.BACKUP_SOURCE_COORDINATION_DIR,
       (protectedIds) =>
-        db
-          .prepare(
-            `UPDATE sources SET status='deleting',deletion_status='deleting',
-           deletion_attempts=deletion_attempts+1,deletion_error=NULL,
-           deletion_next_attempt_at=NULL,updated_at=:now
-         WHERE id IN (
-           SELECT s.id FROM sources s WHERE ${sourceCleanupEligibleSql}
-             AND s.id NOT IN (SELECT value FROM json_each(?))
-           ORDER BY COALESCE(deletion_next_attempt_at,expires_at,updated_at),id LIMIT ?
-         ) RETURNING id,storage_key`,
-          )
-          .all({ now }, JSON.stringify(protectedIds), cleanupBatchSize),
+        claimSources.all({
+          now,
+          protectedIds: JSON.stringify(protectedIds),
+          batchSize: cleanupBatchSize,
+        }),
     );
   } catch (error) {
     recordFailure("source-claim", "bounded-batch", error);

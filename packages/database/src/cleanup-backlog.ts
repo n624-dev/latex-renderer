@@ -25,6 +25,11 @@ export const sourceCleanupEligibleSql = `(
       AND (s.deletion_next_attempt_at IS NULL OR s.deletion_next_attempt_at<=:now))
 ) AND ${sourceReferenceCountSql("s")}=0`;
 
+export const sourceCleanupEligibleAtSql = `CASE
+  WHEN s.deletion_status='retained' AND s.status<>'deleting' THEN s.expires_at
+  ELSE COALESCE(s.deletion_next_attempt_at,s.updated_at)
+END`;
+
 /** Remaining work in the budgeted Job and Source cleanup batches. Backup
  * leases can delay deletion of a Source that meets the database criteria. */
 export function readCleanupBacklog(
@@ -40,9 +45,8 @@ export function readCleanupBacklog(
           ELSE unixepoch(COALESCE(j.deletion_next_attempt_at,j.updated_at),'subsec')
         END AS eligible_at FROM jobs j WHERE ${jobCleanupEligibleSql}
         UNION ALL
-        SELECT unixepoch(CASE WHEN s.deletion_status='retained' AND s.status<>'deleting'
-          THEN s.expires_at ELSE COALESCE(s.deletion_next_attempt_at,s.updated_at)
-        END,'subsec') FROM sources s WHERE ${sourceCleanupEligibleSql}
+        SELECT unixepoch(${sourceCleanupEligibleAtSql},'subsec')
+        FROM sources s WHERE ${sourceCleanupEligibleSql}
       )`,
     )
     .get({

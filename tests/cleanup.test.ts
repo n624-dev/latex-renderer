@@ -3,6 +3,7 @@ import {
   chmod,
   mkdtemp,
   mkdir,
+  readdir,
   readFile,
   rm,
   stat,
@@ -25,6 +26,7 @@ import {
   writeAuditCheckpoint,
 } from "../deploy/scripts/audit-checkpoint.mjs";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
+import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 
 const execFileAsync = promisify(execFile),
@@ -204,6 +206,7 @@ describe("scheduled cleanup", () => {
             sourcesProcessed: 105,
             sourcesDeleted: 105,
             budgetStopped: false,
+            sourceCleanupFollowUp: false,
             cleanupBacklog: {
               count: 1,
               oldestPendingSeconds: expect.any(Number) as unknown,
@@ -240,12 +243,13 @@ describe("scheduled cleanup", () => {
   it("finishes the current batch when the budget expires and resumes on the next run", async () => {
     const f = await cleanupBacklogFixture();
     try {
-      expect(await f.run("jobs")).toMatchObject({
+      expect(await f.run({ expireDuring: "jobs" })).toMatchObject({
         result: "success",
         jobsProcessed: 100,
         artifactsDeleted: 100,
         sourcesProcessed: 0,
         budgetStopped: true,
+        sourceCleanupFollowUp: false,
         cleanupBacklog: { count: 110, oldestPendingSeconds: 172_800 },
       });
       expect(f.deletionCounts("jobs")).toEqual([
@@ -257,13 +261,14 @@ describe("scheduled cleanup", () => {
       ]);
       expect(await readFile(f.lastJob.path, "utf8")).toBe("x");
 
-      expect(await f.run("sources")).toMatchObject({
+      expect(await f.run({ expireDuring: "sources" })).toMatchObject({
         result: "success",
         jobsProcessed: 5,
         artifactsDeleted: 5,
         sourcesProcessed: 100,
         sourcesDeleted: 100,
         budgetStopped: true,
+        sourceCleanupFollowUp: true,
         cleanupBacklog: { count: 5, oldestPendingSeconds: 172_800 },
       });
       expect(f.deletionCounts("sources")).toEqual([
@@ -290,6 +295,152 @@ describe("scheduled cleanup", () => {
       f.db.close();
     }
   });
+
+  it.runIf(process.platform === "linux")(
+    "schedules bounded follow-ups and drains a sustained multi-owner Source backlog",
+    async () => {
+      const f = await cleanupBacklogFixture();
+      try {
+        for (const owner of ["quiet-a", "quiet-b"])
+          f.db.users.insertInvitation({
+            id: owner,
+            displayName: owner,
+            role: "user",
+            createdBy: "test",
+            timestamp: new Date(f.now).toISOString(),
+          });
+
+        let index = 105;
+        const add = async (
+          owner: string,
+          count: number,
+          expiresAt: number,
+          step = 0,
+        ) => {
+          for (let entry = 0; entry < count; entry++)
+            await f.addSource(
+              index++,
+              new Date(expiresAt + step * entry).toISOString(),
+              owner,
+            );
+        };
+        await add("user", 206, f.now - 4 * 3_600_000, 10_000);
+        const quietOwners = ["quiet-a", "quiet-b"];
+        for (const owner of quietOwners)
+          await add(owner, 10, f.now - 3_600_000);
+
+        const service = await readFile(
+          "deploy/systemd/latex-renderer-cleanup.service",
+          "utf8",
+        );
+        expect(service).toMatch(/^Type=exec$/m);
+        expect(service).toMatch(/^SuccessExitStatus=75$/m);
+        expect(service).toMatch(/^RestartForceExitStatus=75$/m);
+        expect(service).toMatch(/^RestartSec=1min$/m);
+        const serviceArgs =
+          service.match(/^ExecStart=.*cleanup\.mjs (.+)$/m)?.[1]?.split(" ") ??
+          [];
+        expect(serviceArgs).toEqual(["--schedule-source-follow-up"]);
+        const run = async (clock: number, exitCode: number) => {
+          const result = await f.runProcess({ clock, args: serviceArgs });
+          expect(result.code).toBe(exitCode);
+          return JSON.parse(result.stdout) as {
+            cleanupBacklog: {
+              count: number;
+              oldestPendingSeconds: number | null;
+            };
+          };
+        };
+        const pending = (owner: string) =>
+          f.db.raw
+            .prepare(
+              "SELECT COUNT(*) AS count FROM sources WHERE owner_user_id=? AND status!='deleted'",
+            )
+            .get(owner);
+        const assertQuietOwnersDrained = () => {
+          for (const owner of quietOwners) {
+            expect(pending(owner)).toEqual({ count: 0 });
+            expect(f.db.sources.storageUsageForUser(owner)).toBe(0);
+          }
+        };
+
+        const guard = await acquireMutationLockForPath(
+          join(f.coordination, "snapshot.lock"),
+        );
+        try {
+          expect(await run(f.now, 0)).toMatchObject({
+            sourcesProcessed: 0,
+            sourceCleanupFollowUp: false,
+            cleanupBacklog: { count: 331, oldestPendingSeconds: 172_800 },
+          });
+          expect(await readFile(f.lastSource.path, "utf8")).toBe("x");
+        } finally {
+          await guard.release();
+        }
+
+        const first = await run(f.now, 75);
+        expect(first).toMatchObject({
+          sourcesProcessed: 200,
+          sourcesDeleted: 200,
+          sourceCleanupFollowUp: true,
+          cleanupBacklog: { count: 131, oldestPendingSeconds: 13_650 },
+        });
+        assertQuietOwnersDrained();
+        expect(pending("user")).toEqual({ count: 131 });
+        expect(f.db.sources.storageUsageForUser("user")).toBe(131);
+        expect(await readdir(join(f.storageRoot, "sources"))).toHaveLength(131);
+
+        const secondClock = f.now + 60_000;
+        const addWave = async (clock: number) => {
+          await add("user", 100, clock - 1000);
+          for (const owner of quietOwners) await add(owner, 10, clock - 1000);
+        };
+        await addWave(secondClock);
+        const stopped = await f.runProcess({
+          clock: secondClock,
+          args: serviceArgs,
+          stopDuringSourceDeletion: true,
+        });
+        expect(stopped.signal).toBe("SIGKILL");
+        expect(
+          f.db.raw
+            .prepare(
+              "SELECT COUNT(*) AS count FROM sources WHERE status='deleting'",
+            )
+            .get(),
+        ).toEqual({ count: 100 });
+
+        const second = await run(secondClock, 75);
+        expect(second).toMatchObject({
+          sourcesProcessed: 200,
+          sourcesDeleted: 200,
+          sourceCleanupFollowUp: true,
+          cleanupBacklog: { count: 51, oldestPendingSeconds: 1 },
+        });
+        assertQuietOwnersDrained();
+        expect(f.db.sources.storageUsageForUser("user")).toBe(51);
+        expect(await readdir(join(f.storageRoot, "sources"))).toHaveLength(51);
+
+        const thirdClock = secondClock + 60_000;
+        await addWave(thirdClock);
+        expect(await run(thirdClock, 0)).toMatchObject({
+          sourcesProcessed: 171,
+          sourcesDeleted: 171,
+          sourceCleanupFollowUp: false,
+          cleanupBacklog: { count: 0, oldestPendingSeconds: null },
+        });
+        assertQuietOwnersDrained();
+        expect(f.db.sources.storageUsageForUser("user")).toBe(0);
+        expect(f.deletionCounts("sources")).toEqual([
+          { deletion_status: "deleted", deletion_attempts: 1, count: 471 },
+          { deletion_status: "deleted", deletion_attempts: 2, count: 100 },
+        ]);
+        expect(await readdir(join(f.storageRoot, "sources"))).toEqual([]);
+      } finally {
+        f.db.close();
+      }
+    },
+  );
 
   it("keeps an expired shared Source through revision cleanup, Draft edits and a leased preview", async () => {
     const f = await cleanupBacklogFixture(1);
@@ -1540,7 +1691,7 @@ async function cleanupBacklogFixture(size = 105) {
   );
   const insertSource = db.raw.prepare(
     `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
-     VALUES (?,'user',1,?,?,'ready',?,?,?)`,
+     VALUES (?,?,1,?,?,'ready',?,?,?)`,
   );
   const write = async (id: string, path: string) => {
     await mkdir(dirname(path), { recursive: true });
@@ -1560,10 +1711,10 @@ async function cleanupBacklogFixture(size = 105) {
     );
     return write(id, join(storageRoot, "jobs", id, "output", "result.pdf"));
   };
-  const addSource = (index: number, expiresAt = old) => {
+  const addSource = (index: number, expiresAt = old, owner = "user") => {
     const id = `source_${index.toString(16).padStart(32, "0")}`;
     const key = `sources/${id}/source.zip`;
-    insertSource.run(id, sha256, key, old, old, expiresAt);
+    insertSource.run(id, owner, sha256, key, old, old, expiresAt);
     return write(id, join(storageRoot, key));
   };
   for (let index = 0; index < size - 1; index++) {
@@ -1573,46 +1724,53 @@ async function cleanupBacklogFixture(size = 105) {
   const lastJob = await addJob(size - 1),
     lastSource = await addSource(size - 1);
 
-  return {
-    db,
-    coordination,
-    addJob,
-    addSource,
-    lastJob,
-    lastSource,
-    deletionCounts(table: "jobs" | "sources") {
-      return db.raw
-        .prepare(
-          `SELECT deletion_status,deletion_attempts,COUNT(*) AS count FROM ${table}
-           GROUP BY deletion_status,deletion_attempts ORDER BY deletion_status`,
-        )
-        .all();
-    },
-    async run(expireDuring?: "jobs" | "sources") {
-      // Expire at the first filesystem removal in the chosen batch so this
-      // exercises an overrun without depending on how fast the test host is.
-      const preload = `
-        import fs from "node:fs/promises";
-        import { syncBuiltinESMExports } from "node:module";
-        import { join, sep } from "node:path";
-        import { performance } from "node:perf_hooks";
-        Date.now = () => ${now};
-        let elapsed = 0;
-        Object.defineProperty(performance, "now", { value: () => elapsed });
-        const parent = join(process.env.STORAGE_ROOT, ${JSON.stringify(expireDuring)});
-        const rm = fs.rm;
-        fs.rm = (path, options) => {
-          if (path.startsWith(parent + sep)) elapsed = 1000;
-          return rm(path, options);
-        };
-        syncBuiltinESMExports();
-      `;
-      const args = expireDuring
+  async function runProcess({
+    expireDuring,
+    clock,
+    stopDuringSourceDeletion = false,
+    args = [],
+  }: {
+    expireDuring?: "jobs" | "sources";
+    clock?: number;
+    stopDuringSourceDeletion?: boolean;
+    args?: string[];
+  } = {}) {
+    // Intercept the first removal in the chosen batch to test time and crash
+    // recovery after the claim without depending on host or disk speed.
+    const preload = `
+      import fs from "node:fs/promises";
+      import { syncBuiltinESMExports } from "node:module";
+      import { join, sep } from "node:path";
+      import { performance } from "node:perf_hooks";
+      globalThis.Date = class extends Date {
+        constructor(...args) { super(...(args.length ? args : [${clock ?? now}])); }
+        static now() { return ${clock ?? now}; }
+      };
+      let elapsed = 0;
+      Object.defineProperty(performance, "now", { value: () => elapsed });
+      const parent = join(process.env.STORAGE_ROOT, ${JSON.stringify(expireDuring ?? "sources")});
+      const rm = fs.rm;
+      fs.rm = (path, options) => {
+        if (path.startsWith(parent + sep)) {
+          if (${JSON.stringify(stopDuringSourceDeletion)}) process.kill(process.pid, "SIGKILL");
+          if (${JSON.stringify(expireDuring !== undefined)}) elapsed = 1000;
+        }
+        return rm(path, options);
+      };
+      syncBuiltinESMExports();
+    `;
+    const nodeArgs =
+      expireDuring || clock !== undefined || stopDuringSourceDeletion
         ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`]
         : [];
+    try {
       const { stdout } = await execFileAsync(
         process.execPath,
-        [...args, join(process.cwd(), "deploy/scripts/cleanup.mjs")],
+        [
+          ...nodeArgs,
+          join(process.cwd(), "deploy/scripts/cleanup.mjs"),
+          ...args,
+        ],
         {
           env: {
             ...process.env,
@@ -1625,6 +1783,39 @@ async function cleanupBacklogFixture(size = 105) {
           },
         },
       );
+      return { code: 0, stdout, signal: null };
+    } catch (error) {
+      if (error !== null && typeof error === "object" && "stdout" in error)
+        return error as {
+          code: number | null;
+          stdout: string;
+          signal: string | null;
+        };
+      throw error;
+    }
+  }
+
+  return {
+    db,
+    coordination,
+    now,
+    storageRoot,
+    addJob,
+    addSource,
+    lastJob,
+    lastSource,
+    runProcess,
+    deletionCounts(table: "jobs" | "sources") {
+      return db.raw
+        .prepare(
+          `SELECT deletion_status,deletion_attempts,COUNT(*) AS count FROM ${table}
+           GROUP BY deletion_status,deletion_attempts ORDER BY deletion_status`,
+        )
+        .all();
+    },
+    async run(options?: Parameters<typeof runProcess>[0]) {
+      const { code, stdout } = await runProcess(options);
+      expect(code).toBe(0);
       return JSON.parse(stdout) as unknown;
     },
   };
