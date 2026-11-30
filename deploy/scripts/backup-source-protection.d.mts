@@ -1,6 +1,6 @@
 export function protectBackupSources<T extends { id: string }>(
   directory: string | undefined,
-  snapshot: () => T[],
+  snapshot: () => T[] | Promise<T[]>,
 ): Promise<{ sources: T[]; release(): Promise<void> }>;
 export function claimUnprotectedSources<T>(
   directory: string | undefined,

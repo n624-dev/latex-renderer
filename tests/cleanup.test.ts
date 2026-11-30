@@ -1477,7 +1477,7 @@ describe("scheduled cleanup", () => {
     permanent.close();
   });
 
-  it("resumes interrupted upload recovery without blocking unrelated writes", async () => {
+  it("fences legacy cleanup and upload retries while recovery is interrupted", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-renderer-upload-lease-"));
     roots.push(root);
     const databasePath = join(root, "renderer.sqlite3"),
@@ -1577,20 +1577,22 @@ describe("scheduled cleanup", () => {
       const preload = `
         import fs from "node:fs/promises";
         import { syncBuiltinESMExports } from "node:module";
-        const pause = () => new Promise((resume) => {
+        const pause = (phase) => new Promise((resume) => {
           process.once("message", resume);
-          process.send("recovering");
+          process.send(phase);
         });
         const { rm, open } = fs;
         fs.rm = async (path, ...args) => {
           if (${step === "remove"} && path === ${JSON.stringify(inspection)})
-            await pause();
+            await pause("inspection");
+          if (${step === "remove"} && path === ${JSON.stringify(archive)})
+            await pause("archive");
           return rm(path, ...args);
         };
         fs.open = async (path, ...args) => {
           const handle = await open(path, ...args);
           if (${step === "sync"} && path === ${JSON.stringify(directory)})
-            handle.sync = pause;
+            handle.sync = () => pause("sync");
           return handle;
         };
         syncBuiltinESMExports();
@@ -1605,37 +1607,99 @@ describe("scheduled cleanup", () => {
       });
       const exited = once(child, "exit");
       const writer = new RendererDatabase(databasePath);
-      try {
-        const message: unknown = (
+      const waitForPause = async (): Promise<unknown> =>
+        (
           await once(child, "message", { signal: AbortSignal.timeout(5_000) })
         )[0];
-        expect(message).toBe("recovering");
+      try {
+        expect(await waitForPause()).toBe(
+          step === "remove" ? "inspection" : "sync",
+        );
         writer.raw.exec("PRAGMA busy_timeout=0");
         // Succeeds immediately while removal or directory sync is stalled.
         writer.transaction(() =>
           writer.settings.upsert("fixture_write", kind, "test", timestamp),
         );
+        if (step === "remove") {
+          const unlinkPaused = waitForPause();
+          child.send("continue");
+          expect(await unlinkPaused).toBe("archive");
+        }
         const nonce = `${kind}-upload-nonce`;
         const table = kind === "job" ? "used_nonces" : "source_upload_nonces";
-        expect(
-          writer.raw
+        const reservation = writer.raw
+          .prepare(
+            `SELECT state,claim_owner,claim_expires_at FROM ${table} WHERE nonce=?`,
+          )
+          .get(nonce);
+        const legacyChanges = writer.transaction(() => {
+          // Run the previous release's recovery CAS using the owner it would
+          // read now. It has no knowledge of the new filesystem lock.
+          const result = writer.raw
             .prepare(
-              `SELECT state,claim_owner,claim_expires_at FROM ${table} WHERE nonce=?`,
+              `UPDATE ${table} SET
+             state=CASE WHEN expires_at>? THEN 'released' ELSE 'expired' END,
+             claim_owner=NULL,claimed_at=NULL,claim_expires_at=NULL
+             WHERE nonce=? AND state='claimed' AND claim_owner=?
+             AND (claim_expires_at IS NULL OR claim_expires_at<=?)`,
             )
-            .get(nonce),
-        ).toEqual({
-          state: "claimed",
-          claim_owner: owner,
-          claim_expires_at: null,
+            .run(timestamp, nonce, String(reservation?.claim_owner), timestamp);
+          if (result.changes === 1) {
+            if (kind === "job")
+              writer.transitionJob(jobId, ["uploading"], "reserved");
+            writer.sources.transition(
+              sourceId,
+              ["uploading"],
+              "reserved",
+              timestamp,
+            );
+          }
+          return Number(result.changes);
         });
-        expect(writer.sources.get(sourceId)?.status).toBe("uploading");
-        const retry = () =>
+        const publishRetry = async () => {
+          writer.transaction(() => {
+            if (kind === "job") {
+              writer.claimNonce(nonce, jobId, "retry-owner", future);
+              writer.transitionJob(jobId, ["reserved"], "uploading");
+            } else {
+              writer.claimSourceNonce(nonce, sourceId, "retry-owner", future);
+            }
+            writer.sources.transition(
+              sourceId,
+              ["reserved"],
+              "uploading",
+              timestamp,
+            );
+          });
+          await writeFile(archive, "replacement archive");
+          writer.transaction(() => {
+            if (kind === "job") {
+              writer.consumeNonce(nonce, "retry-owner");
+              writer.transitionJob(jobId, ["uploading"], "queued", {
+                queued_at: timestamp,
+              });
+            } else writer.consumeSourceNonce(nonce, "retry-owner");
+            writer.sources.transition(
+              sourceId,
+              ["uploading"],
+              "ready",
+              timestamp,
+            );
+          });
+        };
+        await expect(publishRetry()).rejects.toMatchObject({
+          code: "UPLOAD_TICKET_REPLAYED",
+        });
+        expect(legacyChanges).toBe(0);
+        expect(reservation?.state).toBe("claimed");
+        expect(reservation?.claim_owner).not.toBe(owner);
+        expect(String(reservation?.claim_expires_at) > future).toBe(true);
+        const renew =
           kind === "job"
-            ? writer.claimNonce(nonce, jobId, "retry-owner", future)
-            : writer.claimSourceNonce(nonce, sourceId, "retry-owner", future);
-        expect(retry).toThrow(
-          expect.objectContaining({ code: "UPLOAD_TICKET_REPLAYED" }),
-        );
+            ? writer.extendNonceClaim(nonce, owner, timestamp, future)
+            : writer.extendSourceNonceClaim(nonce, owner, timestamp, future);
+        expect(renew).toBe(0);
+        expect(writer.sources.get(sourceId)?.status).toBe("uploading");
         expect(
           writer.sources.claimUploadLease(
             sourceId,

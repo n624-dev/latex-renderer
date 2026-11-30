@@ -32,6 +32,8 @@ const storageRoot = required("STORAGE_ROOT");
 const cleanupBatchSize = 100;
 const maxSourceBatches = 2;
 const sourceBacklogExitStatus = 75;
+const uploadRecoveryDeadline = "9999-12-31T23:59:59.999Z";
+const uploadRecoveryOwnerPrefix = "recovery:";
 const cleanupDeadline =
   performance.now() + positive("CLEANUP_MAX_RUN_SECONDS", 600) * 1000;
 let budgetStopped = false;
@@ -673,7 +675,6 @@ async function discardStaleSourceUpload(sourceId, owner) {
 }
 
 async function discardStaleUpload(finalPath, owner, inspect = false) {
-  if (!/^[\w-]+$/.test(owner)) throw new Error("Unsafe upload claim owner");
   const directory = dirname(finalPath);
   // Remove the claim's staging ZIP first so a late rename cannot republish
   // it. The nonce stays reserved until these deletions are durable.
@@ -720,32 +721,51 @@ async function recoverStaleUploads(timestamp, kind) {
   const target = jobUpload ? "job_id" : "source_id";
   const stale = db
     .prepare(
-      `SELECT nonce,${target} AS id,claim_owner FROM ${table}
-       WHERE state='claimed' AND (claim_expires_at IS NULL OR claim_expires_at<=?)`,
+      `SELECT nonce,${target} AS id,claim_owner,claim_expires_at FROM ${table}
+       WHERE state='claimed'
+       AND (claim_expires_at IS NULL OR claim_expires_at<=? OR claim_expires_at=?)`,
     )
-    .all(timestamp);
-  // A claimed nonce with no lease deadline is reserved for recovery. Keep
-  // the old owner to locate its staging files. Uploads can neither renew the
-  // old lease nor claim this nonce again until the reservation is released.
+    .all(timestamp, uploadRecoveryDeadline);
+  // Older cleanup versions only recover expired claims. This deadline
+  // keeps them out for the entire deletion, even if filesystem I/O stalls.
+  // The recovery owner fences the uploader and retains its staging file ID.
+  // Recovery can resume immediately under the file lock after process death.
   const reserve = db.prepare(
-    `UPDATE ${table} SET claim_expires_at=NULL
+    `UPDATE ${table} SET claim_owner=?,claim_expires_at=?
      WHERE nonce=? AND state='claimed' AND claim_owner=?
-     AND (claim_expires_at IS NULL OR claim_expires_at<=?)`,
+     AND (claim_expires_at IS NULL OR claim_expires_at<=? OR claim_expires_at=?)`,
   );
   const release = db.prepare(
     `UPDATE ${table} SET state=CASE WHEN expires_at>? THEN 'released' ELSE 'expired' END,
      claim_owner=NULL,claimed_at=NULL,claim_expires_at=NULL
-     WHERE nonce=? AND state='claimed' AND claim_owner=? AND claim_expires_at IS NULL`,
+     WHERE nonce=? AND state='claimed' AND claim_owner=? AND claim_expires_at=?`,
   );
   let recovered = 0;
   for (const row of stale) {
     const nonce = String(row.nonce),
       id = String(row.id),
-      owner = String(row.claim_owner ?? "");
+      claimOwner = String(row.claim_owner ?? "");
+    const resuming = row.claim_expires_at === uploadRecoveryDeadline;
+    const owner = resuming
+      ? claimOwner.slice(uploadRecoveryOwnerPrefix.length)
+      : claimOwner;
+    const recoveryOwner = uploadRecoveryOwnerPrefix + owner;
     try {
+      if (!/^[\w-]+$/.test(owner) || (resuming && claimOwner !== recoveryOwner))
+        throw new Error("Unsafe upload claim owner");
       // This single-statement write transaction commits the reservation
       // before any filesystem work begins.
-      if (reserve.run(nonce, owner, timestamp).changes !== 1) continue;
+      if (
+        reserve.run(
+          recoveryOwner,
+          uploadRecoveryDeadline,
+          nonce,
+          claimOwner,
+          timestamp,
+          uploadRecoveryDeadline,
+        ).changes !== 1
+      )
+        continue;
       const job = jobUpload
         ? db.prepare("SELECT source_id, status FROM jobs WHERE id=?").get(id)
         : undefined;
@@ -762,7 +782,10 @@ async function recoverStaleUploads(timestamp, kind) {
 
       const finishedAt = new Date().toISOString();
       db.exec("BEGIN IMMEDIATE");
-      if (release.run(finishedAt, nonce, owner).changes !== 1)
+      if (
+        release.run(finishedAt, nonce, recoveryOwner, uploadRecoveryDeadline)
+          .changes !== 1
+      )
         throw new Error("Upload recovery reservation changed concurrently");
       if (jobUpload)
         db.prepare(

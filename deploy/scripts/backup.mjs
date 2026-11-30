@@ -9,6 +9,7 @@ import {
   readFile,
   rm,
   stat,
+  statfs,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,6 +17,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { parseEnv } from "node:util";
+import { fileURLToPath, URL } from "node:url";
 import {
   backupPreflightFromEnvironment,
   DEFAULT_BACKUP_PREFLIGHT,
@@ -36,7 +38,6 @@ import {
   openBackupStaging,
   reclaimBackupStaging,
 } from "./backup-staging.mjs";
-import { readFreeFilesystemBytes } from "./disk-space.mjs";
 
 const databasePath = absolutePath(required("DATABASE_PATH"), "DATABASE_PATH");
 const destination = absolutePath(
@@ -78,7 +79,11 @@ async function createBackup(createOnly) {
     ),
   };
   await reclaimBackupStaging(destination);
-  await checkBackupCapacity(temporaryRoot, reserve);
+  const estimate = estimateLiveBackupBytes();
+  checkBackupCapacity(
+    await readBackupCapacity(temporaryRoot, reserve),
+    estimate,
+  );
   await mkdir(destination, { recursive: true, mode: 0o700 });
   const work = await mkdtemp(join(temporaryRoot, "latex-renderer-backup-"));
   const stamp = new Date().toISOString().replaceAll(":", "-");
@@ -87,16 +92,11 @@ async function createBackup(createOnly) {
   try {
     const protection = await protectBackupSources(
       process.env.BACKUP_SOURCE_COORDINATION_DIR,
-      () => {
-        const sourceDatabase = new DatabaseSync(databasePath, {
-          readOnly: true,
-        });
-        try {
-          sourceDatabase.exec("PRAGMA busy_timeout=30000");
-          sourceDatabase.prepare("VACUUM INTO ?").run(snapshot);
-        } finally {
-          sourceDatabase.close();
-        }
+      async () => {
+        // Coordination can wait behind cleanup. Re-read the budget just
+        // before starting the snapshot and enforce it in the writer process.
+        const { temporary } = await readBackupCapacity(temporaryRoot, reserve);
+        await createSnapshot(snapshot, temporary);
         const copy = new DatabaseSync(snapshot, { readOnly: true });
         try {
           return projectSourceRows(copy);
@@ -107,7 +107,9 @@ async function createBackup(createOnly) {
     );
     let projectBoundary;
     let schemaVersion;
+    let snapshotStat;
     try {
+      snapshotStat = await stat(snapshot);
       // Node 24.15.0 / SQLite 3.51.3 returned "ok" for a CHECK violation on a
       // read-only database in our fixture. Only the private copy is writable.
       const snapshotDatabase = new DatabaseSync(snapshot);
@@ -116,9 +118,22 @@ async function createBackup(createOnly) {
         schemaVersion = snapshotDatabase
           .prepare("SELECT MAX(version) AS version FROM schema_migrations")
           .get()?.version;
-        projectBoundary = await copyProjectSources(
-          snapshotDatabase,
+        const revisions = projectRevisionRows(snapshotDatabase);
+        const snapshotBytes = BigInt(snapshotStat.size);
+        const remaining = estimateArchiveBytes(
+          snapshotBytes,
           protection.sources,
+          revisions.length,
+        );
+        // The capacity probe already reflects the space used by the snapshot.
+        remaining.temporaryBytes -= snapshotBytes;
+        checkBackupCapacity(
+          await readBackupCapacity(temporaryRoot, reserve),
+          remaining,
+        );
+        projectBoundary = await copyProjectSources(
+          protection.sources,
+          revisions,
           work,
           storageRoot,
         );
@@ -129,7 +144,6 @@ async function createBackup(createOnly) {
       await protection.release();
     }
 
-    const snapshotStat = await stat(snapshot);
     const digest = await sha256(snapshot);
     const manifest = {
       format: 2,
@@ -226,7 +240,7 @@ function projectRevisionRows(database) {
     .all();
 }
 
-function estimateBackupBytes() {
+function estimateLiveBackupBytes() {
   const database = new DatabaseSync(databasePath, { readOnly: true });
   try {
     database.exec("PRAGMA busy_timeout=30000; BEGIN");
@@ -242,32 +256,35 @@ function estimateBackupBytes() {
     const databaseBytes =
       (pageCount - freePages) *
       BigInt(database.prepare("PRAGMA page_size").get().page_size);
-    let dataBytes = databaseBytes;
-    for (const source of sources) {
-      // Invalid metadata is handled by the existing snapshot validation.
-      if (Number.isSafeInteger(source.size) && source.size >= 0)
-        dataBytes += BigInt(source.size);
-    }
-
-    // Allow for the manifest, tar framing, and allocation of Source files
-    // and directories. The staging tree and plaintext tar coexist.
-    const metadataBytes =
-      64n * 1024n +
-      BigInt(sources.length) * 16n * 1024n +
-      BigInt(revisions.length) * 512n;
-    const tarBytes = dataBytes + metadataBytes;
-    return {
-      temporaryBytes: 2n * tarBytes,
-      // age adds a recipient header and a 16-byte tag per 64 KiB chunk.
-      encryptedBytes: tarBytes + 64n * 1024n + 16n * (tarBytes / 65_536n + 1n),
-    };
+    return estimateArchiveBytes(databaseBytes, sources, revisions.length);
   } finally {
     database.close();
   }
 }
 
-async function checkBackupCapacity(temporaryRoot, reserve) {
-  const { temporaryBytes, encryptedBytes } = estimateBackupBytes();
+function estimateArchiveBytes(databaseBytes, sources, revisionCount) {
+  let dataBytes = databaseBytes;
+  for (const source of sources) {
+    // Invalid metadata is handled by the existing snapshot validation.
+    if (Number.isSafeInteger(source.size) && source.size >= 0)
+      dataBytes += BigInt(source.size);
+  }
+
+  // Allow for the manifest, tar framing, and allocation of Source files
+  // and directories. The staging tree and plaintext tar coexist.
+  const metadataBytes =
+    64n * 1024n +
+    BigInt(sources.length) * 16n * 1024n +
+    BigInt(revisionCount) * 512n;
+  const tarBytes = dataBytes + metadataBytes;
+  return {
+    temporaryBytes: 2n * tarBytes,
+    // age adds a recipient header and a 16-byte tag per 64 KiB chunk.
+    encryptedBytes: tarBytes + 64n * 1024n + 16n * (tarBytes / 65_536n + 1n),
+  };
+}
+
+async function readBackupCapacity(temporaryRoot, reserve) {
   const temporaryReserve = BigInt(reserve.temporaryReserveBytes);
   const destinationReserve = BigInt(reserve.destinationReserveBytes);
   // A new destination will use the filesystem of its nearest existing parent.
@@ -283,51 +300,88 @@ async function checkBackupCapacity(temporaryRoot, reserve) {
       destinationProbe = parent;
     }
   }
-  const [temporaryInfo, temporaryFree, destinationFree] = await Promise.all([
+  const [temporaryInfo, temporaryFs, destinationFs] = await Promise.all([
     stat(temporaryRoot),
-    readFreeFilesystemBytes(temporaryRoot),
-    readFreeFilesystemBytes(destinationProbe),
+    statfs(temporaryRoot, { bigint: true }),
+    statfs(destinationProbe, { bigint: true }),
   ]);
+  const temporaryFree = temporaryFs.bavail * temporaryFs.bsize;
+  const destinationFree = destinationFs.bavail * destinationFs.bsize;
   if (temporaryInfo.dev === destinationInfo.dev) {
-    assertBackupSpace(
-      `shared filesystem (${temporaryRoot} and ${destination})`,
-      temporaryBytes + encryptedBytes,
-      temporaryFree < destinationFree ? temporaryFree : destinationFree,
-      temporaryReserve > destinationReserve
-        ? temporaryReserve
-        : destinationReserve,
-    );
+    return {
+      temporary: {
+        label: `shared filesystem (${temporaryRoot} and ${destination})`,
+        availableBytes:
+          temporaryFree < destinationFree ? temporaryFree : destinationFree,
+        reserveBytes:
+          temporaryReserve > destinationReserve
+            ? temporaryReserve
+            : destinationReserve,
+        blockSize: temporaryFs.bsize,
+      },
+    };
+  }
+  return {
+    temporary: {
+      label: `temporary filesystem (${temporaryRoot})`,
+      availableBytes: temporaryFree,
+      reserveBytes: temporaryReserve,
+      blockSize: temporaryFs.bsize,
+    },
+    destination: {
+      label: `destination filesystem (${destination})`,
+      availableBytes: destinationFree,
+      reserveBytes: destinationReserve,
+    },
+  };
+}
+
+function checkBackupCapacity(space, { temporaryBytes, encryptedBytes }) {
+  if (space.destination === undefined) {
+    assertBackupSpace(space.temporary, temporaryBytes + encryptedBytes);
   } else {
-    assertBackupSpace(
-      `temporary filesystem (${temporaryRoot})`,
-      temporaryBytes,
-      temporaryFree,
-      temporaryReserve,
-    );
-    assertBackupSpace(
-      `destination filesystem (${destination})`,
-      encryptedBytes,
-      destinationFree,
-      destinationReserve,
-    );
+    assertBackupSpace(space.temporary, temporaryBytes);
+    assertBackupSpace(space.destination, encryptedBytes);
   }
 }
 
 function assertBackupSpace(
-  filesystem,
+  { label, availableBytes, reserveBytes },
   estimatedBytes,
-  availableBytes,
-  reserveBytes,
 ) {
   const requiredBytes = estimatedBytes + reserveBytes;
   if (availableBytes < requiredBytes)
     throw new Error(
-      `Insufficient space for backup on ${filesystem}: requires at least ${requiredBytes} free bytes, ${availableBytes} available (estimated ${estimatedBytes}, reserve ${reserveBytes})`,
+      `Insufficient space for backup on ${label}: requires at least ${requiredBytes} free bytes, ${availableBytes} available (estimated ${estimatedBytes}, reserve ${reserveBytes})`,
     );
 }
 
-async function copyProjectSources(database, sources, work, storageRoot) {
-  const revisions = projectRevisionRows(database);
+async function createSnapshot(snapshot, space) {
+  const { availableBytes, reserveBytes, blockSize } = space;
+  // The empty SQLite target can also write a rollback journal header.
+  const journalBytes = ((64n * 1024n + blockSize - 1n) / blockSize) * blockSize;
+  assertBackupSpace(space, journalBytes + blockSize);
+  const maximumBytes =
+    ((availableBytes - reserveBytes - journalBytes) / blockSize) * blockSize;
+  try {
+    await run("/usr/bin/prlimit", [
+      `--fsize=${maximumBytes}:${maximumBytes}`,
+      "--core=0",
+      "--",
+      process.execPath,
+      fileURLToPath(new URL("./backup-snapshot.mjs", import.meta.url)),
+      databasePath,
+      snapshot,
+    ]);
+  } catch (error) {
+    throw new Error(
+      `Could not create the SQLite snapshot with a ${maximumBytes}-byte file limit: ${error.message}`,
+      { cause: error },
+    );
+  }
+}
+
+async function copyProjectSources(sources, revisions, work, storageRoot) {
   const copied = [];
   for (const source of sources) {
     const storageKey = projectSourceStorageKey(source);
@@ -463,10 +517,14 @@ function run(command, args, inherited = []) {
       if (error.length < 8192) error += chunk;
     });
     child.once("error", reject);
-    child.once("close", (code) =>
+    child.once("close", (code, signal) =>
       code === 0
         ? resolvePromise()
-        : reject(new Error(`${command} failed: ${error}`)),
+        : reject(
+            new Error(
+              `${command} failed${signal ? ` (${signal})` : ""}: ${error}`,
+            ),
+          ),
     );
   });
 }

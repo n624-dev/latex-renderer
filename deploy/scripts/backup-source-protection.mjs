@@ -19,7 +19,7 @@ async function tryLock(path) {
 
 export async function protectBackupSources(directory, snapshot) {
   // Standalone backup/cleanup fixtures do not have a managed host lifecycle.
-  if (!directory) return { sources: snapshot(), release: async () => {} };
+  if (!directory) return { sources: await snapshot(), release: async () => {} };
   const guard = join(directory, "snapshot.lock");
   let registration;
   const deadline = Date.now() + 30_000;
@@ -31,7 +31,7 @@ export async function protectBackupSources(directory, snapshot) {
     await delay(100);
   }
   try {
-    const sources = snapshot();
+    const sources = await snapshot();
     const ids = sources.map((source) => source.id);
     if (!ids.every((id) => sourceId.test(id)))
       throw new Error("Backup snapshot contains an invalid Source ID");
