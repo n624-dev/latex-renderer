@@ -54,10 +54,12 @@ import {
 } from "./operation-policy.js";
 
 type Attachment = {
-  download_url: string;
+  download_url?: string;
   file_id: string;
   file_name?: string | undefined;
 };
+type ReadStagedAttachment = (uploadId: string, path: string, maxBytes: number) => Promise<void>;
+
 export type SourceAttachmentInput = {
   file?: Attachment | undefined;
   files?: readonly Attachment[] | undefined;
@@ -73,27 +75,33 @@ function looseZipError() {
   );
 }
 
-async function downloadSourceAttachment(
+async function receiveAttachment(
   file: Attachment,
   origins: ReadonlySet<string>,
   path: string,
   maxBytes: number,
+  format: "ZIP" | "PDF" | "loose",
   signal?: AbortSignal,
+  readStaged?: ReadStagedAttachment,
 ) {
+  if (readStaged) return readStaged(file.file_id, path, maxBytes);
   try {
+    if (!file.download_url) throw new Error("Missing attachment URL");
     await downloadAttachment(
       file.download_url,
       origins,
       path,
       maxBytes,
-      signal ? "loose" : "ZIP",
+      format,
       signal,
     );
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError(
       "ATTACHMENT_UNAVAILABLE",
-      "Could not retrieve this attachment. Attach the file again or upload it directly.",
+      format === "PDF"
+        ? "Could not retrieve the PDF attachment"
+        : "Could not retrieve this attachment. Attach the file again or upload it directly.",
       409,
     );
   }
@@ -133,10 +141,11 @@ export class RemoteAttachments {
     identity: RemoteMcpIdentity,
     input: SourceAttachmentInput,
     idempotencyKey: string,
+    readStaged?: ReadStagedAttachment,
   ) {
     requireScope(identity.scopes, "mcp:render");
     const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
-    if (origins.size === 0)
+    if (!readStaged && origins.size === 0)
       throw new AppError(
         "ATTACHMENT_UNSUPPORTED",
         "Attachment import is not configured for this connection",
@@ -155,14 +164,15 @@ export class RemoteAttachments {
       const archive = join(root, "source.zip");
       const loose =
         input.file === undefined
-          ? await this.assembleLooseAttachments(input, origins, root, archive)
+          ? await this.assembleLooseAttachments(input, origins, root, archive, readStaged)
           : undefined;
       if (input.file !== undefined)
-        await downloadSourceAttachment(
+        await receiveAttachment(
           input.file,
           origins,
           archive,
           this.resourceLimits.maxUploadBytes,
+          "ZIP",
         );
       const sha256 = await sha256File(archive);
       const result = (source: SourceRow) => ({
@@ -261,6 +271,7 @@ export class RemoteAttachments {
     origins: ReadonlySet<string>,
     root: string,
     archive: string,
+    readStaged?: ReadStagedAttachment,
   ) {
     const limits = this.sources.zipLimits();
     if (files.length > Math.min(limits.maxFiles, limits.maxEntries))
@@ -319,13 +330,8 @@ export class RemoteAttachments {
     }[] = [];
     for (const { file, originalName, path } of placements) {
       const absolutePath = join(root, `file-${entries.length}`);
-      await downloadSourceAttachment(
-        file,
-        origins,
-        absolutePath,
-        Math.min(remaining, limits.maxFileBytes),
-        signal,
-      );
+      const maxBytes = Math.min(remaining, limits.maxFileBytes);
+      await receiveAttachment(file, origins, absolutePath, maxBytes, "loose", signal, readStaged);
       const { size } = await stat(absolutePath);
       remaining -= size;
       const handle = await open(absolutePath, "r");
@@ -353,12 +359,13 @@ export class RemoteAttachments {
 
   async requestAttachedPdfInspection(
     identity: RemoteMcpIdentity,
-    attachment: { download_url: string; file_id: string },
+    attachment: Attachment,
     idempotencyKey: string,
+    readStaged?: ReadStagedAttachment,
   ) {
     requireScope(identity.scopes, "mcp:render");
     const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
-    if (origins.size === 0)
+    if (!readStaged && origins.size === 0)
       throw new AppError(
         "ATTACHMENT_UNSUPPORTED",
         "Attachment import is not configured for this connection",
@@ -411,22 +418,7 @@ export class RemoteAttachments {
         this.resourceLimits.maxUploadBytes,
         20 * 1024 ** 2,
       );
-      try {
-        await downloadAttachment(
-          attachment.download_url,
-          origins,
-          path,
-          maxBytes,
-          "PDF",
-        );
-      } catch (error) {
-        if (error instanceof AppError) throw error;
-        throw new AppError(
-          "ATTACHMENT_UNAVAILABLE",
-          "Could not retrieve the PDF attachment",
-          409,
-        );
-      }
+      await receiveAttachment(attachment, origins, path, maxBytes, "PDF", undefined, readStaged);
       const pdf = await validateUploadedPdf(path, maxBytes);
       const row = this.database.transaction(() => {
         assertSourceWritable(this.database);

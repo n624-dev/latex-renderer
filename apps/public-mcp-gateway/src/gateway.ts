@@ -8,6 +8,7 @@ import { createBrowserConsent } from "./browser-consent.js";
 import { createDownloads } from "./downloads.js";
 import { HttpsCredentialKeys } from "./https-credential-keys.js";
 import { createHttpsDispatch } from "./https-dispatch.js";
+import { createNativeUploads } from "./native-uploads.js";
 import { type CimdClientTrust } from "./oauth-clients.js";
 import { createGatewayOAuthHandler } from "./oauth-http.js";
 import { GatewayOAuthTokens } from "./oauth-tokens.js";
@@ -146,6 +147,15 @@ export function createGateway(options: {
           )
         : agent.download(transport.id, input, signal),
   });
+  const uploads = createNativeUploads({
+    origin,
+    store,
+    dispatch,
+    maxBytes: limits.maxSourceBytes,
+    maxFrameBytes: limits.maxResponseBytes,
+    pending: limits.pending,
+    concurrency: limits.concurrency,
+  });
   const mcp = createPublicMcp({
     version: options.version,
     tokens,
@@ -156,10 +166,12 @@ export function createGateway(options: {
     maxDownloadBytes: limits.maxDownloadBytes,
     transport: (id) => store.transport(id),
     download: downloads.link,
+    uploads,
   });
 
   let lastCleanup: CleanupStatus | undefined;
   function cleanup(now = Date.now()): void {
+    uploads.cleanup();
     const event = "public_mcp_gateway.cleanup";
     const startedAt = new Date(now).toISOString();
     try {
@@ -197,6 +209,7 @@ export function createGateway(options: {
         (await enrollment(canonical)) ??
         (await oauth(canonical)) ??
         (await downloads.handle(canonical)) ??
+        (await uploads.handle(canonical)) ??
         (await mcp(canonical));
       if (response) {
         const headers = new Headers(response.headers);
