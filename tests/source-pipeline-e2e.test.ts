@@ -962,8 +962,12 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       try {
         const diagnostic = diagnosticWriter(cache.storage, "renderer-worker");
         cache.config.diagnostic = diagnostic;
-        const preview = async (warm: boolean, expectedText: string) => {
-          const result = await cache.preview(warm);
+        const preview = async (
+          warm: boolean,
+          expectedText: string,
+          options?: Parameters<typeof cache.preview>[1],
+        ) => {
+          const result = await cache.preview(warm, options);
           expect(result.pages().join("\n")).toContain(expectedText);
           await diagnostic.flush();
           const records = await readFile(
@@ -989,7 +993,8 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         const withWhite = await preview(false, "Updated Reference");
         expect(withWhite.raster(1).equals(withBlack.raster(1))).toBe(false);
         await cache.saveText("chapter.tex", "Updated chapter.");
-        await preview(false, "Updated chapter.");
+        // The previous four renders have filled this project's cache quota.
+        await preview(false, "Updated chapter.", { cacheStored: false });
       } finally {
         await cache.close();
       }
@@ -2223,7 +2228,7 @@ function cacheDocument({
     "\\par Cross-page reference~\\ref{sec:second} on page~\\pageref{sec:second}.",
     "Reference~\\cite{sample}.",
     `\\includegraphics[width=${figureWidth}]{figure.png}`,
-    "\\InputIfFileExists{chapter.tex}{}{Chapter removed.}",
+    "\\par\\InputIfFileExists{chapter.tex}{}{Chapter removed.}",
     "\\newpage",
     "\\section{Second Section}\\label{sec:second}",
     "\\IfFileExists{\\jobname.toc}{Table state present.}{Table state absent.}",
@@ -2330,7 +2335,13 @@ async function draftCacheFixture(externalBibliography = false) {
           AbortSignal.timeout(10_000),
         );
       },
-      async preview(warm: boolean, { clean = false } = {}) {
+      async preview(
+        warm: boolean,
+        { clean = false, cacheStored = !clean }: {
+          clean?: boolean;
+          cacheStored?: boolean;
+        } = {},
+      ) {
         const cacheBytes = f.config.draftWorkCacheBytes ?? 0;
         // An unpinned request bypasses completed-result lookup. The actual
         // compiler still runs the same pinned image and frozen Draft version.
@@ -2354,20 +2365,18 @@ async function draftCacheFixture(externalBibliography = false) {
         );
         const stages = f.database.jobs.stageObservations(jobId);
         expect(stages).toMatchObject([{ stage: "pdf", workCacheUsed: warm }]);
-        expect(stages[0]?.telemetry?.workCacheFallbackReason).toBe(
+        expect(stages[0]?.telemetry?.workCacheFallbackReason, compileLog).toBe(
           warm || clean ? undefined : "seed_unavailable",
         );
-        if (!clean)
-          expect(
-            f.database.raw
-              .prepare("SELECT 1 FROM draft_work_cache WHERE job_id=?")
-              .get(jobId),
-          ).toBeDefined();
+        const stored = f.database.raw
+          .prepare("SELECT 1 FROM draft_work_cache WHERE job_id=?")
+          .get(jobId);
+        expect(stored !== undefined).toBe(cacheStored);
         if (process.env.EDITOR_PREVIEW_BENCHMARK === "1")
           console.log(JSON.stringify(stages[0]));
         if (realPipelineImage !== undefined)
           expect(
-            compileLog.includes("renderer: work cache used"),
+            compileLog.includes("renderer: work cache used (input media checks)"),
             compileLog,
           ).toBe(warm);
         const pdf = defined(

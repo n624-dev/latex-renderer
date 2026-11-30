@@ -10,7 +10,7 @@ import {
   rm,
   statfs,
 } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
   DRAFT_WORK_CACHE_VERSION,
@@ -23,11 +23,9 @@ import { newId, nowIso } from "@latex-renderer/shared";
 import { rendererRuntimeDigest, type WorkerConfig } from "./config.js";
 
 const directory = ".draft-work";
-const maxEntryBytes = 1024 * 1024;
 const sourceScanLimit = 256 * 1024;
-// Keep latexmk's dependency metadata. TeX rebuilds its auxiliary files from
-// empty output because a body edit can change which files it generates.
-const seedExtensions = ["fdb_latexmk"];
+const receiptName = ".input-checks";
+const receiptBytes = 1;
 
 export async function identifyDraftWorkCache(
   database: RendererDatabase,
@@ -36,7 +34,8 @@ export async function identifyDraftWorkCache(
   input: string,
 ): Promise<DraftWorkCacheIdentity | undefined> {
   const runtime = rendererRuntimeDigest(config.image);
-  if (!config.draftWorkCacheBytes || !runtime) return;
+  if (!config.draftWorkCacheBytes || !runtime || !/\.tex$/i.test(job.entrypoint))
+    return;
   const draft = database.drafts.renderInput(job.id);
   const owner = database.jobs.get(job.id)?.user_id;
   if (
@@ -66,6 +65,9 @@ export async function identifyDraftWorkCache(
           job.engine,
           job.entrypoint,
           job.outputs_json,
+          // The compiler checks image and PDF metadata by extension. The
+          // editable entrypoint is TeX, and all other bytes are verified
+          // against their immutable archive during source preparation.
           draft.files.map((file) =>
             file.path === job.entrypoint
               ? [file.path]
@@ -97,59 +99,32 @@ export async function identifyDraftWorkCache(
   }
 }
 
-function allowedNames(entrypoint: string) {
-  const stem = basename(entrypoint).slice(0, -4);
-  return new Set(seedExtensions.map((extension) => `${stem}.${extension}`));
-}
-
-async function filesAt(
-  path: string,
-  allowed: ReadonlySet<string>,
-  privateDirectory: boolean,
-) {
+async function receiptAt(path: string, privateDirectory: boolean) {
   if ((await realpath(path)) !== path) return;
-  const files = [];
-  let bytes = 0;
-  for (const name of [...allowed].sort()) {
-    const file = join(path, name);
-    const info = await lstat(file).catch((error: unknown) => {
-      if (
-        !(error instanceof Error) ||
-        !("code" in error) ||
-        error.code !== "ENOENT"
-      )
-        throw error;
-      return undefined;
-    });
-    if (!info) continue;
-    if (!info.isFile() || info.nlink !== 1 || info.size === 0) return;
-    bytes += info.size;
-    if (bytes > maxEntryBytes) return;
-    files.push({ name, file });
-  }
-  if (privateDirectory && (await readdir(path)).length !== files.length) return;
-  return files.length > 0 ? { files, bytes } : undefined;
+  const file = join(path, receiptName);
+  const info = await lstat(file).catch((error: unknown) => {
+    if (
+      !(error instanceof Error) ||
+      !("code" in error) ||
+      error.code !== "ENOENT"
+    )
+      throw error;
+    return undefined;
+  });
+  if (!info?.isFile() || info.nlink !== 1 || info.size !== receiptBytes) return;
+  if (privateDirectory && (await readdir(path)).length !== 1) return;
+  return file;
 }
 
-async function copyFiles(
-  files: readonly { name: string; file: string }[],
-  destination: string,
-) {
+async function copyReceipt(file: string, destination: string) {
   await mkdir(destination, { mode: 0o770 });
-  for (const { file, name } of files)
-    await copyFile(
-      file,
-      join(destination, name),
-      constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
-    );
+  await copyFile(file, join(destination, receiptName), constants.COPYFILE_EXCL);
 }
 
 export async function loadDraftWorkCache(
   database: RendererDatabase,
   config: WorkerConfig,
   identity: DraftWorkCacheIdentity,
-  entrypoint: string,
-  destination: string,
 ): Promise<"loaded" | "seed_unavailable" | "seed_invalid" | "seed_load_failed"> {
   const id = newId("lease");
   let release = () => {};
@@ -192,17 +167,15 @@ export async function loadDraftWorkCache(
       String(candidate.generation),
       directory,
     );
-    const seed = await filesAt(path, allowedNames(entrypoint), true);
-    if (!seed || seed.bytes !== candidate.bytes) return "seed_invalid";
-    await copyFiles(seed.files, destination);
+    const receipt = await receiptAt(path, true);
+    if (!receipt || candidate.bytes !== receiptBytes) return "seed_invalid";
     if (lease.lost) throw new Error("Draft working-state cache lease was lost");
     config.diagnostic?.({
       event: "renderer_worker.draft_work_cache_loaded",
-      bytes: seed.bytes,
+      bytes: receiptBytes,
     });
     return "loaded";
   } catch {
-    await rm(destination, { recursive: true, force: true }).catch(() => {});
     return "seed_load_failed";
   } finally {
     release();
@@ -220,16 +193,12 @@ export async function storeDraftWorkCache(
   const destination = join(publication, directory);
   let reserved = false;
   try {
-    const cache = await filesAt(
-      await realpath(staging),
-      allowedNames(job.entrypoint),
-      false,
-    );
-    if (!cache) return false;
+    const receipt = await receiptAt(await realpath(staging), false);
+    if (!receipt) return false;
     const space = await statfs(dirname(destination), { bigint: true });
     if (
       space.bavail * space.bsize <
-      BigInt((config.minFreeStorageBytes ?? 0) + cache.bytes)
+      BigInt((config.minFreeStorageBytes ?? 0) + receiptBytes)
     )
       return false;
     const bytes = config.draftWorkCacheBytes ?? 0;
@@ -237,7 +206,7 @@ export async function storeDraftWorkCache(
       if (
         config.maxUserStorageBytes !== undefined &&
         database.jobs.storageUsageForUser(identity.userId) >
-          config.maxUserStorageBytes - cache.bytes
+          config.maxUserStorageBytes - receiptBytes
       )
         return false;
       return database.drafts.reserveWorkCache(
@@ -245,7 +214,7 @@ export async function storeDraftWorkCache(
           ...identity,
           jobId: job.id,
           generation: job.lease_generation,
-          bytes: cache.bytes,
+          bytes: receiptBytes,
         },
         {
           bytes,
@@ -258,10 +227,10 @@ export async function storeDraftWorkCache(
       );
     });
     if (!reserved) return false;
-    await copyFiles(cache.files, destination);
+    await copyReceipt(receipt, destination);
     config.diagnostic?.({
       event: "renderer_worker.draft_work_cache_stored",
-      bytes: cache.bytes,
+      bytes: receiptBytes,
     });
     return true;
   } catch {

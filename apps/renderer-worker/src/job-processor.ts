@@ -115,7 +115,6 @@ export async function processJob(
     attempt = join(root, "attempts", String(job.lease_generation)),
     work = join(attempt, "work"),
     extracted = join(work, "input"),
-    workSeed = join(attempt, "seed"),
     staging = join(attempt, "staging"),
     candidateOutput = join(attempt, "output"),
     output = join(root, "outputs", String(job.lease_generation));
@@ -181,14 +180,7 @@ export async function processJob(
         ? await identifyDraftWorkCache(database, config, job, rendererInput)
         : undefined;
       const seed =
-        workCache &&
-        (await loadDraftWorkCache(
-          database,
-          config,
-          workCache,
-          job.entrypoint,
-          workSeed,
-        ));
+        workCache && (await loadDraftWorkCache(database, config, workCache));
       const warm = seed === "loaded";
       const spawned = spawnRenderer(
         config,
@@ -202,7 +194,7 @@ export async function processJob(
           ? {
               mode: "pdf",
               deferFirstPreview: true,
-              ...(warm ? { workSeed } : {}),
+              ...(warm ? { reuseInputChecks: true } : {}),
             }
           : undefined,
         job.engine,

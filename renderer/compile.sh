@@ -228,71 +228,49 @@ if [ "$render_stage" = svg ]; then
   [ -f "$canonical_pdf" ] && [ -f /work/pdf/result.synctex.gz ] || exit 79
 else
 
-# Parse hostile image/PDF metadata inside this sandbox before TeX sees it.
-if ! timeout -s TERM -k 2 30 sh -c "find /work/input -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) -print0 | xargs -0 -r identify -format '%w %h\\n' --" > /tmp/image-dimensions; then
-  printf '%s\n' 'renderer: input image metadata validation failed' >> "$renderer_log"
-  exit 73
-fi
-if ! awk '{p=$1*$2; if ($1>20000 || $2>20000 || p>50000000) exit 1; total+=p} END {if(total>100000000) exit 1}' /tmp/image-dimensions; then
-  printf '%s\n' 'renderer: input image pixel limit exceeded' >> "$renderer_log"
-  exit 74
-fi
+if [ "$render_stage" = pdf ] && [ "$outputs" = pdf ] &&
+   [ "${LATEX_FIRST_PREVIEW:-eager}" = deferred ] && [ "${LATEX_REUSE_INPUT_CHECKS:-0}" = 1 ]; then
+  # The Worker matched a successful preview on this Runtime with identical
+  # media inputs. The compiler still starts with an empty output directory.
+  printf '%s\n' 'renderer: work cache used (input media checks)' >> "$renderer_log"
+else
+  # Parse hostile image/PDF metadata inside this sandbox before TeX sees it.
+  if ! timeout -s TERM -k 2 30 sh -c "find /work/input -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) -print0 | xargs -0 -r identify -format '%w %h\\n' --" > /tmp/image-dimensions; then
+    printf '%s\n' 'renderer: input image metadata validation failed' >> "$renderer_log"
+    exit 73
+  fi
+  if ! awk '{p=$1*$2; if ($1>20000 || $2>20000 || p>50000000) exit 1; total+=p} END {if(total>100000000) exit 1}' /tmp/image-dimensions; then
+    printf '%s\n' 'renderer: input image pixel limit exceeded' >> "$renderer_log"
+    exit 74
+  fi
 
-: > /tmp/pdf-pages
-find /work/input -type f -iname '*.pdf' -print | while IFS= read -r input_pdf; do
-  if ! timeout -s TERM -k 2 10 pdfinfo "$input_pdf" > /tmp/pdf-info; then exit 75; fi
-  pages=$(awk '/^Pages:/ {print $2}' /tmp/pdf-info)
-  case "$pages" in ''|*[!0-9]*) exit 75 ;; esac
-  if [ "$pages" -gt 100 ] || ! awk '/^Page size:/ {if($3>20000 || $5>20000) exit 1}' /tmp/pdf-info; then exit 76; fi
-  printf '%s\n' "$pages" >> /tmp/pdf-pages
-  if ! timeout -s TERM -k 2 10 qpdf --show-xref "$input_pdf" > /tmp/pdf-xref || ! awk 'NR>100000 {exit 1}' /tmp/pdf-xref; then exit 77; fi
-done || {
-  printf '%s\n' 'renderer: input PDF complexity limit exceeded' >> "$renderer_log"
-  exit 76
-}
-if ! awk '{total+=$1} END {if(total>100) exit 1}' /tmp/pdf-pages; then
-  printf '%s\n' 'renderer: total input PDF page limit exceeded' >> "$renderer_log"
-  exit 76
+  : > /tmp/pdf-pages
+  find /work/input -type f -iname '*.pdf' -print | while IFS= read -r input_pdf; do
+    if ! timeout -s TERM -k 2 10 pdfinfo "$input_pdf" > /tmp/pdf-info; then exit 75; fi
+    pages=$(awk '/^Pages:/ {print $2}' /tmp/pdf-info)
+    case "$pages" in ''|*[!0-9]*) exit 75 ;; esac
+    if [ "$pages" -gt 100 ] || ! awk '/^Page size:/ {if($3>20000 || $5>20000) exit 1}' /tmp/pdf-info; then exit 76; fi
+    printf '%s\n' "$pages" >> /tmp/pdf-pages
+    if ! timeout -s TERM -k 2 10 qpdf --show-xref "$input_pdf" > /tmp/pdf-xref || ! awk 'NR>100000 {exit 1}' /tmp/pdf-xref; then exit 77; fi
+  done || {
+    printf '%s\n' 'renderer: input PDF complexity limit exceeded' >> "$renderer_log"
+    exit 76
+  }
+  if ! awk '{total+=$1} END {if(total>100) exit 1}' /tmp/pdf-pages; then
+    printf '%s\n' 'renderer: total input PDF page limit exceeded' >> "$renderer_log"
+    exit 76
+  fi
+  rm -f -- /tmp/image-dimensions /tmp/pdf-pages /tmp/pdf-info /tmp/pdf-xref
 fi
-
-run_latex() {
-  timeout -s TERM -k 2 "$1" latexmk -norc -r /opt/renderer/latexmkrc "$latexmk_mode" -interaction=nonstopmode -halt-on-error \
-    -file-line-error -recorder -synctex=1 -outdir=/work/output ${2:+-g} "/work/input/$entrypoint"
-}
+unset LATEX_REUSE_INPUT_CHECKS
 
 record_stage
 renderer_stage=compile
 compile_status=0
-if [ -d /work/seed ] && [ "$render_stage" = pdf ] && [ "${LATEX_FIRST_PREVIEW:-eager}" = deferred ]; then
-  warm_log=/tmp/renderer-warm-compile.log
-  # The seed contains only bounded, private files copied by the Worker. TeX
-  # sees the same paths as in the earlier run, and must regenerate the PDF.
-  fallback=
-  if ! cp -R --no-preserve=mode /work/seed/. /work/output; then
-    fallback=seed_copy_failed
-  elif run_latex 60 force > "$warm_log" 2>&1; then
-    if [ ! -s "/work/output/$output_name" ]; then fallback=warm_pdf_missing; fi
-  else
-    case $? in
-      124) fallback=warm_compile_timeout ;;
-      *) fallback=warm_compile_failed ;;
-    esac
-  fi
-  if [ -z "$fallback" ]; then
-    printf '%s\n' 'renderer: work cache used' >> "$renderer_log"
-    cat "$warm_log" >> "$renderer_log"
-  else
-    emit_observation 'RENDERER_CACHE_FALLBACK reason=%s\n' "$fallback"
-    printf '%s\n' 'renderer: work cache failed, retrying from empty output' >> "$renderer_log"
-    find /work/output -mindepth 1 -maxdepth 1 -exec rm -r -- {} +
-    mkdir -p /work/output/previews
-    prepare_output_dirs /work/output
-    run_latex 238 "" >> "$renderer_log" 2>&1 || compile_status=$?
-  fi
-  rm -f -- "$warm_log"
-else
-  run_latex 300 "" >> "$renderer_log" 2>&1 || compile_status=$?
-fi
+# Let latexmk discover dependencies from this revision's fresh auxiliary files.
+timeout -s TERM -k 2 300 latexmk -norc -r /opt/renderer/latexmkrc "$latexmk_mode" -interaction=nonstopmode -halt-on-error \
+  -file-line-error -recorder -synctex=1 -outdir=/work/output "/work/input/$entrypoint" \
+  >> "$renderer_log" 2>&1 || compile_status=$?
 
 if [ "$compile_status" -ne 0 ]; then
   if [ "$compile_status" -eq 124 ] || [ "$compile_status" -eq 137 ]; then
@@ -350,6 +328,8 @@ case "${LATEX_FIRST_PREVIEW:-eager}" in
   deferred)
     [ "$render_stage" = pdf ] && [ "$outputs" = pdf ] || exit 78
     printf '{"schemaVersion":2,"pages":%s,"dpi":150,"firstPage":"on-demand"}\n' "$pages" > /work/output/.preview-info.json
+    # Publish the private receipt after TeX exits so it is invisible to TeX.
+    (set -C; printf 1 > /work/output/.input-checks) 2>/dev/null || true
     exit 0
     ;;
   *) exit 78 ;;

@@ -30,7 +30,7 @@ export interface DraftRenderFile extends DraftFileRow {
   status: string;
 }
 
-export const DRAFT_WORK_CACHE_VERSION = 3;
+export const DRAFT_WORK_CACHE_VERSION = 4;
 
 const ELIGIBLE_PREVIEW_OBSERVATION_SQL = `EXISTS (
   SELECT 1 FROM job_stage_observations o
