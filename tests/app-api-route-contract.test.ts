@@ -11,6 +11,13 @@ import {
 import { ProjectOperations, RendererDatabase } from "@latex-renderer/database";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 
+import {
+  normalizedRoute,
+  openApiOperations,
+} from "./helpers/http-route-contract.js";
+import { responseContract } from "./helpers/openapi-response.js";
+
+const conform = responseContract("app");
 const origin = "https://latex.example.test";
 const accessHeaders = { "Cf-Access-Jwt-Assertion": "verified-test-assertion" };
 const sampleId = "0".repeat(32);
@@ -102,6 +109,20 @@ describe("App API route contract", () => {
     expect([...actual].sort()).toEqual(inventory.split(/\r?\n/).sort());
   });
 
+  it("matches the OpenAPI response operations in both directions", () => {
+    const operations = openApiOperations("openapi/app.openapi.yaml");
+    const expected = operations
+      .map(
+        ({ method, path }) =>
+          `${method} ${normalizedRoute("/app/api/v1" + path)}`,
+      )
+      .sort();
+    const actual = appRoutes(app)
+      .map(({ method, path }) => `${method} ${normalizedRoute(path)}`)
+      .sort();
+    expect(actual).toEqual(expected);
+  });
+
   it("requires a session and validates CSRF on every registered mutation", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const sessionCookie = `${SESSION_COOKIE}=${session.token}`;
@@ -150,19 +171,28 @@ describe("App API route contract", () => {
       },
     ];
     try {
-      for (const { method, path } of appRoutes(app)) {
+      for (const { method, path } of openApiOperations(
+        "openapi/app.openapi.yaml",
+      )) {
         // Keep this independent of the production mutation classifier.
         if (["GET", "HEAD", "OPTIONS"].includes(method)) continue;
         for (const { name, headers, status, code } of cases) {
-          const response = await app.request(requestPath(path), {
-            method,
-            headers: { ...headers, Origin: origin },
-          });
+          const honoPath = path
+            .replace(/\{path\}/g, "*")
+            .replace(/\{([^}]+)\}/g, ":$1");
+          const response = await app.request(
+            requestPath("/app/api/v1" + honoPath),
+            {
+              method,
+              headers: { ...headers, Origin: origin },
+            },
+          );
           const detail = `${method} ${path} (${name})`;
-          expect.soft(response.status, detail).toBe(status);
-          await expect.soft(response.json(), detail).resolves.toMatchObject({
-            error: { code },
-          });
+          await expect
+            .soft(conform(`${method} ${path}`, response, status), detail)
+            .resolves.toMatchObject({
+              error: { code },
+            });
         }
       }
     } finally {
@@ -181,8 +211,16 @@ describe("App API route contract", () => {
       },
       body: JSON.stringify({ locale: "en" }),
     });
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ displayLocale: "en" });
+    await expect(conform("PATCH /me/locale", response, 200)).resolves.toEqual({
+      displayLocale: "en",
+    });
+    await conform(
+      "GET /me",
+      await app.request("/app/api/v1/me", {
+        headers: { Cookie: `${SESSION_COOKIE}=${session.token}` },
+      }),
+      200,
+    );
   });
 
   it("limits Web storage details to the signed-in Project owner", async () => {
@@ -193,12 +231,12 @@ describe("App API route contract", () => {
       "Storage",
     );
     const path = `/app/api/v1/projects/${project.id}/storage-usage`;
-    expect((await app.request(path)).status).toBe(401);
+    const operation = "GET /projects/{id}/storage-usage";
+    await conform(operation, await app.request(path), 401);
 
     const headers = { Cookie: `${SESSION_COOKIE}=${session.token}` };
     const owned = await app.request(path, { headers });
-    expect(owned.status).toBe(200);
-    await expect(owned.json()).resolves.toMatchObject({
+    await expect(conform(operation, owned, 200)).resolves.toMatchObject({
       projectId: project.id,
       project: { sourceAttribution: [], sourceCount: 0 },
       user: { quotaUsedBytes: 0, quotaBytes: 1024 * 1024 },
@@ -221,6 +259,6 @@ describe("App API route contract", () => {
       `/app/api/v1/projects/${foreign.id}/storage-usage`,
       { headers },
     );
-    expect(rejected.status).toBe(404);
+    await conform(operation, rejected, 404);
   });
 });

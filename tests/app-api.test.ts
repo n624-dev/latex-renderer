@@ -13,6 +13,9 @@ import { assertion, createAppApiFixture, mutation } from "./helpers/app-api.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
 
+import { responseContract } from "./helpers/openapi-response.js";
+
+const conform = responseContract("app");
 const databases: RendererDatabase[] = [],
   roots: string[] = [];
 
@@ -64,12 +67,22 @@ describe("user Web application API", () => {
         body,
       });
     const created = await post("/projects", '{"displayName":"Range test"}');
-    const { id } = (await created.json()) as { id: string };
+    const { id } = (await conform("POST /projects", created, 201)) as {
+      id: string;
+    };
     const base = `/projects/${id}/draft`;
-    expect((await post(base, "{}")).status).toBe(200);
+    await conform("POST /projects/{id}/draft", await post(base, "{}"), 200);
     const queued = await post(base + "/preview", '{"version":1}');
-    expect(queued.status).toBe(202);
-    const { jobId } = (await queued.json()) as { jobId: string };
+    const { jobId } = (await conform(
+      "POST /projects/{id}/draft/preview",
+      queued,
+      202,
+    )) as { jobId: string };
+    await conform(
+      "POST /projects/{id}/draft/preview",
+      await post(base + "/preview", '{"version":1}'),
+      200,
+    );
     const content = Buffer.from("%PDF-test");
     const now = new Date().toISOString();
     database.raw
@@ -108,6 +121,9 @@ describe("user Web application API", () => {
     expect(other.status).toBe(404);
     expect(other.headers.has("Content-Range")).toBe(false);
     const partial = await request("bytes=0-3");
+    await expect(
+      conform("GET /jobs/{id}/artifacts/{path}", partial, 206),
+    ).resolves.toEqual(content.subarray(0, 4));
     expect(partial.status).toBe(206);
     expect(partial.headers.get("Accept-Ranges")).toBe("bytes");
     expect(partial.headers.get("Content-Range")).toBe("bytes 0-3/9");
@@ -126,6 +142,7 @@ describe("user Web application API", () => {
     expect(tail.status).toBe(206);
     expect(await tail.text()).toBe("test");
     const unsatisfied = await request("bytes=9-");
+    await conform("GET /jobs/{id}/artifacts/{path}", unsatisfied, 416);
     expect(unsatisfied.status).toBe(416);
     expect(unsatisfied.headers.get("Content-Range")).toBe("bytes */9");
     expect(await unsatisfied.text()).toBe("");
@@ -133,9 +150,10 @@ describe("user Web application API", () => {
       await request("bytes=0-1,4-5"),
       await request("bytes=0-1", '"stale"'),
     ]) {
-      expect(full.status).toBe(200);
-      expect(full.headers.has("Content-Digest")).toBe(true);
-      expect(await full.text()).toBe(content.toString());
+      expect(full.headers.get("ETag")).toBe(`"sha256:${row.sha256}"`);
+      await expect(
+        conform("GET /jobs/{id}/artifacts/{path}", full, 200),
+      ).resolves.toEqual(content);
     }
   });
 
@@ -548,8 +566,11 @@ describe("user Web application API", () => {
         body: JSON.stringify({ size: archive.length, sha256: archiveSha }),
       },
     );
-    expect(sourceResponse.status).toBe(201);
-    const source = (await sourceResponse.json()) as { sourceId: string };
+    const source = (await conform(
+      "POST /source-tickets",
+      sourceResponse,
+      201,
+    )) as { sourceId: string };
     const now = new Date().toISOString();
     fixture.database.raw
       .prepare(
@@ -575,8 +596,7 @@ describe("user Web application API", () => {
         outputs: ["pdf", "svg"],
       }),
     });
-    expect(render.status).toBe(201);
-    const rendered = (await render.json()) as {
+    const rendered = (await conform("POST /render-tickets", render, 201)) as {
       jobId: string;
       jobTicket: string;
       revisionId: string;
@@ -600,8 +620,9 @@ describe("user Web application API", () => {
         outputs: ["pdf", "svg"],
       }),
     });
-    expect(reused.status).toBe(200);
-    await expect(reused.json()).resolves.toMatchObject({
+    await expect(
+      conform("POST /render-tickets", reused, 200),
+    ).resolves.toMatchObject({
       jobId: rendered.jobId,
       revisionId: rendered.revisionId,
     });
@@ -713,7 +734,13 @@ describe("user Web application API", () => {
     });
     expect(download.status).toBe(200);
     expect(download.headers.get("etag")).toBe(`"${archiveSha}"`);
-    expect(Buffer.from(await download.arrayBuffer())).toEqual(archive);
+    await expect(
+      conform(
+        "GET /projects/{id}/revisions/{revisionId}/source.zip",
+        download,
+        200,
+      ),
+    ).resolves.toEqual(archive);
 
     const { app, database, root, tickets } = fixture;
     const pdf = Buffer.from("%PDF-1.7\nsaved test PDF\n");
@@ -902,14 +929,21 @@ describe("user Web application API", () => {
     const mismatched = await fixture.app.request(downloadPath, {
       headers: assertion("user"),
     });
-    expect(mismatched.status).toBe(410);
+    await conform(
+      "GET /projects/{id}/revisions/{revisionId}/source.zip",
+      mismatched,
+      410,
+    );
 
     const renewed = await fixture.app.request(
       `/app/api/v1/jobs/${rendered.jobId}/access-ticket`,
       { method: "POST", headers, body: "{}" },
     );
-    expect(renewed.status).toBe(200);
-    const renewedBody = (await renewed.json()) as { jobTicket: string };
+    const renewedBody = (await conform(
+      "POST /jobs/{id}/access-ticket",
+      renewed,
+      200,
+    )) as { jobTicket: string };
     await expect(
       fixture.tickets.verify(renewedBody.jobTicket, "status", rendered.jobId),
     ).resolves.toMatchObject({ user_id: "user_one" });
@@ -922,8 +956,11 @@ describe("user Web application API", () => {
         body: "{}",
       },
     );
-    expect(rerender.status).toBe(201);
-    const rerendered = (await rerender.json()) as { jobId: string };
+    const rerendered = (await conform(
+      "POST /projects/{id}/revisions/{revisionId}/render",
+      rerender,
+      201,
+    )) as { jobId: string };
     expect(fixture.database.jobs.get(rerendered.jobId)).toMatchObject({
       project_revision_id: rendered.revisionId,
       source_id: source.sourceId,
@@ -1028,8 +1065,9 @@ describe("user Web application API", () => {
     const capabilities = await fixture.app.request("/app/api/v1/environment", {
       headers: assertion("user"),
     });
-    expect(capabilities.status).toBe(200);
-    await expect(capabilities.json()).resolves.toMatchObject({
+    await expect(
+      conform("GET /environment", capabilities, 200),
+    ).resolves.toMatchObject({
       texliveVersion: "2026",
       engines: ["lualatex"],
       shellEscape: false,
@@ -1039,14 +1077,18 @@ describe("user Web application API", () => {
       "/app/api/v1/environment/packages/search?query=tabular",
       { headers: assertion("user") },
     );
-    await expect(packages.json()).resolves.toMatchObject({
+    await expect(
+      conform("GET /environment/packages/search", packages, 200),
+    ).resolves.toMatchObject({
       matches: ["tabularray"],
     });
     const fonts = await fixture.app.request(
       "/app/api/v1/environment/fonts/search?query=harano",
       { headers: assertion("user") },
     );
-    await expect(fonts.json()).resolves.toMatchObject({
+    await expect(
+      conform("GET /environment/fonts/search", fonts, 200),
+    ).resolves.toMatchObject({
       matches: ["Harano Aji Mincho"],
     });
   });

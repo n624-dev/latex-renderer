@@ -53,6 +53,7 @@ export async function sourcePipelineFixture(
     authoringScopes?: readonly RenderApiScope[];
     maxUserStorageBytes?: number;
     inProcess?: boolean;
+    authoringRuntime?: string;
     listenForHttp?: boolean;
     sameOriginUploads?: boolean;
     sourceLimitDiscoveryStatus?: 404 | 405 | 503;
@@ -315,7 +316,7 @@ export async function sourcePipelineFixture(
       apiKeys,
       tickets,
       rendererPublicUrl: options.sameOriginUploads ? origin : rendererOrigin,
-      rendererVersion: "pipeline-test",
+      rendererVersion: options.authoringRuntime ?? "pipeline-test",
       maxUploadBytes: limits.maxUploadBytes,
       sourceLimits: limits,
       ...(options.authoringScopes && {

@@ -1,12 +1,17 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished } from "vitest";
 import gateway from "../apps/gateway-worker/src/index.js";
 import {
   ticketResponseSchema,
+  renderApiScopes,
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
 } from "../packages/contracts/src/index.js";
+import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { openApiOperations } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
 import {
   pipelineDocument,
@@ -15,6 +20,31 @@ import {
 
 const gatewayResponse = responseContract("gateway");
 const rendererResponse = responseContract("renderer");
+
+it("validates the unauthenticated error on every protected Gateway operation", async () => {
+  const id = "0".repeat(32);
+  const env = {
+    INTERNAL_API: {
+      fetch: () => {
+        throw new Error("Unexpected private API call");
+      },
+    },
+  };
+  for (const { method, path } of openApiOperations(
+    "openapi/gateway.openapi.yaml",
+    true,
+  )) {
+    if (path === "/api/v1/health") continue;
+    const url = path.replace(
+      /\{(project|revision|job)Id\}/g,
+      (_, kind: string) => `${kind}_${id}`,
+    );
+    const reply = await gateway.request(url, { method }, env);
+    await expect(
+      gatewayResponse(`${method} ${path}`, reply, 401),
+    ).resolves.toMatchObject({ error: { code: "UNAUTHORIZED" } });
+  }
+});
 
 it("validates real Gateway replies for health, Projects, Drafts, environment and authorization", async () => {
   const f = await sourcePipelineFixture(
@@ -44,15 +74,43 @@ it("validates real Gateway replies for health, Projects, Drafts, environment and
     error: { code: "NOT_FOUND", message: "Route not found" },
   });
 
+  const proxyEnv = {
+    INTERNAL_API: {
+      fetch: () => {
+        throw new Error("Fixture upstream unavailable");
+      },
+    },
+  };
+  const operation = "POST /api/v1/projects";
+  for (const [status, code, headers] of [
+    [415, "UNSUPPORTED_MEDIA_TYPE", {}],
+    [411, "LENGTH_REQUIRED", { "Content-Type": "application/json" }],
+    [
+      413,
+      "REQUEST_TOO_LARGE",
+      { "Content-Type": "application/json", "Content-Length": "9999999999" },
+    ],
+    [
+      502,
+      "GATEWAY_ERROR",
+      { "Content-Type": "application/json", "Content-Length": "2" },
+    ],
+  ] as const) {
+    const response = await gateway.request(
+      "/api/v1/projects",
+      {
+        method: "POST",
+        body: "{}",
+        headers: { Authorization: `Bearer ${f.token}`, ...headers },
+      },
+      proxyEnv,
+    );
+    await expect(
+      gatewayResponse(operation, response, status),
+    ).resolves.toMatchObject({ error: { code } });
+  }
   const project = { displayName: "Response fixture" };
   const projectOperation = "POST /api/v1/projects";
-  const denied = gateway.request("/api/v1/projects", {
-    method: "POST",
-    body: JSON.stringify(project),
-  });
-  await expect(
-    gatewayResponse(projectOperation, await denied, 401),
-  ).resolves.toMatchObject({ error: { code: "UNAUTHORIZED" } });
   const created = (await gatewayResponse(
     projectOperation,
     await request("POST", "/api/v1/projects", project),
@@ -88,11 +146,33 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     {},
     {
       inProcess: true,
-      authoringScopes: ["render:pdf:inspect"],
+      authoringRuntime: `fixture@sha256:${"1".repeat(64)}`,
+      authoringScopes: renderApiScopes.filter(
+        (scope) => scope !== "render:create" && scope !== "render:read:own",
+      ),
     },
   );
   onTestFinished(f.close);
   const gateway = gatewayRequest(f);
+  async function check(
+    method: string,
+    path: string,
+    status: number,
+    body?: object,
+    key?: string,
+  ) {
+    const operation = path
+      .replace(/\?.*$/, "")
+      .replace(
+        /\b(project|revision|job)_[a-f0-9]{32}\b/g,
+        (_, kind: string) => `{${kind}Id}`,
+      );
+    return gatewayResponse(
+      `${method} ${operation}`,
+      await gateway(method, path, body, key),
+      status,
+    );
+  }
   const zip = await zipFiles(
     [{ path: "main.tex", bytes: Buffer.from(pipelineDocument()) }],
     {
@@ -167,6 +247,164 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     200,
   );
 
+  await check("GET", "/api/v1/environment", 200);
+  await check("GET", "/api/v1/environment/packages/search?query=latex", 503);
+  const environment = join(f.root, "environment");
+  await mkdir(environment);
+  await Promise.all([
+    writeFile(join(environment, "packages.txt"), "latex\n"),
+    writeFile(join(environment, "fonts.txt"), "Latin Modern\n"),
+  ]);
+  for (const [kind, name] of [
+    ["packages", "latex"],
+    ["fonts", "Latin Modern"],
+  ] as const) {
+    await expect(
+      check("POST", `/api/v1/environment/${kind}/check`, 200, {
+        names: [name],
+      }),
+    ).resolves.toEqual({ [kind]: [{ name, available: true }] });
+    await check(
+      "GET",
+      `/api/v1/environment/${kind}/search?query=${encodeURIComponent(name)}`,
+      200,
+    );
+  }
+  const requirementsPath = "/api/v1/environment/requirements/check";
+  const requirements = await check("POST", requirementsPath, 200, {
+    engine: "lualatex",
+    requirements: [{ kind: "package", name: "latex" }],
+  });
+  const requirementsResult = rendererApiAuthoringTools()
+    .check_document_requirements.outputSchema.shape.result.unwrap()
+    .parse(requirements);
+  await expect(
+    gatewayResponse(
+      `POST ${requirementsPath}`,
+      Response.json({ ...requirementsResult, items: {} }),
+      200,
+    ),
+  ).rejects.toThrow(/\/items must be array/);
+  await expect(
+    gatewayResponse(
+      `POST ${requirementsPath}`,
+      Response.json({ ...requirementsResult, items: [{ name: "latex" }] }),
+      200,
+    ),
+  ).rejects.toThrow(/\/items\/0 must have required property 'kind'/);
+  await check("POST", "/api/v1/environment/requirements/probe", 200, {
+    engine: "lualatex",
+    packages: ["latex"],
+  });
+
+  const project = (await check("POST", "/api/v1/projects", 201, {
+    displayName: "Saved project",
+  })) as { id: string };
+  const projectPath = `/api/v1/projects/${project.id}`;
+  await check("GET", "/api/v1/projects", 200);
+  await check("PATCH", projectPath, 200, { displayName: "Renamed project" });
+  const { id: revisionId } = (await check(
+    "POST",
+    projectPath + "/revisions",
+    201,
+    {
+      sourceId: source.sourceId,
+      entrypoint: "main.tex",
+      displayName: "First revision",
+      originalFilename: "fixture.zip",
+      outputs: ["pdf"],
+    },
+  )) as { id: string };
+  const revisionPath = projectPath + "/revisions/" + revisionId;
+  await check("GET", projectPath, 200);
+  await check("GET", revisionPath + "/jobs", 200);
+  await check("GET", revisionPath + "/files", 200);
+  await check("GET", revisionPath + "/files?path=main.tex", 200);
+  await check("GET", revisionPath + "/files?offset=100", 416);
+  expect(await check("GET", revisionPath + "/source.zip", 200)).toEqual(
+    Buffer.from(zip),
+  );
+
+  await check("GET", projectPath + "/document-state", 200);
+  const conditions = {
+    expectedVersion: 0,
+    entries: [
+      { kind: "purpose", basis: "user_specified", text: "Test response" },
+    ],
+  };
+  await check(
+    "PATCH",
+    projectPath + "/document-state/conditions",
+    200,
+    conditions,
+  );
+  await check("PATCH", projectPath + "/document-state/conditions", 409, {
+    ...conditions,
+    entries: [],
+  });
+  await check("POST", projectPath + "/document-state/adoption", 200, {
+    expectedRevisionId: null,
+    revisionId,
+  });
+  await check("GET", projectPath + "/pdf-reviews", 200);
+  await check("GET", projectPath + "/storage-usage", 200);
+  await check("POST", projectPath + "/revision-protection", 200, {
+    revisionId,
+    protected: true,
+  });
+  const selection = { revisionIds: [revisionId] };
+  await check("POST", projectPath + "/revision-cleanup/apply", 409, {
+    ...selection,
+    planHash: "0".repeat(64),
+  });
+  await check("POST", projectPath + "/revision-cleanup/plan", 200, selection);
+  await check(
+    "GET",
+    projectPath + "/revision-cleanup/status?planHash=" + "0".repeat(64),
+    200,
+  );
+
+  await check("POST", projectPath + "/draft/open", 200, { revisionId });
+  await check("GET", projectPath + "/draft", 200);
+  await check("GET", projectPath + "/draft/file?version=1&path=main.tex", 200);
+  const edit = {
+    version: 1,
+    idempotencyKey: "draft-change-contract",
+    files: [{ path: "main.tex", text: pipelineDocument(1, "Revised") }],
+  };
+  await check("POST", projectPath + "/draft/changes", 200, edit);
+  await check("POST", projectPath + "/draft/changes", 200, edit);
+  await check("GET", projectPath + "/draft/file?version=1&path=main.tex", 409);
+  const { revision } = (await check("POST", projectPath + "/draft/save", 200, {
+    version: 2,
+    displayName: "Revised",
+  })) as { revision: { id: string } };
+  await check("POST", projectPath + "/revision-diff", 200, {
+    before: { revisionId },
+    after: { revisionId: revision.id },
+    path: "main.tex",
+  });
+  await check("POST", projectPath + "/draft/preview", 409, { version: 1 });
+  await check("POST", projectPath + "/draft/preview", 200, { version: 2 });
+  await f.runNext();
+  const projectJob = sourceRenderResponseSchema.parse(
+    await check(
+      "POST",
+      revisionPath + "/render",
+      201,
+      {},
+      "project-render-contract",
+    ),
+  );
+  await check(
+    "POST",
+    revisionPath + "/render",
+    200,
+    {},
+    "project-render-contract",
+  );
+  await f.runNext();
+
   const renderPath = "/api/v1/render-tickets";
   const renderOperation = `POST ${renderPath}`;
   await gatewayResponse(
@@ -182,6 +420,14 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
       201,
     ),
   );
+  const replay = ticketResponseSchema.parse(
+    await gatewayResponse(
+      renderOperation,
+      await render("render-contract-0001"),
+      200,
+    ),
+  );
+  expect(replay.jobId).toBe(job.jobId);
   const jobPath = `/api/v1/jobs/${job.jobId}`;
   const jobUpload = "PUT /api/v1/jobs/{jobId}/source";
   await expect(
@@ -247,11 +493,44 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     state: "not_requested",
   });
 
+  const target = { jobId: job.jobId, pdfSha256: digest };
+  const inspectionInput = { pdfSha256: digest };
+  await check("POST", inspectionPath, 200, inspectionInput);
+  await check("POST", inspectionPath, 200, { ...inspectionInput, pages: [1] });
+  await check("POST", "/api/v1/pdf-inspections/compare", 200, {
+    before: target,
+    after: target,
+  });
+  await check("GET", `/api/v1/job-tickets/${job.jobId}/diagnostics`, 200);
+  await check("GET", `/api/v1/job-tickets/${job.jobId}/log`, 200);
+  await check("GET", `/api/v1/job-tickets/${job.jobId}/manifest`, 200);
+  const retryPath = `/api/v1/job-tickets/${job.jobId}/retry`;
+  const retry = { idempotencyKey: "contract-job-retry" };
+  const firstRetry = await check("POST", retryPath, 200, retry);
+  await expect(check("POST", retryPath, 200, retry)).resolves.toEqual(
+    firstRetry,
+  );
+  const projectJobStatus = await transfer(
+    "GET",
+    `/api/v1/jobs/${projectJob.jobId}/artifacts/result.pdf`,
+    projectJob.jobTicket,
+  );
+  await projectJobStatus.arrayBuffer();
+  await check("POST", projectPath + "/pdf-reviews", 200, {
+    revisionId,
+    jobId: projectJob.jobId,
+    pdfSha256: projectJobStatus.headers.get("X-Artifact-SHA256"),
+    conditionsVersion: null,
+    checks: [{ type: "visual", status: "not_checked" }],
+    guideVersion: null,
+  });
+
   const renewal = "POST /api/v1/job-tickets/{jobId}";
   const renewalPath = `/api/v1/job-tickets/${job.jobId}`;
   await gatewayResponse(renewal, await gateway("POST", renewalPath), 200);
-  await expect(gatewayResponse(renewal, await gateway("POST", renewalPath, {}), 400))
-    .resolves.toMatchObject({ error: { code: "REQUEST_BODY_NOT_ALLOWED" } });
+  await expect(
+    gatewayResponse(renewal, await gateway("POST", renewalPath, {}), 400),
+  ).resolves.toMatchObject({ error: { code: "REQUEST_BODY_NOT_ALLOWED" } });
 
   const cancel = "POST /api/v1/jobs/{jobId}/cancel";
   await rendererResponse(
@@ -267,6 +546,7 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     ),
   );
   const pendingPath = `/api/v1/jobs/${pending.jobId}`;
+  await check("POST", `/api/v1/job-tickets/${pending.jobId}/retry`, 409, {});
   await rendererResponse(
     cancel,
     await transfer("POST", pendingPath + "/cancel", pending.jobTicket),
@@ -285,6 +565,49 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     ),
   );
   expect(fromSource.jobId).not.toBe(job.jobId);
+  const attach = (displayName: string, engine: "xelatex" | "pdflatex") =>
+    check("POST", projectPath + "/revisions", 201, {
+      sourceId: source.sourceId,
+      entrypoint: "main.tex",
+      displayName,
+      engine,
+      originalFilename: "fixture.zip",
+      outputs: ["pdf"],
+    });
+  const unused = (await attach("Unused revision", "xelatex")) as { id: string };
+  await attach("Newest revision", "pdflatex");
+  const cleanup = { revisionIds: [unused.id] };
+  const { planHash } = (await check(
+    "POST",
+    projectPath + "/revision-cleanup/plan",
+    200,
+    cleanup,
+  )) as { planHash: string };
+  const apply = () =>
+    check("POST", projectPath + "/revision-cleanup/apply", 200, {
+      ...cleanup,
+      planHash,
+    });
+  const result = await apply();
+  await expect(apply()).resolves.toEqual(result);
+  await expect(
+    check(
+      "GET",
+      projectPath + "/revision-cleanup/status?planHash=" + planHash,
+      200,
+    ),
+  ).resolves.toEqual({ cleanup: result });
+  await check("DELETE", projectPath, 200);
+  await check("GET", projectPath, 404);
+  f.database.settings.upsert(
+    "max_user_active_jobs",
+    1,
+    "fixture",
+    new Date().toISOString(),
+  );
+  await expect(
+    check("POST", renderPath, 429, payload, "render-contract-quota"),
+  ).resolves.toMatchObject({ error: { code: "USER_QUEUE_LIMIT" } });
   const remove = "DELETE /api/v1/jobs/{jobId}";
   await rendererResponse(
     remove,
