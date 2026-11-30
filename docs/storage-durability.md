@@ -60,6 +60,21 @@ each parent whose change needs to survive a crash. [Linux fsync](https://man7.or
   before queuing. A failed publication returns an error. Scheduled cleanup
   reconciles expired upload claims and removes their unpublished files.
   [Upload implementation](../apps/renderer-api/src/services/upload.ts), [Cleanup](../deploy/scripts/cleanup.mjs)
+- **Remote MCP chunked Source uploads.** The service syncs the empty archive
+  and its directory hierarchy before reporting a new upload as `uploading`.
+  Each immutable offset chunk is synced and linked, and its directory is
+  synced before advancing the SQLite offset. Finalization syncs the assembled
+  archive, renames it, and syncs its ancestors through `STORAGE_ROOT`. A retry
+  that finds the archive already renamed syncs the file and the same ancestors
+  before continuing. Once the archive is durable, finalization removes the
+  chunks, syncs their parent, and commits `ready`. A failed finalization can
+  resume from the chunks or the validated archive. A per-Source filesystem
+  lock excludes a live finalizer even after its SQLite lease expires. A retry
+  holding the lock removes abandoned assembly and inspection files. Reservation
+  rollback removes each staging directory and syncs its ancestors before
+  deleting the reservation row. Failed removals stay eligible for scheduled
+  Source cleanup, which syncs the removal before recording deletion.
+  [Chunked upload implementation](../packages/remote-mcp-core/src/source-upload.ts), [Cleanup](../deploy/scripts/cleanup.mjs)
 - **Worker artifacts.** The Worker syncs validated files and their candidate
   directories before renaming the candidate to a generation-specific output
   directory. It then syncs the destination ancestors through `STORAGE_ROOT`
@@ -156,10 +171,12 @@ rename, directory sync, and commit boundaries for ordinary Source uploads,
 legacy direct Job uploads, Worker PDF and staged SVG artifacts, on-demand
 previews, and attached-PDF inspection reports. They exercise recovery before
 commit and verify files referenced by committed rows after a stop. A job-backed
-Source also has a rename-stop case. The Runtime tests model the loss of unsynced
+Source also has a rename-stop case. Remote MCP chunk finalization tests exercise
+the same boundaries, including retry after a visible rename, chunk removal,
+and cleanup of abandoned staging. The Runtime tests model the loss of unsynced
 changes at journal, env, state, and unlink boundaries and exercise errors and
 ambiguous recovery.
-[Source tests](../tests/source-sharing.test.ts), [Worker tests](../tests/renderer-artifact-publication-faults.test.ts), [Runtime tests](../tests/runtime-activation-journal.test.ts)
+[Source tests](../tests/source-sharing.test.ts), [Chunked Source tests](../tests/remote-mcp.test.ts), [Worker tests](../tests/renderer-artifact-publication-faults.test.ts), [Runtime tests](../tests/runtime-activation-journal.test.ts)
 
 ### Physical power-loss validation (outstanding)
 

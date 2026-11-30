@@ -32,10 +32,12 @@ import type {
   RenderEngine,
 } from "@latex-renderer/contracts";
 import {
-  JobStatusSchema,
   maxLocalPreviewDownloadPages,
+  renderIdempotencyKeyPattern,
+  renderRecoverySchema,
   structuredErrorsSchema,
   storageQuotaDiagnosticSchema,
+  type RenderRecovery,
   type StructuredErrors,
 } from "@latex-renderer/contracts";
 import {
@@ -75,6 +77,7 @@ export { openLocalTarget } from "./open-local-target.js";
 export { withClientOperationDeadline };
 export {
   renderEngineSchema,
+  renderIdempotencyKeyPattern,
   type RenderEngine,
 } from "@latex-renderer/contracts";
 
@@ -196,9 +199,6 @@ interface RenderSubmissionOptions extends ClientCoreOptions {
   idempotencyKey?: string | undefined;
 }
 
-export const renderIdempotencyKeyPattern =
-  /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
-
 export interface RenderOptions extends RenderSubmissionOptions {
   entrypoint?: string;
   outputDirectory?: string;
@@ -293,6 +293,8 @@ export async function compileProjectPdf(
   const limits = await sourceLimits(client, options.signal);
   const work = await mkdtemp(join(tmpdir(), "n624-latex-"));
   let jobId: string | undefined;
+  let lastStatus: JobResponse["status"] | null = null;
+  let publishingPdf = false;
   try {
     const zip = join(work, "source.zip");
     const archive = await createProjectArchive(
@@ -313,7 +315,13 @@ export async function compileProjectPdf(
     });
     jobId = ticket.jobId;
     options.onEvent?.({ type: "job.queued", jobId: ticket.jobId });
-    const settled = await pollUntilTerminal(client, ticket, options);
+    const settled = await pollUntilTerminal(client, ticket, {
+      ...options,
+      onEvent: (event) => {
+        if (event.type === "job.status") lastStatus = event.status;
+        options.onEvent?.(event);
+      },
+    });
     const { job } = settled;
     const access = artifactTicketAccess(client, settled, options);
     if (job.status !== "succeeded") {
@@ -352,6 +360,7 @@ export async function compileProjectPdf(
         "The renderer returned no valid PDF",
         502,
       );
+    publishingPdf = true;
     const directory = dirname(destination);
     await ensureSecureDirectory(directory);
     const parent = await realpath(directory);
@@ -406,12 +415,27 @@ export async function compileProjectPdf(
     throw new AppError(
       cause?.code ?? "PDF_PUBLICATION_FAILED",
       cause?.message ??
-        `${error instanceof Error ? error.message : "PDF could not be saved"} (job ${jobId})`,
+        (publishingPdf ? pdfPublicationDiagnostic(error) : undefined) ??
+        "The local PDF workflow was interrupted.",
       cause?.status ?? 500,
-      { ...cause?.details, jobId },
+      { ...cause?.details, jobId, lastStatus },
     );
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+function pdfPublicationDiagnostic(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !("code" in error)) return undefined;
+  switch (error.code) {
+    case "ENOSPC":
+    case "EDQUOT":
+      return "There is not enough disk space to save the PDF. Free space or choose another output directory.";
+    case "EACCES":
+    case "EPERM":
+      return "Permission to save the PDF was denied. Check the output directory permissions or choose a writable directory.";
+    case "EROFS":
+      return "The PDF output filesystem is read-only. Choose a writable output directory.";
   }
 }
 
@@ -474,6 +498,11 @@ export async function readAcceptedJob(
   client: Pick<ClientTransport, "job">,
   ticket: SourceRenderResponse,
   signal?: AbortSignal,
+  revisionReplay?: {
+    idempotencyKey: string;
+    projectId: string;
+    revisionId: string;
+  },
 ): Promise<JobResponse> {
   try {
     return await abortable(signal, () =>
@@ -487,9 +516,41 @@ export async function readAcceptedJob(
       reason?.message ??
         `Job ${ticket.jobId} was accepted. Check its status before submitting again.`,
       cause?.status ?? 503,
-      { ...cause?.details, jobId: ticket.jobId, lastStatus: null },
+      {
+        ...cause?.details,
+        ...revisionReplay,
+        jobId: ticket.jobId,
+        lastStatus: null,
+      },
     );
   }
+}
+
+export function submitProjectRevisionRender(
+  client: {
+    renderProjectRevision(
+      projectId: string,
+      revisionId: string,
+      idempotencyKey: string,
+      outputs?: readonly RenderOutput[],
+      options?: { signal: AbortSignal | undefined },
+    ): Promise<SourceRenderResponse>;
+  },
+  projectId: string,
+  revisionId: string,
+  { idempotencyKey = randomUUID(), outputs, signal }: Pick<
+    RenderSubmissionOptions,
+    "idempotencyKey" | "outputs" | "signal"
+  > = {},
+): Promise<SourceRenderResponse> {
+  return submitRenderAdmission(
+    { idempotencyKey, projectId, revisionId },
+    signal,
+    () =>
+      client.renderProjectRevision(projectId, revisionId, idempotencyKey, outputs, {
+        signal,
+      }),
+  );
 }
 
 function renderAbortReason(signal: AbortSignal | undefined) {
@@ -517,34 +578,41 @@ function renderAbortReason(signal: AbortSignal | undefined) {
 
 export function acceptedJobRecovery(error: unknown) {
   const details = error instanceof AppError ? error.details : undefined;
-  const jobId = details?.jobId;
-  if (typeof jobId !== "string" || !/^job_[a-f0-9]{32}$/.test(jobId))
-    return undefined;
-  const status = JobStatusSchema.safeParse(details?.lastStatus);
-  return { jobId, lastStatus: status.success ? status.data : null };
+  const { shape } = renderRecoverySchema;
+  const jobId = shape.jobId.safeParse(details?.jobId).data;
+  if (jobId === undefined) return undefined;
+  return {
+    jobId,
+    lastStatus: shape.lastStatus.safeParse(details?.lastStatus).data ?? null,
+  };
 }
 
-export function renderFailureRecovery(error: unknown) {
+export function renderFailureRecovery(
+  error: unknown,
+): RenderRecovery | undefined {
   const accepted = acceptedJobRecovery(error);
-  const { admissionUncertain, idempotencyKey, sourceId, retryOfJobId } =
-    (error instanceof AppError ? error.details : undefined) ?? {};
-  if (
-    admissionUncertain !== true ||
-    typeof idempotencyKey !== "string" ||
-    !renderIdempotencyKeyPattern.test(idempotencyKey)
-  )
-    return accepted;
+  const details = error instanceof AppError ? error.details : undefined;
+  if (details === undefined) return accepted;
+  const uncertain = details.admissionUncertain === true;
+  const { shape } = renderRecoverySchema;
+  const projectId = shape.projectId.safeParse(details.projectId).data;
+  const revisionId = shape.revisionId.safeParse(details.revisionId).data;
+  if (!uncertain && (!accepted || !projectId || !revisionId)) return accepted;
+  const idempotencyKey = shape.idempotencyKey.safeParse(
+    details.idempotencyKey,
+  ).data;
+  if (idempotencyKey === undefined) return accepted;
+  const sourceId = shape.sourceId.safeParse(details.sourceId).data;
+  const retryOfJobId = shape.retryOfJobId.safeParse(details.retryOfJobId).data;
   return {
     ...accepted,
-    admissionUncertain: true as const,
+    ...(uncertain ? { admissionUncertain: true as const } : {}),
     idempotencyKey,
-    ...(typeof sourceId === "string" && /^source_[a-f0-9]{32}$/.test(sourceId)
-      ? { sourceId }
-      : {}),
-    ...(typeof retryOfJobId === "string" &&
-    /^job_[a-f0-9]{32}$/.test(retryOfJobId)
-      ? { retryOfJobId }
-      : {}),
+    ...(sourceId === undefined ? {} : { sourceId }),
+    ...(retryOfJobId === undefined ? {} : { retryOfJobId }),
+    ...(projectId === undefined || revisionId === undefined
+      ? {}
+      : { projectId, revisionId }),
   };
 }
 
@@ -557,23 +625,49 @@ export function quotaDiagnostic(error: unknown) {
     : undefined;
 }
 
-export function renderRecoveryMessage(recovery?: {
-  admissionUncertain?: true | undefined;
-  idempotencyKey?: string | undefined;
-  sourceId?: string | undefined;
-  retryOfJobId?: string | undefined;
-  jobId?: string | undefined;
-}) {
-  const { admissionUncertain, idempotencyKey, sourceId, retryOfJobId, jobId } =
-    recovery ?? {};
-  if (admissionUncertain && idempotencyKey) {
-    if (retryOfJobId)
-      return `Job admission is uncertain. Replay jobs retry ${retryOfJobId} --idempotency-key ${idempotencyKey} within 24 hours of submission.`;
-    const check = jobId ? `Check Job ${jobId}` : "Check by Job ID if known";
-    const source = sourceId ? ` for Source ${sourceId}` : "";
-    return `Job admission is uncertain. ${check}, or replay the same render request${source} with idempotency key ${idempotencyKey} within 24 hours of submission.`;
+export function renderRecoveryMessage(
+  recovery?: RenderRecovery,
+  cliCommand?: string,
+) {
+  const {
+    admissionUncertain,
+    idempotencyKey,
+    sourceId,
+    retryOfJobId,
+    projectId,
+    revisionId,
+    jobId,
+    lastStatus,
+  } = recovery ?? {};
+  let check: string | undefined;
+  if (jobId) {
+    const query = cliCommand
+      ? `Run ${cliCommand} jobs get ${jobId}`
+      : `Call get_render_status with jobId ${jobId}`;
+    check = `${query} (last observed status: ${lastStatus ?? "unknown"}).`;
   }
-  if (jobId) return `Check the status of Job ${jobId} before submitting again.`;
+  if (idempotencyKey && (admissionUncertain || (projectId && revisionId))) {
+    let instruction: string;
+    if (cliCommand && projectId && revisionId) {
+      instruction = `\`${cliCommand} projects render ${projectId} ${revisionId} --idempotency-key ${idempotencyKey}\` with the original render options`;
+    } else if (retryOfJobId && cliCommand) {
+      instruction = `\`${cliCommand} jobs retry ${retryOfJobId} --idempotency-key ${idempotencyKey}\``;
+    } else {
+      let request = cliCommand
+        ? `the same ${cliCommand} render request`
+        : "the same render request";
+      if (projectId && revisionId)
+        request = `render_project_revision for revision ${revisionId} of Project ${projectId}`;
+      else if (sourceId) request += ` for Source ${sourceId}`;
+      const keyOption = cliCommand ? "--idempotency-key" : "idempotencyKey";
+      instruction = `${request} with ${keyOption} ${idempotencyKey}`;
+    }
+    const replay = admissionUncertain
+      ? "Job admission is uncertain. Replay"
+      : "If status lookup is unavailable, replay";
+    return `${check ? `${check} ` : ""}${replay} ${instruction} within 24 hours of submission.`;
+  }
+  return check;
 }
 
 export async function renderSource(
@@ -936,9 +1030,11 @@ async function startSourceJob(
 }
 
 async function submitRenderAdmission<T>(
-  recovery:
-    | { idempotencyKey: string; sourceId: string }
-    | { idempotencyKey: string; retryOfJobId: string },
+  recovery: { idempotencyKey: string } & (
+    | { sourceId: string }
+    | { retryOfJobId: string }
+    | { projectId: string; revisionId: string }
+  ),
   signal: AbortSignal | undefined,
   submit: () => Promise<T>,
 ): Promise<T> {

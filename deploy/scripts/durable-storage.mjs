@@ -40,6 +40,19 @@ export async function syncPublishedAncestors(path, root) {
     await syncDirectory(directory);
 }
 
+export async function syncRemovedAncestors(path, root) {
+  const boundary = resolve(root);
+  for (const directory of directoriesTo(dirname(path), boundary)) {
+    try {
+      await syncDirectory(directory);
+    } catch (error) {
+      // If an intermediate directory is already gone, persist its absence
+      // in the next existing ancestor. The provisioned root must be present.
+      if (directory === boundary || error?.code !== "ENOENT") throw error;
+    }
+  }
+}
+
 // The caller supplies the validated artifact set, including any separately
 // validated private checkpoint files. No discovery or hashing is needed.
 export async function syncArtifactTree(root, files) {

@@ -4,7 +4,7 @@ export interface InheritedMutationLock {
 }
 export function acquireInheritedMutationLockForPath(
   path: string,
-  options?: { directory?: boolean; shared?: boolean },
+  options?: { directory?: boolean; shared?: boolean; allowGroupWrite?: boolean },
 ): Promise<InheritedMutationLock>;
 export function acquireInheritedMutationLock(): Promise<InheritedMutationLock>;
 export function withInheritedMutationLock<T>(

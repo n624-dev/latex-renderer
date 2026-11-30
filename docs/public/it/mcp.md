@@ -111,7 +111,7 @@ Per riparare registrazioni non modificate create dal programma di installazione 
 >
 > - **Uno o più documenti.** Per un documento singolo `render_project` esegue tutto il flusso. Il valore predefinito di `entrypoint` è `main.tex` e quello di `outputs` è `["pdf"]`. Per ottenere anche gli SVG usa `["pdf","svg"]`. Se l’utente indica più documenti principali, chiama `upload_source` una sola volta e riutilizza il `sourceId` restituito per chiamare `create_render_job` per ogni documento. Non compilare di tua iniziativa tutti i `.tex` nella cartella.
 > - **Progetti salvati.** Dopo `upload_source` usa `attach_project_revision` per salvare una revisione. Puoi combinare il flusso con operazioni temporanee `render_project` senza salvare un progetto.
-> - **Anteprime.** Normalmente `download_render_artifacts` salva solo i PNG già generati. Per altre pagine indica per esempio `previewPages: [2, 5]`. Non vengono generate implicitamente tutte le pagine. Se l’attesa fallisce, i file locali già salvati sono conservati.
+> - **Anteprime.** Normalmente `download_render_artifacts` salva solo i PNG già generati. Per altre pagine indica per esempio `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`. Non vengono generate implicitamente tutte le pagine. Se l’attesa fallisce, i file locali già salvati sono conservati.
 > - **Risposta.** Ogni strumento pubblica un `outputSchema` con un oggetto alla radice. Restituisce `structuredContent` elaborabile (stato, ID di input e processo, percorsi ed errori strutturati, fra gli altri) e un breve TextContent per client meno recenti.
 > - **Operazioni distruttive.** Chiama `cancel_render` e `delete_render` solo su richiesta esplicita dell’utente.
 

@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
@@ -72,6 +72,7 @@ import {
 } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
+import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
 import { rendererIdentityFromEnvironment } from "../apps/remote-mcp/src/relay-identity.js";
 import { createLocalRelay } from "../apps/remote-mcp/src/relay-agent.js";
 import { LocalRelayGrants } from "../apps/remote-mcp/src/relay-grants.js";
@@ -2880,7 +2881,13 @@ describe("Remote MCP HTTP server", () => {
             },
           ],
         );
-      updateConditions(0);
+      if (conditionsVersion !== null) updateConditions(0);
+      const documentState = await call("get_project_document_state", {});
+      const observedVersion =
+        structuredResult(documentState).conditions === null
+          ? null
+          : structuredObject(documentState, "conditions").version;
+      expect(observedVersion).toBe(conditionsVersion === null ? null : 1);
       await call("open_project_draft", { revisionId });
       const draft = structuredResult(
         await call("apply_project_changes", {
@@ -2895,6 +2902,7 @@ describe("Remote MCP HTTP server", () => {
           .result.structuredContent,
       ).toMatchObject({ error: { code: "DOCUMENT_CONDITIONS_NOT_FOUND" } });
       expect(f.database.projects.revisionCount(projectId)).toBe(1);
+      if (conditionsVersion === null) updateConditions(0);
       if (nextVersion === 2) updateConditions(1);
       const sources = f.database.sources;
       const findReady = sources.findReady.bind(sources);
@@ -2903,7 +2911,11 @@ describe("Remote MCP HTTP server", () => {
         return findReady(...args);
       });
       const saved = structuredObject(
-        await call("save_project_draft", { ...save, conditionsVersion }),
+        await call("save_project_draft", {
+          ...save,
+          conditionsVersion:
+            conditionsVersion === undefined ? undefined : observedVersion,
+        }),
         "revision",
       );
       expect(
@@ -3270,26 +3282,47 @@ describe("Remote MCP HTTP server", () => {
         await readFile(join(pluginRoot, path)),
       );
     expect(claude.get("LICENSE")).toBe(await readFile("LICENSE", "utf8"));
-    const versions = new Set<unknown>();
-    let requestId = 0;
+    const resource = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "resources/read",
+      params: { uri: rendererMcpResourceUris["remote-mcp-guide"] },
+    });
+    const capabilities = structuredObject(
+      await callTool(f.app, token, 2, "get_renderer_capabilities", {}),
+      "capabilities",
+    );
+    expect(capabilities.guideVersion).toMatch(/^[a-f0-9]{64}$/);
+    const skillDirectory = "skills/latex-renderer";
+    const catalogPaths = Object.values(guideFiles).map((file) =>
+      posix.join(skillDirectory, file),
+    );
+    let requestId = 2;
     for (const [topic, file] of Object.entries(guideFiles)) {
       const guide = structuredResult(
         await callTool(f.app, token, ++requestId, "get_authoring_guide", {
           topic,
         }),
       );
-      const body = packaged.get("skills/latex-renderer/" + file);
-      expect(body).toBeTruthy();
-      expect(chatgpt.get("skills/latex-renderer/" + file)).toBe(body);
-      expect(claude.get("skills/latex-renderer/" + file)).toBe(body);
+      const path = posix.join(skillDirectory, file);
+      const body = packaged.get(path);
+      if (!body) throw new Error(`Missing guide topic ${topic} in the ZIP`);
+      expect(chatgpt.get(path)).toBe(body);
+      expect(claude.get(path)).toBe(body);
       expect(guide).toMatchObject({
         topic,
         body,
-        version: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
+        version: capabilities.guideVersion,
       });
-      versions.add(guide.version);
+      if (topic === "remote")
+        expect(resource.result.contents?.[0]?.text).toBe(body);
+      if (file.endsWith(".md")) {
+        const relativeLinks =
+          /\]\(((?:\.\.\/|assets\/|references\/)[^\s)#]+)(?:#[^\s)]*)?\)/g;
+        for (const [, target = ""] of body.matchAll(relativeLinks))
+          expect(catalogPaths).toContain(posix.join(posix.dirname(path), target));
+      }
     }
-    expect(versions.size).toBe(1);
   });
 
   it("carries forward paper, math, and exclusion conditions during a limited edit to a saved revision", async () => {
@@ -5246,6 +5279,233 @@ describe("Remote MCP HTTP server", () => {
     ).resolves.toMatchObject({ id: upload.sourceId, status: "ready" });
   });
 
+  it("does not acknowledge an upload until the staging directory is durable", async () => {
+    const { database, storage } = await createFixture(
+      undefined,
+      false,
+      ORIGIN,
+      true,
+    );
+    await expect(
+      runSourcePublication(storage, "", "error", "directory-sync", "begin"),
+    ).rejects.toMatchObject({
+      stderr: expect.stringContaining("Injected directory-sync EIO") as unknown,
+    });
+    expect(
+      database.raw.prepare("SELECT COUNT(*) AS count FROM sources").get(),
+    ).toEqual({ count: 0 });
+    expect(await readdir(join(storage, "sources"))).toEqual([]);
+  });
+
+  it.each(["rollback-removal", "rollback-sync"])(
+    "keeps a failed batch reservation eligible for cleanup after %s fails",
+    async (phase) => {
+      const { database, storage } = await createFixture(
+        undefined,
+        false,
+        ORIGIN,
+        true,
+      );
+      const attempt = runSourcePublication(
+        storage,
+        "",
+        "error",
+        phase,
+        "batch",
+      );
+      await expect(attempt).rejects.toMatchObject({
+        stderr: expect.stringContaining(`Injected ${phase} EIO`) as unknown,
+      });
+      await expect(attempt).rejects.toThrow("Injected batch-staging-sync EIO");
+      const rows = database.raw
+        .prepare("SELECT id, status, expires_at FROM sources")
+        .all();
+      expect(rows).toHaveLength(1);
+      const [row] = rows;
+      if (typeof row?.id !== "string" || typeof row.expires_at !== "string")
+        throw new Error("Missing failed batch reservation");
+      expect(row.status).toBe("expired");
+      expect(Date.parse(row.expires_at)).toBeLessThanOrEqual(Date.now());
+      const sourceId = row.id;
+      const sources = join(storage, "sources");
+      expect(await readdir(sources)).toEqual(
+        phase === "rollback-removal" ? [sourceId] : [],
+      );
+      if (phase === "rollback-removal") {
+        expect(await readdir(join(sources, sourceId))).toEqual([
+          ".chunks",
+          "source.zip",
+        ]);
+      }
+      await runStagedSourceCleanup(storage);
+      expect(database.sources.get(sourceId)?.status).toBe("deleted");
+      expect(await readdir(sources)).toEqual([]);
+    },
+  );
+
+  const finalizeBoundaries = [
+    "write",
+    "file-sync",
+    "rename",
+    "directory-sync",
+    "chunk-removal-sync",
+    "commit",
+  ];
+
+  it.each(finalizeBoundaries)(
+    "keeps a chunked Source retryable after EIO at %s",
+    async (phase) => {
+      const { database, storage, sourceId, directory, bytes } =
+        await stagedSourcePublication();
+      await expect(
+        runSourcePublication(storage, sourceId, "error", phase),
+      ).rejects.toMatchObject({
+        stderr: expect.stringContaining(`Injected ${phase} EIO`) as unknown,
+      });
+      expect(database.sources.get(sourceId)).toMatchObject({
+        status: "uploading",
+        upload_received_bytes: bytes.length,
+        upload_lease_owner: null,
+      });
+      if (phase === "directory-sync") {
+        // The final name is visible and the retry must still sync it and all ancestors.
+        expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+        expect(await readdir(join(directory, ".chunks"))).toEqual(["0"]);
+        for (const retryPhase of ["retry-file-sync", "directory-sync"]) {
+          await expect(
+            runSourcePublication(storage, sourceId, "error", retryPhase),
+          ).rejects.toMatchObject({
+            stderr: expect.stringContaining(
+              `Injected ${retryPhase} EIO`,
+            ) as unknown,
+          });
+          expect(database.sources.get(sourceId)?.status).toBe("uploading");
+          expect(await readdir(join(directory, ".chunks"))).toEqual(["0"]);
+        }
+      }
+      await expect(
+        runSourcePublication(storage, sourceId),
+      ).resolves.toMatchObject({ id: sourceId, status: "ready" });
+      expect(database.sources.get(sourceId)?.status).toBe("ready");
+      expect(await readdir(directory)).toEqual(["source.zip"]);
+      expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+    },
+  );
+
+  it.each([...finalizeBoundaries, "extraction", "committed"])(
+    "recovers a chunked Source after SIGKILL at %s",
+    async (phase) => {
+      const { database, storage, sourceId, directory, bytes } =
+        await stagedSourcePublication();
+      await expect(
+        runSourcePublication(storage, sourceId, "stop", phase),
+      ).rejects.toMatchObject({
+        signal: "SIGKILL",
+        stderr: expect.stringContaining(`Stopped at ${phase}`) as unknown,
+      });
+      if (phase === "committed") {
+        expect(database.sources.get(sourceId)?.status).toBe("ready");
+        expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+      } else {
+        expect(database.sources.get(sourceId)?.status).toBe("uploading");
+        if (phase === "file-sync" || phase === "extraction") {
+          const files = await readdir(directory);
+          const assembly = files.find((name) =>
+            name.startsWith("source.zip.finalizing-"),
+          );
+          expect(
+            await readFile(join(directory, assembly ?? "missing assembly")),
+          ).toEqual(bytes);
+          if (phase === "extraction") {
+            const inspection = files.find((name) =>
+              name.startsWith(".inspect-"),
+            );
+            expect(
+              await readFile(
+                join(directory, inspection ?? "missing inspection", "main.tex"),
+                "utf8",
+              ),
+            ).toBe("Publication");
+          }
+        }
+        database.raw
+          .prepare("UPDATE sources SET upload_lease_expires_at=? WHERE id=?")
+          .run("2000-01-01T00:00:00.000Z", sourceId);
+      }
+      await expect(
+        runSourcePublication(storage, sourceId),
+      ).resolves.toMatchObject({ id: sourceId, status: "ready" });
+      expect(database.sources.get(sourceId)?.status).toBe("ready");
+      expect(await readFile(join(directory, "source.zip"))).toEqual(bytes);
+      expect(await readdir(directory)).toEqual(["source.zip"]);
+    },
+  );
+
+  it("preserves a live finalizer's files after its database lease expires", async () => {
+    const { database, renders, identity, sourceId, directory, bytes } =
+      await stagedSourcePublication();
+    const owner = `remote-mcp:${process.pid}:3baba504-1d5e-42df-ba93-bbdebce81195`;
+    const assembly = join(directory, `source.zip.finalizing-${owner}`);
+    const inspection = join(directory, ".inspect-active");
+    const lock = await acquireInheritedMutationLockForPath(directory, {
+      directory: true,
+      allowGroupWrite: true,
+    });
+    try {
+      await writeFile(assembly, bytes);
+      await mkdir(inspection);
+      await writeFile(join(inspection, "main.tex"), "Publication");
+      database.raw
+        .prepare(
+          "UPDATE sources SET upload_lease_owner=?,upload_lease_expires_at=? WHERE id=?",
+        )
+        .run(owner, "2000-01-01T00:00:00.000Z", sourceId);
+      await expect(
+        renders.finalizeSourceUpload(identity, sourceId),
+      ).rejects.toMatchObject({
+        code: "SOURCE_UPLOAD_CONCURRENT",
+      });
+      expect(await readFile(assembly)).toEqual(bytes);
+      expect(await readFile(join(inspection, "main.tex"), "utf8")).toBe(
+        "Publication",
+      );
+      expect(database.sources.get(sourceId)?.upload_lease_owner).toBe(owner);
+    } finally {
+      await lock.release();
+    }
+    await expect(
+      renders.finalizeSourceUpload(identity, sourceId),
+    ).resolves.toMatchObject({ id: sourceId, status: "ready" });
+    expect(await readdir(directory)).toEqual(["source.zip"]);
+  });
+
+  it("collects an abandoned chunked Source without deleting the committed archive", async () => {
+    const { database, renders, storage, identity, sourceId, directory } =
+      await stagedSourcePublication();
+    const prior = await renders.createSource(identity, [
+      { path: "main.tex", text: "committed" },
+    ]);
+    const priorPath = join(storage, "sources", prior.id, "source.zip");
+    const priorBytes = await readFile(priorPath);
+    await expect(
+      runSourcePublication(storage, sourceId, "stop", "rename"),
+    ).rejects.toMatchObject({
+      signal: "SIGKILL",
+      stderr: expect.stringContaining("Stopped at rename") as unknown,
+    });
+    const expired = "2000-01-01T00:00:00.000Z";
+    database.raw
+      .prepare(
+        "UPDATE sources SET expires_at=?,upload_lease_expires_at=? WHERE id=?",
+      )
+      .run(expired, expired, sourceId);
+    await runStagedSourceCleanup(storage);
+    expect(database.sources.get(sourceId)?.status).toBe("deleted");
+    await expect(stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(database.sources.get(prior.id)?.status).toBe("ready");
+    expect(await readFile(priorPath)).toEqual(priorBytes);
+  });
+
   it.each(["project", "job"])(
     "finishes deduplicated %s-retained Sources after the orphan deadline",
     async (kind) => {
@@ -5619,6 +5879,50 @@ describe("Remote MCP HTTP server", () => {
       mimeType: "application/pdf",
       blob: TEST_PDF.toString("base64"),
     });
+  });
+
+  it("only reports a PDF page count when metadata matches the published PDF", async () => {
+    const fixture = await createFixture();
+    const { app, database, oauth } = fixture;
+    const token = issueAccessToken(oauth);
+    const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
+    const getArtifacts = async (id: number) =>
+      structuredObject(
+        await callTool(app, token, id, "get_render_artifacts", { jobId }),
+        "job",
+      );
+    const withoutMetadata = await getArtifacts(1);
+    expect(withoutMetadata.previewPages).toEqual([1]);
+    expect(withoutMetadata.artifacts).toContainEqual(
+      expect.objectContaining({ filename: "result.pdf", pageCount: null }),
+    );
+
+    const pdf = database.artifacts.getDownloadable(jobId, "result.pdf", {});
+    if (!pdf) throw new Error("Missing PDF fixture");
+    database.previews.register({
+      job_id: jobId,
+      pdf_artifact_id: pdf.id,
+      pdf_sha256: pdf.sha256,
+      page_count: 3,
+      runtime_image: "test-runtime",
+      created_at: pdf.created_at,
+    });
+    const verified = await getArtifacts(2);
+    expect(verified.artifacts).toContainEqual(
+      expect.objectContaining({ filename: "result.pdf", pageCount: 3 }),
+    );
+    expect(verified.artifacts).toContainEqual(
+      expect.objectContaining({ relativePath: "previews/page-1.png" }),
+    );
+    expect(verified.artifacts).toHaveLength(2);
+
+    database.raw
+      .prepare("UPDATE job_preview_documents SET pdf_sha256 = ? WHERE job_id = ?")
+      .run("0".repeat(64), jobId);
+    const stale = await getArtifacts(3);
+    expect(stale.artifacts).toContainEqual(
+      expect.objectContaining({ filename: "result.pdf", pageCount: null }),
+    );
   });
 
   it("reads every advertised PDF and SVG artifact URI through the MCP resource handler", async () => {
@@ -7462,35 +7766,43 @@ describe("Remote MCP HTTP server", () => {
         text: "tagged-ja-v1",
       },
     ]);
+    const token = issueAccessToken(fixture.oauth);
+    const { version: conditionsVersion } = structuredObject(
+      await callTool(fixture.app, token, 1, "get_project_document_state", {
+        projectId: project.id,
+      }),
+      "conditions",
+    );
+    if (typeof conditionsVersion !== "number")
+      throw new Error("Expected the reviewed conditions version");
     fixture.renders.updateProjectDocumentConditions(
       identity,
       project.id,
-      1,
+      conditionsVersion,
       [],
     );
-    const token = issueAccessToken(fixture.oauth),
-      update = {
-        projectId: project.id,
-        revisionId: first.id,
-        conditionsVersion: 1,
-        description: "Replace the introduction",
-        file: {
-          path: "main.tex",
-          text: "\\documentclass{article}\\begin{document}second\\end{document}",
-        },
+    const update = {
+      projectId: project.id,
+      revisionId: first.id,
+      conditionsVersion,
+      description: "Replace the introduction",
+      file: {
+        path: "main.tex",
+        text: "\\documentclass{article}\\begin{document}second\\end{document}",
       },
-      edited = await fixture.renders.updateProjectFile(identity, update);
+    };
+    const edited = await fixture.renders.updateProjectFile(identity, update);
     expect(edited.revision).toMatchObject({ authoringProfile: "tagged-ja-v1" });
     expect(
       structuredObject(
-        await callTool(fixture.app, token, 1, "update_project_file", update),
+        await callTool(fixture.app, token, 2, "update_project_file", update),
         "revision",
       ).id,
     ).toBe(edited.revision.id);
     const history = await callTool(
       fixture.app,
       token,
-      2,
+      3,
       "get_project_document_state",
       {
         projectId: project.id,
@@ -7780,6 +8092,63 @@ describe("Remote MCP HTTP server", () => {
     expect(JSON.stringify(audit)).not.toContain("documentclass");
   });
 });
+
+async function stagedSourcePublication() {
+  const fixture = await createFixture(undefined, false, ORIGIN, true);
+  const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+  const bytes = await testZip([
+    { path: "main.tex", bytes: Buffer.from("Publication") },
+  ]);
+  const upload = await fixture.renders.beginSourceUpload(
+    identity,
+    bytes.length,
+    sha256Hex(bytes),
+  );
+  const { sourceId } = upload;
+  await fixture.renders.uploadSourceChunk(
+    identity,
+    sourceId,
+    0,
+    bytes.toString("base64"),
+  );
+  const directory = join(fixture.storage, "sources", sourceId);
+  return { ...fixture, identity, bytes, sourceId, directory };
+}
+
+async function runSourcePublication(
+  storage: string,
+  sourceId: string,
+  mode = "",
+  phase = "",
+  action = "finalize",
+): Promise<unknown> {
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "tests/fixtures/remote-source-publication-child.mjs",
+      storage,
+      sourceId,
+      action,
+      mode,
+      phase,
+    ],
+    { timeout: 10_000 },
+  );
+  return JSON.parse(stdout);
+}
+
+async function runStagedSourceCleanup(storage: string): Promise<void> {
+  await promisify(execFile)(process.execPath, ["deploy/scripts/cleanup.mjs"], {
+    env: {
+      ...process.env,
+      DATABASE_PATH: join(storage, "renderer.sqlite3"),
+      STORAGE_ROOT: storage,
+    },
+    timeout: 10_000,
+  });
+}
 
 async function createFixture(
   resourceLimits?: Readonly<ResourceLimits>,

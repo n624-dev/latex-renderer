@@ -111,7 +111,7 @@ Para reparar registros sin modificar creados por el instalador descargable, usa 
 >
 > - **Uno o varios documentos.** Para uno solo, `render_project` realiza todo el proceso. `entrypoint` toma por defecto `main.tex` y `outputs` toma `["pdf"]`. Para obtener también SVG, usa `["pdf","svg"]`. Si el usuario indica varios documentos principales, llama una vez a `upload_source` y reutiliza el `sourceId` devuelto para llamar a `create_render_job` por documento. No compiles por iniciativa propia todos los `.tex` de la carpeta.
 > - **Proyectos guardados.** Tras `upload_source` usa `attach_project_revision` para guardar una revisión. Puedes combinarlo con operaciones temporales `render_project` sin guardar un proyecto.
-> - **Vistas previas.** `download_render_artifacts` guarda normalmente solo PNG ya generados. Para páginas adicionales, indica por ejemplo `previewPages: [2, 5]`. No genera implícitamente todas las páginas. Si falla la espera, conserva los archivos locales ya guardados.
+> - **Vistas previas.** `download_render_artifacts` guarda normalmente solo PNG ya generados. Para páginas adicionales, indica por ejemplo `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`. No genera implícitamente todas las páginas. Si falla la espera, conserva los archivos locales ya guardados.
 > - **Respuesta.** Cada herramienta publica un `outputSchema` con un objeto en la raíz. Devuelve `structuredContent` procesable (estado, ID de entrada y trabajo, rutas y errores estructurados, entre otros) y un TextContent breve para clientes antiguos.
 > - **Operaciones destructivas.** Llama a `cancel_render` y `delete_render` solo por petición explícita del usuario.
 

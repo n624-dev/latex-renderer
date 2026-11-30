@@ -176,7 +176,7 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`save`** prepares a local directory or ZIP as a source and saves an immutable revision in the specified project. Add `--svg` to set the revision’s initial outputs to PDF and SVG.
-- **`render`** creates a job from a saved revision. Only `--svg` overrides the saved output settings.
+- **`render`** creates a job from a saved revision. Only `--svg` overrides the saved output settings. If the submission reply is lost, repeat the command with the same options and the `--idempotency-key` shown in the error within 24 hours of submission. Use a fresh key to request a new Job.
 - **`list`, `get`, and `jobs`** accept `--cursor` to retrieve the next page.
 - **`delete`** hides the project from the list. Existing jobs are not immediately erased.
 
