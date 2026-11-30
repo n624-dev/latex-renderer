@@ -706,11 +706,14 @@ describe("Project editor", () => {
       }
       await expect.poll(() => posts, { timeout: 5_000 }).toBe(initialPosts + 2);
 
-      // Compare the advertised engines with the localized blank-document picker.
+      // Verify the starter source saved for each advertised engine.
       await page.setViewportSize({ width: 1100, height: 810 });
-      for (const [nextEngine, options] of [
-        ["platex", "dvipdfmx"],
-        ["uplatex", "uplatex,dvipdfmx"],
+      for (const [nextEngine, choice, documentClass] of [
+        ["lualatex", "article", "\\documentclass{article}"],
+        ["pdflatex", "report", "\\documentclass{report}"],
+        ["xelatex", "article", "\\documentclass{article}"],
+        ["platex", "japanese", "\\documentclass[dvipdfmx]{jsarticle}"],
+        ["uplatex", "japanese", "\\documentclass[uplatex,dvipdfmx]{jsarticle}"],
       ] as const) {
         page.once("dialog", (dialog) => void dialog.accept());
         await page.goto(savedRevision);
@@ -723,19 +726,25 @@ describe("Project editor", () => {
             items.map((item) => (item as HTMLOptionElement).value),
           );
         expect(availableEngines.sort()).toEqual([...engines].sort());
-        await enginePicker.selectOption(nextEngine);
+        if ((await enginePicker.inputValue()) !== nextEngine)
+          await enginePicker.selectOption(nextEngine);
         await page.locator("#editor-engine:enabled").waitFor();
         expect(await enginePicker.inputValue()).toBe(nextEngine);
         await page.keyboard.press("Escape");
         const japanese = page.locator("#editor-template-japanese");
-        await expect.poll(() => japanese.getAttribute("hidden")).toBeNull();
-        expect(await japanese.textContent()).toBe("Japanisches Dokument");
-        const documentClass = `\\documentclass[${options}]{jsarticle}`;
-        await page.locator("#editor-template").selectOption("japanese");
+        if (choice === "japanese") {
+          await expect.poll(() => japanese.getAttribute("hidden")).toBeNull();
+          expect(await japanese.textContent()).toBe("Japanisches Dokument");
+        } else {
+          expect(await japanese.getAttribute("hidden")).not.toBeNull();
+        }
+        await page.locator("#editor-template").selectOption(choice);
         await source.filter({ hasText: documentClass }).waitFor();
         await expect
           .poll(() => text, { timeout: 5_000 })
-          .toContain(documentClass);
+          .toBe(
+            `${documentClass}\n\\begin{document}\n${choice === "japanese" ? "日本語の文書" : "Hello, LaTeX!"}\n\\end{document}\n`,
+          );
       }
     } catch (error) {
       throw new Error(

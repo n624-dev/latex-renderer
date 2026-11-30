@@ -46,9 +46,9 @@ Both `renderer-image` and `renderer-image-daily` use
 2. Discard the Base builder's redundant local build cache after loading Base.
 3. Build one temporary English/Japanese Runtime from that exact Base using the
    application's language-runtime builder, with layer-cache reuse disabled.
-4. Run basic rendering, English/Japanese PDF + PNG, SVG, Biber bibliography and
-   compatibility smoke tests, compare cold/precomputed font caches, then
-   Source/client integration.
+4. Run basic rendering, English/Japanese PDF + PNG, five-engine PDF/SVG and
+   bibliography smoke tests, and compatibility tests. Compare cold and
+   precomputed font caches, then run Source/client integration.
 5. Remove the temporary Runtime and unused default-builder cache, even on failure.
 
 The Runtime build pre-extracts packed Biber into `/opt/renderer/biber-cache`,
@@ -56,8 +56,36 @@ with read-only files and directories. Rendering selects that cache explicitly
 so the bundled interpreter executes from the immutable image. PAR's `inc.lock`
 points to a per-container data lock in `/tmp`; executable cache files stay
 read-only. Job `/tmp` keeps
-its `noexec,nosuid,nodev` mount options. The Biber smoke verifies bibliography
-content, PDF text and a PNG preview in that sandbox.
+its `noexec,nosuid,nodev` mount options.
+
+The engine and Biber smoke tests verify the selected TeX engine, the
+bibliography command that ran, and the resolved citation and bibliography
+text in the final PDF. Both require a first-page PNG.
+
+| Engine | Classic bibliography fixture | Biber fixture |
+| --- | --- | --- |
+| LuaLaTeX | `article`, BibTeX with `plain` | `article`, `fontspec` and TeX Gyre Pagella |
+| pdfLaTeX | `article`, BibTeX with `plain` | `report`, T1 encoding and Latin Modern |
+| XeLaTeX | `article`, BibTeX with `plain` | `article`, `fontspec` and TeX Gyre Pagella |
+| upLaTeX | `jsarticle` with `uplatex,dvipdfmx`, upBibTeX with `jplain` | Same class and options with Biber |
+| pLaTeX | `jsarticle` with `dvipdfmx`, pBibTeX with `jplain` | Same class and options with Biber |
+
+The pLaTeX and upLaTeX fixtures check UTF-8 Japanese document text. The
+classic fixtures for those engines also check a Japanese bibliography author.
+The pLaTeX and upLaTeX Biber fixtures cite a UTF-8 bibliography entry and
+check its Japanese title in the final PDF. The LuaLaTeX and XeLaTeX
+fixtures check for Pagella Regular, Bold, and Italic in the final PDF.
+The separate English/Japanese smoke test exercises LuaLaTeX with
+`ltjsarticle`.
+
+Use a Runtime with the Japanese collection for the full matrix. For a
+Runtime without that collection, pass `standard` instead of `japanese` to
+exercise LuaLaTeX, pdfLaTeX and XeLaTeX.
+
+```sh
+sh deploy/scripts/smoke-test-renderer-engines.sh "$runtime" japanese
+sh deploy/scripts/smoke-test-renderer-biber.sh "$runtime" japanese
+```
 
 Font-cache comparisons and host admission controls are described in
 [レンダリング資源保護とRemote MCPの再認証](runtime-resource-and-oauth-recovery.md).

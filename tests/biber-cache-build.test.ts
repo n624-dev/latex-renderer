@@ -33,7 +33,8 @@ describe.skipIf(process.platform === "win32")("immutable Biber cache", () => {
       writeFileSync(
         join(bin, "biber"),
         `#!${process.execPath}
-const fs=require('node:fs'),path=require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 if(process.argv.slice(2).join(' ')!=='--version')process.exit(90);
 if(['PAR_TEMP','PAR_CLEAN','PAR_GLOBAL_CLEAN','PAR_GLOBAL_TMPDIR'].some(k=>process.env[k]!==undefined))process.exit(91);
 if(process.env.TEST_MODE==='failed')process.exit(42);

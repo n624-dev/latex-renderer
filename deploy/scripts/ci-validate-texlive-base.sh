@@ -63,7 +63,7 @@ run_stage basic sh "$script_root/smoke-test-renderer-basic.sh" "$validation_runt
 run_stage en-jp sh "$script_root/smoke-test-renderer-en-jp.sh" "$validation_runtime"
 run_stage engines sh "$script_root/smoke-test-renderer-engines.sh" "$validation_runtime"
 run_stage svg sh "$script_root/smoke-test-renderer-svg.sh" "$validation_runtime"
-run_stage biber sh "$script_root/smoke-test-renderer-biber.sh" "$validation_runtime"
+run_stage biber sh "$script_root/smoke-test-renderer-biber.sh" "$validation_runtime" japanese
 run_stage compat sh "$script_root/smoke-test-renderer-compat.sh" "$validation_runtime"
 run_stage pdf-svg-comparison sh "$script_root/smoke-test-renderer-pdf-svg.sh" "$validation_runtime"
 authoring_status=0
