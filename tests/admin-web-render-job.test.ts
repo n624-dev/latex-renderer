@@ -217,6 +217,7 @@ describe("administrator Web render jobs", () => {
       service_account_id: "sa_web",
       api_key_id: "key_web",
       status: "reserved",
+      engine: "lualatex",
     });
     await expect(
       tickets.verify(value.uploadTicket, "upload", value.jobId),
@@ -319,6 +320,7 @@ describe("administrator Web render jobs", () => {
         apiKeyId: "key_web",
         sourceId: sourceTicket.sourceId,
         entrypoint: "reports/a.tex",
+        engine: "xelatex",
       }),
     });
     expect(sourceJob.status).toBe(201);
@@ -339,7 +341,23 @@ describe("administrator Web render jobs", () => {
       status: "queued",
       source_id: sourceTicket.sourceId,
       entrypoint: "reports/a.tex",
+      engine: "xelatex",
     });
+    for (const [path, expected] of [
+      [`/jobs/${sourceJobValue.jobId}`, { engine: "xelatex" }],
+      [`/jobs?sourceId=${sourceTicket.sourceId}`, {
+        items: [{ id: sourceJobValue.jobId, engine: "xelatex" }],
+      }],
+      [`/sources/${sourceTicket.sourceId}`, {
+        jobs: [{ id: sourceJobValue.jobId, engine: "xelatex" }],
+      }],
+    ] as const) {
+      const history = await app.request(`/admin/api/v1${path}`, {
+        headers: accessHeaders,
+      });
+      expect(history.status).toBe(200);
+      await expect(history.json()).resolves.toMatchObject(expected);
+    }
     const renew = (
       headers: Record<string, string> = {
         ...accessHeaders,
@@ -452,11 +470,17 @@ describe("administrator Web render jobs", () => {
       owner_user_id: "user_target",
       jobs: [],
     });
-    const render = (apiKeyId: string, key: string, entrypoint = "main.tex") =>
+    const render = (
+      apiKeyId: string,
+      key: string,
+      entrypoint = "main.tex",
+      engine?: string,
+    ) =>
       post(`/sources/${sourceId}/render`, key, {
         apiKeyId,
         entrypoint,
         outputs: ["pdf"],
+        engine,
       });
     expect(
       (await render("key_target", "first-source-invalid-entry", "missing.tex"))
@@ -465,8 +489,12 @@ describe("administrator Web render jobs", () => {
     expect((await render("key_web", "other-user-source-fixture")).status).toBe(
       409,
     );
+    expect(
+      (await render("key_target", "invalid-engine-fixture", "main.tex", "latex"))
+        .status,
+    ).toBe(400);
     const renderRegistered = () =>
-      render("key_target", "first-source-render-fixture");
+      render("key_target", "first-source-render-fixture", "main.tex", "xelatex");
     freeStorageBytes = 0;
     expect((await renderRegistered()).status).toBe(503);
     freeStorageBytes = 1;
@@ -487,17 +515,42 @@ describe("administrator Web render jobs", () => {
       service_account_id: "sa_target",
       api_key_id: "key_target",
       source_id: sourceId,
+      engine: "xelatex",
     });
     expect(database.sources.get(sourceId)?.owner_user_id).toBe("user_target");
     freeStorageBytes = 0;
     const duplicate = await renderRegistered();
     expect(duplicate.status).toBe(200);
     expect(await duplicate.json()).toMatchObject({ jobId });
+    const changedEngine = await render(
+      "key_target",
+      "first-source-render-fixture",
+      "main.tex",
+      "pdflatex",
+    );
+    expect(changedEngine.status).toBe(409);
     const replay = await register();
     expect(replay.status).toBe(200);
     expect(await replay.json()).toMatchObject({
       sourceId,
       uploadRequired: false,
+    });
+    freeStorageBytes = 1;
+    const defaultRender = await render("key_target", "default-source-render");
+    expect(defaultRender.status).toBe(201);
+    const defaultJob = (await defaultRender.json()) as { jobId: string };
+    expect(database.jobs.get(defaultJob.jobId)?.engine).toBe("lualatex");
+    const retry = await post(
+      `/jobs/${sourceJobValue.jobId}/retry`,
+      "admin-retry-same-engine",
+      {},
+    );
+    expect(retry.status).toBe(202);
+    const retried = (await retry.json()) as { id: string };
+    expect(database.jobs.get(retried.id)).toMatchObject({
+      engine: "xelatex",
+      entrypoint: "reports/a.tex",
+      retry_of_job_id: sourceJobValue.jobId,
     });
   });
 });
