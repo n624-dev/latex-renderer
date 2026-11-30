@@ -5992,15 +5992,17 @@ describe("Remote MCP HTTP server", () => {
     )
       throw new Error("Missing manifest identity");
     const manifestUri = manifest.resourceUri;
+    const bundleUrl = `${ORIGIN}/app/api/v1/projects/${projectId}/revisions/${revisionId}/jobs/${jobId}/bundle.zip?pdfSha256=${artifact.sha256}`;
+    const reportDigest = `&reportSha256=${digest(report)}`;
+    const fullBundleUrl = `${bundleUrl}&manifestSha256=${manifest.sha256}${reportDigest}`;
+    expect(structuredObject(response, "pdf")).toMatchObject({
+      bundle: { downloadUrl: fullBundleUrl, qualityReportAvailable: true },
+    });
     expect(manifest.protectedFallback).toMatchObject({
-      url: expect.stringContaining(
-        `&manifestSha256=${manifest.sha256}`,
-      ) as unknown,
+      url: fullBundleUrl,
     });
     expect(reportDescriptor.protectedFallback).toMatchObject({
-      url: expect.stringContaining(
-        `&reportSha256=${digest(report)}`,
-      ) as unknown,
+      url: `${bundleUrl}${reportDigest}`,
     });
     const readManifest = (uri: string) => ({
       jsonrpc: "2.0",
@@ -6145,6 +6147,7 @@ describe("Remote MCP HTTP server", () => {
     expect(structuredObject(downloads, "pdf")).toMatchObject({
       bundle: { downloadUrl: bundleUrl, qualityReportAvailable: false },
     });
+    expect(manifest.protectedFallback).toMatchObject({ url: bundleUrl });
     expect(contentText(downloads)).toContain(bundleUrl);
     const inspect = (name: string) =>
       callTool(f.app, token, 1, name, { jobId, pdfSha256 });

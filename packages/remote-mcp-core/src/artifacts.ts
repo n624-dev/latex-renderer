@@ -497,7 +497,9 @@ export class RemoteArtifacts {
     const manifestSha256 = sha256Hex(manifestBytes);
     const reportBytes = report === null ? null : Buffer.from(report.json);
     const reportSha256 = reportBytes === null ? null : sha256Hex(reportBytes);
-    const manifestBundleUrl = `${legacyBundleUrl}&manifestSha256=${manifestSha256}`;
+    const reportDigestQuery =
+      reportSha256 === null ? "" : `&reportSha256=${reportSha256}`;
+    const revisionBundleUrl = `${legacyBundleUrl}&manifestSha256=${manifestSha256}${reportDigestQuery}`;
     const pdfUrl = url(`jobs/${jobId}/artifacts/result.pdf`);
     const pdfResource =
       pdf.size <= this.maxInlineArtifactBytes
@@ -536,10 +538,7 @@ export class RemoteArtifacts {
         downloadUrl: pdfUrl,
         ...delivery(pdfUrl, pdfResource),
         bundle: {
-          downloadUrl:
-            reportSha256 === null
-              ? manifestBundleUrl
-              : `${manifestBundleUrl}&reportSha256=${reportSha256}`,
+          downloadUrl: revisionBundleUrl,
           qualityReportAvailable: report !== null,
         },
         resourceUri: pdfResource,
@@ -548,7 +547,7 @@ export class RemoteArtifacts {
         "production-manifest.json",
         manifestBytes,
         manifestSha256,
-        manifestBundleUrl,
+        revisionBundleUrl,
         manifestResourceUri,
       ),
       report:
@@ -570,7 +569,7 @@ export class RemoteArtifacts {
                 "quality-report.json",
                 reportBytes,
                 reportSha256,
-                `${legacyBundleUrl}&reportSha256=${reportSha256}`,
+                `${legacyBundleUrl}${reportDigestQuery}`,
               ),
               expiresAt: reportExpiresAt,
             },

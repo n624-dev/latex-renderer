@@ -183,7 +183,8 @@ export async function projectBundleResponse(
       const report = inspection === null ? null : Buffer.from(inspection.json);
       if (
         (digests.manifest !== undefined &&
-          sha256Hex(manifest) !== digests.manifest) ||
+          (sha256Hex(manifest) !== digests.manifest ||
+            (digests.report === undefined && report !== null))) ||
         (digests.report !== undefined &&
           (report === null || sha256Hex(report) !== digests.report))
       )

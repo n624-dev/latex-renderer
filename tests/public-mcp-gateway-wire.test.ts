@@ -2208,6 +2208,11 @@ describe("public gateway wire", () => {
                           sha256: target.sha256,
                           resourceUri: null,
                           inlineMaxBytes: pdf.length - 1,
+                          bundle: {
+                            downloadUrl:
+                              "https://private.example.com/bundle.zip",
+                            qualityReportAvailable: true,
+                          },
                         },
                         manifest: {
                           ...production(
@@ -2416,6 +2421,7 @@ describe("public gateway wire", () => {
         const exported = revisionFallback.result.structuredContent.result;
         if (!isRecord(exported))
           throw new Error("Missing revision delivery descriptor");
+        expect(exported.pdf).not.toHaveProperty("bundle");
         const fixtures = {
           sourceZip: sourceBytes,
           pdf,

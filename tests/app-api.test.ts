@@ -808,10 +808,26 @@ describe("user Web application API", () => {
       error: { code: "DELIVERY_TARGET_MISMATCH" },
     });
 
-    const withoutReport = await requestBundle();
-    expect(
-      (await bundleEntries(withoutReport)).has("quality-report.json"),
-    ).toBe(false);
+    const assertStale = async (path: string) => {
+      const response = await requestBundle(path);
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        error: {
+          code: "EXPORT_DESCRIPTOR_STALE",
+          message: expect.stringContaining(
+            "get_project_revision_downloads",
+          ) as unknown,
+        },
+      });
+    };
+    const withoutReport = await bundleEntries(await requestBundle());
+    expect(withoutReport.has("quality-report.json")).toBe(false);
+    const originalManifest = withoutReport.get("production-manifest.json");
+    if (!originalManifest) throw new Error("Bundle is missing the manifest");
+    const manifestUrl = `${bundleUrl}&manifestSha256=${createHash("sha256").update(originalManifest).digest("hex")}`;
+    expect(await bundleEntries(await requestBundle(manifestUrl))).toEqual(
+      withoutReport,
+    );
     const report = {
       version: 2,
       checks: { "page-info": { text: "Pages: 1" } },
@@ -833,6 +849,7 @@ describe("user Web application API", () => {
         now,
       ),
     ).toBe(true);
+    await assertStale(manifestUrl);
     const bundle = await requestBundle();
     expect(bundle.headers.get("content-type")).toBe("application/zip");
     expect(bundle.headers.get("cache-control")).toContain("no-store");
@@ -849,6 +866,7 @@ describe("user Web application API", () => {
     const exportedSource = entries.get("source.zip");
     if (!reportBytes || !manifestBytes || !exportedSource)
       throw new Error("Bundle is missing an expected entry");
+    expect(manifestBytes).toEqual(originalManifest);
     expect(JSON.parse(reportBytes.toString())).toEqual(report);
     const manifest = JSON.parse(manifestBytes.toString()) as {
       entrypoint: string;
@@ -863,35 +881,22 @@ describe("user Web application API", () => {
     });
     expect(exportedSource).toEqual(archive);
 
-    const manifestUrl = `${bundleUrl}&manifestSha256=${createHash("sha256").update(manifestBytes).digest("hex")}`;
-    const reportUrl = `${bundleUrl}&reportSha256=${createHash("sha256").update(reportBytes).digest("hex")}`;
-    expect(
-      (await bundleEntries(await requestBundle(manifestUrl))).get(
-        "production-manifest.json",
-      ),
-    ).toEqual(manifestBytes);
+    const reportDigest = `&reportSha256=${createHash("sha256").update(reportBytes).digest("hex")}`;
+    const reportUrl = `${bundleUrl}${reportDigest}`;
+    const fullBundleUrl = `${manifestUrl}${reportDigest}`;
+    expect(await bundleEntries(await requestBundle(fullBundleUrl))).toEqual(
+      entries,
+    );
     expect(
       (await bundleEntries(await requestBundle(reportUrl))).get(
         "quality-report.json",
       ),
     ).toEqual(reportBytes);
 
-    const assertStale = async (path: string) => {
-      const response = await requestBundle(path);
-      expect(response.status).toBe(409);
-      await expect(response.json()).resolves.toMatchObject({
-        error: {
-          code: "EXPORT_DESCRIPTOR_STALE",
-          message: expect.stringContaining(
-            "get_project_revision_downloads",
-          ) as unknown,
-        },
-      });
-    };
     database.raw
       .prepare("UPDATE jobs SET started_at=? WHERE id=?")
       .run(now, rendered.jobId);
-    await assertStale(manifestUrl);
+    await assertStale(fullBundleUrl);
     expect(
       (await bundleEntries(await requestBundle(reportUrl))).get(
         "quality-report.json",
