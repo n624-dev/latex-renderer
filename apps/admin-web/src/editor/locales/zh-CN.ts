@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "无法恢复修改。请重试或保存副本。",
+    recoveryFile: "文件：{path}",
     restoreUnsaved: "恢复未保存的编辑",
     discardUnsaved: "舍弃未保存的编辑",
     reviewConflict: "检查编辑冲突",

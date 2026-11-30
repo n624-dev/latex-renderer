@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Ändringarna kunde inte återställas. Försök igen eller spara en kopia.",
+    recoveryFile: "Fil: {path}",
     restoreUnsaved: "Återställ osparade ändringar",
     discardUnsaved: "Kassera osparade ändringar",
     reviewConflict: "Granska redigeringskonflikten",

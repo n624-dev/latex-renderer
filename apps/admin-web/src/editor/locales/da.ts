@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Ændringerne kunne ikke gendannes. Prøv igen, eller gem en kopi.",
+    recoveryFile: "Fil: {path}",
     restoreUnsaved: "Gendan ændringer, der ikke er gemt",
     discardUnsaved: "Kassér ændringer, der ikke er gemt",
     reviewConflict: "Gennemgå redigeringskonflikten",

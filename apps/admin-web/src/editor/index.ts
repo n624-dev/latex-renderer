@@ -269,13 +269,20 @@ export async function installEditor(
     });
   }
   if (revisionId) historyReplaceEditorUrl();
-  revisionOutputs.value = draft.outputs?.includes("svg") ? "svg" : "pdf";
   const supported = await request<{ engines: RenderEngine[] }>(
     "/app/api/v1/environment",
   );
   for (const engine of new Set([draft.engine, ...supported.engines]))
     engines.add(new Option(engine, engine));
-  engines.value = draft.engine;
+  const refreshDraftSettings = (value: Draft) => {
+    if (
+      !Array.from(engines.options).some((option) => option.value === value.engine)
+    )
+      engines.add(new Option(value.engine, value.engine));
+    engines.value = value.engine;
+    revisionOutputs.value = value.outputs?.includes("svg") ? "svg" : "pdf";
+  };
+  refreshDraftSettings(draft);
   engines.disabled = false;
   const refreshFileList = (value: Draft) =>
     files.replaceChildren(
@@ -613,6 +620,7 @@ export async function installEditor(
       }
       return true;
     } catch (error) {
+      if (recovery) throw error;
       showError(error, saveStatus);
       return false;
     } finally {
@@ -1035,12 +1043,7 @@ export async function installEditor(
       draft = latest;
       conflicted = false;
       recoveredVersion = undefined;
-      if (
-        !Array.from(engines.options).some(({ value }) => value === latest.engine)
-      )
-        engines.add(new Option(latest.engine, latest.engine));
-      engines.value = latest.engine;
-      revisionOutputs.value = latest.outputs?.includes("svg") ? "svg" : "pdf";
+      refreshDraftSettings(latest);
       const opened = await reloadChangedFile(path, prefetchedText);
       if (opened && prefetchedText !== undefined && isAlive())
         recoveryStorage.clear();
@@ -1232,7 +1235,9 @@ export async function installEditor(
     const restore = element("editor-recovery-restore", HTMLButtonElement);
     const discard = element("editor-recovery-discard", HTMLButtonElement);
     const status = element("editor-recovery-status");
-    element("editor-recovery-path").textContent = recovery.path;
+    setText(element("editor-recovery-path"), "recoveryFile", {
+      path: recovery.path,
+    });
     restore.hidden =
       !editable.test(recovery.path) ||
       !current().files.some(({ path }) => path === recovery.path);
@@ -1241,19 +1246,47 @@ export async function installEditor(
     element("editor-recovery-copy").addEventListener("click", () =>
       downloadDraftCopy(recovery.path, recovery.text),
     );
+
+    async function restoreEdits(): Promise<boolean> {
+      try {
+        return await openFile(recovery.path, recovery);
+      } catch (error) {
+        if (
+          (error as { code?: string } | null)?.code !== "DRAFT_VERSION_CONFLICT"
+        )
+          throw error;
+      }
+
+      // Keep the recovered edit's original version for conflict review.
+      const latestDraft = await request<Draft | null>(base, {
+        signal: pageController.signal,
+      });
+      if (latestDraft) {
+        draft = latestDraft;
+        refreshDraftSettings(latestDraft);
+        refreshFileList(latestDraft);
+      }
+      if (latestDraft?.files.some(({ path }) => path === recovery.path))
+        return openFile(recovery.path, recovery);
+
+      restore.hidden = true;
+      setText(status, "conflictFileMissing");
+      return false;
+    }
+
     const decision = new Promise<boolean>((resolve) => {
       restore.addEventListener("click", () => {
         restore.disabled = discard.disabled = true;
         setText(status, "loading");
-        void openFile(recovery.path, recovery).then((opened) => {
-          if (opened) {
-            dialog.close();
-            resolve(true);
-          } else {
-            status.textContent = saveStatus.textContent;
+        void restoreEdits()
+          .catch(() => false)
+          .then((opened) => {
             restore.disabled = discard.disabled = false;
-          }
-        });
+            if (opened) {
+              dialog.close();
+              resolve(true);
+            } else if (!restore.hidden) setText(status, "restoreUnsavedFailed");
+          });
       });
       discard.addEventListener("click", () => {
         recoveryStorage.clear();

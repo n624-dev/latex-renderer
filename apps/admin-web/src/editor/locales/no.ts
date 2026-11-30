@@ -2,6 +2,9 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    restoreUnsavedFailed:
+      "Endringene kunne ikke gjenopprettes. Prøv igjen eller lagre en kopi.",
+    recoveryFile: "Fil: {path}",
     restoreUnsaved: "Gjenopprett ulagrede endringer",
     discardUnsaved: "Forkast ulagrede endringer",
     reviewConflict: "Se gjennom redigeringskonflikten",
