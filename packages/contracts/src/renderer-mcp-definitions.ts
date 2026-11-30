@@ -70,17 +70,22 @@ const deliveryModeSchema = z.enum([
   "local_file",
 ]);
 
-const revisionDeliveryFields = {
+const artifactDeliveryFields = {
   expiresAt: z.string().nullable(),
   inlineMaxBytes: z.number().int().positive().nullable(),
   deliveryModes: z.array(deliveryModeSchema),
+};
+const protectedFallbackSchema = z.strictObject({
+  url: z.url(),
+  access: z.enum(["renderer_sign_in", "gateway_approved_browser"]),
+  linkExpiresAt: z.string().optional(),
+});
+const revisionDeliveryFields = {
+  ...artifactDeliveryFields,
   fallbackUnavailableReason: z.enum(["gateway_size_limit", "agent_upgrade_required"]).optional(),
-  protectedFallback: z
-    .strictObject({
-      url: z.url(),
-      access: z.enum(["renderer_sign_in", "gateway_approved_browser"]),
+  protectedFallback: protectedFallbackSchema
+    .extend({
       archiveEntry: z.string().optional(),
-      linkExpiresAt: z.string().optional(),
       renewWith: z.literal("get_project_revision_downloads").optional(),
     })
     .optional(),
@@ -295,6 +300,21 @@ const jobSchema = z
     stages: jobStagesSchema.optional(),
   })
   .strict();
+const jobArtifactInventorySchema = jobSchema.extend({
+  artifacts: z.array(
+    artifactSchema.extend({
+      ...artifactDeliveryFields,
+      availability: z.literal("available"),
+      protectedFallback: protectedFallbackSchema.optional(),
+    }),
+  ),
+  unavailableArtifacts: z.array(
+    artifactSchema.omit({ pageCount: true, resourceUri: true }).extend({
+      ...artifactDeliveryFields,
+      availability: z.enum(["expired", "deleted", "unavailable"]),
+    }),
+  ),
+});
 const retainedSourcesSchema = z
   .array(
     z.strictObject({
@@ -1607,7 +1627,7 @@ function rendererMcpRenderToolDefinitions(
       inputSchema: z.object({ jobId: jobId }).strict(),
       outputSchema: operationOutput(
         "get_render_artifacts",
-        z.object({ job: jobSchema }).strict(),
+        z.object({ job: jobArtifactInventorySchema }).strict(),
       ),
       annotations: {
         readOnlyHint: true,
