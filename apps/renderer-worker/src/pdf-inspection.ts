@@ -11,12 +11,14 @@ import {
 } from "@latex-renderer/contracts";
 import { pdfCropProgram, readPdfCrop } from "./pdf-crop.js";
 import { readPdfNavigation } from "./pdf-navigation.js";
+import { rmSync } from "node:fs";
 import {
   lstat,
   mkdir,
   open,
   readFile,
   realpath,
+  rename,
   rm,
   statfs,
   writeFile,
@@ -35,6 +37,10 @@ import {
   type RendererDatabase,
 } from "@latex-renderer/database";
 import { AppError, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
+import {
+  syncFile,
+  syncPublishedAncestors,
+} from "../../../deploy/scripts/durable-storage.mjs";
 import { readArtifactSinglePass } from "./artifact-validator.js";
 import type { WorkerConfig } from "./config.js";
 import {
@@ -345,6 +351,13 @@ function cleanup(config: WorkerConfig, id: string) {
   return removeInspectionDirectory(paths(config, id).work);
 }
 
+function attachedResultPath(storageRoot: string, uploadId: string, id: string) {
+  return pdfInspectionUploadResult(
+    pdfInspectionUploadDirectory(storageRoot, uploadId),
+    id,
+  );
+}
+
 export async function recoverPdfInspections(
   db: RendererDatabase,
   config: WorkerConfig,
@@ -399,8 +412,16 @@ export async function recoverPdfInspections(
         rendererContainerName(stale.id, 0, "inspection"),
       );
       await cleanup(config, stale.id);
-      db.pdfInspections.finish(stale.id, owner, {
-        error: "PDF_INSPECTION_INTERRUPTED",
+      db.transaction(() => {
+        if (!db.pdfInspections.owns(stale.id, owner, nowIso())) return;
+        if (stale.upload_id !== null)
+          rmSync(
+            attachedResultPath(config.storageRoot, stale.upload_id, stale.id),
+            { force: true },
+          );
+        db.pdfInspections.finish(stale.id, owner, {
+          error: "PDF_INSPECTION_INTERRUPTED",
+        });
       });
     } catch {
       config.diagnostic?.({
@@ -424,6 +445,7 @@ export async function processPdfInspection(
     release: (() => void) | undefined;
   const owns = () =>
     !lost && db.pdfInspections.owns(request.id, config.workerId, nowIso());
+  let renamedReport: string | undefined;
   let outcome: { json: string } | { uploaded: true } | { error: string };
   try {
     const upload = request.upload_id
@@ -627,20 +649,25 @@ export async function processPdfInspection(
         409,
       );
     if (upload) {
+      const report = attachedResultPath(
+        config.storageRoot,
+        upload.id,
+        request.id,
+      );
+      // Recovery removes the work tree before removing an unpublished report.
+      // A fenced attempt cannot reuse the next attempt's staging filename.
+      const candidate = join(work.work, `${newId("report")}.json`);
+      await writeFile(candidate, json, { flag: "wx", mode: 0o660 });
+      await syncFile(candidate);
       if (!owns() || upload.expires_at <= nowIso())
         throw new AppError(
           "PDF_UNAVAILABLE",
           "The attached PDF has expired",
           410,
         );
-      const directory = pdfInspectionUploadDirectory(
-        config.storageRoot,
-        upload.id,
-      );
-      await writeFile(pdfInspectionUploadResult(directory, request.id), json, {
-        flag: "wx",
-        mode: 0o660,
-      });
+      await rename(candidate, report);
+      renamedReport = report;
+      await syncPublishedAncestors(report, config.storageRoot);
       outcome = { uploaded: true };
     } else outcome = { json };
   } catch (error) {
@@ -652,6 +679,7 @@ export async function processPdfInspection(
     release?.();
   }
   try {
+    if (request.upload_id !== null && !owns()) return;
     await cleanup(config, request.id);
   } catch (error) {
     throw new RendererCleanupDeferred(
@@ -659,7 +687,23 @@ export async function processPdfInspection(
       { cause: error },
     );
   }
-  db.pdfInspections.finish(request.id, config.workerId, outcome);
+  if (request.upload_id !== null) {
+    db.transaction(() => {
+      if (!owns()) return;
+      if (renamedReport && "error" in outcome) {
+        // Hold the lease fence while unlinking this request's reusable name.
+        try {
+          rmSync(renamedReport, { force: true });
+        } catch (error) {
+          throw new RendererCleanupDeferred(
+            "PDF inspection report cleanup could not be verified",
+            { cause: error },
+          );
+        }
+      }
+      db.pdfInspections.finish(request.id, config.workerId, outcome);
+    });
+  } else db.pdfInspections.finish(request.id, config.workerId, outcome);
 }
 
 export function documentProbeSource(input: DocumentProbe): string {
