@@ -88,6 +88,7 @@ describe("Base-only CI validation failure boundaries", () => {
           "smoke-test-renderer-svg.sh",
           "smoke-test-renderer-biber.sh",
           "smoke-test-renderer-compat.sh",
+          "smoke-test-renderer-pdf-svg.sh",
           "ci-font-cache-benchmark.sh",
           "ci-source-pipeline-e2e.sh",
         ].map((failedStage) => ({ builder, failedStage })),
@@ -111,6 +112,7 @@ describe("Base-only CI validation failure boundaries", () => {
           "smoke-test-renderer-svg.sh",
           "smoke-test-renderer-biber.sh",
           "smoke-test-renderer-compat.sh",
+          "smoke-test-renderer-pdf-svg.sh",
           "ci-font-cache-benchmark.sh",
           "ci-source-pipeline-e2e.sh",
         ];
@@ -159,6 +161,7 @@ describe("Base-only CI validation failure boundaries", () => {
           "smoke-test-renderer-svg.sh": "svg",
           "smoke-test-renderer-biber.sh": "biber",
           "smoke-test-renderer-compat.sh": "compat",
+          "smoke-test-renderer-pdf-svg.sh": "pdf-svg-comparison",
           "ci-font-cache-benchmark.sh": "font-cache",
           "ci-source-pipeline-e2e.sh": "source-pipeline",
         };
@@ -202,8 +205,12 @@ describe("Base-only CI validation failure boundaries", () => {
             commands.indexOf("smoke-test-renderer-compat.sh"),
           ).toBeGreaterThan(commands.indexOf("smoke-test-renderer-svg.sh"));
         if (!failedStage)
+          expect(
+            commands.indexOf("smoke-test-renderer-pdf-svg.sh"),
+          ).toBeGreaterThan(commands.indexOf("smoke-test-renderer-compat.sh"));
+        if (!failedStage)
           expect(commands.indexOf("ci-source-pipeline-e2e.sh")).toBeGreaterThan(
-            commands.indexOf("smoke-test-renderer-compat.sh"),
+            commands.indexOf("smoke-test-renderer-pdf-svg.sh"),
           );
       } finally {
         rmSync(root, { recursive: true, force: true });
@@ -259,6 +266,7 @@ describe("Base-only CI validation failure boundaries", () => {
           "smoke-test-renderer-svg.sh",
           "smoke-test-renderer-biber.sh",
           "smoke-test-renderer-compat.sh",
+          "smoke-test-renderer-pdf-svg.sh",
           "ci-source-pipeline-e2e.sh",
           "ci-font-cache-benchmark.sh",
         ]) {
