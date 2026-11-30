@@ -9,6 +9,7 @@ import {
 } from "../packages/contracts/src/renderer-relay.js";
 import {
   HttpsAcceptanceExpired,
+  HttpsResponseError,
   requestHttpsJson,
 } from "../apps/public-mcp-gateway/src/https-json.js";
 
@@ -115,5 +116,55 @@ describe("HTTPS acceptance header exchange", () => {
       acceptance: { before: deadline, remainingMs: () => budget },
     })).rejects.toBeInstanceOf(HttpsAcceptanceExpired);
     expect(upstream.request).not.toHaveBeenCalled();
+  });
+});
+
+describe("HTTPS token errors", () => {
+  it.each([
+    { status: 400, code: "invalid_grant", expected: "invalid_grant" },
+    { status: 401, code: "invalid_client", expected: "invalid_client" },
+    { status: 400, code: "invalid_request" },
+    { status: 401, code: "invalid_grant", disabled: true },
+    { status: 403, code: "invalid_grant" },
+    { status: 401, code: "invalid_grant", contentType: "text/html" },
+    { status: 401, code: "invalid_grant", contentEncoding: "gzip" },
+    { status: 400, code: "invalid_grant", oversized: true },
+    { status: 400, code: "invalid_grant", malformed: true },
+  ])("extracts only a recognized, bounded token error from HTTP $status ($code)", async ({
+    status, code, expected, disabled, contentType, contentEncoding, oversized, malformed,
+  }) => {
+    const secret = "private-upstream-detail";
+    upstream.pin.mockResolvedValue({ hostname: "93.184.215.14" });
+    upstream.request.mockImplementation((_, reply) => {
+      const response = Object.assign(new EventEmitter(), {
+        statusCode: status,
+        headers: {
+          "content-type": contentType ?? "application/json",
+          ...(contentEncoding === undefined ? {} : { "content-encoding": contentEncoding }),
+        },
+        destroy: vi.fn(),
+      });
+      reply(response);
+      return Object.assign(new EventEmitter(), {
+        end: () => {
+          response.emit("data", Buffer.from(malformed ? secret : JSON.stringify({
+            error: code,
+            error_description: oversized ? secret.repeat(100) : secret,
+          })));
+          response.emit("end");
+        },
+      });
+    });
+    const error = await requestHttpsJson({
+      url: new URL("/oauth/token", origin),
+      trustedOrigin: origin,
+      signal: new AbortController().signal,
+      maxResponseBytes: 128,
+      readOAuthError: !disabled,
+    }).catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(HttpsResponseError);
+    expect(error).toMatchObject({ status, oauthError: expected });
+    expect(String(error)).not.toContain(secret);
+    expect(JSON.stringify(error)).not.toContain(secret);
   });
 });

@@ -217,6 +217,7 @@ export class RendererHttpsOAuth {
         resource: this.connection.resource,
       }).toString(),
       signal,
+      form.grant_type === "refresh_token",
     );
     if (
       !isObject(response) ||
@@ -257,6 +258,7 @@ export class RendererHttpsOAuth {
     contentType: string,
     text: string,
     signal: AbortSignal,
+    readOAuthError = false,
   ): Promise<unknown> {
     return this.request({
       url: new URL(url),
@@ -264,6 +266,7 @@ export class RendererHttpsOAuth {
       signal,
       maxResponseBytes: this.maxResponseBytes,
       body: { contentType, text },
+      ...(readOAuthError ? { readOAuthError } : {}),
     });
   }
 }
