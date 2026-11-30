@@ -110,8 +110,10 @@ apply` with `--set` or `--file`.
 If an Admin database override differs from the host value, Setup displays both
 values and the effective result. Use the System configuration in Admin Web or
 `n624-latex admin system config reset KEY --reason "Use host value" --yes` to
-remove the override. Backup retention and orphan Source retention use the
-existing Admin controls.
+remove the override. Use the Admin controls to manage an existing backup
+retention policy or change orphan Source retention. See
+[Confirming first-install backup retention](#confirming-first-install-backup-retention)
+to set the initial backup retention policy during setup.
 
 Application limits use bytes and seconds and apply at the application level. Fixed DB/storage paths are
 `/var/lib/latex-renderer/renderer.sqlite3` and `/var/lib/latex-renderer/storage`.
@@ -218,6 +220,29 @@ limits** fields or set `backupPreflight.temporaryReserveBytes` and
 still determines the minimum. `--reset` restores that default. The backup
 service reads the settings from the host profile each time it starts. A change
 limited to the reserves in `existing` scope needs no service restart.
+
+### Confirming first-install backup retention
+
+After initial setup applies, Web and CUI let you create the first encrypted
+backup, check its status, and review retention. The completed archive size and
+free space at the destination determine the suggested age, generations, and
+byte budget. You can change all three. Review the deletion list and explicitly
+confirm before cleanup starts. You can finish setup and confirm later.
+
+After non-interactive installation, run these on the server:
+
+```sh
+sudo n624-latex server config backup-retention --create
+sudo n624-latex server config backup-retention
+sudo n624-latex server config backup-retention --max-age-days 7 --max-generations 7 --max-total-bytes 10737418240
+```
+
+Use the reported `candidates` to pick host-appropriate limits in place of the
+example. Review `proposedPlan`. Run the same command with
+`--confirm PREVIEW_TOKEN`, using the returned `previewToken`. If the deletion
+list changes, preview again. After `status: "confirmed"`, check
+`prune.status` for the first cleanup result. Use Admin Web or
+`n624-latex admin backup retention` to change an existing policy.
 
 ### Initial installation and Ingress
 
@@ -375,8 +400,11 @@ it and uses memory-only session/CSRF tokens, not localStorage/sessionStorage.
 Exact socket/Host/Origin checks, bounded JSON, fixed actions, eight failed
 bootstrap attempts, CSP and no-store responses apply. Session expiry is 30
 minutes, idle timeout ten minutes. Apply suspends idle timeout, not absolute
-expiry. Success/close/expiry/signals stop the listener. Browser disconnection
-never cancels a durable host apply; do not blindly retry a lost response.
+expiry. Existing and Ingress setup stop the listener on success. Initial setup
+keeps the listener available for retention review within the same time limits.
+Finish setup, expiry, or a termination signal closes the listener. Browser
+disconnection never cancels a durable host apply; check state after a lost
+response.
 
 ## Recovery
 

@@ -265,6 +265,21 @@ describe("encrypted backup retention", () => {
 });
 
 describe("backup retention candidates", () => {
+  it.each([
+    ["daily", 12],
+    ["every-12-hours", 6],
+    ["weekly", 84],
+  ])("converts the generation budget into days for %s", (schedule, days) => {
+    expect(
+      backupRetentionCandidates({
+        archives: [newest],
+        freeBytes: 500,
+        minFreeStorageBytes: 8,
+        schedule,
+      }),
+    ).toEqual({ maxAgeDays: days, maxGenerations: 12, maxTotalBytes: 125 });
+  });
+
   it("requires a completed backup", () => {
     expect(
       backupRetentionCandidates({

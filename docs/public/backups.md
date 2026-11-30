@@ -38,6 +38,8 @@ n624-latex admin backup status
 
 サーバー設定の実行時設定で、毎日 02:15（既定）、12 時間ごとの 02:15 と 14:15、毎週日曜日の 02:15 から選べます。時刻はサーバーのタイムゾーンに従います。
 
+初回セットアップでは、ウィザードから最初のバックアップを作成できます。バックアップのサイズと空き容量から保持上限の候補を表示します。上限と削除予定を確認して確定すると、整理が有効になります。セットアップを終了してから設定することもできます。非対話で導入した場合は [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention) を使います。
+
 `n624-latex admin backup retention` は、設定済みのスケジュール、推奨値、現在の保持計画を表示します。`--max-age-days`、`--max-generations`、`--max-total-bytes` をまとめて指定すると、削除候補と警告をプレビューできます。確認後、`backup retention set` に同じ上限値、プレビューの `previewToken` を指定する `--preview-token`、`--reason`、`--yes` を渡します。アップグレード後も、既存の保持設定による整理はこの確定を待ちます。確定時と、それ以降のバックアップ成功時に整理します。最新のバックアップと、復元検証に成功した最新のバックアップは保持します。アップロード済みのコピーには保管先の保持設定が適用されます。
 
 ほかの処理に空き容量を残すには、サーバー設定の **容量と時間の制限** → **高度な設定** で、バックアップ作業領域と保存先に残す空き容量をバイト単位で指定します。どちらも既定値は `0` で、バックアップに必要な見積もり容量に加算されます。作業領域と保存先が同じファイルシステムの場合は、両方の見積もり容量に大きい方の設定値を加算します。変更は次回のバックアップから適用されます。`sudo n624-latex server config` での設定方法は [サーバー設定リファレンス](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings)を参照してください。

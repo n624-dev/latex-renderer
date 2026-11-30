@@ -62,6 +62,25 @@ export function serverSetupHtml(locale) {
 <section id="confirmation" hidden><h2>${escapeSetupHtml(t("reviewBeforeApplying"))}</h2>
 <div id="summary"></div><button type="button" id="optional-prepare" hidden>${escapeSetupHtml(t("optionalOwnerPreparation"))}</button><button id="apply" type="button">${escapeSetupHtml(t("applyTheseSettings"))}</button></section>
 <button id="close" type="button">${escapeSetupHtml(t("exitAndDiscardUnappliedChanges"))}</button>
+<section id="backup-retention" hidden>
+<h2>${escapeSetupHtml(t("initialBackupRetention"))}</h2>
+<p>${escapeSetupHtml(t("initialBackupRetentionHelp"))}</p>
+<output id="backup-information" aria-live="polite"></output>
+<fieldset id="backup-limits" hidden>
+${["maxAgeDays", "maxGenerations", "maxTotalBytes"]
+  .map(
+    (name) =>
+      `<label>${escapeSetupHtml(t(name))}<input id="${name}" type="number" min="${name === "maxTotalBytes" ? 0 : 1}" required></label>`,
+  )
+  .join("")}
+<button id="backup-preview" type="button">${escapeSetupHtml(t("reviewSettings"))}</button>
+</fieldset>
+<p id="backup-plan" role="status"></p>
+<pre id="backup-deletions" hidden></pre>
+<button id="backup-create" type="button" hidden>${escapeSetupHtml(t("createFirstBackup"))}</button>
+<button id="backup-refresh" type="button">${escapeSetupHtml(t("refreshBackup"))}</button>
+<button id="backup-confirm" type="button" hidden>${escapeSetupHtml(t("backupConfirm"))}</button>
+</section>
 <section id="chatgpt-setup" hidden>
   <h2>${escapeSetupHtml(t("optionalChatGptConnection"))}</h2>
   <p>${escapeSetupHtml(t("enableChatGptFromTerminal"))} <code>sudo n624-latex server chatgpt --connect GATEWAY_HTTPS_ORIGIN</code></p>
@@ -95,6 +114,7 @@ button { min-height:44px; min-width:44px; padding:.65rem 1rem; margin:.4rem 0; c
 button:disabled { cursor:wait; opacity:.55; }
 :focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
 textarea { font-family:ui-monospace,monospace; }
+#backup-deletions { white-space:pre-wrap; }
 .setting { margin-block:1rem; }
 .setting label { margin-bottom:.25rem; }
 .setting p, #authentication-metadata p { margin:.25rem 0; }
