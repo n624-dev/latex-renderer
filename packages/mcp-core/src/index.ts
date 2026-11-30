@@ -18,7 +18,7 @@ import {
   readAcceptedJob,
   renderFailureRecovery,
   quotaDiagnostic,
-  renderIdempotencyKeyPattern,
+  submitProjectRevisionRender,
   renderProject,
   requestJobAction,
   uploadProjectSource,
@@ -36,6 +36,7 @@ import {
   attachProjectRevisionResponseSchema,
   renderEngineSchema,
   renderOutputsSchema,
+  renderRecoverySchema,
   jobStagesSchema,
   previewRecoverySchema,
   storageQuotaDiagnosticSchema,
@@ -75,12 +76,9 @@ export const MCP_TOOL_NAMES = [
 ] as const;
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 
-export const mcpJobIdSchema = z.string().regex(/^job_[a-f0-9]{32}$/);
-export const renderIdempotencyKeySchema = z
-  .string()
-  .regex(renderIdempotencyKeyPattern)
-  .optional()
-  .describe(
+export const mcpJobIdSchema = renderRecoverySchema.shape.jobId.unwrap();
+export const renderIdempotencyKeySchema =
+  renderRecoverySchema.shape.idempotencyKey.describe(
     "After a lost reply, reuse the key with the same inputs within 24 hours of submission. Use a new key for a new Job.",
   );
 export const renderProjectInputSchema = z
@@ -143,14 +141,7 @@ const errorSchema = z
     message: z.string(),
     status: z.number().int(),
     details: storageQuotaDiagnosticSchema.optional(),
-    jobId: z
-      .string()
-      .regex(/^job_[a-f0-9]{32}$/)
-      .optional(),
-    lastStatus: z.string().nullable().optional(),
-    admissionUncertain: z.literal(true).optional(),
-    idempotencyKey: renderIdempotencyKeySchema,
-    sourceId: createRenderJobInputSchema.shape.sourceId.optional(),
+    ...renderRecoverySchema.shape,
   })
   .strict();
 const artifactSchema = z
@@ -470,6 +461,7 @@ export interface McpOperations {
     projectId: string,
     revisionId: string,
     idempotencyKey?: string,
+    signal?: AbortSignal,
   ): Promise<RenderProjectRevisionOutput>;
 }
 
@@ -725,28 +717,30 @@ export function createMcpOperations(
       operation: "attach_project_revision",
       result: { revision: await (await client()).attachProjectRevision(input) },
     }),
-    renderProjectRevision: async (
-      projectId,
-      revisionId,
-      idempotencyKey = randomUUID(),
-    ) => {
-      const api = await client(),
-        ticket = await api.renderProjectRevision(
-          projectId,
-          revisionId,
-          idempotencyKey,
-        ),
-        job = await readAcceptedJob(api, ticket);
-      return {
-        success: true,
-        operation: "render_project_revision",
-        result: {
-          projectId,
-          revisionId,
-          job: summarizeJob(job),
+    renderProjectRevision: (projectId, revisionId, idempotencyKey, requestSignal) =>
+      withClientOperationDeadline(
+        async (signal) => {
+          const api = await client();
+          const replay = {
+            projectId,
+            revisionId,
+            idempotencyKey: idempotencyKey ?? randomUUID(),
+          };
+          const ticket = await submitProjectRevisionRender(
+            api,
+            projectId,
+            revisionId,
+            { idempotencyKey: replay.idempotencyKey, signal },
+          );
+          const job = await readAcceptedJob(api, ticket, signal, replay);
+          return {
+            success: true,
+            operation: "render_project_revision",
+            result: { projectId, revisionId, job: summarizeJob(job) },
+          };
         },
-      };
-    },
+        { signal: requestSignal, timeoutMs: renderTimeoutMs },
+      ),
   };
 }
 

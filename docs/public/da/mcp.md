@@ -111,7 +111,7 @@ Brug `n624-latex setup repair` til at reparere uændrede registreringer oprettet
 >
 > - **Et eller flere dokumenter.** For ét dokument udfører `render_project` hele forløbet. Standardværdien for `entrypoint` er `main.tex` og for `outputs` er den `["pdf"]`. Brug `["pdf","svg"]` for også at få SVG. Angiver brugeren flere hoveddokumenter, så kald `upload_source` én gang, og genbrug det returnerede `sourceId` til at kalde `create_render_job` for hvert dokument. Kompilér ikke på eget initiativ alle `.tex` i mappen.
 > - **Gemte projekter.** Brug efter `upload_source` værktøjet `attach_project_revision` til at gemme en revision. Dette kan kombineres med midlertidige `render_project`-handlinger uden at gemme projektet.
-> - **Forhåndsvisninger.** `download_render_artifacts` gemmer normalt kun PNG-filer, der allerede er genereret. Angiv f.eks. `previewPages: [2, 5]` for flere sider. Alle sider genereres ikke automatisk. Mislykkes ventetiden, bevares de tidligere gemte lokale filer.
+> - **Forhåndsvisninger.** `download_render_artifacts` gemmer normalt kun PNG-filer, der allerede er genereret. Angiv f.eks. `outputDirectory: "<job-output-directory>", previewPages: [2, 5]` for flere sider. Alle sider genereres ikke automatisk. Mislykkes ventetiden, bevares de tidligere gemte lokale filer.
 > - **Svar.** Hvert værktøj udgiver et `outputSchema` med et objekt på øverste niveau. Det returnerer maskinlæsbart `structuredContent` (bl.a. status, input- og job-ID, stier og strukturerede fejl) og kort TextContent til ældre klienter.
 > - **Destruktive handlinger.** Kald kun `cancel_render` og `delete_render` på udtrykkelig anmodning fra brugeren.
 

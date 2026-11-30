@@ -23,6 +23,14 @@ Use **Remote MCP** to connect ChatGPT or Claude (web or desktop) to the server. 
 4. When the LaTeX Renderer sign-in page opens in your browser, use the method specified by your administrator. Review the requested permissions and approve the connection.
 5. Select the connected app in the AI client and test it with a request such as “Use LaTeX Renderer to convert a small sample document to PDF and tell me the result.”
 
+### Continue editing saved TeX {#保存したtexを続けて編集する}
+
+Read `get_authoring_guide` with topic `remote` for the workflow. Use `get_project` to select the exact saved revision. Use `list_project_revision_files` and `get_project_revision_file` with that revision to read the files needed for the edit. Follow `nextOffset` to finish reading each file.
+
+Before editing, read `get_project_document_state` when available. Pass the observed `conditions.version` as `conditionsVersion` to `update_project_file` or `save_project_draft`. If the read returned `conditions: null`, pass `conditionsVersion: null`.
+
+Render the final saved version with `render_project_revision`. Read `get_render_diagnostics` even on success. Use the PDF's `pageCount` from `get_render_artifacts` and retrieve the needed physical pages with `get_render_preview`. To deliver the PDF you checked with the saved TeX ZIP, pass `projectId`, `revisionId`, and the reviewed `jobId` to `get_project_revision_downloads` and compare the PDF SHA-256 with the artifact you inspected.
+
 ### Inspect a PDF attached in ChatGPT {#chatgptに添付したpdfを検査する}
 
 When attachment import is enabled on the connected server, attach a PDF and ask LaTeX Renderer to inspect it. The report covers page dimensions, fonts, extracted text, bookmarks, and PDF structure. Ask for a close-up by page number and region to inspect a formula or figure.
@@ -121,6 +129,8 @@ To repair a registration created by the downloadable installer, run `n624-latex 
 
 ## Local MCP tools {#local-mcpのツール}
 
+Read `get_authoring_guide` with topic `local` for the authoring workflow. Check diagnostics even after success. Check the total in `previewPageCount` from `get_render_status` and review every page. To download later pages, pass `jobId`, `previewPages`, and the original render's `structuredContent.result.outputDirectory` as `outputDirectory` to `download_render_artifacts`. If the destination is unknown or now holds a different Job, choose a directory specific to this Job. With the CLI, use `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`.
+
 | Tool                                                                                                       | Operation                                                                                                                     |
 | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `upload_source`                                                                                            | Prepare a directory or ZIP as one source                                                                                      |
@@ -157,7 +167,7 @@ To repair a registration created by the downloadable installer, run `n624-latex 
 >
 > - **One document or several.** Use `render_project` for a single document. `entrypoint` defaults to `main.tex` and `outputs` to `["pdf"]`. For SVG as well, request `["pdf","svg"]`. If the user specifies several main documents, call `upload_source` once and call `create_render_job` for each document with the returned `sourceId`. Never guess and run every `.tex` file in a directory when the user has not selected the targets.
 > - **Saved projects.** To save a revision, call `attach_project_revision` after `upload_source`. Temporary `render_project` calls can also be used independently.
-> - **Previews.** By default `download_render_artifacts` saves only existing PNGs. Request additional pages explicitly, for example with `previewPages: [2, 5]`. It never implicitly generates every page. If waiting for generation fails, it preserves previously saved artifacts.
+> - **Previews.** By default `download_render_artifacts` saves only existing PNGs. Request additional pages with `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`. The same call republishes the PDF and other artifacts. If waiting for generation fails, it preserves previously saved artifacts.
 > - **Responses.** Each tool publishes an object-root `outputSchema`, returns machine-readable `structuredContent` (status, source ID, job ID, artifact paths, structured errors, and similar details), and supplies short TextContent for older clients.
 > - **Destructive actions.** Call `cancel_render` and `delete_render` only when explicitly requested by the user.
 

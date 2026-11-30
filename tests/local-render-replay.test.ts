@@ -135,17 +135,114 @@ describe("local project render replay", () => {
 });
 
 describe("local MCP render replay", () => {
+  it.each(["malformed admission ID", "failed first status read"])(
+    "replays an accepted revision after a %s with a create-only credential",
+    async (failure) => {
+      let dropStatus = failure === "failed first status read";
+      const f = await sourcePipelineFixture({}, {
+        renderScopes: ["render:create"],
+        dropGatewayReply(request, status) {
+          if (!dropStatus || request.method !== "GET" ||
+              !/^\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(new URL(request.url).pathname))
+            return false;
+          expect(status).toBe(200);
+          dropStatus = false;
+          return true;
+        },
+      });
+      onTestFinished(f.close);
+      const source = await f.renders.createSource(
+        { userId: "pipeline_user", scopes: ["mcp:render"] },
+        [{ path: "main.tex", text: pipelineDocument() }],
+      );
+      const project = await f.client.createProject("Create-only replay");
+      const revision = await f.client.attachProjectRevision({
+        projectId: project.id,
+        sourceId: source.id,
+        entrypoint: "main.tex",
+        displayName: "Replay",
+        originalFilename: "replay.zip",
+      });
+      const server = createLatexRendererMcpServer(
+        createMcpOperations({ clientFactory: () => Promise.resolve(f.client) }),
+        "0.2.0-test",
+      );
+      onTestFinished(() => server.close());
+      const request = await connectLocalMcp(server);
+      const submit = (idempotencyKey?: string) =>
+        request("tools/call", {
+          name: "render_project_revision",
+          arguments: { projectId: project.id, revisionId: revision.id, idempotencyKey },
+        });
+      const realFetch = globalThis.fetch;
+      let corruptAdmission = failure === "malformed admission ID";
+      const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
+        const response = await realFetch(input, options);
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (corruptAdmission && url.origin === f.origin &&
+            url.pathname.endsWith(`/revisions/${revision.id}/render`)) {
+          corruptAdmission = false;
+          const body = await response.json() as Record<string, unknown>;
+          return Response.json({ ...body, jobId: "unusable" }, { status: response.status });
+        }
+        return response;
+      });
+      try {
+        const result = await submit() as { structuredContent: { error: { idempotencyKey: string } } };
+        const key = result.structuredContent.error.idempotencyKey;
+        const jobs = f.database.raw.prepare("SELECT id, reserved_output_bytes FROM jobs");
+        const accepted = jobs.get();
+        const jobId = String(accepted?.id);
+        expect(jobId).toMatch(/^job_[a-f0-9]{32}$/);
+        expect(key).toMatch(/^[a-f0-9-]{36}$/);
+        expect(result).toMatchObject({
+          isError: true,
+          structuredContent: {
+            error: {
+              idempotencyKey: key,
+              projectId: project.id,
+              revisionId: revision.id,
+              ...(failure === "malformed admission ID"
+                ? { code: "INVALID_RESPONSE", admissionUncertain: true }
+                : { code: "RENDER_STATUS_UNAVAILABLE", jobId, lastStatus: null }),
+            },
+          },
+          content: [{ type: "text", text: expect.stringContaining(`idempotencyKey ${key}`) as unknown }],
+        });
+        if (failure === "malformed admission ID")
+          expect(result).not.toHaveProperty("structuredContent.error.jobId");
+        expect(JSON.stringify(result)).not.toMatch(/unusable|jobTicket/);
+        expect(await request("tools/call", {
+          name: "get_render_status", arguments: { jobId },
+        })).toMatchObject({ isError: true, structuredContent: { error: { status: 403 } } });
+        expect(await submit(key)).toMatchObject({
+          structuredContent: { success: true, result: { job: { id: jobId } } },
+        });
+        expect(jobs.all()).toEqual([accepted]);
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
   it.each(["create_render_job", "render_project_revision", "render_project"])(
-    "recovers the original %s Job when the POST reply is lost",
+    "recovers the original %s Job when admission or a follow-up read loses its reply",
     async (name) => {
       const idempotencyKey = "mcp-lost-render-reply";
       const statuses: number[] = [];
+      let lostReadPath: string | undefined;
       const f = await sourcePipelineFixture(
         {},
         {
           dropGatewayReply(request, status) {
+            const { pathname } = new URL(request.url);
+            if (request.method === "GET" && pathname === lostReadPath) {
+              lostReadPath = undefined;
+              expect(status).toBe(200);
+              return true;
+            }
             if (
-              new URL(request.url).pathname.endsWith("/source-tickets") ||
+              pathname.endsWith("/source-tickets") ||
               request.headers.get("Idempotency-Key") !== idempotencyKey
             )
               return false;
@@ -192,29 +289,80 @@ describe("local MCP render replay", () => {
             name,
             arguments: { ...input, idempotencyKey: key },
           });
-        expect(await submit(idempotencyKey)).toMatchObject({
+        const lostPost = await submit(idempotencyKey);
+        expect(lostPost).toMatchObject({
           isError: true,
-          structuredContent: { success: false, operation: name },
+          structuredContent: {
+            success: false,
+            operation: name,
+            error: {
+              code: "RENDER_ADMISSION_UNCERTAIN",
+              admissionUncertain: true,
+              idempotencyKey,
+              ...(name === "render_project" ? {} : input),
+            },
+          },
+          content: [{
+            type: "text",
+            text: expect.stringContaining(idempotencyKey) as unknown,
+          }],
         });
-        const jobs = f.database.raw.prepare("SELECT id FROM jobs");
+        const jobs = f.database.raw.prepare(
+          "SELECT id, reserved_output_bytes FROM jobs",
+        );
         const accepted = jobs.get();
-        expect(accepted?.id).toMatch(/^job_/);
+        const jobId = String(accepted?.id);
+        expect(jobId).toMatch(/^job_/);
+        expect(accepted?.reserved_output_bytes).toBeGreaterThan(0);
+
         if (name === "render_project") await f.runNext();
+        const jobPath = `/api/v1/jobs/${jobId}`;
+        lostReadPath = name === "render_project"
+          ? `${jobPath}/artifacts/result.pdf`
+          : jobPath;
+        const lostRead = await submit(idempotencyKey);
+        expect(lostRead).toMatchObject({
+          isError: true,
+          structuredContent: {
+            error: {
+              jobId,
+              lastStatus: name === "render_project" ? "succeeded" : null,
+            },
+          },
+          content: [{
+            type: "text",
+            text: expect.stringContaining(
+              `get_render_status with jobId ${jobId}`,
+            ) as unknown,
+          }],
+        });
+        expect(lostRead).not.toMatchObject({
+          structuredContent: { error: { admissionUncertain: true } },
+        });
+        expect(JSON.stringify(lostRead)).not.toMatch(/jobTicket|\/api\/v1\/jobs/);
+        const status = await request("tools/call", {
+          name: "get_render_status",
+          arguments: { jobId },
+        });
+        expect(status).toMatchObject({
+          structuredContent: { success: true, result: { job: { id: jobId } } },
+        });
+        const resumed = jobs.get();
         const replay = await submit(idempotencyKey);
         expect(replay, JSON.stringify(replay)).toMatchObject({
           structuredContent: {
             success: true,
             operation: name,
-            result: { job: accepted },
+            result: { job: { id: jobId } },
           },
         });
-        expect(statuses).toEqual([201, 200]);
-        expect(jobs.all()).toEqual([accepted]);
+        expect(statuses).toEqual([201, 200, 200]);
+        expect(jobs.all()).toEqual([resumed]);
         if (name !== "render_project") {
           const fresh = await submit();
           expect(fresh).toMatchObject({ structuredContent: { success: true } });
           expect(fresh).not.toMatchObject({
-            structuredContent: { result: { job: accepted } },
+            structuredContent: { result: { job: { id: jobId } } },
           });
           expect(jobs.all()).toHaveLength(2);
         }

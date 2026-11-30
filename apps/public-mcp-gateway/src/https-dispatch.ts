@@ -119,7 +119,7 @@ export function createHttpsDispatch(options: {
       } catch (error) {
         if (
           (error instanceof HttpsResponseError &&
-            (error.status === 400 || error.status === 401)) ||
+            error.oauthError !== undefined) ||
           (error instanceof DispatchFailure &&
             error.code === "reauthentication_required")
         ) {
@@ -138,16 +138,26 @@ export function createHttpsDispatch(options: {
     connection: RendererHttpsConnection,
     localGrantId: string,
     rejectedAccessToken: string,
-    call: (accessToken: string) => Promise<unknown>,
+    call: (credentials: HttpsCredentials) => Promise<unknown>,
     readOnly: boolean,
     signal: AbortSignal,
   ) {
     signal.throwIfAborted();
-    const renewed = await credentialsFor(id, connection, localGrantId, rejectedAccessToken);
+    const renewed = await credentialsFor(
+      id,
+      connection,
+      localGrantId,
+      rejectedAccessToken,
+    ).catch((error: unknown) => {
+      if (error instanceof DispatchFailure) throw error;
+      throw new DispatchFailure(
+        readOnly ? "connection_offline" : "outcome_unknown",
+      );
+    });
     if (!readOnly) throw new DispatchFailure("outcome_unknown");
     signal.throwIfAborted();
     try {
-      return await call(renewed.credentials.accessToken);
+      return await call(renewed.credentials);
     } catch (error) {
       if (!(error instanceof HttpsResponseError) || error.status !== 401)
         throw error;
@@ -173,25 +183,38 @@ export function createHttpsDispatch(options: {
       };
       const timeout = AbortSignal.timeout(options.timeoutMs);
       const requestSignal = AbortSignal.any([signal, timeout]);
-      let accessToken: string;
+      const tool = operation.method === "tools/call"
+        ? asRendererTool(operation.name)
+        : undefined;
+      const policy = tool ? rendererMcpToolPolicies[tool] : undefined;
+      const scope = policy ? policy.scope : "mcp:read";
+      let credentials: HttpsCredentials;
       try {
         requestSignal.throwIfAborted();
-        const { credentials } = await credentialsFor(authorization.id, connection, authorization.localGrantId);
+        ({ credentials } = await credentialsFor(
+          authorization.id,
+          connection,
+          authorization.localGrantId,
+        ));
         requestSignal.throwIfAborted();
-        accessToken = credentials.accessToken;
       } catch (error) {
         if (error instanceof DispatchFailure) throw error;
         if (timeout.aborted) throw new DispatchFailure("operation_expired");
         throw new DispatchFailure("connection_offline");
       }
-      const call = async (bearer: string) => {
+      const call = async (current: HttpsCredentials) => {
         if (acceptance.remainingMs() <= 0)
           throw new DispatchFailure("operation_expired");
+        const scopes = authorization.scopes.filter((value) =>
+          current.scopes.includes(value),
+        );
+        if (scopes.length === 0 || (scope && !scopes.includes(scope)))
+          throw new DispatchFailure("insufficient_scope");
         let maintenance: boolean | undefined;
         const result = await request({
           url: new URL(rendererRelayOperationPath, connection.issuer),
           trustedOrigin: connection.issuer,
-          bearer,
+          bearer: current.accessToken,
           maxResponseBytes: options.maxResponseBytes,
           acceptance,
           signal: requestSignal,
@@ -202,34 +225,33 @@ export function createHttpsDispatch(options: {
               version: rendererRelayVersion,
               instanceId: authorization.instanceId,
               grant: authorization.localGrantId,
-              scopes: authorization.scopes,
+              scopes,
               operation,
             }),
           },
         }).catch((error: unknown) => {
           if (error instanceof HttpsAcceptanceExpired)
             throw new DispatchFailure("operation_expired");
+          if (error instanceof HttpsResponseError && error.status === 404)
+            throw new DispatchFailure("renderer_upgrade_required");
+          if (error instanceof HttpsResponseError && error.status === 403)
+            throw new DispatchFailure("insufficient_scope");
           throw error;
         });
         recordHttpsContact(options.store, transport.id, clock(), maintenance);
         return result;
       };
       try {
-        return await call(accessToken);
+        return await call(credentials);
       } catch (error) {
-        if (error instanceof HttpsResponseError && error.status === 404)
-          throw new DispatchFailure("renderer_upgrade_required");
-        if (error instanceof HttpsResponseError && error.status === 403)
-          throw new DispatchFailure("insufficient_scope");
         if (error instanceof HttpsResponseError && error.status === 401) {
-          const tool = operation.method === "tools/call" && asRendererTool(operation.name);
           return retryReadAfterUnauthorized(
             authorization.id,
             connection,
             authorization.localGrantId,
-            accessToken,
+            credentials.accessToken,
             call,
-            operation.method === "resources/read" || (tool ? rendererMcpToolPolicies[tool].replay === "read" : false),
+            operation.method === "resources/read" || policy?.replay === "read",
             requestSignal,
           );
         }
@@ -247,14 +269,23 @@ export function createHttpsDispatch(options: {
       const connection = connectionFor(transport.endpoint.mcpUrl);
       const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
       requestSignal.throwIfAborted();
-      const { credentials } = await credentialsFor(authorizationId, connection, input.grant);
+      const { credentials } = await credentialsFor(
+        authorizationId,
+        connection,
+        input.grant,
+      ).catch((error: unknown) => {
+        if (error instanceof DispatchFailure) throw error;
+        throw new DispatchFailure("connection_offline");
+      });
       requestSignal.throwIfAborted();
-      const call = async (bearer: string) => {
+      const call = async (current: HttpsCredentials) => {
+        if (!current.scopes.includes("mcp:read"))
+          throw new DispatchFailure("insufficient_scope");
         let maintenance: boolean | undefined;
         const result = await request({
           url: new URL(rendererRelayDownloadPath, connection.issuer),
           trustedOrigin: connection.issuer,
-          bearer,
+          bearer: current.accessToken,
           maxResponseBytes: options.maxResponseBytes,
           signal: requestSignal,
           onMaintenance: (active) => { maintenance = active; },
@@ -265,7 +296,7 @@ export function createHttpsDispatch(options: {
         return result;
       };
       try {
-        return await call(credentials.accessToken);
+        return await call(credentials);
       } catch (error) {
         if (!(error instanceof HttpsResponseError) || error.status !== 401)
           throw error;

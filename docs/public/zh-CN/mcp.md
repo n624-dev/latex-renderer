@@ -111,7 +111,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 >
 > - **单文档和多文档。** `render_project` 可一次处理单个文档。`entrypoint` 默认为 `main.tex`，`outputs` 默认为 `["pdf"]`，需要 SVG 时使用 `["pdf","svg"]`。用户指定多个主文档时，只调用一次 `upload_source`，使用返回的 `sourceId` 为每个文档分别调用 `create_render_job`。不得在用户未指定目标时自动编译目录下的全部 `.tex` 文件。
 > - **已保存的项目。** 保存版本时，应先调用 `upload_source`，再调用 `attach_project_revision`。也可以在不保存项目的情况下临时使用 `render_project`。
-> - **下载预览。** `download_render_artifacts` 默认只保存已生成的 PNG。确需更多页面时再指定，例如 `previewPages: [2, 5]`。不会隐式生成全部页面。若等待预览失败，将保留现有的本地输出文件。
+> - **下载预览。** `download_render_artifacts` 默认只保存已生成的 PNG。确需更多页面时再指定，例如 `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`。不会隐式生成全部页面。若等待预览失败，将保留现有的本地输出文件。
 > - **响应格式。** 各工具声明以对象为根的 `outputSchema`，返回供程序处理的 `structuredContent`（状态、输入 ID、作业 ID、输出路径、结构化错误等），并为旧版客户端返回简短的 TextContent。
 > - **破坏性操作。** 仅在用户明确要求时调用 `cancel_render` 和 `delete_render`。
 

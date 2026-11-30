@@ -111,7 +111,7 @@ For å reparere uendrede registreringer opprettet av det nedlastbare installasjo
 >
 > - **Ett eller flere dokumenter.** For ett dokument utfører `render_project` hele prosessen. Standardverdien for `entrypoint` er `main.tex` og for `outputs` er den `["pdf"]`. Bruk `["pdf","svg"]` for også å få SVG. Hvis brukeren oppgir flere hoveddokumenter, kall `upload_source` én gang og gjenbruk returnert `sourceId` for å kalle `create_render_job` for hvert dokument. Ikke kompiler på eget initiativ alle `.tex` i mappen.
 > - **Lagrede prosjekter.** Etter `upload_source` bruker du `attach_project_revision` til å lagre en revisjon. Dette kan kombineres med midlertidige `render_project`-operasjoner uten å lagre et prosjekt.
-> - **Forhåndsvisninger.** `download_render_artifacts` lagrer normalt bare PNG-filer som allerede finnes. Oppgi for eksempel `previewPages: [2, 5]` for flere sider. Alle sider genereres ikke automatisk. Mislykkes ventingen, beholdes lokale filer som er lagret fra før.
+> - **Forhåndsvisninger.** `download_render_artifacts` lagrer normalt bare PNG-filer som allerede finnes. Oppgi for eksempel `outputDirectory: "<job-output-directory>", previewPages: [2, 5]` for flere sider. Alle sider genereres ikke automatisk. Mislykkes ventingen, beholdes lokale filer som er lagret fra før.
 > - **Svar.** Hvert verktøy publiserer et `outputSchema` med et objekt på øverste nivå. Det returnerer maskinlesbart `structuredContent` (blant annet status, inndata- og jobb-ID, stier og strukturerte feil) og en kort TextContent for eldre klienter.
 > - **Destruktive operasjoner.** Kall `cancel_render` og `delete_render` bare på uttrykkelig forespørsel fra brukeren.
 
