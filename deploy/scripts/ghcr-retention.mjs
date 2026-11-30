@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+import { baseRepository, periodPinStore } from "./ghcr-base-publication.mjs";
+import {
+  currentPeriodTags,
+  periodTagExpiry,
+  weeklyTag,
+} from "./ghcr-period-tags.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { spawnSync } from "node:child_process";
 import { setTimeout } from "node:timers/promises";
@@ -30,6 +36,7 @@ export async function runGhcrRetention({
   now = new Date(),
   log = (record) => console.log(JSON.stringify(record)),
   readManifestImpl,
+  readPeriodPin,
 } = {}) {
   const token = env.GITHUB_TOKEN;
   const owner = env.GHCR_OWNER ?? "n624-dev";
@@ -66,6 +73,9 @@ export async function runGhcrRetention({
       "GHCR_REQUEST_TIMEOUT_SECONDS",
     ) * 1000;
   if (!token) throw new Error("GITHUB_TOKEN is required");
+  const publicationDigest = env.GHCR_PUBLICATION_DIGEST;
+  if (publicationDigest && !/^sha256:[a-f0-9]{64}$/.test(publicationDigest))
+    throw new Error("Invalid GHCR_PUBLICATION_DIGEST");
 
   const headers = {
     Accept: "application/vnd.github+json",
@@ -111,29 +121,6 @@ export async function runGhcrRetention({
     return value && !Number.isNaN(value.getTime())
       ? Math.max(0, ageDays(value))
       : null;
-  }
-  function isoWeek(date) {
-    const value = new Date(date.getTime());
-    const day = value.getUTCDay() || 7;
-    value.setUTCDate(value.getUTCDate() + 4 - day);
-    const yearStart = new Date(Date.UTC(value.getUTCFullYear(), 0, 1));
-    const week = Math.ceil(
-      ((value.getTime() - yearStart.getTime()) / dayMs + 1) / 7,
-    );
-    return `${value.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
-  }
-  function weeklyAge(tag) {
-    const match = /^weekly-(\d{4})-W(\d{2})$/.exec(tag);
-    if (!match) return null;
-    const year = Number(match[1]);
-    const week = Number(match[2]);
-    if (week < 1 || week > 53) return null;
-    const jan4 = new Date(Date.UTC(year, 0, 4));
-    const jan4Day = jan4.getUTCDay() || 7;
-    const monday = new Date(
-      jan4.getTime() - (jan4Day - 1) * dayMs + (week - 1) * 7 * dayMs,
-    );
-    return ageDays(monday);
   }
   function apiFetch(url, init = {}) {
     return fetchImpl(url, {
@@ -366,7 +353,24 @@ export async function runGhcrRetention({
     );
   }
 
-  let list = await versions();
+  const list = await versions();
+  // Registry reads can confirm a publication before the package inventory
+  // shows its new tags. Protect that index and its children during this run.
+  if (publicationDigest && !list.some(({ name }) => name === publicationDigest))
+    throw new Error("Published Base missing from GHCR inventory; retry retention");
+  const periodTags = currentPeriodTags(today);
+  const heldDigests = new Set([publicationDigest]);
+  if (repository === baseRepository && readPeriodPin) {
+    for (const tag of periodTags) {
+      const digest = await readPeriodPin(tag);
+      if (!digest) continue;
+      if (!list.some(({ name }) => name === digest))
+        throw new Error(
+          `Recorded Base for ${tag} missing from GHCR inventory; retry retention`,
+        );
+      heldDigests.add(digest);
+    }
+  }
   if (!dryRun) {
     // Write/push permission is not package Admin/delete permission. This is a
     // non-mutating permission preflight; actual DELETE still needs verification.
@@ -379,74 +383,41 @@ export async function runGhcrRetention({
         `GHCR deletion preflight HTTP ${permission.status}; grant this repository Admin in package Manage Actions access (CLI tokens need read:packages and delete:packages)`,
       );
   }
-  const dated = [];
+  // Weeks from before the cutover can age out of Daily retention without
+  // having received a Weekly tag. Keep the latest dated source for a verified
+  // migration or until that week's retention window ends.
+  const existingTags = new Set(list.flatMap(tagsOf));
+  const weeklyRecovery = new Map();
   for (const version of list) {
-    for (const tag of tagsOf(version)) {
-      const date = parseDateTag(tag);
-      if (date) dated.push({ tag, date, versionId: version.id });
-    }
-  }
-
-  const weeklyChoices = new Map();
-  for (const item of dated) {
-    const age = ageDays(item.date);
-    if (age < 15 || age > 90) continue;
-    const week = isoWeek(item.date);
-    const previous = weeklyChoices.get(week);
-    if (!previous || item.date > previous.date) weeklyChoices.set(week, item);
-  }
-
-  for (const [week, item] of weeklyChoices) {
-    const weeklyTag = `weekly-${week}`;
-    if (dryRun) continue;
-    const result = spawnImpl(
-      "docker",
-      [
-        "buildx",
-        "imagetools",
-        "create",
-        "--prefer-index=false",
-        "--tag",
-        `${repository}:${weeklyTag}`,
-        `${repository}:${item.tag}`,
-      ],
-      { stdio: "inherit", timeout: requestTimeoutMs },
-    );
-    if (result.status !== 0)
-      throw new Error(`Failed to promote ${item.tag} to ${weeklyTag}`);
-  }
-
-  list = await versions();
-  for (const [week, item] of weeklyChoices) {
-    const weeklyTag = `weekly-${week}`;
-    const selected = list.find((version) => version.id === item.versionId);
-    if (!selected || !tagsOf(selected).includes(item.tag))
-      throw new Error(`Weekly source changed: ${item.tag}`);
-    if (dryRun) {
-      for (const version of list)
-        version.metadata.container.tags = tagsOf(version).filter(
-          (tag) => tag !== weeklyTag,
-        );
-      selected.metadata.container.tags.push(weeklyTag);
-    } else {
-      const target = list.filter((version) =>
-        tagsOf(version).includes(weeklyTag),
-      );
+    for (const source of tagsOf(version)) {
+      const date = parseDateTag(source);
+      if (!date) continue;
+      const tag = weeklyTag(date);
       if (
-        target.length !== 1 ||
-        target[0].id !== item.versionId ||
-        target[0].name !== selected.name
+        tag >= periodTags[0] ||
+        existingTags.has(tag) ||
+        today >= periodTagExpiry(tag)
       )
-        throw new Error(
-          `Weekly alias ${weeklyTag} does not reference verified source ${item.tag}`,
-        );
+        continue;
+      const selected = weeklyRecovery.get(tag);
+      if (
+        !selected ||
+        source > selected.source ||
+        (source === selected.source && version.id < selected.versionId)
+      )
+        weeklyRecovery.set(tag, {
+          tag,
+          source,
+          versionId: version.id,
+          digest: version.name,
+        });
     }
   }
-  const selectedDates = new Set(
-    [...weeklyChoices.values()].map((item) => item.tag),
-  );
+  for (const { digest } of weeklyRecovery.values()) heldDigests.add(digest);
+
   const candidates = [];
   for (const version of list) {
+    if (heldDigests.has(version.name)) continue;
     const tags = tagsOf(version);
     const versionAge = versionAgeDays(version);
     if (tags.length === 0) {
@@ -464,28 +435,18 @@ export async function runGhcrRetention({
       continue;
     }
 
-    const unknown = tags.some(
-      (tag) =>
-        tag !== "latest" && !parseDateTag(tag) && weeklyAge(tag) === null,
-    );
-    if (unknown) continue;
-    let protectedVersion = tags.includes("latest");
-    for (const tag of tags) {
+    const protectedVersion = tags.some((tag) => {
       const date = parseDateTag(tag);
-      if (date) {
-        const age = ageDays(date);
-        if (
-          age <= 14 ||
-          (age >= 15 && age <= 90 && selectedDates.has(tag)) ||
-          (age > 14 &&
-            (versionAge === null || versionAge <= onDemandRetentionDays))
-        )
-          protectedVersion = true;
-        continue;
-      }
-      const age = weeklyAge(tag);
-      if (age !== null && age <= 90) protectedVersion = true;
-    }
+      if (date)
+        return (
+          ageDays(date) <= 14 ||
+          versionAge === null ||
+          versionAge <= onDemandRetentionDays
+        );
+      // Latest and unknown tags protect the version as well.
+      const expiry = periodTagExpiry(tag);
+      return !expiry || today < expiry;
+    });
     if (protectedVersion) continue;
     candidates.push({ version, kind: "base" });
   }
@@ -585,15 +546,11 @@ export async function runGhcrRetention({
   log({
     event: "retention_plan",
     dryRun,
+    weeklyRecovery: [...weeklyRecovery.values()],
     candidates: planned.map(({ version, kind }) => ({
       versionId: version.id,
       tags: tagsOf(version),
       kind,
-    })),
-    weekly: [...weeklyChoices].map(([week, item]) => ({
-      tag: `weekly-${week}`,
-      source: item.tag,
-      versionId: item.versionId,
     })),
   });
   let deleted = 0,
@@ -615,7 +572,6 @@ export async function runGhcrRetention({
     dryRun,
     plannedVersions: planned.length,
     alreadyAbsentVersions: alreadyAbsent,
-    weeklyAliases: weeklyChoices.size,
     deletedVersions: deleted,
     deletedUntaggedVersions: deletedUntagged,
     deletedLegacyRuntimeVersions: deletedLegacyRuntimes,
@@ -628,7 +584,8 @@ export async function runGhcrRetention({
 }
 
 if (isMainModule(import.meta.url)) {
-  runGhcrRetention().catch((error) => {
+  const { read } = periodPinStore({ token: process.env.GITHUB_TOKEN });
+  runGhcrRetention({ readPeriodPin: read }).catch((error) => {
     console.error(
       JSON.stringify({
         event: "retention_failed",

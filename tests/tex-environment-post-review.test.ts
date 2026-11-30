@@ -12,7 +12,7 @@ describe("post-review TeX environment regressions", () => {
     expect(tagStatus).toContain("process.env.GITHUB_TOKEN");
     expect(tagStatus).toContain("AbortSignal.timeout");
     expect(tagStatus).toContain("X-GitHub-Api-Version");
-    expect(retention).toContain('"--prefer-index=false"');
+    expect(retention).toContain('`${repository}@${version.name}`');
     expect(retention).toContain("GHCR_PURGE_LEGACY_RUNTIMES");
     expect(retention).toContain("if (!purgeLegacyRuntimes) continue");
     const daily = read(".github/workflows/renderer-image-daily.yml");

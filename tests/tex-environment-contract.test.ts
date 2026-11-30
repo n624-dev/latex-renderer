@@ -36,7 +36,7 @@ describe("managed TeX Live image pipeline", () => {
     expect(workflow).not.toContain("packages: write");
     expect(workflow).toContain("push: false");
     expect(workflow).toContain("ci-validate-texlive-base.sh");
-    expect(retention).toContain('"--prefer-index=false"');
+    expect(retention).not.toContain('"create",');
 
     expect(baseDockerfile).toContain(
       'jp.n624.latex-renderer.base-kind="texlive-only-v1"',

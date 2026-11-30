@@ -411,7 +411,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write # Create the immutable Git references for period pins.
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -420,7 +420,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "26.13.0"
-      - name: Promote latest only after both native anonymous pulls
+      - name: Advance latest and pin missing period tags after both native anonymous pulls
         env:
           IMAGE_DIGEST: ${{ needs.publish-index.outputs.digest }}
           SNAPSHOT_DATE: ${{ needs.validate-source.outputs.date }}
@@ -469,6 +469,7 @@ jobs:
       - name: Verify and perform registry retention
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GHCR_PUBLICATION_DIGEST: ${{ needs.publish-index.outputs.digest }}
           GHCR_PURGE_LEGACY_RUNTIMES: ${{ github.event_name == 'schedule' || inputs.purge_legacy_runtimes == true }}
         run: node deploy/scripts/ghcr-retention.mjs
       - name: Clear registry login

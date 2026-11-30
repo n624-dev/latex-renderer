@@ -29,15 +29,14 @@ function fixture(
       "removed" | "404-present" | "404-absent" | "204-present" | "403" | "lag";
     list?: Version[];
     permission?: number;
-    promote?: boolean;
     onRead?: (list: Version[], count: number) => void;
   } = {},
 ) {
   const list = structuredClone(
     options.list ?? [
       version(1, ["latest", "2026-09-29"]),
-      version(2, ["2026-08-26"]),
-      version(5, ["2026-08-30"]),
+      version(2, ["2026-06-28"]),
+      version(5, ["2026-08-30", "weekly-2026-W35"]),
     ],
   );
   let reads = 0,
@@ -77,20 +76,7 @@ function fixture(
       );
     return Promise.resolve(new Response(JSON.stringify(list)));
   });
-  const spawnImpl = vi.fn((_command: string, args: string[]) => {
-    const weekly = args[5]?.split(":").at(-1),
-      source = args[6]?.split(":").at(-1);
-    if (options.promote !== false && weekly && source) {
-      for (const v of list)
-        v.metadata.container.tags = v.metadata.container.tags.filter(
-          (t) => t !== weekly,
-        );
-      list
-        .find((v) => v.metadata.container.tags.includes(source))
-        ?.metadata.container.tags.push(weekly);
-    }
-    return { status: 0 };
-  });
+  const spawnImpl = vi.fn(() => ({ status: 0 }));
   const readManifestImpl = vi
     .fn<(digest: string) => Promise<unknown>>()
     .mockResolvedValue(manifest);
@@ -252,14 +238,14 @@ describe("verified GHCR retention", () => {
   it("rechecks the whole inventory after a retry before DELETE", async () => {
     const f = fixture({
       onRead: (list, count) => {
-        if (count === 3) list.push(version(9, ["new-index"]));
+        if (count === 2) list.push(version(9, ["new-index"]));
       },
     });
     const original = f.fetchImpl.getMockImplementation();
     if (!original) throw new Error("Missing fixture transport");
     let reads = 0;
     f.fetchImpl.mockImplementation((input, init) => {
-      if (requestUrl(input).includes("state=active") && ++reads === 3)
+      if (requestUrl(input).includes("state=active") && ++reads === 2)
         return Promise.reject(transportError());
       return original(input, init);
     });
@@ -406,33 +392,151 @@ describe("verified GHCR retention", () => {
       expect(f.spawnImpl).not.toHaveBeenCalled();
     },
   );
-  it("verifies weekly promotion before deleting the previous source", async () => {
+  it("never promotes date tags during maintenance and preserves existing fixed tags", async () => {
     const f = fixture({
       list: [
         version(1, ["latest", "2026-09-29"]),
         version(2, ["2026-09-14", "weekly-2026-W38"]),
         version(5, ["2026-09-15"]),
+        version(6, ["2026-02-01", "monthly-2026-02"]),
       ],
     });
     expect(await runGhcrRetention(f.config)).toMatchObject({
       deletedVersions: 1,
     });
-    expect(f.list.find((v) => v.id === 5)?.metadata.container.tags).toContain(
-      "weekly-2026-W38",
-    );
-    expect(f.list.find((v) => v.id === 2)).toBeUndefined();
+    expect(f.list).toEqual([
+      version(1, ["latest", "2026-09-29"]),
+      version(2, ["2026-09-14", "weekly-2026-W38"]),
+      version(6, ["2026-02-01", "monthly-2026-02"]),
+    ]);
+    expect(f.spawnImpl).not.toHaveBeenCalled();
   });
-  it("stops on docker success without actual weekly tag movement", async () => {
-    const f = fixture({ promote: false });
-    await expect(runGhcrRetention(f.config)).rejects.toThrow(
-      "does not reference verified source",
+  it("retains Daily, Weekly and Monthly through their UTC expiry boundaries", async () => {
+    const f = fixture({
+      list: [
+        version(1, ["2027-03-15"]),
+        version(2, ["2027-03-14"]),
+        version(3, ["2026-12-28", "weekly-2026-W53"]),
+        version(4, ["weekly-2026-W52"]),
+        version(5, ["monthly-2026-04"]),
+        version(6, ["monthly-2026-03"]),
+        version(7, [
+          "monthly-2026-02",
+          "weekly-2027-W10",
+          "weekly-2027-W11",
+          "weekly-2027-W13",
+        ]),
+      ],
+    });
+    const config = { ...f.config, now: new Date("2027-03-28T23:59:59Z") };
+    expect(await runGhcrRetention(config)).toMatchObject({
+      deletedVersions: 2,
+    });
+    expect(f.list.map(({ id }) => id)).toEqual([1, 2, 3, 5, 7]);
+
+    config.now = new Date("2027-03-29T00:00:00Z");
+    expect(await runGhcrRetention(config)).toMatchObject({
+      deletedVersions: 2,
+    });
+    expect(f.list.map(({ id }) => id)).toEqual([1, 5, 7]);
+
+    config.now = new Date("2027-04-01T00:00:00Z");
+    expect(await runGhcrRetention(config)).toMatchObject({
+      deletedVersions: 2,
+    });
+    expect(f.list.map(({ id }) => id)).toEqual([7]);
+  });
+  it("retains one recovery source for an unpinned pre-cutover week in the December 14 dry run", async () => {
+    const f = fixture({
+      list: Array.from({ length: 7 }, (_, i) =>
+        version(i + 1, [`2026-11-${23 + i}`]),
+      ),
+    });
+    const config = { ...f.config, now: new Date("2026-12-14T12:00:00Z") };
+    expect(
+      await runGhcrRetention({
+        ...config,
+        env: { ...config.env, GHCR_DRY_RUN: "true" },
+      }),
+    ).toMatchObject({ plannedVersions: 6, deletedVersions: 0 });
+    expect(f.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "retention_plan",
+        weeklyRecovery: [
+          {
+            tag: "weekly-2026-W48",
+            source: "2026-11-29",
+            versionId: 7,
+            digest: digest(7),
+          },
+        ],
+      }),
     );
+    expect(f.spawnImpl).not.toHaveBeenCalled();
+    expect(deleteCalls(f)).toHaveLength(0);
+
+    await runGhcrRetention(config);
+    expect(f.list).toEqual([version(7, ["2026-11-29"])]);
+    expect(
+      await runGhcrRetention({
+        ...config,
+        now: new Date("2027-02-21T00:00:00Z"),
+      }),
+    ).toMatchObject({ deletedVersions: 0 });
+    expect(
+      await runGhcrRetention({
+        ...config,
+        now: new Date("2027-02-22T00:00:00Z"),
+      }),
+    ).toMatchObject({ deletedVersions: 1 });
+  });
+  it("protects the recorded current period digest while its registry tag is missing", async () => {
+    const f = fixture({
+      list: [version(1, ["2026-06-27"]), version(2, ["2026-06-28"])],
+    });
+    await runGhcrRetention({
+      ...f.config,
+      readPeriodPin: (tag) =>
+        Promise.resolve(tag === "monthly-2026-09" ? digest(1) : null),
+    });
+    expect(f.list.map(({ id }) => id)).toEqual([1]);
+  });
+  it("protects the publication and reachable children when package tags lag", async () => {
+    const f = fixture({
+      list: [
+        version(1, ["2026-06-27"]),
+        version(2, ["2026-06-28"]),
+        version(3, []),
+      ],
+    });
+    f.readManifestImpl.mockResolvedValueOnce({
+      schemaVersion: 2,
+      mediaType: "application/vnd.oci.image.index.v1+json",
+      manifests: [{ digest: digest(3) }],
+    });
+    const config = {
+      ...f.config,
+      env: { ...f.config.env, GHCR_PUBLICATION_DIGEST: digest(1) },
+    };
+    expect(await runGhcrRetention(config)).toMatchObject({
+      deletedVersions: 1,
+    });
+    expect(f.list.map(({ id }) => id)).toEqual([1, 3]);
+  });
+  it("defers deletion when a just-published digest is missing from the inventory", async () => {
+    const f = fixture();
+    await expect(
+      runGhcrRetention({
+        ...f.config,
+        env: { ...f.config.env, GHCR_PUBLICATION_DIGEST: digest(9) },
+      }),
+    ).rejects.toThrow("Published Base missing from GHCR inventory");
     expect(deleteCalls(f)).toHaveLength(0);
   });
   it("stops when a deletion candidate gains a protected tag", async () => {
     const f = fixture({
       onRead: (list, count) => {
-        if (count === 3)
+        if (count === 2)
           list.find((v) => v.id === 2)?.metadata.container.tags.push("saved");
       },
     });
@@ -444,7 +548,7 @@ describe("verified GHCR retention", () => {
   it("replans if a new retained index appears after reference checks", async () => {
     const f = fixture({
       onRead: (list, count) => {
-        if (count === 3) list.push(version(9, ["new-retained-index"]));
+        if (count === 2) list.push(version(9, ["new-retained-index"]));
       },
     });
     await expect(runGhcrRetention(f.config)).rejects.toThrow(
@@ -482,7 +586,7 @@ describe("verified GHCR retention", () => {
       list: [
         version(1, ["latest"]),
         version(2, ["2026-08-26"]),
-        version(5, ["2026-08-30"]),
+        version(5, ["2026-08-30", "weekly-2026-W35"]),
         version(3, [`runtime-v1-2026-09-05-${"a".repeat(32)}`]),
       ],
     });
@@ -635,9 +739,14 @@ describe("verified GHCR retention", () => {
       f.log.mock.calls.some(([r]) => r.event === "retention_complete"),
     ).toBe(false);
   });
-  it("preserves malformed weekly names as unknown tags", async () => {
+  it("preserves malformed period names as unknown tags", async () => {
     const f = fixture({
-      list: [version(1, ["latest"]), version(2, ["weekly-2026-W00"])],
+      list: [
+        version(1, ["latest"]),
+        version(2, ["weekly-2026-W00"]),
+        version(3, ["weekly-2025-W53"]),
+        version(4, ["monthly-2025-13"]),
+      ],
     });
     expect(await runGhcrRetention(f.config)).toMatchObject({
       deletedVersions: 0,
@@ -691,6 +800,7 @@ describe("verified GHCR retention", () => {
     { GHCR_REPOSITORY: "ghcr.io/other/image" },
     { GHCR_OWNER_TYPE: "other" },
     { GHCR_REQUEST_TIMEOUT_SECONDS: "0" },
+    { GHCR_PUBLICATION_DIGEST: "invalid" },
   ])("rejects invalid configuration %j before requests", async (env) => {
     const f = fixture();
     await expect(

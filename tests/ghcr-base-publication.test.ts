@@ -16,6 +16,8 @@ import {
   nativeBaseDigest,
   planBase,
   promoteBase,
+  periodPinStore,
+  type PeriodPins,
   publicationIndex,
   publishBase,
   registryClient,
@@ -119,18 +121,98 @@ function fixture() {
   };
 }
 
+function pinApiFixture() {
+  const root = "https://api.github.com/repos/n624-dev/latex-renderer/git/";
+  const refs = new Map<string, string>();
+  const tags = new Map<
+    string,
+    { tag: string; message: string; object: { type: string } }
+  >();
+  let hidden: string | null = null;
+  const fetchImpl: typeof fetch = (input, init) => {
+    if (typeof input !== "string" || !input.startsWith(root))
+      throw new Error("Unexpected pin request");
+    const path = input.slice(root.length);
+    const body = JSON.parse(
+      typeof init?.body === "string" ? init.body : "{}",
+    ) as Record<string, string>;
+    if (
+      init?.method === "POST" &&
+      path === "tags" &&
+      body.tag &&
+      body.message
+    ) {
+      const sha = hash(JSON.stringify(body)).slice(-40);
+      tags.set(sha, {
+        tag: body.tag,
+        message: body.message,
+        object: { type: "commit" },
+      });
+      return Promise.resolve(Response.json({ sha }, { status: 201 }));
+    }
+    if (init?.method === "POST" && path === "refs" && body.ref && body.sha) {
+      if (refs.has(body.ref))
+        return Promise.resolve(new Response(null, { status: 422 }));
+      refs.set(body.ref, body.sha);
+      return Promise.resolve(
+        Response.json(
+          { ref: body.ref, object: { type: "tag", sha: body.sha } },
+          { status: 201 },
+        ),
+      );
+    }
+    if (init?.method === "GET" && path.startsWith("ref/")) {
+      const ref = `refs/${path.slice(4)}`;
+      const sha = refs.get(ref);
+      if (!sha || (hidden && ref.endsWith(`/${hidden}`)))
+        return Promise.resolve(new Response(null, { status: 404 }));
+      return Promise.resolve(
+        Response.json({ ref, object: { type: "tag", sha } }),
+      );
+    }
+    if (init?.method === "GET" && path.startsWith("tags/")) {
+      const sha = path.slice(5);
+      const record = tags.get(sha);
+      if (record) return Promise.resolve(Response.json({ sha, ...record }));
+    }
+    throw new Error("Unexpected pin operation");
+  };
+  return {
+    refs,
+    hide: (tag: string | null) => {
+      hidden = tag;
+    },
+    connect: () =>
+      periodPinStore({ token: "fixture", commit: pin.commit, fetchImpl }),
+  };
+}
+
 describe("immutable dual-native Base publication", () => {
+  const now = () => new Date("2026-12-01T00:00:00Z");
+  const weekly = "weekly-2026-W49";
+  const monthly = "monthly-2026-12";
+
   function promotionFixture() {
     const base = fixture();
     const bytes = publicationIndex(receipts(), pin);
     const index = remote(bytes);
     base.documents.set(index.digest, bytes);
     base.documents.set(pin.date, bytes);
-    return { ...base, index, pause: vi.fn(() => Promise.resolve()) };
+    const choices = new Map<string, string>();
+    const pins: PeriodPins = {
+      read: (tag) => Promise.resolve(choices.get(tag) ?? null),
+      claim: (tag, digest) => {
+        const chosen = choices.get(tag) ?? digest;
+        choices.set(tag, chosen);
+        return Promise.resolve(chosen);
+      },
+    };
+    return { ...base, index, pins, pause: vi.fn(() => Promise.resolve()) };
   }
 
   it("confirms a delayed latest update without writing the tag again", async () => {
-    const { registry, manifest, index, put, pause } = promotionFixture();
+    const { registry, manifest, index, put, pins, pause, documents } =
+      promotionFixture();
     const previous = remote(
       JSON.stringify({
         ...index.manifest,
@@ -141,13 +223,19 @@ describe("immutable dual-native Base publication", () => {
       .mockResolvedValueOnce(index)
       .mockResolvedValueOnce(index)
       .mockResolvedValueOnce(previous)
+      .mockResolvedValueOnce(previous)
+      .mockResolvedValueOnce(previous)
       .mockResolvedValueOnce(null);
+    documents.set(weekly, previous.bytes);
+    documents.set(monthly, previous.bytes);
     await expect(
-      promoteBase(index.digest, pin.date, registry, pause),
+      promoteBase(index.digest, pin.date, registry, pins, pause, now),
     ).resolves.toBeUndefined();
     expect(manifest.mock.calls.map(([reference]) => reference)).toEqual([
       index.digest,
       pin.date,
+      weekly,
+      monthly,
       "latest",
       "latest",
       "latest",
@@ -157,7 +245,7 @@ describe("immutable dual-native Base publication", () => {
   });
 
   it("fails after six reads if latest keeps returning a different digest", async () => {
-    const { registry, manifest, index, put, pause, documents } =
+    const { registry, manifest, index, put, pins, pause, documents } =
       promotionFixture();
     const previous = remote(
       JSON.stringify({
@@ -169,11 +257,13 @@ describe("immutable dual-native Base publication", () => {
       Promise.resolve(
         reference === "latest"
           ? previous
-          : remote(documents.get(reference) ?? ""),
+          : documents.has(reference)
+            ? remote(documents.get(reference) ?? "")
+            : null,
       ),
     );
     await expect(
-      promoteBase(index.digest, pin.date, registry, pause),
+      promoteBase(index.digest, pin.date, registry, pins, pause),
     ).rejects.toThrow("not confirmed after 6 reads");
     expect(
       manifest.mock.calls.filter(([reference]) => reference === "latest"),
@@ -183,27 +273,219 @@ describe("immutable dual-native Base publication", () => {
   });
 
   it("keeps manifest integrity errors fatal during latest confirmation", async () => {
-    const { registry, manifest, index, put, pause } = promotionFixture();
+    const { registry, manifest, index, put, pins, pause } = promotionFixture();
     manifest
       .mockResolvedValueOnce(index)
       .mockResolvedValueOnce(index)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(new Error("Registry manifest digest mismatch"));
     await expect(
-      promoteBase(index.digest, pin.date, registry, pause),
+      promoteBase(index.digest, pin.date, registry, pins, pause),
     ).rejects.toThrow("Registry manifest digest mismatch");
-    expect(manifest).toHaveBeenCalledTimes(3);
+    expect(manifest).toHaveBeenCalledTimes(5);
     expect(pause).not.toHaveBeenCalled();
     expect(put).toHaveBeenCalledOnce();
   });
 
   it("refuses to promote if the immutable date no longer points to the verified digest", async () => {
-    const { registry, index, put, pause, documents } = promotionFixture();
+    const { registry, index, put, pins, pause, documents } = promotionFixture();
     documents.delete(pin.date);
     await expect(
-      promoteBase(index.digest, pin.date, registry, pause),
+      promoteBase(index.digest, pin.date, registry, pins, pause),
     ).rejects.toThrow("Dated Base identity changed before promotion");
     expect(put).not.toHaveBeenCalled();
     expect(pause).not.toHaveBeenCalled();
+  });
+
+  it("pins the first verified digest and keeps it across reruns and newer Daily publications", async () => {
+    const { registry, index, put, pins, pause, documents } = promotionFixture();
+    await promoteBase(index.digest, pin.date, registry, pins, pause, now);
+    expect(put.mock.calls).toEqual([
+      ["latest", index.bytes],
+      [weekly, index.bytes],
+      [monthly, index.bytes],
+    ]);
+
+    const next = remote(
+      JSON.stringify({ ...index.manifest, annotations: { fixture: "next" } }),
+    );
+    const nextDate = "2026-12-02";
+    documents.set(nextDate, next.bytes);
+    documents.set(next.digest, next.bytes);
+    put.mockClear();
+    await promoteBase(index.digest, pin.date, registry, pins, pause, now);
+    await promoteBase(
+      next.digest,
+      nextDate,
+      registry,
+      pins,
+      pause,
+      () => new Date(`${nextDate}T00:00:00Z`),
+    );
+    expect(put.mock.calls).toEqual([
+      ["latest", index.bytes],
+      ["latest", next.bytes],
+    ]);
+    expect(documents.get(weekly)).toBe(index.bytes);
+    expect(documents.get(monthly)).toBe(index.bytes);
+  });
+
+  it("uses the recorded choices after latest publication fails before either period write", async () => {
+    const { registry, index, put, pins, pause, documents } = promotionFixture();
+    const next = remote(
+      JSON.stringify({ ...index.manifest, annotations: { fixture: "next" } }),
+    );
+    const nextDate = "2026-12-03";
+    documents.set(nextDate, next.bytes);
+    documents.set(next.digest, next.bytes);
+    put.mockRejectedValueOnce(new Error("Registry write failed"));
+    await expect(
+      promoteBase(index.digest, pin.date, registry, pins, pause, now),
+    ).rejects.toThrow("write failed");
+    expect(documents.has(weekly)).toBe(false);
+    expect(documents.has(monthly)).toBe(false);
+
+    await promoteBase(
+      next.digest,
+      nextDate,
+      registry,
+      pins,
+      pause,
+      () => new Date(`${nextDate}T00:00:00Z`),
+    );
+    expect(documents.get("latest")).toBe(next.bytes);
+    expect(documents.get(weekly)).toBe(index.bytes);
+    expect(documents.get(monthly)).toBe(index.bytes);
+    expect(documents.has("monthly-2026-10")).toBe(false);
+  });
+
+  it.each([weekly, monthly])(
+    "replays %s with the original digest after a lost reply and stale 404",
+    async (tag) => {
+      const { registry, manifest, index, put, pause, documents } =
+        promotionFixture();
+      const api = pinApiFixture();
+      let lostReply = false;
+      put.mockImplementation((name, bytes) => {
+        expect(api.refs.size).toBe(2);
+        documents.set(name, bytes);
+        if (name === tag && !lostReply) {
+          lostReply = true;
+          return Promise.reject(new Error("Registry reply lost"));
+        }
+        return Promise.resolve();
+      });
+      await expect(
+        promoteBase(
+          index.digest,
+          pin.date,
+          registry,
+          api.connect(),
+          pause,
+          now,
+        ),
+      ).rejects.toThrow("Registry reply lost");
+      expect(documents.get(tag)).toBe(index.bytes);
+
+      const newer = remote(
+        JSON.stringify({
+          ...index.manifest,
+          annotations: { fixture: "newer" },
+        }),
+      );
+      const newerDate = "2026-12-02";
+      documents.set(newerDate, newer.bytes);
+      documents.set(newer.digest, newer.bytes);
+      const get = manifest.getMockImplementation();
+      if (!get) throw new Error("Missing registry fixture");
+      let stale = true;
+      manifest.mockImplementation((reference) => {
+        if (reference === tag && stale) {
+          stale = false;
+          return Promise.resolve(null);
+        }
+        return get(reference);
+      });
+
+      await promoteBase(
+        newer.digest,
+        newerDate,
+        registry,
+        api.connect(),
+        pause,
+        now,
+      );
+
+      expect(stale).toBe(false);
+      expect(put.mock.calls.filter(([name]) => name === tag)).toEqual([
+        [tag, index.bytes],
+        [tag, index.bytes],
+      ]);
+      expect(documents.get(tag)).toBe(index.bytes);
+      expect(documents.get("latest")).toBe(newer.bytes);
+      expect(api.refs.size).toBe(2);
+    },
+  );
+
+  it("stops before registry writes when a pin conflict is still unreadable", async () => {
+    const { registry, index, put, pause } = promotionFixture();
+    const api = pinApiFixture();
+    await api.connect().claim(weekly, receipt("amd64").imageId);
+    api.hide(weekly);
+    await expect(
+      promoteBase(index.digest, pin.date, registry, api.connect(), pause, now),
+    ).rejects.toThrow("HTTP 422");
+    expect(put).not.toHaveBeenCalled();
+    api.hide(null);
+    expect(await api.connect().read(weekly)).toBe(receipt("amd64").imageId);
+  });
+
+  it("fails when an acknowledged period write resolves to a different digest", async () => {
+    const { registry, index, put, pins, pause, documents } = promotionFixture();
+    const other = JSON.stringify({
+      ...index.manifest,
+      annotations: { fixture: "other" },
+    });
+    put.mockImplementation((tag, bytes) => {
+      documents.set(tag, tag === weekly ? other : bytes);
+      return Promise.resolve();
+    });
+    await expect(
+      promoteBase(index.digest, pin.date, registry, pins, pause, now),
+    ).rejects.toThrow(`${weekly} promotion digest not confirmed`);
+    expect(put.mock.calls).toEqual([
+      ["latest", index.bytes],
+      [weekly, index.bytes],
+    ]);
+  });
+
+  it("preserves existing legacy Weekly tags and pins the reused Base across UTC period boundaries", async () => {
+    const { registry, index, put, pins, pause, documents } = promotionFixture();
+    const legacy = documents.get(receipt("amd64").manifest.digest);
+    if (!legacy) throw new Error("Missing legacy fixture");
+    documents.set("weekly-2026-W52", legacy);
+    for (const at of [
+      "2026-12-27T23:59:59Z",
+      "2026-12-28T00:00:00Z",
+      "2027-01-01T00:00:00Z",
+      "2027-01-04T00:00:00Z",
+    ])
+      await promoteBase(
+        index.digest,
+        pin.date,
+        registry,
+        pins,
+        pause,
+        () => new Date(at),
+      );
+    expect(put.mock.calls.filter(([tag]) => tag !== "latest")).toEqual([
+      [monthly, index.bytes],
+      ["weekly-2026-W53", index.bytes],
+      ["monthly-2027-01", index.bytes],
+      ["weekly-2027-W01", index.bytes],
+    ]);
+    expect(documents.get("weekly-2026-W52")).toBe(legacy);
   });
 
   it.each(["amd64", "arm64"] as const)(
@@ -484,6 +766,45 @@ describe("bounded registry metadata transport", () => {
       ),
     ).rejects.toThrow("date");
   });
+  it.each(["weekly-2026-W53", "monthly-2027-01"])(
+    "reads and writes a fixed tag %s with the verified index bytes and media type",
+    async (tag) => {
+      const index = JSON.parse(publicationIndex(receipts(), pin)) as Manifest;
+      index.mediaType =
+        "application/vnd.docker.distribution.manifest.list.v2+json";
+      const bytes = JSON.stringify(index);
+      const digest = hash(bytes);
+      const fetchImpl = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ token: "fixture" }))
+        .mockResolvedValueOnce(new Response(null, { status: 404 }))
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 201,
+            headers: { "docker-content-digest": digest },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(bytes, { headers: { "docker-content-digest": digest } }),
+        );
+      const registry = registryClient({
+        fetchImpl,
+        actor: "fixture",
+        token: "fixture",
+      });
+      expect(await registry.manifest(tag)).toBeNull();
+      await registry.put(tag, bytes);
+      expect(await registry.manifest(tag)).toMatchObject({ digest, bytes });
+      const [url, request] = fetchImpl.mock.calls[2] ?? [];
+      expect(url).toBe(
+        `https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests/${tag}`,
+      );
+      expect(request).toMatchObject({ method: "PUT", body: bytes });
+      expect(request?.headers).toMatchObject({
+        "Content-Type": index.mediaType,
+      });
+    },
+  );
   it("follows a signed GHCR config CDN URL without forwarding registry credentials", async () => {
     const bytes = JSON.stringify(config("arm64"));
     const fetchImpl = vi
@@ -563,7 +884,8 @@ describe.skipIf(process.platform === "win32")(
         writeFileSync(
           join(bin, "skopeo"),
           `#!${process.execPath}
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+import fs from 'node:fs';
+import path from 'node:path';
 fs.appendFileSync(process.env.FIXTURE_TRACE,JSON.stringify(process.argv.slice(2))+'\\n');
 if(['copy-failed','enospc'].includes(process.env.FIXTURE_MODE)) {process.stderr.write(process.env.FIXTURE_MODE==='enospc'?'ENOSPC':'copy failed');process.exit(1);}
 const target=process.argv.at(-1).slice(4);fs.mkdirSync(target,{recursive:true});
@@ -656,6 +978,27 @@ it("separates native validation, immutable publication, anonymous pulls and late
   expect(daily).toContain("needs: [validate-source, build-and-publish]");
   expect(daily).toContain(
     "needs: [validate-source, publish-index, verify-public]",
+  );
+  expect(daily).toMatch(
+    /^concurrency:\s+group: renderer-image-daily\s+cancel-in-progress: false$/m,
+  );
+  const promotion = daily.slice(
+    daily.indexOf("  promote-latest:"),
+    daily.indexOf("  registry-maintenance:"),
+  );
+  expect(promotion).toContain(
+    "needs: [validate-source, publish-index, verify-public]",
+  );
+  expect(promotion).toContain(
+    "github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule'",
+  );
+  expect(promotion).toContain(
+    'ghcr-base-publication.mjs promote "$IMAGE_DIGEST"',
+  );
+  const maintenance = daily.slice(daily.indexOf("  registry-maintenance:"));
+  expect(maintenance).not.toContain("ghcr-base-publication.mjs");
+  expect(maintenance).toContain(
+    "GHCR_PUBLICATION_DIGEST: ${{ needs.publish-index.outputs.digest }}",
   );
   expect(daily).toContain("architecture: [amd64, arm64]");
   expect(daily).toContain("ubuntu-24.04-arm");

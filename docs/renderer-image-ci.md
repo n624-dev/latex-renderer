@@ -4,8 +4,15 @@
 
 Registry Runtime support (`runtime-v1-*`) has ended; current hosts build Runtime
 locally from verified Base. Daily retention removes unsupported legacy versions
-first, by default. Keep recent daily Base, weekly Base, `latest`, unknown/mixed tags and
-the bounded on-demand hold. This does not delete VPS snapshots or backups.
+first, by default. It keeps Daily through day 14, Weekly through day 90 from the
+ISO week's Monday, and Monthly until the first day of that month the following
+year. It also protects `latest`, unknown/mixed tags and the bounded on-demand
+hold. Dates use the registry retention calendar in UTC.
+
+Retention deletes GHCR versions by digest once all their tags and references
+allow deletion. A digest pin is usable for as long as the registry retains that
+version. Local Runtime, the TeX Live CI mirror and VPS backups have their own
+retention policies.
 
 Deletion requires package Admin for this repository in **Manage Actions access**,
 not just registry push/Write. CLI classic tokens need `read:packages` and
@@ -14,7 +21,6 @@ reading deleted inventory does not prove Admin, so every DELETE still logs its
 status and must be verified against an active list.
 An HTTP 404 never counts as a newly deleted version. Remaining versions after
 three bounded checks fail the job, and retention errors are not hidden by daily.
-Weekly tag promotion is verified before deleting the previous weekly source.
 Untagged manifests reachable from retained indexes/subjects are preserved.
 
 For cleanup without any image build/publication, manually dispatch
@@ -22,8 +28,15 @@ For cleanup without any image build/publication, manually dispatch
 `maintenance_only=true`, and `purge_legacy_runtimes=true`. Source checks still run,
 and the same workflow concurrency group serializes publication and retention.
 The default `maintenance_only=false` keeps ordinary daily validation/publication.
-Locally, `GHCR_DRY_RUN=true` plans retention without DELETE or tag promotion;
-its weekly changes are hypothetical until a real run verifies the aliases.
+Locally, `GHCR_DRY_RUN=true` plans retention without DELETE. Maintenance only
+reads existing tags and never promotes a date tag.
+For a completed ISO week still within the 90-day window with Daily images and
+no Weekly tag, retention holds the newest dated source. This covers the
+cutover from the delayed Weekly policy. Dry runs report the source tag and
+digest under `weeklyRecovery`. A separate one-time migration can verify the
+candidate, publish the missing Weekly tag, then confirm that the tag resolves
+to the verified digest. The hold ends when the Weekly tag is visible in the
+inventory or the week expires.
 The diagnostic `GHCR_PURGE_LEGACY_RUNTIMES=false` override is not a compatibility
 support guarantee. Public versions over GitHub's download deletion limit must
 not be forcibly removed. Version counts do not measure shared-layer GiB savings.
@@ -325,9 +338,20 @@ and reuses that Base rather than overwriting it. If no Base was published, the
 next attempt cold-builds it. Failed/unvalidated builds are not published as
 checkpoints. This deliberately favors correctness over faster failed retries.
 
-The public `latest` alias is changed only after validation, dated publication
-and an anonymous digest-qualified pull/Base test succeed. A failure before
-promotion leaves `latest` unchanged. Existing immutable dates are never replaced.
+Scheduled runs and publishing dispatches with `texlive_date=latest` promote
+the Base after validation, dated publication and anonymous digest-qualified
+pull/Base tests on both native architectures succeed. After confirming
+`latest`, the publisher creates any missing `weekly-YYYY-Www` and
+`monthly-YYYY-MM` tags for the current UTC periods. Before writing to GHCR,
+the promotion job records each choice in a create-only GitHub annotated tag
+reference under `refs/tags/ghcr-period/`. The annotation holds the verified
+Base digest and survives a failed workflow run. If a GHCR write commits but
+its reply is lost, the next run uses that same digest even if GHCR reports
+the period tag missing. Retention protects the recorded digests for the current
+periods while their public tags are pending. A reused snapshot is eligible
+after fresh validation. Existing fixed tags, including pre-migration Weekly
+tags, keep their digests. Historical Weekly recovery depends on the versions
+still available in the registry.
 
 ## Disk lifecycle and evidence
 
