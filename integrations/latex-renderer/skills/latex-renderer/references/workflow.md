@@ -11,7 +11,10 @@ Use one interface for a task; do not mix direct REST calls with CLI/MCP state. A
 - Existing job: use `n624-latex jobs get <job-id>` and `n624-latex jobs download <job-id>`.
 - Cancellation and deletion change server state. Only perform them after the user explicitly requests the action.
 
-For a CLI installation that exposes the legacy command, use `latex-render` in place of `n624-latex`. If local waiting ends after a server Job was accepted, use its ID with `get_render_status` or `n624-latex jobs get <job-id>` to resume.
+For a CLI installation that exposes the legacy command, use `latex-render` in place of `n624-latex`.
+
+- Choose a fresh `idempotencyKey` for each new Job in `render_project`, `create_render_job`, or `render_project_revision`. CLI `render` and `projects render` use `--idempotency-key`. If admission is uncertain, replay the same operation with the same inputs and key within 24 hours of submission. The error includes the submission key, including when the client generated it.
+- If the error gives a `jobId`, check it with `get_render_status` or `n624-latex jobs get <job-id>` on the same Renderer connection. The `lastStatus` field is the last observed status and is null if no status was read. If the connection can submit a saved revision but cannot read Job status, replay `render_project_revision` with the returned `projectId`, `revisionId`, and `idempotencyKey`. Resume artifact retrieval with `download_render_artifacts` or `n624-latex jobs download <job-id>`.
 
 On a compatible server, use `check_document_requirements` before rendering. For an owned Job, use `get_render_diagnostics` and `read_render_log` to inspect a failure. Use `retry_render` to queue a new Job with the same Source, or `retry_svg_render` with an idempotency key to retry only SVG conversion and preserve the PDF.
 

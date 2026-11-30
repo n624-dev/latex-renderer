@@ -713,9 +713,9 @@ function registerProjectTools(
       outputSchema: renderProjectRevisionOutputSchema,
       annotations: mutate,
     },
-    ({ projectId, revisionId: id, idempotencyKey }) =>
+    ({ projectId, revisionId: id, idempotencyKey }, { mcpReq: { signal } }) =>
       runTool("render_project_revision", () =>
-        operations.renderProjectRevision(projectId, id, idempotencyKey),
+        operations.renderProjectRevision(projectId, id, idempotencyKey, signal),
       ),
   );
 }
@@ -740,15 +740,14 @@ async function runTool(
 function shortSummary(output: McpToolOutput): string {
   if (!output.success) {
     const error = output.error;
-    if (error && (error.code === "USER_STORAGE_QUOTA" || error.details))
-      return storageQuotaSummary(error);
-    const summary = `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`;
-    if (error?.jobId)
-      return `${summary} The server Job was not canceled by this client. Call get_render_status with jobId ${error.jobId} (last observed status: ${error.lastStatus ?? "unknown"}).`;
+    const quota = error && (error.code === "USER_STORAGE_QUOTA" || error.details);
+    const summary = quota
+      ? storageQuotaSummary(error)
+      : `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`;
     const recovery = renderRecoveryMessage(error);
-    return error && recovery
-      ? `${summary} ${error.message} ${recovery}`
-      : summary;
+    if (error?.jobId && !error.admissionUncertain)
+      return `${summary} The server Job was not canceled by this client. ${recovery}`;
+    return recovery ? `${summary} ${recovery}` : summary;
   }
   switch (output.operation) {
     case "list_projects":

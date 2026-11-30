@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   readFile,
+  readdir,
   rm,
   writeFile,
   mkdir,
@@ -121,14 +122,57 @@ describe("client core", () => {
       (await compileProjectPdf(failed, "main.tex", { projectRoot: root })).job
         .status,
     ).toBe("failed");
-    const corrupted = new FakeClient([job("succeeded")]);
+    const jobId = `job_${"5".repeat(32)}`;
+    const corrupted = new FakeClient([{ ...job("succeeded"), id: jobId }]);
+    corrupted.createSourceJob = () =>
+      Promise.resolve({
+        jobId,
+        jobTicket: "job-ticket-fixture",
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      });
     corrupted.download = async (_url, _ticket, path) =>
       writeFile(path, "corrupt");
     await expect(
       compileProjectPdf(corrupted, "main.tex", { projectRoot: root }),
-    ).rejects.toThrow("advertised size and SHA256");
+    ).rejects.toMatchObject({
+      code: "ARTIFACT_INTEGRITY_ERROR",
+      details: { jobId, lastStatus: "succeeded" },
+    });
     expect(await readFile(destination, "utf8")).toBe("prior PDF");
   });
+
+  it.each([
+    ["ENOSPC", "There is not enough disk space to save the PDF."],
+    ["EACCES", "Permission to save the PDF was denied."],
+  ])("keeps Job recovery and explains a PDF write failure with %s", async (code, message) => {
+    const root = await temporaryRoot();
+    await writeFile(join(root, "main.tex"), "document");
+    const destination = join(root, "main.pdf");
+    await writeFile(destination, "prior PDF");
+    const jobId = `job_${"6".repeat(32)}`;
+    const client = new FakeClient([{ ...job("succeeded"), id: jobId }]);
+    client.createSourceJob = () => Promise.resolve({
+      jobId,
+      jobTicket: "private-job-ticket",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    client.download = async (_url, _ticket, path) => {
+      await writeFile(path, "partial PDF");
+      throw Object.assign(new Error(`write ${path}`), { code, path });
+    };
+    const failure = await compileProjectPdf(client, "main.tex", { projectRoot: root })
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      code: "PDF_PUBLICATION_FAILED",
+      message: expect.stringContaining(message) as unknown,
+      details: { jobId, lastStatus: "succeeded" },
+    });
+    expect(failure).not.toHaveProperty("details.path");
+    expect((failure as Error).message).not.toContain(root);
+    expect(await readFile(destination, "utf8")).toBe("prior PDF");
+    expect((await readdir(root)).sort()).toEqual(["main.pdf", "main.tex"]);
+  });
+
   it("renews an expired ticket between artifacts without restarting the publication", async () => {
     const root = await temporaryRoot();
     const complete = job("succeeded");

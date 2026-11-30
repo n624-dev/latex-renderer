@@ -50,6 +50,7 @@ export async function sourcePipelineFixture(
   overrides: Partial<ResourceLimits> = {},
   options: {
     lazyPreviews?: boolean;
+    renderScopes?: readonly RenderApiScope[];
     authoringScopes?: readonly RenderApiScope[];
     maxUserStorageBytes?: number;
     inProcess?: boolean;
@@ -153,8 +154,7 @@ export async function sourcePipelineFixture(
           secretHash: key.secretHash,
           pepperId: key.pepperId,
           scopes: [
-            "render:create",
-            "render:read:own",
+            ...(options.renderScopes ?? ["render:create", "render:read:own"]),
             ...(options.authoringScopes ?? []),
           ],
           createdAt: timestamp,
@@ -295,13 +295,19 @@ export async function sourcePipelineFixture(
       const route = gatewayRoute(path, request.method);
       // The real public ingress sends large transfers/status straight to the
       // Renderer API; only small JSON requests use the shared gateway core.
-      if (route === undefined)
-        return fetch(
+      if (route === undefined) {
+        const response = await fetch(
           new Request(new URL(path + url.search, rendererOrigin), request),
           {
             redirect: "error",
           },
         );
+        if (options.dropGatewayReply?.(request, response.status)) {
+          await response.body?.cancel();
+          throw new Error("Fixture dropped the gateway reply");
+        }
+        return response;
+      }
       if (typeof route === "string")
         return Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 });
       const response = await proxyGatewayJson({

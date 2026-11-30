@@ -5,7 +5,6 @@ import { Writable } from "node:stream";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
 import { RendererClient } from "@latex-renderer/api-client";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import {
@@ -22,6 +21,7 @@ import {
   requestJobAction,
   retryJob,
   retrySvgJob,
+  submitProjectRevisionRender,
   uploadProjectSource,
   withClientOperationDeadline,
   type ClientCoreEvent,
@@ -667,13 +667,17 @@ projects
       revisionId: string,
       options: { svg?: boolean; idempotencyKey?: string },
     ) => {
-      const result = await (
-        await configuredClient()
-      ).renderProjectRevision(
-        projectId,
-        revisionId,
-        options.idempotencyKey ?? randomUUID(),
-        options.svg ? ["pdf", "svg"] : undefined,
+      const result = await runLocalRenderOperation(async (signal) =>
+        submitProjectRevisionRender(
+          await configuredClient(),
+          projectId,
+          revisionId,
+          {
+            idempotencyKey: options.idempotencyKey,
+            ...(options.svg ? { outputs: ["pdf", "svg"] } : {}),
+            signal,
+          },
+        ),
       );
       emitSuccess(
         "projects.render",
@@ -838,7 +842,11 @@ if (publicCommand && userArgs[0] === "admin") {
           error: normalized,
         });
       } else if (!(error instanceof CommanderError)) {
-        const recovery = renderRecoveryMessage(renderFailureRecovery(error));
+        const profile = activeProfile() ?? process.env.LATEX_RENDER_PROFILE;
+        const recovery = renderRecoveryMessage(
+          renderFailureRecovery(error),
+          profile ? `${commandName} --profile ${profile}` : commandName,
+        );
         const quota = quotaDiagnostic(error);
         process.stderr.write(
           `${commandName}: ${error instanceof Error ? humanDiagnostic(error.message) : humanDiagnostic("Unknown error")}\n`,
@@ -936,18 +944,7 @@ function emitRenderFailure(result: RenderProjectResult): void {
     );
 }
 
-function normalizeError(error: unknown): {
-  code: string;
-  message: string;
-  status?: number;
-  jobId?: string;
-  lastStatus?: string | null;
-  admissionUncertain?: true;
-  idempotencyKey?: string;
-  sourceId?: string;
-  retryOfJobId?: string;
-  details?: ReturnType<typeof quotaDiagnostic>;
-} {
+function normalizeError(error: unknown) {
   if (error instanceof AppError)
     return {
       code: error.code,

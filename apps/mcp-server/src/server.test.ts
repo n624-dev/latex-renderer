@@ -1455,6 +1455,98 @@ describe("local MCP v2", () => {
       }
     },
   );
+
+  it("returns the Job ID and replay key from an incomplete revision admission reply", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({
+        jobId,
+        jobTicket: "private-job-ticket",
+        internalPath: "/private/source.zip",
+      }),
+    );
+    try {
+      const client = new RendererClient("https://renderer.example.test", secret);
+      const connection = await connect(
+        createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
+      );
+      const result = asRecord(
+        await connection.request("tools/call", {
+          name: "render_project_revision",
+          arguments: { projectId, revisionId },
+        }),
+      );
+      const sentKey = new Headers(fetch.mock.calls[0]?.[1]?.headers)
+        .get("Idempotency-Key");
+      expect(sentKey).toMatch(/^[a-f0-9-]{36}$/);
+      expect(result).toMatchObject({
+        isError: true,
+        structuredContent: {
+          error: {
+            code: "INVALID_RESPONSE",
+            admissionUncertain: true,
+            idempotencyKey: sentKey,
+            projectId,
+            revisionId,
+            jobId,
+            lastStatus: null,
+          },
+        },
+      });
+      const text = asRecordArray(result.content)[0]?.text;
+      expect(text).toContain(`get_render_status with jobId ${jobId}`);
+      expect(text).toContain(`idempotencyKey ${sentKey}`);
+      expect(JSON.stringify(result)).not.toMatch(
+        /private-job-ticket|\/private\/source\.zip/,
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("keeps the accepted revision Job ID when the first status read times out", async () => {
+    let notifyStatusRead!: (signal: AbortSignal | null | undefined) => void;
+    const statusRead = new Promise<AbortSignal | null | undefined>((resolve) => {
+      notifyStatusRead = resolve;
+    });
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({
+        jobId,
+        projectId,
+        revisionId,
+        jobTicket: "private-job-ticket",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }))
+      .mockImplementationOnce((_url, init) => {
+        notifyStatusRead(init?.signal);
+        return new Promise<Response>(() => {});
+      });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const client = new RendererClient("https://renderer.example.test", secret);
+      const connection = await connect(createMcpOperations({
+        clientFactory: () => Promise.resolve(client),
+        renderTimeoutMs: 1_000,
+      }));
+      const response = connection.request("tools/call", {
+        name: "render_project_revision",
+        arguments: { projectId, revisionId },
+      });
+      const signal = await statusRead;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(signal?.aborted).toBe(true);
+      expect(await response).toMatchObject({
+        isError: true,
+        structuredContent: {
+          error: { code: "CLIENT_OPERATION_TIMEOUT", jobId, lastStatus: null },
+        },
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      fetch.mockRestore();
+    }
+  });
 });
 
 async function connect(value: McpOperations): Promise<McpConnection> {
