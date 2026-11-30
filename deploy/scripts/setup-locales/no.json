@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Gjeldende miljøinnstillinger",
+  "redacted": "Skjult",
+  "retentionReduced": "Den nye policyen kan føre til at eksisterende data utløper eller slettes tidligere.",
   "optionalChatGptConnection": "Koble til ChatGPT (valgfritt)",
   "enableChatGptFromTerminal": "Kjør denne kommandoen på serveren for å aktivere tilkoblingen:",
   "skipChatGptConnection": "Hopp over foreløpig",

@@ -241,7 +241,9 @@ describe("real server-settings Web flow", () => {
     ).toEqual({ local: 0, session: 0 });
     expect(
       await f.page
-        .locator("#limits input:not([id^='setting-backupPreflight.'])")
+        .locator(
+          "#limits input:not([id^='setting-backupPreflight.'], [id^='setting-operator.'])",
+        )
         .count(),
     ).toBe(Object.keys(model().runtime.limits).length);
     expect(
@@ -753,6 +755,16 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
     "admin system config reset max_queue_length",
   );
   await queue.fill("42");
+  const inventory = f.page.getByText("環境設定の実効値", { exact: true });
+  await inventory.click();
+  expect(await inventory.locator("..").textContent()).toContain(
+    "MAX_QUEUE_LENGTH (renderer.env) · 35 · SQLite",
+  );
+  const history = f.page.locator(
+    "[id='setting-operator.jobHistoryRetentionDays']",
+  );
+  await history.locator("xpath=ancestor::details").locator("summary").click();
+  await history.fill("25");
   await f.page
     .getByRole("button", { name: "変更内容を確認", exact: true })
     .click();
@@ -760,6 +772,9 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
   const summary = await f.page.locator("#summary").textContent();
   expect(summary).toContain("100 count → 42 count");
   expect(summary).toContain("35 count");
+  expect(summary).toContain("30 days → 25 days");
+  expect(summary).toContain("既存のデータ");
+  expect(preview.mock.calls[0]?.[0].operator?.jobHistoryRetentionDays).toBe(25);
   expect(summary).not.toContain("2048 MiB");
   expect(preview.mock.calls[0]?.[0].runtime.limits).toEqual({
     ...model().runtime.limits,

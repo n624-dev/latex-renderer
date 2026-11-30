@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Impostazioni effettive dell’ambiente",
+  "redacted": "Nascosto",
+  "retentionReduced": "La nuova politica può far scadere o eliminare prima i dati esistenti.",
   "optionalChatGptConnection": "Collega ChatGPT (facoltativo)",
   "enableChatGptFromTerminal": "Per attivare la connessione, esegui questo comando sul server:",
   "skipChatGptConnection": "Salta per ora",

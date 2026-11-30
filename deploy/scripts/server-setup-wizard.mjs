@@ -159,8 +159,8 @@ export function wizardSettings(state) {
     settings?.configuredEnvironment,
   ).map((item) => {
     const { name } = item;
-    const [label, description] = definitions[name] ?? [name, ""];
-    const group = name.startsWith("backup") ? "runtime" : name.split(".")[0];
+    const [label, description] = definitions[name] ?? [item.environment ?? name, item.description ?? ""];
+    const group = /^(backup|operator\.)/.test(name) ? "runtime" : name.split(".")[0];
     return {
       ...item,
       ...(name === "ingress.lanHttps.provider.keylessFallback" &&

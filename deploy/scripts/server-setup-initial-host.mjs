@@ -1,3 +1,5 @@
+import { readSettingsInventory } from "./server-settings-inventory.mjs";
+import { importOperatorSettings, operatorSettingsEnvironment } from "../../packages/server-setup-core/src/operator-settings.mjs";
 import { readSetupRuntimeOverrides } from "./server-setup-state.mjs";
 import {
   controlService,
@@ -277,7 +279,14 @@ export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
       ADMIN_API_ENABLED: "true",
       ADMIN_UI_ENABLED: "true",
     }))
-      env.set(key, value);
+      if (!env.has(key)) env.set(key, value);
+  if (kind === "ingress") {
+    const previousPolicy = new Map(operatorSettingsEnvironment(importOperatorSettings(contents)));
+    for (const [key, value] of operatorSettingsEnvironment(review.operator)) {
+      if (previousPolicy.get(key) === value) env.delete(key);
+      else env.set(key, value);
+    }
+  }
   const lines = (kind === "ingress" ? contents.split("\n") : []).filter(
     (line) => {
       const key = /^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1];
@@ -291,7 +300,8 @@ export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
     },
   );
   while (lines.at(-1) === "") lines.pop();
-  for (const [key, value] of env) lines.push(`${key}=${value}`);
+  for (const [key, value] of env)
+    if (value !== null) lines.push(`${key}=${value}`);
   const result = `${lines.join("\n")}\n`;
   importServerSetupReview(result);
   if (kind === "ingress" && backupScheduleChanged(contents, result))
@@ -1621,20 +1631,16 @@ export async function createInitialServerSetupHost(
           ? importServerSetupReview(await store.read(store.slot("environment")))
           : initialServerSetupDefaults(process.env.N624_INITIAL_RUNTIME);
     },
-    ...(kind === "ingress"
-      ? {
-          settings: async () => {
-            const contents = await store.read(store.slot("environment"));
-            const current = importServerSetupReview(contents);
-            return {
-              overrides: await readSetupRuntimeOverrides(
-                current.runtime.limits,
-              ),
-              configuredEnvironment: [...parseEnvironmentFile(contents).keys()],
-            };
-          },
-        }
-      : {}),
+    settings: async () => {
+      const contents = kind === "ingress" ? await store.read(store.slot("environment")) : null;
+      return {
+        inventory: await readSettingsInventory(contents, gid),
+        ...(contents === null ? {} : {
+          overrides: await readSetupRuntimeOverrides(importServerSetupReview(contents).runtime.limits),
+          configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(([, key]) => key),
+        }),
+      };
+    },
     inspect,
     ...(kind === "ingress"
       ? createIngressSetupWizard(inspect, applyConfirmed)

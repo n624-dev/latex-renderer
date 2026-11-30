@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Voimassa olevat ympäristöasetukset",
+  "redacted": "Piilotettu",
+  "retentionReduced": "Uusi käytäntö voi vanhentaa tai poistaa olemassa olevat tiedot aiemmin.",
   "optionalChatGptConnection": "Yhdistä ChatGPT (valinnainen)",
   "enableChatGptFromTerminal": "Ota yhteys käyttöön suorittamalla tämä komento palvelimella:",
   "skipChatGptConnection": "Ohita toistaiseksi",

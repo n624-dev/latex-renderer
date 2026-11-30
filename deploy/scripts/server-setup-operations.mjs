@@ -1,3 +1,4 @@
+import { readSettingsInventory } from "./server-settings-inventory.mjs";
 import { readFile } from "node:fs/promises";
 import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
@@ -120,14 +121,15 @@ export async function recoverSetupOperation() {
   return { recovered: false };
 }
 
-export async function readSetupHost() {
-  const { store } = createAuthenticationChangeHost();
+export async function readSetupHost({ includeInventory = false } = {}) {
+  const { store, gid } = createAuthenticationChangeHost();
   const contents = await store.environment();
   const current = importServerSetupReview(contents);
   if (current.runtime.databasePath !== setupDatabasePath)
     throw new Error("Server setup requires the existing managed database path");
   return {
     current,
+    ...(includeInventory ? { inventory: await readSettingsInventory(contents, gid) } : {}),
     overrides: await readSetupRuntimeOverrides(current.runtime.limits),
     configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(
       ([, name]) => name,
@@ -247,8 +249,8 @@ export function createExistingSetupWizardHost(
     apply = applySetupOperation,
     requireIdle = requireSetupIdle,
     settings = async () => {
-      const { overrides, configuredEnvironment } = await readSetupHost();
-      return { overrides, configuredEnvironment };
+      const { overrides, configuredEnvironment, inventory } = await readSetupHost({ includeInventory: true });
+      return { overrides, configuredEnvironment, inventory };
     },
   } = {},
 ) {

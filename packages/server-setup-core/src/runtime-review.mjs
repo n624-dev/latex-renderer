@@ -1,4 +1,11 @@
 import {
+  importOperatorSettings,
+  OPERATOR_SETTINGS,
+  operatorSettingValues,
+  operatorSettingsEnvironment,
+  validateOperatorSettings,
+} from "./operator-settings.mjs";
+import {
   importServerIdleReview,
   validateServerIdleReview,
   serverIdleReviewEnvironment,
@@ -204,6 +211,7 @@ export function validateServerSetupReview(input) {
     "idle",
     "backupSchedule",
     "backupPreflight",
+    "operator",
   ]);
   if (model.format !== 4)
     throw new Error("Server setup review requires format 4");
@@ -211,6 +219,9 @@ export function validateServerSetupReview(input) {
     format: 4,
     deployment: validateServerSetupDeploymentReview(model.deployment),
     runtime: validateServerRuntimeReview(model.runtime),
+    ...(Object.hasOwn(model, "operator")
+      ? { operator: validateOperatorSettings(profileRecord(model.operator, "operator settings", Object.keys(OPERATOR_SETTINGS))) }
+      : {}),
     ...(Object.hasOwn(model, "idle")
       ? { idle: validateServerIdleReview(model.idle) }
       : {}),
@@ -224,6 +235,7 @@ export function validateServerSetupReview(input) {
 }
 export function importServerSetupReview(contents) {
   const backupSchedule = importBackupSchedule(contents);
+  const operator = importOperatorSettings(contents);
   const backupPreflight = backupPreflightFromEnvironment(
     parseEnvironmentFile(contents),
   );
@@ -231,6 +243,7 @@ export function importServerSetupReview(contents) {
     format: 4,
     deployment: importServerSetupDeploymentReview(contents),
     runtime: importServerRuntimeReview(contents),
+    ...(Object.keys(operator).length ? { operator } : {}),
     ...(Object.values(SERVER_IDLE_SETTINGS).some(([key]) =>
       contents.split("\n").some((line) => line.startsWith(key + "=")),
     )
@@ -250,6 +263,7 @@ export function serverSetupReviewEnvironment(input) {
       ? [[BACKUP_SCHEDULE_KEY, model.backupSchedule]]
       : []),
     ...backupPreflightEnvironment(model.backupPreflight),
+    ...operatorSettingsEnvironment(model.operator).filter(([, value]) => value !== null),
   ]);
 }
 
@@ -272,6 +286,7 @@ export function sameServerSetupReview(before, after) {
       format: review.format,
       runtime: review.runtime,
       idle: review.idle ?? idle,
+      operator: operatorSettingValues({ ...left.operator, ...review.operator }),
       backupSchedule: review.backupSchedule ?? backupSchedule,
       backupPreflight: { ...backupPreflight, ...review.backupPreflight },
       deployment: {

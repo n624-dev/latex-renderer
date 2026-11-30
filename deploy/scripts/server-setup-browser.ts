@@ -5,6 +5,7 @@ import type {
   ServerSetupReview,
   ServerSetupSession,
   ServerSetupSettingValue,
+  SetupHostSettings,
   SetupOwnerRequest,
   lanHttpsInterfaceChoices,
   setupSettingsDiff,
@@ -43,6 +44,7 @@ type Status = Pick<
   "scope" | "review"
 > & {
   fields?: Field[];
+  inventory?: SetupHostSettings["inventory"];
   reuseTls?: boolean;
 };
 type Preview = Pick<
@@ -673,6 +675,17 @@ function installSetup() {
         for (const item of advanced) setting(details, item);
       }
     }
+    if (state.inventory?.length) {
+      const details = add(containers.runtime, "details");
+      add(details, "summary", t("environmentInventory"));
+      const list = add(details, "ul");
+      for (const row of state.inventory) {
+        const scopes = Object.entries(row.changes).map(([channel, values]) =>
+          `${channel.toUpperCase()} ${values.join(", ") || "—"}`).join(" / ");
+        add(list, "li", [`${row.environment} (${row.file})`, row.secret ? t("redacted") : format(undefined, row.effective),
+          row.source, `${t("defaultValue")} ${format(undefined, row.default)}`, scopes, t(row.reason)].join(" · "));
+      }
+    }
     sync();
   }
   el("setup-auth").addEventListener("change", () => {
@@ -713,10 +726,13 @@ function installSetup() {
             name === "publicOrigin" &&
             controls.get(name)?.input.dataset.edited) ||
           (name === terms && controls.get(name)?.input.dataset.edited)) &&
-        value != null
+        (value != null || item.default === null)
       )
-        values[name] = value;
-      if (item.host !== null && value === null && controls.has(name))
+        values[name] = value ?? null;
+      if (
+        item.host !== null && value === null &&
+        item.default !== null && controls.has(name)
+      )
         throw new Error(t("invalidSettings"));
     }
     if (
@@ -777,6 +793,7 @@ function installSetup() {
             ? format(field, item.after)
             : `${format(field, item.before)} → ${format(field, item.after)}`,
         );
+        if (item.retentionReduced) add(row, "p", t("retentionReduced"));
         if (item.shadowed && field) {
           add(
             row,

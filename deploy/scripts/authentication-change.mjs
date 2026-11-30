@@ -1,3 +1,7 @@
+import {
+  operatorSettingsEnvironment,
+  operatorSettingValues,
+} from "../../packages/server-setup-core/src/operator-settings.mjs";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import {
@@ -66,15 +70,18 @@ export function serverSetupConsumerUnits(contents) {
     : cloudflareServerSetupUnits;
 }
 export const serverSetupManagerUnits = setupManagerUnits;
+const workerOrHttpPolicy = new Set([
+  "sourceTreeMaxBytes", "sourceTreeUserMaxBytes", "sourceTreeTtlSeconds",
+  "draftWorkCacheBytes", "draftPreviewSupersedeAfterSeconds",
+  "artifactRetentionHours", "relayClockSkewMs", "adminApiWriteEnabled",
+]);
+
 export function serverSetupChangeUnits(before, after) {
   const preflight = (contents) => ({
     ...DEFAULT_BACKUP_PREFLIGHT,
     ...backupPreflightFromEnvironment(parseEnvironmentFile(contents)),
   });
-  if (
-    backupScheduleChanged(before, after) ||
-    JSON.stringify(preflight(before)) !== JSON.stringify(preflight(after))
-  ) {
+  if (before !== after) {
     const previous = importServerSetupReview(before);
     const target = importServerSetupReview(after);
     if (
@@ -82,6 +89,11 @@ export function serverSetupChangeUnits(before, after) {
         ...target,
         backupSchedule: previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
         backupPreflight: preflight(before),
+        operator: {
+          ...target.operator,
+          ...Object.fromEntries(Object.entries(operatorSettingValues(previous.operator))
+            .filter(([name]) => !workerOrHttpPolicy.has(name))),
+        },
       })
     )
       return [];
@@ -239,6 +251,11 @@ export function serverSetupChangeReview(
     review.deployment.authentication,
   );
   const values = serverRuntimeReviewEnvironment(review.runtime);
+  const currentPolicy = operatorSettingValues(previous.operator);
+  const policyChanges = Object.fromEntries(
+    Object.entries(review.operator ?? {}).filter(([name, value]) => value !== currentPolicy[name]),
+  );
+  for (const entry of operatorSettingsEnvironment(policyChanges)) values.set(...entry);
   const previousPreflight = new Map(
     backupPreflightEnvironment({
       ...DEFAULT_BACKUP_PREFLIGHT,
@@ -268,7 +285,8 @@ export function serverSetupChangeReview(
     .split("\n")
     .filter((line) => !values.has(/^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1]));
   while (lines.at(-1) === "") lines.pop();
-  for (const [key, value] of values) lines.push(`${key}=${value}`);
+  for (const [key, value] of values)
+    if (value !== null) lines.push(`${key}=${value}`);
   const after =
     unchanged && !preserveLegacyRendering ? contents : `${lines.join("\n")}\n`;
   importServerSetupReview(after);

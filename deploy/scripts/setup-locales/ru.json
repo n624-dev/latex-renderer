@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Действующие настройки среды",
+  "redacted": "Скрыто",
+  "retentionReduced": "Из-за новой политики существующие данные могут устареть или быть удалены раньше.",
   "optionalChatGptConnection": "Подключить ChatGPT (необязательно)",
   "enableChatGptFromTerminal": "Чтобы включить подключение, выполните эту команду на сервере:",
   "skipChatGptConnection": "Пропустить",

@@ -1,5 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { importServerSetupReview } from "../packages/server-setup-core/src/index.mjs";
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
+import {
+  serverSetupChangeReview,
+  serverSetupChangeUnits,
+} from "../deploy/scripts/authentication-change.mjs";
+import {
+  setupEnvironmentInventory,
+  supplementalInventory,
+} from "../deploy/scripts/server-settings-inventory.mjs";
+import { describe, expect, it, vi } from "vitest";
+import {
+  importServerSetupReview,
+  patchServerSetupReview,
+  setupSettingsDiff,
+} from "../packages/server-setup-core/src/index.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
 
 const before = [
@@ -84,4 +99,174 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
       ).toThrow();
     },
   );
+});
+
+describe("effective setup environment inventory", () => {
+  it("covers the four managed deployment templates and never serializes credentials or unknown values", () => {
+    const inventory = setupEnvironmentInventory(
+      importServerSetupReview(before),
+      {
+        configuredEnvironment: [
+          "ARTIFACT_RETENTION_HOURS",
+          "ADMIN_API_WRITE_ENABLED",
+        ],
+        overrides: { MAX_QUEUE_LENGTH: 15 },
+        inventory: supplementalInventory({
+          "renderer.env": {
+            OIDC_CLIENT_SECRET_FILE: "/private/fixture-secret",
+            UPDATE_LOG_RETENTION_DAYS: "14",
+            FIXTURE_UNKNOWN: "unexpected-value",
+          },
+          "update-manager.env": { UPDATE_LOG_RETENTION_DAYS: "21" },
+          "deployment.env": { CLOUDFLARE_API_TOKEN: "fixture-secret" },
+        }),
+      },
+    );
+    for (const file of [
+      ".env.example",
+      "deploy/renderer-io.env.example",
+      "deploy/update-manager.env.example",
+      "deploy/deployment.env.example",
+    ]) {
+      const contents = readFileSync(
+        new URL(`../${file}`, import.meta.url),
+        "utf8",
+      );
+      for (const [, key] of contents.matchAll(/^(?:# )?([A-Z][A-Z0-9_]+)=/gm))
+        expect(
+          inventory.some((row) => row.environment === key),
+          key,
+        ).toBe(true);
+    }
+    expect(inventory).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          environment: "MAX_QUEUE_LENGTH",
+          effective: 15,
+          source: "SQLite",
+        }),
+        expect.objectContaining({
+          environment: "UPDATE_LOG_RETENTION_DAYS",
+          default: 7,
+          effective: 14,
+          source: "renderer.env",
+        }),
+        expect.objectContaining({
+          environment: "ARTIFACT_RETENTION_HOURS",
+          default: 24,
+          effective: 72,
+          source: "renderer.env",
+        }),
+        expect.objectContaining({
+          environment: "DRAFT_PREVIEW_RETENTION_HOURS",
+          effective: 72,
+          source: "ARTIFACT_RETENTION_HOURS",
+        }),
+        expect.objectContaining({
+          environment: "ADMIN_API_WRITE_ENABLED",
+          effective: false,
+          changes: {
+            web: ["initial", "existing", "ingress"],
+            cui: ["initial", "existing", "ingress"],
+            cli: ["initial", "existing", "ingress"],
+          },
+        }),
+        expect.objectContaining({
+          environment: "ADMIN_UI_ENABLED",
+          changes: { web: [], cui: [], cli: [] },
+        }),
+      ]),
+    );
+    expect(JSON.stringify(inventory)).not.toMatch(
+      /fixture-secret|unexpected-value/,
+    );
+  });
+
+  it("round-trips a bounded multi-setting patch through all server scopes", () => {
+    const current = importServerSetupReview(before);
+    for (const scope of ["initial", "existing", "ingress"] as const) {
+      const candidate = patchServerSetupReview(
+        current,
+        {
+          "operator.sourceTreeMaxBytes": 16 * 1024 ** 2,
+          "operator.sourceTreeUserMaxBytes": 8 * 1024 ** 2,
+          "operator.artifactRetentionHours": 48,
+          "operator.adminApiWriteEnabled": false,
+        },
+        scope,
+      );
+      const result =
+        scope === "existing"
+          ? serverSetupChangeReview(before, candidate).after
+          : serverSetupEnvironmentFile(scope, before, candidate, 1001);
+      expect(result).toContain("ADMIN_API_WRITE_ENABLED=false\n");
+      expect(result).toContain("SOURCE_TREE_MAX_BYTES=16777216\n");
+      expect(importServerSetupReview(result).operator).toMatchObject(
+        candidate.operator ?? {},
+      );
+      // Read the generated EnvironmentFile through the Worker consumer.
+      try {
+        vi.stubEnv("RENDERER_SECCOMP_PROFILE", "/fixture/seccomp.json");
+        for (const [key, value] of Object.entries(parseEnv(result)))
+          vi.stubEnv(key, value);
+        expect(loadWorkerConfig()).toMatchObject({
+          sourceTreeMaxBytes: 16 * 1024 ** 2,
+          sourceTreeUserMaxBytes: 8 * 1024 ** 2,
+          artifactRetentionHours: 48,
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      if (scope === "existing")
+        expect(serverSetupChangeUnits(before, result)).toContain(
+          "latex-renderer-worker.service",
+        );
+      expect(setupSettingsDiff(current, candidate)).toContainEqual(
+        expect.objectContaining({
+          name: "operator.draftPreviewRetentionHours",
+          effective: 48,
+          retentionReduced: true,
+        }),
+      );
+    }
+    expect(() =>
+      patchServerSetupReview(
+        current,
+        { "operator.sourceTreeMaxBytes": 1024 },
+        "existing",
+      ),
+    ).toThrow(/SOURCE_TREE_USER_MAX_BYTES/);
+    expect(() =>
+      patchServerSetupReview(
+        current,
+        { "operator.sourceTreeTtlSeconds": 59 },
+        "existing",
+      ),
+    ).toThrow(/Invalid/);
+  });
+
+  it("removes the optional Draft override without restarting services and preserves older reviews", () => {
+    const contents = before + "DRAFT_PREVIEW_RETENTION_HOURS=12\n";
+    const current = importServerSetupReview(contents);
+    const { operator, ...older } = current;
+    expect(operator?.draftPreviewRetentionHours).toBe(12);
+    expect(serverSetupChangeReview(contents, older)).toMatchObject({
+      unchanged: true,
+      after: contents,
+    });
+    const candidate = patchServerSetupReview(
+      current,
+      { "operator.draftPreviewRetentionHours": null },
+      "existing",
+    );
+    const { after, unchanged } = serverSetupChangeReview(contents, candidate);
+    expect(unchanged).toBe(false);
+    expect(after).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
+    expect(after).toContain("PRIVATE_FIXTURE_TOKEN=opaque=fixture-only");
+    expect(
+      serverSetupEnvironmentFile("ingress", contents, candidate, 1001),
+    ).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
+    expect(serverSetupChangeUnits(contents, after)).toEqual([]);
+    expect(serverSetupChangeReview(after, candidate).unchanged).toBe(true);
+  });
 });

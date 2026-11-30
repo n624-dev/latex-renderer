@@ -434,7 +434,7 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
-  it("accepts selected memory limits and backup space reserves", async () => {
+  it("accepts selected memory limits, backup reserves and Source cache limits", async () => {
     const f = fixture();
     const answers = [
       "2",
@@ -448,6 +448,8 @@ describe("CUI adapter", () => {
       "3",
       "22",
       "4096",
+      "24",
+      "134217728",
       "",
       "4",
       "APPLY",
@@ -463,8 +465,11 @@ describe("CUI adapter", () => {
       maximumMemoryBytes: 2 * 1024 ** 3,
       maximumSwapBytes: 0,
     });
+    expect(f.preview.mock.calls[0]?.[0].operator?.sourceTreeMaxBytes).toBe(
+      134217728,
+    );
     expect(f.apply).toHaveBeenCalledOnce();
-    expect(ask).toHaveBeenCalledTimes(14);
+    expect(ask).toHaveBeenCalledTimes(16);
   });
   it.each(["APPLY", "cancel"])(
     "reviews only the selected limit and its impact before %s",

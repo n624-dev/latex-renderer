@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "Paramètres effectifs de l’environnement",
+  "redacted": "Masqué",
+  "retentionReduced": "La nouvelle politique peut faire expirer ou supprimer les données existantes plus tôt.",
   "optionalChatGptConnection": "Connecter ChatGPT (facultatif)",
   "enableChatGptFromTerminal": "Pour activer la connexion, exécutez cette commande sur le serveur :",
   "skipChatGptConnection": "Ignorer pour le moment",

@@ -1,4 +1,7 @@
 {
+  "environmentInventory": "生效的环境设置",
+  "redacted": "已隐藏",
+  "retentionReduced": "新策略可能使现有数据更早过期或被删除。",
   "optionalChatGptConnection": "连接 ChatGPT（可选）",
   "enableChatGptFromTerminal": "若要启用连接，请在服务器上运行以下命令：",
   "skipChatGptConnection": "暂时跳过",
