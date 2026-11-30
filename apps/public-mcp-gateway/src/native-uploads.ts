@@ -39,6 +39,8 @@ interface Upload {
   expiresAt: number;
   targets: Target[];
   finalizing: boolean;
+  completion?: CallToolResult;
+  rejected?: boolean;
 }
 
 function structuredReply(reply: unknown) {
@@ -52,8 +54,8 @@ function uploadProgress(reply: unknown) {
   return localUpload.safeParse(body?.success === true && isRecord(body.result) ? body.result.upload : undefined).data;
 }
 
-function refusal(message: string): { handshake: CallToolResult } {
-  return { handshake: { resultType: "complete", isError: true, content: [{ type: "text", text: message }] } };
+function refusal(message: string): CallToolResult {
+  return { resultType: "complete", isError: true, content: [{ type: "text", text: message }] };
 }
 
 function invalidState(): never {
@@ -149,7 +151,8 @@ export function createNativeUploads(options: {
     state: string | undefined,
     envelope: Record<string, unknown> | undefined,
     signal: AbortSignal,
-  ): Promise<{ handshake: CallToolResult } | { reply: unknown }> {
+    formatReply: (reply: unknown) => CallToolResult,
+  ): Promise<CallToolResult> {
     const tool = definition(name);
     const input = tool?.schema.safeParse(args).data;
     if (!tool || !input) {
@@ -179,10 +182,12 @@ export function createNativeUploads(options: {
     const argumentsHash = createHash("sha256").update(JSON.stringify([name, input])).digest("hex");
     if (state !== undefined) {
       const upload = states.get(state);
-      if (!upload || upload.expiresAt <= now() || upload.finalizing ||
+      if (!upload || upload.expiresAt <= now() || upload.rejected ||
         upload.authorization.id !== authorization.id || upload.argumentsHash !== argumentsHash ||
         !isCurrent(upload.authorization))
         invalidState();
+      if (upload.finalizing) throw new DispatchFailure("gateway_busy");
+      if (upload.completion) return upload.completion;
       if (upload.targets.some(({ stage }) => stage !== "received"))
         return refusal("The complete attachments did not arrive. Retry the upload before completing it.");
       const staged = upload.targets.map(({ local, fileName }) => ({
@@ -203,9 +208,12 @@ export function createNativeUploads(options: {
         }, signal);
         const body = structuredReply(reply);
         const status = isRecord(body?.error) ? body.error.status : undefined;
-        if (body?.success === true || status === 400 || status === 404 || status === 410 || status === 422)
-          forget(state, upload);
-        return { reply };
+        const result = formatReply(reply);
+        if (body?.success === true && result.isError !== true)
+          upload.completion = result;
+        else if (status === 400 || status === 404 || status === 410 || status === 422)
+          upload.rejected = true;
+        return result;
       } finally {
         upload.finalizing = false;
       }
@@ -213,7 +221,9 @@ export function createNativeUploads(options: {
 
     cleanup();
     if (states.size >= options.pending ||
-      [...states.values()].filter((upload) => upload.authorization.profileId === authorization.profileId).length >= options.concurrency)
+      [...states.values()].filter((upload) =>
+        !upload.completion && !upload.rejected && upload.authorization.profileId === authorization.profileId,
+      ).length >= options.concurrency)
       throw new DispatchFailure("gateway_busy");
     const targetMs = (files.length > 1 ? 75 : 20) * minute;
     if (frameChunkBytes < 1 || authorization.expiresAt - now() < targetMs + intakeMs)
@@ -223,20 +233,36 @@ export function createNativeUploads(options: {
     const upload: Upload = { authorization, argumentsHash, targetUntil: 0, expiresAt: now() + minute, targets: [], finalizing: false };
     states.set(requestState, upload);
     try {
-      for (const file of files) {
-        const digest = Buffer.from(file.digest.value, "base64url").toString("hex");
-        const local = uploadProgress(await options.dispatch.call(authorization, {
-          method: "tools/call",
-          name: "begin_source_upload",
-          arguments: { expectedBytes: file.size, sha256: digest, nativeAttachment: true },
-        }, signal));
-        if (!local || local.expectedBytes !== file.size || local.receivedBytes !== 0) {
-          forget(requestState, upload);
-          return refusal("The Renderer could not reserve attachment space. Check its upload limits, quota and version.");
-        }
+      const reservations = files.map((file) => ({
+        expectedBytes: file.size,
+        sha256: Buffer.from(file.digest.value, "base64url").toString("hex"),
+      }));
+      const single = reservations.length === 1;
+      const reply = await options.dispatch.call(authorization, {
+        method: "tools/call",
+        name: "begin_source_upload",
+        arguments: single
+          ? { ...reservations[0], nativeAttachment: true }
+          : { nativeAttachments: reservations },
+      }, signal);
+      const body = structuredReply(reply);
+      const locals = z.array(localUpload).max(10).safeParse(
+        body?.success === true && isRecord(body.result)
+          ? single ? [body.result.upload] : body.result.uploads
+          : undefined,
+      ).data;
+      if (!locals || locals.length !== files.length ||
+        locals.some((local, index) => local.expectedBytes !== files[index]?.size || local.receivedBytes !== 0)) {
+        forget(requestState, upload);
+        return refusal("The Renderer could not reserve attachment space. Check its upload limits, quota and version.");
+      }
+      for (const [index, local] of locals.entries()) {
+        const file = files[index];
+        const reservation = reservations[index];
+        if (!file || !reservation) throw new DispatchFailure("renderer_unavailable");
         upload.targets.push({
           token: randomBytes(32).toString("base64url"),
-          fileId: file.id, fileName: file.name, size: file.size, digest, local, stage: "pending",
+          fileId: file.id, fileName: file.name, size: file.size, digest: reservation.sha256, local, stage: "pending",
         });
       }
       if (states.get(requestState) !== upload || !isCurrent(authorization) ||
@@ -247,7 +273,7 @@ export function createNativeUploads(options: {
       if (upload.targets.some(({ local }) => Date.parse(local.expiresAt) < upload.expiresAt))
         throw new DispatchFailure("renderer_upgrade_required");
       for (const target of upload.targets) targets.set(target.token, { upload, target });
-      return { handshake: {
+      return {
         resultType: "upload_required", content: [], requestState,
         uploads: upload.targets.map(({ token, fileId }) => ({
           fileId,
@@ -255,7 +281,7 @@ export function createNativeUploads(options: {
           headers: { "Content-Type": octets },
           credentials: "omit",
         })),
-      } };
+      };
     } catch (error) {
       forget(requestState, upload);
       throw error;
@@ -270,21 +296,22 @@ export function createNativeUploads(options: {
     if (!match || match.upload.targetUntil <= now() || !isCurrent(match.upload.authorization))
       return new Response(null, { status: 404 });
     const { upload: { authorization }, target } = match;
-    if (target.stage !== "pending") return new Response(null, { status: 409 });
+    if (target.stage === "receiving") return new Response(null, { status: 409 });
     if (receiving >= options.concurrency) return new Response(null, { status: 503 });
     if (!request.body || request.headers.get("Content-Type") !== octets ||
       request.headers.has("Content-Encoding") ||
       request.headers.get("Content-Length") !== String(target.size))
       return new Response(null, { status: 400 });
 
+    const received = target.stage === "received";
     receiving++;
-    target.stage = "receiving";
+    if (!received) target.stage = "receiving";
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(intakeMs)]);
     const reader = request.body.getReader();
     const cancel = () => { void reader.cancel().catch(() => undefined); };
     signal.addEventListener("abort", cancel, { once: true });
     const { uploadId, maxChunkBytes } = target.local;
-    const chunk = Buffer.alloc(Math.min(frameChunkBytes, maxChunkBytes, target.size));
+    const chunk = Buffer.alloc(received ? 0 : Math.min(frameChunkBytes, maxChunkBytes, target.size));
     const hash = createHash("sha256");
     let offset = 0;
     let used = 0;
@@ -311,6 +338,10 @@ export function createNativeUploads(options: {
         if (done) break;
         if (offset + used + value.byteLength > target.size) return new Response(null, { status: 413 });
         hash.update(value);
+        if (received) {
+          offset += value.byteLength;
+          continue;
+        }
         for (let index = 0; index < value.byteLength;) {
           const count = Math.min(chunk.length - used, value.byteLength - index);
           chunk.set(value.subarray(index, index + count), used);
@@ -323,9 +354,9 @@ export function createNativeUploads(options: {
       if (offset + used !== target.size) return new Response(null, { status: 422 });
       if (hash.digest("hex") !== target.digest) return new Response(null, { status: 422 });
       // Never commit the final offset before the full body matches its digest.
-      await append();
+      if (!received) await append();
       target.stage = "received";
-      targets.delete(target.token);
+      if (!isCurrent(authorization)) return new Response(null, { status: 404 });
       return new Response(null, { status: 204 });
     } catch {
       return new Response(null, { status: 503 });

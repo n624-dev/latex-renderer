@@ -14,7 +14,7 @@ import { createReadStream } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   assertSourceWritable,
-  registerReservedSource,
+  registerReservedSourceBatch,
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
@@ -40,6 +40,11 @@ import { summarizeSource, type RemoteSourceSummary } from "./source-ingest.js";
 
 const SOURCE_UPLOAD_LEASE_MS = 60_000;
 const NATIVE_ATTACHMENT_UPLOAD_MS = 90 * 60_000;
+
+interface UploadRequest {
+  expectedBytes: number;
+  sha256: string;
+}
 
 export interface RemoteSourceUpload {
   uploadId: string;
@@ -67,6 +72,42 @@ export class RemoteSourceUploads {
   ): Promise<RemoteSourceUpload> {
     requireScope(identity.scopes, "mcp:render");
     assertSourceWritable(this.database);
+    this.validateUpload({ expectedBytes, sha256 });
+    const existing = nativeAttachment
+      ? undefined
+      : this.database.sources.findReady(identity.userId, sha256, expectedBytes, nowIso());
+    if (existing !== undefined)
+      return {
+        uploadId: existing.id,
+        sourceId: existing.id,
+        expectedBytes,
+        receivedBytes: expectedBytes,
+        expiresAt: existing.expires_at,
+        maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
+      };
+    const [upload] = await this.reserveUploads(
+      identity.userId,
+      { expectedBytes, sha256 },
+      [],
+      nativeAttachment ? NATIVE_ATTACHMENT_UPLOAD_MS : SOURCE_UPLOAD_MS,
+    );
+    return upload;
+  }
+
+  beginNativeAttachmentBatch(
+    identity: RemoteMcpIdentity,
+    inputs: readonly UploadRequest[],
+  ): Promise<RemoteSourceUpload[]> {
+    requireScope(identity.scopes, "mcp:render");
+    assertSourceWritable(this.database);
+    const [first, ...rest] = inputs;
+    if (!first || inputs.length < 2 || inputs.length > 10)
+      throw new AppError("SOURCE_UPLOAD_COUNT", "Supply between two and ten attachments", 400);
+    for (const input of inputs) this.validateUpload(input);
+    return this.reserveUploads(identity.userId, first, rest, NATIVE_ATTACHMENT_UPLOAD_MS);
+  }
+
+  private validateUpload({ expectedBytes, sha256 }: UploadRequest): void {
     if (
       !Number.isSafeInteger(expectedBytes) ||
       expectedBytes < 1 ||
@@ -83,66 +124,64 @@ export class RemoteSourceUploads {
         "Source upload SHA-256 is invalid",
         400,
       );
-    const existing = nativeAttachment
-      ? undefined
-      : this.database.sources.findReady(identity.userId, sha256, expectedBytes, nowIso());
-    if (existing !== undefined)
-      return {
-        uploadId: existing.id,
-        sourceId: existing.id,
-        expectedBytes,
-        receivedBytes: expectedBytes,
-        expiresAt: existing.expires_at,
-        maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
-      };
-    const sourceId = newId("source"),
-      timestamp = nowIso(),
-      lifetime = nativeAttachment ? NATIVE_ATTACHMENT_UPLOAD_MS : SOURCE_UPLOAD_MS,
-      expiresAt = new Date(Date.now() + lifetime).toISOString();
-    const storageKey = registerReservedSource(
+  }
+
+  private async reserveUploads(
+    ownerUserId: string,
+    first: UploadRequest,
+    rest: readonly UploadRequest[],
+    lifetime: number,
+  ): Promise<[RemoteSourceUpload, ...RemoteSourceUpload[]]> {
+    const timestamp = nowIso();
+    const expiresAt = new Date(Date.parse(timestamp) + lifetime).toISOString();
+    const reservation = ({ expectedBytes, sha256 }: UploadRequest) => ({
+      chunkUpload: true as const,
+      sourceId: newId("source"),
+      ownerUserId,
+      size: expectedBytes,
+      sha256,
+      timestamp,
+      expiresAt,
+    });
+    const head = reservation(first);
+    const tail = rest.map(reservation);
+    const reservations = [head, ...tail];
+    const storageKeys = registerReservedSourceBatch(
       this.database,
       { maxUserStorageBytes: this.maxUserStorageBytes },
-      {
-        chunkUpload: true,
-        sourceId,
-        ownerUserId: identity.userId,
-        size: expectedBytes,
-        sha256,
-        timestamp,
-        expiresAt,
-      },
+      reservations,
     );
-    const path = join(this.storageRoot, storageKey);
+    const paths = storageKeys.map((key) => join(this.storageRoot, key));
     try {
-      await mkdir(dirname(path), { recursive: true, mode: 0o770 });
-      await writeFile(path, Buffer.alloc(0), { flag: "wx", mode: 0o660 });
-      // Chunks are immutable, offset-addressed files.  They prevent a writer
-      // whose DB lease expired mid-I/O from overwriting a newer writer's bytes.
-      await mkdir(join(dirname(path), ".chunks"), { mode: 0o770 });
+      for (const path of paths) {
+        await mkdir(dirname(path), { recursive: true, mode: 0o770 });
+        await writeFile(path, Buffer.alloc(0), { flag: "wx", mode: 0o660 });
+        // Offset-addressed chunks stay immutable even if a writer loses its lease.
+        await mkdir(join(dirname(path), ".chunks"), { mode: 0o770 });
+      }
       this.database.transaction(() => {
         assertSourceWritable(this.database);
-        this.database.sources.transitionBeforeExpiry(
-          sourceId,
-          ["reserved"],
-          "uploading",
-          nowIso(),
-        );
+        const now = nowIso();
+        for (const { sourceId } of reservations)
+          this.database.sources.transitionBeforeExpiry(sourceId, ["reserved"], "uploading", now);
       });
     } catch (error) {
-      await rm(dirname(path), { recursive: true, force: true });
       this.database.transaction(() => {
-        this.database.sources.discardReservation(sourceId);
+        for (const { sourceId } of reservations)
+          this.database.sources.discardReservation(sourceId);
       });
+      await Promise.allSettled(paths.map((path) => rm(dirname(path), { recursive: true, force: true })));
       throw error;
     }
-    return {
+    const upload = ({ sourceId, size }: typeof head): RemoteSourceUpload => ({
       uploadId: sourceId,
       sourceId,
-      expectedBytes,
+      expectedBytes: size,
       receivedBytes: 0,
       expiresAt,
       maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
-    };
+    });
+    return [upload(head), ...tail.map(upload)];
   }
 
   async copyStagedAttachment(

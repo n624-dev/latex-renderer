@@ -215,6 +215,7 @@ function returnedReference(reply: ToolReply, field: string) {
 async function rendererFixture(
   resourceLimits?: ResourceLimits,
   publicMaxBytes?: number,
+  maxUserStorageBytes = 1024 ** 3,
 ) {
   const storage = await mkdtemp(join(tmpdir(), "public-mcp-renderer-"));
   const database = new RendererDatabase(":memory:");
@@ -243,7 +244,7 @@ async function rendererFixture(
       "renderer:test",
       issuer,
       100,
-      1024 ** 3,
+      maxUserStorageBytes,
       join(storage, "environment"),
       resourceLimits,
     );
@@ -497,7 +498,8 @@ describe("public gateway wire", () => {
   it.each(["https", "agent"] as const)(
     "streams native ZIP, loose files and PDF through the %s dispatch path with bound completion",
     async (kind) => {
-      await using fixture = await rendererFixture();
+      const quota = 4096;
+      await using fixture = await rendererFixture(undefined, undefined, quota);
       const { store, database } = fixture;
       const { auth } = authorization(store, kind);
       const other = store.createAuthorization(
@@ -514,10 +516,17 @@ describe("public gateway wire", () => {
       const references = new RelayReferences(key);
       let loseChunkReply = true;
       let loseFinalizeReply = true;
+      let chunksSent = 0;
+      let pdfCompletions = 0;
+      const batchReservations: unknown[] = [];
       const forward: DispatchTransport = async (input) => {
         expect(input.transport.endpoint.kind).toBe(kind);
         const reply = await fixture.gateway.forward(input);
         if (input.operation.method === "tools/call") {
+          if (input.operation.name === "upload_source_chunk") chunksSent++;
+          if (input.operation.name === "request_attached_pdf_inspection") pdfCompletions++;
+          if (input.operation.name === "begin_source_upload" && "nativeAttachments" in input.operation.arguments)
+            batchReservations.push(reply);
           if (input.operation.name === "upload_source_chunk" && loseChunkReply) {
             loseChunkReply = false;
             throw new Error("Lost reply after local chunk acceptance");
@@ -538,7 +547,7 @@ describe("public gateway wire", () => {
       let now = Date.now();
       const uploads = createNativeUploads({
         origin, store, dispatch, maxBytes: 4096, maxFrameBytes: 4224,
-        pending: 4, concurrency: 2, clock: () => now,
+        pending: 16, concurrency: 2, clock: () => now,
       });
       const mcp = createPublicMcp({
         version: "test", tokens, dispatch, references, maxRequestBytes: 8192,
@@ -641,8 +650,12 @@ describe("public gateway wire", () => {
       changed[changed.length - 1] = (changed.at(-1) ?? 0) ^ 1;
       expect(await put(url, changed)).toBe(422);
       expect(database.sources.list()[0]?.upload_received_bytes).toBeLessThan(bytes.length);
+      // Discard the first successful HTTP acknowledgement and retry the same PUT.
+      await put(url);
+      const acceptedChunks = chunksSent;
+      expect(await put(url, changed)).toBe(422);
       expect(await put(url)).toBe(204);
-      expect(await put(url)).toBe(404);
+      expect(chunksSent).toBe(acceptedChunks);
       expect(database.sources.list()).toMatchObject([{ status: "uploading", upload_received_bytes: bytes.length }]);
       // Member order and a new access token for this same grant do not change the operation.
       const reordered = {
@@ -658,7 +671,9 @@ describe("public gateway wire", () => {
       const completed = await rpc<ToolReply>(toolsCall, reordered, { bearer: renewed });
       expect(returnedReference(completed, "source")).toMatch(/^lrref_/);
       expect(database.sources.list()).toMatchObject([{ status: "ready", size: bytes.length }]);
-      expect(await rpc(toolsCall, second)).toMatchObject({ error: { code: -32602 } });
+      expect(await rpc(toolsCall, second, { bearer: renewed })).toEqual(completed);
+      expect(await put(url)).toBe(204);
+      expect(chunksSent).toBe(acceptedChunks);
 
       const invalidZip = Buffer.alloc(bytes.length);
       const invalidParams = {
@@ -701,7 +716,30 @@ describe("public gateway wire", () => {
       expect(await rpc(toolsCall, {
         ...loose, arguments: { ...loose.arguments, files: [loose.arguments.files[0], loose.arguments.files[0]] },
       })).toMatchObject({ result: { isError: true } });
+      // There is room for the first file alone. The second reservation must
+      // fail without leaving the first reservation counted against the user.
+      const used = database.jobs.storageUsageForUser(fixture.userId);
+      const identity = { userId: fixture.userId, scopes: ["mcp:render"] } as const;
+      const filler = await fixture.renders.beginSourceUpload(
+        identity, quota - used - tex.length - sty.length, "1".repeat(64),
+      );
+      const blocker = await fixture.renders.beginSourceUpload(
+        identity, sty.length, "2".repeat(64),
+      );
+      const beforeBatch = database.sources.list();
+      const beforeDirectories = await readdir(join(fixture.storage, "sources"));
+      expect(await rpc(toolsCall, loose)).toMatchObject({ result: { isError: true } });
+      expect(batchReservations).toHaveLength(1);
+      expect(batchReservations[0]).toMatchObject({
+        result: { structuredContent: { error: { code: "USER_STORAGE_QUOTA" } } },
+      });
+      expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(quota - tex.length);
+      expect(database.sources.list()).toEqual(beforeBatch);
+      expect(await readdir(join(fixture.storage, "sources"))).toEqual(beforeDirectories);
+      database.sources.discardReservation(blocker.uploadId);
       const batch = await rpc<Handshake>(toolsCall, loose);
+      expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(quota);
+      database.sources.discardReservation(filler.uploadId);
       expect(batch.result.uploads).toMatchObject([{ fileId: "tex" }, { fileId: "style" }]);
       const batchSecond = { ...loose, requestState: batch.result.requestState };
       expect(await put(batch.result.uploads[1]?.url ?? "", sty, sty.length)).toBe(204);
@@ -725,12 +763,26 @@ describe("public gateway wire", () => {
         };
         const request = await rpc<Handshake>(toolsCall, args);
         expect(await put(request.result.uploads[0]?.url ?? "", bytes, bytes.length)).toBe(204);
-        return rpc<ToolReply>(toolsCall, { ...args, requestState: request.result.requestState });
+        return { ...args, requestState: request.result.requestState };
       }
-      expect(await uploadPdf(Buffer.from("This is not a PDF"))).toMatchObject({
+      const invalidPdf = await uploadPdf(Buffer.from("This is not a PDF"));
+      expect(await rpc(toolsCall, invalidPdf)).toMatchObject({
         result: { structuredContent: { error: { code: "PDF_UPLOAD_INVALID" } } },
       });
-      const acceptedPdf = (await uploadPdf(pdf)).result.structuredContent.result;
+      const pdfCompletion = await uploadPdf(pdf);
+      const beforePdf = pdfCompletions;
+      // The first successful response is dropped on the client side. The
+      // retry must recover the exact reference without calling the Renderer.
+      const droppedPdfReply = await rpc<ToolReply>(toolsCall, pdfCompletion);
+      expect(await rpc(toolsCall, pdfCompletion, { bearer: otherToken }))
+        .toMatchObject({ error: { code: -32602 } });
+      expect(await rpc(toolsCall, {
+        ...pdfCompletion, arguments: { file: { ...pdfCompletion.arguments.file, name: "changed.pdf" } },
+      })).toMatchObject({ error: { code: -32602 } });
+      const retriedPdf = await rpc<ToolReply>(toolsCall, pdfCompletion, { bearer: renewed });
+      expect(retriedPdf).toEqual(droppedPdfReply);
+      expect(pdfCompletions - beforePdf).toBe(1);
+      const acceptedPdf = retriedPdf.result.structuredContent.result;
       expect(acceptedPdf).toMatchObject({ pdfSha256: target.sha256, state: "queued" });
       expect(acceptedPdf?.uploadId).toMatch(/^lrref_/);
       expect(await rpc(toolsCall, {
@@ -740,16 +792,22 @@ describe("public gateway wire", () => {
 
       const expiring = await rpc<Handshake>(toolsCall, params);
       now += 20 * 60_000 + 1;
+      expect(await put(url)).toBe(404);
       expect(await put(expiring.result.uploads[0]?.url ?? "")).toBe(404);
       now += 5 * 60_000;
       expect(await rpc(toolsCall, { ...params, requestState: expiring.result.requestState }))
         .toMatchObject({ error: { code: -32602 } });
+      expect(await rpc(toolsCall, pdfCompletion)).toMatchObject({ error: { code: -32602 } });
       uploads.cleanup();
       now = Date.now();
       const revoked = await rpc<Handshake>(toolsCall, params);
+      const revokedUrl = revoked.result.uploads[0]?.url ?? "";
+      expect(await put(revokedUrl)).toBe(204);
+      const revokedCompletion = { ...params, requestState: revoked.result.requestState };
+      expect(returnedReference(await rpc<ToolReply>(toolsCall, revokedCompletion), "source")).toMatch(/^lrref_/);
       store.revokeAuthorization(auth.id, now);
-      expect(await put(revoked.result.uploads[0]?.url ?? "")).toBe(404);
-      expect(await rpc(toolsCall, { ...params, requestState: revoked.result.requestState }, { status: 401 }))
+      expect(await put(revokedUrl)).toBe(404);
+      expect(await rpc(toolsCall, revokedCompletion, { status: 401 }))
         .toMatchObject({ error: "invalid_token" });
     },
   );

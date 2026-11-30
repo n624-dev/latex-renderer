@@ -116,128 +116,127 @@ export function createPublicMcp(options: {
           throw new ProtocolError(-32602, "Invalid attachment upload state for this tool.");
         if (!name) return failure("invalid_operation");
         try {
-          let reply: unknown;
-          if (native && options.uploads) {
-            const upload = await options.uploads.call(
-              request.params.name, authorization, request.params.arguments, requestState, ctx.mcpReq.envelope, ctx.mcpReq.signal,
-            );
-            if ("handshake" in upload) return upload.handshake;
-            reply = upload.reply;
-          } else {
-            const input = options.references.arguments(authorization, request.params.arguments ?? {});
-            const validation = definitions[name].inputSchema.safeParse(input);
-            if (!validation.success || !isRecord(validation.data))
-              return failure("invalid_operation");
-            if (name === "get_profile") {
-              const structuredContent = { id: authorization.profileId };
-              return {
-                structuredContent,
-                content: [{ type: "text", text: JSON.stringify(structuredContent) }],
-              };
-            }
-            reply = await options.dispatch.call(
-              authorization,
-              { method: "tools/call", name, arguments: validation.data },
-              ctx.mcpReq.signal,
-            );
-          }
-          if (!isRecord(reply) || !isRecord(reply.result))
-            return failure("renderer_unavailable");
-          const result = reply.result;
-          if (result.isError === true) {
-            const body = isRecord(result.structuredContent)
-              ? result.structuredContent
-              : {};
-            const code =
-              isRecord(body.error) &&
-              typeof body.error.code === "string" &&
-              /^[A-Z0-9_]{1,64}$/.test(body.error.code)
-                ? body.error.code
-                : "renderer_operation_failed";
-            const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
-              body.error,
-            );
-            return failure(code, recovery.success ? recovery.data : undefined);
-          }
-          if (!isRecord(result.structuredContent))
-            return failure("renderer_unavailable");
-          const links: GatewayDownload[] = [];
-          const structuredContent = options.references.result(
-            authorization,
-            result.structuredContent,
-            (target, file) => {
-              const url = options.download?.(authorization, target);
-              if (url && nativeDownloadTools.has(name)) links.push({ target, file, url });
-              return url;
-            },
-          );
-          if (
-            name === "get_renderer_capabilities" &&
-            isRecord(structuredContent.result)
-          ) {
-            const { capabilities } = structuredContent.result;
-            if (isRecord(capabilities) && isRecord(capabilities.sourceLimits)) {
-              const { uploadBytes } = capabilities.sourceLimits;
-              if (
-                typeof uploadBytes === "number" &&
-                options.maxSourceBytes < uploadBytes
-              )
-                capabilities.transportLimits = {
-                  maxChunkedUploadBytes: options.maxSourceBytes,
-                };
-            }
-          }
-          const content: CallToolResult["content"] = [
-            {
-              type: "text",
-              text: "See the structured result from the selected LaTeX Renderer.",
-            },
-          ];
-          if (name === "get_renderer_capabilities") {
-            const body = structuredContent.result;
-            if (isRecord(body) && isRecord(body.capabilities)) {
-              const parsed = mcpConnectionCapabilitiesSchema.safeParse(
-                body.capabilities.connection,
+          const formatReply = (reply: unknown): CallToolResult => {
+            if (!isRecord(reply) || !isRecord(reply.result))
+              return failure("renderer_unavailable");
+            const result = reply.result;
+            if (result.isError === true) {
+              const body = isRecord(result.structuredContent)
+                ? result.structuredContent
+                : {};
+              const code =
+                isRecord(body.error) &&
+                typeof body.error.code === "string" &&
+                /^[A-Z0-9_]{1,64}$/.test(body.error.code)
+                  ? body.error.code
+                  : "renderer_operation_failed";
+              const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
+                body.error,
               );
-              if (parsed.success) {
-                const connection = parsed.data;
-                connection.operations = connection.operations.filter(
-                  (operation) => asRendererTool(operation) !== undefined,
-                );
-                connection.deliveryModes = connection.deliveryModes.filter(
-                  (mode) => mode !== "protected_web_download",
-                );
-                if (options.download)
-                  connection.deliveryModes.push("gateway_download");
-                body.capabilities.connection = connection;
-                content.push({
-                  type: "text",
-                  text: JSON.stringify({ connection }),
-                });
+              return failure(code, recovery.success ? recovery.data : undefined);
+            }
+            if (!isRecord(result.structuredContent))
+              return failure("renderer_unavailable");
+            const links: GatewayDownload[] = [];
+            const structuredContent = options.references.result(
+              authorization,
+              result.structuredContent,
+              (target, file) => {
+                const url = options.download?.(authorization, target);
+                if (url && nativeDownloadTools.has(name)) links.push({ target, file, url });
+                return url;
+              },
+            );
+            if (
+              name === "get_renderer_capabilities" &&
+              isRecord(structuredContent.result)
+            ) {
+              const { capabilities } = structuredContent.result;
+              if (isRecord(capabilities) && isRecord(capabilities.sourceLimits)) {
+                const { uploadBytes } = capabilities.sourceLimits;
+                if (
+                  typeof uploadBytes === "number" &&
+                  options.maxSourceBytes < uploadBytes
+                )
+                  capabilities.transportLimits = {
+                    maxChunkedUploadBytes: options.maxSourceBytes,
+                  };
               }
             }
-          }
-          if (Array.isArray(result.content))
-            for (const item of result.content) {
-              if (
-                isRecord(item) &&
-                item.type === "image" &&
-                typeof item.data === "string" &&
-                (item.mimeType === "image/png" ||
-                  item.mimeType === "image/jpeg")
-              )
-                content.push({
-                  type: "image",
-                  mimeType: item.mimeType,
-                  data: item.data,
-                });
+            const content: CallToolResult["content"] = [
+              {
+                type: "text",
+                text: "See the structured result from the selected LaTeX Renderer.",
+              },
+            ];
+            if (name === "get_renderer_capabilities") {
+              const body = structuredContent.result;
+              if (isRecord(body) && isRecord(body.capabilities)) {
+                const parsed = mcpConnectionCapabilitiesSchema.safeParse(
+                  body.capabilities.connection,
+                );
+                if (parsed.success) {
+                  const connection = parsed.data;
+                  connection.operations = connection.operations.filter(
+                    (operation) => asRendererTool(operation) !== undefined,
+                  );
+                  connection.deliveryModes = connection.deliveryModes.filter(
+                    (mode) => mode !== "protected_web_download",
+                  );
+                  if (options.download)
+                    connection.deliveryModes.push("gateway_download");
+                  body.capabilities.connection = connection;
+                  content.push({
+                    type: "text",
+                    text: JSON.stringify({ connection }),
+                  });
+                }
+              }
             }
-          return withNativeDownloads(
-            { structuredContent, content },
-            links,
-            ctx.mcpReq.envelope,
-            options.maxDownloadBytes ?? Infinity,
-          );
+            if (Array.isArray(result.content))
+              for (const item of result.content) {
+                if (
+                  isRecord(item) &&
+                  item.type === "image" &&
+                  typeof item.data === "string" &&
+                  (item.mimeType === "image/png" ||
+                    item.mimeType === "image/jpeg")
+                )
+                  content.push({
+                    type: "image",
+                    mimeType: item.mimeType,
+                    data: item.data,
+                  });
+              }
+            return withNativeDownloads(
+              { structuredContent, content },
+              links,
+              ctx.mcpReq.envelope,
+              options.maxDownloadBytes ?? Infinity,
+            );
+          };
+          if (native && options.uploads)
+            return await options.uploads.call(
+              request.params.name, authorization, request.params.arguments, requestState,
+              ctx.mcpReq.envelope, ctx.mcpReq.signal, formatReply,
+            );
+
+          const input = options.references.arguments(authorization, request.params.arguments ?? {});
+          const validation = definitions[name].inputSchema.safeParse(input);
+          if (!validation.success || !isRecord(validation.data))
+            return failure("invalid_operation");
+          if (name === "get_profile") {
+            const structuredContent = { id: authorization.profileId };
+            return {
+              structuredContent,
+              content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+            };
+          }
+          return formatReply(await options.dispatch.call(
+            authorization,
+            { method: "tools/call", name, arguments: validation.data },
+            ctx.mcpReq.signal,
+          ));
         } catch (error) {
           if (error instanceof ProtocolError) throw error;
           const code =

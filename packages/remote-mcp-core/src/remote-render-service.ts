@@ -205,6 +205,13 @@ export class RemoteRenderService {
     return this.uploads.beginSourceUpload(identity, expectedBytes, sha256, nativeAttachment);
   }
 
+  beginNativeAttachmentBatch(
+    identity: RemoteMcpIdentity,
+    inputs: Parameters<RemoteSourceUploads["beginNativeAttachmentBatch"]>[1],
+  ) {
+    return this.uploads.beginNativeAttachmentBatch(identity, inputs);
+  }
+
   sourceUploadStatus(identity: RemoteMcpIdentity, uploadId: string) {
     return this.uploads.sourceUploadStatus(identity, uploadId);
   }

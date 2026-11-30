@@ -168,23 +168,37 @@ export function createRemoteMcpHandler(
           })),
       );
       const beginUpload = definitions.begin_source_upload;
+      const relayBeginInput = z.union([
+        beginUpload.inputSchema.extend({ nativeAttachment: z.literal(true).optional() }),
+        z.strictObject({ nativeAttachments: z.array(beginUpload.inputSchema).min(2).max(10) }),
+      ]);
+      const singleResult = beginUpload.outputSchema.shape.result.unwrap();
+      const relayBeginOutput = beginUpload.outputSchema.extend({
+        result: z.union([
+          singleResult,
+          z.strictObject({ uploads: z.array(singleResult.shape.upload).min(2).max(10) }),
+        ]).optional(),
+      });
       server.registerTool(
         "begin_source_upload",
         {
           ...beginUpload,
-          inputSchema: relayed
-            ? beginUpload.inputSchema.extend({ nativeAttachment: z.literal(true).optional() })
-            : beginUpload.inputSchema,
+          inputSchema: relayed ? relayBeginInput : beginUpload.inputSchema,
+          outputSchema: relayed ? relayBeginOutput : beginUpload.outputSchema,
         },
-        (input) =>
-          execute("begin_source_upload", identity, renders, 10, async () => ({
-            upload: await renders.beginSourceUpload(
-              identity,
-              input.expectedBytes,
-              input.sha256,
-              "nativeAttachment" in input && input.nativeAttachment === true,
-            ),
-          })),
+        (input: z.output<typeof relayBeginInput>) =>
+          execute("begin_source_upload", identity, renders, 10, async () => {
+            if ("nativeAttachments" in input)
+              return { uploads: await renders.beginNativeAttachmentBatch(identity, input.nativeAttachments) };
+            return {
+              upload: await renders.beginSourceUpload(
+                identity,
+                input.expectedBytes,
+                input.sha256,
+                input.nativeAttachment === true,
+              ),
+            };
+          }),
       );
       server.registerTool(
         "upload_source_chunk",
