@@ -5,6 +5,7 @@ import {
   assertSourceWritable,
   jobRetainsDraftInputSql,
   jobRetainsSourceSql,
+  sourceReferenceKindsSql,
   sourceReferenceSetsSql,
 } from "./source-lifecycle.js";
 import { userJobSql } from "./user-visible.js";
@@ -13,10 +14,14 @@ import { userJobSql } from "./user-visible.js";
 const MAX_SOURCE_REFERENCES = 1_000;
 const cleanupOperation = "project.apply_revision_cleanup";
 
+type SourceRetention = { sourceId: string; reasons: string[] };
+
 type CleanupResult = {
   projectId: string;
   removed: string[];
   estimatedSourceBytes: number;
+  // Receipts from earlier versions do not contain a retention snapshot.
+  retainedSources?: SourceRetention[];
 };
 
 export class ProjectStorage {
@@ -293,6 +298,7 @@ export class ProjectStorage {
     projectId: string,
     revisions: string[],
     expectedHash: string,
+    backupSources: ReadonlySet<string> | null = new Set(),
   ) {
     return this.db.transaction(() => {
       this.assertOwned(actor, projectId);
@@ -312,18 +318,39 @@ export class ProjectStorage {
       }
       assertSourceWritable(this.db);
       const plan = this.cleanupPlan(actor, projectId, revisions);
-      if (plan.planHash !== expectedHash)
-        throw new AppError(
-          "REVISION_CLEANUP_CHANGED",
-          "Retention changed; request a new cleanup plan",
-          409,
+      const sourceIds = [
+        ...new Set(plan.entries.map(({ sourceId }) => sourceId)),
+      ];
+      const reportSources = () =>
+        this.retainedSources(actor, sourceIds, timestamp, backupSources);
+      const changed = plan.planHash !== expectedHash;
+      if (changed || plan.entries.some(({ reasons }) => reasons.length > 0)) {
+        const retainedRevisions = plan.entries.map(
+          ({ revisionId, reasons }) => ({
+            revisionId,
+            reasons: [
+              ...reasons,
+              ...this.revisionLeaseReasons(revisionId, timestamp),
+              ...(reasons.length
+                ? []
+                : [changed ? "plan_changed" : "selection_protected"]),
+            ],
+          }),
         );
-      if (plan.entries.some(({ reasons }) => reasons.length > 0))
         throw new AppError(
-          "REVISION_CLEANUP_PROTECTED",
-          "The selection contains a protected revision",
+          changed ? "REVISION_CLEANUP_CHANGED" : "REVISION_CLEANUP_PROTECTED",
+          changed
+            ? "Retention changed; request a new cleanup plan"
+            : "The selection contains a protected revision",
           409,
+          {
+            cleanupRetention: {
+              retainedRevisions,
+              retainedSources: reportSources(),
+            },
+          },
         );
+      }
       for (const item of plan.entries)
         this.db.raw
           .prepare("DELETE FROM project_revisions WHERE project_id=? AND id=?")
@@ -335,6 +362,7 @@ export class ProjectStorage {
         projectId,
         removed,
         estimatedSourceBytes: plan.estimatedSourceBytes,
+        retainedSources: reportSources(),
       };
       this.db.security.insertIdempotency({
         actorType: "user",
@@ -349,6 +377,87 @@ export class ProjectStorage {
         expiresAt: new Date(Date.parse(timestamp) + 86_400_000).toISOString(),
       });
       return result;
+    });
+  }
+
+  private revisionLeaseReasons(revisionId: string, timestamp: string) {
+    const row = this.db.raw
+      .prepare(
+        `SELECT
+        EXISTS(SELECT 1 FROM jobs j WHERE j.project_revision_id=:revisionId AND j.lease_owner IS NOT NULL) AS worker,
+        EXISTS(SELECT 1 FROM jobs j JOIN artifact_download_leases l ON l.job_id=j.id
+          WHERE j.project_revision_id=:revisionId AND l.expires_at>:now) AS download`,
+      )
+      .get({ revisionId, now: timestamp }) as {
+      worker: number;
+      download: number;
+    };
+    return [
+      ...(row.worker ? ["job_lease"] : []),
+      ...(row.download ? ["download_lease"] : []),
+    ];
+  }
+
+  private retainedSources(
+    actor: ProjectActor,
+    ids: string[],
+    timestamp: string,
+    backupSources: ReadonlySet<string> | null,
+  ): SourceRetention[] {
+    const select = this.db.raw.prepare(
+      `WITH retaining_jobs AS (
+         SELECT j.id, j.lease_owner FROM jobs j WHERE j.source_id=:id AND ${jobRetainsSourceSql("j")}
+         UNION SELECT j.id, j.lease_owner FROM job_draft_input_files f
+         JOIN jobs j ON j.id=f.job_id WHERE f.source_id=:id AND ${jobRetainsDraftInputSql("j")}
+       )
+       SELECT s.expires_at, s.deletion_status, ${sourceReferenceKindsSql("s")} AS referenceKinds,
+        EXISTS(SELECT 1 FROM retaining_jobs j WHERE j.lease_owner IS NOT NULL) AS worker,
+        EXISTS(SELECT 1 FROM retaining_jobs j JOIN artifact_download_leases l ON l.job_id=j.id
+          WHERE l.expires_at>:now) AS download
+       FROM sources s WHERE s.id=:id AND s.owner_user_id=:userId AND s.status!='deleted'`,
+    );
+    return ids.flatMap((sourceId) => {
+      const row = select.get({
+        id: sourceId,
+        userId: actor.userId,
+        now: timestamp,
+      }) as
+        | {
+            expires_at: string;
+            deletion_status: string;
+            referenceKinds: string;
+            worker: number;
+            download: number;
+          }
+        | undefined;
+      if (row === undefined) return [];
+      const [revisions, drafts, jobs, draftInputs] = JSON.parse(
+        row.referenceKinds,
+      ) as number[];
+      const reasons = [
+        ...(revisions ? ["revision_reference"] : []),
+        ...(drafts ? ["draft_reference"] : []),
+        ...(jobs ? ["job_reference"] : []),
+        ...(draftInputs ? ["draft_input_reference"] : []),
+        ...(row.worker ? ["job_lease"] : []),
+        ...(row.download ? ["download_lease"] : []),
+        ...(backupSources === null
+          ? ["backup_check_pending"]
+          : backupSources.has(sourceId)
+            ? ["backup_protection"]
+            : []),
+        ...(row.deletion_status === "retained" && row.expires_at > timestamp
+          ? ["source_expiry"]
+          : []),
+        ...(row.deletion_status === "retry" ? ["cleanup_retry"] : []),
+        ...(row.deletion_status === "failed" ? ["cleanup_failed"] : []),
+      ];
+      return [
+        {
+          sourceId,
+          reasons: reasons.length ? reasons : ["awaiting_source_cleanup"],
+        },
+      ];
     });
   }
 

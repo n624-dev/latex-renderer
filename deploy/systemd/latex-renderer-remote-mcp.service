@@ -15,6 +15,7 @@ User=latex-renderer
 Group=latex-renderer
 WorkingDirectory=/opt/latex-renderer/current
 EnvironmentFile=/etc/latex-renderer/renderer.env
+Environment=BACKUP_SOURCE_COORDINATION_DIR=/run/latex-renderer-backup-coordination
 Environment=PORT=3104
 Environment=AUTH_PASSWORD_PEPPER_FILE=/etc/latex-renderer/secrets/auth-password-pepper
 Environment=OIDC_CLIENT_SECRET_FILE=/etc/latex-renderer/secrets/oidc-client-secret

@@ -447,6 +447,7 @@ paths:
   /api/v1/projects/{projectId}/revision-cleanup/apply:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
+      - { $ref: "#/components/parameters/CleanupRetentionPreference" }
     post:
       summary: Apply cleanup for the confirmed selection and current plan hash
       description: Requires the render:project:delete scope and ownership of the Project. Replaying the same selection and planHash within 24 hours returns the original result.
@@ -468,7 +469,7 @@ paths:
                   items: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
                 planHash: { type: string, pattern: "^[a-f0-9]{64}$" }
       responses:
-        "200": { description: "Removed revision IDs and estimated reclaimable Source bytes", content: { application/json: { schema: { $ref: "#/components/schemas/RevisionCleanup" } } } }
+        "200": { description: "Removed revision IDs, estimated reclaimable Source bytes, and optional retention reasons", content: { application/json: { schema: { $ref: "#/components/schemas/RevisionCleanup" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -478,6 +479,7 @@ paths:
   /api/v1/projects/{projectId}/revision-cleanup/status:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
+      - { $ref: "#/components/parameters/CleanupRetentionPreference" }
     get:
       summary: Read the result of a confirmed saved revision cleanup
       description: Requires the render:project:read scope and ownership of the Project.
@@ -678,6 +680,7 @@ paths:
               additionalProperties: false
               properties:
                 version: { type: integer, minimum: 1 }
+                idempotencyKey: { type: string, minLength: 16, maxLength: 200, description: "Replay identical requests for 24 hours. The key remains reserved for seven days." }
       responses:
         "200":
           description: Queued or reused preview
@@ -693,6 +696,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
@@ -713,6 +717,7 @@ paths:
               required: [version, displayName]
               properties:
                 version: { type: integer, minimum: 1 }
+                idempotencyKey: { type: string, minLength: 16, maxLength: 200, description: "Replay identical requests for 24 hours. The key remains reserved for seven days." }
                 displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
                 description: { type: string, pattern: '^\s*(?:\S(?:[\s\S]{0,998}\S)?)?\s*$' }
                 conditionsVersion:
@@ -724,6 +729,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/revisions:
     parameters:
@@ -1465,6 +1471,11 @@ paths:
     summary: Compatibility alias for /api/v1/job-tickets/{jobId}
 components:
   parameters:
+    CleanupRetentionPreference:
+      in: header
+      name: Prefer
+      description: Send revision-cleanup-retention to include retainedSources in the receipt when available.
+      schema: { type: string, enum: [revision-cleanup-retention] }
     ProjectId:
       in: path
       name: projectId
@@ -1530,7 +1541,34 @@ components:
         runtimeDigest: { type: [string, "null"] }
         createdAt: { type: string, format: date-time }
     RevisionCleanup:
-      { type: object, required: [projectId, removed, estimatedSourceBytes], properties: { projectId: { type: string }, removed: { type: array, items: { type: string } }, estimatedSourceBytes: { type: integer, minimum: 0 } } }
+      type: object
+      required: [projectId, removed, estimatedSourceBytes]
+      properties:
+        projectId: { type: string }
+        removed: { type: array, items: { type: string } }
+        estimatedSourceBytes: { type: integer, minimum: 0 }
+        retainedSources: { $ref: "#/components/schemas/RetainedSources" }
+    RetainedSources:
+      type: array
+      items:
+        type: object
+        required: [sourceId, reasons]
+        properties:
+          sourceId: { type: string }
+          reasons: { type: array, items: { type: string } }
+    CleanupRetention:
+      type: object
+      required: [retainedRevisions, retainedSources]
+      properties:
+        retainedRevisions:
+          type: array
+          items:
+            type: object
+            required: [revisionId, reasons]
+            properties:
+              revisionId: { type: string }
+              reasons: { type: array, items: { type: string } }
+        retainedSources: { $ref: "#/components/schemas/RetainedSources" }
     RevisionSummary:
       type: object
       required: [id, revisionNumber, entrypoint, displayName, originalFilename, createdAt]
@@ -2038,6 +2076,7 @@ components:
             code: { type: string }
             message: { type: string }
             requestId: { type: string }
+            cleanupRetention: { $ref: "#/components/schemas/CleanupRetention" }
   responses:
     Error:
       description: Error response

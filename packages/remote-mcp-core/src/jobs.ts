@@ -292,6 +292,7 @@ export class RemoteJobs {
     identity: RemoteMcpIdentity,
     projectId: string,
     version: number,
+    idempotencyKey?: string,
   ) {
     requireScope(identity.scopes, "mcp:render");
     const actor = projectActor(identity);
@@ -302,6 +303,7 @@ export class RemoteJobs {
       serviceAccountId: principal.service_account_id,
       runtime: process.env.RENDERER_IMAGE ?? null,
       retentionHours: this.artifactRetentionHours,
+      idempotencyKey,
     });
   }
 

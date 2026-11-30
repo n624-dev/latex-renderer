@@ -27,13 +27,30 @@ function mapSubschemas(
   return result;
 }
 
+function omitRedundantStringType(schema: JsonSchema): JsonSchema {
+  const result = mapSubschemas(schema, omitRedundantStringType);
+  // String literals and string-only enums already constrain the value's type.
+  if (
+    result.type === "string" &&
+    (typeof result.const === "string" ||
+      result.enum?.every((value) => typeof value === "string"))
+  )
+    delete result.type;
+  return result;
+}
+
 // Each advertised output schema is independently usable. Share identical
 // fragments through local references while keeping the root fields in place.
-function compactOutput(schema: JsonSchema): JsonSchema {
-  const original = JSON.stringify(schema);
+function compactOutput(source: JsonSchema): JsonSchema {
   // Keep existing reference scopes and pointers intact.
-  if (/"\$(?:id|ref|defs|anchor|dynamicAnchor|dynamicRef)":/.test(original))
-    return schema;
+  if (/"\$(?:id|ref|defs|anchor|dynamicAnchor|dynamicRef)":/.test(JSON.stringify(source)))
+    return source;
+
+  const schema = mapSubschemas(source, omitRedundantStringType);
+  // MCP uses JSON Schema 2020-12 when the dialect is omitted.
+  if (schema.$schema === "https://json-schema.org/draft/2020-12/schema")
+    delete schema.$schema;
+  const original = JSON.stringify(schema);
 
   const encodings = new WeakMap<JsonSchema, string>();
   const counts = new Map<string, number>();

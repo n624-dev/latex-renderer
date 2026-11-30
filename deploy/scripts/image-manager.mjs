@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { controlService, httpServiceStatus } from "./http-services.mjs";
 import { withContainerEngine } from "./on-demand-engine.mjs";
+import { collectDocumentRequirementsInventory } from "./document-requirements-inventory.mjs";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { timingSafeEqual } from "node:crypto";
@@ -1091,34 +1092,20 @@ async function collectInventory(runtimeRef, engineCapabilities = null) {
   ]);
   if (!packages.trim() || !fonts.trim())
     throw new Error("Renderer environment inventory generation failed");
-  const requirements = await dockerCapture([
-    "run",
-    "--rm",
-    "--network",
-    "none",
-    "--read-only",
-    "--entrypoint",
-    "/bin/sh",
-    runtimeRef,
-    "-ec",
-    String.raw`
-      installed=$(tlmgr info --only-installed --data name 2>/dev/null)
-      printf '%s\n' "$installed" | sed 's/^name: //; /^$/d; s/^/distribution\t/'
-      find /opt/texlive/2026/texmf-dist/tex -type f -name '*.sty' -printf 'package\t%f\n' | sed 's/\.sty$//'
-      find /opt/texlive/2026/texmf-dist/tex -type f -name '*.cls' -printf 'class\t%f\n' | sed 's/\.cls$//'
-      fc-list --format 'font\t%{family}\t%{style}\t%{charset}\n'
-      find /opt/texlive/2026/texmf-dist/fonts -type f \( -name '*.otf' -o -name '*.ttf' \) -print0 |
-        xargs -0 -r fc-scan --format 'font\t%{family}\t%{style}\t%{charset}\n'
-    `,
-  ]).catch(() => null);
-  const documentRequirements =
-    requirements === null || Buffer.byteLength(requirements) > 2 * 1024 * 1024
-      ? null
-      : JSON.stringify({
-          version: 1,
-          runtime: engineCapabilities?.runtimeImage ?? runtimeRef,
-          entries: requirements,
-        }) + "\n";
+  const documentRequirements = await collectDocumentRequirementsInventory(
+    engineCapabilities?.runtimeImage ?? runtimeRef,
+    dockerCapture,
+  ).catch((error) => {
+    console.warn(
+      JSON.stringify({
+        event: "image_manager.document_requirements_inventory_unavailable",
+        message: redactLog(
+          error instanceof Error ? error.message : String(error),
+        ),
+      }),
+    );
+    return null;
+  });
   return { packages, fonts, engineCapabilities, documentRequirements };
 }
 

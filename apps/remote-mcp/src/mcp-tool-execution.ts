@@ -14,6 +14,7 @@ import type {
   RemoteRenderService,
 } from "@latex-renderer/remote-mcp-core";
 import {
+  cleanupRecovery,
   pdfInspectionToolResult,
   type rendererMcpToolDefinitions,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -141,6 +142,7 @@ function toolFailure(
         ? { expectedOffset: details.expectedOffset }
         : {}),
       ...publicPreviewErrorDetails(error),
+      ...cleanupRecovery(safe.code, details?.cleanupRetention),
       ...((safe.code === "DRAFT_VERSION_CONFLICT" ||
         safe.code === "DRAFT_ALREADY_EXISTS" ||
         safe.code === "DOCUMENT_CONDITIONS_CONFLICT") &&

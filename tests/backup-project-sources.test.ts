@@ -643,7 +643,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           selection,
         );
         expect(
-          renders.applyRevisionCleanup(
+          await renders.applyRevisionCleanup(
             identity,
             projectId,
             selection,

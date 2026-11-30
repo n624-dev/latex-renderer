@@ -10,7 +10,7 @@ import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
 import {
   operationRequest,
   recordOperationRequest,
-} from "../packages/renderer-core/src/operation-requests.js";
+} from "@latex-renderer/database";
 import { defined } from "./helpers/assert-defined.js";
 import {
   pipelineDocument,
