@@ -54,6 +54,7 @@ import {
   projectRevisionIdSchema,
   renderTicketRequestSchema,
   sourceTicketRequestSchema,
+  sourceTicketResponseSchema,
 } from "../packages/contracts/src/index.js";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { displayLocales } from "../packages/shared/src/locale.js";
@@ -616,16 +617,17 @@ describe("Gateway OpenAPI request contracts", () => {
   );
 
   it("requires JSON and idempotency headers where Gateway dispatch requires them", () => {
-    const fixtures = { projectId, revisionId, jobId };
+    const fixtures = { projectId, revisionId, jobId, sourceId };
     const pathSchemas = {
       projectId: projectIdSchema,
       revisionId: projectRevisionIdSchema,
       jobId: tools.get_render_manifest.inputSchema.shape.jobId,
+      sourceId: sourceTicketResponseSchema.shape.sourceId,
     };
     const covered = [];
     for (const { method, path, parameters, requestBody } of api.operations) {
       const concrete = path.replace(
-        /\{(projectId|revisionId|jobId)\}/g,
+        /\{(projectId|revisionId|jobId|sourceId)\}/g,
         (_, key: keyof typeof fixtures) => fixtures[key],
       );
       const route = gatewayRoute(concrete, method);

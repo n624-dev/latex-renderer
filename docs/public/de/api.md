@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | In Löschung, gelöscht oder abgelaufen | Bei Bedarf neuen Auftrag erstellen |
 
 **Aufbewahrung und Schutz laufender Downloads**
-Ist `ARTIFACT_RETENTION_HOURS` (standardmäßig 24 Stunden) seit Abschluss oder, bei älteren Aufträgen ohne diese Angabe, seit der letzten Aktualisierung verstrichen, kann auch bei noch nicht bereinigten Dateien kein neuer Download beginnen. Das gilt für Web, API, Renderer und Remote MCP. Rechtzeitig begonnene Downloads, ZIP-Abrufe und MCP-Lesevorgänge erneuern ihren Löschschutz nur bei laufender Datenübertragung. Er endet bei Abschluss oder Trennung. Bei ungewöhnlichem Abbruch läuft er 5 Minuten nach der letzten Erneuerung aus. Schlägt die Erneuerung fehl, bricht die Übertragung ab, ohne abgelaufene Dateien zu reaktivieren.
+Die Ergebnisse neuer Aufträge laufen standardmäßig nach 7 Tagen für einmalige Renderings und nach 30 Tagen für gerenderte Projektrevisionen ab. Die Frist beginnt mit der Veröffentlichung der PDF-Datei oder ersatzweise mit dem Abschluss bzw. der letzten Aktualisierung des Auftrags. Nach Ablauf kann auch bei noch nicht bereinigten Dateien kein neuer Download beginnen. Das gilt für Web, API, Renderer und Remote MCP. Rechtzeitig begonnene Downloads, ZIP-Abrufe und MCP-Lesevorgänge erneuern ihren Löschschutz nur bei laufender Datenübertragung. Er endet bei Abschluss oder Trennung. Bei ungewöhnlichem Abbruch läuft er 5 Minuten nach der letzten Erneuerung aus. Schlägt die Erneuerung fehl, bricht die Übertragung ab, ohne abgelaufene Dateien zu reaktivieren.
 
 ## Häufige Fehler {#共通エラー}
 

@@ -1230,6 +1230,9 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       const cache = await draftCacheFixture();
       try {
         const original = await cache.preview(false);
+        cache.database.raw
+          .prepare("UPDATE jobs SET completed_at=?,artifact_retention_hours=72 WHERE id=?")
+          .run(new Date(Date.now() - 48 * 3_600_000).toISOString(), original.jobId);
         expect(cache.queue()).toMatchObject({
           jobId: original.jobId,
           reused: true,

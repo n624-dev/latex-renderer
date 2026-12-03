@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { type Unstable_Config, unstable_readConfig } from "wrangler";
@@ -20,10 +21,13 @@ const staticPatterns = desiredPublicWorkerPatterns(hostname);
 const tunnel = desiredLatexRoutes(hostname, { passiveHealth: true });
 
 function workerMatches(pattern: string, path: string): boolean {
-  const url = hostname + path;
+  return matchesPattern(pattern, hostname + path);
+}
+
+function matchesPattern(pattern: string, path: string): boolean {
   return pattern.endsWith("*")
-    ? url.startsWith(pattern.slice(0, -1))
-    : url === pattern;
+    ? path.startsWith(pattern.slice(0, -1))
+    : path === pattern;
 }
 
 const originServices = new Map([
@@ -75,7 +79,7 @@ describe("Cloudflare edge and Gateway routing", () => {
     const used = new Set<string>();
     for (const { path } of gatewayRoutes) {
       const concrete = path.replace(
-        /\{(project|revision|job)Id\}/g,
+        /\{(project|revision|job|source)Id\}/g,
         (_, kind: string) => `${kind}_${"a".repeat(32)}`,
       );
       const matches = gatewayPatterns.filter((pattern) =>
@@ -97,4 +101,78 @@ describe("Cloudflare edge and Gateway routing", () => {
       expect.objectContaining({ binding: "INTERNAL_API" }),
     ]);
   });
+});
+describe("shipped Caddy and Apache Source routing", () => {
+  const source = `source_${"0".repeat(32)}`;
+  const prefix = `/api/v1/sources/downloads/${source}`;
+  const paths = [
+    [prefix + "/archive", "3105"],
+    [prefix + "/file?path=%E7%AB%A0%2Fpart%20%2B%23.tex", "3105"],
+    [`/api/v1/sources/${source}/content`, "3100"],
+  ] as const;
+
+  it.each(paths)("Caddy sends %s to %s with the original URI", (path, port) => {
+    const template = readFileSync(
+      new URL("../deploy/reverse-proxy/Caddyfile.example", import.meta.url),
+      "utf8",
+    );
+    const url = new URL(path, "https://latex.example.com");
+    const matchers = new Map(
+      [...template.matchAll(/^\s+@(\w+) path (.+)$/gm)].map(
+        ([, name, patterns]) => [name, patterns?.split(/\s+/) ?? []],
+      ),
+    );
+    const rule = [
+      ...template.matchAll(/^\s+reverse_proxy (?:@(\w+) )?(\S+) \{/gm),
+    ].find(
+      ([, name]) =>
+        name === undefined ||
+        matchers
+          .get(name)
+          ?.some((pattern) => matchesPattern(pattern, url.pathname)),
+    );
+    expect(template).not.toMatch(/^\s*(?:rewrite|uri|handle_path)\b/m);
+    // A matcher only selects the upstream. reverse_proxy passes the URI through.
+    expect(`http://${rule?.[2] ?? ""}${url.pathname}${url.search}`).toBe(
+      `http://127.0.0.1:${port}${path}`,
+    );
+  });
+
+  it.each(paths)(
+    "Apache sends %s to %s with the original URI",
+    (path, port) => {
+      const template = readFileSync(
+        new URL("../deploy/reverse-proxy/apache.conf.example", import.meta.url),
+        "utf8",
+      );
+      const url = new URL(path, "https://latex.example.com");
+      let selected: string | undefined;
+      for (const [
+        ,
+        kind,
+        quoted,
+        unquoted,
+        target,
+        options,
+      ] of template.matchAll(
+        /^\s+(ProxyPassMatch|ProxyPass) (?:"([^"]+)"|(\S+)) "?([^"\s]+)"?([^\r\n]*)/gm,
+      )) {
+        const match = quoted ?? unquoted ?? "";
+        if (target === undefined) continue;
+        if (kind === "ProxyPassMatch") {
+          const pattern = new RegExp(match);
+          if (!pattern.test(url.pathname)) continue;
+          selected = url.pathname.replace(pattern, target);
+        } else {
+          if (!url.pathname.startsWith(match)) continue;
+          selected = target + url.pathname.slice(match.length);
+        }
+        expect(options?.trim()).toBe("nocanon");
+        break;
+      }
+      expect(`${selected ?? ""}${url.search}`).toBe(
+        `http://127.0.0.1:${port}${path}`,
+      );
+    },
+  );
 });

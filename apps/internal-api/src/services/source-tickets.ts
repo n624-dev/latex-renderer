@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import {
   sourceRequestExpiresAt,
+  sourceRetentionDeadline,
   assertSourceWritable,
   registerReservedSource,
 } from "@latex-renderer/database";
@@ -55,7 +56,7 @@ export class SourceTicketsService {
       input.sha256,
       input.size,
       now,
-      actor.serviceAccountId,
+      { serviceAccountId: actor.serviceAccountId, oneOffDownload: true },
     );
     if (ready !== undefined) {
       try {
@@ -107,7 +108,7 @@ export class SourceTicketsService {
         value: {
           sourceId: ready.id,
           uploadRequired: false,
-          expiresAt: ready.expires_at,
+          expiresAt: sourceRetentionDeadline(ready),
         },
       };
     }
@@ -181,8 +182,9 @@ export class SourceTicketsService {
     );
     if (source === undefined)
       throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+    const expiresAt = sourceRetentionDeadline(source);
     if (
-      source.expires_at <= nowIso() &&
+      expiresAt <= nowIso() &&
       this.deps.database.sources.getOwnedReady(
         sourceId,
         actor.userId,
@@ -196,7 +198,7 @@ export class SourceTicketsService {
         410,
       );
     if (source.status === "ready")
-      return { sourceId, uploadRequired: false, expiresAt: source.expires_at };
+      return { sourceId, uploadRequired: false, expiresAt };
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",
@@ -207,7 +209,6 @@ export class SourceTicketsService {
       sourceId,
       nowIso(),
     );
-    const expiresAt = source.expires_at;
     if (nonce === undefined)
       throw new AppError(
         "IDEMPOTENT_RESOURCE_GONE",

@@ -245,6 +245,32 @@ describe("effective setup environment inventory", () => {
     ).toThrow(/Invalid/);
   });
 
+  it("shows inherited render retention and supports independent reset", () => {
+    const current = importServerSetupReview(before);
+    const candidate = patchServerSetupReview(current, {
+      "operator.renderArtifactRetentionHours": 168,
+      "operator.projectArtifactRetentionHours": 720,
+      "operator.sourceRetentionHours": 336,
+    }, "existing");
+    const { after } = serverSetupChangeReview(before, candidate);
+    expect(parseEnv(after)).toMatchObject({
+      ARTIFACT_RETENTION_HOURS: "72", RENDER_ARTIFACT_RETENTION_HOURS: "168",
+      PROJECT_ARTIFACT_RETENTION_HOURS: "720", SOURCE_RETENTION_HOURS: "336",
+    });
+    const reset = patchServerSetupReview(importServerSetupReview(after), {
+      "operator.sourceRetentionHours": null,
+    }, "existing");
+    const resetEnv = serverSetupChangeReview(after, reset).after;
+    expect(parseEnv(resetEnv)).not.toHaveProperty("SOURCE_RETENTION_HOURS");
+    const inventory = setupEnvironmentInventory(importServerSetupReview(resetEnv), {
+      configuredEnvironment: Object.keys(parseEnv(resetEnv)),
+    });
+    expect(inventory).toEqual(expect.arrayContaining([
+      expect.objectContaining({ environment: "SOURCE_RETENTION_HOURS", default: 168, effective: 72, source: "ARTIFACT_RETENTION_HOURS" }),
+      expect.objectContaining({ environment: "PROJECT_ARTIFACT_RETENTION_HOURS", effective: 720, source: "renderer.env" }),
+    ]));
+  });
+
   it("removes the optional Draft override without restarting services and preserves older reviews", () => {
     const contents = before + "DRAFT_PREVIEW_RETENTION_HOURS=12\n";
     const current = importServerSetupReview(contents);

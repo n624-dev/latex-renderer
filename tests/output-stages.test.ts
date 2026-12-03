@@ -405,7 +405,7 @@ describe("independent output checkpoints", () => {
     expect(
       db.artifacts.listDownloadable(id, {
         ...policy,
-        now: Date.parse(now) + 25 * 3600000,
+        now: Date.parse(now) + 168 * 3600000,
       }),
     ).toEqual([]);
   });

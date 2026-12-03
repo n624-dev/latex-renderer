@@ -1,11 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
+import { legacyArtifactRetentionHours } from "./artifact-availability.js";
 
 const canonicalDirectory = new URL(
   "../../../deploy/migrations/",
   import.meta.url,
 );
-export const latestDatabaseMigration = 39;
+export const latestDatabaseMigration = 41;
 const numberedSqlFiles = readdirSync(canonicalDirectory)
   .filter((name) => name.endsWith(".sql"))
   .sort();
@@ -173,6 +174,8 @@ export function applyDatabaseMigrations(db: DatabaseSync): void {
   applyNumberedMigrations(db, 37, 37);
   applyNumberedMigrations(db, 38, 38);
   applyNumberedMigrations(db, 39, 39);
+  applyNumberedMigrations(db, 40, 40);
+  applyNumberedMigrations(db, 41, 41);
 }
 
 // The initial schema already contains some columns when bringing up a fresh
@@ -217,9 +220,13 @@ function applyNumberedMigrations(
           "INSERT INTO schema_migrations(version,applied_at) VALUES (?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
         ).run(version);
       } else {
-        db.exec(
-          version === 5 ? webAppProjectsSql : numberedMigrationStatements(version),
-        );
+        let statements = version === 5 ? webAppProjectsSql : numberedMigrationStatements(version);
+        if (version === 41)
+          statements = statements.replace(
+            "UPDATE jobs SET artifact_retention_hours=24;",
+            `UPDATE jobs SET artifact_retention_hours=${legacyArtifactRetentionHours(process.env)};`,
+          );
+        db.exec(statements);
       }
       if (!applied.get(version))
         throw new Error(

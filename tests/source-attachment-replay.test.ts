@@ -120,9 +120,9 @@ describe("ChatGPT ZIP attachment replay", () => {
 
   it("verifies reissued bytes against the Source for an existing URL-bound record", async () => {
     const original = await archive("legacy");
-    const accepted = await sources.storeReadySource(identity.userId, original, [
-      "章/main.tex",
-    ]);
+    const accepted = await sources.storeReadySource(
+      identity.userId, original, ["章/main.tex"], { oneOffDownload: true },
+    );
     const createdAt = nowIso();
     database.security.insertIdempotency({
       actorType: "oauth",

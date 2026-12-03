@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | En eliminación, eliminado o caducado | Crear otro si hace falta |
 
 **Conservación y protección de descargas en curso**
-Transcurrido `ARTIFACT_RETENTION_HOURS` (24 horas por defecto) desde la finalización o, en trabajos antiguos sin ese dato, la última actualización, no se pueden iniciar descargas aunque sigan existiendo archivos pendientes de limpieza. Esto rige para la web, la API, el renderizador y Remote MCP. Las descargas, recuperaciones de ZIP y lecturas MCP iniciadas a tiempo renuevan una reserva contra eliminación solo mientras se transfieren datos. Se libera al terminar o desconectar. Si la transferencia se interrumpe de forma anómala, caduca a los 5 minutos de la última renovación. Si la renovación falla, se cancela la transferencia sin reactivar archivos caducados.
+Los resultados de trabajos nuevos caducan por defecto a los 7 días en renderizados puntuales y a los 30 días en renderizados de revisiones de proyectos. El plazo comienza al publicar el PDF o, si no consta, al finalizar o actualizar el trabajo por última vez. Tras el vencimiento, no se pueden iniciar descargas aunque sigan existiendo archivos pendientes de limpieza. Esto rige para la web, la API, el renderizador y Remote MCP. Las descargas, recuperaciones de ZIP y lecturas MCP iniciadas a tiempo renuevan una reserva contra eliminación solo mientras se transfieren datos. Se libera al terminar o desconectar. Si la transferencia se interrumpe de forma anómala, caduca a los 5 minutos de la última renovación. Si la renovación falla, se cancela la transferencia sin reactivar archivos caducados.
 
 ## Errores habituales {#共通エラー}
 

@@ -96,6 +96,34 @@ describe("renderer job status artifacts", () => {
     },
   );
 
+  it("omits lazy preview controls while the PDF is still downloadable", () => {
+    const database = seededDatabase();
+    const jobId = "job_66666666666666666666666666666666";
+    seedJob(database, jobId, "succeeded", "2026-08-02T06:00:00.000Z");
+    database.raw
+      .prepare(
+        "UPDATE jobs SET artifact_retention_hours=720, auxiliary_retention_hours=168 WHERE id=?",
+      )
+      .run(jobId);
+    seedArtifact(database, jobId, "pdf", "result.pdf", 1200, "a");
+    database.previews.register({
+      job_id: jobId,
+      pdf_artifact_id: "artifact_aaaaaaaa",
+      pdf_sha256: "a".repeat(64),
+      page_count: 2,
+      runtime_image: "test",
+      created_at: "2026-08-02T06:00:00.000Z",
+    });
+
+    const response = service(database).status(jobId);
+    expect(response).toMatchObject({
+      artifacts: [{ relativePath: "result.pdf" }],
+      previews: [],
+    });
+    expect(response).not.toHaveProperty("previewPageCount");
+    expect(response).not.toHaveProperty("previewRecovery");
+  });
+
   it("leaves retention unset while a job is active", () => {
     const database = seededDatabase();
     const jobId = "job_44444444444444444444444444444444";

@@ -27,6 +27,15 @@ export function protectArtifactDownloadLeases(
   ids: readonly string[],
   onLost: () => void,
 ): () => void {
+  return protectDownloadLeases(repository, ids, onLost, "Artifact");
+}
+
+export function protectDownloadLeases(
+  repository: Pick<ArtifactsRepository, "deleteLease" | "renewLease">,
+  ids: readonly string[],
+  onLost: () => void,
+  resource: "Artifact" | "Source",
+): () => void {
   let released = false;
   const release = () => {
     if (released) return;
@@ -37,8 +46,8 @@ export function protectArtifactDownloadLeases(
         repository.deleteLease(id);
       } catch {
         process.emitWarning(
-          "Artifact download lease release failed; expiry remains the fallback",
-          { code: "ARTIFACT_LEASE_RELEASE_FAILED" },
+          `${resource} download lease release failed; expiry remains the fallback`,
+          { code: `${resource.toUpperCase()}_LEASE_RELEASE_FAILED` },
         );
       }
     }
@@ -51,7 +60,7 @@ export function protectArtifactDownloadLeases(
     try {
       for (const id of ids)
         if (!repository.renewLease(id, timestamp, expiry))
-          throw new Error("Artifact download lease was lost");
+          throw new Error("Download lease was lost");
     } catch {
       try {
         onLost();

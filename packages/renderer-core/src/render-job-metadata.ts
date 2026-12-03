@@ -5,6 +5,7 @@ import type {
   RenderEngine,
 } from "@latex-renderer/contracts";
 import {
+  artifactHoursForJob,
   artifactRetentionExpiresAt,
   type JobRow,
   type RendererDatabase,
@@ -59,6 +60,7 @@ export function summarizeRenderJob(
   row: JobRow,
   retentionHours: number,
   publicOrigin: string,
+  now = Date.now(),
 ): RenderJobSummary {
   const stages = database.outputStages.publicState(row.id);
   const pdfPublished = stages?.pdf.status === "succeeded" &&
@@ -66,20 +68,21 @@ export function summarizeRenderJob(
   const authoringProfile = database.projects.authoringProfile(
     row.project_revision_id,
   );
-  const artifacts = database.artifacts.listDownloadable(row.id, {
-      retentionHours: retentionHours,
-    }),
+  const policy = { retentionHours, now };
+  const artifacts = database.artifacts.listDownloadable(row.id, policy),
     generatedPages = artifacts
       .filter((artifact) => artifact.type === "preview")
       .map((artifact) => previewPage(artifact.relative_path))
       .filter((page): page is number => page !== null)
       .sort((left, right) => left - right),
-    { document, recovery } = database.previews.resultMetadata(row.id, {
-      retentionHours: retentionHours,
-    }),
-    previewPages = document
-      ? Array.from({ length: document.page_count }, (_, index) => index + 1)
-      : generatedPages;
+    { document, recovery, previewExpired } = database.previews.resultMetadata(
+      row.id,
+      policy,
+    ),
+    previewPages =
+      document && !previewExpired
+        ? Array.from({ length: document.page_count }, (_, index) => index + 1)
+        : generatedPages;
   return {
     id: row.id,
     status: row.status,
@@ -133,13 +136,14 @@ export function renderArtifactExpiry(
   database: RendererDatabase,
   job: JobRow,
   retentionHours: number,
+  auxiliary = false,
 ) {
   return artifactRetentionExpiresAt(
     database.outputStages.retentionStart(
       job.id,
       job.completed_at ?? job.updated_at,
     ),
-    retentionHours,
+    artifactHoursForJob(job, retentionHours, auxiliary),
   );
 }
 

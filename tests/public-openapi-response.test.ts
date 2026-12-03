@@ -36,7 +36,7 @@ it("validates the unauthenticated error on every protected Gateway operation", a
   )) {
     if (path === "/api/v1/health") continue;
     const url = path.replace(
-      /\{(project|revision|job)Id\}/g,
+      /\{(project|revision|job|source)Id\}/g,
       (_, kind: string) => `${kind}_${id}`,
     );
     const reply = await gateway.request(url, { method }, env);

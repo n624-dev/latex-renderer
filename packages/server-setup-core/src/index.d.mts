@@ -483,6 +483,7 @@ export interface ServerSetupSettingSchema {
   readonly maximum?: number;
   readonly multipleOf?: number;
   readonly unit?: string;
+  readonly allowUnset?: boolean;
 }
 export type ServerSetupSettingValue = Exclude<
   ServerSetupSettingSchema["default"],

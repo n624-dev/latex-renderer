@@ -294,21 +294,15 @@ export class ProjectDraftOperations {
         options.runtime ?? "",
       )?.[1];
       if (runtimeDigest !== undefined) {
-        const completed = this.db.drafts
-          .completedRender({
-            projectId,
-            userId: actor.userId,
-            entrypoint: row.entrypoint,
-            engine: row.engine,
-            manifestSha256,
-            runtimeDigest,
-          })
-          .find(
-            (id) =>
-              this.db.artifacts.getDownloadable(id, "result.pdf", {
-                retentionHours: options.retentionHours ?? 24,
-              }) !== undefined,
-          );
+        const completed = this.db.drafts.completedRender({
+          projectId,
+          userId: actor.userId,
+          entrypoint: row.entrypoint,
+          engine: row.engine,
+          manifestSha256,
+          runtimeDigest,
+          retentionHours: options.retentionHours ?? 24,
+        });
         if (completed !== undefined) {
           this.db.drafts.supersedeQueued(projectId, nowIso());
           return accept(completed, true);

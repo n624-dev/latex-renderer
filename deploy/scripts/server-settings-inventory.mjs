@@ -210,6 +210,7 @@ export function setupEnvironmentInventory(review, settings = {}) {
       key === "DRAFT_PREVIEW_RETENTION_HOURS" ? 24 : item.default ?? null,
       key === "ADMIN_API_URL" ? (item.effective ? review.deployment.authentication.deployment.adminApiUrl : null) : item.effective,
       item.override != null ? "SQLite" :
+        item.inherits && !item.hostConfigured && review.operator?.artifactRetentionHours != null ? item.inherits :
         key === "DRAFT_PREVIEW_RETENTION_HOURS" && item.host !== item.effective ? "ARTIFACT_RETENTION_HOURS" :
         settings.configuredEnvironment?.includes(key) || (key.startsWith("AUTH_") && settings.configuredEnvironment?.includes("AUTH_MODE")) ? renderer : "default",
       item.scopes, item.description ?? `Use ${item.name} in setup.`)),

@@ -1,5 +1,5 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
-import type { SourceListRow } from "@latex-renderer/database";
+import { sourceRetentionDeadline, type SourceListRow } from "@latex-renderer/database";
 import type { RenderEngine, RenderOutput } from "@latex-renderer/contracts";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import { AdminJobsService } from "./jobs.js";
@@ -95,7 +95,7 @@ export class AdminSourcesService {
       created_at: source.created_at,
       updated_at: source.updated_at,
       uploaded_at: source.uploaded_at,
-      expires_at: source.expires_at,
+      expires_at: sourceRetentionDeadline(source),
       entrypoints: this.deps.database.sources
         .paths(source)
         .filter((path) => path.toLowerCase().endsWith(".tex")),
@@ -141,7 +141,7 @@ export class AdminSourcesService {
       created_at: source.created_at,
       updated_at: source.updated_at,
       uploaded_at: source.uploaded_at,
-      expires_at: source.expires_at,
+      expires_at: sourceRetentionDeadline(source),
       entrypoints: this.deps.database.sources
         .paths(source)
         .filter((path) => path.toLowerCase().endsWith(".tex")),

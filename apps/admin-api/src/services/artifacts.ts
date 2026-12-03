@@ -4,6 +4,7 @@ import { basename, normalize, sep } from "node:path";
 import { staleExportDescriptor } from "@latex-renderer/contracts";
 import {
   artifactStoragePath,
+  artifactHoursForJob,
   artifactRetentionExpiresAt,
   bindArtifactDownloadLeases,
   ARTIFACT_DOWNLOAD_LEASE_MS,
@@ -76,9 +77,11 @@ export function adminArtifactsArchiveResponse(
     const job = deps.database.jobs.getVisible(jobId);
     if (
       job === undefined ||
+      job.deletion_status !== "retained" ||
       ["deleting", "deleted", "expired"].includes(job.status) ||
       isPastRetention(
         deps,
+        job,
         deps.database.outputStages.retentionStart(
           jobId,
           job.completed_at ?? job.updated_at,
@@ -327,13 +330,16 @@ export function adminArtifactResponse(
     const job = deps.database.jobs.getVisible(jobId);
     if (
       job === undefined ||
+      job.deletion_status !== "retained" ||
       ["deleting", "deleted", "expired"].includes(job.status) ||
       isPastRetention(
         deps,
+        job,
         deps.database.outputStages.retentionStart(
           jobId,
           job.completed_at ?? job.updated_at,
         ),
+        preview || name.endsWith("compile.log"),
       )
     )
       throw new AppError(
@@ -467,14 +473,16 @@ export function artifactContentType(type: string): string {
 
 export function retentionExpiresAt(
   deps: AdminDependencies,
+  job: JobRow,
   terminalAt: string,
+  auxiliary = false,
 ): string {
   return artifactRetentionExpiresAt(
     terminalAt,
-    deps.artifactRetentionHours ?? 24,
+    artifactHoursForJob(job, deps.artifactRetentionHours, auxiliary),
   );
 }
 
-function isPastRetention(deps: AdminDependencies, terminalAt: string): boolean {
-  return Date.parse(retentionExpiresAt(deps, terminalAt)) <= Date.now();
+function isPastRetention(deps: AdminDependencies, job: JobRow, terminalAt: string, auxiliary = false): boolean {
+  return Date.parse(retentionExpiresAt(deps, job, terminalAt, auxiliary)) <= Date.now();
 }

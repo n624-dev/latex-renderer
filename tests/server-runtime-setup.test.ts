@@ -2,9 +2,12 @@ import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { RendererDatabase } from "@latex-renderer/database";
 import { loadResourceLimits } from "@latex-renderer/shared";
 import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
+import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import {
   importServerSetupReview,
   patchServerSetupReview,
@@ -121,6 +124,74 @@ async function fixture() {
 }
 
 describe("server setup runtime review", () => {
+  it("applies and re-imports a Source retention reset and admits a Job with legacy retention", async () => {
+    const f = await fixture();
+    const installed =
+      before + "ARTIFACT_RETENTION_HOURS=72\nSOURCE_RETENTION_HOURS=336\n";
+    await writeFile(f.environmentPath, installed);
+    const current = importServerSetupReview(installed);
+    expect(current.operator?.sourceRetentionHours).toBe(336);
+    const reset = patchServerSetupReview(
+      current,
+      { "operator.sourceRetentionHours": null },
+      "existing",
+    );
+    const prepared = serverSetupChangeReview(installed, reset);
+    expect(prepared.after).not.toContain("SOURCE_RETENTION_HOURS=");
+    expect(await f.store.environment()).toBe(installed);
+    await applyServerSetupChange(f.store, f.host, prepared.envelope);
+    const applied = await f.store.environment();
+    expect(applied).toBe(prepared.after);
+    const reimported = importServerSetupReview(applied);
+    expect(reimported.operator).toMatchObject({ artifactRetentionHours: 72 });
+    expect(reimported.operator).not.toHaveProperty("sourceRetentionHours");
+
+    const environment = parseEnv(applied);
+    for (const key of [
+      "ARTIFACT_RETENTION_HOURS",
+      "RENDER_ARTIFACT_RETENTION_HOURS",
+      "PROJECT_ARTIFACT_RETENTION_HOURS",
+      "SOURCE_RETENTION_HOURS",
+    ])
+      vi.stubEnv(key, environment[key]);
+    const database = new RendererDatabase(":memory:");
+    try {
+      database.migrate();
+      const userId = "user_test";
+      database.users.insertInvitation({
+        id: userId,
+        displayName: "Fixture",
+        role: "user",
+        createdBy: "test",
+        timestamp: new Date().toISOString(),
+      });
+      const renders = new RemoteRenderService(
+        database,
+        f.directory,
+        "fixture",
+        "https://renderer.example.test",
+      );
+      const job = await renders.createRender(
+        { userId, scopes: ["mcp:render"] },
+        {
+          inlineSource:
+            "\\documentclass{article}\\begin{document}test\\end{document}",
+        },
+      );
+      const policy = database.raw.prepare(
+        `SELECT artifact_retention_hours, auxiliary_retention_hours,
+           source_retention_hours FROM jobs WHERE id=?`,
+      ).get(job.id);
+      expect(policy).toEqual({
+        artifact_retention_hours: 72,
+        auxiliary_retention_hours: 72,
+        source_retention_hours: 72,
+      });
+    } finally {
+      database.close();
+    }
+  });
+
   it("applies backup reserves without restarting consumers and restores them from a pending journal", async () => {
     const f = await fixture();
     const current = importServerSetupReview(before);

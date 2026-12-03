@@ -34,6 +34,11 @@ export async function proxyGatewayJson(input: {
   const bodyRequired = input.bodyRequired !== false;
   const pdfReviews = input.upstreamPath.endsWith("/pdf-reviews");
   const sourceZip = !bodyRequired && input.upstreamPath.endsWith("/source.zip");
+  const sourceDownload = !bodyRequired && input.upstreamPath.startsWith("/internal/v1/sources/downloads/");
+  const sourceFile = sourceDownload && input.upstreamPath.endsWith("/file");
+  const downloadType = sourceFile
+    ? "application/octet-stream"
+    : sourceZip || sourceDownload ? "application/zip" : undefined;
   const maxJsonBytes = input.upstreamPath.endsWith("/draft/changes")
     ? MAX_DRAFT_EDIT_JSON_BYTES
     : pdfReviews || input.upstreamPath.endsWith("/document-state/conditions")
@@ -151,7 +156,7 @@ export async function proxyGatewayJson(input: {
   }
   if (
     input.request.method === "GET" &&
-    (upstreamUrl.pathname.startsWith("/internal/v1/projects") ||
+    (sourceFile || upstreamUrl.pathname.startsWith("/internal/v1/projects") ||
       upstreamUrl.pathname.startsWith("/internal/v1/environment") ||
       /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(pdf-inspection|diagnostics|log|manifest)$/.test(
         upstreamUrl.pathname,
@@ -159,7 +164,7 @@ export async function proxyGatewayJson(input: {
   ) {
     const search = new URL(input.request.url).search;
     const queryLimit =
-      upstreamUrl.pathname.endsWith("/files") ||
+      sourceFile || upstreamUrl.pathname.endsWith("/files") ||
       upstreamUrl.pathname.endsWith("/draft/file")
         ? 8192
         : 2048;
@@ -168,7 +173,7 @@ export async function proxyGatewayJson(input: {
     upstreamUrl.search = search;
   }
   let signal = input.request.signal;
-  if (!sourceZip) {
+  if (downloadType === undefined) {
     const timeout = AbortSignal.timeout(10_000);
     signal = /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/log$/.test(
       upstreamUrl.pathname,
@@ -189,17 +194,19 @@ export async function proxyGatewayJson(input: {
       "Private upstream returned a redirect",
       502,
     );
-  if (sourceZip && response.ok) {
+  if (downloadType !== undefined && response.ok) {
     const headers = new Headers(GATEWAY_RESPONSE_HEADERS);
     if (
       response.status !== 200 ||
       response.body === null ||
-      mediaType(response.headers.get("Content-Type")) !== "application/zip"
+      mediaType(response.headers.get("Content-Type")) !== downloadType
     ) {
       await response.body?.cancel();
       return errorResponse(
         "UPSTREAM_RESPONSE_INVALID",
-        "Private upstream returned an invalid Source archive response",
+        sourceZip
+          ? "Private upstream returned an invalid Source archive response"
+          : "Private upstream returned an invalid Source download response",
         502,
       );
     }
@@ -209,10 +216,12 @@ export async function proxyGatewayJson(input: {
       "Content-Disposition",
       "ETag",
       "X-Source-Zip-Size",
+      ...(sourceDownload ? ["Content-Digest", "X-Source-Download-Size"] : []),
     ]) {
       const value = response.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
+    if (sourceDownload) headers.set("X-Accel-Buffering", "no");
     headers.set("X-Content-Type-Options", "nosniff");
     return new Response(response.body, { status: 200, headers });
   }
@@ -251,6 +260,7 @@ const project = "/api/v1/projects/{projectId}";
 const revision = `${project}/revisions/{revisionId}`;
 const job = "/api/v1/job-tickets/{jobId}";
 const upstreamJob = "/internal/v1/jobs/{jobId}";
+const sourceDownload = "/api/v1/sources/downloads/{sourceId}";
 
 export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
   {
@@ -295,6 +305,8 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
   { path: `${revision}/jobs`, methods: ["GET"] },
   { path: `${revision}/files`, methods: ["GET"] },
   { path: `${revision}/source.zip`, methods: ["GET"] },
+  { path: `${sourceDownload}/archive`, methods: ["GET"] },
+  { path: `${sourceDownload}/file`, methods: ["GET"] },
   { path: `${revision}/render`, methods: ["POST"], idempotencyRequired: true },
   { path: "/api/v1/environment", methods: ["GET"] },
   { path: "/api/v1/environment/profiles", methods: ["GET"] },
@@ -343,6 +355,7 @@ const parameterPatterns = new Map([
   ["projectId", "project_[a-f0-9]{32}"],
   ["revisionId", "revision_[a-f0-9]{32}"],
   ["jobId", "job_[a-f0-9]{32}"],
+  ["sourceId", "source_[a-f0-9]{32}"],
 ]);
 const pathParameter = /\{(\w+)\}/g;
 

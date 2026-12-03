@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   assertSourceWritable,
   createSourceReference,
+  sourceRetentionDeadline,
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
@@ -202,6 +203,7 @@ export class RemoteSourceIngest {
           userId,
           archive,
           verified.paths,
+          { oneOffDownload: true },
         );
       return source;
     } finally {
@@ -222,7 +224,7 @@ export function summarizeSource(
     sha256: source.sha256,
     paths: database.sources.paths(source),
     createdAt: source.created_at,
-    expiresAt: source.expires_at,
+    expiresAt: sourceRetentionDeadline(source),
     revisionOf,
   };
 }

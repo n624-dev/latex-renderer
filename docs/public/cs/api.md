@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Odstraňuje se, odstraněno nebo vypršelo | V případě potřeby vytvořit novou úlohu |
 
 **Uchování a ochrana probíhajícího stahování**
-Po uplynutí `ARTIFACT_RETENTION_HOURS` (výchozí hodnota 24 hodin) od dokončení nebo u starších úloh bez tohoto času od poslední aktualizace nelze začít stahovat, i když soubory ještě čekají na vyčištění. Platí to pro web, API, vykreslovací službu i Remote MCP. Včas zahájená stažení, načítání ZIP a čtení MCP obnovují ochranu proti smazání pouze během přenosu dat. Při dokončení nebo odpojení se ochrana uvolní. Při nestandardním přerušení přenosu vyprší 5 minut po posledním obnovení. Selhání obnovení zastaví přenos bez opětovného zpřístupnění vypršených souborů.
+Výsledky nových úloh standardně vyprší po 7 dnech u jednorázového vykreslení a po 30 dnech u vykreslení revize projektu. Lhůta začíná zveřejněním PDF, případně dokončením či poslední aktualizací úlohy. Po vypršení lhůty nelze začít stahovat, i když soubory ještě čekají na vyčištění. Platí to pro web, API, vykreslovací službu i Remote MCP. Včas zahájená stažení, načítání ZIP a čtení MCP obnovují ochranu proti smazání pouze během přenosu dat. Při dokončení nebo odpojení se ochrana uvolní. Při nestandardním přerušení přenosu vyprší 5 minut po posledním obnovení. Selhání obnovení zastaví přenos bez opětovného zpřístupnění vypršených souborů.
 
 ## Časté chyby {#共通エラー}
 

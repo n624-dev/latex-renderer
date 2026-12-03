@@ -20,6 +20,7 @@ export {
   openVerifiedProjectSource,
 } from "./project-source.js";
 export { decodeSourceBase64 } from "./source-content.js";
+export { openSourceDownload } from "./source-download.js";
 export {
   compareJobPdfInspections,
   jobQualityReport,
