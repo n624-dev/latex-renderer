@@ -500,6 +500,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       storageRoot: deps.storageRoot,
       limits: sourceLimits,
       authorize: () => authorizeSourceOwner(actor),
+      reauthenticate: () => requireAppActor(deps, c),
       sourceId: parse(sourceId, c.req.param("sourceId")),
       target: sourceDownloadTarget(parse(z.enum(["archive", "file"]), c.req.param("kind")), query),
       expectedSha256: parse(z.string().regex(/^[a-f0-9]{64}$/), query.get("sha256")),

@@ -520,13 +520,11 @@ it.each(["missing", "changed"] as const)(
     await problem.waitFor();
     expect(await zip.count()).toBe(0);
     expect(await file.count()).toBe(0);
-    if (failure === "missing") {
-      for (const path of [input.path, failedJob(input)]) {
-        await page.goto(origin + path);
-        await problem.waitFor();
-        expect(await zip.count()).toBe(0);
-        expect(await file.count()).toBe(0);
-      }
+    for (const path of [input.path, failedJob(input)]) {
+      await page.goto(origin + path);
+      await problem.waitFor();
+      expect(await zip.count()).toBe(0);
+      expect(await file.count()).toBe(0);
     }
   },
 );

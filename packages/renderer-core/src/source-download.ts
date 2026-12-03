@@ -15,7 +15,7 @@ import {
   openValidatedSourceEntry,
   validateSourceFilePath,
 } from "@latex-renderer/zip-validation";
-import { openSizedDownload, openVerifiedDownload } from "./project-source.js";
+import { openVerifiedDownload } from "./project-source.js";
 
 interface SourceDownloadOwner {
   userId: string;
@@ -95,31 +95,23 @@ export async function describeSourceDownload(
       paths = sources.paths(source);
       const archivePath = join(storageRoot, source.storage_key);
       try {
-        if (paths.length > 0) {
-          const { file } = await openSizedDownload(
-            archivePath,
-            source.size,
-            signal,
-            sourceArchiveUnavailable,
-          );
-          await file.close();
-        } else {
+        const file = await openVerifiedDownload(
+          archivePath,
+          source,
+          signal,
+          sourceArchiveUnavailable,
+        );
+        try {
           // Migration 003 left legacy Job inputs without a path index.
-          const file = await openVerifiedDownload(
-            archivePath,
-            source,
-            signal,
-            sourceArchiveUnavailable,
-          );
-          try {
+          if (paths.length === 0) {
             const entries = await listValidatedSourceFiles(
               { file, size: source.size, signal },
               sourceDownloadZipLimits(limits),
             );
             paths = entries.map(({ path }) => path);
-          } finally {
-            await file.close();
           }
+        } finally {
+          await file.close();
         }
       } catch {
         signal.throwIfAborted();

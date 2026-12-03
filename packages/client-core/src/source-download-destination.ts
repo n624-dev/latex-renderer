@@ -1,5 +1,11 @@
 import { once } from "node:events";
-import { constants, type BigIntStats, type WriteStream } from "node:fs";
+import {
+  constants,
+  createReadStream,
+  createWriteStream,
+  type BigIntStats,
+  type WriteStream,
+} from "node:fs";
 import {
   link,
   lstat,
@@ -13,6 +19,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join, parse, relative, sep } from "node:path";
 import type { Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import {
   sourceDownloadTargetSchema,
   type SourceDownloadTarget,
@@ -20,6 +27,9 @@ import {
 import { AppError } from "@latex-renderer/shared";
 import { validateSourceFilePath } from "@latex-renderer/zip-validation";
 import { assertOutputDirectory } from "./output-safety.js";
+import { checkWindowsSourceDirectory } from "./windows-source-publication.js";
+
+const windowsErrors = { changedOutput, outputConflict };
 
 interface Directory {
   // On Linux an entry is resolved relative to its parent's open descriptor.
@@ -66,7 +76,7 @@ export async function withSourceDownloadDestination<T>(
 
   const handles: FileHandle[] = [];
   try {
-    // Open the configured root without following replacements in its ancestors.
+    // Validate all ancestors of the configured root before preparing output.
     let directory = await pinDirectory(volume, undefined, handles);
     for (const name of directoryParts(relative(volume, root)))
       directory = await pinDirectory(
@@ -83,6 +93,8 @@ export async function withSourceDownloadDestination<T>(
       const existing = await entryInfo(entry);
       if (existing === undefined) {
         await assertNoEquivalentName(directory, name);
+        if (process.platform === "win32")
+          await checkWindowsSourceDirectory(directory.anchor, windowsErrors);
         await verifyDirectories(directory);
         await mkdir(entry, { mode: 0o700 }).catch((error: unknown) => {
           if (errorCode(error) !== "EEXIST") throw error;
@@ -94,6 +106,8 @@ export async function withSourceDownloadDestination<T>(
       if (index + 1 >= outputDepth) assertOutputDirectory(directory.identity);
     }
     await assertNoNameConflict(directory, filename);
+    if (process.platform === "win32")
+      await checkWindowsSourceDirectory(directory.anchor, windowsErrors);
     await verifyDirectories(directory);
     return await use({
       filename,
@@ -119,6 +133,8 @@ async function saveSource(
   let output: WriteStream | undefined;
   try {
     signal.throwIfAborted();
+    if (process.platform === "win32")
+      await checkWindowsSourceDirectory(directory.anchor, windowsErrors);
     await verifyDirectories(directory);
     const created = await mkdtemp(join(directory.anchor, ".source-"));
     staging = await pinDirectory(created, directory, handles);
@@ -127,10 +143,10 @@ async function saveSource(
     await verifyDirectories(staging);
     const file = await open(
       temporary,
-      constants.O_WRONLY |
+      constants.O_RDWR |
         constants.O_CREAT |
         constants.O_EXCL |
-        constants.O_NOFOLLOW,
+        (process.platform === "win32" ? 0 : constants.O_NOFOLLOW),
       0o600,
     );
     handles.push(file);
@@ -140,13 +156,32 @@ async function saveSource(
     output = file.createWriteStream({ autoClose: false });
     await write(output);
     await assertNoNameConflict(directory, filename);
-    await verifyDirectories(staging);
-    // Node links by name. Keep the verified descriptor open and check the inode
-    // on both sides of publication. The staging directory is private and pinned.
     const staged = await entryInfo(temporary);
     if (staged?.nlink !== 1n || !sameEntry(staged, opened))
       throw changedOutput();
+    await verifyDirectories(staging);
     signal.throwIfAborted();
+    if (process.platform === "win32") {
+      await checkWindowsSourceDirectory(staging.anchor, windowsErrors, {
+        temporary,
+        destination,
+      });
+      try {
+        await verifyDirectories(staging);
+        await checkWindowsSourceDirectory(directory.anchor, windowsErrors);
+        await assertNoNameConflict(directory, filename, opened);
+      } catch (error) {
+        await cleanup(() => unlinkIfOwned(destination, opened));
+        throw error;
+      }
+      return;
+    }
+    if (process.platform !== "linux") {
+      await publishSourceFile(staging, directory, file, filename, signal);
+      return;
+    }
+    // Linux links within the pinned directories. Keep the staging descriptor
+    // open to check that the published name refers to the verified file.
     await link(temporary, destination).catch((error: unknown) => {
       if (errorCode(error) === "EEXIST") throw outputConflict();
       throw error;
@@ -166,7 +201,7 @@ async function saveSource(
       throw error;
     }
   } finally {
-    // Once the link is verified, cleanup must not change the publication result.
+    // Cleanup must preserve the result of a verified publication.
     if (output !== undefined && !output.closed) {
       const stream = output;
       await cleanup(async () => {
@@ -190,6 +225,45 @@ async function saveSource(
   }
 }
 
+async function publishSourceFile(
+  staging: Directory,
+  directory: Directory,
+  staged: FileHandle,
+  filename: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const destination = join(directory.anchor, filename);
+  const file = await open(
+    destination,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o600,
+  ).catch((error: unknown) => {
+    if (errorCode(error) === "EEXIST") throw outputConflict();
+    throw error;
+  });
+  try {
+    const identity = await file.stat({ bigint: true });
+    try {
+      await verifyDirectories(staging);
+      await assertNoNameConflict(directory, filename, identity);
+      // Both descriptors stay open through the final identity check and rollback.
+      await pipeline(
+        createReadStream("", { fd: staged.fd, start: 0, autoClose: false }),
+        createWriteStream("", { fd: file.fd, autoClose: false }),
+        { signal },
+      );
+      await verifyDirectories(staging);
+      await assertNoNameConflict(directory, filename, identity);
+    } catch (error) {
+      // The parent may have moved. Only unlink the file this open created.
+      await cleanup(() => unlinkIfOwned(destination, identity));
+      throw error;
+    }
+  } finally {
+    await cleanup(() => file.close());
+  }
+}
+
 async function pinDirectory(
   entry: string,
   parent: Directory | undefined,
@@ -198,6 +272,11 @@ async function pinDirectory(
   if (parent !== undefined) await verifyDirectories(parent);
   const named = await entryInfo(entry);
   if (!named?.isDirectory()) throw changedOutput();
+  if (process.platform === "win32") {
+    const directory = { entry, anchor: entry, identity: named, parent };
+    await verifyDirectories(directory);
+    return directory;
+  }
   const handle = await open(
     entry,
     constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
@@ -223,6 +302,10 @@ async function verifyDirectories(directory: Directory): Promise<void> {
   if (directory.parent !== undefined) await verifyDirectories(directory.parent);
   if (!sameEntry(await entryInfo(directory.entry), directory.identity))
     throw changedOutput();
+}
+
+async function unlinkIfOwned(path: string, identity: BigIntStats): Promise<void> {
+  if (sameEntry(await entryInfo(path), identity)) await unlink(path);
 }
 
 async function removeOwnedEntry(

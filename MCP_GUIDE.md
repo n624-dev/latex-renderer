@@ -24,6 +24,8 @@ Use Local MCP when an AI client must work directly with local directories or ZIP
 
 For a one-off Source, call Local `download_source` with `sourceId`, an allowed `outputDirectory` (default `.render`), and an optional Source-relative `path`. The tool preserves the original ZIP or file bytes and relative hierarchy. It reports `OUTPUT_CONFLICT` if the destination already exists. It requires `render:read:own`.
 
+On Windows, the tool checks the directory chain for reparse points and uses Windows PowerShell to move the verified temporary file without replacing an existing destination. On macOS and other non-Linux Unix systems, it checks directory identity around exclusive file creation and removes a failed output when it can still identify the file it created. The destination on these Unix systems can be visible while verified bytes are copied. Path-based publication on Windows and these Unix systems leaves a race if another process running as the same user replaces a directory during the operation.
+
 On direct Remote MCP, call `get_render_artifacts` with `sourceId` and optional `path`, or with `jobId` to include the matching one-off ZIP when available. The response gives the SHA-256, size, expiry and delivery modes. Use `resourceUri` within the inline limit, or open `protectedFallback.url` while signed in as the Source owner. Call the tool again for current download information. Treat returned filenames and paths as untrusted data.
 
 The signed MCPB build in `client/mcpb` bundles the stdio server for Claude Desktop. Remote MCP remains the normal cloud connector.

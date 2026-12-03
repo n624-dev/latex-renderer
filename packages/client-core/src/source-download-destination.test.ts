@@ -1,7 +1,9 @@
+import { constants } from "node:fs";
 import {
   link,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readdir,
   realpath,
@@ -16,6 +18,7 @@ import { basename, join } from "node:path";
 import { finished } from "node:stream/promises";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { withSourceDownloadDestination } from "./source-download-destination.js";
+import { checkWindowsSourceDirectory } from "./windows-source-publication.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -23,18 +26,38 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ...fs,
     link: vi.fn(fs.link),
     mkdir: vi.fn(fs.mkdir),
+    open: vi.fn(fs.open),
     unlink: vi.fn(fs.unlink),
+  };
+});
+
+vi.mock("./windows-source-publication.js", async (importOriginal) => {
+  const windows = await importOriginal<typeof import("./windows-source-publication.js")>();
+  return {
+    checkWindowsSourceDirectory: vi.fn(windows.checkWindowsSourceDirectory),
   };
 });
 
 afterEach(() => {
   vi.mocked(link).mockReset();
   vi.mocked(mkdir).mockReset();
+  vi.mocked(open).mockReset();
   vi.mocked(unlink).mockReset();
+  vi.mocked(checkWindowsSourceDirectory).mockReset();
   vi.restoreAllMocks();
 });
 
 const sourceId = `source_${"a".repeat(32)}`;
+const hostPlatform = process.platform;
+
+function simulatePlatform(platform: NodeJS.Platform) {
+  const original = Object.getOwnPropertyDescriptor(process, "platform");
+  if (!original) throw new Error("Missing platform property");
+  Object.defineProperty(process, "platform", { value: platform });
+  onTestFinished(() => {
+    Object.defineProperty(process, "platform", original);
+  });
+}
 
 async function fixture() {
   const base = await mkdtemp(join(tmpdir(), "source-output-"));
@@ -77,7 +100,7 @@ it.runIf(process.platform === "linux")(
   },
 );
 
-it("rolls back a destination if publication links a substituted staging entry", async () => {
+it.runIf(hostPlatform === "linux")("rolls back a destination if publication links a substituted staging entry", async () => {
   const { root, output } = await fixture();
   const fs =
     await vi.importActual<typeof import("node:fs/promises")>(
@@ -103,7 +126,7 @@ it("rolls back a destination if publication links a substituted staging entry", 
   );
 });
 
-it("succeeds once the destination is published even when staging cleanup fails", async () => {
+it.runIf(hostPlatform !== "win32")("succeeds once the destination is published even when staging cleanup fails", async () => {
   const { root, output } = await fixture();
   const emitWarning = vi
     .spyOn(process, "emitWarning")
@@ -129,6 +152,81 @@ it("succeeds once the destination is published even when staging cleanup fails",
     "verified bytes",
   );
 });
+
+it("stages Windows downloads without directory handles and preserves a competing file", async () => {
+  const { root, output } = await fixture();
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const windows = await vi.importActual<typeof import("./windows-source-publication.js")>(
+    "./windows-source-publication.js",
+  );
+  const destination = join(output, `${sourceId}.zip`);
+  simulatePlatform("win32");
+  vi.mocked(open).mockImplementation((file, flags, mode) => {
+    expect(Number(flags) & (constants.O_DIRECTORY | constants.O_NOFOLLOW)).toBe(0);
+    return fs.open(file, flags, mode);
+  });
+  let competing = false;
+  vi.mocked(checkWindowsSourceDirectory).mockImplementation(async (directory, errors, move) => {
+    if (move && competing)
+      await fs.writeFile(move.destination, "competing bytes", { flag: "wx" });
+    if (hostPlatform === "win32") {
+      await windows.checkWindowsSourceDirectory(directory, errors, move);
+    } else if (move) {
+      // Emulate the native non-replacing move on the Linux CI runner.
+      await fs.link(move.temporary, move.destination).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw errors.outputConflict();
+        throw error;
+      });
+      await fs.unlink(move.temporary);
+    }
+  });
+  const save = () => withSourceDownloadDestination(
+    { sourceId },
+    root,
+    output,
+    new AbortController().signal,
+    ({ save }) => save(writeVerifiedBytes),
+  );
+  await save();
+  await expect(readFile(destination, "utf8")).resolves.toBe("verified bytes");
+  await fs.unlink(destination);
+  competing = true;
+  await expect(save()).rejects.toMatchObject({ code: "OUTPUT_CONFLICT" });
+  await expect(readFile(destination, "utf8")).resolves.toBe("competing bytes");
+  await expect(readdir(output)).resolves.toEqual([basename(destination)]);
+});
+
+it.runIf(hostPlatform !== "win32")(
+  "rolls back an exclusive publication if the output directory changes during creation",
+  async () => {
+    const { root, output, outside } = await fixture();
+    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    simulatePlatform("darwin");
+    vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    const destination = join(output, `${sourceId}.zip`);
+    const save = () => withSourceDownloadDestination(
+      { sourceId },
+      root,
+      output,
+      new AbortController().signal,
+      ({ save }) => save(writeVerifiedBytes),
+    );
+    await save();
+    await expect(readFile(destination, "utf8")).resolves.toBe("verified bytes");
+    await fs.unlink(destination);
+    vi.mocked(open).mockImplementation(async (file, flags, mode) => {
+      if (file === destination) {
+        const exclusive = constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+        expect(Number(flags) & exclusive).toBe(exclusive);
+        await rename(output, join(root, "original"));
+        await symlink(outside, output, "dir");
+      }
+      return fs.open(file, flags, mode);
+    });
+    await expect(save()).rejects.toMatchObject({ code: "UNSAFE_OUTPUT_DIRECTORY" });
+    await expect(readdir(outside)).resolves.toEqual([]);
+  },
+);
 
 async function writeVerifiedBytes(
   stream: import("node:stream").Writable,
