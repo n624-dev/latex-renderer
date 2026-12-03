@@ -1,12 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
 import { URL } from "node:url";
 
 // Load the previous attachment implementation and strict MCP output from
-// their original revision. The checkout and built packages stay untouched.
-const previousRevision = "af78c77976c83c274aacff8cbdfc08530dbaae5d";
+// verbatim copies of their original revision (see previous-staged-attachment/README.md).
+// The checkout and built packages stay untouched.
 const root = new URL("../../../", import.meta.url);
 const previousModules = new Map(
   [
@@ -23,10 +23,10 @@ registerHooks({
   load(url, context, nextLoad) {
     const path = previousModules.get(url);
     if (!path) return nextLoad(url, context);
-    const source = execFileSync("git", ["show", `${previousRevision}:${path}`], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const source = readFileSync(
+      new URL(`previous-staged-attachment/${path}.fixture`, import.meta.url),
+      "utf8",
+    );
     loaded.add(path);
     return {
       format: "module",
