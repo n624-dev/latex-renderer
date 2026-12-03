@@ -1,3 +1,4 @@
+import process from "node:process";
 import { boundedIntegerEnvironment } from "../../../deploy/scripts/environment.mjs";
 import { OPERATOR_SETTINGS } from "./operator-settings.mjs";
 

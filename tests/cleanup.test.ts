@@ -121,23 +121,31 @@ describe("scheduled cleanup", () => {
           reservedOutputBytes: 0,
         })).toBe(1);
         db.transitionJob(jobId, ["queued"], "succeeded", { completed_at: iso(now) });
-        for (const [type, path] of [["pdf", "result.pdf"], ["preview", "previews/page-1.png"], ["log", "compile.log"]]) {
+        const output = join(f.storageRoot, "jobs", jobId, "output");
+        for (const [type, path] of [
+          ["pdf", "result.pdf"],
+          ["preview", "previews/page-1.png"],
+          ["log", "compile.log"],
+        ] as const) {
+          const file = join(output, path);
+          await mkdir(dirname(file), { recursive: true });
+          await writeFile(file, "x");
           db.raw.prepare(`INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
             VALUES (?,?,?,?,1,?,?)`).run(jobId + type, jobId, type, path, "a".repeat(64), iso(now));
         }
-        return { jobId, sourceId: source.id };
+        return { jobId, source, output };
       }
       const before = await add(1);
-      for (const [key, value] of Object.entries({
+      const overrides = {
         artifact_retention_hours: 10,
         preview_retention_hours: 2,
         log_retention_hours: 3,
         source_retention_hours: 4,
         job_history_retention_days: 1,
-      })) db.settings.upsert(key, value, "admin", iso(now));
+      };
+      for (const [key, value] of Object.entries(overrides))
+        db.settings.upsert(key, value, "admin", iso(now));
       const after = await add(2);
-      for (const key of ["artifact_retention_hours", "preview_retention_hours", "log_retention_hours",
-        "source_retention_hours", "job_history_retention_days"]) db.settings.delete(key);
 
       const types = (id: string, elapsedHours: number) =>
         db.artifacts.listDownloadable(id, { now: now + elapsedHours * hour }).map((a) => a.type).sort();
@@ -145,14 +153,22 @@ describe("scheduled cleanup", () => {
       expect(types(after.jobId, 2)).toEqual(["log", "pdf"]);
       expect(types(after.jobId, 3)).toEqual(["pdf"]);
       expect(types(after.jobId, 10)).toEqual([]);
-      expect(db.sources.getOwnedReady(after.sourceId, "user", iso(now + 4 * hour))).toBeUndefined();
-      expect(db.sources.getOwnedReady(before.sourceId, "user", iso(now + 4 * hour))).toBeDefined();
+      expect(db.sources.getOwnedReady(after.source.id, "user", iso(now + 4 * hour))).toBeUndefined();
+      expect(db.sources.getOwnedReady(before.source.id, "user", iso(now + 4 * hour))).toBeDefined();
 
-      db.raw.prepare("UPDATE jobs SET status='deleted',deleted_at=? WHERE id IN (?,?)")
-        .run(iso(now), before.jobId, after.jobId);
-      expect((await f.runProcess({ clock: now + 25 * hour })).code).toBe(0);
+      expect((await f.runProcess({ clock: now + 10 * hour })).code).toBe(0);
+      expect(db.jobs.get(after.jobId)?.status).toBe("deleted");
+      expect(db.sources.get(after.source.id)?.status).toBe("deleted");
+      await expect(stat(after.output)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(after.source.path)).rejects.toMatchObject({ code: "ENOENT" });
+
+      for (const key of Object.keys(overrides)) db.settings.delete(key);
+      expect((await f.runProcess({ clock: now + 35 * hour })).code).toBe(0);
       expect(db.jobs.get(after.jobId)).toBeUndefined();
-      expect(db.jobs.get(before.jobId)?.status).toBe("deleted");
+      expect(db.jobs.get(before.jobId)?.status).toBe("succeeded");
+      expect(db.sources.get(before.source.id)?.status).toBe("ready");
+      await expect(readFile(join(before.output, "result.pdf"), "utf8")).resolves.toBe("x");
+      await expect(readFile(before.source.path, "utf8")).resolves.toBe("x");
     } finally {
       db.close();
     }

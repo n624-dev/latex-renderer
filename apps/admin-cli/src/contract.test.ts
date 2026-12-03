@@ -44,6 +44,15 @@ const config = {
     { key: "max_queue_length", value: 40, fallback: 60, source: "database" },
   ],
 };
+const retentionPreview = {
+  key: "source_retention_hours",
+  currentValue: 168,
+  proposedValue: 336,
+  unit: "hours",
+  existingItemsChanged: 0,
+};
+const retentionPreviewRequest =
+  "GET /system/config/preview?key=source_retention_hours&value=336";
 
 interface Case {
   args?: string;
@@ -235,8 +244,9 @@ const cases: Record<string, Case | null> = {
     effective: [{ ...config.effective[0], hostDefault: 60, adminOverride: 40 }],
   }),
   "system config preview": api(
-    "GET /system/config/preview?key=source_retention_hours&value=336",
+    retentionPreviewRequest,
     "source_retention_hours 336",
+    retentionPreview,
   ),
   "system config set": api(
     "PATCH /system/config",
@@ -386,6 +396,7 @@ async function fixture(
     if (req.headers.authorization !== "Bearer fixture-admin")
       return send(res, { error: { code: "UNAUTHENTICATED" } }, 401);
     if (call === "GET /system/config") return send(res, config);
+    if (call === retentionPreviewRequest) return send(res, retentionPreview);
     if (
       (path.endsWith("/api-keys") && req.method === "POST") ||
       path.endsWith("/rotate")
@@ -544,6 +555,14 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         ]);
       } else expect(invoked.stderr, path).toBe("");
     }
+    const preview = await invoke(["system", "config", "preview", "source_retention_hours", "336"]);
+    expect(preview).toEqual({
+      code: 0,
+      stderr: "",
+      stdout: "source_retention_hours · 168 → 336 hours\n" +
+        "Existing items changed: 0. Applies to newly admitted jobs.\n",
+    });
+    expect(requests.splice(0)).toEqual([retentionPreviewRequest]);
     expect(await readFile(destination, "utf8")).toBe("fixture PDF");
   });
 });

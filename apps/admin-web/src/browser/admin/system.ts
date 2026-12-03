@@ -215,7 +215,7 @@ export function createSystem(view: AdminView) {
     async function retentionImpact(key: string, value?: number) {
       const query = new URLSearchParams({ key });
       if (value !== undefined) query.set("value", String(value));
-      return await request("/system/config/preview?" + query) as {
+      return await request("/system/config/preview?" + query.toString()) as {
         currentValue: number;
         proposedValue: number;
         existingItemsChanged: number;

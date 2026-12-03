@@ -241,7 +241,9 @@ describe("POST /system/config/reset", () => {
 it("previews and audits Admin retention changes and resets within host limits", async () => {
   vi.stubEnv("ARTIFACT_RETENTION_HOURS", "72");
   vi.stubEnv("SOURCE_RETENTION_HOURS", "120");
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const { app, database, createKey } = resetFixture();
   const actor = createKey("admin");
   const key = "source_retention_hours";

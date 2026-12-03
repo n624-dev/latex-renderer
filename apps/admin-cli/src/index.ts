@@ -738,8 +738,19 @@ systemConfig
       return;
     }
     const { currentValue, proposedValue, existingItemsChanged, unit } = asRecord(result);
+    if (
+      typeof currentValue !== "number" ||
+      typeof proposedValue !== "number" ||
+      typeof existingItemsChanged !== "number" ||
+      typeof unit !== "string"
+    )
+      throw new AppError(
+        "INVALID_ADMIN_RESPONSE",
+        "The Admin API returned an invalid retention preview.",
+        502,
+      );
     process.stdout.write(`${key} · ${currentValue} → ${proposedValue} ${unit}\n`);
-    process.stdout.write(humanText("retentionImpact", { count: Number(existingItemsChanged) }) + "\n");
+    process.stdout.write(humanText("retentionImpact", { count: existingItemsChanged }) + "\n");
   });
 systemConfig
   .command("set")

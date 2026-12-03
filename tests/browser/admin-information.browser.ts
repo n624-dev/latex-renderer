@@ -860,7 +860,7 @@ it("shows effective system limits and resets an override after confirmation", as
   expect(await page.getByText("ホスト設定", { exact: true }).count()).toBe(1);
   expect(
     await page.getByText("組み込みの既定値", { exact: true }).count(),
-  ).toBe(1);
+  ).toBe(2);
   expect(await page.locator("[data-config-reset]").count()).toBe(1);
 
   await queue.locator("[data-config]").click();
@@ -944,7 +944,7 @@ it("previews a prospective retention update and reset in Japanese before saving"
   await dialog.locator('textarea[name="reason"]').fill("既定値に戻す");
   await dialog.locator('button[type="submit"]').click();
   await page.locator('[data-config-reset="source_retention_hours"]').waitFor({ state: "detached" });
-  expect(mutations.map(({ body }) => JSON.parse(body ?? "{}"))).toEqual([
+  expect(mutations.map(({ body }) => JSON.parse(body ?? "{}") as unknown)).toEqual([
     { key: "source_retention_hours", value: 336, reason: "保持期間を変更" },
     { key: "source_retention_hours", reason: "既定値に戻す" },
   ]);
