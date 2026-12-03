@@ -50,6 +50,7 @@ import type { AdminDependencies, AppActor } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
 const jobId = z.string().regex(/^job_[a-f0-9]{32}$/),
+  artifactSha256 = z.string().regex(/^[a-f0-9]{64}$/).optional(),
   sourceId = z.string().regex(/^source_[a-f0-9]{32}$/),
   displayName = z.string().trim().min(1).max(200),
   filename = z
@@ -245,7 +246,11 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       decodeArtifactPath(c.req.url),
       false,
       c.req.query("disposition") === "inline",
-      { range: c.req.header("Range"), ifRange: c.req.header("If-Range") },
+      {
+        range: c.req.header("Range"),
+        ifRange: c.req.header("If-Range"),
+        expectedSha256: parse(artifactSha256, c.req.query("sha256")),
+      },
     );
   });
   router.get("/jobs/:id/previews/:name", async (c) => {
@@ -258,6 +263,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       id,
       c.req.param("name"),
       c.req.raw.signal,
+      parse(artifactSha256, c.req.query("sha256")),
     );
   });
   router.post("/jobs/:id/cancel", async (c) => {

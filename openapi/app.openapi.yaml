@@ -89,6 +89,7 @@ paths:
         - { $ref: "#/components/parameters/artifactDisposition" }
         - { $ref: "#/components/parameters/range" }
         - { $ref: "#/components/parameters/ifRange" }
+        - { $ref: "#/components/parameters/expectedArtifactDigest" }
       responses:
         "200": { $ref: "#/components/responses/Artifact" }
         "206": { $ref: "#/components/responses/PartialArtifact" }
@@ -105,6 +106,7 @@ paths:
   /jobs/{id}/previews/{name}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/name" }]
     get:
+      parameters: [{ $ref: "#/components/parameters/expectedArtifactDigest" }]
       responses:
         "200": { $ref: "#/components/responses/Preview" }
         "503": { $ref: "#/components/responses/PreviewPending" }
@@ -401,6 +403,11 @@ components:
       required: true
       description: Relative artifact path. Nested paths accept literal slashes or slashes percent-encoded once.
       schema: { type: string, minLength: 1 }
+    expectedArtifactDigest:
+      name: sha256
+      in: query
+      description: SHA-256 from the artifact descriptor. Returns 409 with EXPORT_DESCRIPTOR_STALE if the published artifact has a different digest.
+      schema: { type: string, pattern: "^[a-f0-9]{64}$" }
     origin:
       in: header
       name: Origin

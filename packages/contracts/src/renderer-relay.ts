@@ -23,7 +23,12 @@ export const rendererRelayDownloadTargetSchema = z.discriminatedUnion("kind", [
       jobId: z.string().regex(/^job_[a-f0-9]{32}$/),
       path: z
         .string()
-        .regex(/^(?:result\.pdf|previews\/page-[1-9][0-9]*\.png)$/),
+        .refine((path) => {
+          if (path === "result.pdf") return true;
+          const match = /^previews\/page-([0-9]{1,3})\.png$/.exec(path);
+          const page = Number(match?.[1]);
+          return page >= 1 && page <= 100;
+        }),
       sha256: z.string().regex(/^[a-f0-9]{64}$/),
     })
     .strict(),

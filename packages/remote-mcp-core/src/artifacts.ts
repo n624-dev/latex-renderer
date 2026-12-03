@@ -25,6 +25,8 @@ import {
   requestJobPdfCropPair,
   requestRenderPreviewPages,
   resourceUri,
+  webArtifactRoute,
+  type RenderJobSummary,
   type RenderLogReadOptions,
   type RendererSavedSources,
   type RendererSourceStore,
@@ -75,6 +77,59 @@ export class RemoteArtifacts {
       this.publicOrigin,
       this.manifestInventory,
     );
+  }
+
+  describeJobArtifacts(job: RenderJobSummary, relayed: boolean) {
+    const expiresAt = job.retentionExpiresAt;
+    const available = new Set(job.artifacts.map(({ relativePath }) => relativePath));
+    const unavailableState =
+      job.status === "deleting" || job.status === "deleted"
+        ? "deleted"
+        : job.status === "expired" || (expiresAt !== null && expiresAt <= nowIso())
+          ? "expired"
+          : "unavailable";
+    return {
+      ...job,
+      artifacts: job.artifacts.map((artifact) => {
+        const path = webArtifactRoute(artifact.relativePath);
+        const webDownload = !relayed && path !== null;
+        return {
+          ...artifact,
+          availability: "available" as const,
+          expiresAt,
+          inlineMaxBytes: this.maxInlineArtifactBytes,
+          deliveryModes: [
+            ...(path !== null && artifact.size <= this.maxInlineArtifactBytes
+              ? ["mcp_resource"]
+              : []),
+            ...(webDownload ? ["protected_web_download"] : []),
+          ],
+          ...(!webDownload
+            ? {}
+            : {
+                protectedFallback: {
+                  url: jobArtifactDownloadUrl(job, path, artifact.sha256),
+                  access: "renderer_sign_in" as const,
+                },
+              }),
+        };
+      }),
+      unavailableArtifacts: this.database.artifacts
+        .listRecorded(job.id)
+        .filter(({ relative_path }) => !available.has(relative_path))
+        .map(({ type, relative_path, size, sha256 }) => ({
+          type,
+          filename: relative_path.slice(relative_path.lastIndexOf("/") + 1),
+          mimeType: artifactMimeType(type),
+          relativePath: relative_path,
+          size,
+          sha256,
+          availability: unavailableState,
+          expiresAt,
+          inlineMaxBytes: this.maxInlineArtifactBytes,
+          deliveryModes: [],
+        })),
+    };
   }
 
   async diagnostics(
@@ -600,4 +655,14 @@ export class RemoteArtifacts {
       revisionId,
     );
   }
+}
+
+function jobArtifactDownloadUrl(
+  job: RenderJobSummary,
+  path: string,
+  sha256: string,
+) {
+  const url = new URL(`/app/api/v1/jobs/${job.id}/${path}`, job.webResultUrl);
+  url.searchParams.set("sha256", sha256);
+  return url.href;
 }

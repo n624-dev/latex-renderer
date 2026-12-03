@@ -667,6 +667,10 @@ export class RemoteRenderService {
     return this.jobs.job(identity, jobId);
   }
 
+  jobArtifacts(identity: RemoteMcpIdentity, jobId: string, relayed: boolean) {
+    return this.artifacts.describeJobArtifacts(this.job(identity, jobId), relayed);
+  }
+
   cancel(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {
     return this.jobs.cancel(identity, jobId);
   }

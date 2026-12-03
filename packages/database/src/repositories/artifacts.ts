@@ -135,6 +135,12 @@ export class ArtifactsRepository {
       .get(jobId) as ArtifactRow | undefined;
   }
 
+  listRecorded(jobId: string): ArtifactRow[] {
+    return this.db
+      .prepare("SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path")
+      .all(jobId) as unknown as ArtifactRow[];
+  }
+
   listDownloadable(
     jobId: string,
     policy: ArtifactAvailability = {},

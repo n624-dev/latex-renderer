@@ -46,12 +46,14 @@ type Job = {
   pdfPageCount?: number | null;
 };
 type Preview = { jobId: string; version: number };
+type PreviewFormat = "pdf" | "png";
 type PreviewActivity = {
   latest: (Preview & { status: string }) | null;
   successful: (Preview & { pageCount: number | null }) | null;
 };
 const settleMs = 1500;
 const maximumSaveRetries = 5;
+const previewLoadTimeoutMs = 12_000;
 const previewFormatPreference = "latex-renderer-editor-preview-format";
 const editable = /\.(?:tex|sty|cls|bib|bst|csv|dat|txt)$/i;
 const jobLabels = new Set([
@@ -319,8 +321,8 @@ export async function installEditor(
   let latest: Preview | undefined, watch: AbortController | undefined;
   let diagnosticsTicket: Preview | undefined;
   let shownVersion = 0;
-  let shownJobId: string | undefined;
-  let displayRequest = 0;
+  let shownPreview: { jobId: string; format: PreviewFormat } | undefined;
+  let displayRequest: AbortController | undefined;
   let lastSuccess: { ticket: Preview; pageCount: number } | undefined;
   let renderPending = false;
   let changing = false;
@@ -729,12 +731,16 @@ export async function installEditor(
         "aria-pressed",
         String(button.dataset.panel === panel),
       );
-    if (panel === "preview") showPendingPdf();
+    if (panel === "preview") showPendingPreview();
   }
 
-  function showPendingPdf() {
-    if (lastSuccess && shownJobId !== lastSuccess.ticket.jobId)
-      void showResult(lastSuccess, pageController.signal);
+  function showPendingPreview() {
+    if (
+      lastSuccess &&
+      (shownPreview?.jobId !== lastSuccess.ticket.jobId ||
+        shownPreview.format !== previewMode.value)
+    )
+      void showResult(lastSuccess, AbortSignal.timeout(previewLoadTimeoutMs));
   }
 
   async function reconcileSuccessfulPreview(signal: AbortSignal) {
@@ -821,11 +827,18 @@ export async function installEditor(
 
   async function showResult(
     result: NonNullable<typeof lastSuccess>,
-    signal: AbortSignal,
+    callerSignal: AbortSignal,
   ) {
+    if (callerSignal.aborted || !isAlive()) return;
+    displayRequest?.abort();
     if (smallViewport.matches && layout.dataset.panel !== "preview") return;
-    const display = ++displayRequest;
-    const isCurrent = () => !signal.aborted && display === displayRequest;
+    displayRequest = new AbortController();
+    const signal = AbortSignal.any([
+      callerSignal,
+      pageController.signal,
+      displayRequest.signal,
+    ]);
+    const isCurrent = () => !signal.aborted;
     const job = `${scope}/${result.ticket.jobId}`;
     const pdf = job + "/artifacts/result.pdf";
     const png = {
@@ -833,7 +846,7 @@ export async function installEditor(
       pageCount: result.pageCount,
       path: (page: number) => `${job}/previews/page-${page}.png`,
     };
-    let format = previewMode.value === "png" ? "png" : "pdf";
+    let format: PreviewFormat = previewMode.value === "png" ? "png" : "pdf";
     const started = performance.now();
     let rendered =
       format === "png"
@@ -858,7 +871,7 @@ export async function installEditor(
       if (format === "pdf") previewNotice.hidden = true;
       measureEditor(`${format}-load-and-paint`, started);
       shownVersion = result.ticket.version;
-      shownJobId = result.ticket.jobId;
+      shownPreview = { jobId: result.ticket.jobId, format };
       showVersion();
     }
   }
@@ -1178,12 +1191,13 @@ export async function installEditor(
     } catch {
       // Keep the selected format for this page when storage is restricted.
     }
-    if (lastSuccess) void showResult(lastSuccess, AbortSignal.timeout(12000));
+    if (lastSuccess)
+      void showResult(lastSuccess, AbortSignal.timeout(previewLoadTimeoutMs));
   });
   smallViewport.addEventListener(
     "change",
     () => {
-      if (!smallViewport.matches) showPendingPdf();
+      if (!smallViewport.matches) showPendingPreview();
     },
     { signal: pageController.signal },
   );

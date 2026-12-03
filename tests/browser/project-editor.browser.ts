@@ -39,9 +39,9 @@ afterAll(async () => {
   await browser?.close();
 });
 
-function fixturePdf() {
+function fixturePdf(padded = true) {
   const content = "0 0 0 rg\n10 10 50 50 re f\n";
-  const padding = "unused image data\n".repeat(90000);
+  const padding = padded ? "unused image data\n".repeat(90000) : "";
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] >>",
@@ -1408,9 +1408,15 @@ describe("Project editor failure recovery", () => {
     }
   });
 
-  it("enables PNG paging while the abandoned PDF request is still held", async () => {
+  it("keeps paging usable across held, failed and successful PDF switches", async () => {
     const hold = holdEditorRequest();
-    const f = await editorRecoveryFixture({ holdPdf: hold.promise });
+    const holdPng = holdEditorRequest();
+    const f = await editorRecoveryFixture({
+      async loadPdf(requestNumber) {
+        if (requestNumber === 1) await hold.promise;
+        if (requestNumber >= 3) return fixturePdf(false);
+      },
+    });
     try {
       const canvas = f.page.locator("#editor-canvas");
       await expect
@@ -1435,8 +1441,98 @@ describe("Project editor failure recovery", () => {
       await expect
         .poll(() => canvas.getAttribute("aria-label"))
         .toBe("PNG 2 / 2");
+
+      const previous = f.page.locator("#editor-prev");
+      const error = f.page.locator("#editor-pdf-error");
+      await f.openOptions("preview");
+      await mode.selectOption("pdf");
+      await f.page.keyboard.press("Escape");
+      await error.waitFor({ state: "visible" });
+      expect(await canvas.getAttribute("aria-label")).toBe("PNG 2 / 2");
+      await expect.poll(() => previous.isEnabled()).toBe(true);
+
+      await f.openOptions("preview");
+      f.state.holdPng = holdPng.promise;
+      const isPageTwoPng = (url: string) => url.endsWith("/previews/page-2.png");
+      const pendingPng = f.page.waitForRequest((request) =>
+        isPageTwoPng(request.url()),
+      );
+      await mode.selectOption("png");
+      await pendingPng;
+      await Promise.all([
+        f.page.waitForEvent("requestfailed", (request) =>
+          isPageTwoPng(request.url()),
+        ),
+        mode.selectOption("pdf"),
+      ]);
+      await f.page.keyboard.press("Escape");
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PDF 2 / 2");
+      hold.resolve();
+      await previous.click();
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PDF 1 / 2");
+      expect(await error.isHidden()).toBe(true);
+      expect(await next.isEnabled()).toBe(true);
     } finally {
       hold.resolve();
+      holdPng.resolve();
+      await f.page.close();
+    }
+  });
+
+  it("bounds a deferred format change and keeps the retained preview pageable", async () => {
+    const holdPdf = holdEditorRequest();
+    const f = await editorRecoveryFixture({
+      async loadPdf(requestNumber) {
+        if (requestNumber === 1) {
+          await holdPdf.promise;
+          return;
+        }
+        return fixturePdf(false);
+      },
+    });
+    try {
+      const canvas = f.page.locator("#editor-canvas");
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PNG 1 / 2");
+      await f.openOptions("preview");
+      await f.page.setViewportSize({ width: 640, height: 800 });
+      await f.page.locator("#editor-preview-mode").selectOption("pdf");
+      await f.page.keyboard.press("Escape");
+      expect(f.state.pdfRequests).toBe(0);
+      const previewPanel = f.page.locator('button[data-panel="preview"]');
+      const next = f.page.locator("#editor-next");
+      await previewPanel.click();
+      await expect
+        .poll(() => f.state.pdfRequests, { timeout: 5000 })
+        .toBe(1);
+      expect(await next.isDisabled()).toBe(true);
+      await expect.poll(() => next.isEnabled(), { timeout: 16_000 }).toBe(true);
+      expect(await canvas.getAttribute("aria-label")).toBe("PNG 1 / 2");
+      await next.click();
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PNG 2 / 2");
+      await f.page.locator("#editor-prev").click();
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PNG 1 / 2");
+
+      await f.page.locator('button[data-panel="source"]').click();
+      await previewPanel.click();
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PDF 1 / 2");
+      await next.click();
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PDF 2 / 2");
+    } finally {
+      holdPdf.resolve();
       await f.page.close();
     }
   });
@@ -1453,14 +1549,14 @@ function holdEditorRequest() {
 async function editorRecoveryFixture({
   autoCompile = false,
   extraFiles = {},
-  holdPdf,
+  loadPdf,
   locale = "ja",
   pausedClock = false,
   previewRequest,
 }: {
   autoCompile?: boolean;
   extraFiles?: Record<string, string>;
-  holdPdf?: Promise<void>;
+  loadPdf?: (requestNumber: number) => Buffer | Promise<Buffer | undefined>;
   locale?: DisplayLocale;
   pausedClock?: boolean;
   previewRequest?: (version?: number) => Promise<Response> | Response;
@@ -1488,6 +1584,7 @@ async function editorRecoveryFixture({
     holdRead: undefined as Promise<void> | undefined,
     failSaves: 0,
     holdSave: undefined as Promise<void> | undefined,
+    holdPng: undefined as Promise<void> | undefined,
     pdfRequests: 0,
     previewPosts: 0,
   };
@@ -1600,21 +1697,25 @@ async function editorRecoveryFixture({
         if (post) return error(503, "Preview unavailable");
         return json({
           latest: null,
-          successful: holdPdf
+          successful: loadPdf
             ? { jobId, version: 1, status: "succeeded", pageCount: 2 }
             : null,
         });
       }
       if (
         path === `/app/api/v1/jobs/${jobId}/artifacts/result.pdf` &&
-        holdPdf
+        loadPdf
       ) {
-        state.pdfRequests++;
-        await holdPdf;
-        return route.abort().catch(() => {});
+        const body = await loadPdf(++state.pdfRequests);
+        if (!body) return route.abort().catch(() => {});
+        return route.fulfill({ body, contentType: "application/pdf" });
       }
-      if (/\/previews\/page-[12]\.png$/.test(path))
-        return route.fulfill({ body: png, contentType: "image/png" });
+      if (/\/previews\/page-[12]\.png$/.test(path)) {
+        await state.holdPng;
+        return route
+          .fulfill({ body: png, contentType: "image/png" })
+          .catch(() => {});
+      }
       const response = await app.request(url);
       return route.fulfill({
         status: response.status,

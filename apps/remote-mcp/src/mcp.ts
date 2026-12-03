@@ -465,7 +465,7 @@ export function createRemoteMcpHandler(
         definitions.get_render_artifacts,
         ({ jobId: id }) =>
           execute("get_render_artifacts", identity, renders, 60, () =>
-            Promise.resolve({ job: renders.job(identity, id) }),
+            Promise.resolve({ job: renders.jobArtifacts(identity, id, relayed) }),
           ),
       );
       server.registerTool(

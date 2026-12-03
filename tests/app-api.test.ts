@@ -11,6 +11,7 @@ import {
 } from "@latex-renderer/database";
 import { assertion, createAppApiFixture, mutation } from "./helpers/app-api.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import { previewPng } from "./fixtures/preview-png.js";
 import { readZipBytes, readZipTextFiles } from "./fixtures/zip-text-files.mjs";
 
 import { responseContract } from "./helpers/openapi-response.js";
@@ -58,7 +59,7 @@ describe("user Web application API", () => {
     ).toBe(0);
   });
 
-  it("serves PDF ranges and nested SVG downloads to the owning user", async () => {
+  it("serves PDF ranges, nested SVG paths, and digest-bound downloads only to the owning user", async () => {
     const { app, database, root } = setup();
     const post = (path: string, body?: string) =>
       app.request("/app/api/v1" + path, {
@@ -205,6 +206,50 @@ describe("user Web application API", () => {
         invalid,
       ).resolves.toMatchObject({ error: { code: "ARTIFACT_NOT_FOUND" } });
     }
+
+    const pinned = `${artifactsUrl}/result.pdf?sha256=`;
+    const pinnedPdf = await app.request(pinned + row.sha256, {
+      headers: assertion("user"),
+    });
+    expect(pinnedPdf.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="result.pdf"',
+    );
+    await expect(conform(operation, pinnedPdf, 200)).resolves.toEqual(content);
+    const stale = await app.request(pinned + "0".repeat(64), {
+      headers: assertion("user"),
+    });
+    await expect(conform(operation, stale, 409)).resolves.toMatchObject({
+      error: { code: "EXPORT_DESCRIPTOR_STALE" },
+    });
+    const pinnedOther = await app.request(pinned + row.sha256, {
+      headers: assertion("other"),
+    });
+    await expect(conform(operation, pinnedOther, 404)).resolves.toMatchObject({
+      error: { code: "JOB_NOT_FOUND" },
+    });
+
+    const previewRow = {
+      ...row,
+      id: "artifact_pinned_preview",
+      type: "preview",
+      relative_path: "previews/page-001.png",
+      size: previewPng.length,
+      sha256: createHash("sha256").update(previewPng).digest("hex"),
+    };
+    const previewPath = artifactStoragePath(root, previewRow);
+    mkdirSync(dirname(previewPath), { recursive: true });
+    writeFileSync(previewPath, previewPng);
+    database.artifacts.insert(previewRow);
+    const preview = await app.request(
+      `/app/api/v1/jobs/${jobId}/previews/page-001.png?sha256=${previewRow.sha256}`,
+      { headers: assertion("user") },
+    );
+    expect(preview.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="page-001.png"',
+    );
+    await expect(
+      conform("GET /jobs/{id}/previews/{name}", preview, 200),
+    ).resolves.toEqual(previewPng);
   });
 
   it("replays fresh Source reservations for 10 minutes and revision renders for 24 hours", async () => {
