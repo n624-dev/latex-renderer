@@ -87,8 +87,9 @@ describe("user Web application API", () => {
     const content = Buffer.from("%PDF-test");
     const now = new Date().toISOString();
     database.raw
-      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
-      .run(now, jobId);
+      .prepare(`UPDATE jobs SET status='succeeded',completed_at=?,artifact_retention_hours=72,
+        auxiliary_retention_hours=72 WHERE id=?`)
+      .run(new Date(Date.now() - 48 * 3_600_000).toISOString(), jobId);
     const row = {
       id: "artifact_range",
       job_id: jobId,
@@ -250,6 +251,13 @@ describe("user Web application API", () => {
     await expect(
       conform("GET /jobs/{id}/previews/{name}", preview, 200),
     ).resolves.toEqual(previewPng);
+
+    database.raw
+      .prepare("UPDATE jobs SET artifact_retention_hours=36 WHERE id=?")
+      .run(jobId);
+    await expect(
+      conform(operation, await download(encodedPath), 410),
+    ).resolves.toMatchObject({ error: { code: "ARTIFACT_NOT_AVAILABLE" } });
   });
 
   it("replays fresh Source reservations for 10 minutes and revision renders for 24 hours", async () => {

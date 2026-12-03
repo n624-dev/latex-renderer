@@ -1308,19 +1308,13 @@ describe("numbered SQL application lifecycle", () => {
     delete env.ARTIFACT_RETENTION_HOURS;
     delete env.RENDERER_ENV_FILE;
     // Run the shipped command and built CLI with the fixture paths and current user.
-    execFileSync(
-      "sh",
-      [
-        "-eu",
-        "-c",
-        `runuser() { shift 3; "$@"; }\nenvironment_file="$1"\nadmin_local_root=.\n${invocation}`,
-        "fixture",
-        environmentPath,
-        path,
-        process.execPath,
-      ],
-      { env },
+    // The command is written to a script file; fixture paths are only positional arguments.
+    const script = join(root, "production-migration.sh");
+    writeFileSync(
+      script,
+      `set -eu\nrunuser() { shift 3; "$@"; }\nenvironment_file="$1"\nadmin_local_root=.\n${invocation}\n`,
     );
+    execFileSync("sh", [script, environmentPath, path, process.execPath], { env });
     using db = new DatabaseSync(path);
     expect(
       db.prepare("SELECT version FROM schema_migrations WHERE version=41").get(),

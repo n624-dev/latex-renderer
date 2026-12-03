@@ -7683,8 +7683,9 @@ describe("Remote MCP HTTP server", () => {
       error: { code: "LOG_UNAVAILABLE" },
     });
     f.database.raw
-      .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
-      .run("2000-01-01T00:00:00.000Z", jobId);
+      .prepare(`UPDATE jobs SET completed_at=?,artifact_retention_hours=72,
+        auxiliary_retention_hours=1 WHERE id=?`)
+      .run(new Date(Date.now() - 2 * 3_600_000).toISOString(), jobId);
     expect((await read({})).result.structuredContent).toMatchObject({
       error: { code: "LOG_EXPIRED" },
     });

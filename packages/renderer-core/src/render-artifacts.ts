@@ -191,10 +191,11 @@ export class RendererArtifactReads {
     });
     if (artifact?.type === "log") return artifact;
     if (
+      job.deletion_status !== "retained" ||
       ["expired", "deleted", "deleting"].includes(job.status) ||
       (this.database.artifacts.hasPublishedLog(job.id, path) &&
         Date.parse(
-          renderArtifactExpiry(this.database, job, this.artifactRetentionHours),
+          renderArtifactExpiry(this.database, job, this.artifactRetentionHours, true),
         ) <= Date.now())
     )
       throw new AppError(
