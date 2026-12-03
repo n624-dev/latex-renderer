@@ -14,10 +14,16 @@ import { setupStyle } from "../deploy/scripts/server-setup-assets.mjs";
 describe("concise public UI", () => {
   it("keeps TeX controls and one construction warning while folding maintenance details", async () => {
     const out = { innerHTML: "" };
+    const savePolicy = { disabled: true };
+    const policyForm = {
+      querySelector: (selector: string) =>
+        selector === "button" ? savePolicy : null,
+    };
     await new Promise<void>((resolve, reject) => {
       runInNewContext(`${part6}\ntexEnvironment().then(done, fail)`, {
         adminAction: (handler: unknown) => handler,
         beginManagerWatch: () => new AbortController().signal,
+        me: { role: "owner" },
         adminMessage: japaneseAdminMessage,
         request: (path: string) =>
           Promise.resolve(
@@ -46,11 +52,10 @@ describe("concise public UI", () => {
           `<section><h2>${title}</h2>${body}</section>`,
         document: {
           documentElement: { lang: "ja" },
-          querySelector: () => ({
-            value: "latest",
-            disabled: false,
-            checked: false,
-          }),
+          querySelector: (selector: string) =>
+            selector === "#tex-update-policy-form"
+              ? policyForm
+              : { value: "latest", disabled: false, checked: false },
         },
         done: resolve,
         fail: reject,
@@ -58,8 +63,19 @@ describe("concise public UI", () => {
     });
     expect(out.innerHTML).not.toContain('class="eyebrow"');
     expect(out.innerHTML).not.toContain("Image Manager");
-    expect(out.innerHTML).toContain('<option value="weekly">週次版</option>');
-    expect(out.innerHTML).toContain("<details><summary>保守操作</summary>");
+    expect(out.innerHTML).toMatch(/<option value="weekly"\s*>週次版<\/option>/);
+    const maintenance = out.innerHTML.match(
+      /<details>\s*<summary>保守操作<\/summary>[\s\S]*?<\/details>/,
+    )?.[0];
+    expect(maintenance).toBeDefined();
+    for (const id of [
+      "tex-refresh",
+      "tex-rollback",
+      "tex-revalidate",
+      "tex-cleanup",
+    ]) {
+      expect(maintenance).toContain(`id="${id}"`);
+    }
     expect(out.innerHTML).toContain(
       "<details><summary>言語の表示設定</summary>",
     );

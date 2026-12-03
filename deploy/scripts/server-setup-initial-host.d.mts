@@ -15,6 +15,7 @@ export function serverSetupEnvironmentFile(
   contents: string,
   review: ServerSetupReview,
   workerUid: number,
+  pendingEnvironment?: string,
 ): string;
 export function inspectInitialSetupDatabase(
   path: string,

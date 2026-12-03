@@ -1,7 +1,16 @@
-import { dirname, join } from "node:path";
+import { constants } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { setupSettingsView } from "../../packages/server-setup-core/src/index.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
+import {
+  effectiveNormalUpdateMode,
+  freshImageUpdatePolicy,
+  imageUpdatePolicyNeedsInitialization,
+  installedImageUpdatePolicy,
+  normalUpdateModes,
+} from "./image-update-policy.mjs";
 
 // Managed env files, including the renderer-io additions to renderer.env.
 // Only catalogued values may leave the host adapter.
@@ -12,6 +21,8 @@ const deployment = "deployment.env";
 const unit = "systemd";
 const root = "/etc/latex-renderer";
 const data = "/var/lib/latex-renderer";
+const imageStateRoot = join(data, "image-manager");
+const imageState = "image-manager/state.json";
 const released = "Managed by host preparation or the verified release.";
 const external = "Configure the Cloudflare account, DNS and connector externally.";
 const update = "Managed by the independent Updater. Changes require its own activation and recovery.";
@@ -45,7 +56,7 @@ const readOnly = {
     IMAGE_MANAGER_PORT: [3110, released],
     IMAGE_MANAGER_URL: ["http://127.0.0.1:3110", released],
     IMAGE_MANAGER_TOKEN_FILE: [null, security, true],
-    IMAGE_MANAGER_STATE_ROOT: [join(data, "image-manager"), released],
+    IMAGE_MANAGER_STATE_ROOT: [imageStateRoot, released],
     RENDERER_ENVIRONMENT_ROOT: [join(data, "environment"), released],
     RENDERER_ENV_FILE: [join(root, renderer), released],
     RENDERER_WORKER_USER: ["latex-render-worker", security],
@@ -151,7 +162,88 @@ function inventoryRow(environment, file, defaultValue, effective, source, scopes
   return { environment, file, default: defaultValue, effective, source, changes: changes(scopes), reason, secret };
 }
 
-export async function readSettingsInventory(contents, gid) {
+async function readImageUpdateState(directory) {
+  try {
+    if (resolve(directory) !== directory)
+      throw new Error("Non-canonical Image Manager state directory");
+    const parent = await lstat(directory);
+    if (
+      !parent.isDirectory() ||
+      parent.uid !== 0 ||
+      (parent.mode & 0o022) ||
+      (await realpath(directory)) !== directory
+    ) throw new Error("Unsafe Image Manager state directory");
+    const handle = await open(
+      join(directory, "state.json"),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const maximum = 128 * 1024;
+      const info = await handle.stat();
+      if (
+        !info.isFile() ||
+        info.uid !== 0 ||
+        info.nlink !== 1 ||
+        (info.mode & 0o022) ||
+        info.size > maximum
+      ) throw new Error("Unsafe Image Manager state");
+      const bytes = Buffer.alloc(maximum + 1);
+      const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== info.size) throw new Error("Image Manager state changed while reading");
+      const state = JSON.parse(bytes.toString("utf8", 0, bytesRead));
+      if (
+        state?.version !== 1 || !state.desired ||
+        typeof state.desired !== "object" || Array.isArray(state.desired)
+      )
+        throw new Error("Invalid Image Manager state");
+      return state;
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    // null means absent, false means the current choice could not be read.
+    return error.code === "ENOENT" ? null : false;
+  }
+}
+
+function imageUpdateInventory(main, state, initial) {
+  const desired = state?.desired ?? {};
+  const setup = initial
+    ? freshImageUpdatePolicy
+    : state !== false && imageUpdatePolicyNeedsInitialization(state)
+      ? installedImageUpdatePolicy(main)
+      : null;
+  const unreadable = !initial && state === false;
+  const explicitMode = normalUpdateModes.includes(desired.normalAutoUpdateMode);
+  const explicitSecurity = typeof desired.securityAutoUpdateEnabled === "boolean";
+  const mode = setup?.normalAutoUpdateMode ?? effectiveNormalUpdateMode(desired);
+  const enabled = setup?.securityAutoUpdateEnabled ??
+    (explicitSecurity ? desired.securityAutoUpdateEnabled : null);
+  const setupSource = initial ? "initial setup" : renderer;
+  const sharedSource = unreadable ? "unavailable" : setup ? setupSource : null;
+  return [
+    inventoryRow(
+      "normalAutoUpdateMode",
+      imageState,
+      freshImageUpdatePolicy.normalAutoUpdateMode,
+      unreadable ? null : mode,
+      sharedSource ?? (explicitMode ? imageState : mode === "daily" ? "legacy autoUpdate" : "unset"),
+      [],
+      "Fresh-install default. Configure normal TeX image following in the Image Manager.",
+    ),
+    inventoryRow(
+      "securityAutoUpdateEnabled",
+      imageState,
+      freshImageUpdatePolicy.securityAutoUpdateEnabled,
+      unreadable ? null : enabled,
+      sharedSource ?? (explicitSecurity ? imageState : "unset"),
+      [],
+      "Fresh-install default. Configure security update authorization in the Image Manager.",
+    ),
+  ];
+}
+
+export async function readSettingsInventory(contents, gid, { initial = false } = {}) {
   const files = { [renderer]: parseEnv(contents ?? "") };
   const store = new ServerInstallStore(join(root, "installation-transaction"), {});
   for (const file of [updater, backup, deployment]) {
@@ -166,10 +258,12 @@ export async function readSettingsInventory(contents, gid) {
       files[file] = null;
     }
   }
-  return supplementalInventory(files);
+  const imageUpdateState = initial ? null :
+    await readImageUpdateState(files[renderer].IMAGE_MANAGER_STATE_ROOT ?? imageStateRoot);
+  return supplementalInventory(files, { initial, imageUpdateState });
 }
 
-export function supplementalInventory(files = {}) {
+export function supplementalInventory(files = {}, { initial = false, imageUpdateState = null } = {}) {
   const main = files[renderer] ?? {};
   const rows = Object.entries(readOnly).flatMap(([file, settings]) =>
     Object.entries(settings).map(([key, [fallback, reason, secret]]) => {
@@ -197,10 +291,10 @@ export function supplementalInventory(files = {}) {
   rows.push(inventoryRow("AUTH_MODE", renderer, null, main.AUTH_MODE ?? null,
     main.AUTH_MODE === undefined ? "default" : renderer, [],
     "Legacy authentication selector. Use setup's authentication choices."));
-  return rows;
+  return [...rows, ...imageUpdateInventory(main, imageUpdateState, initial)];
 }
 
-export function setupEnvironmentInventory(review, settings = {}) {
+export function setupEnvironmentInventory(review, settings = {}, { initial = false } = {}) {
   const typed = setupSettingsView(review, settings.overrides, settings.configuredEnvironment);
   const names = new Map(typed.map((item) => [item.name, item]));
   const rows = typed.filter((item) => item.environment).map((item) => [item.environment, item]);
@@ -214,7 +308,7 @@ export function setupEnvironmentInventory(review, settings = {}) {
         key === "DRAFT_PREVIEW_RETENTION_HOURS" && item.host !== item.effective ? "ARTIFACT_RETENTION_HOURS" :
         settings.configuredEnvironment?.includes(key) || (key.startsWith("AUTH_") && settings.configuredEnvironment?.includes("AUTH_MODE")) ? renderer : "default",
       item.scopes, item.description ?? `Use ${item.name} in setup.`)),
-    ...(settings.inventory ?? supplementalInventory()),
+    ...(settings.inventory ?? supplementalInventory({}, { initial })),
   ].sort((a, b) => a.environment.localeCompare(b.environment) || a.file.localeCompare(b.file));
 }
 

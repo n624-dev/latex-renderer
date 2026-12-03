@@ -9,17 +9,6 @@ type ApplyInput = {
   [key: string]: unknown;
 };
 type ImagesResponse = { daily?: string[] };
-type ManagerStateResponse = {
-  desired?: {
-    selector?: ImageSelector;
-    languages?: string[];
-    autoUpdate?: boolean;
-  };
-  current?: {
-    selector?: ImageSelector | null;
-    languages?: string[];
-  } | null;
-};
 
 export class ImageManagerClient {
   private readonly endpoint: URL;
@@ -68,6 +57,12 @@ export class ImageManagerClient {
   country(country: string | null): Promise<unknown> {
     return this.request("POST", "/v1/country", { country });
   }
+  updatePolicy(input: {
+    normalAutoUpdateMode?: "daily" | "weekly" | "monthly" | "manual" | undefined;
+    securityAutoUpdateEnabled?: boolean | undefined;
+  }): Promise<unknown> {
+    return this.request("POST", "/v1/update-policy", input);
+  }
   async apply(input: unknown): Promise<unknown> {
     if (typeof input !== "object" || input === null) {
       return this.request("POST", "/v1/apply", input);
@@ -104,28 +99,7 @@ export class ImageManagerClient {
   cleanup(): Promise<unknown> {
     return this.request("POST", "/v1/cleanup", {});
   }
-  async refresh(): Promise<unknown> {
-    const state = (await this.state()) as ManagerStateResponse;
-    const desired = state.desired;
-    const current = state.current;
-    if (desired?.autoUpdate === true && desired.selector?.mode === "latest") {
-      const desiredLanguages = normalizeLanguages(desired.languages);
-      const currentLanguages = normalizeLanguages(current?.languages);
-      const runtimeDrift =
-        current?.selector?.mode !== "latest" ||
-        desiredLanguages.length !== currentLanguages.length ||
-        desiredLanguages.some(
-          (language, index) => language !== currentLanguages[index],
-        );
-      if (runtimeDrift) {
-        return this.apply({
-          selector: { mode: "latest", value: null },
-          languages: desiredLanguages,
-          autoUpdate: true,
-          rebuildIfMissing: false,
-        });
-      }
-    }
+  refresh(): Promise<unknown> {
     return this.request("POST", "/v1/refresh", {});
   }
 
@@ -166,10 +140,4 @@ export class ImageManagerClient {
     }
     return value;
   }
-}
-
-function normalizeLanguages(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string").sort()
-    : [];
 }

@@ -32,7 +32,10 @@ esac
 # containerd image store may resolve lazy GHCR layers during export; replacing
 # the reference with a docker.io local tag loses the original pull scope. A
 # locally rebuilt dated Base has no RepoDigest and uses an ID-locked local tag.
-base_repo_digest=$(docker image inspect "$base_image" --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}')
+case "$base_image" in
+  *@sha256:[0-9a-f][0-9a-f]*) base_repo_digest=$base_image ;;
+  *) base_repo_digest=$(docker image inspect "$base_image" --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}') ;;
+esac
 base_lock_tag=
 
 languages=

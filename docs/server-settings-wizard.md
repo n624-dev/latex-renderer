@@ -466,6 +466,13 @@ read safely. On older server releases without inventory support, list and get
 return `HOST_INVENTORY_UNAVAILABLE`. Custom service drop-ins and externally supplied deployment
 environments require inspection on the host.
 
+Web, CUI and non-interactive first installation enable Weekly TeX image
+following and authorize security automatic updates. In the inventory, the
+rows `normalAutoUpdateMode` and `securityAutoUpdateEnabled` show the
+fresh-install defaults and the effective values for the host. Upgrades
+preserve existing settings, including unset values. Security activation
+awaits trusted fix evidence. See the [server image update policy](renderer-image-ci.md#server-image-update-policy).
+
 Source tree cache, Draft work cache, Draft supersede, artifact and history
 retention, audit cleanup, relay clock tolerance and Admin API writes have typed
 controls under advanced Runtime settings. For example:

@@ -36,7 +36,7 @@ describe("managed TeX Live image pipeline", () => {
     expect(workflow).not.toContain("packages: write");
     expect(workflow).toContain("push: false");
     expect(workflow).toContain("ci-validate-texlive-base.sh");
-    expect(retention).toContain('"--prefer-index=false"');
+    expect(retention).not.toContain('"create",');
 
     expect(baseDockerfile).toContain(
       'jp.n624.latex-renderer.base-kind="texlive-only-v1"',
@@ -279,9 +279,7 @@ describe("managed TeX Live image pipeline", () => {
     expect(restore).toContain("effectiveLanguageCollections");
     expect(restore).toContain("effective_languages=$(rootless_docker run");
     expect(restore).toContain("--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m");
-    expect(manager).toContain(
-      "desired: {\n      ...previousState.desired,\n      selector,\n      languages,\n      autoUpdate,",
-    );
+    expect(manager).toContain("desired = state.desired");
     expect(manager).not.toContain(
       "state.desired = { ...state.desired, selector, languages, autoUpdate }",
     );
@@ -490,6 +488,7 @@ describe("Web and CLI TeX environment parity", () => {
       "/tex-environment/images",
       "/tex-environment/languages",
       "/tex-environment/country",
+      "/tex-environment/update-policy",
       "/tex-environment/apply",
       "/tex-environment/operations/",
       "/tex-environment/rollback",
@@ -505,6 +504,7 @@ describe("Web and CLI TeX environment parity", () => {
       "/tex-environment/images:",
       "/tex-environment/languages:",
       "/tex-environment/country:",
+      "/tex-environment/update-policy:",
       "/tex-environment/apply:",
       "/tex-environment/operations/{id}:",
       "/tex-environment/inventory/{kind}:",

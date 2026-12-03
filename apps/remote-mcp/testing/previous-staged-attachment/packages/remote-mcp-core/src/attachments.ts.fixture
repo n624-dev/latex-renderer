@@ -1,0 +1,582 @@
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  realpath,
+  rm,
+  rmdir,
+  stat,
+} from "node:fs/promises";
+import { dirname, extname, join } from "node:path";
+import {
+  assertSourceWritable,
+  pdfInspectionUploadDirectory,
+  pdfInspectionUploadResult,
+  type RendererDatabase,
+  type SourceRow,
+} from "@latex-renderer/database";
+import {
+  AppError,
+  nowIso,
+  sha256Hex,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
+import {
+  validateAndExtract,
+  validateEntrypointPath,
+  validateSourceFilePath,
+} from "@latex-renderer/zip-validation";
+import {
+  pdfCropRequestSchema,
+  type PdfCropRequest,
+} from "@latex-renderer/contracts";
+import {
+  findOperationRequestRecord,
+  operationRequest,
+  sha256File,
+  writeZipFiles,
+  type RendererSourceStore,
+} from "@latex-renderer/renderer-core";
+import { rendererMcpEnglishMessages } from "@latex-renderer/contracts/renderer-mcp-messages";
+import {
+  attachmentOriginForVerification,
+  attachmentOrigins,
+  downloadAttachment,
+} from "./attachment-download.js";
+import {
+  readUploadedPdfInspection,
+  validateUploadedPdf,
+} from "./attachment-pdf.js";
+import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
+import { summarizeSource } from "./source-ingest.js";
+import {
+  findRemoteOperationRequest,
+  projectActor,
+  recordRemoteOperationRequest,
+} from "./operation-policy.js";
+
+type Attachment = {
+  download_url?: string;
+  file_id: string;
+  file_name?: string | undefined;
+};
+export type ReadStagedAttachment = (
+  uploadId: string,
+  path: string,
+  maxBytes: number,
+) => Promise<void>;
+type LooseAttachmentPlacement = {
+  entrypoint: string;
+  receipts: { originalName: string | null; path: string; sha256: string }[];
+};
+
+export type SourceAttachmentInput = {
+  file?: Attachment | undefined;
+  files?: readonly Attachment[] | undefined;
+  paths?: readonly string[] | undefined;
+  entrypoint?: string | undefined;
+};
+
+function looseZipError() {
+  return new AppError(
+    "SOURCE_ATTACHMENT_ZIP",
+    rendererMcpEnglishMessages.sourceAttachmentInput,
+    422,
+  );
+}
+
+async function receiveAttachment(
+  file: Attachment,
+  origins: ReadonlySet<string>,
+  path: string,
+  maxBytes: number,
+  format: "ZIP" | "PDF" | "loose",
+  signal?: AbortSignal,
+  readStaged?: ReadStagedAttachment,
+) {
+  if (readStaged) return readStaged(file.file_id, path, maxBytes);
+  try {
+    if (!file.download_url) throw new Error("Missing attachment URL");
+    await downloadAttachment(
+      file.download_url,
+      origins,
+      path,
+      maxBytes,
+      format,
+      signal,
+    );
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(
+      "ATTACHMENT_UNAVAILABLE",
+      format === "PDF"
+        ? "Could not retrieve the PDF attachment"
+        : "Could not retrieve this attachment. Attach the file again or upload it directly.",
+      409,
+    );
+  }
+}
+
+export class RemoteAttachments {
+  private attachmentImportsInFlight = 0;
+
+  constructor(
+    private readonly database: RendererDatabase,
+    private readonly storageRoot: string,
+    private readonly sources: RendererSourceStore,
+    private readonly resourceLimits: Readonly<ResourceLimits>,
+  ) {}
+
+  hasAttachmentImport(): boolean {
+    return attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS).size > 0;
+  }
+
+  canVerifyAttachmentOrigin(identity: RemoteMcpIdentity): boolean {
+    const verifier = process.env.REMOTE_MCP_ATTACHMENT_VERIFICATION_USER;
+    return Boolean(verifier && identity.userId === verifier);
+  }
+
+  verifyAttachmentOrigin(identity: RemoteMcpIdentity, downloadUrl: string) {
+    requireScope(identity.scopes, "mcp:read");
+    if (!this.canVerifyAttachmentOrigin(identity))
+      throw new AppError(
+        "ATTACHMENT_UNSUPPORTED",
+        "Attachment verification is disabled",
+        404,
+      );
+    return { origin: attachmentOriginForVerification(downloadUrl) };
+  }
+
+  async importSourceAttachment(
+    identity: RemoteMcpIdentity,
+    input: SourceAttachmentInput,
+    idempotencyKey: string,
+    readStaged?: ReadStagedAttachment,
+  ) {
+    requireScope(identity.scopes, "mcp:render");
+    const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
+    if (!readStaged && origins.size === 0)
+      throw new AppError(
+        "ATTACHMENT_UNSUPPORTED",
+        "Attachment import is not configured for this connection",
+        501,
+      );
+    // Native retries have the same upload IDs even after the chunks are gone.
+    const stagedRequest = readStaged &&
+      operationRequest("remote_mcp.import_staged_source_attachment", idempotencyKey, input);
+    const replayStaged = () => {
+      if (!stagedRequest) return undefined;
+      const accepted = findOperationRequestRecord(
+        this.database,
+        projectActor(identity),
+        stagedRequest,
+        nowIso(),
+      );
+      if (!accepted) return undefined;
+      const source = this.sources.resolveOwnedSource(
+        identity.userId,
+        accepted.resourceId,
+      );
+      const placement = JSON.parse(accepted.responseJson ?? "{}") as LooseAttachmentPlacement;
+      return { source: summarizeSource(this.database, source, null), ...placement };
+    };
+    const stagedReplay = replayStaged();
+    if (stagedReplay) return stagedReplay;
+    if (this.attachmentImportsInFlight >= 2)
+      throw new AppError(
+        "ATTACHMENT_IMPORT_BUSY",
+        "Attachment import capacity is in use",
+        503,
+      );
+    this.attachmentImportsInFlight += 1;
+    let root: string | undefined;
+    try {
+      root = await mkdtemp(join(this.storageRoot, ".remote-attachment-"));
+      const archive = join(root, "source.zip");
+      const loose =
+        input.file === undefined
+          ? await this.assembleLooseAttachments(input, origins, root, archive, readStaged)
+          : undefined;
+      if (input.file !== undefined)
+        await receiveAttachment(
+          input.file,
+          origins,
+          archive,
+          this.resourceLimits.maxUploadBytes,
+          "ZIP",
+        );
+      const sha256 = await sha256File(archive);
+      const result = (source: SourceRow) => ({
+        source: summarizeSource(this.database, source, null),
+        ...loose,
+      });
+      const request = operationRequest(
+        "remote_mcp.import_source_attachment",
+        idempotencyKey,
+        { sha256, ...loose },
+      );
+      const findReplay = (timestamp: string) => {
+        const sourceId = findRemoteOperationRequest(
+          this.database,
+          identity.userId,
+          request,
+          timestamp,
+          // Older records used the URL. Their owned Source retains the ZIP digest.
+          (id, responseJson) =>
+            loose === undefined &&
+            responseJson === null &&
+            this.database.sources.getOwned(id, identity.userId)?.sha256 ===
+              sha256,
+        );
+        if (sourceId === undefined) return undefined;
+        const source = this.sources.resolveOwnedSource(
+          identity.userId,
+          sourceId,
+        );
+        if (source.sha256 !== sha256)
+          throw new AppError(
+            "SOURCE_FILE_CHANGED",
+            "The accepted Source does not match the attachment",
+            409,
+          );
+        return source;
+      };
+      const replay = findReplay(nowIso());
+      if (replay) {
+        // A completion recorded before native reservations were discarded
+        // can still be verified from the original chunks on its first retry.
+        if (stagedRequest)
+          return this.database.transaction(() => {
+            const existing = replayStaged();
+            if (existing) return existing;
+            recordRemoteOperationRequest(
+              this.database,
+              identity.userId,
+              stagedRequest,
+              replay.id,
+              nowIso(),
+              loose,
+            );
+            return result(replay);
+          });
+        return result(replay);
+      }
+      assertSourceWritable(this.database);
+      const validated = await validateAndExtract(
+        archive,
+        join(root, "inspection"),
+        this.sources.zipLimits(),
+        loose?.entrypoint ?? "",
+      );
+      let accepted: string | undefined;
+      const source = await this.sources
+        .storeReadySourceArchive(
+          identity.userId,
+          archive,
+          validated.paths,
+          (sourceId) => {
+            const timestamp = nowIso();
+            accepted = replayStaged()?.source.id ?? findReplay(timestamp)?.id;
+            if (accepted !== undefined && accepted !== sourceId)
+              throw new AppError(
+                "ATTACHMENT_REPLAY",
+                "The attachment was already accepted",
+                409,
+              );
+            if (accepted === undefined)
+              recordRemoteOperationRequest(
+                this.database,
+                identity.userId,
+                stagedRequest ?? request,
+                sourceId,
+                timestamp,
+                loose,
+              );
+          },
+          sha256,
+        )
+        .catch((error: unknown) => {
+          if (
+            error instanceof AppError &&
+            error.code === "ATTACHMENT_REPLAY" &&
+            accepted !== undefined
+          )
+            return this.sources.resolveOwnedSource(identity.userId, accepted);
+          throw error;
+        });
+      return result(source);
+    } catch (error) {
+      // Another completion may have published the result and removed the chunks.
+      const replay = replayStaged();
+      if (replay) return replay;
+      throw error;
+    } finally {
+      try {
+        if (root !== undefined)
+          await rm(root, { recursive: true, force: true });
+      } finally {
+        this.attachmentImportsInFlight -= 1;
+      }
+    }
+  }
+
+  private async assembleLooseAttachments(
+    { files = [], paths, entrypoint }: SourceAttachmentInput,
+    origins: ReadonlySet<string>,
+    root: string,
+    archive: string,
+    readStaged?: ReadStagedAttachment,
+  ): Promise<LooseAttachmentPlacement> {
+    const limits = this.sources.zipLimits();
+    if (files.length > Math.min(limits.maxFiles, limits.maxEntries))
+      throw new AppError(
+        "ZIP_TOO_MANY_FILES",
+        "Source archive exceeds the configured entry count",
+        422,
+      );
+    if (paths !== undefined && paths.length !== files.length)
+      throw new AppError(
+        "SOURCE_ATTACHMENT_PATHS",
+        rendererMcpEnglishMessages.sourceAttachmentPaths,
+        422,
+      );
+    const placements = files
+      .map((file, index) => {
+        const originalName = file.file_name || null;
+        const target = paths?.[index] ?? originalName;
+        if (!target || Buffer.from(target).toString() !== target)
+          throw new AppError(
+            "SOURCE_ATTACHMENT_PATHS",
+            rendererMcpEnglishMessages.sourceAttachmentPaths,
+            422,
+          );
+        if (originalName && extname(originalName).toLowerCase() === ".zip")
+          throw looseZipError();
+        return {
+          file,
+          originalName,
+          path: validateSourceFilePath(target, limits),
+        };
+      })
+      .sort((left, right) =>
+        Buffer.compare(Buffer.from(left.path), Buffer.from(right.path)),
+      );
+    const texPaths = placements.filter(
+      ({ path }) => extname(path).toLowerCase() === ".tex",
+    );
+    const selected =
+      entrypoint ?? (texPaths.length === 1 ? texPaths[0]?.path : undefined);
+    if (selected === undefined)
+      throw new AppError(
+        "SOURCE_ATTACHMENT_ENTRYPOINT",
+        rendererMcpEnglishMessages.sourceAttachmentEntrypoint,
+        422,
+      );
+    const validatedEntrypoint = validateEntrypointPath(selected, limits);
+
+    let remaining = limits.maxExtractedBytes;
+    const signal = AbortSignal.timeout(30_000);
+    const entries: { path: string; absolutePath: string; size: number }[] = [];
+    const receipts: LooseAttachmentPlacement["receipts"] = [];
+    for (const { file, originalName, path } of placements) {
+      const absolutePath = join(root, `file-${entries.length}`);
+      const maxBytes = Math.min(remaining, limits.maxFileBytes);
+      await receiveAttachment(file, origins, absolutePath, maxBytes, "loose", signal, readStaged);
+      const { size } = await stat(absolutePath);
+      remaining -= size;
+      const handle = await open(absolutePath, "r");
+      try {
+        const header = Buffer.alloc(4);
+        const { bytesRead } = await handle.read(header);
+        if (
+          bytesRead === 4 &&
+          [0x04034b50, 0x06054b50, 0x08074b50].includes(header.readUInt32LE())
+        )
+          throw looseZipError();
+      } finally {
+        await handle.close();
+      }
+      entries.push({ path, absolutePath, size });
+      receipts.push({
+        originalName,
+        path,
+        sha256: await sha256File(absolutePath),
+      });
+    }
+    await writeZipFiles(entries, archive, limits);
+    return { entrypoint: validatedEntrypoint, receipts };
+  }
+
+  async requestAttachedPdfInspection(
+    identity: RemoteMcpIdentity,
+    attachment: Attachment,
+    idempotencyKey: string,
+    readStaged?: ReadStagedAttachment,
+  ) {
+    requireScope(identity.scopes, "mcp:render");
+    const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
+    if (!readStaged && origins.size === 0)
+      throw new AppError(
+        "ATTACHMENT_UNSUPPORTED",
+        "Attachment import is not configured for this connection",
+        501,
+      );
+    assertSourceWritable(this.database);
+    if (this.attachmentImportsInFlight >= 2)
+      throw new AppError(
+        "ATTACHMENT_IMPORT_BUSY",
+        "Attachment import capacity is in use",
+        503,
+      );
+    const { upload, existing } = this.database.transaction(() =>
+      this.database.pdfInspections.reserveUpload(
+        identity.userId,
+        sha256Hex(idempotencyKey),
+        sha256Hex(attachment.file_id),
+        nowIso(),
+      ),
+    );
+    if (existing) {
+      if (upload.pdf_sha256 === null)
+        throw new Error("Existing PDF upload is incomplete");
+      const row = this.database.pdfInspections.forUpload(upload);
+      if (!row)
+        throw new Error("Existing PDF upload is missing its inspection");
+      return {
+        uploadId: upload.id,
+        pdfSha256: upload.pdf_sha256,
+        expiresAt: upload.expires_at,
+        state: row.status,
+        errorCode: row.error_code,
+        report: null,
+      };
+    }
+    const directory = pdfInspectionUploadDirectory(this.storageRoot, upload.id);
+    const original = join(directory, "original");
+    const path = join(original, "result.pdf");
+    let created = false;
+    this.attachmentImportsInFlight += 1;
+    try {
+      const parent = dirname(directory);
+      await mkdir(parent, { mode: 0o770, recursive: true });
+      if ((await realpath(parent)) !== parent)
+        throw new Error("Invalid PDF upload directory");
+      await mkdir(directory, { mode: 0o770 });
+      created = true;
+      await mkdir(original, { mode: 0o770 });
+      const maxBytes = Math.min(
+        this.resourceLimits.maxUploadBytes,
+        20 * 1024 ** 2,
+      );
+      await receiveAttachment(attachment, origins, path, maxBytes, "PDF", undefined, readStaged);
+      const pdf = await validateUploadedPdf(path, maxBytes);
+      const row = this.database.transaction(() => {
+        assertSourceWritable(this.database);
+        const timestamp = nowIso();
+        const completed = this.database.pdfInspections.completeUpload(
+          upload.id,
+          pdf.sha256,
+          pdf.size,
+          timestamp,
+        );
+        return this.database.pdfInspections.requestUpload(completed, timestamp);
+      });
+      return {
+        uploadId: upload.id,
+        pdfSha256: pdf.sha256,
+        expiresAt: upload.expires_at,
+        state: row.status,
+        errorCode: row.error_code,
+        report: null,
+      };
+    } catch (error) {
+      if (created) {
+        await rm(path, { force: true });
+        await rmdir(original).catch((failure: unknown) => {
+          if ((failure as NodeJS.ErrnoException).code !== "ENOENT")
+            throw failure;
+        });
+        await rmdir(directory);
+      }
+      this.database.pdfInspections.discardUpload(upload.id);
+      throw error;
+    } finally {
+      this.attachmentImportsInFlight -= 1;
+    }
+  }
+
+  async attachedPdfInspection(
+    identity: RemoteMcpIdentity,
+    uploadId: string,
+    sha256: string,
+    crop?: PdfCropRequest,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    const lookup = () => {
+      const upload = this.database.pdfInspections.upload(uploadId);
+      if (
+        !upload ||
+        upload.user_id !== identity.userId ||
+        upload.pdf_sha256 === null
+      )
+        throw new AppError(
+          "PDF_UPLOAD_NOT_FOUND",
+          "The uploaded PDF is unavailable",
+          404,
+        );
+      if (upload.expires_at <= nowIso())
+        throw new AppError(
+          "PDF_INSPECTION_EXPIRED",
+          "The uploaded PDF has expired",
+          410,
+        );
+      if (upload.pdf_sha256 !== sha256)
+        throw new AppError(
+          "PDF_CHECKSUM_MISMATCH",
+          "The attached PDF does not match the requested digest",
+          409,
+        );
+      return upload;
+    };
+    const row = crop
+      ? this.database.transaction(() => {
+          const upload = lookup();
+          const params = pdfCropRequestSchema.parse(crop);
+          return (
+            this.database.pdfInspections.forUpload(upload, params) ??
+            this.database.pdfInspections.requestUpload(upload, nowIso(), params)
+          );
+        })
+      : this.database.pdfInspections.forUpload(lookup());
+    const upload = lookup();
+    let report: unknown = null;
+    if (row?.status === "ready") {
+      const directory = pdfInspectionUploadDirectory(
+        this.storageRoot,
+        upload.id,
+      );
+      try {
+        if ((await realpath(directory)) !== directory)
+          throw new Error("Invalid PDF upload directory");
+        report = await readUploadedPdfInspection(
+          pdfInspectionUploadResult(directory, row.id),
+        );
+      } catch {
+        throw new AppError(
+          "PDF_INSPECTION_UNAVAILABLE",
+          "The PDF inspection report is unavailable",
+          410,
+        );
+      }
+      lookup();
+    }
+    return {
+      uploadId: upload.id,
+      pdfSha256: sha256,
+      expiresAt: upload.expires_at,
+      state: row?.status ?? ("not_requested" as const),
+      errorCode: row?.error_code ?? null,
+      report,
+    };
+  }
+}

@@ -37,6 +37,7 @@ describe("first-install retention with a real SQLite database and archive invent
           receiptPath: join(root, "receipt.json"),
           statfs: () => Promise.resolve({ bavail: 60n, bsize: 10n }),
           backupSchedule: () => Promise.resolve("weekly"),
+          now: new Date("2026-11-30T02:00:00Z"),
         });
       },
       save(policy, token) {

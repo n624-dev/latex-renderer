@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { DurableFileBatch } from "./durable-file-batch.mjs";
 
@@ -21,6 +21,27 @@ export function syncFile(path) {
 
 export function syncDirectory(path) {
   return syncPath(path, constants.O_DIRECTORY);
+}
+
+export async function writeAtomic(path, content, mode = 0o640, onRename, owner) {
+  const temporary = `${path}.part-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    const handle = await open(temporary, "wx", mode);
+    try {
+      await handle.writeFile(content);
+      if (owner) await handle.chown(owner.uid, owner.gid);
+      await handle.chmod(mode);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(temporary, path);
+    onRename?.();
+    await syncDirectory(dirname(path));
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
 }
 
 function directoriesTo(parent, root) {

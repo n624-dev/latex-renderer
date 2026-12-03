@@ -46,6 +46,7 @@ for (const name of [
   "cleanup",
   "image-log-cleanup",
   "image-operation-watchdog",
+  "image-refresh",
   "update-refresh",
   "update-recovery-gc",
   "worker-reconcile",
@@ -343,7 +344,7 @@ export async function applyInstallation(
   credentials =
     (await host.validateCredentials(envelope.candidate, credentials, before)) ??
     credentials;
-  const after = await host.files(envelope.candidate, credentials, before);
+  const after = await host.files(envelope.candidate, credentials, before, pending);
   if (
     !pending &&
     host.kind === "ingress" &&

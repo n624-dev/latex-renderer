@@ -43,6 +43,7 @@ export interface InstallationHost {
     candidate: ServerSetupReview,
     credentials: unknown,
     before: InstallationFiles,
+    pending?: InstallationJournal | null,
   ): InstallationFiles | Promise<InstallationFiles>;
   validateReview?(
     this: void,

@@ -2,24 +2,39 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
+import * as imageUpdatePolicy from "../deploy/scripts/image-update-policy.mjs";
 
 const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
+const durableStorage = readFileSync("deploy/scripts/durable-storage.mjs", "utf8");
 const functions = [
-  "emptyState", "loadState", "persistState", "writeAtomic", "syncParent",
+  "emptyState", "loadState", "persistState", "syncParent",
   "clearActivationJournal", "serializeMutation", "operationView",
   "operationMetaPath", "saveOperation", "loadOperation", "rendererImageFromEnv",
   "rendererEnvWithImage", "readActivationJournal", "recoverPendingActivation",
   "recoverInterruptedOperation", "finishOperationFailed", "readInventorySnapshot",
   "writeInventory", "restoreInventory", "verifyRendererConsumers",
   "restoreInterruptedActivation", "restoreActivation", "activateAndPersistState",
-  "httpError", "setCountryOverride",
+  "httpError", "setCountryOverride", "restoreImageUpdateState",
 ].map((name) => {
   const declaration = name === "emptyState"
     ? /const emptyState = [\s\S]*?\n\}\);/.exec(source)?.[0]
     : new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(source)?.[0];
   if (!declaration) throw new Error(`Missing Manager declaration ${name}`);
   return declaration;
-}).join("\n");
+}).join("\n") + "\n" + [
+  // The Manager imports writeAtomic from durable-storage.mjs; run the shipped
+  // implementation against the simulated filesystem below.
+  /async function writeAtomic\([\s\S]*?\n\}/.exec(durableStorage)?.[0] ??
+    (() => { throw new Error("Missing durable-storage writeAtomic"); })(),
+  `async function syncDirectory(path) {
+    const directory = await open(path, "r");
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
+  }`,
+].join("\n");
 
 const rendererEnv = "etc/renderer.env";
 const statePath = "manager/state.json";
@@ -126,6 +141,7 @@ function fixture() {
     })()`, {
       activationJournalPath, rendererEnv, statePath, operationsRoot, environmentRoot,
       previousState, nextState, op, candidate, inventory, dirname, join, Error,
+      ...imageUpdatePolicy,
       process: { pid: 123, env: {} },
       console: { log() {} },
       open(path: string, flags: string) {

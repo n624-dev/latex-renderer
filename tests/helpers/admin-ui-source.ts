@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
 import { adminJobLabel, jobDocument } from "../../apps/admin-web/src/browser/admin/jobs.js";
+import { cadenceLabels } from "../../apps/admin-web/src/browser/admin/tex.js";
 import {
   formText,
   requireElement,
@@ -35,7 +36,8 @@ function feature(name: string): string {
 export const jobViewSource =
   `${feature("jobs")}\nconst adminJobLabel = ${adminJobLabel.toString()};\nconst jobDocument = ${jobDocument.toString()};`;
 export const keyViewSource = feature("keys");
-export const texViewSource = feature("tex");
+export const texViewSource =
+  `${feature("tex")}\nconst cadenceLabels = ${JSON.stringify(cadenceLabels)};`;
 export const adminSource = [
   JSON.stringify(adminCatalog("ja")),
   source("controller.ts"),

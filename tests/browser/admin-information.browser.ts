@@ -1529,6 +1529,161 @@ it.each(["operation failed", "monitor unavailable"])(
   },
 );
 
+it("edits Weekly and security TeX policy independently and confirms a fixed selection", async () => {
+  const { page, errors } = await fixture("tex");
+  const state = {
+    desired: { selector: { mode: "latest", value: null as string | null }, languages: [] },
+    updatePolicy: {
+      effectiveNormalAutoUpdateMode: "weekly",
+      securityAutoUpdateEnabled: true,
+      securityAutoUpdateStatus: "awaiting-trusted-evidence",
+    },
+  };
+  const policies: unknown[] = [];
+  await page.route(origin + texApi + "/state", route => route.fulfill({ json: state }));
+  await page.route(origin + texApi + "/update-policy", route => {
+    const input = route.request().postDataJSON() as {
+      normalAutoUpdateMode?: string;
+      securityAutoUpdateEnabled?: boolean;
+    };
+    policies.push(input);
+    if (input.normalAutoUpdateMode !== undefined)
+      state.updatePolicy.effectiveNormalAutoUpdateMode = input.normalAutoUpdateMode;
+    if (input.securityAutoUpdateEnabled !== undefined) {
+      state.updatePolicy.securityAutoUpdateEnabled = input.securityAutoUpdateEnabled;
+      state.updatePolicy.securityAutoUpdateStatus = input.securityAutoUpdateEnabled
+        ? "awaiting-trusted-evidence" : "disabled";
+    }
+    return route.fulfill({ json: state.updatePolicy });
+  });
+  await page.locator("#refresh").click();
+  const policy = page.locator("#tex-update-policy-form");
+  const normal = policy.locator('[name="normal"]');
+  const security = policy.locator('[name="security"]');
+  await expect.poll(() => normal.inputValue()).toBe("weekly");
+  expect(await security.inputValue()).toBe("true");
+  expect(await policy.textContent()).toContain(messages("texSecurityAwaitingEvidence"));
+  await security.selectOption("false");
+  await policy.locator('[name="reason"]').fill("Disable security updates");
+  await policy.getByRole("button").click();
+  await expect.poll(() => policies.length).toBe(1);
+  await expect.poll(() => policy.locator('[name="reason"]').inputValue()).toBe("");
+  expect(await normal.inputValue()).toBe("weekly");
+  await normal.selectOption("monthly");
+  await policy.locator('[name="reason"]').fill("Switch cadence");
+  await policy.getByRole("button").click();
+  await expect.poll(() => policies.length).toBe(2);
+  await expect.poll(() => policy.locator('[name="reason"]').inputValue()).toBe("");
+  expect(policies).toEqual([
+    { securityAutoUpdateEnabled: false, reason: "Disable security updates" },
+    { normalAutoUpdateMode: "monthly", reason: "Switch cadence" },
+  ]);
+
+  const digest = `sha256:${"a".repeat(64)}`;
+  const operation = { id: "imgop_fixed", status: "succeeded" };
+  const applyRequests: unknown[] = [];
+  await page.route(origin + texApplyPath, route => {
+    applyRequests.push(route.request().postDataJSON() as unknown);
+    state.desired.selector = { mode: "digest", value: digest };
+    state.updatePolicy.effectiveNormalAutoUpdateMode = "manual";
+    return route.fulfill({ status: 202, json: operation });
+  });
+  await page.locator("#tex-image-mode").selectOption("digest");
+  await page.locator("#tex-image-value").fill(digest);
+  await page.locator("#tex-apply").click();
+  const dialog = page.locator("dialog");
+  expect(await dialog.locator("dl").textContent()).toContain(messages("texUpdateManual"));
+  await dialog.locator("textarea").fill("Pin runtime");
+  await dialog.locator('button[type="submit"]').click();
+  await expect.poll(() => normal.inputValue()).toBe("manual");
+  expect(await security.inputValue()).toBe("false");
+  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
+  expect(await page.getByRole("button", {
+    name: messages("checkForScheduledTexUpdates"),
+  }).isDisabled()).toBe(true);
+  expect(await page.getByText(messages("normalTexRefreshDisabled")).isVisible()).toBe(true);
+  expect(applyRequests).toEqual([{
+    selector: { mode: "digest", value: digest },
+    languages: [], rebuildIfMissing: true, reason: "Pin runtime",
+  }]);
+  expect(errors).toEqual([]);
+});
+
+it.each(["saved selector", "active digest"])(
+  "keeps the Monthly Base selected when applying a language change (%s)",
+  async (selection) => {
+    const { page, errors } = await fixture("tex");
+    const month = { mode: "monthly", value: "2026-12" };
+    const language = "collection-langjapanese";
+    const savedMonthly = selection === "saved selector";
+    await page.route(origin + texApi + "/state", route => route.fulfill({
+      json: {
+        desired: {
+          selector: savedMonthly ? month : { mode: "latest", value: null },
+          languages: [],
+        },
+        current: savedMonthly ? null : {
+          selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+          periodSelector: month,
+        },
+        updatePolicy: { effectiveNormalAutoUpdateMode: "monthly" },
+      },
+    }));
+    await page.route(origin + texApi + "/images", route => route.fulfill({
+      json: { monthly: ["2026-12", "2026-11"] },
+    }));
+    await page.route(origin + texApi + "/languages", route => route.fulfill({
+      json: { items: [{ id: language, name: "Japanese" }] },
+    }));
+    await page.route(origin + texApplyPath, route => route.fulfill({
+      status: 202,
+      json: { id: "imgop_monthly", status: "succeeded" },
+    }));
+    await page.locator("#refresh").click();
+    await page.getByRole("checkbox", { name: "Japanese" }).check();
+    expect(await page.locator("#tex-image-mode").inputValue()).toBe(month.mode);
+    expect(await page.locator("#tex-image-value").inputValue()).toBe(month.value);
+    expect(await page.locator('#tex-image-values option[value="2026-11"]').count()).toBe(1);
+
+    await page.locator("#tex-apply").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("textarea").fill("Add Japanese support");
+    const [response] = await Promise.all([
+      page.waitForResponse(origin + texApplyPath),
+      dialog.locator('button[type="submit"]').click(),
+    ]);
+    expect(response.request().postDataJSON()).toEqual({
+      selector: month,
+      languages: [language],
+      rebuildIfMissing: true,
+      reason: "Add Japanese support",
+    });
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each([
+  ["daily", "retentionDaily"],
+  ["weekly", "retentionWeekly"],
+  ["monthly", "texUpdateMonthly"],
+] as const)("checks for scheduled TeX updates with the saved %s cadence", async (mode, label) => {
+  const { page, errors } = await fixture("tex");
+  await page.route(origin + texApi + "/state", route => route.fulfill({
+    json: { updatePolicy: { effectiveNormalAutoUpdateMode: mode } },
+  }));
+  await page.locator("#refresh").click();
+  const normal = page.locator('#tex-update-policy-form [name="normal"]');
+  await expect.poll(() => normal.inputValue()).toBe(mode);
+  await normal.selectOption("manual");
+  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
+  await page.getByRole("button", { name: messages("checkForScheduledTexUpdates") }).click();
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.textContent()).toContain(
+    messages("checkUsingSavedTexCadence").replace("{cadence}", messages(label)),
+  );
+  expect(errors).toEqual([]);
+});
+
 it("ignores stale TeX polling responses on refresh and aborts monitoring on navigation", async () => {
   const { page, errors } = await fixture("tex");
   const stale = { id: "texop_stale", status: "running" };

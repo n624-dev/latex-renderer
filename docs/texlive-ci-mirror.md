@@ -95,19 +95,21 @@ commit, date, installer, config IDs and uploaded manifest digests before creatin
 the immutable two-platform date index. It rereads the date immediately before
 the write and never overwrites an existing date. Registry errors, partial
 credentials and digest/provenance differences fail closed. Publication uses the
-single serialized daily workflow; external publishers must not write the same
-date tags concurrently because the registry has no tag compare-and-swap.
+single serialized daily workflow. All writers of these tags must share that
+serialization because the registry has no tag compare-and-swap.
 
 Separate fresh native runners then pull the index anonymously and run the Base
 smoke test. Only success on **both** allows `latest` to advance to the exact date
-index digest. Failure preserves the previous `latest`. Per-platform uploads
-from an interrupted run remain untagged and are subject to the existing 14-day
-untagged retention; retained date/weekly/latest indexes protect their children
-transitively. A failed run must not forcibly delete a digest that another index
-may reference. Registry maintenance waits for all publishers but still runs if
+index digest and the publisher to fill missing fixed tags for the current UTC
+ISO week and calendar month. Per-platform uploads from an interrupted run
+remain untagged and are subject to the existing 14-day untagged retention.
+Retained Daily, Weekly, Monthly and Latest indexes protect their children
+transitively. Registry maintenance waits for all publishers but still runs if
 a build, anonymous check or promotion fails, provided source validation passed
-and this is a publishing `latest` run. Non-publishing runs do not mutate
-retention. The independent maintenance-only dispatch remains available.
+and this is a publishing `latest` run. It protects the just-published index
+by digest while package inventory catches up with tag writes. Non-publishing
+runs do not mutate retention. The independent maintenance-only dispatch
+remains available.
 After an interrupted multi-platform run, use **Re-run all jobs**, not only failed
 jobs: publication requires both validation receipts from the same run attempt.
 
@@ -147,8 +149,7 @@ failures and inventory/reference changes remain failures. It never blindly
 retries a **DELETE**. If a DELETE response is lost, only fresh readable inventory
 can establish absence; that outcome is not counted as a confirmed deletion.
 Unconfirmed or unreadable deletion state still fails cleanup. Retry diagnostics
-contain operation/error categories, not credentials or response bodies. These
-changes do not alter weekly selection, protected descendants or retention ages.
+contain operation/error categories and omit credentials and response bodies.
 
 These are Base-only images: the temporary validation Runtime is never pushed.
 The mirror's 15 GiB management limit, leases and GC are unchanged. User-side

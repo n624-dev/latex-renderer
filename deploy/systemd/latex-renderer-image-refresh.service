@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh LaTeX Renderer validated latest TeX image
+Description=Check LaTeX Renderer TeX image update policy
 After=latex-renderer-image-manager.service
 Requires=latex-renderer-image-manager.service
 
