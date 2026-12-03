@@ -268,6 +268,7 @@ it.each([
         if (scenario === "preparation-failure")
           throw new Error("prepare failed");
       },
+      initializePublishedHostImagePolicy: () => events.push("image-policy"),
       runLogged: () => events.push("backup"),
       deployFromAssembly: (
         _assembly: string,
@@ -308,7 +309,7 @@ it.each([
           ]
         : scenario === "preparation-failure"
           ? ["sealed", "lock", "trees", "database", "release"]
-          : ["sealed", "lock", "trees", "database", "deploy", "release"],
+          : ["sealed", "lock", "trees", "database", "image-policy", "deploy", "release"],
     );
   },
 );

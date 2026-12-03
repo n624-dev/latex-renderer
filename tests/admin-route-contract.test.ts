@@ -280,6 +280,7 @@ describe("admin route contract", () => {
 
     for (const path of [
       "/tex-environment/apply",
+      "/tex-environment/update-policy",
       "/tex-environment/rollback",
       "/tex-environment/revalidate",
       "/tex-environment/cleanup",
@@ -311,6 +312,13 @@ describe("admin route contract", () => {
     const imageApply = vi.fn(() =>
       Promise.resolve({ id: "imgop_test", ...operation }),
     );
+    const texPolicy = {
+      normalAutoUpdateMode: "monthly",
+      effectiveNormalAutoUpdateMode: "monthly",
+      securityAutoUpdateEnabled: false,
+      securityAutoUpdateStatus: "disabled",
+    };
+    const imagePolicy = vi.fn(() => Promise.resolve(texPolicy));
     let role: "owner" | "admin" = "admin";
     let maintenanceMode = "normal";
     let scopes = new Set(["admin:update:write", "admin:tex-environment:write"]);
@@ -361,7 +369,7 @@ describe("admin route contract", () => {
         policy: updatePolicy,
         state: vi.fn(() => Promise.resolve({})),
       } as never,
-      imageManager: { apply: imageApply } as never,
+      imageManager: { apply: imageApply, updatePolicy: imagePolicy } as never,
     });
     const post = (path: string, body: unknown) =>
       app.request(`/admin/api/v1${path}`, {
@@ -472,6 +480,30 @@ describe("admin route contract", () => {
     expect(audits.at(-1)).toMatchObject({
       action: "tex_environment.apply_requested",
       metadata: { reason: "refresh runtime" },
+    });
+
+    const imagePolicyPath = "/tex-environment/update-policy";
+    const imagePolicyInput = {
+      normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false, reason: "  planned cadence  ",
+    };
+    const postImagePolicy = () => post(imagePolicyPath, imagePolicyInput);
+    const auditsBeforeImagePolicy = audits.length;
+    await expect(conform(`POST ${imagePolicyPath}`, await postImagePolicy(), 403))
+      .resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+    role = "owner";
+    expect((await post(imagePolicyPath, { reason: "no setting" })).status).toBe(400);
+    expect(audits).toHaveLength(auditsBeforeImagePolicy);
+    expect(imagePolicy).not.toHaveBeenCalled();
+    await expect(conform(`POST ${imagePolicyPath}`, await postImagePolicy(), 200))
+      .resolves.toEqual(texPolicy);
+    expect(imagePolicy).toHaveBeenCalledWith({
+      normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false,
+    });
+    expect(authenticate).toHaveBeenLastCalledWith("test-token", "admin:tex-environment:write");
+    expect(audits.at(-1)).toMatchObject({
+      action: "tex_environment.update_policy_updated",
+      result: "success",
+      metadata: { ...imagePolicyInput, reason: "planned cadence" },
     });
 
     scopes = new Set(["admin:system:read"]);

@@ -79,6 +79,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "tex country set": ["Set the TeX country using a two-letter country code", "tex country set JP"],
   "tex country clear": ["Clear the TeX country setting", "tex country clear"],
   "tex apply": ["Apply an image with exactly one language selection mode", "tex apply --image latest --clear-languages --auto-update off --reason Testing --yes"],
+  "tex policy": ["Set the normal cadence and security update preference", "tex policy --normal weekly --security on --reason Maintenance --yes"],
   "tex operation": ["Read a TeX operation snapshot by ID", "tex operation <operation-id>"],
   "tex rollback": ["Roll back the TeX image and wait for its operation", "tex rollback --reason Recovery --yes"],
   "tex revalidate": ["Revalidate the TeX image and wait for its operation", "tex revalidate --reason Testing --yes"],

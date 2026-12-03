@@ -1455,6 +1455,7 @@ async function applyRuntime(
   op,
   {
     selector,
+    periodSelector,
     languages,
     desired = state.desired,
     updateReason = "manual",
@@ -1478,6 +1479,7 @@ async function applyRuntime(
     desired,
     current: {
       selector,
+      ...(periodSelector ? { periodSelector } : {}),
       updateReason,
       baseRef: base.ref,
       baseDigest: base.digest,
@@ -1552,6 +1554,15 @@ async function rollback(op) {
     };
   }
 
+  // Monthly selectors were introduced with the new update policy. Older
+  // managers can reconcile the same immutable Base using its digest.
+  if (nextCurrent.selector?.mode === "monthly") {
+    nextCurrent.periodSelector = nextCurrent.selector;
+    nextCurrent.selector = validateSelector({
+      mode: "digest",
+      value: nextCurrent.baseDigest,
+    });
+  }
   const nextState = {
     ...previousState,
     current: { ...nextCurrent, updateReason: "rollback" },
@@ -1735,6 +1746,7 @@ async function reconcileDesired(op) {
       op,
       {
         selector: current.selector,
+        periodSelector: current.periodSelector,
         languages,
         updateReason: current.updateReason ?? "reconcile",
       },
@@ -1835,15 +1847,70 @@ async function refreshAutomaticUpdates(op) {
   }
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
   await dockerLogged(op, ["pull", ref]);
+  const base = await inspectBase(ref);
+  if (
+    target.selector.mode !== "latest" &&
+    validDate(current?.snapshotDate) &&
+    validDate(base.snapshotDate) &&
+    base.snapshotDate < current.snapshotDate
+  ) {
+    await appendLog(
+      op,
+      `Keeping the active Base (${current.snapshotDate}) because ${target.tag} has an older snapshot (${base.snapshotDate}).\n`,
+    );
+    return;
+  }
   await applyRuntime(
     op,
     { selector: target.selector, languages, updateReason: "normal" },
-    await inspectBase(ref),
+    base,
   );
 }
 
 function legacyAutoUpdateFlag(mode, selector) {
   return mode === "daily" && selector?.mode === "latest";
+}
+
+async function startApply(body) {
+  const selector = validateSelector(body?.selector);
+  const languages = validateLanguages(body.languages ?? []);
+  const { autoUpdate } = body;
+  if (autoUpdate !== undefined && typeof autoUpdate !== "boolean")
+    throw httpError(400, "INVALID_AUTO_UPDATE", "autoUpdate must be a boolean");
+  if (autoUpdate === true && selector.mode !== "latest")
+    throw httpError(
+      400,
+      "INVALID_AUTO_UPDATE",
+      "autoUpdate is only available with the latest selector",
+    );
+
+  return startOperation("apply", async (op) => {
+    const previous = state.desired;
+    let normalAutoUpdateMode = previous.normalAutoUpdateMode;
+    const followsLatest = selector.mode === "latest" &&
+      (autoUpdate ?? effectiveNormalUpdateMode(previous) === "daily");
+    // Keep legacy installations on the boolean representation until the
+    // owner explicitly configures a mode.
+    if (normalAutoUpdateMode != null) {
+      if (selector.mode !== "latest" || autoUpdate === false)
+        normalAutoUpdateMode = "manual";
+      if (autoUpdate === true) normalAutoUpdateMode = "daily";
+    }
+    await applyRuntime(op, {
+      selector,
+      languages,
+      rebuildIfMissing: body.rebuildIfMissing !== false,
+      desired: {
+        ...previous,
+        selector,
+        languages,
+        normalAutoUpdateMode,
+        autoUpdate: normalAutoUpdateMode == null
+          ? followsLatest
+          : legacyAutoUpdateFlag(normalAutoUpdateMode, selector),
+      },
+    });
+  });
 }
 
 async function setUpdatePolicy(input) {
@@ -2275,37 +2342,7 @@ const server = createServer(
       }
 
       if (req.method === "POST" && url.pathname === "/v1/apply") {
-        const body = await readJson(req);
-        const selector = validateSelector(body.selector);
-        const languages = validateLanguages(body.languages ?? []);
-        const autoUpdate = Boolean(body.autoUpdate);
-        if (autoUpdate && selector.mode !== "latest") {
-          throw httpError(
-            400,
-            "INVALID_AUTO_UPDATE",
-            "autoUpdate is only available with the latest selector",
-          );
-        }
-        const operation = await startOperation("apply", async (op) => {
-          await applyRuntime(op, {
-            selector,
-            languages,
-            rebuildIfMissing: body.rebuildIfMissing !== false,
-            desired: {
-              ...state.desired,
-              selector,
-              languages,
-              autoUpdate:
-                state.desired.normalAutoUpdateMode == null
-                  ? autoUpdate
-                  : legacyAutoUpdateFlag(
-                      state.desired.normalAutoUpdateMode,
-                      selector,
-                    ),
-            },
-          });
-        });
-        return send(res, 202, operation);
+        return send(res, 202, await startApply(await readJson(req)));
       }
 
       if (req.method === "POST" && url.pathname === "/v1/reconcile") {

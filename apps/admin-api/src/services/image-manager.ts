@@ -57,6 +57,12 @@ export class ImageManagerClient {
   country(country: string | null): Promise<unknown> {
     return this.request("POST", "/v1/country", { country });
   }
+  updatePolicy(input: {
+    normalAutoUpdateMode?: "daily" | "weekly" | "monthly" | "manual" | undefined;
+    securityAutoUpdateEnabled?: boolean | undefined;
+  }): Promise<unknown> {
+    return this.request("POST", "/v1/update-policy", input);
+  }
   async apply(input: unknown): Promise<unknown> {
     if (typeof input !== "object" || input === null) {
       return this.request("POST", "/v1/apply", input);

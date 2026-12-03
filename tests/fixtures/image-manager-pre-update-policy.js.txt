@@ -1,0 +1,56 @@
+// Selector validation and reconciliation from image-manager.mjs at ab238bc2.
+
+function validateSelector(value) {
+  if (!value || typeof value !== "object")
+    throw httpError(400, "INVALID_SELECTOR", "selector is required");
+  const mode = value.mode;
+  const raw = value.value == null ? null : String(value.value);
+  if (mode === "latest") return { mode, value: null };
+  if (mode === "date" && validDate(raw)) return { mode, value: raw };
+  if (mode === "weekly" && validIsoWeek(raw)) return { mode, value: raw };
+  if (mode === "digest" && /^sha256:[a-f0-9]{64}$/.test(raw ?? ""))
+    return { mode, value: raw };
+  throw httpError(400, "INVALID_SELECTOR", "Invalid image selector");
+}
+
+async function reconcileDesired(op) {
+  const selector = validateSelector(state.desired.selector);
+  const languages = validateLanguages(state.desired.languages ?? []);
+  const autoUpdate = Boolean(state.desired.autoUpdate);
+  const currentMatches =
+    state.current?.legacy !== true &&
+    sameSelector(selector, state.current?.selector) &&
+    sameLanguages(languages, state.current?.languages) &&
+    state.current?.rendererRuntimeFingerprint ===
+      (await rendererRuntimeFingerprint(join(repoRoot, "renderer")));
+
+  if (selector.mode === "latest") {
+    const latest = await pullOrRebuildBase(op, selector, false);
+    if (currentMatches && state.current?.baseImageId === latest.imageId) {
+      await appendLog(op, "Desired latest TeX Runtime is already active.\n");
+      return;
+    }
+    await applyRuntime(
+      op,
+      {
+        selector,
+        languages,
+        autoUpdate,
+        rebuildIfMissing: false,
+      },
+      latest,
+    );
+    return;
+  }
+
+  if (currentMatches) {
+    await appendLog(op, "Desired pinned TeX Runtime is already active.\n");
+    return;
+  }
+  await applyRuntime(op, {
+    selector,
+    languages,
+    autoUpdate,
+    rebuildIfMissing: selector.mode === "date",
+  });
+}

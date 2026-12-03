@@ -28,7 +28,7 @@ export const texApplyRequestSchema = z
   .object({
     selector: selectorSchema,
     languages: z.array(languageSchema).max(100),
-    autoUpdate: z.boolean(),
+    autoUpdate: z.boolean().optional(),
     rebuildIfMissing: z.boolean().default(true),
     reason: adminMutationReasonSchema,
   })
@@ -42,6 +42,16 @@ export const texApplyRequestSchema = z
       });
     }
   });
+export const texUpdatePolicyRequestSchema = z
+  .strictObject({
+    normalAutoUpdateMode: z.enum(["daily", "weekly", "monthly", "manual"]).optional(),
+    securityAutoUpdateEnabled: z.boolean().optional(),
+    reason: adminMutationReasonSchema,
+  })
+  .refine((value) =>
+    value.normalAutoUpdateMode !== undefined ||
+    value.securityAutoUpdateEnabled !== undefined,
+  );
 
 type ManagerState = {
   desired?: { countryOverride?: string | null; languages?: string[] };
@@ -345,6 +355,19 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
     await requireActor(deps, c, "admin:tex-environment:read");
     return c.json(await manager().operation(c.req.param("id")));
   });
+  r.post("/update-policy", async (c) => {
+    const actor = await requireOwnerActor(deps, c, "admin:tex-environment:write");
+    const { reason, ...input } = parse(
+      texUpdatePolicyRequestSchema,
+      await readJson(c),
+    );
+    const result = await serializeMutation(() => manager().updatePolicy(input));
+    audit(deps, actor, "tex_environment.update_policy_updated", "update-policy", "success", {
+      ...input,
+      reason,
+    });
+    return c.json(result);
+  });
   r.post("/apply", async (c) => {
     const actor = await requireOwnerActor(
       deps,
@@ -366,7 +389,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
       {
         selector: input.selector,
         languages: input.languages,
-        autoUpdate: input.autoUpdate,
+        ...(input.autoUpdate === undefined ? {} : { autoUpdate: input.autoUpdate }),
         rebuildIfMissing: input.rebuildIfMissing,
         reason,
       },

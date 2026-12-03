@@ -66,7 +66,9 @@ keeps its saved value. The existing Image Manager bearer credential is required.
 New server installations start with `normalAutoUpdateMode: weekly` and
 `securityAutoUpdateEnabled: true`. Web, CUI and non-interactive setup all
 record these choices when they commit the first installation and enable the
-image refresh timer. The setup settings inventory shows the defaults and the
+image refresh timer. Verified published-tarball bootstrap also fills in these
+defaults before the Image Manager starts, preserving settings in the host
+environment file. The setup settings inventory shows the defaults and the
 current effective policy.
 
 Upgrades preserve both settings, including unset values. On an existing
@@ -75,13 +77,18 @@ installation with the normal mode unset, legacy `autoUpdate: true` with a
 leave normal refresh disabled. An unset security setting keeps security
 authorization unconfigured. Apply requests can change the saved selector
 and language set.
-Once a normal mode is explicitly set, change it through the policy endpoint.
-To run a fixed image, apply its selector and set normal updates to `manual`.
-Rollback pauses normal following and preserves the security setting.
+Owners can change either setting in the TeX environment page, with
+`n624-latex admin tex policy --normal weekly --security on --reason Maintenance --yes`,
+or through `POST /admin/api/v1/tex-environment/update-policy`. Apply with
+a fixed selector or legacy `autoUpdate: false` sets normal updates to Manual.
+Legacy `autoUpdate: true` requires `latest` and selects Daily. Applying
+`latest` with the flag omitted preserves the effective cadence. Rollback
+pauses normal following and preserves the security setting.
 
 The existing refresh timer retries missing Weekly and Monthly tags until
 publication. A refresh resolves the selected tag to a registry digest before
-pulling and skips activation when that digest and the local Runtime are current.
+pulling. It keeps the active Base when a period image has an older snapshot,
+and skips activation when the resolved digest and local Runtime are current.
 An explicit normal mode keeps the active Base during application reconciliation.
 `GET /v1/state` reports the saved policy and its effective normal refresh mode.
 `desired.selector` records the saved manual selection, while `current` records

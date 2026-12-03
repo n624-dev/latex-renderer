@@ -39,6 +39,7 @@ const declarations = [
     "setUpdatePolicy",
     "updatePolicyView",
     "legacyAutoUpdateFlag",
+    "startApply",
     "inspectBase",
     "snapshotDateFromRepository",
     "applyRuntime",
@@ -76,6 +77,8 @@ type Desired = {
 };
 type Current = {
   selector?: Selector;
+  periodSelector?: Selector;
+  snapshotDate?: string;
   baseDigest?: string;
   baseRef?: string;
   baseImageId?: string;
@@ -90,6 +93,11 @@ type State = {
   previous?: Current | null;
 };
 type Manager = {
+  apply(input: {
+    selector: Selector;
+    languages: string[];
+    autoUpdate?: boolean | undefined;
+  }): Promise<void>;
   refresh(): Promise<void>;
   seed(): Promise<void>;
   reconcile(): Promise<void>;
@@ -122,6 +130,9 @@ async function managerFixture(initial?: State, rendererEnvironment = "") {
     day: "2026-12-03T12:00:00Z",
     registryStatus: 200,
     repoDigests: [differentRef, digestRef],
+    registryManifests: new Map<string, string>(),
+    snapshotDates: new Map<string, string>(),
+    allowApply: false,
     fingerprint,
     invalidRuntime: false,
     active: false,
@@ -133,6 +144,20 @@ async function managerFixture(initial?: State, rendererEnvironment = "") {
       super(value);
     }
   }
+  const inspect = (ref: string) => JSON.stringify({
+    Id: imageId,
+    RepoDigests: fixture.repoDigests,
+    Config: {
+      Labels: {
+        "org.opencontainers.image.title": "latex-renderer-texlive",
+        "jp.n624.latex-renderer.texlive.repository":
+          `https://archive.example/tlnet-archive/${(fixture.snapshotDates.get(ref) ?? "2026-12-03").replaceAll("-", "/")}/tlnet`,
+        "jp.n624.latex-renderer.texlive.profile-kind":
+          "language-neutral-maximal",
+        "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
+      },
+    },
+  });
   const manager = await (runInNewContext(
     `(async () => {
     ${declarations}
@@ -143,6 +168,11 @@ async function managerFixture(initial?: State, rendererEnvironment = "") {
     let state = await loadState();
     let mutationGate = Promise.resolve();
     let quiescing = false;
+    const startOperation = (_type, work) => work(op);
+    const pullOrRebuildBase = (_op, selector) => {
+      if (!allowApply()) throw new Error("Unexpected legacy pull or local Base rebuild");
+      return inspectBase(selectorReference(selector));
+    };
     const activateAndPersistState = async (op, previous, next) => {
       await persistState(next);
       state = next;
@@ -152,6 +182,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "") {
       get state() { return state; },
       get quiescing() { return quiescing; },
       setPolicy(input) { return setUpdatePolicy(input); },
+      apply(input) { return startApply(input); },
       refresh() { return refreshAutomaticUpdates(op); },
       seed() { return seedCurrentRuntimeIfNeeded(); },
       reconcile() { return reconcileDesired(op); },
@@ -176,8 +207,9 @@ async function managerFixture(initial?: State, rendererEnvironment = "") {
           return new Response(null, { status: fixture.registryStatus });
         const tag = path.split("/").at(-1) ?? "";
         if (!published.has(tag)) return new Response(null, { status: 404 });
-        return new Response(manifest, {
-          headers: { "docker-content-digest": digest },
+        const content = fixture.registryManifests.get(tag) ?? manifest;
+        return new Response(content, {
+          headers: { "docker-content-digest": `sha256:${createHash("sha256").update(content).digest("hex")}` },
         });
       },
       ...policy,
@@ -206,32 +238,15 @@ async function managerFixture(initial?: State, rendererEnvironment = "") {
       dockerLogged(_: unknown, args: string[]) {
         if (args[0] === "pull" && args[1]) pulls.push(args[1]);
       },
-      dockerCapture() {
-        return JSON.stringify({
-          Id: imageId,
-          RepoDigests: fixture.repoDigests,
-          Config: {
-            Labels: {
-              "org.opencontainers.image.title": "latex-renderer-texlive",
-              "jp.n624.latex-renderer.texlive.repository":
-                "https://archive.example/tlnet-archive/2026/12/03/tlnet",
-              "jp.n624.latex-renderer.texlive.profile-kind":
-                "language-neutral-maximal",
-              "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
-            },
-          },
-        });
-      },
-      pullOrRebuildBase() {
-        throw new Error("Unexpected legacy pull or local Base rebuild");
-      },
+      dockerCapture(args: string[]) { return inspect(args[2] ?? ""); },
+      allowApply: () => fixture.allowApply,
       rendererRuntimeFingerprint: () => fixture.fingerprint,
       acquireRuntime(
         _: unknown,
         base: { ref: string },
         requestedLanguages: string[],
       ) {
-        expect(base.ref).toBe(digestRef);
+        expect(fixture.repoDigests).toContain(base.ref);
         return {
           ref: "local-runtime",
           imageId: runtimeImageId,
@@ -332,6 +347,65 @@ describe("Image Manager update policy", () => {
       normalAutoUpdateMode: "monthly",
       securityAutoUpdateEnabled: false,
     });
+  });
+
+  it.each([
+    [{ mode: "digest", value: digest }, undefined, "manual"],
+    [{ mode: "latest", value: null }, false, "manual"],
+    [{ mode: "latest", value: null }, true, "daily"],
+    [{ mode: "latest", value: null }, undefined, "weekly"],
+  ] as const)("honors Apply on a Weekly host (%j, autoUpdate=%s)", async (
+    selector, autoUpdate, mode,
+  ) => {
+    const { manager, fixture, saved, requests } = await managerFixture({
+      desired: { normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true },
+    });
+    fixture.allowApply = true;
+    fixture.repoDigests = [digestRef];
+    await manager.apply({ selector, languages, autoUpdate });
+    expect(saved().desired).toMatchObject({
+      selector,
+      normalAutoUpdateMode: mode,
+      securityAutoUpdateEnabled: true,
+      autoUpdate: mode === "daily",
+    });
+    await manager.refresh();
+    expect(requests.at(-1)).toBe(mode === "manual" ? undefined
+      : `/v2/fixture/texlive/manifests/${mode === "daily" ? "latest" : "weekly-2026-W49"}`);
+  });
+
+  it("keeps a midweek Latest installation when the Weekly snapshot is older", async () => {
+    const { manager, fixture, published, pulls, validated, saved } =
+      await managerFixture({ desired: { ...policy.freshImageUpdatePolicy } });
+    const mondayManifest = JSON.stringify({ schemaVersion: 2, mediaType, annotations: { day: "Monday" } });
+    const mondayDigest = `sha256:${createHash("sha256").update(mondayManifest).digest("hex")}`;
+    const mondayRef = `${imageRepository}@${mondayDigest}`;
+    fixture.allowApply = true;
+    fixture.repoDigests = [digestRef, mondayRef];
+    fixture.snapshotDates.set(mondayRef, "2026-11-30");
+    fixture.registryManifests.set("weekly-2026-W49", mondayManifest);
+    published.add("weekly-2026-W49");
+
+    await manager.apply({ selector: { mode: "latest", value: null }, languages });
+    expect(saved().current).toMatchObject({ baseDigest: digest, snapshotDate: "2026-12-03" });
+    const beforeRefresh = saved();
+    await manager.refresh();
+    expect(pulls).toEqual([mondayRef]);
+    expect(validated).toHaveLength(1);
+    expect(saved()).toEqual(beforeRefresh);
+  });
+
+  it("rejects legacy automatic following on fixed selectors before applying", async () => {
+    const { manager, fixture, saved, validated } = await managerFixture({
+      desired: { ...policy.freshImageUpdatePolicy },
+    });
+    fixture.allowApply = true;
+    const before = saved();
+    await expect(manager.apply({
+      selector: { mode: "digest", value: digest }, languages, autoUpdate: true,
+    })).rejects.toMatchObject({ code: "INVALID_AUTO_UPDATE", status: 400 });
+    expect(validated).toEqual([]);
+    expect(saved()).toEqual(before);
   });
 
   it.each([
@@ -517,6 +591,55 @@ describe("Image Manager update policy", () => {
       selector: oldSelector,
       updateReason: "rollback",
     });
+  });
+
+  it("lets the previous manager reconcile persisted state after Monthly rollback", async () => {
+    const monthly = { mode: "monthly", value: "2026-11" };
+    const pinned = { mode: "digest", value: digest };
+    const { manager, fixture, saved } = await managerFixture({
+      desired: { ...policy.freshImageUpdatePolicy, languages },
+      current: { selector: { mode: "latest", value: null }, runtimeImageId },
+      previous: {
+        selector: monthly, baseImageId: imageId, baseDigest: digest,
+        baseRef: digestRef, runtimeImageId, languages,
+      },
+    });
+    fixture.repoDigests = [digestRef];
+    await manager.rollback();
+    const state = saved();
+    expect(state.desired).toMatchObject({
+      selector: pinned, autoUpdate: false, normalAutoUpdateMode: "manual",
+      securityAutoUpdateEnabled: true,
+    });
+    expect(state.current).toMatchObject({ selector: pinned, periodSelector: monthly });
+
+    const previousManager = readFileSync(
+      "tests/fixtures/image-manager-pre-update-policy.js.txt", "utf8",
+    );
+    const applyRuntime = () => { throw new Error("Unexpected Runtime change"); };
+    const logs: string[] = [];
+    const rebuilds: unknown[] = [];
+    const apply = (_op: unknown, input: unknown) => { rebuilds.push(input); };
+    const context = {
+      state, join, repoRoot: "repo",
+      rendererRuntimeFingerprint: () => fingerprint,
+      appendLog: (_: unknown, message: string) => logs.push(message),
+    };
+    const sharedFunctions = ["httpError", "validateLanguages", "sameLanguages", "sameSelector"]
+      .map((name) => source.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`))?.[0])
+      .join("\n");
+    const reconcile = `${sharedFunctions}\n${previousManager}\nreconcileDesired({})`;
+    await expect(runInNewContext(reconcile, {
+      ...context,
+      state: { ...state, desired: { ...state.desired, selector: monthly } },
+    }) as Promise<void>).rejects.toMatchObject({ code: "INVALID_SELECTOR" });
+    await (runInNewContext(reconcile, { ...context, applyRuntime }) as Promise<void>);
+    expect(logs).toEqual(["Desired pinned TeX Runtime is already active.\n"]);
+    const rebuilt = { ...context, rendererRuntimeFingerprint: () => "older-renderer", applyRuntime: apply };
+    await (runInNewContext(reconcile, rebuilt) as Promise<void>);
+    expect(rebuilds).toEqual([{
+      selector: pinned, languages, autoUpdate: false, rebuildIfMissing: false,
+    }]);
   });
 
   it("validates settings and excludes concurrent changes", async () => {

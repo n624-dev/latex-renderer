@@ -266,6 +266,7 @@ const cases: Record<string, Case | null> = {
   "tex country": null,
   "tex country set": api("POST /tex-environment/country", "JP"),
   "tex country clear": api("POST /tex-environment/country"),
+  "tex policy": api("POST /tex-environment/update-policy", `--normal monthly --security off ${reason}`),
   "tex operation": api(
     `GET /tex-environment/operations/${tex}`,
     tex,
@@ -367,16 +368,24 @@ async function fixture(
     env: NodeJS.ProcessEnv,
     path: string,
     requests: string[],
+    texBodies: unknown[],
   ) => Promise<void>,
   reply?: (call: string, res: ServerResponse) => void,
 ) {
   const directory = await mkdtemp(join(tmpdir(), "admin-contract-"));
   const requests: string[] = [];
+  const texBodies: unknown[] = [];
   const server = createServer((req, res) => {
     req.resume();
     const path = req.url?.replace(/^\/admin\/api\/v1/, "") ?? "";
     const call = `${req.method ?? ""} ${path}`;
     requests.push(call);
+    if (call === "POST /tex-environment/update-policy" || call === "POST /tex-environment/apply") {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk: string) => { body += chunk; });
+      req.on("end", () => { texBodies.push(JSON.parse(body) as unknown); });
+    }
     if (reply) return reply(call, res);
     if (req.headers.authorization !== "Bearer fixture-admin")
       return send(res, { error: { code: "UNAUTHENTICATED" } }, 401);
@@ -429,6 +438,7 @@ async function fixture(
       },
       directory,
       requests,
+      texBodies,
     );
   } finally {
     server.close();
@@ -447,7 +457,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
   visit(program, "");
   expect([...registered.keys()].sort()).toEqual(Object.keys(cases).sort());
 
-  await fixture(async (env, directory, requests) => {
+  await fixture(async (env, directory, requests, texBodies) => {
     async function invoke(args: string[], input?: string) {
       let stdout = "";
       let stderr = "";
@@ -514,6 +524,15 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
           : test.result,
       );
       expect(requests.splice(0), path).toEqual(test.requests);
+      if (path === "tex policy")
+        expect(texBodies.splice(0)).toEqual([{
+          normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false, reason: "Maintenance",
+        }]);
+      if (path === "tex apply")
+        expect(texBodies.splice(0)).toEqual([{
+          selector: { mode: "latest", value: null }, languages: [], autoUpdate: false,
+          rebuildIfMissing: true, reason: "Maintenance",
+        }]);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(password);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(loginKey);
       if (

@@ -710,7 +710,7 @@ paths:
       responses:
         "200":
           description: "TeX environment state"
-          content: { application/json: { schema: { type: object, required: [desired, activeOperationId], properties: { desired: { type: object }, activeOperationId: { type: [string, "null"] } } } } }
+          content: { application/json: { schema: { type: object, required: [desired, activeOperationId], properties: { desired: { type: object }, activeOperationId: { type: [string, "null"] }, updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" } } } } }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/images:
@@ -757,11 +757,40 @@ paths:
           content: { application/json: { schema: { type: object, required: [countryOverride], properties: { countryOverride: { type: [string, "null"] } } } } }
         "409": { $ref: "#/components/responses/Error", description: "A TeX image operation is active" }
         default: { $ref: "#/components/responses/Error" }
+  /tex-environment/update-policy:
+    post:
+      x-admin-cli: [tex policy]
+      summary: Set the normal cadence, security update preference, or both
+      description: Requires admin:tex-environment:write and an owner actor. Omitted settings keep their current values. The reason is recorded in the audit log.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              anyOf:
+                - required: [normalAutoUpdateMode]
+                - required: [securityAutoUpdateEnabled]
+              properties:
+                normalAutoUpdateMode: { type: string, enum: [daily, weekly, monthly, manual] }
+                securityAutoUpdateEnabled: { type: boolean }
+                reason: { $ref: "#/components/schemas/AdminMutationReason" }
+      responses:
+        "200":
+          description: Durably committed TeX image update policy
+          content: { application/json: { schema: { $ref: "#/components/schemas/TexImageUpdatePolicy" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /tex-environment/apply:
     post:
       x-admin-cli: [tex apply]
       summary: Build, validate, and transactionally activate a TeX runtime from a clean selected base
-      description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
+      description: Requires admin:tex-environment:write and an owner actor. A fixed selector pauses normal updates (Manual). With latest, omitting autoUpdate preserves the effective normal mode. A non-empty reason is recorded in audit metadata.
       requestBody:
         required: true
         content:
@@ -1711,11 +1740,20 @@ components:
           properties:
             mode: { type: string, const: digest }
             value: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+    TexImageUpdatePolicy:
+      type: object
+      required: [normalAutoUpdateMode, effectiveNormalAutoUpdateMode, securityAutoUpdateEnabled, securityAutoUpdateStatus]
+      properties:
+        normalAutoUpdateMode: { enum: [daily, weekly, monthly, manual, null] }
+        effectiveNormalAutoUpdateMode: { enum: [daily, weekly, monthly, manual] }
+        securityAutoUpdateEnabled: { type: [boolean, "null"] }
+        securityAutoUpdateStatus: { enum: [unconfigured, disabled, awaiting-trusted-evidence] }
     TexEnvironmentApply:
       type: object
       additionalProperties: false
-      required: [selector, languages, autoUpdate, reason]
+      required: [selector, languages, reason]
       if:
+        required: [autoUpdate]
         properties:
           autoUpdate: { const: true }
       then:
@@ -1731,7 +1769,7 @@ components:
           items: { type: string, pattern: "^collection-lang[A-Za-z0-9._-]+$" }
         autoUpdate:
           type: boolean
-          description: Valid only with the latest selector.
+          description: Legacy setting. False selects Manual. True selects Daily and requires the latest selector.
         rebuildIfMissing:
           type: boolean
           default: true

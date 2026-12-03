@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { RendererClient } from "@latex-renderer/api-client";
 import { uploadProjectSource } from "@latex-renderer/client-core";
 import {
@@ -824,6 +824,24 @@ texCountry
     print(await request("POST", "/tex-environment/country", { country: null })),
   );
 tex
+  .command("policy")
+  .addOption(new Option("--normal <mode>", "normal automatic update cadence")
+    .choices(["daily", "weekly", "monthly", "manual"]))
+  .option("--security <on|off>", "enable or disable security automatic updates")
+  .requiredOption("--reason <reason>", "reason recorded in the audit log")
+  .requiredOption("--yes")
+  .action(async (o: { normal?: string; security?: string; reason: string }) => {
+    if (o.normal === undefined && o.security === undefined)
+      throw new AppError("INVALID_OPTION", "Specify --normal, --security, or both", 400);
+    print(await request("POST", "/tex-environment/update-policy", {
+      ...(o.normal === undefined ? {} : { normalAutoUpdateMode: o.normal }),
+      ...(o.security === undefined ? {} : {
+        securityAutoUpdateEnabled: parseOnOff(o.security, "security"),
+      }),
+      reason: o.reason,
+    }));
+  });
+tex
   .command("apply")
   .requiredOption(
     "--image <selector>",
@@ -838,7 +856,7 @@ tex
     "--clear-languages",
     humanText("selectZeroOptionalLanguageCollections"),
   )
-  .requiredOption("--auto-update <on|off>")
+  .option("--auto-update <on|off>", "use on with latest for Daily, or off for Manual")
   .option(
     "--rebuild-if-missing <on|off>",
     humanText("rebuildAnUnavailableDatedImageLocally"),
@@ -852,7 +870,7 @@ tex
       language?: string[];
       allLanguages?: boolean;
       clearLanguages?: boolean;
-      autoUpdate: string;
+      autoUpdate?: string;
       rebuildIfMissing: string;
       reason: string;
     }) => {
@@ -887,7 +905,9 @@ tex
       await runTexMutation("/tex-environment/apply", {
         selector: parseImageSelector(o.image),
         languages,
-        autoUpdate: parseOnOff(o.autoUpdate, "auto-update"),
+        ...(o.autoUpdate === undefined ? {} : {
+          autoUpdate: parseOnOff(o.autoUpdate, "auto-update"),
+        }),
         rebuildIfMissing: parseOnOff(o.rebuildIfMissing, "rebuild-if-missing"),
         reason: o.reason,
       });
