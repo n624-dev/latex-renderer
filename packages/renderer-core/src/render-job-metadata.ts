@@ -60,6 +60,7 @@ export function summarizeRenderJob(
   row: JobRow,
   retentionHours: number,
   publicOrigin: string,
+  now = Date.now(),
 ): RenderJobSummary {
   const stages = database.outputStages.publicState(row.id);
   const pdfPublished = stages?.pdf.status === "succeeded" &&
@@ -67,7 +68,7 @@ export function summarizeRenderJob(
   const authoringProfile = database.projects.authoringProfile(
     row.project_revision_id,
   );
-  const policy = { retentionHours, now: Date.now() };
+  const policy = { retentionHours, now };
   const artifacts = database.artifacts.listDownloadable(row.id, policy),
     generatedPages = artifacts
       .filter((artifact) => artifact.type === "preview")
@@ -135,13 +136,14 @@ export function renderArtifactExpiry(
   database: RendererDatabase,
   job: JobRow,
   retentionHours: number,
+  auxiliary = false,
 ) {
   return artifactRetentionExpiresAt(
     database.outputStages.retentionStart(
       job.id,
       job.completed_at ?? job.updated_at,
     ),
-    artifactHoursForJob(job, retentionHours),
+    artifactHoursForJob(job, retentionHours, auxiliary),
   );
 }
 

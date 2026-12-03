@@ -25,6 +25,7 @@ import {
   requestJobPdfCropPair,
   requestRenderPreviewPages,
   resourceUri,
+  summarizeRenderJob,
   webArtifactRoute,
   type RenderJobSummary,
   type RendererSavedSources,
@@ -78,15 +79,23 @@ export class RemoteArtifacts {
     );
   }
 
-  describeJobArtifacts(job: RenderJobSummary, relayed: boolean) {
-    const expiresAt = job.retentionExpiresAt;
+  jobArtifacts(identity: RemoteMcpIdentity, jobId: string, relayed: boolean) {
+    requireScope(identity.scopes, "mcp:read");
+    const row = assertReadableJob(this.database, identity.userId, jobId);
+    const now = Date.now();
+    const job = summarizeRenderJob(
+      this.database,
+      row,
+      this.artifactRetentionHours,
+      this.publicOrigin,
+      now,
+    );
+    const auxiliaryExpiry = job.retentionExpiresAt === null
+      ? null
+      : renderArtifactExpiry(this.database, row, this.artifactRetentionHours, true);
+    const artifactExpiry = (type: string) =>
+      type === "preview" || type === "log" ? auxiliaryExpiry : job.retentionExpiresAt;
     const available = new Set(job.artifacts.map(({ relativePath }) => relativePath));
-    const unavailableState =
-      job.status === "deleting" || job.status === "deleted"
-        ? "deleted"
-        : job.status === "expired" || (expiresAt !== null && expiresAt <= nowIso())
-          ? "expired"
-          : "unavailable";
     return {
       ...job,
       artifacts: job.artifacts.map((artifact) => {
@@ -95,7 +104,7 @@ export class RemoteArtifacts {
         return {
           ...artifact,
           availability: "available" as const,
-          expiresAt,
+          expiresAt: artifactExpiry(artifact.type),
           inlineMaxBytes: this.maxInlineArtifactBytes,
           deliveryModes: [
             ...(path !== null && artifact.size <= this.maxInlineArtifactBytes
@@ -116,18 +125,27 @@ export class RemoteArtifacts {
       unavailableArtifacts: this.database.artifacts
         .listRecorded(job.id)
         .filter(({ relative_path }) => !available.has(relative_path))
-        .map(({ type, relative_path, size, sha256 }) => ({
-          type,
-          filename: relative_path.slice(relative_path.lastIndexOf("/") + 1),
-          mimeType: artifactMimeType(type),
-          relativePath: relative_path,
-          size,
-          sha256,
-          availability: unavailableState,
-          expiresAt,
-          inlineMaxBytes: this.maxInlineArtifactBytes,
-          deliveryModes: [],
-        })),
+        .map(({ type, relative_path, size, sha256 }) => {
+          const expiresAt = artifactExpiry(type);
+          const availability =
+            job.status === "deleting" || job.status === "deleted"
+              ? "deleted"
+              : job.status === "expired" || (expiresAt !== null && Date.parse(expiresAt) <= now)
+                ? "expired"
+                : "unavailable";
+          return {
+            type,
+            filename: relative_path.slice(relative_path.lastIndexOf("/") + 1),
+            mimeType: artifactMimeType(type),
+            relativePath: relative_path,
+            size,
+            sha256,
+            availability,
+            expiresAt,
+            inlineMaxBytes: this.maxInlineArtifactBytes,
+            deliveryModes: [],
+          };
+        }),
     };
   }
 

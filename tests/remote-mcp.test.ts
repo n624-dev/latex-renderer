@@ -1739,8 +1739,20 @@ describe("Remote MCP HTTP server", () => {
       previewPages: [1, 2],
     });
 
+    const previewExpiry = completedAt.getTime() + 7 * 86_400_000;
+    const previewExpiresAt = new Date(previewExpiry).toISOString();
+    const pdfExpiresAt = new Date(completedAt.getTime() + 30 * 86_400_000).toISOString();
+    expect(f.renders.jobArtifacts(identity, jobId, false)).toMatchObject({
+      retentionExpiresAt: pdfExpiresAt,
+      artifacts: [
+        { relativePath: "previews/page-1.png", availability: "available", expiresAt: previewExpiresAt },
+        { relativePath: "result.pdf", availability: "available", expiresAt: pdfExpiresAt },
+      ],
+      unavailableArtifacts: [],
+    });
+
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(completedAt.getTime() + 8 * 86_400_000);
+    vi.setSystemTime(previewExpiry);
     const job = f.renders.job(identity, jobId);
     expect(job).toMatchObject({
       previewAvailable: false,
@@ -1748,6 +1760,16 @@ describe("Remote MCP HTTP server", () => {
       artifacts: [{ relativePath: "result.pdf", pageCount: 2 }],
     });
     expect(job).not.toHaveProperty("previewRecovery");
+    expect(f.renders.jobArtifacts(identity, jobId, false)).toMatchObject({
+      retentionExpiresAt: pdfExpiresAt,
+      artifacts: [{ relativePath: "result.pdf", availability: "available", expiresAt: pdfExpiresAt }],
+      unavailableArtifacts: [{
+        relativePath: "previews/page-1.png",
+        availability: "expired",
+        expiresAt: previewExpiresAt,
+        deliveryModes: [],
+      }],
+    });
     await expect(f.renders.artifact(identity, jobId, "result.pdf")).resolves.toMatchObject({
       bytes: TEST_PDF,
     });
@@ -7570,6 +7592,7 @@ describe("Remote MCP HTTP server", () => {
   it.each([undefined, 1024 * 1024])(
     "advertises artifact delivery at the inline boundary with output limit %s",
     async (maxOutputBytes) => {
+      vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "168");
       const fixture = await createFixture();
       const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
       const { app, oauth } = remoteFixtureServices(
@@ -7619,7 +7642,7 @@ describe("Remote MCP HTTP server", () => {
       }));
       expect(contentText(response)).toContain(pdfUrl);
 
-      const expiredAt = new Date(Date.now() - 48 * 60 * 60_000).toISOString();
+      const expiredAt = new Date(Date.now() - 8 * 86_400_000).toISOString();
       fixture.database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?")
         .run(expiredAt, jobId);
       const expired = await callTool(app, token, 3, "get_render_artifacts", { jobId });
@@ -7635,12 +7658,14 @@ describe("Remote MCP HTTP server", () => {
   );
 
   it("reports the PDF expiry when a queued SVG retry crosses its retention deadline", async () => {
+    vi.stubEnv("ARTIFACT_RETENTION_HOURS", "24");
+    vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "168");
     const fixture = await createFixture();
     const { app, database, oauth, storage } = fixture;
     const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
     const deadline = Date.now() + 2_000;
     const expiresAt = new Date(deadline).toISOString();
-    const publishedAt = new Date(deadline - 24 * 60 * 60_000).toISOString();
+    const publishedAt = new Date(deadline - 7 * 86_400_000).toISOString();
     const completedAt = new Date(deadline - 1_000).toISOString();
     const pdf = database.artifacts.recordedPdf(jobId);
     if (!pdf) throw new Error("Missing PDF fixture");
