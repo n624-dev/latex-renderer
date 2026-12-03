@@ -65,20 +65,21 @@ export function summarizeRenderJob(
   const authoringProfile = database.projects.authoringProfile(
     row.project_revision_id,
   );
-  const artifacts = database.artifacts.listDownloadable(row.id, {
-      retentionHours: retentionHours,
-    }),
+  const policy = { retentionHours, now: Date.now() };
+  const artifacts = database.artifacts.listDownloadable(row.id, policy),
     generatedPages = artifacts
       .filter((artifact) => artifact.type === "preview")
       .map((artifact) => previewPage(artifact.relative_path))
       .filter((page): page is number => page !== null)
       .sort((left, right) => left - right),
-    { document, recovery } = database.previews.resultMetadata(row.id, {
-      retentionHours: retentionHours,
-    }),
-    previewPages = document
-      ? Array.from({ length: document.page_count }, (_, index) => index + 1)
-      : generatedPages;
+    { document, recovery, previewExpired } = database.previews.resultMetadata(
+      row.id,
+      policy,
+    ),
+    previewPages =
+      document && !previewExpired
+        ? Array.from({ length: document.page_count }, (_, index) => index + 1)
+        : generatedPages;
   return {
     id: row.id,
     status: row.status,

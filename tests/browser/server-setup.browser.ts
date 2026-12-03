@@ -83,6 +83,33 @@ async function fixture(
 }
 
 describe("real server-settings Web flow", () => {
+  it("submits an explicit reset when the Source retention override is cleared", async () => {
+    const current = patchServerSetupReview(
+      model(),
+      {
+        "operator.artifactRetentionHours": 72,
+        "operator.sourceRetentionHours": 336,
+      },
+      "existing",
+    );
+    const preview = vi.fn((review: ServerSetupReview) => ({ review }));
+    const { page, errors } = await fixture(false, {
+      current: () => current,
+      preview,
+      apply: vi.fn(),
+    });
+    const source = page.locator('[id="setting-operator.sourceRetentionHours"]');
+    await source.locator("xpath=ancestor::details").locator("summary").click();
+    expect(await source.inputValue()).toBe("336");
+    await source.fill("");
+    await page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
+    await page.locator("#confirmation").waitFor();
+    expect(preview.mock.calls[0]?.[0].operator?.sourceRetentionHours).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
   it("reviews distinct MiB memory limits, a backup preset and destination reserve", async () => {
     const f = await fixture();
     const schedule = f.page.locator("#setting-backupSchedule");

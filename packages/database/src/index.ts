@@ -65,7 +65,11 @@ export {
   registerReservedSource,
   registerReservedSourceBatch,
 } from "./source-lifecycle.js";
-export { artifactHoursForJob, artifactRetentionExpiresAt } from "./artifact-availability.js";
+export {
+  artifactHoursForJob,
+  artifactRetentionExpiresAt,
+  legacyArtifactRetentionHours,
+} from "./artifact-availability.js";
 export { waitForPreview } from "./preview-wait.js";
 export {
   bindArtifactDownloadLeases,

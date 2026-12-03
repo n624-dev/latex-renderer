@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,6 +38,19 @@ const uploadClaimLeasesMigration = migrationSql(11);
 const projectRevisionOutputsMigration = migrationSql(14);
 const sourceUploadConcurrencyMigration = migrationSql(15);
 const apiKeyKindMigration = migrationSql(16);
+
+function seedPreRetentionJob(db: DatabaseSync) {
+  for (const sql of numberedSql.slice(0, 40)) db.exec(sql);
+  seedLegacyUsers(db);
+  db.exec(`INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+    VALUES ('sa_legacy','user_owner','Legacy','generic','date','date');
+    INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
+      VALUES ('key_legacy','sa_legacy','Legacy','prefix','hash','v1','[]','date','test');
+    INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at)
+      VALUES ('job_legacy','user_owner','sa_legacy','key_legacy','succeeded','legacy',1,printf('%064d',0),'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+    INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
+      VALUES ('artifact_legacy','job_legacy','pdf','result.pdf',1,'hash','date');`);
+}
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });
@@ -1239,18 +1259,8 @@ describe("numbered SQL application lifecycle", () => {
 
   it("records the installed unified retention exactly once for pre-041 Jobs", () => {
     const database = new RendererDatabase(":memory:");
-    const db = database.raw;
     try {
-      for (const sql of numberedSql.slice(0, 40)) db.exec(sql);
-      seedLegacyUsers(db);
-      db.exec(`INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
-        VALUES ('sa_legacy','user_owner','Legacy','generic','date','date');
-        INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
-          VALUES ('key_legacy','sa_legacy','Legacy','prefix','hash','v1','[]','date','test');
-        INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at)
-          VALUES ('job_legacy','user_owner','sa_legacy','key_legacy','succeeded','legacy',1,printf('%064d',0),'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
-        INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
-          VALUES ('artifact_legacy','job_legacy','pdf','result.pdf',1,'hash','date');`);
+      seedPreRetentionJob(database.raw);
       vi.stubEnv("ARTIFACT_RETENTION_HOURS", "48");
       database.migrate();
       vi.stubEnv("ARTIFACT_RETENTION_HOURS", "168");
@@ -1263,6 +1273,61 @@ describe("numbered SQL application lifecycle", () => {
       vi.unstubAllEnvs();
       database.close();
     }
+  });
+
+  it("backfills schema 040 through the production deploy command using renderer.env", () => {
+    const root = mkdtempSync(join(tmpdir(), "deployment-retention-"));
+    roots.push(root);
+    const path = join(root, "renderer.sqlite3");
+    const environmentPath = join(root, "renderer.env");
+    writeFileSync(environmentPath, 'ARTIFACT_RETENTION_HOURS="72"\n');
+    {
+      using db = new DatabaseSync(path);
+      seedPreRetentionJob(db);
+    }
+
+    const driver = readFileSync(
+      new URL("../deploy/scripts/deploy-production-release.sh", import.meta.url),
+      "utf8",
+    );
+    const command = driver.match(
+      /^runuser -u latex-renderer -- env [\s\S]+?^ {2}web-principals ensure --yes$/m,
+    )?.[0];
+    if (!command) throw new Error("Production migration command not found");
+    const invocation = command
+      .replace(
+        "DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3",
+        'DATABASE_PATH="$2"',
+      )
+      .replace("$(id -g latex-renderer)", "$(id -g)")
+      .replace(
+        "/usr/local/bin/node /opt/latex-renderer/current/apps/admin-local/dist/index.js",
+        '"$3" apps/admin-local/dist/index.js',
+      );
+    const env = { ...process.env };
+    delete env.ARTIFACT_RETENTION_HOURS;
+    delete env.RENDERER_ENV_FILE;
+    // Run the shipped command and built CLI with the fixture paths and current user.
+    execFileSync(
+      "sh",
+      [
+        "-eu",
+        "-c",
+        `runuser() { shift 3; "$@"; }\nenvironment_file="$1"\nadmin_local_root=.\n${invocation}`,
+        "fixture",
+        environmentPath,
+        path,
+        process.execPath,
+      ],
+      { env },
+    );
+    using db = new DatabaseSync(path);
+    expect(
+      db.prepare("SELECT version FROM schema_migrations WHERE version=41").get(),
+    ).toEqual({ version: 41 });
+    expect(
+      db.prepare("SELECT artifact_retention_hours FROM jobs WHERE id='job_legacy'").get(),
+    ).toEqual({ artifact_retention_hours: 72 });
   });
 
   it.each([5, 6, 7])(

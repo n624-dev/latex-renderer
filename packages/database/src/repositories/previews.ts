@@ -101,7 +101,9 @@ export class PreviewsRepository {
     policy: ArtifactAvailability = {},
   ): ArtifactRow | undefined {
     const document = this.document(jobId);
-    return document && this.matchingPdf(document, policy);
+    return document && !this.expiration(jobId, policy)
+      ? this.matchingPdf(document, policy)
+      : undefined;
   }
   private matchingPdf(
     document: PreviewDocument,
@@ -120,9 +122,14 @@ export class PreviewsRepository {
   resultMetadata(
     jobId: string,
     policy: ArtifactAvailability,
-  ): { document?: PreviewDocument; recovery?: PreviewRecovery } {
+  ): {
+    document?: PreviewDocument;
+    recovery?: PreviewRecovery;
+    previewExpired?: true;
+  } {
     const document = this.document(jobId);
     if (!document || !this.matchingPdf(document, policy)) return {};
+    if (this.expiration(jobId, policy)) return { document, previewExpired: true };
 
     // Regular renders generate page 1 eagerly. Draft previews are on demand.
     const artifacts = new ArtifactsRepository(this.db);

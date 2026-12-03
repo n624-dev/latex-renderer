@@ -738,19 +738,17 @@ function installSetup() {
       )
         continue;
       const value = draft[name];
+      const canReset = item.default === null || item.allowUnset;
       if (
         (changed(name) ||
           (initial &&
             name === "publicOrigin" &&
             controls.get(name)?.input.dataset.edited) ||
           (name === terms && controls.get(name)?.input.dataset.edited)) &&
-        (value != null || item.default === null)
+        (value != null || canReset)
       )
         values[name] = value ?? null;
-      if (
-        item.host !== null && value === null &&
-        item.default !== null && controls.has(name)
-      )
+      if (item.host !== null && value === null && !canReset && controls.has(name))
         throw new Error(t("invalidSettings"));
     }
     if (

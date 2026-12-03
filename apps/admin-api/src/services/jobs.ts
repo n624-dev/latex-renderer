@@ -125,7 +125,7 @@ export class AdminJobsService {
             : null,
       };
     };
-    const { document: previewDocument, recovery } =
+    const { document: previewDocument, recovery, previewExpired } =
       this.deps.database.previews.resultMetadata(id, {
         retentionHours: this.deps.artifactRetentionHours ?? 24,
       });
@@ -168,7 +168,7 @@ export class AdminJobsService {
       previews: artifacts
         .filter((artifact) => artifact.type === "preview")
         .map(item),
-      ...(previewDocument
+      ...(previewDocument && !previewExpired
         ? { preview_page_count: previewDocument.page_count }
         : {}),
       ...(recovery && {

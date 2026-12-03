@@ -448,7 +448,7 @@ function checkedJournal(value) {
     // the partial review does not inherit the setting from the old file.
     for (const [name, field] of Object.entries(OPERATOR_SETTINGS))
       if (
-        field.default === null &&
+        (field.default === null || field.allowUnset) &&
         Object.hasOwn(before.operator ?? {}, name) &&
         !Object.hasOwn(operator, name)
       )

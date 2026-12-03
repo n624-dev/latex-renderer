@@ -1711,6 +1711,53 @@ describe("Remote MCP HTTP server", () => {
     );
   });
 
+  it("keeps the Project PDF downloadable after preview availability and recovery expire", async () => {
+    vi.stubEnv("ARTIFACT_RETENTION_HOURS", undefined);
+    vi.stubEnv("PROJECT_ARTIFACT_RETENTION_HOURS", undefined);
+    const f = await createFixture();
+    const { identity, projectId, revisionId } = await draftProject(f, "Preview retention");
+    const { id: jobId } = await f.renders.renderProjectRevision(identity, projectId, revisionId);
+    const completedAt = new Date();
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(completedAt.toISOString(), jobId);
+    await mkdir(join(f.storage, "jobs", jobId, "output", "previews"), { recursive: true });
+    await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
+    await seedRemoteArtifact(f, jobId, "preview", "previews/page-1.png", TEST_PNG);
+    const pdf = f.database.artifacts.getDownloadable(jobId, "result.pdf");
+    if (!pdf) throw new Error("Missing PDF fixture");
+    f.database.previews.register({
+      job_id: jobId,
+      pdf_artifact_id: pdf.id,
+      pdf_sha256: pdf.sha256,
+      page_count: 2,
+      runtime_image: "fixture",
+      created_at: completedAt.toISOString(),
+    });
+    expect(f.renders.job(identity, jobId)).toMatchObject({
+      previewAvailable: true,
+      previewPages: [1, 2],
+    });
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(completedAt.getTime() + 8 * 86_400_000);
+    const job = f.renders.job(identity, jobId);
+    expect(job).toMatchObject({
+      previewAvailable: false,
+      previewPages: [],
+      artifacts: [{ relativePath: "result.pdf", pageCount: 2 }],
+    });
+    expect(job).not.toHaveProperty("previewRecovery");
+    await expect(f.renders.artifact(identity, jobId, "result.pdf")).resolves.toMatchObject({
+      bytes: TEST_PDF,
+    });
+    await expect(f.renders.artifact(identity, jobId, "previews/page-1.png")).rejects.toMatchObject({
+      code: "PREVIEW_EXPIRED",
+      details: { retryable: false },
+    });
+    expect(f.database.previews.get(jobId, 1)).toBeUndefined();
+  });
+
   it("labels Project revision Jobs according to Remote MCP detail access", async () => {
     const f = await createFixture();
     const token = issueAccessToken(f.oauth);
@@ -7884,6 +7931,42 @@ describe("Remote MCP HTTP server", () => {
       lifetime = Date.parse(source.expiresAt) - before;
     expect(lifetime).toBeGreaterThanOrEqual(299_000);
     expect(lifetime).toBeLessThanOrEqual(301_000);
+  });
+
+  it("reports an uploaded Source as expired when its completed one-off render retention ends", async () => {
+    vi.stubEnv("SOURCE_RETENTION_HOURS", "1");
+    const f = await createFixture();
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    f.database.settings.upsert(
+      "source_orphan_retention_minutes", 24 * 60, "test", new Date().toISOString(),
+    );
+    const bytes = await testZip([{ path: "main.tex", bytes: Buffer.from("fixture") }]);
+    const upload = await f.renders.beginSourceUpload(identity, bytes.length, digest(bytes));
+    await f.renders.uploadSourceChunk(identity, upload.uploadId, 0, bytes.toString("base64"));
+    const source = await f.renders.finalizeSourceUpload(identity, upload.uploadId);
+    const { id: jobId } = await f.renders.createRender(identity, { sourceId: source.id });
+    const job = f.database.jobs.get(jobId);
+    if (!job?.queued_at) throw new Error("Missing queued Job fixture");
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(job.queued_at, jobId);
+    const deadline = Date.parse(job.queued_at) + 3_600_000;
+    const expiresAt = new Date(deadline).toISOString();
+    expect(Date.parse(source.expiresAt)).toBeGreaterThan(deadline);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(deadline - 1);
+    expect(f.renders.sourceUploadStatus(identity, upload.uploadId)).toMatchObject({
+      status: "ready",
+      expiresAt,
+    });
+    vi.setSystemTime(deadline);
+    expect(f.database.sources.getOwnedReady(source.id, identity.userId, expiresAt)).toBeUndefined();
+    expect(f.database.sources.get(source.id)?.status).toBe("ready");
+    expect(f.renders.sourceUploadStatus(identity, upload.uploadId)).toMatchObject({
+      status: "expired",
+      expiresAt,
+    });
   });
 
   it("returns tool-level 429 semantics and writes metadata-only audit records", async () => {

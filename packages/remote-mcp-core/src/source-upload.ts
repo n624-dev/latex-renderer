@@ -296,7 +296,7 @@ export class RemoteSourceUploads {
         ? "ready"
         : source.status !== "deleted" &&
             source.status !== "deleting" &&
-            source.expires_at <= now
+            sourceRetentionDeadline(source) <= now
           ? "expired"
           : source.status;
     return {

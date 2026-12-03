@@ -28,7 +28,7 @@ export class RendererJobsService {
       const item = artifactItem(id, artifact);
       (artifact.type === "preview" ? previews : artifacts).push(item);
     }
-    const { document: previewDocument, recovery } =
+    const { document: previewDocument, recovery, previewExpired } =
       this.deps.database.previews.resultMetadata(id, {
         retentionHours: this.deps.artifactRetentionHours,
       });
@@ -58,7 +58,7 @@ export class RendererJobsService {
       ),
       artifacts,
       previews,
-      ...(previewDocument
+      ...(previewDocument && !previewExpired
         ? { previewPageCount: previewDocument.page_count }
         : {}),
       ...(recovery && {
