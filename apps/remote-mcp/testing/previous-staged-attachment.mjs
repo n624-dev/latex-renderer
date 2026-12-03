@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { registerHooks, stripTypeScriptTypes } from "node:module";
+import { registerHooks } from "node:module";
+import ts from "typescript";
 import { join } from "node:path";
 import process from "node:process";
 import { URL } from "node:url";
@@ -30,7 +31,15 @@ registerHooks({
     loaded.add(path);
     return {
       format: "module",
-      source: stripTypeScriptTypes(source, { mode: "transform" }),
+      // Transpile with the repository's TypeScript compiler so the result does not
+      // depend on the Node version's built-in type stripping support.
+      source: ts.transpileModule(source, {
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+          verbatimModuleSyntax: false,
+        },
+      }).outputText,
       shortCircuit: true,
     };
   },
