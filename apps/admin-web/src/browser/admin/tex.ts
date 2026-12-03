@@ -15,6 +15,13 @@ interface TexRuntime {
   baseDigest?: string | null;
 }
 
+const cadenceLabels = {
+  daily: "retentionDaily",
+  weekly: "retentionWeekly",
+  monthly: "texUpdateMonthly",
+  manual: "texUpdateManual",
+} as const;
+
 interface TexState {
   desired?: {
     selector?: TexSelector | null;
@@ -22,7 +29,7 @@ interface TexState {
     autoUpdate?: boolean;
   } | null;
   updatePolicy?: {
-    effectiveNormalAutoUpdateMode: string;
+    effectiveNormalAutoUpdateMode: keyof typeof cadenceLabels;
     securityAutoUpdateEnabled: boolean | null;
     securityAutoUpdateStatus: string;
   };
@@ -97,6 +104,8 @@ async function texEnvironment(){
   const savedCountry=languages.countryOverride||'';
   const normalMode = state.updatePolicy?.effectiveNormalAutoUpdateMode ??
     (desired.autoUpdate && selector.mode === "latest" ? "daily" : "manual");
+  const refreshDisabled = normalMode === "manual";
+  const refreshTitle = adminMessage("checkForScheduledTexUpdates");
   const securityEnabled = state.updatePolicy?.securityAutoUpdateEnabled;
   const securityValue = securityEnabled == null ? "" : String(securityEnabled);
   const owner = me.role === "owner";
@@ -104,10 +113,7 @@ async function texEnvironment(){
     <form id="tex-update-policy-form" class="form-grid">
       <label>${esc(adminMessage("normalTexUpdates"))}
         <select name="normal" ${owner ? "" : "disabled"}>
-          ${([
-            ["daily", "retentionDaily"], ["weekly", "retentionWeekly"],
-            ["monthly", "texUpdateMonthly"], ["manual", "texUpdateManual"],
-          ] as const).map(([mode, label]) =>
+          ${Object.entries(cadenceLabels).map(([mode, label]) =>
             `<option value="${mode}" ${mode === normalMode ? "selected" : ""}>${esc(adminMessage(label))}</option>`
           ).join("")}
         </select>
@@ -160,7 +166,21 @@ async function texEnvironment(){
     section(adminMessage("updatePolicy"), policyForm)+
     ("<details><summary>"+esc(adminMessage("languageDisplaySettings"))+"</summary><form id=\"tex-country-form\" class=\"form-grid\"><label>"+esc(adminMessage("countryForSortingTwoLetterIso"))+"<input name=\"country\" maxlength=\"2\" pattern=\"[A-Za-z]{2}\" value=\"")+esc(savedCountry)+("\" placeholder=\"JP\"></label><div class=\"wide\"><p>"+esc(adminMessage("current"))+" ")+esc(languages.effectiveCountry||adminMessage("unknown"))+((esc(adminMessage("thisChangesTheDisplayOrderOnly"))+"</p><p class=\"muted\">")+esc(adminMessage("automaticallyDetected"))+" ")+esc(languages.detectedCountry||adminMessage("unknown"))+("</p><div class=\"actions\"><button type=\"submit\">"+esc(adminMessage("saveCountry"))+"</button><button type=\"button\" id=\"tex-country-clear\" class=\"secondary\">"+esc(adminMessage("clearOverride"))+"</button></div></div></form></details>")+
     section(adminMessage("language"),'<div class="stack">'+(languages.catalogUnavailable?("<div class=\"notice warning\"><strong>"+esc(adminMessage("couldNotFetchTheTexLive"))+"</strong> "+esc(adminMessage("onlySavedLanguagesAreShownYou"))+"</div>"):'')+("<label>"+esc(adminMessage("search"))+"<input id=\"tex-language-search\" type=\"search\" placeholder=\"Japanese / collection-lang...\"></label><div class=\"actions\"><button type=\"button\" id=\"tex-select-all\" class=\"secondary\"")+(languages.catalogUnavailable?' disabled':'')+((">"+esc(adminMessage("selectAll"))+"</button><button type=\"button\" id=\"tex-clear-all\" class=\"secondary\">")+esc(adminMessage("deselectAll"))+"</button></div>")+(recommended.length?("<h3>"+esc(adminMessage("recommended"))+"</h3><div class=\"grid\" id=\"tex-recommended-languages\">")+languageRows(recommended)+'</div>':'')+("<h3>"+esc(adminMessage("other"))+"</h3><div class=\"grid\" id=\"tex-other-languages\">")+languageRows(others)+("</div><details><summary>"+esc(adminMessage("languageIdentifier"))+"</summary><dl class=\"details\">")+languages.items.map(item=>'<dt>'+esc(texLanguageLabel(item))+'</dt><dd><code>'+esc(item.id)+'</code></dd>').join('')+'</dl></details></div>')+
-    section(adminMessage("change"),("<div class=\"actions\"><button id=\"tex-apply\">"+esc(adminMessage("applyChanges"))+"</button></div><details><summary>"+esc(adminMessage("maintenanceActions"))+"</summary><div class=\"actions\"><button id=\"tex-refresh-latest\" class=\"secondary\">"+esc(adminMessage("checkForTheLatestVersion"))+"</button><button id=\"tex-rollback\" class=\"danger\"")+(state.previous?'':' disabled')+(">"+esc(adminMessage("rollBackToPrevious"))+"</button><button id=\"tex-revalidate\" class=\"secondary\"")+(state.current?'':' disabled')+((">"+esc(adminMessage("verifyAgain"))+"</button><button id=\"tex-cleanup\" class=\"secondary\">")+esc(adminMessage("cleanUpUnusedImages"))+"</button></div></details><div id=\"tex-operation\" class=\"stack\" aria-live=\"polite\"></div>"))+
+    section(adminMessage("change"), `
+      <div class="actions"><button id="tex-apply">${esc(adminMessage("applyChanges"))}</button></div>
+      <details>
+        <summary>${esc(adminMessage("maintenanceActions"))}</summary>
+        ${refreshDisabled
+          ? `<p id="tex-refresh-disabled">${esc(adminMessage("normalTexRefreshDisabled"))}</p>`
+          : ""}
+        <div class="actions">
+          <button id="tex-refresh" class="secondary" ${refreshDisabled ? 'disabled aria-describedby="tex-refresh-disabled"' : ""}>${esc(refreshTitle)}</button>
+          <button id="tex-rollback" class="danger" ${state.previous ? "" : "disabled"}>${esc(adminMessage("rollBackToPrevious"))}</button>
+          <button id="tex-revalidate" class="secondary" ${state.current ? "" : "disabled"}>${esc(adminMessage("verifyAgain"))}</button>
+          <button id="tex-cleanup" class="secondary">${esc(adminMessage("cleanUpUnusedImages"))}</button>
+        </div>
+      </details>
+      <div id="tex-operation" class="stack" aria-live="polite"></div>`)+
     section(adminMessage("packagesAndFonts"),("<form id=\"tex-inventory-form\" class=\"form-grid\"><label>"+esc(adminMessage("type"))+"<select name=\"kind\"><option value=\"packages\">"+esc(adminMessage("packages"))+"</option><option value=\"fonts\">"+esc(adminMessage("fonts"))+"</option></select></label><label>"+esc(adminMessage("search"))+"<input name=\"query\" placeholder=\"tikz / Noto ...\"></label><button>"+esc(adminMessage("search"))+"</button></form><div id=\"tex-inventory-result\"></div>"));
 
   const mode=requireElement<HTMLSelectElement>(document,'#tex-image-mode'),value=requireElement<HTMLInputElement>(document,'#tex-image-value');
@@ -234,7 +254,9 @@ async function texEnvironment(){
     }
   };
   for(const [id,path,title,danger,description] of [
-    ['tex-refresh-latest','refresh',adminMessage("checkForTheLatestVersion"),false,adminMessage("fetchAndVerifyTheLatestVersion")],
+    ['tex-refresh','refresh',refreshTitle,false,adminMessage("checkUsingSavedTexCadence", {
+      cadence: adminMessage(cadenceLabels[normalMode]),
+    })],
     ['tex-rollback','rollback',adminMessage("restoreThePreviousWorkingEnvironment"),true,adminMessage("switchToThePreviousWorkingEnvironment")],
     ['tex-revalidate','revalidate',adminMessage("verifyTheCurrentEnvironmentAgain"),false,adminMessage("runVerificationInTheCurrentEnvironment")],
     ['tex-cleanup','cleanup',adminMessage("cleanUpUnusedImages"),false,adminMessage("removeUnusedLocalImagesWhileProtecting")]

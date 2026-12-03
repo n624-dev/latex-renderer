@@ -291,13 +291,15 @@ describe("bounded deployment JSON receipts", () => {
       source.indexOf("cleanup() {"),
       source.indexOf("\nenvironment_file="),
     );
+    const checks = await readFile("deploy/scripts/deployment-checks.sh", "utf8");
     const result = spawnSync(
       "/bin/sh",
       ["-s", "--", root, process.cwd(), process.execPath],
       {
         input: `set -eu
 source_root=$2
-. "$source_root/deploy/scripts/deployment-checks.sh"
+fixture_node=$3
+${checks.replace("/usr/local/bin/node", '"$fixture_node"')}
 temporary_root=$1
 client_smoke_root=
 gateway_runtime_config=
@@ -314,7 +316,7 @@ echo should-not-run
         encoding: "utf8",
       },
     );
-    expect(result.status).toBe(17);
+    expect(result.status, result.stderr).toBe(17);
     expect(result.stderr).toContain('"systemCode":"ECONNRESET"');
     expect(result.stderr).toContain('"code":"SETUP_FAILED"');
     expect(result.stderr).toContain(

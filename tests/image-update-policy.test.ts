@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { runInNewContext } from "node:vm";
@@ -18,6 +21,7 @@ const declarations = [
   /const emptyState = [\s\S]*?\n\}\);/,
   ...[
     "loadState",
+    "restoreImageUpdateState",
     "seedCurrentRuntimeIfNeeded",
     "rendererImageFromEnv",
     "cloneState",
@@ -65,7 +69,8 @@ const fingerprint = "renderer-fingerprint";
 const manifest = JSON.stringify({ schemaVersion: 2, mediaType });
 const digest = `sha256:${createHash("sha256").update(manifest).digest("hex")}`;
 const digestRef = `${imageRepository}@${digest}`;
-const differentRef = `${imageRepository}@sha256:${"3".repeat(64)}`;
+const differentDigest = `sha256:${"3".repeat(64)}`;
+const differentRef = `${imageRepository}@${differentDigest}`;
 
 type Selector = { mode: string; value: string | null };
 type Desired = {
@@ -91,6 +96,12 @@ type State = {
   desired: Desired;
   current?: Current | null;
   previous?: Current | null;
+  lastOperationId?: string | null;
+  normalUpdatePolicyCheckpoint?: {
+    operationId: string | null;
+    selector: Selector;
+    autoUpdate: boolean;
+  };
 };
 type Manager = {
   apply(input: {
@@ -114,7 +125,7 @@ type Manager = {
   readonly quiescing: boolean;
 };
 
-async function managerFixture(initial?: State, rendererEnvironment = "") {
+async function managerFixture(initial?: State, rendererEnvironment = "", operationsRoot = "operations") {
   const requests: string[] = [];
   const pulls: string[] = [];
   const log: string[] = [];
@@ -164,8 +175,12 @@ async function managerFixture(initial?: State, rendererEnvironment = "") {
     const statePath = "state.json";
     const repoRoot = "repo";
     const op = { id: "imgop_fixture" };
-    const persistState = (value = state, renamed) => saveState(value, renamed);
+    const persistState = (value = state, renamed) => {
+      recordImageUpdatePolicyCheckpoint(value);
+      saveState(value, renamed);
+    };
     let state = await loadState();
+    await restoreImageUpdateState();
     let mutationGate = Promise.resolve();
     let quiescing = false;
     const startOperation = (_type, work) => work(op);
@@ -215,6 +230,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "") {
       ...policy,
       parseEnv,
       rendererEnv: "renderer.env",
+      operationsRoot,
       installedLanguageCollections: () => languages,
       legacyLanguageMigrationRequested: () => false,
       readFile(path: string) {
@@ -444,11 +460,13 @@ describe("Image Manager update policy", () => {
         expect(validated).toEqual(tag ? ["local-runtime"] : []);
         expect(manager.state.desired.selector).toEqual(oldSelector);
         if (tag) {
+          const selected = mode === "daily"
+            ? { mode: "latest", value: null }
+            : { mode, value: tag.slice(mode.length + 1) };
           expect(manager.state.current).toMatchObject({
-            selector:
-              mode === "daily"
-                ? { mode: "latest", value: null }
-                : { mode, value: tag.slice(mode.length + 1) },
+            ...(mode === "monthly"
+              ? { selector: { mode: "digest", value: digest }, periodSelector: selected }
+              : { selector: selected }),
             baseDigest: digest,
             baseRef: digestRef,
             updateReason: "normal",
@@ -593,12 +611,17 @@ describe("Image Manager update policy", () => {
     });
   });
 
-  it("lets the previous manager reconcile persisted state after Monthly rollback", async () => {
+  it("lets the previous manager roll back a second Monthly Runtime and reconcile by digest", async () => {
     const monthly = { mode: "monthly", value: "2026-11" };
+    const newerMonthly = { mode: "monthly", value: "2026-12" };
     const pinned = { mode: "digest", value: digest };
+    const newerPinned = { mode: "digest", value: differentDigest };
     const { manager, fixture, saved } = await managerFixture({
       desired: { ...policy.freshImageUpdatePolicy, languages },
-      current: { selector: { mode: "latest", value: null }, runtimeImageId },
+      current: {
+        selector: newerMonthly, baseImageId: imageId, baseDigest: differentDigest,
+        baseRef: differentRef, runtimeImageId, languages,
+      },
       previous: {
         selector: monthly, baseImageId: imageId, baseDigest: digest,
         baseRef: digestRef, runtimeImageId, languages,
@@ -612,6 +635,9 @@ describe("Image Manager update policy", () => {
       securityAutoUpdateEnabled: true,
     });
     expect(state.current).toMatchObject({ selector: pinned, periodSelector: monthly });
+    expect(state.previous).toMatchObject({
+      selector: newerPinned, periodSelector: newerMonthly,
+    });
 
     const previousManager = readFileSync(
       "tests/fixtures/image-manager-pre-update-policy.js.txt", "utf8",
@@ -625,7 +651,7 @@ describe("Image Manager update policy", () => {
       rendererRuntimeFingerprint: () => fingerprint,
       appendLog: (_: unknown, message: string) => logs.push(message),
     };
-    const sharedFunctions = ["httpError", "validateLanguages", "sameLanguages", "sameSelector"]
+    const sharedFunctions = ["httpError", "validateLanguages", "sameLanguages", "sameSelector", "cloneState"]
       .map((name) => source.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`))?.[0])
       .join("\n");
     const reconcile = `${sharedFunctions}\n${previousManager}\nreconcileDesired({})`;
@@ -640,6 +666,113 @@ describe("Image Manager update policy", () => {
     expect(rebuilds).toEqual([{
       selector: pinned, languages, autoUpdate: false, rebuildIfMissing: false,
     }]);
+
+    const rolledBack = await (runInNewContext(
+      `${sharedFunctions}\n${previousManager}\nrollback({}).then(() => state)`,
+      {
+        ...context,
+        inspectBase: () => ({ imageId }),
+        acquireRuntime: () => ({ imageId: runtimeImageId, rendererFingerprint: fingerprint }),
+        validateRuntime: () => ({}),
+        collectInventory: () => ({}),
+        activateAndPersistState: (_: unknown, _previous: State, next: State) => {
+          // Keep the same object visible to the legacy functions.
+          Object.assign(state, next);
+        },
+      },
+    ) as Promise<State>);
+    expect(rolledBack.desired.selector).toEqual(newerPinned);
+    expect(rolledBack.current?.periodSelector).toEqual(newerMonthly);
+    await (runInNewContext(reconcile, { ...context, state: rolledBack, applyRuntime }) as Promise<void>);
+    expect(logs.at(-1)).toBe("Desired pinned TeX Runtime is already active.\n");
+  });
+
+  it("normalizes both saved Monthly slots before deployment can start an older manager", async () => {
+    const root = await mkdtemp(join(tmpdir(), "image-policy-deployment-"));
+    try {
+      const monthly = { mode: "monthly", value: "2026-12" };
+      const olderMonthly = { mode: "monthly", value: "2026-11" };
+      const stored = {
+        desired: { ...policy.freshImageUpdatePolicy, selector: monthly, autoUpdate: false },
+        current: { selector: monthly, baseDigest: digest },
+        previous: { selector: olderMonthly, baseDigest: differentDigest },
+        lastOperationId: "imgop_1796250000000_refresh",
+      };
+      const stateFile = join(root, "state.json");
+      const environment = join(root, "renderer.env");
+      await writeFile(stateFile, JSON.stringify(stored), { mode: 0o640 });
+      await writeFile(environment, `IMAGE_MANAGER_STATE_ROOT=${JSON.stringify(root)}\n`);
+      const prepare = () => execFileSync(process.execPath, [
+        "deploy/scripts/image-update-policy.mjs", "--prepare-deployment", environment,
+      ], { stdio: "pipe" });
+      prepare();
+      const normalized = await readFile(stateFile, "utf8");
+      expect(JSON.parse(normalized)).toMatchObject({
+        desired: { ...stored.desired, selector: { mode: "digest", value: digest } },
+        current: { selector: { mode: "digest", value: digest }, periodSelector: monthly },
+        previous: { selector: { mode: "digest", value: differentDigest }, periodSelector: olderMonthly },
+        normalUpdatePolicyCheckpoint: { operationId: stored.lastOperationId },
+      });
+      prepare();
+      expect(await readFile(stateFile, "utf8")).toBe(normalized);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { label: "a fixed Apply", type: "apply", status: "succeeded", mode: "weekly", selector: { mode: "digest", value: digest }, autoUpdate: false, expected: "manual" },
+    { label: "an older fixed Apply without retained metadata", type: null, status: null, mode: "weekly", selector: { mode: "digest", value: digest }, autoUpdate: false, expected: "manual" },
+    { label: "a Latest Apply with following enabled", type: "apply", status: "succeeded", mode: "weekly", selector: { mode: "latest", value: null }, autoUpdate: true, expected: "daily" },
+    { label: "a Latest Apply with following disabled", type: "apply", status: "succeeded", mode: "weekly", selector: { mode: "latest", value: null }, autoUpdate: false, expected: "manual" },
+    { label: "a Rollback with the same legacy selector and flag", type: "rollback", status: "succeeded", mode: "monthly", selector: { mode: "latest", value: null }, autoUpdate: false, expected: "manual" },
+    { label: "a failed Rollback", type: "rollback", status: "failed", mode: "weekly", selector: { mode: "latest", value: null }, autoUpdate: false, expected: "weekly" },
+    { label: "a failed Apply", type: "apply", status: "failed", mode: "monthly", selector: { mode: "latest", value: null }, autoUpdate: false, expected: "monthly" },
+  ] as const)("restores the saved policy after $label followed by a legacy refresh", async ({
+    type, status, mode, selector, autoUpdate, expected,
+  }) => {
+    const root = await mkdtemp(join(tmpdir(), "image-policy-reupgrade-"));
+    try {
+      const operations = join(root, "operations");
+      await mkdir(operations);
+      const operation = (id: string, type: string, status: string) =>
+        writeFile(join(operations, `${id}.json`), JSON.stringify({ id, type, status }));
+      await operation("imgop_1796250000000_past", "apply", "succeeded");
+      const before = await managerFixture({
+        desired: {
+          selector: { mode: "latest", value: null },
+          normalAutoUpdateMode: mode, autoUpdate: false, securityAutoUpdateEnabled: true,
+        },
+        lastOperationId: "imgop_1796250000001_checkpoint",
+      });
+      if (type) await operation("imgop_1796250000002_selection", type, status);
+      const lastOperationId = "imgop_1796250000003_refresh";
+      await operation(lastOperationId, "refresh", "succeeded");
+      const stored = before.saved();
+      const upgraded = await managerFixture({
+        ...stored,
+        desired: { ...stored.desired, selector, autoUpdate },
+        lastOperationId,
+      }, "", operations);
+      expect(upgraded.saved().desired).toMatchObject({
+        selector, autoUpdate, normalAutoUpdateMode: expected, securityAutoUpdateEnabled: true,
+      });
+      await upgraded.manager.refresh();
+      expect(upgraded.requests.at(-1)).toBe({
+        daily: "/v2/fixture/texlive/manifests/latest",
+        weekly: "/v2/fixture/texlive/manifests/weekly-2026-W49",
+        monthly: "/v2/fixture/texlive/manifests/monthly-2026-12",
+        manual: undefined,
+      }[expected]);
+
+      await upgraded.manager.setPolicy({ normalAutoUpdateMode: "weekly" });
+      const restarted = await managerFixture(upgraded.saved(), "", operations);
+      expect(restarted.manager.updatePolicyView()).toMatchObject({
+        normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("validates settings and excludes concurrent changes", async () => {

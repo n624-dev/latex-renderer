@@ -118,7 +118,7 @@ export const english = {
   changeTexEnvironment: "Change TeX environment",
   changeUsers: "Change users",
   checkAndNotifyOnlyDefault: "Check and notify only (default)",
-  checkForTheLatestVersion: "Check for the latest version",
+  checkForScheduledTexUpdates: "Check for scheduled TeX updates",
   checkForUpdates: "Check for updates",
   checkingTheListOfOwners: "Checking the list of owners.",
   cleanUpUnusedImages: "Clean up unused images",
@@ -239,8 +239,8 @@ export const english = {
   externalUserIdentifierSubject: "External user identifier (subject)",
   failed: "Failed",
   features: "Features",
-  fetchAndVerifyTheLatestVersion:
-    "Fetch and verify the latest version, then update the environment according to its settings.",
+  checkUsingSavedTexCadence:
+    "Use the saved cadence ({cadence}) to check for updates. Verify any new image before applying it.",
   fetchVerifyAndApply: "Fetch, verify and apply",
   file: "File",
   fileVerificationDetails: "File verification details",
@@ -616,6 +616,7 @@ export const english = {
   targetIdCopied: "Target ID copied.",
   technicalInformation: "Technical information",
   normalTexUpdates: "Normal automatic updates",
+  normalTexRefreshDisabled: "Normal update checks are disabled in Manual mode.",
   securityTexUpdates: "Security automatic updates",
   texUpdateMonthly: "Monthly",
   texUpdateManual: "Manual",

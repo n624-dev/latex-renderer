@@ -320,6 +320,11 @@ deployment_checkpoint quiesce-and-prepare-host
 sh "$source_root/deploy/scripts/quiesce-image-manager.sh"
 deployment_quiesced=true
 require_normal_maintenance_for_smoke
+# The trusted tools may be newer than the target release during rollback.
+image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"
+if [ -f "$image_policy_tool" ]; then
+  /usr/local/bin/node "$image_policy_tool" --prepare-deployment "$environment_file"
+fi
 # Apply receipt permissions even when prepare-host.sh comes from older tooling.
 if [ -f "$source_root/deploy/scripts/prepare-backup-verification.sh" ]; then
   sh "$source_root/deploy/scripts/prepare-backup-verification.sh"

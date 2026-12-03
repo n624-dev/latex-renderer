@@ -1,3 +1,9 @@
+import { lstat, readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseEnv } from "node:util";
+import { writeAtomic } from "./durable-storage.mjs";
+import { isMainModule } from "./is-main-module.mjs";
+
 export const normalUpdateModes = Object.freeze([
   "daily",
   "weekly",
@@ -48,11 +54,186 @@ export function imageUpdatePolicyNeedsInitialization(state) {
 export function effectiveNormalUpdateMode(desired) {
   if (normalUpdateModes.includes(desired.normalAutoUpdateMode))
     return desired.normalAutoUpdateMode;
+  return desired.normalAutoUpdateMode == null
+    ? legacyNormalUpdateMode(desired)
+    : "manual";
+}
+
+function legacyNormalUpdateMode(desired) {
+  return desired.autoUpdate === true && desired.selector?.mode === "latest"
+    ? "daily"
+    : "manual";
+}
+
+const digestPattern = /^sha256:[a-f0-9]{64}$/;
+const operationPattern = /^imgop_(\d{13})_[a-z0-9]{1,16}$/;
+
+function pinMonthlyRuntime(runtime) {
+  if (runtime?.selector?.mode !== "monthly") return runtime;
+  if (!digestPattern.test(runtime.baseDigest ?? ""))
+    throw new Error("Monthly TeX Runtime has no verified Base digest");
+  // Older managers understand digest selectors and preserve period metadata.
+  return {
+    ...runtime,
+    selector: { mode: "digest", value: runtime.baseDigest },
+    periodSelector: runtime.selector,
+  };
+}
+
+export function normalizeMonthlyImageSelectors(state) {
+  const current = pinMonthlyRuntime(state.current);
+  const previous = pinMonthlyRuntime(state.previous);
+  let desired = state.desired;
+  if (desired?.selector?.mode === "monthly") {
+    const selected = [current, previous].find(
+      (runtime) =>
+        runtime?.selector?.mode === "digest" &&
+        runtime.periodSelector?.mode === "monthly" &&
+        runtime.periodSelector.value === desired.selector.value,
+    );
+    if (!selected)
+      throw new Error(
+        "Saved Monthly TeX selection has no verified Base digest",
+      );
+    desired = { ...desired, selector: selected.selector };
+  }
   if (
-    desired.normalAutoUpdateMode == null &&
-    desired.autoUpdate === true &&
-    desired.selector?.mode === "latest"
+    current === state.current &&
+    previous === state.previous &&
+    desired === state.desired
   )
-    return "daily";
-  return "manual";
+    return state;
+  return { ...state, current, previous, desired };
+}
+
+export function recordImageUpdatePolicyCheckpoint(state) {
+  if (!normalUpdateModes.includes(state.desired?.normalAutoUpdateMode)) return;
+  state.normalUpdatePolicyCheckpoint = {
+    operationId: state.lastOperationId ?? null,
+    selector: state.desired.selector,
+    autoUpdate: state.desired.autoUpdate,
+  };
+}
+
+async function legacySelectionSucceeded(
+  operationsRoot,
+  checkpoint,
+  interruptedOperationId,
+) {
+  const cutoff = operationPattern.exec(checkpoint.operationId)?.[1] ?? "";
+  // Refresh, reconcile and cleanup can replace lastOperationId after an
+  // owner has selected an image. Look back to the last policy-aware write.
+  for (const file of await readdir(operationsRoot)) {
+    if (!file.endsWith(".json")) continue;
+    const id = file.slice(0, -5);
+    const timestamp = operationPattern.exec(id)?.[1];
+    if (
+      !timestamp ||
+      timestamp < cutoff ||
+      id === checkpoint.operationId ||
+      id === interruptedOperationId
+    )
+      continue;
+    const operation = await readFile(join(operationsRoot, file), "utf8").then(
+      JSON.parse,
+      (error) => {
+        if (error.code === "ENOENT") return null; // Log retention can run concurrently.
+        throw error;
+      },
+    );
+    if (
+      operation?.id === id &&
+      operation.status === "succeeded" &&
+      ["apply", "rollback"].includes(operation.type)
+    )
+      return true;
+  }
+  return false;
+}
+
+export async function restoreLegacyImageUpdatePolicy(
+  state,
+  operationsRoot,
+  interruptedOperationId,
+) {
+  const { desired, normalUpdatePolicyCheckpoint: checkpoint } = state;
+  if (!normalUpdateModes.includes(desired?.normalAutoUpdateMode)) return state;
+  if (!checkpoint) {
+    const next = { ...state };
+    recordImageUpdatePolicyCheckpoint(next);
+    return next;
+  }
+  if ((state.lastOperationId ?? null) === checkpoint.operationId) return state;
+
+  // A changed legacy choice is durable even after the operation record ages out.
+  // A successful Apply or Rollback can also write the very same selector and flag.
+  const choiceChanged =
+    desired.autoUpdate !== checkpoint.autoUpdate ||
+    desired.selector?.mode !== checkpoint.selector?.mode ||
+    desired.selector?.value !== checkpoint.selector?.value;
+  const chosenByLegacyManager =
+    choiceChanged ||
+    (await legacySelectionSucceeded(
+      operationsRoot,
+      checkpoint,
+      interruptedOperationId,
+    ));
+  const next = chosenByLegacyManager
+    ? {
+        ...state,
+        desired: {
+          ...desired,
+          normalAutoUpdateMode: legacyNormalUpdateMode(desired),
+        },
+      }
+    : { ...state };
+  recordImageUpdatePolicyCheckpoint(next);
+  return next;
+}
+
+async function prepareImageUpdateStateForDeployment(stateRoot) {
+  const path = join(stateRoot, "state.json");
+  const owner = await lstat(path).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!owner) return;
+  if (!owner.isFile()) throw new Error("Invalid Image Manager state file");
+  const stored = JSON.parse(await readFile(path, "utf8"));
+  const normalized = normalizeMonthlyImageSelectors(stored);
+  const needsCheckpoint =
+    !normalized.normalUpdatePolicyCheckpoint &&
+    normalUpdateModes.includes(normalized.desired?.normalAutoUpdateMode);
+  if (normalized === stored && !needsCheckpoint) return;
+  const journal = await lstat(join(stateRoot, "activation-journal.json")).catch(
+    (error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    },
+  );
+  if (journal)
+    throw new Error(
+      "Recover the interrupted TeX activation before changing releases",
+    );
+  if (needsCheckpoint) recordImageUpdatePolicyCheckpoint(normalized);
+  await writeAtomic(
+    path,
+    `${JSON.stringify(normalized, null, 2)}\n`,
+    owner.mode & 0o777,
+    undefined,
+    owner,
+  );
+}
+
+if (isMainModule(import.meta.url)) {
+  const [command, rendererEnvironment] = process.argv.slice(2);
+  if (command !== "--prepare-deployment" || !rendererEnvironment)
+    throw new Error(
+      "usage: image-update-policy.mjs --prepare-deployment RENDERER_ENV",
+    );
+  const environment = parseEnv(await readFile(rendererEnvironment, "utf8"));
+  await prepareImageUpdateStateForDeployment(
+    environment.IMAGE_MANAGER_STATE_ROOT ??
+      "/var/lib/latex-renderer/image-manager",
+  );
 }

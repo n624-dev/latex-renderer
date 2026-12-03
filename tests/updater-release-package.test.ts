@@ -119,12 +119,21 @@ it("builds a deterministic fixture release containing a complete hashed Updater 
       );
     }
     // The application source bundle can hide missing Updater dependencies.
-    // Extract ONLY the sealed envelope, then execute the actual cleanup CLI.
+    // Load the helper and run the cleanup CLI with only the envelope files.
     const slot = join(root, "sealed-updater");
     for (const path of Object.keys(envelope.files)) {
       await mkdir(dirname(join(slot, path)), { recursive: true });
       await writeFile(join(slot, path), content(path));
     }
+    expect(execFileSync(
+      process.execPath,
+      ["--input-type=module", "--eval", `
+        process.getuid = () => 0;
+        const helper = await import("./deploy/scripts/update-manager-helper.mjs");
+        process.stdout.write(typeof helper.deploySealedAssembly);
+      `],
+      { cwd: slot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    )).toBe("function");
     const databasePath = join(root, "retained-preview.sqlite3"),
       runtimeImage = `sha256:${"b".repeat(64)}`,
       database = new DatabaseSync(databasePath);

@@ -1597,10 +1597,37 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   await dialog.locator('button[type="submit"]').click();
   await expect.poll(() => normal.inputValue()).toBe("manual");
   expect(await security.inputValue()).toBe("false");
+  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
+  expect(await page.getByRole("button", {
+    name: messages("checkForScheduledTexUpdates"),
+  }).isDisabled()).toBe(true);
+  expect(await page.getByText(messages("normalTexRefreshDisabled")).isVisible()).toBe(true);
   expect(applyRequests).toEqual([{
     selector: { mode: "digest", value: digest },
     languages: [], rebuildIfMissing: true, reason: "Pin runtime",
   }]);
+  expect(errors).toEqual([]);
+});
+
+it.each([
+  ["daily", "retentionDaily"],
+  ["weekly", "retentionWeekly"],
+  ["monthly", "texUpdateMonthly"],
+] as const)("checks for scheduled TeX updates with the saved %s cadence", async (mode, label) => {
+  const { page, errors } = await fixture("tex");
+  await page.route(origin + texApi + "/state", route => route.fulfill({
+    json: { updatePolicy: { effectiveNormalAutoUpdateMode: mode } },
+  }));
+  await page.locator("#refresh").click();
+  const normal = page.locator('#tex-update-policy-form [name="normal"]');
+  await expect.poll(() => normal.inputValue()).toBe(mode);
+  await normal.selectOption("manual");
+  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
+  await page.getByRole("button", { name: messages("checkForScheduledTexUpdates") }).click();
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.textContent()).toContain(
+    messages("checkUsingSavedTexCadence").replace("{cadence}", messages(label)),
+  );
   expect(errors).toEqual([]);
 });
 

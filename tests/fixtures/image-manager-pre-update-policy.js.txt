@@ -1,4 +1,4 @@
-// Selector validation and reconciliation from image-manager.mjs at ab238bc2.
+// Selector validation, reconciliation, and rollback from image-manager.mjs at ab238bc2.
 
 function validateSelector(value) {
   if (!value || typeof value !== "object")
@@ -53,4 +53,70 @@ async function reconcileDesired(op) {
     autoUpdate,
     rebuildIfMissing: selector.mode === "date",
   });
+}
+async function rollback(op) {
+  const target = state.previous;
+  if (!target?.runtimeImageId)
+    throw new Error("No previous known-good runtime is available");
+  const previousState = cloneState();
+  const current = previousState.current;
+  let nextCurrent;
+  let imageId;
+  let inventory;
+
+  if (target.legacy === true || !target.baseImageId) {
+    await dockerLogged(op, ["image", "inspect", target.runtimeImageId]);
+    const engineCapabilities = await validateRuntime(op, target.runtimeImageId);
+    imageId = target.runtimeImageId;
+    inventory = await collectInventory(
+      target.runtimeImageId,
+      engineCapabilities,
+    );
+    nextCurrent = { ...cloneState(target), engineCapabilities };
+  } else {
+    const base = await inspectBase(target.baseImageId);
+    const languages = validateLanguages(target.languages ?? []);
+    const runtime = await acquireRuntime(op, base, languages);
+    const engineCapabilities = await validateRuntime(op, runtime.ref);
+    imageId = runtime.imageId;
+    inventory = await collectInventory(runtime.ref, engineCapabilities);
+    nextCurrent = {
+      ...cloneState(target),
+      baseRef: target.baseRef ?? base.ref,
+      baseDigest: target.baseDigest ?? base.digest,
+      baseImageId: base.imageId,
+      runtimeRef: runtime.ref,
+      runtimeImageId: runtime.imageId,
+      rendererRuntimeFingerprint: runtime.rendererFingerprint,
+      runtimeIdentity: runtime.identity,
+      runtimeSource: runtime.source,
+      runtimePackageRef: runtime.packageRef,
+      snapshotDate: target.snapshotDate ?? base.snapshotDate,
+      languages,
+      effectiveLanguageCollections: runtime.effectiveLanguages,
+      engineCapabilities,
+      rendererUpdatedAt: new Date().toISOString(),
+      legacy: false,
+    };
+  }
+
+  const nextState = {
+    ...previousState,
+    current: nextCurrent,
+    previous: current,
+    desired: {
+      ...previousState.desired,
+      ...(nextCurrent.selector ? { selector: nextCurrent.selector } : {}),
+      languages: nextCurrent.languages ?? [],
+      autoUpdate: false,
+    },
+  };
+  await activateAndPersistState(
+    op,
+    previousState,
+    nextState,
+    imageId,
+    inventory,
+    "Runtime rollback",
+  );
 }

@@ -10,8 +10,12 @@ import {
   effectiveNormalUpdateMode,
   imageUpdatePolicyNeedsInitialization,
   installedImageUpdatePolicy,
+  normalizeMonthlyImageSelectors,
   normalUpdateModes,
+  recordImageUpdatePolicyCheckpoint,
+  restoreLegacyImageUpdatePolicy,
 } from "./image-update-policy.mjs";
+import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -23,7 +27,6 @@ import {
   mkdtemp,
   open,
   readFile,
-  rename,
   rm,
   stat,
 } from "node:fs/promises";
@@ -147,6 +150,7 @@ const interruptedActivation = await readActivationJournal();
 let quiescing = interruptedActivation !== null;
 let mutationGate = Promise.resolve();
 if (!interruptedActivation) {
+  await restoreImageUpdateState();
   await recoverInterruptedOperation();
   await seedCurrentRuntimeIfNeeded();
 }
@@ -178,11 +182,23 @@ async function loadState() {
   return loaded;
 }
 
+async function restoreImageUpdateState(interruptedOperationId) {
+  const next = await restoreLegacyImageUpdatePolicy(
+    normalizeMonthlyImageSelectors(state),
+    operationsRoot,
+    interruptedOperationId,
+  );
+  if (next === state) return;
+  await persistState(next);
+  state = next;
+}
+
 function cloneState(value = state) {
   return JSON.parse(JSON.stringify(value));
 }
 
 async function persistState(value = state, onRename) {
+  recordImageUpdatePolicyCheckpoint(value);
   value.updatedAt = new Date().toISOString();
   await writeAtomic(
     statePath,
@@ -192,33 +208,8 @@ async function persistState(value = state, onRename) {
   );
 }
 
-async function writeAtomic(path, content, mode = 0o640, onRename) {
-  const tmp = `${path}.part-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-  try {
-    const handle = await open(tmp, "wx", mode);
-    try {
-      await handle.writeFile(content);
-      await handle.chmod(mode);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await rename(tmp, path);
-    onRename?.();
-    await syncParent(path);
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => {});
-    throw error;
-  }
-}
-
-async function syncParent(path) {
-  const directory = await open(dirname(path), "r");
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
+function syncParent(path) {
+  return syncDirectory(dirname(path));
 }
 
 async function clearActivationJournal() {
@@ -511,6 +502,7 @@ async function recoverPendingActivation(journal) {
   await restartRendererConsumers();
   await verifyRendererConsumers(oldImage);
   state = journal.previousState;
+  await restoreImageUpdateState(journal.operationId);
   await recoverInterruptedOperation(journal.operationId);
   await clearActivationJournal();
 }
@@ -1501,7 +1493,7 @@ async function applyRuntime(
   await activateAndPersistState(
     op,
     previousState,
-    nextState,
+    normalizeMonthlyImageSelectors(nextState),
     runtime.imageId,
     inventory,
     "Runtime apply",
@@ -1554,15 +1546,6 @@ async function rollback(op) {
     };
   }
 
-  // Monthly selectors were introduced with the new update policy. Older
-  // managers can reconcile the same immutable Base using its digest.
-  if (nextCurrent.selector?.mode === "monthly") {
-    nextCurrent.periodSelector = nextCurrent.selector;
-    nextCurrent.selector = validateSelector({
-      mode: "digest",
-      value: nextCurrent.baseDigest,
-    });
-  }
   const nextState = {
     ...previousState,
     current: { ...nextCurrent, updateReason: "rollback" },
@@ -1579,7 +1562,7 @@ async function rollback(op) {
   await activateAndPersistState(
     op,
     previousState,
-    nextState,
+    normalizeMonthlyImageSelectors(nextState),
     imageId,
     inventory,
     "Runtime rollback",
@@ -2280,8 +2263,10 @@ const server = createServer(
       );
 
       if (req.method === "GET" && url.pathname === "/v1/state") {
+        const publicState = { ...state };
+        delete publicState.normalUpdatePolicyCheckpoint;
         return send(res, 200, {
-          ...state,
+          ...publicState,
           updatePolicy: updatePolicyView(),
           activeOperationId,
           quiescing,
