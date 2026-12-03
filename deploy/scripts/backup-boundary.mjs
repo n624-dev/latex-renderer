@@ -1,17 +1,32 @@
-import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
-import { resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+export { openStorageFile as openBackupFile } from "../../packages/database/src/storage-file.ts";
 
 const finalOutputDirectory = /^jobs\/(?:job_[a-f0-9]{32}\/(?:outputs\/|(?:output|outputs\/[1-9][0-9]*)\/(?:svg\/(?:objects\/)?)?)?)?$/;
 const finalOutputPath = /^jobs\/job_[a-f0-9]{32}\/(?:output|outputs\/[1-9][0-9]*)\/(?:result\.pdf|svg\/(?:manifest\.json|objects\/(?:math|tikz)-[0-9]{6}\.svg))$/;
 
+export const availableUnbackedArtifactSql = `a.storage_available=1 AND NOT EXISTS (
+  SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id
+)`;
+
 export function projectFinalArtifactRows(database) {
   if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE name='project_final_versions'").get()) return [];
+  const invalid = database.prepare(`SELECT f.project_id FROM project_final_versions f
+    WHERE NOT EXISTS (SELECT 1 FROM project_final_version_artifacts s
+      WHERE s.project_id=f.project_id AND s.type='pdf' AND s.relative_path='result.pdf')
+    OR EXISTS (SELECT 1 FROM project_final_output_candidates a WHERE a.job_id=f.job_id
+      AND NOT EXISTS (SELECT 1 FROM project_final_version_artifacts s
+        WHERE s.project_id=f.project_id AND s.relative_path=a.relative_path))
+    LIMIT 1`).get();
+  if (invalid) throw new Error("Project final artifact selection is incomplete or changed");
   return database.prepare(`SELECT f.project_id AS projectId,j.project_revision_id AS revisionId,j.source_id AS sourceId,
-    j.id AS jobId,a.storage_generation AS generation,a.relative_path AS relativePath,a.size,a.sha256
-    FROM project_final_versions f JOIN jobs j ON j.id=f.job_id
-    JOIN project_final_output_candidates a ON a.job_id=j.id ORDER BY f.project_id,a.relative_path`).all().map((row) => {
+    f.job_id AS jobId,s.storage_generation AS generation,s.relative_path AS relativePath,s.size,s.sha256,m.id AS matchedId
+    FROM project_final_versions f LEFT JOIN jobs j ON j.id=f.job_id
+    JOIN project_final_version_artifacts s ON s.project_id=f.project_id
+    LEFT JOIN project_final_output_matches m ON m.project_id=s.project_id AND m.relative_path=s.relative_path
+    ORDER BY f.project_id,s.relative_path`).all().map(({ matchedId, ...row }) => {
+    if (matchedId === null || row.revisionId === null || row.sourceId === null)
+      throw new Error("Project final artifact selection is incomplete or changed");
     const output = row.generation === null ? "output" : `outputs/${row.generation}`;
     const storagePath = `jobs/${row.jobId}/${output}/${row.relativePath}`;
     if (!finalOutputPath.test(storagePath) || !Number.isSafeInteger(row.size) || row.size < 0 ||
@@ -77,131 +92,106 @@ export function projectSourceStorageKey(source) {
   return source.storage_key;
 }
 
-// Pin each directory with an fd and open its child without following links.
-// lstat/realpath followed by a pathname open alone would leave a parent-swap
-// race. This host-side script requires Linux /proc/self/fd; if unavailable it
-// fails closed instead of falling back to a symlink-following pathname open.
-export async function openBackupFile(root, key) {
-  const parts = key.split("/");
-  if (
-    resolve(root) !== root ||
-    parts.some((part) => !part || part === "." || part === "..")
-  )
-    throw new Error("Backup file path is invalid");
-  const directories = [];
-  try {
-    const flags =
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_DIRECTORY;
-    let directory = await open(root, flags);
-    directories.push(directory);
-    if ((await realpath(`/proc/self/fd/${directory.fd}`)) !== root)
-      throw new Error("Backup root must not contain symbolic links");
-    for (const part of parts.slice(0, -1)) {
-      directory = await open(`/proc/self/fd/${directory.fd}/${part}`, flags);
-      directories.push(directory);
-    }
-    const file = await open(
-      `/proc/self/fd/${directory.fd}/${parts.at(-1)}`,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-    try {
-      const info = await file.stat();
-      if (!info.isFile() || info.nlink !== 1)
-        throw new Error("Backup input must be a single-link regular file");
-      return file;
-    } catch (error) {
-      await file.close();
-      throw error;
-    }
-  } finally {
-    for (const directory of directories.reverse()) await directory.close();
+function expectedBackupEntries(manifest) {
+  const files = new Map([["manifest.json", null]]);
+  const add = (path, size) => {
+    if (typeof path !== "string" || files.has(path) || !Number.isSafeInteger(size) || size < 0)
+      throw new Error("Backup manifest file entries are invalid");
+    files.set(path, size);
+  };
+  add("renderer.sqlite3", manifest.database?.size);
+  if (manifest.format === 2) {
+    if (!Array.isArray(manifest.projectSources?.sources))
+      throw new Error("Project Source backup manifest is invalid");
+    for (const source of manifest.projectSources.sources)
+      add(source?.relativePath, source?.size);
   }
+  const artifacts = manifest.projectFinalArtifacts ?? [];
+  if (!Array.isArray(artifacts))
+    throw new Error("Project final artifact manifest is invalid");
+  for (const artifact of artifacts) add(artifact?.storagePath, artifact?.size);
+  return files;
 }
 
-export async function validateBackupArchive(path) {
-  // Apply one boundary before backup publication AND before restore extraction:
-  // neither side may accept an archive the other cannot safely inspect.
-  const entries = (
-    await archiveListing(["-tf", path, "--quoting-style=escape"])
-  )
-    .split("\n")
-    .filter(Boolean);
-  const details = (
-    await archiveListing([
-      "-tvf",
-      path,
-      "--numeric-owner",
-      "--full-time",
-      "--quoting-style=escape",
-    ])
-  )
-    .split("\n")
-    .filter(Boolean);
-  const seen = new Set();
-  if (entries.length === 0 || entries.length !== details.length)
-    throw new Error("Backup archive listings are invalid");
-  for (const [index, entry] of entries.entries()) {
-    const directory = finalOutputDirectory.test(entry) || /^project-sources\/(?:source_[a-f0-9]{32}\/)?$/.test(
-      entry,
-    );
-    const regular = finalOutputPath.test(entry) ||
-      /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/.test(
-        entry,
-      );
-    const fields = details[index].trim().split(/\s+/);
-    if (
-      seen.has(entry) ||
-      (!directory && !regular) ||
-      details[index][0] !== (directory ? "d" : "-") ||
-      fields.slice(5).join(" ") !== entry ||
-      !/^\d+$/.test(fields[2]) ||
-      !Number.isSafeInteger(Number(fields[2]))
-    )
-      throw new Error("Backup archive contains an unsafe or duplicate entry");
-    seen.add(entry);
-  }
-  if (!seen.has("renderer.sqlite3") || !seen.has("manifest.json"))
-    throw new Error("Backup archive is missing its database or manifest");
-  return entries;
-}
-
-function archiveListing(args) {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn("tar", args, {
+export async function validateBackupArchive(path, manifest) {
+  const expected = expectedBackupEntries(manifest);
+  const directories = new Set();
+  // GNU tar escapes control characters in names. Parse each verbose line once
+  // and match its member type, exact path and size against the backup boundary.
+  const listing = spawn(
+    "tar",
+    ["-tvf", path, "--numeric-owner", "--full-time", "--quoting-style=escape"],
+    {
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
       env: { ...process.env, LC_ALL: "C" },
-    });
-    let output = "",
-      error = "",
-      bytes = 0,
-      exceeded = false;
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > 16 * 1024 * 1024) {
-        exceeded = true;
-        child.kill("SIGKILL");
-      } else output += chunk;
-    });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk) => {
-      if (error.length < 8192) error += chunk.slice(0, 8192 - error.length);
-    });
-    child.once("error", reject);
-    child.once("close", (code) =>
-      code === 0 && !exceeded
-        ? resolvePromise(output)
-        : reject(
-            new Error(
-              exceeded
-                ? "Backup archive listing exceeds its size limit"
-                : `tar failed: ${error}`,
-            ),
-          ),
-    );
+    },
+  );
+  let error = "";
+  listing.stderr.setEncoding("utf8").on("data", (chunk) => {
+    if (error.length < 8192) error += chunk.slice(0, 8192 - error.length);
   });
+  const finished = new Promise((resolve, reject) => {
+    listing.once("error", reject);
+    listing.once("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`tar failed: ${error}`));
+    });
+  });
+  const lines = createInterface({ input: listing.stdout, crlfDelay: Infinity });
+  try {
+    await Promise.all([
+      finished,
+      (async () => {
+        for await (const line of lines) {
+          const fields =
+            /^([-d])\S{9}\s+\d+\/\d+\s+(\d+)\s+\S+\s+\S+ (.+)$/.exec(line);
+          if (!fields)
+            throw new Error(
+              "Backup archive contains an unsafe or duplicate entry",
+            );
+          const [, type, bytes, entry] = fields;
+          const size = Number(bytes);
+          const directory =
+            finalOutputDirectory.test(entry) ||
+            /^project-sources\/(?:source_[a-f0-9]{32}\/)?$/.test(entry);
+          const regular =
+            finalOutputPath.test(entry) ||
+            /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/.test(
+              entry,
+            );
+          if (
+            type === "d" &&
+            directory &&
+            size === 0 &&
+            !directories.has(entry)
+          )
+            directories.add(entry);
+          else if (
+            type === "-" &&
+            regular &&
+            Number.isSafeInteger(size) &&
+            expected.has(entry) &&
+            (expected.get(entry) === null || expected.get(entry) === size)
+          )
+            expected.delete(entry);
+          else
+            throw new Error(
+              "Backup archive contains an unsafe or duplicate entry",
+            );
+        }
+      })(),
+    ]);
+    if (expected.size)
+      throw new Error("Backup archive is missing files listed in its manifest");
+  } finally {
+    lines.close();
+    if (listing.exitCode === null && listing.signalCode === null)
+      listing.kill();
+    await finished.catch(() => {});
+  }
 }
+
 export function projectSourceRows(database) {
   const hasDrafts =
     database

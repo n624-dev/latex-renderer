@@ -133,7 +133,7 @@ describe("shared saved Project operations", () => {
     const { id: projectId } = (await created.json()) as { id: string };
     const finalPath = `/projects/${projectId}/final-version`;
     expect((await f.request(token, "GET", finalPath)).status).toBe(403);
-    expect((await f.request(token, "PATCH", finalPath, { expectedJobId: null, target: null })).status).toBe(403);
+    expect((await f.request(token, "PATCH", finalPath, { expectedSelectionRevision: null, target: null })).status).toBe(403);
     const revisionInput = {
       sourceId: f.sourceId,
       entrypoint: "main.tex",

@@ -24,6 +24,7 @@ import {
 } from "../../packages/server-setup-core/src/backup-preflight.mjs";
 import {
   assertBackupDatabase,
+  availableUnbackedArtifactSql,
   openBackupFile,
   projectFinalArtifactRows,
   projectSourceRows,
@@ -110,9 +111,7 @@ async function createBackup(createOnly) {
     const { sources, artifacts } = protection.files;
     let projectBoundary;
     let schemaVersion;
-    let snapshotStat;
     try {
-      snapshotStat = await stat(snapshot);
       // Node 24.15.0 / SQLite 3.51.3 returned "ok" for a CHECK violation on a
       // read-only database in our fixture. Only the private copy is writable.
       const snapshotDatabase = new DatabaseSync(snapshot);
@@ -121,8 +120,12 @@ async function createBackup(createOnly) {
         schemaVersion = snapshotDatabase
           .prepare("SELECT MAX(version) AS version FROM schema_migrations")
           .get()?.version;
+        // Keep historical metadata in the snapshot, while advertising only
+        // artifact files that will exist after extraction into empty storage.
+        if (schemaVersion >= 42) snapshotDatabase.exec(`UPDATE artifacts AS a SET storage_available=0
+          WHERE ${availableUnbackedArtifactSql}`);
         const revisions = projectRevisionRows(snapshotDatabase);
-        const snapshotBytes = BigInt(snapshotStat.size);
+        const snapshotBytes = BigInt((await stat(snapshot)).size);
         const remaining = estimateArchiveBytes(
           snapshotBytes,
           [...sources, ...artifacts],
@@ -152,6 +155,7 @@ async function createBackup(createOnly) {
       await protection.release();
     }
 
+    const snapshotStat = await stat(snapshot);
     const digest = await sha256(snapshot);
     const manifest = {
       format: 2,
@@ -192,7 +196,7 @@ async function createBackup(createOnly) {
     if (artifacts.length > 0) entries.push("jobs");
     await run("tar", ["-C", work, "-cf", tarPath, ...entries]);
     // Do not publish a backup that the shared restore boundary cannot inspect.
-    await validateBackupArchive(tarPath);
+    await validateBackupArchive(tarPath, manifest);
     const output = join(destination, `${basename(tarPath)}.age`);
     const pending = await openBackupStaging(destination);
     try {
@@ -445,7 +449,7 @@ async function copyVerifiedRegularFile(
       );
     destinationHandle = await open(destinationPath, "wx", 0o600);
     const hash = createHash("sha256");
-    const buffer = Buffer.allocUnsafe(1024 * 1024);
+    const buffer = Buffer.allocUnsafe(Math.min(expectedSize, 1024 * 1024));
     let readPosition = 0;
     while (readPosition < expectedSize) {
       const { bytesRead } = await source.read(

@@ -1628,9 +1628,9 @@ components:
     ProjectFinalVersionUpdate:
       type: object
       additionalProperties: false
-      required: [expectedJobId, target]
+      required: [expectedSelectionRevision, target]
       properties:
-        expectedJobId: { type: [string, "null"], pattern: "^job_[a-f0-9]{32}$", description: The currently marked Job ID or null when no final version exists. }
+        expectedSelectionRevision: { type: [string, "null"], pattern: "^final_[a-f0-9]{32}$", description: The current selection revision returned by GET. Use null for a Project whose selection has never changed. }
         target:
           type: [object, "null"]
           description: The exact revision and Job to keep. Send null to clear the final version.
@@ -1641,9 +1641,10 @@ components:
             jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
     ProjectFinalVersion:
       type: object
-      required: [projectId, finalVersion]
+      required: [projectId, selectionRevision, finalVersion]
       properties:
         projectId: { type: string }
+        selectionRevision: { type: [string, "null"], pattern: "^final_[a-f0-9]{32}$", description: Changes on every mark, replacement, or clear. }
         finalVersion:
           type: [object, "null"]
           required: [revisionId, jobId, sourceId, markedAt, artifacts]

@@ -205,7 +205,8 @@ The scheduled format-2 backup includes a WAL-consistent database, Sources
 referenced by undeleted Project revisions, and the PDF, SVG files and SVG manifest
 of each marked final Job. The manifest records the exact output paths, hashes,
 generations and links to their Project, revision, Job and Source. Ordinary Job
-artifacts, previews and logs stay outside the backup.
+artifacts, previews and logs stay outside the backup. The database snapshot
+keeps their historical metadata and marks their files unavailable for download.
 It accepts both current `sources/<source_id>/source.zip` and migration-3 legacy
 `jobs/job_<matching-source-suffix>/input/source.zip` keys. Repeated revisions of
 one Source share one archive entry. Arbitrary database-supplied paths are refused.
@@ -238,11 +239,10 @@ The live database remains read-only. Integrity checks use only a private writabl
 snapshot/decrypted copy: Node 24.15.0 / SQLite 3.51.3 was observed to omit CHECK
 constraint failures when opened read-only. No live schema or data is repaired.
 
-Backup and restore check the same tar name/type/duplicate-entry boundary before
-encryption or extraction, respectively. Each tar listing is limited to 16 MiB;
-oversized inventories fail instead of creating an archive this verifier cannot
-check. This is an inventory bound, not a limit on Source ZIP sizes. Successful
-encryption alone does not prove recoverability: run the actual decrypt/restore
+Backup and restore check tar paths, types, sizes, and duplicate entries against
+the manifest before publication or extraction. The verifier reads one listing
+entry at a time. It also checks that every final selection still has the same
+PDF and SVG artifact identities recorded when it was marked. Run the decrypt/restore
 test before migration and periodically thereafter. Format 1 remains DB-only.
 
 During an operator-approved restore, stop writers and validate the archive first.

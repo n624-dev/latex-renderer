@@ -70,8 +70,9 @@ export const ordinaryArtifactAvailableSql = `${jobArtifactExpirySql}>:artifactNo
 // Retention starts at PDF publication and is never renewed by an SVG retry.
 export const ARTIFACT_AVAILABLE_SQL = `
   j.deletion_status='retained'
+  AND a.storage_available=1
   AND (j.status IN ('succeeded','failed','timeout','canceled','rejected') OR
    (j.status IN ('queued','validating','running') AND EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=j.id AND p.pdf_status='succeeded')))
-  AND ((${ordinaryArtifactAvailableSql}) OR (${jobIsFinalSql} AND ${finalOutputCandidateSql}))
+  AND ((${ordinaryArtifactAvailableSql}) OR EXISTS(SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id))
   AND (a.relative_path NOT LIKE 'svg/%' OR NOT EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=j.id)
     OR a.storage_generation=(SELECT p.svg_generation FROM job_output_stages p WHERE p.job_id=j.id))`;

@@ -2,19 +2,21 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import {
   assertBackupDatabase,
-  openBackupFile,
+  availableUnbackedArtifactSql,
   projectFinalArtifactRows,
   projectSourceRows,
   projectSourceStorageKey,
   validateBackupArchive,
   readBackupApplicationIdentity,
 } from "./backup-boundary.mjs";
+import { verifyStorageFile } from "../../packages/database/src/storage-file.ts";
 
 const archive = process.argv[2];
 if (!archive) throw new Error("usage: restore-test.mjs BACKUP.tar.age");
@@ -24,7 +26,28 @@ const work = await mkdtemp(join(tmpdir(), "latex-restore-test-"));
 try {
   const tarPath = join(work, "backup.tar");
   await run("age", ["-d", "-i", identity, "-o", tarPath, archive]);
-  const entries = await validateBackupArchive(tarPath);
+  const manifestPath = join(work, "manifest.json");
+  const manifestFile = await open(manifestPath, "wx", 0o600);
+  try {
+    // Send just the first manifest to stdout so no archive-controlled path is
+    // extracted before the member list has been checked.
+    await run(
+      "tar",
+      ["-xOf", tarPath, "--occurrence=1", "manifest.json"],
+      manifestFile.fd,
+    );
+  } catch (error) {
+    throw new Error(
+      "Backup archive contains an unsafe or duplicate entry or is missing its manifest",
+      { cause: error },
+    );
+  } finally {
+    await manifestFile.close();
+  }
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  if (manifest.format !== 1 && manifest.format !== 2)
+    throw new Error("Backup manifest format is unsupported");
+  await validateBackupArchive(tarPath, manifest);
   await run("tar", [
     "-C",
     work,
@@ -33,11 +56,6 @@ try {
     "-xf",
     tarPath,
   ]);
-  const manifest = JSON.parse(
-    await readFile(join(work, "manifest.json"), "utf8"),
-  );
-  if (manifest.format !== 1 && manifest.format !== 2)
-    throw new Error("Backup manifest format is unsupported");
   const application = readBackupApplicationIdentity(manifest.application);
   const databasePath = join(work, "renderer.sqlite3");
   const info = await stat(databasePath);
@@ -62,18 +80,37 @@ try {
     if (
       manifest.databaseSchemaVersion !== undefined &&
       manifest.databaseSchemaVersion !== migrations.at(-1)?.version
-    ) throw new Error("Backup schema version does not match the database");
+    )
+      throw new Error("Backup schema version does not match the database");
     if (manifest.format === 2)
       await verifyProjectSources(database, manifest.projectSources);
     const artifacts = projectFinalArtifactRows(database);
-    if (JSON.stringify(manifest.projectFinalArtifacts ?? []) !== JSON.stringify(artifacts) ||
-        (manifest.artifactsIncluded === true) !== (artifacts.length > 0))
-      throw new Error("Project final artifact manifest does not match the database");
-    const paths = new Set(artifacts.map(({ storagePath }) => storagePath));
-    if (entries.some((entry) => entry.startsWith("jobs/") && !entry.endsWith("/") && !paths.has(entry)))
-      throw new Error("Backup contains an unlisted Project final artifact");
+    if (
+      !isDeepStrictEqual(manifest.projectFinalArtifacts ?? [], artifacts) ||
+      (manifest.artifactsIncluded === true) !== artifacts.length > 0
+    )
+      throw new Error(
+        "Project final artifact manifest does not match the database",
+      );
+    if (
+      migrations.at(-1)?.version >= 42 &&
+      database
+        .prepare(
+          `SELECT 1 FROM artifacts a
+      WHERE ${availableUnbackedArtifactSql} LIMIT 1`,
+        )
+        .get()
+    )
+      throw new Error(
+        "Backup database advertises artifacts missing from the archive",
+      );
     for (const artifact of artifacts)
-      await verifyBackupFile(artifact.storagePath, artifact, "Project final artifact");
+      await verifyStorageFile(
+        work,
+        artifact.storagePath,
+        artifact,
+        "Project final artifact backup",
+      );
   } finally {
     database.close();
   }
@@ -116,7 +153,12 @@ async function verifyProjectSources(database, boundary) {
       actual?.sha256 !== expected.sha256
     )
       throw new Error("Project Source manifest does not match the database");
-    await verifyBackupFile(relativePath, expected, "Project Source");
+    await verifyStorageFile(
+      work,
+      relativePath,
+      expected,
+      "Project Source backup",
+    );
   }
   const expectedRevisions = database
     .prepare(
@@ -131,34 +173,16 @@ async function verifyProjectSources(database, boundary) {
     throw new Error("Project revision mapping does not match the database");
 }
 
-async function verifyBackupFile(relativePath, expected, label) {
-  const handle = await openBackupFile(work, relativePath);
-  try {
-    const before = await handle.stat();
-    if (before.size !== expected.size)
-      throw new Error(`${label} backup file size is invalid`);
-    const hash = createHash("sha256");
-    for await (const chunk of handle.createReadStream({ autoClose: false }))
-      hash.update(chunk);
-    const after = await handle.stat();
-    if (hash.digest("hex") !== expected.sha256 || after.size !== before.size ||
-        after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs || after.nlink !== 1)
-      throw new Error(`${label} backup file is invalid: ${relativePath}`);
-  } finally {
-    await handle.close();
-  }
-}
-
 async function sha256(path) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest("hex");
 }
 
-function run(command, args) {
+function run(command, args, stdout = "ignore") {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, {
-      stdio: ["ignore", "ignore", "pipe"],
+      stdio: ["ignore", stdout, "pipe"],
       shell: false,
       env: { ...process.env, LC_ALL: "C" },
     });

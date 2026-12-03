@@ -563,12 +563,12 @@ projects.command("final").description("Show the Project's final version")
   .action((id: string) => projectFinalVersion("final", id));
 projects.command("mark-final").description("Keep an exact saved revision Job's outputs without expiry")
   .argument("<project-id>").argument("<revision-id>").argument("<job-id>")
-  .option("--replace <job-id>", "replace this currently marked Job and restore its original expiry")
-  .action((id: string, revisionId: string, jobId: string, options: { replace?: string }) =>
-    projectFinalVersion("mark-final", id, { expectedJobId: options.replace ?? null, target: { revisionId, jobId } }));
+  .option("--expected-selection-revision <token>", "require the selection revision returned by projects final")
+  .action((id: string, revisionId: string, jobId: string, options: { expectedSelectionRevision?: string }) =>
+    projectFinalVersion("mark-final", id, { expectedSelectionRevision: options.expectedSelectionRevision ?? null, target: { revisionId, jobId } }));
 projects.command("unmark-final").description("Restore the marked Job's original expiry, which may already have passed")
-  .argument("<project-id>").argument("<job-id>")
-  .action((id: string, jobId: string) => projectFinalVersion("unmark-final", id, { expectedJobId: jobId, target: null }));
+  .argument("<project-id>").argument("<selection-revision>")
+  .action((id: string, expectedSelectionRevision: string) => projectFinalVersion("unmark-final", id, { expectedSelectionRevision, target: null }));
 projects
   .command("list")
   .option("--cursor <cursor>")

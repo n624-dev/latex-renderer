@@ -272,8 +272,8 @@ const gatewayBodies: readonly ContractCase[] = [
   [
     `PATCH ${projectPath}/final-version`,
     projectFinalVersionUpdateSchema,
-    [{ expectedJobId: null, target: { revisionId, jobId } }, { expectedJobId: jobId, target: null }],
-    [{ target: null }, { expectedJobId: null, target: { jobId } }],
+    [{ expectedSelectionRevision: null, target: { revisionId, jobId } }, { expectedSelectionRevision: `final_${"a".repeat(32)}`, target: null }],
+    [{ target: null }, { expectedSelectionRevision: null, target: { jobId } }],
   ],
   [
     `PATCH ${projectPath}/document-state/conditions`,

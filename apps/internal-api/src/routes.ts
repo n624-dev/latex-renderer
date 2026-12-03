@@ -206,7 +206,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   r.get("/projects/:id/final-version", (c) => c.json(projects.finalVersion(
     actor(c.req.header("Authorization"), "render:project:state:read"), parse(projectId, c.req.param("id")),
   )));
-  r.patch("/projects/:id/final-version", async (c) => c.json(projects.updateFinalVersion(
+  r.patch("/projects/:id/final-version", async (c) => c.json(await projects.updateFinalVersion(
     actor(c.req.header("Authorization"), "render:project:state:write"), parse(projectId, c.req.param("id")),
     parse(projectFinalVersionUpdateSchema, await c.req.json<unknown>().catch(() => undefined)),
     deps.storageRoot, deps.artifactRetentionHours,

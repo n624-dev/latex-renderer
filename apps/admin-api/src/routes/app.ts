@@ -373,7 +373,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.get("/projects/:id/final-version", async (c) => c.json(finalVersions.finalVersion(
     await requireAppActor(deps, c), parse(projectId, c.req.param("id")),
   )));
-  router.patch("/projects/:id/final-version", async (c) => c.json(finalVersions.updateFinalVersion(
+  router.patch("/projects/:id/final-version", async (c) => c.json(await finalVersions.updateFinalVersion(
     await requireAppActor(deps, c), parse(projectId, c.req.param("id")),
     parse(projectFinalVersionUpdateSchema, await readJson(c)), deps.storageRoot, deps.artifactRetentionHours,
   )));
