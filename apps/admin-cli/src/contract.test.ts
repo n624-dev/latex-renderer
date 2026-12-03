@@ -234,6 +234,10 @@ const cases: Record<string, Case | null> = {
     ...config,
     effective: [{ ...config.effective[0], hostDefault: 60, adminOverride: 40 }],
   }),
+  "system config preview": api(
+    "GET /system/config/preview?key=source_retention_hours&value=336",
+    "source_retention_hours 336",
+  ),
   "system config set": api(
     "PATCH /system/config",
     `max_queue_length 40 ${reason}`,

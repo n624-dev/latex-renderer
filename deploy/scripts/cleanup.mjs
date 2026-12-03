@@ -5,7 +5,7 @@ import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
-import { artifactAvailabilityCutoff, artifactAvailabilityParameters } from "../../packages/database/dist/artifact-availability.js";
+import { artifactAvailabilityParameters } from "../../packages/database/dist/artifact-availability.js";
 import {
   cleanupTerminalJobStatuses as terminalStatuses,
   jobCleanupEligibleSql,
@@ -84,7 +84,8 @@ db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
 // Resolve the current schema before any filesystem deletion. An interrupted
 // application migration must not erase outputs while SQL still cannot retire them.
 db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
-  sources.render_retained_until FROM jobs,sources LIMIT 0`);
+  jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
+  jobs.draft_preview_max_retained_bytes_per_project,sources.render_retained_until FROM jobs,sources LIMIT 0`);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );
@@ -218,6 +219,10 @@ const eligibleDraftPreviewsSql = `
       SELECT j.id,j.user_id,d.project_id,d.draft_version,j.created_at,
         COALESCE(j.completed_at,j.updated_at) AS finished_at,
         j.error_code,p.deleted_at AS project_deleted,
+        unixepoch(COALESCE(j.completed_at,j.updated_at),'subsec') +
+          (CASE WHEN j.draft_preview_keep_generations IS NULL THEN :draftHours ELSE j.artifact_retention_hours END)*3600 <= unixepoch(:now,'subsec') AS past_deadline,
+        COALESCE(j.draft_preview_keep_generations,:draftGenerations) AS max_generations,
+        COALESCE(j.draft_preview_max_retained_bytes_per_project,:draftProjectBytes) AS max_bytes,
         (j.status='succeeded' AND EXISTS (
           SELECT 1 FROM artifacts a WHERE a.job_id=j.id AND a.type='pdf' AND a.relative_path='result.pdf'
         )) AS usable_pdf,
@@ -230,7 +235,7 @@ const eligibleDraftPreviewsSql = `
       SELECT *,
         ROW_NUMBER() OVER (PARTITION BY project_id,usable_pdf ORDER BY draft_version DESC,created_at DESC,id DESC) AS kind_generation
       FROM terminal_drafts
-      WHERE project_deleted IS NULL AND error_code IS NOT 'DRAFT_SUPERSEDED' AND finished_at>:draftCutoff
+      WHERE project_deleted IS NULL AND error_code IS NOT 'DRAFT_SUPERSEDED' AND NOT past_deadline
     ), retained AS (
       SELECT *, ROW_NUMBER() OVER retention_order AS generation,
         SUM(bytes) OVER (retention_order ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_bytes
@@ -239,12 +244,12 @@ const eligibleDraftPreviewsSql = `
         (usable_pdf=1 AND kind_generation=1) DESC,draft_version DESC,created_at DESC,id DESC)
     ), eligible AS (
       SELECT id,user_id,finished_at FROM terminal_drafts
-        WHERE project_deleted IS NOT NULL OR error_code='DRAFT_SUPERSEDED' OR finished_at<=:draftCutoff
+        WHERE project_deleted IS NOT NULL OR error_code='DRAFT_SUPERSEDED' OR past_deadline
       UNION ALL
       SELECT id,user_id,finished_at FROM retained
         WHERE NOT (usable_pdf=1 AND kind_generation=1)
-          AND ((:draftGenerations>0 AND generation>:draftGenerations)
-            OR (:draftProjectBytes>0 AND running_bytes>:draftProjectBytes))
+          AND ((max_generations>0 AND generation>max_generations)
+            OR (max_bytes>0 AND running_bytes>max_bytes))
     )
     SELECT e.id,e.user_id,e.finished_at FROM eligible e
     WHERE NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=e.id AND l.expires_at>:now)
@@ -444,17 +449,15 @@ for await (const record of cleanupCandidates(claimSourceBatch)) {
   }
 }
 
-const historyCutoff = new Date(
-  Date.now() - historyDays * 86_400_000,
-).toISOString();
 const old = db
   .prepare(
     `SELECT j.id FROM jobs j WHERE j.status='deleted' AND j.lease_owner IS NULL
-       AND (j.deleted_at<? OR EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=j.id))
+       AND (unixepoch(j.deleted_at,'subsec') + COALESCE(j.job_history_retention_days,?)*86400 < ?
+         OR EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=j.id))
        AND NOT EXISTS (SELECT 1 FROM used_nonces n WHERE n.job_id=j.id AND n.state='claimed')
        LIMIT 1000`,
   )
-  .all(historyCutoff)
+  .all(historyDays, Date.now() / 1000)
   .map((row) => String(row.id));
 let historyDeleted = 0;
 for (const id of old) {
@@ -651,10 +654,7 @@ function positive(name, fallback) {
 function draftCleanupParameters(timestamp) {
   return {
     now: new Date(timestamp).toISOString(),
-    draftCutoff: artifactAvailabilityCutoff({
-      retentionHours: draftHours,
-      now: timestamp,
-    }),
+    draftHours,
     draftGenerations,
     draftProjectBytes,
   };

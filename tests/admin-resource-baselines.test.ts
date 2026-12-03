@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ApiKeyService } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
@@ -236,6 +236,54 @@ describe("POST /system/config/reset", () => {
     expect(database.settings.value("maintenance_mode", null)).toBe("normal");
     expect(database.auditLogs.list()).toEqual([]);
   });
+});
+
+it("previews and audits Admin retention changes and resets within host limits", async () => {
+  vi.stubEnv("ARTIFACT_RETENTION_HOURS", "72");
+  vi.stubEnv("SOURCE_RETENTION_HOURS", "120");
+  onTestFinished(() => vi.unstubAllEnvs());
+  const { app, database, createKey } = resetFixture();
+  const actor = createKey("admin");
+  const key = "source_retention_hours";
+  const call = (suffix: string, method = "GET", body?: object) =>
+    app.request("/admin/api/v1/system/config" + suffix, {
+      method,
+      headers: { Authorization: `Bearer ${actor.token}`, "Content-Type": "application/json" },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  const preview = await call(`/preview?key=${key}&value=336`);
+  expect(preview.status).toBe(200);
+  await expect(preview.json()).resolves.toEqual({
+    key, currentValue: 120, proposedValue: 336, existingItemsChanged: 0, unit: "hours",
+  });
+  expect(database.auditLogs.list()).toEqual([]);
+  for (const value of ["-1", "1e2", "876001"])
+    expect((await call(`/preview?key=${key}&value=${value}`)).status).toBe(400);
+  expect((await call("", "PATCH", { key, value: 336, reason: "  " })).status).toBe(400);
+  expect((await call("", "PATCH", {
+    key: "draft_preview_retention_hours", value: 73, reason: "Too long",
+  })).status).toBe(400);
+  expect((await call("", "PATCH", { key, value: 336, reason: "More time" })).status).toBe(200);
+  expect((await call("", "PATCH", {
+    key: "draft_preview_keep_generations", value: 0, reason: "Disable threshold",
+  })).status).toBe(200);
+  const resetPreview = await call(`/preview?key=${key}`);
+  await expect(resetPreview.json()).resolves.toMatchObject({
+    currentValue: 336, proposedValue: 120, existingItemsChanged: 0,
+  });
+  const reset = await call("/reset", "POST", { key, reason: "Restore host settings" });
+  expect(reset.status).toBe(200);
+  await expect(reset.json()).resolves.toMatchObject({ value: 120, source: "host" });
+  expect(database.settings.get(key)).toBeUndefined();
+  expect(database.auditLogs.list()).toHaveLength(3);
+  expect(database.auditLogs.list()).toContainEqual(expect.objectContaining({
+    actor_id: actor.id,
+    action: "system.config_updated",
+    target_id: key,
+    metadata_json: JSON.stringify({
+      oldValue: 120, newValue: 336, reason: "More time", existingItemsChanged: 0, restartRequired: false,
+    }),
+  }));
 });
 
 function resetFixture() {

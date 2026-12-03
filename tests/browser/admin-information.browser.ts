@@ -230,6 +230,10 @@ async function fixture(
     },
     undefined,
   );
+  const sourceSetting = {
+    key: "source_retention_hours", value: 168, source: "default", fallback: 168,
+    minimum: 1, maximum: 876000, unit: "hours", appliesToNewJobs: true,
+  };
   page.on("pageerror", (error) => errors.push(error.message));
   // WebKit routes blob URLs through wildcards. Let the browser resolve them locally.
   await page.route(/^https?:\/\//, async (route) => {
@@ -278,9 +282,11 @@ async function fixture(
         return;
       }
       if (url.pathname === "/admin/api/v1/system/config/reset") {
-        queueSetting.source = "host";
-        queueSetting.value = queueSetting.fallback;
-        await route.fulfill({ json: queueSetting });
+        const { key } = request.postDataJSON() as { key: string };
+        const setting = key === sourceSetting.key ? sourceSetting : queueSetting;
+        setting.source = key === sourceSetting.key ? "default" : "host";
+        setting.value = setting.fallback;
+        await route.fulfill({ json: setting });
         return;
       }
       if (
@@ -291,8 +297,9 @@ async function fixture(
           key: string;
           value: number;
         };
-        storageSetting.value = value;
-        storageSetting.source = "database";
+        const setting = key === sourceSetting.key ? sourceSetting : storageSetting;
+        setting.value = value;
+        setting.source = "database";
         await route.fulfill({ json: { key, value } });
         return;
       }
@@ -406,6 +413,14 @@ async function fixture(
       return;
     }
     const path = url.pathname.slice("/admin/api/v1".length);
+    if (path === "/system/config/preview") {
+      await route.fulfill({ json: {
+        currentValue: sourceSetting.value,
+        proposedValue: Number(url.searchParams.get("value") ?? sourceSetting.fallback),
+        existingItemsChanged: 0,
+      } });
+      return;
+    }
     if (pagedAccounts && (path === "/service-accounts" || path.startsWith("/service-accounts/"))) {
       accountState.requests.push(path + url.search);
       const last = {
@@ -543,6 +558,7 @@ async function fixture(
         effective: [
           queueSetting,
           storageSetting,
+          sourceSetting,
           {
             key: "max_user_active_jobs",
             value: 20,
@@ -908,6 +924,29 @@ it("sends storage limits in bytes when the editor displays MiB", async () => {
         reason: "Adjust quota",
       }),
     },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("previews a prospective retention update and reset in Japanese before saving", async () => {
+  const { page, errors, mutations } = await fixture("system");
+  const dialog = page.getByRole("dialog");
+  await page.locator('[data-config="source_retention_hours"]').click();
+  await dialog.locator('input[name="value"]').fill("336");
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  expect(mutations).toEqual([]);
+  await dialog.locator('textarea[name="reason"]').fill("保持期間を変更");
+  await dialog.locator('button[type="submit"]').click();
+  await page.locator('[data-config-reset="source_retention_hours"]').click();
+  await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  expect(mutations).toHaveLength(1);
+  await dialog.locator('textarea[name="reason"]').fill("既定値に戻す");
+  await dialog.locator('button[type="submit"]').click();
+  await page.locator('[data-config-reset="source_retention_hours"]').waitFor({ state: "detached" });
+  expect(mutations.map(({ body }) => JSON.parse(body ?? "{}"))).toEqual([
+    { key: "source_retention_hours", value: 336, reason: "保持期間を変更" },
+    { key: "source_retention_hours", reason: "既定値に戻す" },
   ]);
   expect(errors).toEqual([]);
 });

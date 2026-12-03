@@ -104,6 +104,60 @@ describe("scheduled cleanup", () => {
     }
   });
 
+  it("applies SQLite retention to new jobs and keeps old artifact, Source and history deadlines", async () => {
+    const f = await cleanupBacklogFixture(1);
+    const { db, now } = f;
+    const hour = 3_600_000;
+    const iso = (time: number) => new Date(time).toISOString();
+    try {
+      const principal = db.webPrincipals.ensure("user");
+      async function add(index: number) {
+        const source = await f.addSource(index + 1, iso(now + hour));
+        const jobId = `job_${index.toString().padStart(32, "a")}`;
+        expect(db.jobs.insertQueued({
+          id: jobId, sourceId: source.id, userId: "user",
+          serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+          rendererVersion: "test", entrypoint: "main.tex", timestamp: iso(now),
+          reservedOutputBytes: 0,
+        })).toBe(1);
+        db.transitionJob(jobId, ["queued"], "succeeded", { completed_at: iso(now) });
+        for (const [type, path] of [["pdf", "result.pdf"], ["preview", "previews/page-1.png"], ["log", "compile.log"]]) {
+          db.raw.prepare(`INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
+            VALUES (?,?,?,?,1,?,?)`).run(jobId + type, jobId, type, path, "a".repeat(64), iso(now));
+        }
+        return { jobId, sourceId: source.id };
+      }
+      const before = await add(1);
+      for (const [key, value] of Object.entries({
+        artifact_retention_hours: 10,
+        preview_retention_hours: 2,
+        log_retention_hours: 3,
+        source_retention_hours: 4,
+        job_history_retention_days: 1,
+      })) db.settings.upsert(key, value, "admin", iso(now));
+      const after = await add(2);
+      for (const key of ["artifact_retention_hours", "preview_retention_hours", "log_retention_hours",
+        "source_retention_hours", "job_history_retention_days"]) db.settings.delete(key);
+
+      const types = (id: string, elapsedHours: number) =>
+        db.artifacts.listDownloadable(id, { now: now + elapsedHours * hour }).map((a) => a.type).sort();
+      expect(types(before.jobId, 10)).toEqual(["log", "pdf", "preview"]);
+      expect(types(after.jobId, 2)).toEqual(["log", "pdf"]);
+      expect(types(after.jobId, 3)).toEqual(["pdf"]);
+      expect(types(after.jobId, 10)).toEqual([]);
+      expect(db.sources.getOwnedReady(after.sourceId, "user", iso(now + 4 * hour))).toBeUndefined();
+      expect(db.sources.getOwnedReady(before.sourceId, "user", iso(now + 4 * hour))).toBeDefined();
+
+      db.raw.prepare("UPDATE jobs SET status='deleted',deleted_at=? WHERE id IN (?,?)")
+        .run(iso(now), before.jobId, after.jobId);
+      expect((await f.runProcess({ clock: now + 25 * hour })).code).toBe(0);
+      expect(db.jobs.get(after.jobId)).toBeUndefined();
+      expect(db.jobs.get(before.jobId)?.status).toBe("deleted");
+    } finally {
+      db.close();
+    }
+  });
+
   it("preserves a shared Source after shorter one-off artifact cleanup", async () => {
     vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "24");
     vi.stubEnv("SOURCE_RETENTION_HOURS", "336");
@@ -1219,6 +1273,11 @@ describe("scheduled cleanup", () => {
       storageRoot = join(root, "storage");
     const db = new RendererDatabase(databasePath);
     db.migrate();
+    for (const [key, value] of Object.entries({
+      draft_preview_retention_hours: 1,
+      draft_preview_keep_generations: 2,
+      draft_preview_max_retained_bytes_per_project: 10,
+    })) db.settings.upsert(key, value, "admin", new Date().toISOString());
     const recent = new Date(Date.now() - 30000).toISOString();
     const old = new Date(Date.now() - 2 * 3600000).toISOString();
     const future = new Date(Date.now() + 60000).toISOString();
@@ -1319,6 +1378,11 @@ describe("scheduled cleanup", () => {
         createdAt: recent,
         expiresAt: future,
       });
+      // Subsequent policy changes must leave the already admitted Drafts on
+      // the original deadlines and generation and size thresholds.
+      db.settings.upsert("draft_preview_retention_hours", 24, "admin", recent);
+      db.settings.upsert("draft_preview_keep_generations", 0, "admin", recent);
+      db.settings.upsert("draft_preview_max_retained_bytes_per_project", 0, "admin", recent);
       const cleanup = () =>
         execFileAsync(
           process.execPath,
@@ -1329,9 +1393,6 @@ describe("scheduled cleanup", () => {
               DATABASE_PATH: databasePath,
               STORAGE_ROOT: storageRoot,
               ARTIFACT_RETENTION_HOURS: "24",
-              DRAFT_PREVIEW_RETENTION_HOURS: "1",
-              DRAFT_PREVIEW_KEEP_GENERATIONS: "2",
-              DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT: "10",
             },
           },
         );

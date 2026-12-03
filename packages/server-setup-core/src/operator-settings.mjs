@@ -21,6 +21,8 @@ export const OPERATOR_SETTINGS = Object.freeze({
   renderArtifactRetentionHours: renderRetention("RENDER_ARTIFACT_RETENTION_HOURS", 168, "Artifact lifetime for newly admitted one-off render jobs."),
   projectArtifactRetentionHours: renderRetention("PROJECT_ARTIFACT_RETENTION_HOURS", 720, "Artifact lifetime for newly admitted Project revision render jobs."),
   sourceRetentionHours: renderRetention("SOURCE_RETENTION_HOURS", 168, "Lifetime of Source input after admission to a new one-off render job."),
+  previewRetentionHours: renderRetention("PREVIEW_RETENTION_HOURS", 168, "Preview lifetime for newly admitted one-off and Project revision render jobs, capped at the Job artifact lifetime."),
+  logRetentionHours: renderRetention("LOG_RETENTION_HOURS", 168, "Render log lifetime for newly admitted one-off and Project revision render jobs, capped at the Job artifact lifetime."),
   draftPreviewRetentionHours: integer("DRAFT_PREVIEW_RETENTION_HOURS", null, "hours", "Lifetime of Draft previews, capped at the artifact lifetime. Clear to inherit. Shortening can delete existing previews.", 1, 876000),
   draftPreviewKeepGenerations: integer("DRAFT_PREVIEW_KEEP_GENERATIONS", 3, "count", "Draft preview generations per project before early cleanup. Zero disables this threshold.", 0, 1000),
   draftPreviewMaxRetainedBytesPerProject: integer("DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT", 32 * 1024 ** 2, "bytes", "Draft preview bytes per project before early cleanup. Zero disables this threshold.", 0),

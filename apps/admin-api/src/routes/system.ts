@@ -6,7 +6,7 @@ import {
   type MaintenanceMode,
 } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
-import { runtimeSettingKeys } from "@latex-renderer/database";
+import { retentionSettingKeys, runtimeSettingKeys } from "@latex-renderer/database";
 import { requireActor } from "../auth/actor.js";
 import { AdminSystemService } from "../services/system.js";
 import type { AdminDependencies } from "../types.js";
@@ -14,10 +14,15 @@ import { parse, readJson } from "./helpers.js";
 
 export const resetSystemConfigRequestSchema = z.strictObject({
   key: z.enum(runtimeSettingKeys),
-  reason: z.string().min(1).max(500),
+  reason: adminMutationReasonSchema,
 });
 export const updateSystemConfigRequestSchema = resetSystemConfigRequestSchema.extend({
-  value: z.number().int().positive(),
+  value: z.number().int().nonnegative(),
+}).refine(({ value, key }) => value > 0 || key === "draft_preview_keep_generations" ||
+  key === "draft_preview_max_retained_bytes_per_project");
+const previewRetentionQuery = z.strictObject({
+  key: z.enum(retentionSettingKeys),
+  value: z.string().regex(/^[0-9]+$/).transform(Number).pipe(z.number().int()).optional(),
 });
 export const enableMaintenanceRequestSchema = z.strictObject({
   mode: maintenanceModeSchema.exclude(["normal"]),
@@ -38,6 +43,11 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
   r.get("/config", async (c) => {
     await requireActor(deps, c, "admin:system:read");
     return c.json(service.config());
+  });
+  r.get("/config/preview", async (c) => {
+    await requireActor(deps, c, "admin:system:read");
+    const { key, value } = parse(previewRetentionQuery, c.req.query());
+    return c.json(service.previewRetention(key, value));
   });
   r.get("/ticket-keys", async (c) => {
     await requireActor(deps, c, "admin:system:read");

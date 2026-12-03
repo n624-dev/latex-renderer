@@ -271,6 +271,15 @@ available through their existing operations.
 Deploy the API and scheduled cleanup together after the backup, restore test
 and migration preflight. Restore the pre-migration backup for downgrade.
 
+## Migration 042: Admin retention overrides
+
+Migration 042 adds nullable Job fields for log retention, Draft generation
+and byte thresholds, and Job history retention. New Draft Jobs also store
+their lifetime in the existing artifact retention field. Existing records
+retain their frozen fields or legacy host fallback. Apply the migration before
+starting the updated services or cleanup. Downgrade requires the pre-update
+recovery point under the existing rollback policy.
+
 ## Migration 041: Render and Source retention
 
 The application migrator records the installed `ARTIFACT_RETENTION_HOURS`

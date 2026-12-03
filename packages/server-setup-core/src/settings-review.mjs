@@ -413,7 +413,8 @@ export function setupSettingsView(
       host,
       override,
       effective: name === "operator.draftPreviewRetentionHours"
-        ? Math.min(host ?? Infinity, values["operator.artifactRetentionHours"])
+        ? Math.min(override ?? host ?? Infinity, override == null
+          ? values["operator.artifactRetentionHours"] : review.operator?.artifactRetentionHours ?? Infinity)
         : schema.inherits && readPath(review, name) == null
           ? override ?? review.operator?.artifactRetentionHours ?? host
         : override ?? host ?? fallback,
@@ -430,9 +431,8 @@ export function setupSettingsView(
 export function setupSettingsDiff(base, candidate, overrides = {}) {
   const previous = base ? setupSettingsValues(base) : {};
   const draftRetention = "operator.draftPreviewRetentionHours";
-  const previousDraftEffective = Math.min(
-    previous[draftRetention] ?? Infinity, previous["operator.artifactRetentionHours"],
-  );
+  const artifactRetention = "operator.artifactRetentionHours";
+  const previousDraftHost = Math.min(previous[draftRetention] ?? Infinity, previous[artifactRetention]);
   const mergedCandidate = {
     ...candidate,
     operator: { ...base?.operator, ...candidate.operator },
@@ -442,12 +442,14 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
       ...candidate.backupPreflight,
     },
   };
+  const proposed = setupSettingsValues(mergedCandidate);
+  const draftHost = Math.min(proposed[draftRetention] ?? Infinity, proposed[artifactRetention]);
   return setupSettingsView(mergedCandidate, overrides)
     .filter(
       (item) =>
         JSON.stringify(previous[item.name] ?? null) !==
         JSON.stringify(item.host) || (base && (
-          item.name === draftRetention && previousDraftEffective !== item.effective ||
+          item.name === draftRetention && previousDraftHost !== draftHost ||
           item.allowUnset && (readPath(base, item.name) ?? null) !==
             (readPath(mergedCandidate, item.name) ?? null)
         )),
@@ -459,7 +461,7 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
       effective,
       shadowed: override !== null,
       ...(base && (
-        name === draftRetention ? effective < previousDraftEffective :
+        name === draftRetention ? draftHost < previousDraftHost :
         /^operator\.(artifactRetentionHours|(?:jobHistory|sourceHistory|auditLog)RetentionDays)$/.test(name)
           ? host < previous[name] :
         /^operator\.draftPreview(?:KeepGenerations|MaxRetainedBytesPerProject)$/.test(name) &&

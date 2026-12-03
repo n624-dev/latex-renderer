@@ -75,6 +75,15 @@ export function createSystem(view: AdminView) {
       max_user_active_jobs: t("concurrentConversionLimitPerUser"),
       max_user_storage_bytes: t("storageQuotaPerUser"),
       source_orphan_retention_minutes: t("retentionForUnusedInputFiles"),
+      artifact_retention_hours: t("oneOffArtifactRetention"),
+      source_retention_hours: t("oneOffSourceRetention"),
+      project_artifact_retention_hours: t("projectArtifactRetention"),
+      preview_retention_hours: t("renderPreviewRetention"),
+      log_retention_hours: t("renderLogRetention"),
+      draft_preview_retention_hours: t("draftPreviewRetention"),
+      draft_preview_keep_generations: t("retentionMaxGenerations"),
+      draft_preview_max_retained_bytes_per_project: t("draftPreviewSizeLimit"),
+      job_history_retention_days: t("jobHistoryRetention"),
     } satisfies Record<RuntimeLimit["key"], string>;
     const sourceLabels: Record<RuntimeLimit["source"], string> = {
       database: t("adminOverride"),
@@ -93,8 +102,12 @@ export function createSystem(view: AdminView) {
       let unit = "";
       if (isBytes) unit = scale === mib ? "MiB" : "B";
       if (entry.unit === "minutes") unit = t("min");
+      const timeUnit = entry.unit === "hours" ? "hour" : entry.unit === "days" ? "day" : null;
+      const time = timeUnit && new Intl.NumberFormat(document.documentElement.lang || undefined, {
+        style: "unit", unit: timeUnit,
+      });
       const format = (n: number) =>
-        unit ? `${n / scale} ${unit}` : String(n / scale);
+        time ? time.format(n) : unit ? `${n / scale} ${unit}` : String(n / scale);
       return {
         ...entry,
         label: settingLabels[key] ?? key,
@@ -103,6 +116,7 @@ export function createSystem(view: AdminView) {
         max: maximum / scale,
         scale,
         unit,
+        format,
         display: format(value),
         fallbackDisplay: format(fallback),
       };
@@ -194,37 +208,83 @@ export function createSystem(view: AdminView) {
     statusJson.textContent = JSON.stringify(status, null, 2);
     if (me.role === "owner") await backups();
 
+    const setConfig = (key: string, value: number, reason: FormDataEntryValue | null) =>
+      request("/system/config", { method: "PATCH", ...view.jsonBody({ key, value, reason }) });
+    const resetConfig = (key: string, reason: FormDataEntryValue | null) =>
+      post("/system/config/reset", { key, reason });
+    async function retentionImpact(key: string, value?: number) {
+      const query = new URLSearchParams({ key });
+      if (value !== undefined) query.set("value", String(value));
+      return await request("/system/config/preview?" + query) as {
+        currentValue: number;
+        proposedValue: number;
+        existingItemsChanged: number;
+      };
+    }
+    function confirmRetention(
+      config: (typeof configs)[number],
+      impact: Awaited<ReturnType<typeof retentionImpact>>,
+      value?: number,
+    ) {
+      const reset = value === undefined;
+      const title = reset ? t("returnToHostDefault") : t("saveSettings");
+      confirmDialog({
+        title,
+        description: config.label,
+        summary: `<p>${esc(config.format(impact.currentValue))} → ${esc(config.format(impact.proposedValue))}</p>
+          <p>${esc(t("retentionImpact", { count: impact.existingItemsChanged }))}</p>`,
+        reason: true,
+        submitLabel: title,
+        successMessage: t(reset ? "settingReset" : "settingsUpdated"),
+        onSubmit: (form) => reset
+          ? resetConfig(config.key, form.get("reason"))
+          : setConfig(config.key, value, form.get("reason")),
+      });
+    }
     bindAction("[data-config]", (button) => {
       const config = required(
         configs.find((entry) => entry.key === button.dataset.config),
         "runtime setting",
       );
+      const range = config.appliesToNewJobs
+        ? `${config.format(config.minimum)} – ${config.format(config.maximum)}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
+        : t("ownerRequiredToIncreaseLimit", { min: config.min, max: config.max, unit: config.unit });
+      const title = t("editSetting", { setting: config.label });
+      const field = `<label>${label("newValue")}${config.unit ? " (" + esc(config.unit) + ")" : ""}
+        <input name="value" type="number" min="${esc(config.min)}" max="${esc(config.max)}" value="${esc(config.value)}" required autofocus>
+        <small>${esc(range)}</small></label>`;
+      if (config.appliesToNewJobs) {
+        formDialog({
+          title, description: config.display, fields: field,
+          submitLabel: t("preview"),
+          reload: false,
+          onSubmit: async (form) => {
+            const value = Number(form.get("value")) * config.scale;
+            return { value, impact: await retentionImpact(config.key, value) };
+          },
+          afterSuccess: ({ value, impact }) => confirmRetention(config, impact, value),
+        });
+        return;
+      }
       formDialog({
-        title: t("editSetting", { setting: config.label }),
+        title,
         description: t("currentValue2") + " " + config.display,
-        fields: `<label>${label("newValue")}${config.unit ? " (" + esc(config.unit) + ")" : ""}
-          <input name="value" type="number" min="${esc(config.min)}" max="${esc(config.max)}" value="${esc(config.value)}" required autofocus>
-          <small>${esc(t("ownerRequiredToIncreaseLimit", { min: config.min, max: config.max, unit: config.unit }))}</small>
-        </label>
-        <label class="wide">${label("reasonForChange")}<input name="reason" required maxlength="500"></label>`,
+        fields: field + `<label class="wide">${label("reasonForChange")}<input name="reason" required maxlength="500"></label>`,
         submitLabel: t("saveSettings"),
         successMessage: t("settingsUpdated"),
         onSubmit: (form) =>
-          request("/system/config", {
-            method: "PATCH",
-            ...view.jsonBody({
-              key: config.key,
-              value: Number(form.get("value")) * config.scale,
-              reason: form.get("reason"),
-            }),
-          }),
+          setConfig(config.key, Number(form.get("value")) * config.scale, form.get("reason")),
       });
     });
-    bindAction("[data-config-reset]", (button) => {
+    bindAction("[data-config-reset]", async (button) => {
       const config = required(
         configs.find((entry) => entry.key === button.dataset.configReset),
         "runtime setting",
       );
+      if (config.appliesToNewJobs) {
+        confirmRetention(config, await retentionImpact(config.key));
+        return;
+      }
       const title = t("returnToHostDefault");
       confirmDialog({
         title,
@@ -236,11 +296,7 @@ export function createSystem(view: AdminView) {
         reason: true,
         submitLabel: title,
         successMessage: t("settingReset"),
-        onSubmit: (form) =>
-          post("/system/config/reset", {
-            key: config.key,
-            reason: formText(form, "reason").trim(),
-          }),
+        onSubmit: (form) => resetConfig(config.key, form.get("reason")),
       });
     });
     bindAction("[data-maint]", (button) => {

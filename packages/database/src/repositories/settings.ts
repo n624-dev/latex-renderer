@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { runtimeSettingKeys, type RuntimeSettingKey } from "../runtime-settings.js";
 
 export interface SettingRow {
   key: string;
@@ -23,12 +24,12 @@ export class SettingsRepository {
     return row === undefined ? fallback : (JSON.parse(row.value_json) as T);
   }
 
-  listMutable(): SettingRow[] {
+  listMutable(keys: readonly RuntimeSettingKey[] = runtimeSettingKeys): SettingRow[] {
     return this.db
       .prepare(
-        "SELECT key,value_json,updated_by,updated_at FROM system_settings WHERE key IN ('max_queue_length','max_user_storage_bytes','max_user_active_jobs','source_orphan_retention_minutes') ORDER BY key",
+        `SELECT key,value_json,updated_by,updated_at FROM system_settings WHERE key IN (${keys.map(() => "?").join(",")}) ORDER BY key`,
       )
-      .all() as unknown as SettingRow[];
+      .all(...keys) as unknown as SettingRow[];
   }
 
   upsert(

@@ -680,6 +680,7 @@ type EffectiveSetting = {
   unit: string;
   minimum: number;
   maximum: number;
+  appliesToNewJobs?: true;
 };
 const configSourceLabels = {
   database: "adminOverride",
@@ -705,16 +706,41 @@ const systemConfig = system.command("config").action(async () => {
     });
     return;
   }
-  for (const entry of effective) {
+  for (const { appliesToNewJobs, ...entry } of effective) {
     const source = humanText(configSourceLabels[entry.source]);
     process.stdout.write(
       entry.key +
         "\n  " +
         humanText("runtimeSettingSummary", { ...entry, source }) +
+        (appliesToNewJobs ? "\n  " + humanText("retentionImpact", { count: 0 }) : "") +
         "\n",
     );
   }
 });
+function configInteger(raw: string): number {
+  const value = Number(raw);
+  if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value))
+    throw new AppError("INVALID_OPTION", humanText("configIntegerRequired"), 400);
+  return value;
+}
+
+systemConfig
+  .command("preview")
+  .description(humanText("previewRetentionChange"))
+  .argument("<key>")
+  .argument("[value]", humanText("previewRetentionReset"))
+  .action(async (key: string, raw?: string) => {
+    const result = await request("GET", withQuery("/system/config/preview", {
+      key, ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
+    }));
+    if (jsonOutput()) {
+      print(result);
+      return;
+    }
+    const { currentValue, proposedValue, existingItemsChanged, unit } = asRecord(result);
+    process.stdout.write(`${key} · ${currentValue} → ${proposedValue} ${unit}\n`);
+    process.stdout.write(humanText("retentionImpact", { count: Number(existingItemsChanged) }) + "\n");
+  });
 systemConfig
   .command("set")
   .argument("<key>")
@@ -722,13 +748,7 @@ systemConfig
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
   .action(async (key: string, raw: string, options: { reason: string }) => {
-    const value = Number(raw);
-    if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value) || value < 1)
-      throw new AppError(
-        "INVALID_OPTION",
-        "The value must be a positive integer",
-        400,
-      );
+    const value = configInteger(raw);
     print(
       await request("PATCH", "/system/config", {
         key,
