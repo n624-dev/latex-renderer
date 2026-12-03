@@ -2,7 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { JobStatus, RenderEngine } from "@latex-renderer/contracts";
 import {
   ARTIFACT_AVAILABLE_SQL,
-  artifactAvailabilityCutoff,
+  artifactAvailabilityParameters,
+  jobArtifactExpirySql,
 } from "../artifact-availability.js";
 
 export interface DraftRow {
@@ -29,6 +30,15 @@ export interface DraftRenderFile extends DraftFileRow {
   size: number;
   status: string;
 }
+
+export const DRAFT_WORK_CACHE_VERSION = 4;
+
+const ELIGIBLE_PREVIEW_OBSERVATION_SQL = `EXISTS (
+  SELECT 1 FROM job_stage_observations o
+  WHERE o.job_id=j.id AND o.stage='pdf' AND o.generation=j.lease_generation
+    AND (o.work_cache_used=0 OR (o.work_cache_used=1
+      AND json_extract(o.container_sample_json, '$.draftWorkCacheVersion')=${DRAFT_WORK_CACHE_VERSION}))
+)`;
 
 export type DraftWorkCacheIdentity = {
   projectId: string;
@@ -109,11 +119,11 @@ export class DraftsRepository {
     `,
       )
       .get(
+        artifactAvailabilityParameters({ retentionHours }),
         input.userId,
         input.projectId,
         input.key,
         input.version,
-        artifactAvailabilityCutoff({ retentionHours }),
       ) as
       | { jobId: string; artifactId: string; generation: number; bytes: number }
       | undefined;
@@ -269,22 +279,22 @@ export class DraftsRepository {
     runtime: string | null,
     retentionHours: number,
   ) {
-    const cutoff = artifactAvailabilityCutoff({ retentionHours });
+    const parameters = artifactAvailabilityParameters({ retentionHours });
     const latest = this.db
       .prepare(
         `SELECT j.id AS jobId,d.draft_version AS version,j.status
       FROM job_draft_inputs d JOIN jobs j ON j.id=d.job_id
       WHERE d.project_id=? AND j.user_id=? AND d.requested_runtime IS ?
-        AND j.deleted_at IS NULL AND j.error_code IS NOT 'DRAFT_SUPERSEDED'
+        AND j.deleted_at IS NULL AND j.deletion_status='retained' AND j.error_code IS NOT 'DRAFT_SUPERSEDED'
         AND (j.status IN ('queued','validating','running')
           OR (j.status IN ('failed','timeout','canceled','rejected')
-            AND COALESCE(j.completed_at,j.updated_at)>?)
-          OR (j.status='succeeded' AND EXISTS (
+            AND ${jobArtifactExpirySql}>:artifactNow)
+          OR (j.status='succeeded' AND ${ELIGIBLE_PREVIEW_OBSERVATION_SQL} AND EXISTS (
             SELECT 1 FROM artifacts a WHERE a.job_id=j.id AND a.relative_path='result.pdf'
               AND a.type='pdf' AND ${ARTIFACT_AVAILABLE_SQL})))
       ORDER BY d.draft_version DESC,j.created_at DESC,j.rowid DESC LIMIT 1`,
       )
-      .get(projectId, userId, runtime, cutoff, cutoff) as
+      .get(parameters, projectId, userId, runtime) as
       { jobId: string; version: number; status: JobStatus } | undefined;
     const successful = this.db
       .prepare(
@@ -295,9 +305,10 @@ export class DraftsRepository {
       LEFT JOIN job_preview_documents p ON p.job_id=j.id AND p.pdf_artifact_id=a.id AND p.pdf_sha256=a.sha256
       WHERE d.project_id=? AND j.user_id=? AND j.status='succeeded'
         AND j.deleted_at IS NULL AND ${ARTIFACT_AVAILABLE_SQL}
+        AND ${ELIGIBLE_PREVIEW_OBSERVATION_SQL}
       ORDER BY d.draft_version DESC,j.completed_at DESC,j.rowid DESC LIMIT 1`,
       )
-      .get(projectId, userId, cutoff) as
+      .get(parameters, projectId, userId) as
       { jobId: string; version: number; pageCount: number | null } | undefined;
     return { latest: latest ?? null, successful: successful ?? null };
   }
@@ -309,24 +320,29 @@ export class DraftsRepository {
     engine: RenderEngine;
     manifestSha256: string;
     runtimeDigest: string;
-  }): string[] {
-    const rows = this.db
+    retentionHours: number;
+  }): string | undefined {
+    const row = this.db
       .prepare(
         `SELECT j.id FROM job_draft_inputs d JOIN jobs j ON j.id=d.job_id
+        JOIN artifacts a ON a.job_id=j.id AND a.relative_path='result.pdf'
         WHERE d.project_id=? AND j.user_id=? AND j.entrypoint=? AND j.engine=?
           AND j.source_sha256=? AND j.runtime_digest=? AND j.outputs_json='["pdf"]'
           AND j.status='succeeded'
-        ORDER BY j.completed_at DESC, j.id LIMIT 3`,
+          AND ${ELIGIBLE_PREVIEW_OBSERVATION_SQL}
+          AND ${ARTIFACT_AVAILABLE_SQL}
+        ORDER BY j.completed_at DESC, j.id LIMIT 1`,
       )
-      .all(
+      .get(
+        artifactAvailabilityParameters({ retentionHours: input.retentionHours }),
         input.projectId,
         input.userId,
         input.entrypoint,
         input.engine,
         input.manifestSha256,
         input.runtimeDigest,
-      ) as { id: string }[];
-    return rows.map(({ id }) => id);
+      ) as { id: string } | undefined;
+    return row?.id;
   }
 
   supersedeQueued(projectId: string, timestamp: string): void {

@@ -1,5 +1,6 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
+  artifactHoursForJob,
   artifactRetentionExpiresAt,
   type ArtifactRow,
 } from "@latex-renderer/database";
@@ -27,7 +28,7 @@ export class RendererJobsService {
       const item = artifactItem(id, artifact);
       (artifact.type === "preview" ? previews : artifacts).push(item);
     }
-    const { document: previewDocument, recovery } =
+    const { document: previewDocument, recovery, previewExpired } =
       this.deps.database.previews.resultMetadata(id, {
         retentionHours: this.deps.artifactRetentionHours,
       });
@@ -53,11 +54,11 @@ export class RendererJobsService {
           id,
           row.completed_at ?? row.updated_at,
         ),
-        this.deps.artifactRetentionHours,
+        artifactHoursForJob(row, this.deps.artifactRetentionHours),
       ),
       artifacts,
       previews,
-      ...(previewDocument
+      ...(previewDocument && !previewExpired
         ? { previewPageCount: previewDocument.page_count }
         : {}),
       ...(recovery && {

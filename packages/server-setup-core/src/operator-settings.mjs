@@ -2,6 +2,11 @@
 // retention inputs also keep date arithmetic within a practical range.
 const integer = (environment, fallback, unit, description, minimum = 1, maximum = Number.MAX_SAFE_INTEGER) =>
   ({ environment, default: fallback, type: "integer", unit, minimum, maximum, description });
+const renderRetention = (environment, fallback, description) => ({
+  ...integer(environment, fallback, "hours", description, 1, 876000),
+  inherits: "ARTIFACT_RETENTION_HOURS",
+  allowUnset: true,
+});
 
 export const OPERATOR_SETTINGS = Object.freeze({
   sourceTreeMaxBytes: integer("SOURCE_TREE_MAX_BYTES", 64 * 1024 ** 2, "bytes", "Total Source tree cache budget. Zero disables new fills and reuse.", 0, 1024 ** 3),
@@ -9,7 +14,13 @@ export const OPERATOR_SETTINGS = Object.freeze({
   sourceTreeTtlSeconds: integer("SOURCE_TREE_TTL_SECONDS", 21600, "seconds", "Lifetime of new Source cache entries.", 60, 86400),
   draftWorkCacheBytes: integer("DRAFT_WORK_CACHE_BYTES", 0, "bytes", "Draft work cache budget. Zero disables the cache.", 0, 256 * 1024 ** 2),
   draftPreviewSupersedeAfterSeconds: integer("DRAFT_PREVIEW_SUPERSEDE_AFTER_SECONDS", 30, "seconds", "Delay before a newer preview can supersede a running one. Zero disables this.", 0, 86400),
-  artifactRetentionHours: integer("ARTIFACT_RETENTION_HOURS", 24, "hours", "Lifetime of job artifacts. Shortening can make existing artifacts unavailable and eligible for deletion.", 1, 876000),
+  artifactRetentionHours: {
+    ...integer("ARTIFACT_RETENTION_HOURS", 24, "hours", "Legacy shared retention setting. An explicit value supplies the fallback for the split policies and caps Draft preview retention.", 1, 876000),
+    allowUnset: true,
+  },
+  renderArtifactRetentionHours: renderRetention("RENDER_ARTIFACT_RETENTION_HOURS", 168, "Artifact lifetime for newly admitted one-off render jobs."),
+  projectArtifactRetentionHours: renderRetention("PROJECT_ARTIFACT_RETENTION_HOURS", 720, "Artifact lifetime for newly admitted Project revision render jobs."),
+  sourceRetentionHours: renderRetention("SOURCE_RETENTION_HOURS", 168, "Lifetime of Source input after admission to a new one-off render job."),
   draftPreviewRetentionHours: integer("DRAFT_PREVIEW_RETENTION_HOURS", null, "hours", "Lifetime of Draft previews, capped at the artifact lifetime. Clear to inherit. Shortening can delete existing previews.", 1, 876000),
   draftPreviewKeepGenerations: integer("DRAFT_PREVIEW_KEEP_GENERATIONS", 3, "count", "Draft preview generations per project before early cleanup. Zero disables this threshold.", 0, 1000),
   draftPreviewMaxRetainedBytesPerProject: integer("DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT", 32 * 1024 ** 2, "bytes", "Draft preview bytes per project before early cleanup. Zero disables this threshold.", 0),
@@ -30,7 +41,7 @@ export const OPERATOR_SETTINGS = Object.freeze({
 export function validateOperatorSettings(settings, installed) {
   for (const [name, value] of Object.entries(settings)) {
     const field = OPERATOR_SETTINGS[name];
-    if (value === null && field.default === null) continue;
+    if (value === null && (field.default === null || field.allowUnset)) continue;
     // A snapshot can describe older values. An input can only preserve
     // a legacy value that exactly matches the installed setting.
     const legacyRetention =
@@ -75,7 +86,7 @@ export function operatorSettingsEnvironment(settings = {}) {
     ]);
 }
 
-export function operatorSettingValues(settings = {}) {
+export function operatorSettingValues(settings = {}, { preserveUnset = false } = {}) {
   return Object.fromEntries(Object.entries(OPERATOR_SETTINGS)
-    .map(([name, field]) => [name, settings[name] ?? field.default]));
+    .map(([name, field]) => [name, settings[name] ?? (preserveUnset && field.allowUnset ? null : field.default)]));
 }

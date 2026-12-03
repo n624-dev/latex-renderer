@@ -26,6 +26,7 @@ import {
   DocumentRequirementInventory,
   rendererCapabilities,
   type DocumentRequirement,
+  type RenderLogReadOptions,
   type RenderJobSummary as RemoteJobSummary,
   inlineArtifactLimit,
   type EnvironmentSearch as RemoteEnvironmentSearch,
@@ -666,6 +667,10 @@ export class RemoteRenderService {
     return this.jobs.job(identity, jobId);
   }
 
+  jobArtifacts(identity: RemoteMcpIdentity, jobId: string, relayed: boolean) {
+    return this.artifacts.jobArtifacts(identity, jobId, relayed);
+  }
+
   cancel(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {
     return this.jobs.cancel(identity, jobId);
   }
@@ -695,17 +700,15 @@ export class RemoteRenderService {
     identity: RemoteMcpIdentity,
     jobId: string,
     stage: "pdf" | "svg",
-    startByte?: number,
-    startLine?: number,
-    sha256?: string,
+    range: RenderLogReadOptions,
+    signal?: AbortSignal,
   ) {
     return this.artifacts.readRenderLog(
       identity,
       jobId,
       stage,
-      startByte,
-      startLine,
-      sha256,
+      range,
+      signal,
     );
   }
 

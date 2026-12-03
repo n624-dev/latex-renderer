@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Wordt verwijderd, is verwijderd of is verlopen | Maak zo nodig een nieuwe taak |
 
 **Bewaartermijn en bescherming van lopende downloads**
-Na `ARTIFACT_RETENTION_HOURS` (standaard 24 uur) vanaf voltooiing of, bij oude taken zonder dat tijdstip, sinds de laatste wijziging, kunnen geen downloads meer beginnen, ook als bestanden nog op opschoning wachten. Dit geldt voor de webapp, API, renderer en Remote MCP. Tijdig gestarte downloads, het ophalen van ZIP's en MCP-leesacties vernieuwen alleen tijdens de overdracht een reservering tegen verwijdering. Deze vervalt bij voltooiing of verbreken van de verbinding. Bij een abnormale onderbreking verloopt de reservering 5 minuten na de laatste vernieuwing. Mislukt de vernieuwing, dan wordt de overdracht gestopt zonder verlopen bestanden opnieuw beschikbaar te maken.
+Resultaten van nieuwe taken verlopen standaard na 7 dagen voor eenmalige renders en na 30 dagen voor renders van projectrevisies. De termijn begint bij publicatie van de PDF of valt terug op het voltooien of de laatste update van de taak. Na het verlopen van de termijn kunnen geen downloads meer beginnen, ook als bestanden nog op opschoning wachten. Dit geldt voor de webapp, API, renderer en Remote MCP. Tijdig gestarte downloads, het ophalen van ZIP's en MCP-leesacties vernieuwen alleen tijdens de overdracht een reservering tegen verwijdering. Deze vervalt bij voltooiing of verbreken van de verbinding. Bij een abnormale onderbreking verloopt de reservering 5 minuten na de laatste vernieuwing. Mislukt de vernieuwing, dan wordt de overdracht gestopt zonder verlopen bestanden opnieuw beschikbaar te maken.
 
 ## Veelvoorkomende fouten {#共通エラー}
 

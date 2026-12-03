@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Under sletting, slettet eller utløpt | Opprett en ny jobb ved behov |
 
 **Lagring og beskyttelse av aktive nedlastinger**
-Etter `ARTIFACT_RETENTION_HOURS` (normalt 24 timer) fra fullføring eller, hvis eldre jobber mangler tidspunktet, fra siste endring, kan ingen nedlasting startes selv om filer fortsatt venter på opprydding. Dette gjelder nettapp, API, renderer og Remote MCP. Nedlastinger, henting av ZIP og MCP-lesinger som starter i tide, fornyer beskyttelsen mot sletting bare mens data overføres. Den frigjøres ved fullføring eller frakobling. Ved unormalt avbrudd utløper den 5 minutter etter siste fornyelse. Mislykkes fornyelsen, avbrytes overføringen uten å gjøre utløpte filer tilgjengelige igjen.
+Resultater fra nye jobber utløper som standard etter 7 dager for engangsgjengivelse og 30 dager for gjengivelse av prosjektrevisjoner. Fristen regnes fra publisering av PDF, eller fra fullføring eller siste oppdatering av jobben. Etter utløp kan ingen nedlasting startes selv om filer fortsatt venter på opprydding. Dette gjelder nettapp, API, renderer og Remote MCP. Nedlastinger, henting av ZIP og MCP-lesinger som starter i tide, fornyer beskyttelsen mot sletting bare mens data overføres. Den frigjøres ved fullføring eller frakobling. Ved unormalt avbrudd utløper den 5 minutter etter siste fornyelse. Mislykkes fornyelsen, avbrytes overføringen uten å gjøre utløpte filer tilgjengelige igjen.
 
 ## Vanlige feil {#共通エラー}
 

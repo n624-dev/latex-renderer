@@ -29,6 +29,7 @@ describe("compile log parser", () => {
       {
         file: "main.tex",
         line: 164,
+        logLine: 1,
         message: "Paragraph ended before the command completed.",
       },
     ]);
@@ -59,17 +60,25 @@ describe("compile log parser", () => {
       {
         file: "styles/my package.sty",
         line: 7,
+        logLine: 1,
         message: "Undefined control sequence.",
       },
-      { file: "classes/custom.cls", line: 12, message: "Missing } inserted." },
+      {
+        file: "classes/custom.cls",
+        line: 12,
+        logLine: 2,
+        message: "Missing } inserted.",
+      },
       {
         file: "chapters/CHAPTER.TEX",
         line: 43,
+        logLine: 3,
         message: "Extra alignment tab.",
       },
       {
         file: "chapters/chapter..v2.tex",
         line: 8,
+        logLine: 4,
         message: "Illegal parameter number.",
       },
     ]);

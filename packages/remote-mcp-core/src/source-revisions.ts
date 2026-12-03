@@ -303,7 +303,7 @@ export class RemoteSourceRevisions {
     userId: string,
     sourceId: string,
     mutation: (root: string) => Promise<void>,
-    onReady?: (sourceId: string) => void,
+    saveProjectRevision?: (sourceId: string) => void,
   ): Promise<RemoteSourceSummary> {
     assertSourceWritable(this.database);
     const source = this.sources.resolveOwnedSource(userId, sourceId),
@@ -346,7 +346,10 @@ export class RemoteSourceRevisions {
           userId,
           archive,
           verified.paths,
-          onReady,
+          {
+            oneOffDownload: saveProjectRevision === undefined && source.one_off_download === 1,
+            ...(saveProjectRevision && { onReady: saveProjectRevision }),
+          },
         );
         return summarizeSource(this.database, revision, source.id);
       } finally {

@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Under sletning, slettet eller udløbet | Opret om nødvendigt et nyt job |
 
 **Opbevaring og beskyttelse af igangværende downloads**
-Efter `ARTIFACT_RETENTION_HOURS` (som standard 24 timer) fra afslutningen eller, for ældre job uden denne oplysning, fra sidste ændring, kan nye downloads ikke begynde, selvom filerne endnu ikke er ryddet. Det gælder for web, API, renderer og Remote MCP. Downloads, hentning af ZIP og MCP-læsninger, der begyndte i tide, fornyer kun en beskyttelse mod sletning under dataoverførslen. Den frigives ved afslutning eller afbrydelse af forbindelsen. Ved unormal afbrydelse udløber den 5 minutter efter seneste fornyelse. Mislykkes fornyelsen, standses overførslen uden at genaktivere udløbne filer.
+Resultater fra nye job udløber som standard efter 7 dage for engangsgengivelse og 30 dage for gengivelse af projektrevisioner. Fristen løber fra publiceringen af PDF'en eller fra afslutningen eller den seneste opdatering af jobbet. Efter udløb kan nye downloads ikke begynde, selvom filerne endnu ikke er ryddet. Det gælder for web, API, renderer og Remote MCP. Downloads, hentning af ZIP og MCP-læsninger, der begyndte i tide, fornyer kun en beskyttelse mod sletning under dataoverførslen. Den frigives ved afslutning eller afbrydelse af forbindelsen. Ved unormal afbrydelse udløber den 5 minutter efter seneste fornyelse. Mislykkes fornyelsen, standses overførslen uden at genaktivere udløbne filer.
 
 ## Almindelige fejl {#共通エラー}
 

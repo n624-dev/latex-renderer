@@ -472,6 +472,43 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
+  it("resets a Source retention override with the default choice", async () => {
+    const f = fixture();
+    f.current.mockReturnValue(
+      importServerSetupReview(
+        env + "ARTIFACT_RETENTION_HOURS=72\nSOURCE_RETENTION_HOURS=336\n",
+      ),
+    );
+    const printed: string[] = [];
+    let step = 0;
+    const ask = vi.fn((prompt: string) => {
+      const answers = [
+        () => "2",
+        () => {
+          const setting = printed.findLast((line) =>
+            /^\d+\. SOURCE_RETENTION_HOURS /.test(line),
+          );
+          if (!setting) throw new Error("Source retention menu item missing");
+          return setting.split(".")[0];
+        },
+        () => {
+          expect(prompt).toContain("336");
+          expect(prompt).toContain("/ default");
+          return "default";
+        },
+        () => "",
+        () => "4",
+        () => "APPLY",
+      ];
+      return Promise.resolve(answers[step++]?.() ?? "");
+    });
+    await runServerSetupCui(f.host, { ask, print: (line) => printed.push(line) });
+    expect(
+      f.preview.mock.calls[0]?.[0].operator?.sourceRetentionHours,
+    ).toBeNull();
+    expect(f.apply).toHaveBeenCalledOnce();
+  });
+
   it("accepts selected memory limits, backup reserves and Source cache limits", async () => {
     const f = fixture();
     const answers = [

@@ -82,8 +82,7 @@ export function parseCompileLog(
       if (errors.length >= 200) {
         coverage.errorsOmitted++;
       } else {
-        // A cut message includes its physical line in compile.log for recovery.
-        if (fileError.message.length > 2000) fileError.logLine = logLine;
+        fileError.logLine = logLine;
         if (activeTexPass) fileError.texPass = activeTexPass;
         bound(fileError, fileError.message);
         errors.push(fileError);

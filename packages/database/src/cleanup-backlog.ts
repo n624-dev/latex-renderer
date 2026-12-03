@@ -1,16 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import { artifactAvailabilityCutoff } from "./artifact-availability.js";
-import { sourceReferenceCountSql } from "./source-lifecycle.js";
+import { artifactAvailabilityParameters, jobArtifactExpirySql } from "./artifact-availability.js";
+import { noSourceDownloadLeaseSql, sourceExpirySql, sourceReferenceCountSql } from "./source-lifecycle.js";
 
 export const cleanupTerminalJobStatuses =
   "'succeeded','failed','timeout','canceled','rejected','expired'";
 
-const jobFinishedAtSql = `COALESCE((SELECT p.pdf_completed_at FROM job_output_stages p
-  WHERE p.job_id=j.id AND p.pdf_status='succeeded'),j.completed_at,j.updated_at)`;
-
 export const jobCleanupEligibleSql = `(
   (j.deletion_status='retained' AND j.status IN (${cleanupTerminalJobStatuses})
-   AND ${jobFinishedAtSql}<=:cutoff)
+   AND ${jobArtifactExpirySql}<=:artifactNow)
   OR (j.status='deleting' AND j.deletion_status IN ('retained','pending','deleting'))
   OR (j.deletion_status IN ('pending','deleting','retry')
       AND (j.deletion_next_attempt_at IS NULL OR j.deletion_next_attempt_at<=:now))
@@ -19,14 +16,14 @@ export const jobCleanupEligibleSql = `(
   AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
 
 export const sourceCleanupEligibleSql = `(
-  (s.deletion_status='retained' AND s.status IN ('ready','expired') AND s.expires_at<=:now)
+  (s.deletion_status='retained' AND s.status IN ('ready','expired') AND ${sourceExpirySql("s")}<=:now)
   OR (s.status='deleting' AND s.deletion_status IN ('retained','pending','deleting'))
   OR (s.deletion_status IN ('pending','deleting','retry')
       AND (s.deletion_next_attempt_at IS NULL OR s.deletion_next_attempt_at<=:now))
-) AND ${sourceReferenceCountSql("s")}=0`;
+) AND ${sourceReferenceCountSql("s")}=0 AND ${noSourceDownloadLeaseSql("s", ":now")}`;
 
 export const sourceCleanupEligibleAtSql = `CASE
-  WHEN s.deletion_status='retained' AND s.status<>'deleting' THEN s.expires_at
+  WHEN s.deletion_status='retained' AND s.status<>'deleting' THEN ${sourceExpirySql("s")}
   ELSE COALESCE(s.deletion_next_attempt_at,s.updated_at)
 END`;
 
@@ -41,7 +38,7 @@ export function readCleanupBacklog(
     .prepare(
       `SELECT COUNT(*) AS count, MIN(eligible_at) AS oldest FROM (
         SELECT CASE WHEN j.deletion_status='retained' AND j.status<>'deleting'
-          THEN unixepoch(${jobFinishedAtSql},'subsec')+:retentionSeconds
+          THEN ${jobArtifactExpirySql}
           ELSE unixepoch(COALESCE(j.deletion_next_attempt_at,j.updated_at),'subsec')
         END AS eligible_at FROM jobs j WHERE ${jobCleanupEligibleSql}
         UNION ALL
@@ -50,9 +47,8 @@ export function readCleanupBacklog(
       )`,
     )
     .get({
-      cutoff: artifactAvailabilityCutoff({ retentionHours, now }),
+      ...artifactAvailabilityParameters({ retentionHours, now }),
       now: new Date(now).toISOString(),
-      retentionSeconds: retentionHours * 3600,
     }) as { count: number; oldest: number | null };
   return {
     count: row.count,

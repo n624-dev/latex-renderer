@@ -20,9 +20,11 @@ import {
   type OwnedJobListRow,
 } from "@latex-renderer/database";
 import {
+  createLegacyRenderTicketRequestSchema,
   createProjectDraftUpdateRequestSchema,
   projectDraftOpenRequestSchema,
   projectDocumentConditionsSchema,
+  projectIdSchema as projectId,
   projectRevisionChangeSchema,
   projectRevisionIdSchema,
   renderEngineSchema,
@@ -48,8 +50,8 @@ import type { AdminDependencies, AppActor } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
 const jobId = z.string().regex(/^job_[a-f0-9]{32}$/),
+  artifactSha256 = z.string().regex(/^[a-f0-9]{64}$/).optional(),
   sourceId = z.string().regex(/^source_[a-f0-9]{32}$/),
-  projectId = z.string().regex(/^project_[a-f0-9]{32}$/),
   displayName = z.string().trim().min(1).max(200),
   filename = z
     .string()
@@ -64,6 +66,45 @@ const jobId = z.string().regex(/^job_[a-f0-9]{32}$/),
         value !== "..",
       "Filename is invalid",
     );
+
+const draftVersion = z.number().int().positive();
+export const appLocaleRequestSchema = z.strictObject({
+  locale: z.enum(displayLocales),
+});
+export const appProjectNameRequestSchema = z.strictObject({ displayName });
+export const appRenderTicketRequestSchema = z.strictObject({
+  sourceId,
+  entrypoint: z.string().min(1).max(240),
+  projectId,
+  displayName,
+  originalFilename: filename,
+  outputs: renderOutputsSchema,
+  engine: renderEngineSchema.optional(),
+});
+export const appConditionsRequestSchema = z.strictObject({
+  expectedVersion: z.number().int().nonnegative(),
+  entries: projectDocumentConditionsSchema,
+});
+export const appDraftVersionRequestSchema = z.strictObject({
+  version: draftVersion,
+});
+export const appDraftReplaceRequestSchema = appDraftVersionRequestSchema.extend(
+  {
+    revisionId: projectRevisionIdSchema,
+  },
+);
+export const appDraftTextRequestSchema = appDraftVersionRequestSchema.extend({
+  path: z.string().min(1).max(2048),
+  text: z.string(),
+});
+export const appRevisionRenderRequestSchema = z.strictObject({
+  outputs: renderOutputsSchema.unwrap().optional(),
+});
+export const appDraftSaveRequestSchema = appDraftVersionRequestSchema.extend({
+  displayName,
+  ...appRevisionRenderRequestSchema.shape,
+  ...projectRevisionChangeSchema.shape,
+});
 
 export function createAppV1Router(deps: AdminDependencies): Hono {
   const router = new Hono(),
@@ -92,6 +133,9 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     ),
     draftUpdate = createProjectDraftUpdateRequestSchema(
       (deps.maxFileCount ?? DEFAULT_RESOURCE_LIMITS.maxFileCount) * 2,
+    ),
+    sourceTicketRequest = createLegacyRenderTicketRequestSchema(
+      deps.maxUploadBytes ?? DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
     );
 
   router.get("/me", async (c) => {
@@ -115,10 +159,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
 
   router.patch("/me/locale", async (c) => {
     const actor = await requireAppActor(deps, c),
-      input = parse(
-        z.object({ locale: z.enum(displayLocales) }).strict(),
-        await readJson(c),
-      );
+      input = parse(appLocaleRequestSchema, await readJson(c));
     deps.database.transaction(() => {
       const maintenance = deps.database.settings.value<string>(
         "maintenance_mode",
@@ -202,10 +243,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       deps,
       actor,
       id,
-      c.req.param("*") || c.req.path.split("/artifacts/").at(-1) || "",
+      decodeArtifactPath(c.req.url),
       false,
       c.req.query("disposition") === "inline",
-      { range: c.req.header("Range"), ifRange: c.req.header("If-Range") },
+      {
+        range: c.req.header("Range"),
+        ifRange: c.req.header("If-Range"),
+        expectedSha256: parse(artifactSha256, c.req.query("sha256")),
+      },
     );
   });
   router.get("/jobs/:id/previews/:name", async (c) => {
@@ -218,6 +263,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       id,
       c.req.param("name"),
       c.req.raw.signal,
+      parse(artifactSha256, c.req.query("sha256")),
     );
   });
   router.post("/jobs/:id/cancel", async (c) => {
@@ -256,21 +302,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/source-tickets", async (c) => {
     const actor = await requireAppActor(deps, c),
       key = idempotencyKey(c.req.header("Idempotency-Key")),
-      input = parse(
-        z
-          .object({
-            size: z
-              .number()
-              .int()
-              .positive()
-              .max(
-                deps.maxUploadBytes ?? DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
-              ),
-            sha256: z.string().regex(/^[a-f0-9]{64}$/),
-          })
-          .strict(),
-        await readJson(c),
-      ),
+      input = parse(sourceTicketRequest, await readJson(c)),
       principal = ensureWebPrincipal(deps, actor);
     const result = await jobs.createSource(
       actor,
@@ -282,20 +314,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/render-tickets", async (c) => {
     const actor = await requireAppActor(deps, c),
       key = idempotencyKey(c.req.header("Idempotency-Key")),
-      input = parse(
-        z
-          .object({
-            sourceId,
-            entrypoint: z.string().min(1).max(240),
-            projectId,
-            displayName,
-            originalFilename: filename,
-            outputs: renderOutputsSchema,
-            engine: renderEngineSchema.optional(),
-          })
-          .strict(),
-        await readJson(c),
-      );
+      input = parse(appRenderTicketRequestSchema, await readJson(c));
     const principal = ensureWebPrincipal(deps, actor),
       entrypoint = validateEntrypointPath(input.entrypoint),
       result = await jobs.createRender(
@@ -346,7 +365,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.post("/projects", async (c) => {
     const actor = await requireAppActor(deps, c),
-      input = parse(z.object({ displayName }).strict(), await readJson(c));
+      input = parse(appProjectNameRequestSchema, await readJson(c));
     return c.json(projects.create(actor, input.displayName), 201);
   });
   router.get("/projects/:id", async (c) => {
@@ -379,15 +398,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.patch("/projects/:id/document-state/conditions", async (c) => {
     const actor = await requireAppActor(deps, c);
-    const input = parse(
-      z
-        .object({
-          expectedVersion: z.number().int().nonnegative(),
-          entries: projectDocumentConditionsSchema,
-        })
-        .strict(),
-      await readJson(c),
-    );
+    const input = parse(appConditionsRequestSchema, await readJson(c));
     return c.json(
       new ProjectDocumentState(deps.database).updateConditions(
         actor,
@@ -447,15 +458,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.post("/projects/:id/draft/replace", async (c) => {
     const actor = await requireAppActor(deps, c);
-    const input = parse(
-      z
-        .object({
-          revisionId: z.string().regex(/^revision_[a-f0-9]{32}$/),
-          version: z.number().int().positive(),
-        })
-        .strict(),
-      await readJson(c),
-    );
+    const input = parse(appDraftReplaceRequestSchema, await readJson(c));
     return c.json(
       drafts.replaceFromRevision(
         actor,
@@ -485,16 +488,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.put("/projects/:id/draft/file", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(projectId, c.req.param("id")),
-      input = parse(
-        z
-          .object({
-            version: z.number().int().positive(),
-            path: z.string().min(1).max(2048),
-            text: z.string(),
-          })
-          .strict(),
-        await readJson(c),
-      );
+      input = parse(appDraftTextRequestSchema, await readJson(c));
     return c.json(
       await draftFiles.saveDraftText(
         actor,
@@ -557,10 +551,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/projects/:id/draft/preview", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(projectId, c.req.param("id")),
-      input = parse(
-        z.object({ version: z.number().int().positive() }).strict(),
-        await readJson(c),
-      ),
+      input = parse(appDraftVersionRequestSchema, await readJson(c)),
       principal = ensureWebPrincipal(deps, actor),
       result = await jobs.createDraftPreview(
         actor,
@@ -574,17 +565,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/projects/:id/draft/revisions", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(projectId, c.req.param("id")),
-      input = parse(
-        z
-          .object({
-            version: z.number().int().positive(),
-            displayName,
-            outputs: renderOutputsSchema.unwrap().optional(),
-            ...projectRevisionChangeSchema.shape,
-          })
-          .strict(),
-        await readJson(c),
-      );
+      input = parse(appDraftSaveRequestSchema, await readJson(c));
     const revision = await draftFiles.saveDraftRevision(
       actor,
       id,
@@ -614,7 +595,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.patch("/projects/:id", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(projectId, c.req.param("id")),
-      input = parse(z.object({ displayName }).strict(), await readJson(c));
+      input = parse(appProjectNameRequestSchema, await readJson(c));
     projects.rename(actor, id, input.displayName);
     return c.json({ id, displayName: input.displayName });
   });
@@ -633,10 +614,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       ),
       key = idempotencyKey(c.req.header("Idempotency-Key")),
       selected = projects.revision(actor, id, revisionId),
-      input = parse(
-        z.object({ outputs: renderOutputsSchema.unwrap().optional() }).strict(),
-        await readJson(c, true),
-      ),
+      input = parse(appRevisionRenderRequestSchema, await readJson(c, true)),
       principal = ensureWebPrincipal(deps, actor),
       result = await jobs.createRender(
         actor,
@@ -671,14 +649,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.post("/environment/packages/check", async (c) => {
     await requireAppActor(deps, c);
-    const input = parse(namesSchema, await readJson(c));
+    const input = parse(appEnvironmentNamesRequestSchema, await readJson(c));
     return c.json({
       items: await environment.checkPackages(input.names),
     });
   });
   router.get("/environment/packages/search", async (c) => {
     await requireAppActor(deps, c);
-    const input = parse(searchSchema, {
+    const input = parse(appEnvironmentSearchQuerySchema, {
       query: c.req.query("query"),
       cursor: c.req.query("cursor"),
     });
@@ -691,14 +669,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.post("/environment/fonts/check", async (c) => {
     await requireAppActor(deps, c);
-    const input = parse(namesSchema, await readJson(c));
+    const input = parse(appEnvironmentNamesRequestSchema, await readJson(c));
     return c.json({
       items: await environment.checkFonts(input.names),
     });
   });
   router.get("/environment/fonts/search", async (c) => {
     await requireAppActor(deps, c);
-    const input = parse(searchSchema, {
+    const input = parse(appEnvironmentSearchQuerySchema, {
       query: c.req.query("query"),
       cursor: c.req.query("cursor"),
     });
@@ -709,17 +687,13 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   return router;
 }
 
-const namesSchema = z
-    .object({
-      names: z.array(z.string().trim().min(1).max(200)).min(1).max(50),
-    })
-    .strict(),
-  searchSchema = z
-    .object({
-      query: z.string().trim().min(1).max(100),
-      cursor: z.string().regex(/^\d+$/).optional(),
-    })
-    .strict();
+export const appEnvironmentNamesRequestSchema = z.strictObject({
+  names: z.array(z.string().trim().min(1).max(200)).min(1).max(50),
+});
+export const appEnvironmentSearchQuerySchema = z.strictObject({
+  query: z.string().trim().min(1).max(100),
+  cursor: z.string().regex(/^\d+$/).optional(),
+});
 
 function ensureWebPrincipal(deps: AdminDependencies, actor: AppActor) {
   return deps.database.transaction(() =>
@@ -785,4 +759,28 @@ function idempotencyKey(value: string | undefined): string {
       400,
     );
   return value;
+}
+
+function decodeArtifactPath(url: string): string {
+  // Use the raw pathname so the number of decodes does not depend on Hono's router.
+  const encoded = /^\/app\/api\/v1\/jobs\/[^/]+\/artifacts\/(.*)$/.exec(
+    new URL(url).pathname,
+  )?.[1];
+  let path = "";
+  if (encoded) {
+    try {
+      path = decodeURIComponent(encoded);
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+    }
+  }
+  if (
+    !path ||
+    path.includes("..") ||
+    path.includes("\\") ||
+    path.includes("\0") ||
+    path.includes("%")
+  )
+    throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
+  return path;
 }

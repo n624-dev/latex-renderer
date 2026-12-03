@@ -9,6 +9,7 @@ import {
   ProjectDraftOperations,
   SvgRetryOperations,
   sourceRequestExpiresAt,
+  sourceRetentionDeadline,
   registerReadyRender,
   registerReservedRender,
   registerWholeRenderRetry,
@@ -156,11 +157,12 @@ export class AdminJobsService {
       ),
       retention =
         RETAINED.has(row.status) || stages?.pdf.status === "succeeded"
-          ? retentionExpiresAt(this.deps, terminalAt)
+          ? retentionExpiresAt(this.deps, row, terminalAt)
           : null,
       available =
         retention !== null &&
         Date.parse(retention) > Date.now() &&
+        row.deletion_status === "retained" &&
         !["expired", "deleting", "deleted"].includes(row.status),
       artifacts = available
         ? this.deps.database.artifacts.listDownloadable(id, {
@@ -188,7 +190,7 @@ export class AdminJobsService {
             : null,
       };
     };
-    const { document: previewDocument, recovery } =
+    const { document: previewDocument, recovery, previewExpired } =
       this.deps.database.previews.resultMetadata(id, {
         retentionHours: this.deps.artifactRetentionHours ?? 24,
       });
@@ -231,7 +233,7 @@ export class AdminJobsService {
       previews: artifacts
         .filter((artifact) => artifact.type === "preview")
         .map(item),
-      ...(previewDocument
+      ...(previewDocument && !previewExpired
         ? { preview_page_count: previewDocument.page_count }
         : {}),
       ...(recovery && {
@@ -527,6 +529,7 @@ export class AdminJobsService {
       input.sha256,
       input.size,
       nowIso(),
+      { oneOffDownload: true },
     );
     await this.requireAvailableSourceEngine(
       actor,
@@ -583,7 +586,7 @@ export class AdminJobsService {
         value: {
           sourceId: ready.id,
           uploadRequired: false,
-          expiresAt: ready.expires_at,
+          expiresAt: sourceRetentionDeadline(ready),
         },
       };
     }
@@ -1118,7 +1121,7 @@ export class AdminJobsService {
     if (source === undefined)
       throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
     if (
-      source.expires_at <= nowIso() &&
+      sourceRetentionDeadline(source) <= nowIso() &&
       this.deps.database.sources.getOwnedReady(
         sourceId,
         identity.user_id,
@@ -1131,7 +1134,9 @@ export class AdminJobsService {
         410,
       );
     if (source.status === "ready")
-      return { sourceId, uploadRequired: false, expiresAt: source.expires_at };
+      return {
+        sourceId, uploadRequired: false, expiresAt: sourceRetentionDeadline(source),
+      };
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",
@@ -1306,12 +1311,19 @@ export class AdminJobsService {
   }
 
   private assertJobAccessAvailable(row: JobRow): void {
-    if (["deleted", "deleting", "expired"].includes(row.status))
+    if (
+      row.deletion_status !== "retained" ||
+      ["deleted", "deleting", "expired"].includes(row.status)
+    )
       throw new AppError("JOB_UNAVAILABLE", "Job is no longer available", 410);
     if (
       RETAINED.has(row.status) &&
       Date.parse(
-        retentionExpiresAt(this.deps, row.completed_at ?? row.updated_at),
+        retentionExpiresAt(
+          this.deps,
+          row,
+          this.deps.database.outputStages.retentionStart(row.id, row.completed_at ?? row.updated_at),
+        ),
       ) <= Date.now()
     )
       throw new AppError(

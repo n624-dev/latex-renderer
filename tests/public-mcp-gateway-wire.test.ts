@@ -56,6 +56,7 @@ import { createRemoteMcpApp } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
 import { assertCompleteWireCatalog } from "../apps/remote-mcp/testing/catalog.js";
+import { previewPng } from "./fixtures/preview-png.js";
 
 const key = Buffer.alloc(32, 10);
 const origin = "https://gateway.example.com";
@@ -148,6 +149,7 @@ function catalogFixture(
   store: SqliteConnectionStore,
   transport?: DispatchTransport,
   maxSourceBytes = 20 * 1024 ** 2,
+  maxResponseBytes = 24 * 1024 ** 2,
 ) {
   const scopes = [
     "mcp:read",
@@ -175,6 +177,7 @@ function catalogFixture(
     ),
     references,
     maxRequestBytes: 1024 * 1024,
+    maxResponseBytes,
     maxSourceBytes,
     transport: (id) => store.transport(id),
   });
@@ -637,6 +640,7 @@ describe("public gateway wire", () => {
       });
       const mcp = createPublicMcp({
         version: "test", tokens, dispatch, references, maxRequestBytes: 8192,
+        maxResponseBytes: 8192,
         maxSourceBytes: 4096, transport: (id) => store.transport(id), uploads,
       });
       const bytes = sourceLimitZip(4);
@@ -1620,7 +1624,7 @@ describe("public gateway wire", () => {
 
       database.raw
         .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
-        .run(new Date(Date.now() - 24 * 3_600_000).toISOString(), job.id);
+        .run(new Date(Date.now() - 168 * 3_600_000).toISOString(), job.id);
       const expired = {
         page: 1,
         state: "expired",
@@ -1901,7 +1905,7 @@ describe("public gateway wire", () => {
                   id: jobId,
                   webResultUrl: "https://private.example.com/result",
                   artifacts: [
-                    { relativePath: target.path, sha256: target.sha256 },
+                    { relativePath: target.path, sha256: target.sha256, size: 42 },
                   ],
                 },
               },
@@ -1919,6 +1923,7 @@ describe("public gateway wire", () => {
         dispatch: new RendererDispatch(store, { https, agent }, 2),
         references,
         maxRequestBytes: 1024 * 1024,
+        maxResponseBytes: 24 * 1024 ** 2,
         maxSourceBytes: 20 * 1024 * 1024,
         transport: (id) => store.transport(id),
         download: (_owner, file) =>
@@ -2023,6 +2028,57 @@ describe("public gateway wire", () => {
     }
   });
 
+  it.each([
+    { label: "legacy descriptor for a 20 MiB PDF", mib: 20, confirmed: false, readable: false },
+    { label: "legacy descriptor for a small PDF", mib: 1, confirmed: false, readable: false },
+    { label: "base64 exceeding the gateway limit", mib: 7, confirmed: true, readable: false },
+    { label: "base64 filling the limit before framing", mib: 6, confirmed: true, readable: false },
+    { label: "base64 fitting both limits", mib: 5, confirmed: true, readable: true },
+  ])("reports MCP resource availability for $label", async ({ mib, confirmed, readable }) => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const fixture = catalogFixture(
+        store,
+        () => Promise.resolve({
+          result: {
+            structuredContent: {
+              success: true,
+              result: {
+                job: {
+                  id: jobId,
+                  artifacts: [{
+                    relativePath: target.path,
+                    mimeType: "application/pdf",
+                    size: mib * 1024 ** 2,
+                    resourceUri: `latex-renderer://jobs/${jobId}/output.pdf`,
+                    ...(confirmed ? {
+                      inlineMaxBytes: 16 * 1024 ** 2,
+                      deliveryModes: ["mcp_resource"],
+                    } : {}),
+                  }],
+                },
+              },
+            },
+          },
+        }),
+        20 * 1024 ** 2,
+        8 * 1024 ** 2,
+      );
+      const reply = await fixture.call("get_render_artifacts", {
+        jobId: fixture.seal(jobId),
+      });
+      expect(reply.result.structuredContent.result?.job).toMatchObject({
+        artifacts: [{
+          resourceUri: expect.stringMatching(/^latex-renderer:\/\/relay\//) as unknown,
+          deliveryModes: readable ? ["mcp_resource"] : [],
+        }],
+      });
+      expect(fixture.forward).toHaveBeenCalledOnce();
+    } finally {
+      store.close();
+    }
+  });
+
   it.each([undefined, 75_000])("serves ranges and expires download URLs with a lifetime override of %s", async (lifetimeMs) => {
     const store = new SqliteConnectionStore(":memory:");
     try {
@@ -2116,9 +2172,11 @@ describe("public gateway wire", () => {
         const sourceBytes = Buffer.alloc(40, 1);
         const manifestBytes = Buffer.from('{"manifest":"fixture"}');
         const reportBytes = Buffer.from('{"report":"fixture"}');
+        const paddedPreviewPath = "previews/page-01.png";
         let reportSize = reportBytes.length;
         let productionSupported = true;
         let evidenceStale = false;
+        let legacyRenderer = false;
         const downloads = createDownloads({
           origin,
           references,
@@ -2143,13 +2201,17 @@ describe("public gateway wire", () => {
                   ? requested.filename === "production-manifest.json"
                     ? manifestBytes
                     : reportBytes
-                  : pdf;
+                  : requested.path === paddedPreviewPath
+                    ? previewPng
+                    : pdf;
             const mimeType =
               requested.kind === "source"
                 ? "application/zip"
                 : requested.kind === "production"
                   ? "application/json"
-                  : "application/pdf";
+                  : requested.path === paddedPreviewPath
+                    ? "image/png"
+                    : "application/pdf";
             return Promise.resolve({
               sha256: createHash("sha256").update(bytes).digest("hex"),
               mimeType,
@@ -2159,11 +2221,29 @@ describe("public gateway wire", () => {
             });
           },
         });
+        const finishedAt = new Date(now).toISOString();
+        const expiresAt = new Date(now + 3_600_000).toISOString();
         const preview = {
+          type: "preview",
           relativePath: "previews/page-1.png",
+          filename: "page.png",
           sha256: "c".repeat(64),
           mimeType: "image/png",
           size: 44,
+          pageCount: null,
+          inlineMaxBytes: 64,
+          resourceUri: `latex-renderer://jobs/${jobId}/preview/1`,
+          deliveryModes: ["mcp_resource"],
+          protectedFallback: undefined,
+        };
+        const paddedPreview = {
+          ...preview,
+          relativePath: paddedPreviewPath,
+          filename: "page-01.png",
+          sha256: createHash("sha256").update(previewPng).digest("hex"),
+          size: previewPng.length,
+          inlineMaxBytes: previewPng.length - 1,
+          deliveryModes: [],
         };
         const sourceZip = {
           sha256: createHash("sha256").update(sourceBytes).digest("hex"),
@@ -2185,6 +2265,36 @@ describe("public gateway wire", () => {
         });
         const projectId = `project_${"a".repeat(32)}`;
         const revisionId = `revision_${"b".repeat(32)}`;
+        const artifacts = [
+          paddedPreview,
+          ...Array.from({ length: 10 }, (_, index) => ({
+            ...preview,
+            relativePath: `previews/page-${index + 2}.png`,
+          })),
+          {
+            ...preview,
+            relativePath: "previews/page-12.png",
+            filename: "page-12.png",
+            size: 1025,
+            deliveryModes: [],
+          },
+          {
+            type: "pdf",
+            relativePath: target.path,
+            filename: "result.pdf",
+            sha256: target.sha256,
+            mimeType: "application/pdf",
+            size: pdf.length,
+            pageCount: 1,
+            inlineMaxBytes: pdf.length - 1,
+            deliveryModes: [],
+            resourceUri: `latex-renderer://jobs/${jobId}/output.pdf`,
+            protectedFallback: {
+              url: "https://private.example.com/pdf",
+              access: "renderer_sign_in",
+            },
+          },
+        ];
         const forward: DispatchTransport = ({ operation }) => {
           if (operation.method === "resources/read")
             return Promise.resolve({
@@ -2194,6 +2304,7 @@ describe("public gateway wire", () => {
             result: {
               structuredContent: {
                 success: true,
+                operation: operation.name,
                 result:
                   operation.name === "get_project_revision_downloads"
                     ? {
@@ -2229,19 +2340,41 @@ describe("public gateway wire", () => {
                     : {
                         job: {
                           id: jobId,
+                          status: "succeeded",
+                          engine: "lualatex",
+                          runtimeDigest: null,
+                          rendererVersion: "test",
+                          sourceId: `source_${"c".repeat(32)}`,
+                          projectRevisionId: revisionId,
+                          entrypoint: "main.tex",
+                          outputs: ["pdf"],
+                          createdAt: finishedAt,
+                          updatedAt: finishedAt,
+                          queuedAt: null,
+                          startedAt: null,
+                          finishedAt,
+                          retentionExpiresAt: expiresAt,
+                          exitCode: 0,
+                          retryOf: null,
+                          errorCode: null,
+                          errorMessage: null,
+                          previewAvailable: true,
+                          previewPages: [1],
                           webResultUrl: "https://private.example.com/pdf",
-                          artifacts: [
-                            ...Array.from({ length: 11 }, (_, index) => ({
-                              ...preview,
-                              relativePath: `previews/page-${index + 1}.png`,
-                            })),
-                            {
-                              relativePath: target.path,
-                              sha256: target.sha256,
-                              mimeType: "application/pdf",
-                              size: pdf.length,
-                            },
-                          ],
+                          artifacts: artifacts.map(
+                            ({ inlineMaxBytes, deliveryModes, protectedFallback, ...file }) =>
+                              legacyRenderer
+                                ? file
+                                : {
+                                    ...file,
+                                    availability: "available",
+                                    expiresAt,
+                                    inlineMaxBytes,
+                                    deliveryModes,
+                                    protectedFallback,
+                                  },
+                          ),
+                          ...(legacyRenderer ? {} : { unavailableArtifacts: [] }),
                         },
                       },
               },
@@ -2258,6 +2391,7 @@ describe("public gateway wire", () => {
             2,
           ),
           maxRequestBytes: 1024 * 1024,
+          maxResponseBytes: 24 * 1024 ** 2,
           maxSourceBytes: 1024,
           maxDownloadBytes: 1024,
           transport: (id) => store.transport(id),
@@ -2271,6 +2405,14 @@ describe("public gateway wire", () => {
           name: "get_render_artifacts",
           arguments: { jobId: references.seal(auth, "object", jobId) },
         };
+        const { result: catalog } = await publicRequest<{
+          result: { tools: { name: string; outputSchema?: object }[] };
+        }>(mcp, token, "tools/list", {});
+        const schema = catalog.tools.find(({ name }) => name === params.name)?.outputSchema;
+        if (!schema) throw new Error("Missing artifact output schema");
+        const ajv = new Ajv2020({ strictSchema: true, strictTypes: false });
+        addFormats.default(ajv);
+        const validateInventory = ajv.compile(schema);
         async function modern<T>(
           method: string,
           params: object,
@@ -2331,6 +2473,10 @@ describe("public gateway wire", () => {
           download: {},
         });
         expect(native).toMatchObject({ result: { resultType: "complete" } });
+        expect(
+          validateInventory(native.result.structuredContent),
+          ajv.errorsText(validateInventory.errors),
+        ).toBe(true);
         const filesOffered = native.result._meta[files]?.downloads ?? [];
         expect(filesOffered).toHaveLength(10);
         expect(filesOffered.slice(0, 2)).toMatchObject([
@@ -2344,14 +2490,34 @@ describe("public gateway wire", () => {
             },
             credentials: "omit",
           },
-          { name: "page-1.png", mimeType: "image/png", size: 44 },
+          { name: "page-01.png", mimeType: "image/png", size: previewPng.length },
         ]);
         const url = firstNativeUrl(native);
         expect(new URL(url).origin).toBe(origin);
         expect(JSON.stringify(native.result.structuredContent)).not.toContain(
-          "/downloads/",
+          `${origin}/downloads/`,
         );
         expect(JSON.stringify(native)).not.toContain("private.example.com");
+        const nativeInventory = native.result.structuredContent.result?.job;
+        if (!isRecord(nativeInventory) || !Array.isArray(nativeInventory.artifacts))
+          throw new Error("Missing render artifact inventory");
+        expect(nativeInventory.artifacts[0]).toMatchObject({
+          deliveryModes: ["protected_web_download", "native_file_download"],
+        });
+        expect(nativeInventory.artifacts[1]).toMatchObject({
+          deliveryModes: ["mcp_resource", "protected_web_download", "native_file_download"],
+        });
+        expect(nativeInventory.artifacts[10]).toMatchObject({
+          deliveryModes: ["mcp_resource", "protected_web_download"],
+        });
+        expect(nativeInventory.artifacts[11]).toMatchObject({
+          deliveryModes: [], fallbackUnavailableReason: "gateway_size_limit",
+        });
+        expect(nativeInventory.artifacts[11]).not.toHaveProperty("protectedFallback");
+        expect(nativeInventory.artifacts[12]).toMatchObject({
+          deliveryModes: ["protected_web_download", "native_file_download"],
+          protectedFallback: { access: "gateway_approved_browser", renewWith: "get_render_artifacts" },
+        });
         const partial = await downloads.handle(
           new Request(url, { headers: { Range: "bytes=0-3" } }),
         );
@@ -2360,6 +2526,12 @@ describe("public gateway wire", () => {
         expect(await (await downloads.handle(new Request(url)))?.text()).toBe(
           pdf.toString(),
         );
+        const nativePreview = filesOffered[1];
+        if (!nativePreview) throw new Error("Missing native preview URL");
+        const downloadedPreview = await downloads.handle(new Request(nativePreview.url));
+        if (!downloadedPreview) throw new Error("Missing native preview response");
+        expect(downloadedPreview.status).toBe(200);
+        expect(Buffer.from(await downloadedPreview.arrayBuffer())).toEqual(previewPng);
 
         const revisionParams = {
           name: "get_project_revision_downloads",
@@ -2556,6 +2728,7 @@ describe("public gateway wire", () => {
           }
           productionSupported = true;
         }
+        legacyRenderer = true;
         const legacy = await publicRequest<ToolReply>(
           mcp,
           token,
@@ -2564,6 +2737,46 @@ describe("public gateway wire", () => {
         );
         expect(JSON.stringify(legacy)).toContain("/downloads/");
         expect(JSON.stringify(legacy)).not.toContain(files);
+        expect(
+          validateInventory(legacy.result.structuredContent),
+          ajv.errorsText(validateInventory.errors),
+        ).toBe(true);
+        const legacyInventory = legacy.result.structuredContent.result?.job;
+        if (!isRecord(legacyInventory) || !Array.isArray(legacyInventory.artifacts))
+          throw new Error("Missing render artifact inventory");
+        expect(legacyInventory.unavailableArtifacts).toEqual([]);
+        const legacyPdf: unknown = legacyInventory.artifacts[12];
+        expect(legacyPdf).toMatchObject({
+          availability: "available",
+          expiresAt,
+          inlineMaxBytes: null,
+          deliveryModes: ["gateway_download", "protected_web_download"],
+        });
+        if (!isRecord(legacyPdf) || !isRecord(legacyPdf.protectedFallback) ||
+            typeof legacyPdf.protectedFallback.url !== "string")
+          throw new Error("Missing PDF fallback");
+        const pdfFallback = legacyPdf.protectedFallback.url;
+        expect(legacy.result.content.some(({ text }) => text?.includes(pdfFallback))).toBe(true);
+        expect((await downloads.handle(new Request(pdfFallback)))?.status).toBe(404);
+        const browserPdf = await downloads.handle(new Request(pdfFallback, { headers: { Cookie: cookie } }));
+        expect(browserPdf?.status).toBe(200);
+        expect(await browserPdf?.text()).toBe(pdf.toString());
+        browserUrls.push(pdfFallback);
+        const legacyPreview: unknown = legacyInventory.artifacts[0];
+        expect(legacyPreview).toMatchObject({
+          deliveryModes: ["gateway_download", "protected_web_download"],
+          relativePath: paddedPreviewPath,
+        });
+        if (!isRecord(legacyPreview) || !isRecord(legacyPreview.protectedFallback) ||
+            typeof legacyPreview.protectedFallback.url !== "string")
+          throw new Error("Missing padded preview fallback");
+        const previewFallback = legacyPreview.protectedFallback.url;
+        expect((await downloads.handle(new Request(previewFallback)))?.status).toBe(404);
+        const browserPreview = await downloads.handle(new Request(previewFallback, { headers: { Cookie: cookie } }));
+        if (!browserPreview) throw new Error("Missing browser preview response");
+        expect(browserPreview.status).toBe(200);
+        expect(Buffer.from(await browserPreview.arrayBuffer())).toEqual(previewPng);
+        browserUrls.push(previewFallback);
         for (const extension of [
           undefined,
           { download: {}, revision: "unknown" },

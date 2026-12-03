@@ -397,10 +397,13 @@ describe("administrator Web render jobs", () => {
     database.raw
       .prepare("UPDATE users SET role='owner' WHERE id='user_owner'")
       .run();
+    const retentionHours = database.jobs.get(sourceJobValue.jobId)
+      ?.artifact_retention_hours;
+    if (retentionHours == null) throw new Error("Missing job retention policy");
     database.raw
       .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
       .run(
-        new Date(Date.now() - 48 * 3600_000).toISOString(),
+        new Date(Date.now() - (retentionHours + 1) * 3_600_000).toISOString(),
         sourceJobValue.jobId,
       );
     expect((await renew()).status).toBe(410);

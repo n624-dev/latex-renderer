@@ -300,7 +300,7 @@ describe("immutable shared Sources", () => {
     "rejected",
     "deleting",
   ])(
-    "keeps an orphan-expired Source reusable while a %s Job retains it",
+    "keeps an orphan-expired Source reusable while a legacy %s Job retains it",
     async (status) => {
       const { database, actor, sourceService, renderService } = await fixture();
       const input = { size: 1, sha256: "a".repeat(64) };
@@ -321,11 +321,11 @@ describe("immutable shared Sources", () => {
         "retained-first-job-123456",
       );
       database.raw
-        .prepare("UPDATE jobs SET status=? WHERE id=?")
+        .prepare("UPDATE jobs SET status=?,source_retention_hours=NULL WHERE id=?")
         .run(status, first.value.jobId);
       database.raw
         .prepare(
-          "UPDATE sources SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?",
+          "UPDATE sources SET expires_at='2000-01-01T00:00:00.000Z',render_retained_until=NULL WHERE id=?",
         )
         .run(sourceId);
       const now = new Date().toISOString();
@@ -450,10 +450,15 @@ describe("immutable shared Sources", () => {
           actor.userId,
           new Date().toISOString(),
         );
-      else
+      else {
         database.raw
           .prepare("UPDATE jobs SET status='deleted' WHERE source_id=?")
           .run(sourceId);
+        expect((await sourceService.create(actor, input, key)).value.sourceId).toBe(sourceId);
+        database.raw
+          .prepare("UPDATE sources SET render_retained_until=?,expires_at='2099-01-01T00:00:00.000Z' WHERE id=?")
+          .run(new Date().toISOString(), sourceId);
+      }
       await expect(
         sourceService.create(actor, input, key),
       ).rejects.toMatchObject({

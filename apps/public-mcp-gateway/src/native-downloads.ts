@@ -75,13 +75,13 @@ export function withNativeDownloads(
       const selected = new Set(downloads.map(({ url }) => url));
       const restore = links.map(({ file, url }) => {
         const { downloadUrl, deliveryModes } = file;
-        if (selected.has(url) && Array.isArray(deliveryModes))
+        if (Array.isArray(deliveryModes))
           file.deliveryModes = [
             ...deliveryModes.filter(
               (mode): mode is string =>
                 typeof mode === "string" && mode !== "gateway_download",
             ),
-            "native_file_download",
+            ...(selected.has(url) ? ["native_file_download"] : []),
           ];
         return { file, downloadUrl, deliveryModes };
       });

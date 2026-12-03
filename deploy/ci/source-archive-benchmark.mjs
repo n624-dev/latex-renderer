@@ -482,6 +482,7 @@ async function measureReuse(load, project, root, count) {
           userId,
           draftPath,
           paths,
+          { oneOffDownload: false },
         );
         return { web, cli, cliZipUploadBytes, mcp, remoteSource, saved };
       },
@@ -525,7 +526,9 @@ async function measureReuse(load, project, root, count) {
           assert.equal(storedSourceCount, stored.size);
           assert.equal(
             storedSourceCount,
-            new Set(Object.values(archives).map(({ sha256 }) => sha256)).size,
+            new Set(Object.entries(archives).map(([producer, { sha256 }]) =>
+              `${producer === "draft-stream" ? "project" : "one-off"}:${sha256}`,
+            )).size,
           );
           assert.equal(accountedStorageBytes, storedZipBytes);
           const result = {

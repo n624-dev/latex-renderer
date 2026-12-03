@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { lstatSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { Command } from "commander";
 import {
   ApiKeyService,
@@ -8,7 +9,10 @@ import {
   normalizeLoginName,
   parseAuthMode,
 } from "@latex-renderer/auth";
-import { RendererDatabase } from "@latex-renderer/database";
+import {
+  legacyArtifactRetentionHours,
+  RendererDatabase,
+} from "@latex-renderer/database";
 import {
   AppError,
   boundedIntegerEnvironment,
@@ -37,6 +41,14 @@ if (
   (allowedGid === undefined || !processGroups.includes(allowedGid))
 )
   throw new Error("Must run as root or a configured recovery group member");
+const rendererEnvironmentFile = process.env.RENDERER_ENV_FILE;
+if (rendererEnvironmentFile !== undefined) {
+  const installed = parseEnv(readFileSync(rendererEnvironmentFile, "utf8"));
+  // The release deployer can be the first process to migrate the database.
+  process.env.ARTIFACT_RETENTION_HOURS = String(
+    legacyArtifactRetentionHours(installed),
+  );
+}
 const database = new RendererDatabase(required("DATABASE_PATH"));
 database.migrate();
 function apiKeys() {

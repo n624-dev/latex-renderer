@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Em exclusão, excluído ou expirado | Criar outro, se necessário |
 
 **Retenção e proteção dos downloads em andamento**
-Transcorrido `ARTIFACT_RETENTION_HOURS` (24 horas por padrão) desde a conclusão ou, em trabalhos antigos sem essa informação, desde a última atualização, novos downloads são rejeitados mesmo que ainda haja arquivos aguardando limpeza. Isso se aplica à web, à API, ao renderizador e ao Remote MCP. Downloads, recuperações de ZIP e leituras MCP iniciados dentro do prazo renovam a proteção contra exclusão somente enquanto há transferência de dados. A proteção é liberada ao concluir ou desconectar. Se a transferência terminar de modo anormal, a proteção expira 5 minutos após a última renovação. Se a renovação falhar, a transferência é cancelada sem reativar arquivos expirados.
+Os resultados de novos trabalhos expiram por padrão após 7 dias para renderizações avulsas e após 30 dias para renderizações de revisões de projeto. O prazo começa com a publicação do PDF ou, na falta desse registro, com a conclusão ou a última atualização do trabalho. Após o vencimento, novos downloads são rejeitados mesmo que ainda haja arquivos aguardando limpeza. Isso se aplica à web, à API, ao renderizador e ao Remote MCP. Downloads, recuperações de ZIP e leituras MCP iniciados dentro do prazo renovam a proteção contra exclusão somente enquanto há transferência de dados. A proteção é liberada ao concluir ou desconectar. Se a transferência terminar de modo anormal, a proteção expira 5 minutos após a última renovação. Se a renovação falhar, a transferência é cancelada sem reativar arquivos expirados.
 
 ## Erros frequentes {#共通エラー}
 

@@ -3,10 +3,12 @@ info:
   title: LaTeX Renderer Browser App API
   version: 1.0.0
   description: >-
-    Same-origin responses for the signed-in browser application. Cloudflare
+    Same-origin API for the signed-in browser application. Cloudflare
     deployments also accept a verified Access assertion on reads.
     Mutations require the exact application Origin and an X-CSRF-Token
     matching both the CSRF cookie and the token bound to the session.
+    JSON requests are limited to 64 KiB. The Draft file content stream has
+    its own size limit.
 servers:
   - url: /app/api/v1
 security: [{ browserSession: [] }, { cloudflareAccess: [] }]
@@ -18,34 +20,46 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /environment/fonts/check:
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EnvironmentNamesRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { $ref: "gateway.openapi.yaml#/components/schemas/AvailabilityItems" } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/fonts/search:
     get:
+      parameters: [{ $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/packages/check:
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EnvironmentNamesRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { $ref: "gateway.openapi.yaml#/components/schemas/AvailabilityItems" } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/packages/search:
     get:
+      parameters: [{ $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs:
     get:
+      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/Job" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     delete:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "204": { $ref: "#/components/responses/Deleted" }
@@ -55,51 +69,61 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobDetail" } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/access-ticket:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/archive:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     get:
       responses:
         "200": { $ref: "#/components/responses/Zip" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/artifacts/{path}:
-    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/path" }]
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/path" }]
     get:
+      parameters:
+        - { $ref: "#/components/parameters/artifactDisposition" }
+        - { $ref: "#/components/parameters/range" }
+        - { $ref: "#/components/parameters/ifRange" }
+        - { $ref: "#/components/parameters/expectedArtifactDigest" }
       responses:
         "200": { $ref: "#/components/responses/Artifact" }
         "206": { $ref: "#/components/responses/PartialArtifact" }
         "416": { $ref: "#/components/responses/RangeUnsatisfied" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/cancel:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "202": { description: Accepted, content: { application/json: { schema: { type: object, required: [id, cancelRequestedAt], properties: { id: { type: string }, cancelRequestedAt: { type: string, format: date-time } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/previews/{name}:
-    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/name" }]
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/name" }]
     get:
+      parameters: [{ $ref: "#/components/parameters/expectedArtifactDigest" }]
       responses:
         "200": { $ref: "#/components/responses/Preview" }
         "503": { $ref: "#/components/responses/PreviewPending" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/retry:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/idempotencyKey" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" }, { type: object, required: [retryOfJobId], properties: { retryOfJobId: { type: string } } }] } } } }
         "202": { description: Accepted, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" }, { type: object, required: [retryOfJobId], properties: { retryOfJobId: { type: string } } }] } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/retry-svg:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/idempotencyKey" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" } } } }
@@ -107,44 +131,60 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /me:
     get:
+      parameters: [{ $ref: "#/components/parameters/locale" }, { $ref: "#/components/parameters/acceptLanguage" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
         "401": { $ref: "#/components/responses/Error", description: Browser authentication required }
         default: { $ref: "#/components/responses/Error" }
   /me/locale:
     patch:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SetLocaleRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [displayLocale], properties: { displayLocale: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects:
     get:
+      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectPage" } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProjectNameRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "201": { description: Created, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     delete:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "204": { $ref: "#/components/responses/Deleted" }
         default: { $ref: "#/components/responses/Error" }
     get:
+      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDetail" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProjectNameRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, displayName], properties: { id: { type: string }, displayName: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/storage-usage:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       summary: Read logical Project storage and account quota as the Project owner
       responses:
@@ -157,54 +197,89 @@ paths:
         "404": { $ref: "#/components/responses/Error", description: Project not found }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/document-state:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/DocumentState" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/document-state/conditions:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     patch:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/UpdateDocumentConditionsRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/UpdatedConditions" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       responses:
         "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/Draft" }, { type: "null" }] } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DraftUpdateRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        description: An empty body is interpreted as an empty JSON object.
+        content: { application/json: { schema: { $ref: "#/components/schemas/DraftOpenRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft/file:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
+      parameters: [{ $ref: "#/components/parameters/filePath" }, { $ref: "#/components/parameters/draftVersion" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [path, version, text], properties: { path: { type: string }, version: { type: integer, minimum: 0 }, text: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
     put:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DraftTextRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft/file/content:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     put:
+      parameters:
+        - { $ref: "#/components/parameters/origin" }
+        - { $ref: "#/components/parameters/filePath" }
+        - { $ref: "#/components/parameters/draftVersion" }
+        - { $ref: "#/components/parameters/fileSize" }
+        - { $ref: "#/components/parameters/contentLength" }
+      requestBody:
+        description: >-
+          Raw file bytes. Send Content-Type exactly as application/octet-stream
+          or text/plain; charset=utf-8. An absent body is an empty file when size is zero.
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+          "text/plain; charset=utf-8":
+            schema: { type: string }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
+        "400": { $ref: "#/components/responses/Error", description: Invalid parameters or Content-Length mismatch }
+        "413": { $ref: "#/components/responses/Error", description: Upload limit or declared file size exceeded }
+        "415": { $ref: "#/components/responses/Error", description: Unsupported Content-Type }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft/preview:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [latest, successful],
@@ -214,63 +289,86 @@ paths:
            pageCount: { type: [integer, "null"], minimum: 0 } } }, { type: "null" }] } } } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          description: Replay identical requests for 24 hours. The key remains reserved for seven days.
-          schema: { type: string, minLength: 16, maxLength: 200 }
+      parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/draftIdempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DraftVersionRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [jobId, version, reused], properties: { jobId: { type: string }, version: { type: integer, minimum: 0 }, reused: { const: true } } } } } }
         "202": { description: Accepted, content: { application/json: { schema: { type: object, required: [jobId, version, reused], properties: { jobId: { type: string }, version: { type: integer, minimum: 0 }, reused: { const: false } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft/replace:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DraftReplaceRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft/revisions:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     post:
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          description: Replay identical requests for 24 hours. The key remains reserved for seven days.
-          schema: { type: string, minLength: 16, maxLength: 200 }
+      parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/draftIdempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DraftSaveRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [revisionId], properties: { revisionId: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/jobs:
-    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }]
     get:
+      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectJobsPage" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/jobs/{jobId}/bundle.zip:
-    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }, { $ref: "#/components/parameters/jobId" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }, { $ref: "#/components/parameters/jobId" }]
     get:
+      parameters:
+        - { $ref: "#/components/parameters/pdfSha256" }
+        - { $ref: "#/components/parameters/manifestSha256" }
+        - { $ref: "#/components/parameters/reportSha256" }
       responses:
         "200": { $ref: "#/components/responses/Zip" }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/render:
-    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }]
     post:
+      description: >-
+        After the 24-hour replay window, check the revision's job list at
+        GET /projects/{id}/revisions/{revisionId}/jobs before resubmitting.
+        Reusing the key after expiry can enqueue another Job.
+      parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/idempotencyKey" }]
+      requestBody:
+        description: An empty body is interpreted as an empty JSON object.
+        content: { application/json: { schema: { $ref: "#/components/schemas/RevisionRenderRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/source.zip:
-    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }]
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }]
     get:
       responses:
         "200": { $ref: "#/components/responses/Zip" }
         default: { $ref: "#/components/responses/Error" }
   /render-tickets:
     post:
+      description: >-
+        After the 24-hour replay window, check the Project for the revision
+        and its job list before resubmitting. Reusing the key after expiry can
+        enqueue another Job.
+      parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/idempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RenderTicketRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
@@ -278,6 +376,10 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /source-tickets:
     post:
+      parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/sourceIdempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SourceTicketRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
@@ -290,11 +392,123 @@ components:
     csrfHeader: { type: apiKey, in: header, name: X-CSRF-Token }
     csrfCookie: { type: apiKey, in: cookie, name: __Host-latex_renderer_csrf }
   parameters:
-    id: { in: path, name: id, required: true, schema: { type: string } }
-    revisionId: { in: path, name: revisionId, required: true, schema: { type: string, pattern: "^revision_[a-f0-9]{32}$" } }
+    jobPathId: { in: path, name: id, required: true, schema: { type: string, pattern: "^job_[a-f0-9]{32}$" } }
+    projectPathId: { in: path, name: id, required: true, schema: { type: string, pattern: "^project_[a-f0-9]{32}$" } }
+    revisionId: { in: path, name: revisionId, required: true, schema: { $ref: "#/components/schemas/RevisionId" } }
     jobId: { in: path, name: jobId, required: true, schema: { type: string, pattern: "^job_[a-f0-9]{32}$" } }
     name: { in: path, name: name, required: true, schema: { type: string, pattern: '^page-[0-9]{1,3}\.png$' } }
-    path: { in: path, name: path, required: true, description: Relative artifact path, schema: { type: string, minLength: 1 } }
+    path:
+      in: path
+      name: path
+      required: true
+      description: Relative artifact path. Nested paths accept literal slashes or slashes percent-encoded once.
+      schema: { type: string, minLength: 1 }
+    expectedArtifactDigest:
+      name: sha256
+      in: query
+      description: SHA-256 from the artifact descriptor. Returns 409 with EXPORT_DESCRIPTOR_STALE if the published artifact has a different digest.
+      schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+    origin:
+      in: header
+      name: Origin
+      required: true
+      description: Must exactly match the application origin. If sent, Sec-Fetch-Site must be same-origin.
+      schema: { type: string, format: uri }
+    idempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: >-
+        Replay an identical request with the same key within 24 hours of the
+        original request. After that window, the key can be treated as new.
+      schema: { type: string, minLength: 16, maxLength: 200 }
+    sourceIdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: >-
+        For a new Source upload reservation, replay the same request within
+        10 minutes of the original request, before the reservation expires.
+        If the original request reused a ready Source, its receipt lasts
+        24 hours and replay requires the Source to remain available. After the
+        applicable window, the same key can be treated as new.
+      schema: { type: string, minLength: 16, maxLength: 200 }
+    draftIdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      description: Replay identical requests for 24 hours. The key remains reserved for seven days.
+      schema: { type: string, minLength: 16, maxLength: 200 }
+    pageSize: { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+    pageCursor:
+      in: query
+      name: cursor
+      description: Opaque continuation cursor from the preceding page of the same listing.
+      schema: { type: string, maxLength: 1024, pattern: "^[A-Za-z0-9_-]*$" }
+    searchQuery:
+      in: query
+      name: query
+      required: true
+      schema: { type: string, pattern: '^\s*\S[\s\S]{0,99}\s*$' }
+    searchCursor:
+      in: query
+      name: cursor
+      description: Decimal offset from the previous search result's nextCursor.
+      schema: { type: string, pattern: '^\d+$', default: "0" }
+    artifactDisposition:
+      in: query
+      name: disposition
+      description: Use inline to display a PDF in the browser. Non-PDF artifacts are always sent as attachments.
+      schema: { type: string, default: attachment }
+    range:
+      in: header
+      name: Range
+      description: One contiguous byte range of a PDF artifact, for example bytes=0-1023. Malformed or multiple ranges are ignored.
+      schema: { type: string }
+    ifRange:
+      in: header
+      name: If-Range
+      description: For a range request, send the PDF ETag. A mismatch returns the complete artifact.
+      schema: { type: string }
+    locale:
+      in: query
+      name: locale
+      description: Preferred BCP 47 tag. An unsupported tag falls back to the saved locale, Accept-Language, then English.
+      schema: { type: string }
+    acceptLanguage: { in: header, name: Accept-Language, schema: { type: string } }
+    filePath:
+      in: query
+      name: path
+      required: true
+      description: Relative file path within the Draft.
+      schema: { $ref: "gateway.openapi.yaml#/components/schemas/DraftPath" }
+    draftVersion: { in: query, name: version, required: true, schema: { type: integer, minimum: 1 } }
+    fileSize:
+      in: query
+      name: size
+      required: true
+      description: Exact body length in bytes, up to the configured upload limit (20 MiB by default).
+      schema: { type: integer, minimum: 0 }
+    contentLength:
+      in: header
+      name: Content-Length
+      description: When present, must equal the declared size in bytes.
+      schema: { type: string, pattern: '^(?:0|[1-9][0-9]{0,9})$' }
+    pdfSha256:
+      in: query
+      name: pdfSha256
+      required: true
+      description: Digest of the PDF from the downloads descriptor.
+      schema: { $ref: "#/components/schemas/Sha256" }
+    manifestSha256:
+      in: query
+      name: manifestSha256
+      description: Pin the manifest to the digest from the downloads descriptor. If sent alone, also require the quality report to remain unavailable.
+      schema: { $ref: "#/components/schemas/Sha256" }
+    reportSha256:
+      in: query
+      name: reportSha256
+      description: Pin the quality report to the digest from the downloads descriptor.
+      schema: { $ref: "#/components/schemas/Sha256" }
   responses:
     Error:
       description: Browser App request failed
@@ -307,6 +521,10 @@ components:
     Artifact:
       description: Complete artifact with integrity metadata
       headers:
+        Content-Disposition:
+          description: Inline only for a PDF requested with disposition=inline. Otherwise attachment.
+          required: true
+          schema: { type: string }
         ETag:
           description: Always returned for PDF artifacts.
           schema: { type: string }
@@ -320,6 +538,10 @@ components:
     PartialArtifact:
       description: Requested byte range with full-artifact integrity metadata
       headers:
+        Content-Disposition:
+          description: Inline for a PDF requested with disposition=inline. Otherwise attachment.
+          required: true
+          schema: { type: string }
         Content-Range: { required: true, schema: { type: string } }
         Repr-Digest: { required: true, schema: { type: string } }
       content: *artifactMedia
@@ -336,6 +558,126 @@ components:
         Retry-After: { schema: { type: integer, minimum: 1 } }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
+    Sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+    DraftVersion: { type: integer, minimum: 1 }
+    RevisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+    EnvironmentNamesRequest:
+      type: object
+      additionalProperties: false
+      required: [names]
+      properties:
+        names:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string, pattern: '^\s*\S[\s\S]{0,199}\s*$' }
+    SetLocaleRequest:
+      type: object
+      additionalProperties: false
+      required: [locale]
+      properties:
+        locale: { type: string, enum: [en, ja, zh-CN, ko, es, pt, fr, de, it, ru, tr, pl, cs, nl, sv, "no", da, fi] }
+    ProjectNameRequest:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDisplayName" }
+    DraftOpenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        revisionId: { $ref: "#/components/schemas/RevisionId" }
+    DraftUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [version, files]
+      properties:
+        version: { $ref: "#/components/schemas/DraftVersion" }
+        entrypoint: { $ref: "gateway.openapi.yaml#/components/schemas/DraftPath" }
+        engine: { $ref: "gateway.openapi.yaml#/components/schemas/RenderEngine" }
+        outputs: { $ref: "gateway.openapi.yaml#/components/schemas/OutputSelection" }
+        files:
+          type: array
+          description: Batch limit is twice the configured maximum Source file count (1,000 changes by default).
+          items:
+            oneOf:
+              - type: object
+                additionalProperties: false
+                required: [path, remove]
+                properties:
+                  path: { $ref: "gateway.openapi.yaml#/components/schemas/DraftPath" }
+                  remove: { const: true }
+              - type: object
+                additionalProperties: false
+                required: [path, sourceId, sourcePath]
+                properties:
+                  path: { $ref: "gateway.openapi.yaml#/components/schemas/DraftPath" }
+                  sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+                  sourcePath: { $ref: "gateway.openapi.yaml#/components/schemas/DraftPath" }
+    DraftTextRequest:
+      type: object
+      additionalProperties: false
+      required: [version, path, text]
+      properties:
+        version: { $ref: "#/components/schemas/DraftVersion" }
+        path: { $ref: "gateway.openapi.yaml#/components/schemas/DraftPath" }
+        text: { type: string }
+    DraftVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { $ref: "#/components/schemas/DraftVersion" }
+    DraftReplaceRequest:
+      type: object
+      additionalProperties: false
+      required: [revisionId, version]
+      properties:
+        revisionId: { $ref: "#/components/schemas/RevisionId" }
+        version: { $ref: "#/components/schemas/DraftVersion" }
+    DraftSaveRequest:
+      type: object
+      additionalProperties: false
+      required: [version, displayName]
+      properties:
+        version: { $ref: "#/components/schemas/DraftVersion" }
+        displayName: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDisplayName" }
+        outputs: { $ref: "gateway.openapi.yaml#/components/schemas/OutputSelection" }
+        description: { type: string, pattern: '^\s*(?:\S(?:[\s\S]{0,998}\S)?)?\s*$' }
+        conditionsVersion:
+          type: [integer, "null"]
+          minimum: 1
+          description: Use null for no conditions. Omit to use the version current when the save starts.
+    RevisionRenderRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        outputs:
+          $ref: "gateway.openapi.yaml#/components/schemas/OutputSelection"
+          description: Omit to use the revision's saved outputs.
+    RenderTicketRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceId, entrypoint, projectId, displayName, originalFilename]
+      properties:
+        sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+        entrypoint: { type: string, minLength: 1, maxLength: 240, description: Relative POSIX .tex path in the Source. ZIP path rules also apply. }
+        projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
+        displayName: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDisplayName" }
+        originalFilename:
+          type: string
+          pattern: '^\s*(?!\.{1,2}\s*$)[^\s/\\](?:[^/\\]{0,238}[^\s/\\])?\s*$'
+          description: Basename without path separators, 1 to 240 characters after trimming.
+        outputs: { $ref: "gateway.openapi.yaml#/components/schemas/RenderOutputs" }
+        engine: { $ref: "gateway.openapi.yaml#/components/schemas/DefaultRenderEngine" }
+    SourceTicketRequest:
+      type: object
+      additionalProperties: false
+      required: [size, sha256]
+      properties:
+        size: { type: integer, minimum: 1, description: ZIP archive length in bytes, up to the configured upload limit (20 MiB by default). }
+        sha256: { $ref: "#/components/schemas/Sha256" }
     Error:
       type: object
       required: [error]
