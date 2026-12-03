@@ -1,9 +1,12 @@
+import { lstatSync } from "node:fs";
 import {
   defaultRenderEngine,
   type AuthoringProfile,
   type RenderEngine,
   type RenderOutput,
   type JobStages,
+  type ProjectFinalVersion,
+  type ProjectFinalVersionUpdate,
 } from "@latex-renderer/contracts";
 import {
   AppError,
@@ -18,6 +21,8 @@ import type {
 } from "./repositories/projects.js";
 import type { RevisionJobSummary } from "./repositories/jobs.js";
 import { ProjectDocumentState } from "./project-document-state.js";
+import { cleanupTerminalJobStatuses } from "./cleanup-backlog.js";
+import { artifactStoragePath, type ArtifactRow } from "./repositories/artifacts.js";
 
 export interface ProjectActor {
   userId: string;
@@ -171,6 +176,8 @@ export class ProjectOperations {
       this.assertWritable();
       if (this.database.projects.softDelete(id, actor.userId, nowIso()) !== 1)
         throw new AppError("PROJECT_NOT_FOUND", "Project does not exist", 404);
+      if (this.database.raw.prepare("SELECT 1 FROM project_final_versions WHERE project_id=?").get(id))
+        throw new AppError("PROJECT_HAS_FINAL_VERSION", "Clear the final version before deleting this Project", 409);
       this.database.drafts.delete(id);
       new ProjectDocumentState(this.database).clearDeletedProjectContent(id);
       this.database.audit({
@@ -185,6 +192,84 @@ export class ProjectOperations {
             "Project and Draft removed; Sources and Jobs retain their existing retention policy",
         },
       });
+    });
+  }
+
+  finalVersion(actor: ProjectActor, projectId: string): ProjectFinalVersion {
+    if (!this.database.projects.getOwned(projectId, actor.userId))
+      throw new AppError("PROJECT_NOT_FOUND", "Project does not exist", 404);
+    const rows = this.database.raw.prepare(`SELECT a.*,f.marked_at,j.project_revision_id,j.source_id
+      FROM project_final_versions f JOIN jobs j ON j.id=f.job_id
+      JOIN project_final_output_candidates a ON a.job_id=j.id
+      WHERE f.project_id=? ORDER BY a.relative_path`).all(projectId) as unknown as
+      (ArtifactRow & { marked_at: string; project_revision_id: string; source_id: string })[];
+    const first = rows[0];
+    return {
+      projectId,
+      finalVersion: first ? {
+        revisionId: first.project_revision_id,
+        jobId: first.job_id,
+        sourceId: first.source_id,
+        markedAt: first.marked_at,
+        artifacts: rows.map((row) => ({
+          relativePath: row.relative_path, type: row.type, size: row.size,
+          sha256: row.sha256, generation: row.storage_generation ?? null,
+        })),
+      } : null,
+    };
+  }
+
+  updateFinalVersion(
+    actor: ProjectActor,
+    projectId: string,
+    { expectedJobId, target }: ProjectFinalVersionUpdate,
+    storageRoot: string | undefined,
+    retentionHours = 24,
+  ): ProjectFinalVersion {
+    return this.database.transaction(() => {
+      this.assertWritable();
+      const current = this.finalVersion(actor, projectId), previous = current.finalVersion;
+      if (previous?.jobId === target?.jobId && previous?.revisionId === target?.revisionId)
+        return current;
+      if ((previous?.jobId ?? null) !== expectedJobId)
+        throw new AppError("FINAL_VERSION_CHANGED", "The Project's final version has changed", 409);
+      if (target === null) {
+        this.database.raw.prepare("DELETE FROM project_final_versions WHERE project_id=?").run(projectId);
+      } else {
+        const { revision, source } = this.revision(actor, projectId, target.revisionId);
+        const job = this.database.jobs.getVisible(target.jobId);
+        if (!job || job.user_id !== actor.userId)
+          throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+        if (job.project_revision_id !== revision.id || job.source_id !== source.id ||
+            job.source_sha256 !== source.sha256 || job.entrypoint !== revision.entrypoint || job.engine !== revision.engine)
+          throw new AppError("DELIVERY_TARGET_MISMATCH", "The Job does not match the requested saved Source and revision", 409);
+        const artifacts = this.database.raw.prepare(`SELECT * FROM project_final_output_candidates WHERE job_id=?`)
+          .all(job.id) as unknown as ArtifactRow[];
+        if (!this.database.raw.prepare(`SELECT 1 FROM jobs WHERE id=? AND status IN (${cleanupTerminalJobStatuses})
+          AND status<>'expired' AND lease_owner IS NULL
+          AND NOT EXISTS (SELECT 1 FROM job_draft_inputs WHERE job_id=jobs.id)`).get(job.id) ||
+          !artifacts.some(({ type }) => type === "pdf") ||
+          !this.database.artifacts.getDownloadable(job.id, "result.pdf", { retentionHours }))
+          throw new AppError("FINAL_VERSION_UNAVAILABLE", "Final versions require a finished Job with an unexpired published PDF", 409);
+        if (storageRoot === undefined)
+          throw new AppError("AUTHORING_UNAVAILABLE", "Artifact storage is unavailable", 503);
+        // A database-only restore can leave rows for temporary files that are absent.
+        for (const artifact of artifacts) {
+          const file = lstatSync(artifactStoragePath(storageRoot, artifact), { throwIfNoEntry: false });
+          if (!file?.isFile() || file.size !== artifact.size)
+            throw new AppError("FINAL_VERSION_UNAVAILABLE", "A final output is unavailable in storage", 409);
+        }
+        this.database.raw.prepare(`INSERT INTO project_final_versions(project_id,job_id,marked_at) VALUES (?,?,?)
+          ON CONFLICT(project_id) DO UPDATE SET job_id=excluded.job_id,marked_at=excluded.marked_at`)
+          .run(projectId, job.id, nowIso());
+        this.database.raw.prepare("UPDATE jobs SET was_project_final=1 WHERE id=?").run(job.id);
+      }
+      this.database.audit({
+        actorType: actor.type, actorId: actor.id, action: "project.final_version.updated",
+        targetType: "project", targetId: projectId, result: "success",
+        metadata: { previousJobId: previous?.jobId ?? null, target },
+      });
+      return this.finalVersion(actor, projectId);
     });
   }
 

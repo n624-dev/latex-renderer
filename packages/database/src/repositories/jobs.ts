@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { userJobSql } from "../user-visible.js";
 import { readySourceSql } from "../source-lifecycle.js";
 import { jobCredentialId } from "../job-credentials.js";
-import { readRenderRetention } from "../artifact-availability.js";
+import { jobIsFinalSql, readRenderRetention } from "../artifact-availability.js";
 import {
   defaultRenderEngine,
   renderManifestInputFilesSchema,
@@ -498,9 +498,9 @@ export class JobsRepository {
     return Number(
       this.db
         .prepare(
-          `UPDATE jobs SET render_status=status,status='deleting',deletion_status='pending',
+          `UPDATE jobs AS j SET render_status=status,status='deleting',deletion_status='pending',
            deletion_attempts=0,deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
-           WHERE id=? AND status IN (${TERMINAL})`,
+           WHERE id=? AND status IN (${TERMINAL}) AND NOT ${jobIsFinalSql}`,
         )
         .run(timestamp, id).changes,
     );

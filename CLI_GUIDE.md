@@ -29,6 +29,22 @@ latex-render render --source source_... --entrypoint reports/b.tex --output .ren
 
 Symlinks are rejected when packaging local projects. Use `--output` to select the artifact directory; `.render` is the default, not a fixed destination.
 
+### Project final versions
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects unmark-final <project-id> <job-id>
+```
+
+Marking keeps the exact Job's published PDF and any successful SVG outputs
+without expiry. The Project owner can replace an existing selection with
+`mark-final ... --replace <previous-job-id>`. Clearing or replacing it restores
+the previous Job's original expiry and may make its outputs immediately
+unavailable. Clear the selection before deleting the Project or Job. Use
+`--json` for structured output. The rendering key needs `render:project:state:read`
+to inspect the selection and `render:project:state:write` to change it.
+
 For the complete and current command reference, setup/repair flow, JSON contract, and artifact layout, use [`docs/public/cli.md`](docs/public/cli.md).
 
 For administrator uploads, run `latex-render-admin sources create ./project --key <apiKeyId> --yes --json`.

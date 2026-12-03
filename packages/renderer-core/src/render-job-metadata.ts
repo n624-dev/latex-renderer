@@ -134,6 +134,7 @@ export function renderArtifactExpiry(
   job: JobRow,
   retentionHours: number,
 ) {
+  if (database.artifacts.isFinalJob(job.id)) return null;
   return artifactRetentionExpiresAt(
     database.outputStages.retentionStart(
       job.id,

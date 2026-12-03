@@ -86,6 +86,8 @@ export class SvgRetryOperations {
           );
         return { id: jobId, reused: true };
       }
+      if (this.db.artifacts.isFinalJob(jobId))
+        throw new AppError("FINAL_VERSION_PROTECTED", "Clear the final version before retrying this Job's SVG stage", 409);
       const checkpoint = this.db.outputStages.checkpoint(jobId);
       const activeRuntime = this.limits.runtimeImage;
       if (

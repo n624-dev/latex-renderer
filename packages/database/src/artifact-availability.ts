@@ -61,6 +61,10 @@ export const jobArtifactStartSql = `COALESCE((SELECT p.pdf_completed_at FROM job
 const jobArtifactHoursSql = "COALESCE(j.artifact_retention_hours,:artifactLegacyHours)";
 export const jobArtifactExpirySql = `unixepoch(${jobArtifactStartSql},'subsec')+${jobArtifactHoursSql}*3600`;
 const auxiliaryExpirySql = `unixepoch(${jobArtifactStartSql},'subsec')+j.auxiliary_retention_hours*3600`;
+export const jobIsFinalSql = `EXISTS(SELECT 1 FROM project_final_versions f WHERE f.job_id=j.id)`;
+export const finalOutputCandidateSql = `EXISTS(SELECT 1 FROM project_final_output_candidates f WHERE f.id=a.id)`;
+export const ordinaryArtifactAvailableSql = `${jobArtifactExpirySql}>:artifactNow
+  AND (a.type NOT IN ('preview','log') OR j.auxiliary_retention_hours IS NULL OR ${auxiliaryExpirySql}>:artifactNow)`;
 
 // A staged Job may expose only its committed PDF generation while SVG runs.
 // Retention starts at PDF publication and is never renewed by an SVG retry.
@@ -68,7 +72,6 @@ export const ARTIFACT_AVAILABLE_SQL = `
   j.deletion_status='retained'
   AND (j.status IN ('succeeded','failed','timeout','canceled','rejected') OR
    (j.status IN ('queued','validating','running') AND EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=j.id AND p.pdf_status='succeeded')))
-  AND ${jobArtifactExpirySql}>:artifactNow
-  AND (a.type NOT IN ('preview','log') OR j.auxiliary_retention_hours IS NULL OR ${auxiliaryExpirySql}>:artifactNow)
+  AND ((${ordinaryArtifactAvailableSql}) OR (${jobIsFinalSql} AND ${finalOutputCandidateSql}))
   AND (a.relative_path NOT LIKE 'svg/%' OR NOT EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=j.id)
     OR a.storage_generation=(SELECT p.svg_generation FROM job_output_stages p WHERE p.job_id=j.id))`;

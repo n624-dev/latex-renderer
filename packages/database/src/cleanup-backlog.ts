@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { artifactAvailabilityParameters, jobArtifactExpirySql } from "./artifact-availability.js";
+import { artifactAvailabilityParameters, jobArtifactExpirySql, jobIsFinalSql } from "./artifact-availability.js";
 import { noSourceDownloadLeaseSql, sourceExpirySql, sourceReferenceCountSql } from "./source-lifecycle.js";
 
 export const cleanupTerminalJobStatuses =
@@ -11,7 +11,7 @@ export const jobCleanupEligibleSql = `(
   OR (j.status='deleting' AND j.deletion_status IN ('retained','pending','deleting'))
   OR (j.deletion_status IN ('pending','deleting','retry')
       AND (j.deletion_next_attempt_at IS NULL OR j.deletion_next_attempt_at<=:now))
-) AND j.lease_owner IS NULL
+) AND NOT ${jobIsFinalSql} AND j.lease_owner IS NULL
   AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=j.id AND l.expires_at>:now)
   AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
 

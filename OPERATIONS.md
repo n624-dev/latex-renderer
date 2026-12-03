@@ -201,8 +201,11 @@ a retaining reference; resolving it rechecks the Source's availability.
 
 ## Backup and restore boundaries
 
-The scheduled format-2 backup includes a WAL-consistent database and every Source
-referenced by an undeleted Project revision, not all Job artifacts or storage.
+The scheduled format-2 backup includes a WAL-consistent database, Sources
+referenced by undeleted Project revisions, and the PDF, SVG files and SVG manifest
+of each marked final Job. The manifest records the exact output paths, hashes,
+generations and links to their Project, revision, Job and Source. Ordinary Job
+artifacts, previews and logs stay outside the backup.
 It accepts both current `sources/<source_id>/source.zip` and migration-3 legacy
 `jobs/job_<matching-source-suffix>/input/source.zip` keys. Repeated revisions of
 one Source share one archive entry. Arbitrary database-supplied paths are refused.
@@ -213,7 +216,7 @@ snapshot after any configured upload. All local archives are kept until an
 administrator confirms the policy. Retention protects the newest archive and the
 latest successfully verified archive. Uploaded copies are outside its scope.
 
-Before staging a backup, the runner estimates the SQLite snapshot, Source copy,
+Before staging a backup, the runner estimates the SQLite snapshot, Source and final artifact copies,
 plaintext tar and encrypted archive. The optional temporary and destination
 reserves are free bytes to leave beyond those estimates. A shared filesystem
 must accommodate both estimates plus the larger reserve. The estimate is a
@@ -243,7 +246,10 @@ encryption alone does not prove recoverability: run the actual decrypt/restore
 test before migration and periodically thereafter. Format 1 remains DB-only.
 
 During an operator-approved restore, stop writers and validate the archive first.
-Restore its DB and Source ZIPs as one recovery point. The archive's canonical
+Restore its DB, Source ZIPs and `jobs/` files as one recovery point. Copy final
+artifacts to the storage root using the `storagePath` recorded in the manifest.
+Unmarking a final version or deleting live files does not remove them from
+already published backups. The archive's canonical
 `project-sources/<source_id>/source.zip` entry must go to that Source's **validated
 database `storage_key`**, including the matching legacy Job input path; do not
 blindly move all ZIPs to the current layout. Preserve configuration, secrets and

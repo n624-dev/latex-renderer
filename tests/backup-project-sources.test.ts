@@ -16,12 +16,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ProjectDocumentState,
+  ProjectOperations,
   RendererDatabase,
 } from "@latex-renderer/database";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
@@ -524,6 +525,83 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         projectSourceCount: 1,
       });
     }, 20_000);
+
+    it("copies exact final output generations and protects them from cleanup after a live unmark", async () => {
+      const fixture = backupFixture();
+      const { projectId, revisionId, sourceId, storageRoot } = fixture;
+      const actor = { userId: "user_backup_owner", type: "user", id: "user_backup_owner" };
+      const jobId = `job_${"b".repeat(32)}`;
+      const timestamp = new Date().toISOString();
+      const storage = `jobs/${jobId}/outputs`;
+      const outputs = [
+        ["pdf", 1, "result.pdf"],
+        ["svg_manifest", 2, "svg/manifest.json"],
+        ["svg", 2, "svg/objects/math-000001.svg"],
+      ] as const;
+      const auxiliary = [["log", 1, "compile.log"], ["preview", 1, "previews/page-1.png"]] as const;
+      const coordination = join(fixture.root, "coordination");
+      mkdirSync(coordination);
+      const database = new RendererDatabase(fixture.databasePath);
+      const projects = new ProjectOperations(database);
+      try {
+        const principal = database.webPrincipals.ensure(actor.userId);
+        database.jobs.insertQueued({
+          id: jobId, userId: actor.userId, sourceId, timestamp, entrypoint: "main.tex",
+          projectRevisionId: revisionId, rendererVersion: "test", reservedOutputBytes: 0,
+          outputs: ["pdf", "svg"], serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+        });
+        database.transitionJob(jobId, ["queued"], "succeeded", { completed_at: timestamp });
+        for (const [type, generation, relativePath] of [...outputs, ...auxiliary]) {
+          const path = join(storageRoot, storage, String(generation), relativePath);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, relativePath);
+          database.artifacts.insert({
+            id: `artifact_${type}`, job_id: jobId, type, storage_generation: generation, relative_path: relativePath,
+            sha256: createHash("sha256").update(relativePath).digest("hex"), size: relativePath.length, created_at: timestamp,
+          });
+        }
+        projects.updateFinalVersion(actor, projectId, { expectedJobId: null, target: { revisionId, jobId } }, storageRoot);
+        database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+          .run(new Date(Date.now() - 31 * 86_400_000).toISOString(), jobId);
+
+        expect(runCleanup(fixture, coordination)).toMatchObject({ cleanupBacklog: { count: 0 } });
+        for (const [, generation, relativePath] of auxiliary)
+          expect(existsSync(join(storageRoot, storage, String(generation), relativePath))).toBe(false);
+        const paused = startPausedBackup(fixture, coordination);
+        try {
+          await paused.waitUntilCopying();
+          projects.updateFinalVersion(actor, projectId, { expectedJobId: jobId, target: null }, storageRoot);
+          runCleanup(fixture, coordination);
+          expect(database.jobs.get(jobId)?.status).toBe("succeeded");
+          await paused.finish();
+        } finally {
+          await paused.stop();
+        }
+
+        runCleanup(fixture, coordination);
+        expect(database.jobs.get(jobId)?.status).toBe("deleted");
+        const restored = runRestore(fixture, backupArchive(fixture));
+        expect(restored.status, restored.stderr).toBe(0);
+        expect(JSON.parse(restored.stdout)).toMatchObject({ projectFinalArtifactCount: 3 });
+        const work = decryptBackup(fixture);
+        for (const [, generation, relativePath] of outputs)
+          expect(readFileSync(join(work, storage, String(generation), relativePath), "utf8")).toBe(relativePath);
+        for (const [, generation, relativePath] of auxiliary)
+          expect(existsSync(join(work, storage, String(generation), relativePath))).toBe(false);
+        const copy = new RendererDatabase(join(work, "renderer.sqlite3"));
+        try {
+          expect(new ProjectOperations(copy).finalVersion(actor, projectId).finalVersion).toMatchObject({ jobId, revisionId, sourceId });
+        } finally {
+          copy.close();
+        }
+        writeFileSync(join(work, storage, "1", "result.pdf"), "RESULT.pdf");
+        const tampered = runRestore(fixture, encryptBackup(fixture, work));
+        expect(tampered.status).toBe(1);
+        expect(tampered.stderr).toContain("Project final artifact backup file is invalid");
+      } finally {
+        database.close();
+      }
+    }, 25_000);
 
     it("restores the surviving revision history and PDF review after explicit cleanup", async () => {
       const fixture = backupFixture();

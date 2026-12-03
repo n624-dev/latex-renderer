@@ -34,6 +34,7 @@ import {
   createServiceAccountSchema,
   createUserSchema,
   pdfInspectionInputSchema,
+  projectFinalVersionUpdateSchema,
   projectIdSchema,
   projectRevisionIdSchema,
   renderTicketRequestSchema,
@@ -267,6 +268,12 @@ const gatewayBodies: readonly ContractCase[] = [
     projectNameRequestSchema,
     [{ displayName: "Draft" }],
     [{ displayName: "" }],
+  ],
+  [
+    `PATCH ${projectPath}/final-version`,
+    projectFinalVersionUpdateSchema,
+    [{ expectedJobId: null, target: { revisionId, jobId } }, { expectedJobId: jobId, target: null }],
+    [{ target: null }, { expectedJobId: null, target: { jobId } }],
   ],
   [
     `PATCH ${projectPath}/document-state/conditions`,

@@ -169,3 +169,7 @@ matching storage as one recovery point.
 Migration 32 records logical ownership for API keys rotated after the migration.
 It does not infer relationships from old audit logs or change a Job's original
 credential ID.
+
+Migration 42 creates the final-version selection without changing existing
+retention or adopting any previously protected revisions as final. Before
+rolling back, restore the matching pre-upgrade database and storage together.

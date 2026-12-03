@@ -160,6 +160,29 @@ paths:
         "200": { description: "Project ID and deleted flag", content: { application/json: { schema: { type: object, required: [id, deleted], properties: { id: { type: string }, deleted: { const: true } } } } } }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/projects/{projectId}/final-version:
+    parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+    get:
+      summary: Read the Project's final version and retained output identities
+      description: Requires Project ownership and the render:project:state:read scope.
+      security: [{ renderApiKey: [] }]
+      responses:
+        "200": { description: Final version or null, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectFinalVersion" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      summary: Set, replace, or clear the Project's final version
+      description: >-
+        Requires Project ownership and the render:project:state:write scope. Select an exact revision and finished Job with
+        an unexpired published PDF. Its successful SVG generation is included when present. Clearing or replacing a final
+        version restores the previous Job's original expiration, which may already have passed.
+      security: [{ renderApiKey: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProjectFinalVersionUpdate" } } }
+      responses:
+        "200": { description: Updated final version or null, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectFinalVersion" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/projects/{projectId}/document-state:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -1602,6 +1625,44 @@ components:
       required: true
       schema: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
   schemas:
+    ProjectFinalVersionUpdate:
+      type: object
+      additionalProperties: false
+      required: [expectedJobId, target]
+      properties:
+        expectedJobId: { type: [string, "null"], pattern: "^job_[a-f0-9]{32}$", description: The currently marked Job ID or null when no final version exists. }
+        target:
+          type: [object, "null"]
+          description: The exact revision and Job to keep. Send null to clear the final version.
+          additionalProperties: false
+          required: [revisionId, jobId]
+          properties:
+            revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+            jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+    ProjectFinalVersion:
+      type: object
+      required: [projectId, finalVersion]
+      properties:
+        projectId: { type: string }
+        finalVersion:
+          type: [object, "null"]
+          required: [revisionId, jobId, sourceId, markedAt, artifacts]
+          properties:
+            revisionId: { type: string }
+            jobId: { type: string }
+            sourceId: { type: string }
+            markedAt: { type: string, format: date-time }
+            artifacts:
+              type: array
+              items:
+                type: object
+                required: [relativePath, type, size, sha256, generation]
+                properties:
+                  relativePath: { type: string }
+                  type: { type: string, enum: [pdf, svg, svg_manifest] }
+                  size: { type: integer, minimum: 0 }
+                  sha256: { type: string }
+                  generation: { type: [integer, "null"], minimum: 1 }
     Draft:
       type: object
       required: [projectId, baseRevisionId, version, entrypoint, engine, outputs, files, createdAt, updatedAt]

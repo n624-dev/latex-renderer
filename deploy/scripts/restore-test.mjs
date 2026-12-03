@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   assertBackupDatabase,
   openBackupFile,
+  projectFinalArtifactRows,
   projectSourceRows,
   projectSourceStorageKey,
   validateBackupArchive,
@@ -23,7 +24,7 @@ const work = await mkdtemp(join(tmpdir(), "latex-restore-test-"));
 try {
   const tarPath = join(work, "backup.tar");
   await run("age", ["-d", "-i", identity, "-o", tarPath, archive]);
-  await validateBackupArchive(tarPath);
+  const entries = await validateBackupArchive(tarPath);
   await run("tar", [
     "-C",
     work,
@@ -64,6 +65,15 @@ try {
     ) throw new Error("Backup schema version does not match the database");
     if (manifest.format === 2)
       await verifyProjectSources(database, manifest.projectSources);
+    const artifacts = projectFinalArtifactRows(database);
+    if (JSON.stringify(manifest.projectFinalArtifacts ?? []) !== JSON.stringify(artifacts) ||
+        (manifest.artifactsIncluded === true) !== (artifacts.length > 0))
+      throw new Error("Project final artifact manifest does not match the database");
+    const paths = new Set(artifacts.map(({ storagePath }) => storagePath));
+    if (entries.some((entry) => entry.startsWith("jobs/") && !entry.endsWith("/") && !paths.has(entry)))
+      throw new Error("Backup contains an unlisted Project final artifact");
+    for (const artifact of artifacts)
+      await verifyBackupFile(artifact.storagePath, artifact, "Project final artifact");
   } finally {
     database.close();
   }
@@ -76,6 +86,7 @@ try {
         manifest.format === 2 ? manifest.projectSources.sources.length : 0,
       projectRevisionCount:
         manifest.format === 2 ? manifest.projectSources.revisions.length : 0,
+      projectFinalArtifactCount: manifest.projectFinalArtifacts?.length ?? 0,
     }),
   );
 } finally {
@@ -105,29 +116,7 @@ async function verifyProjectSources(database, boundary) {
       actual?.sha256 !== expected.sha256
     )
       throw new Error("Project Source manifest does not match the database");
-    const handle = await openBackupFile(work, relativePath);
-    try {
-      const before = await handle.stat();
-      if (before.size !== expected.size)
-        throw new Error("Project Source backup file size is invalid");
-      const hash = createHash("sha256");
-      // Read from the already checked descriptor, not from the path again.
-      for await (const chunk of handle.createReadStream({ autoClose: false }))
-        hash.update(chunk);
-      const after = await handle.stat();
-      if (
-        hash.digest("hex") !== expected.sha256 ||
-        after.size !== before.size ||
-        after.mtimeMs !== before.mtimeMs ||
-        after.ctimeMs !== before.ctimeMs ||
-        after.nlink !== 1
-      )
-        throw new Error(
-          `Project Source backup file is invalid: ${expected.id}`,
-        );
-    } finally {
-      await handle.close();
-    }
+    await verifyBackupFile(relativePath, expected, "Project Source");
   }
   const expectedRevisions = database
     .prepare(
@@ -140,6 +129,24 @@ async function verifyProjectSources(database, boundary) {
     .all();
   if (JSON.stringify(boundary.revisions) !== JSON.stringify(expectedRevisions))
     throw new Error("Project revision mapping does not match the database");
+}
+
+async function verifyBackupFile(relativePath, expected, label) {
+  const handle = await openBackupFile(work, relativePath);
+  try {
+    const before = await handle.stat();
+    if (before.size !== expected.size)
+      throw new Error(`${label} backup file size is invalid`);
+    const hash = createHash("sha256");
+    for await (const chunk of handle.createReadStream({ autoClose: false }))
+      hash.update(chunk);
+    const after = await handle.stat();
+    if (hash.digest("hex") !== expected.sha256 || after.size !== before.size ||
+        after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs || after.nlink !== 1)
+      throw new Error(`${label} backup file is invalid: ${relativePath}`);
+  } finally {
+    await handle.close();
+  }
 }
 
 async function sha256(path) {

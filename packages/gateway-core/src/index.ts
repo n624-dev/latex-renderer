@@ -274,6 +274,7 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
   },
   { path: "/api/v1/projects", methods: ["GET", "POST"] },
   { path: project, methods: ["GET", "PATCH", "DELETE"] },
+  { path: `${project}/final-version`, methods: ["GET", "PATCH"] },
   { path: `${project}/draft`, methods: ["GET"] },
   { path: `${project}/draft/file`, methods: ["GET"] },
   { path: `${project}/draft/open`, methods: ["POST"] },

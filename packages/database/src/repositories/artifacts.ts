@@ -50,6 +50,10 @@ export function artifactStoragePath(
 export class ArtifactsRepository {
   constructor(private readonly db: DatabaseSync) {}
 
+  isFinalJob(jobId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM project_final_versions WHERE job_id=?").get(jobId) !== undefined;
+  }
+
   referencedGenerations(jobId: string): number[] {
     return (
       this.db

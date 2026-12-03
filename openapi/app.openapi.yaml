@@ -243,6 +243,22 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [revisionId], properties: { revisionId: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/final-version:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      summary: Read the owned Project's final version
+      responses:
+        "200": { description: Final version or null, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersion" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      summary: Set, replace, or clear the owned Project's final version
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersionUpdate" } } }
+      responses:
+        "200": { description: Updated final version or null, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersion" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/jobs:
     parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/revisionId" }]
     get:

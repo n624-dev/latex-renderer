@@ -3,6 +3,24 @@ import { open, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 
+const finalOutputDirectory = /^jobs\/(?:job_[a-f0-9]{32}\/(?:outputs\/|(?:output|outputs\/[1-9][0-9]*)\/(?:svg\/(?:objects\/)?)?)?)?$/;
+const finalOutputPath = /^jobs\/job_[a-f0-9]{32}\/(?:output|outputs\/[1-9][0-9]*)\/(?:result\.pdf|svg\/(?:manifest\.json|objects\/(?:math|tikz)-[0-9]{6}\.svg))$/;
+
+export function projectFinalArtifactRows(database) {
+  if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE name='project_final_versions'").get()) return [];
+  return database.prepare(`SELECT f.project_id AS projectId,j.project_revision_id AS revisionId,j.source_id AS sourceId,
+    j.id AS jobId,a.storage_generation AS generation,a.relative_path AS relativePath,a.size,a.sha256
+    FROM project_final_versions f JOIN jobs j ON j.id=f.job_id
+    JOIN project_final_output_candidates a ON a.job_id=j.id ORDER BY f.project_id,a.relative_path`).all().map((row) => {
+    const output = row.generation === null ? "output" : `outputs/${row.generation}`;
+    const storagePath = `jobs/${row.jobId}/${output}/${row.relativePath}`;
+    if (!finalOutputPath.test(storagePath) || !Number.isSafeInteger(row.size) || row.size < 0 ||
+        !/^[a-f0-9]{64}$/.test(row.sha256))
+      throw new Error("Project final artifact metadata is invalid");
+    return { ...row, storagePath };
+  });
+}
+
 // integrity_check does not check references: both are required, including for
 // old format-1 database-only archives.
 export function assertBackupDatabase(database) {
@@ -123,10 +141,10 @@ export async function validateBackupArchive(path) {
   if (entries.length === 0 || entries.length !== details.length)
     throw new Error("Backup archive listings are invalid");
   for (const [index, entry] of entries.entries()) {
-    const directory = /^project-sources\/(?:source_[a-f0-9]{32}\/)?$/.test(
+    const directory = finalOutputDirectory.test(entry) || /^project-sources\/(?:source_[a-f0-9]{32}\/)?$/.test(
       entry,
     );
-    const regular =
+    const regular = finalOutputPath.test(entry) ||
       /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/.test(
         entry,
       );
@@ -144,6 +162,7 @@ export async function validateBackupArchive(path) {
   }
   if (!seen.has("renderer.sqlite3") || !seen.has("manifest.json"))
     throw new Error("Backup archive is missing its database or manifest");
+  return entries;
 }
 
 function archiveListing(args) {
