@@ -11,28 +11,23 @@ import { describe, expect, it } from "vitest";
 const execFileAsync = promisify(execFile);
 const script = resolve("deploy/scripts/run-image-refresh.mjs");
 
-async function runRefresh(status: number, code: string, drift = false) {
+async function runRefresh(status: number, code: string) {
   const root = await mkdtemp(join(tmpdir(), "image-refresh-defer-"));
   const tokenFile = join(root, "token");
   await writeFile(tokenFile, "x".repeat(32));
-  let posts = 0;
+  const mutations: string[] = [];
+  let stateReads = 0;
   const server = createServer((request, response) => {
     request.resume();
     response.setHeader("Content-Type", "application/json");
     if (request.method === "GET" && request.url === "/v1/state") {
-      response.end(
-        JSON.stringify({
-          desired: drift
-            ? { autoUpdate: true, selector: { mode: "latest" }, languages: ["english"] }
-            : { autoUpdate: false },
-          current: drift ? { selector: { mode: "dated" }, languages: [] } : null,
-        }),
-      );
-    } else if (
-      request.method === "POST" &&
-      request.url === (drift ? "/v1/apply" : "/v1/refresh")
-    ) {
-      posts += 1;
+      stateReads += 1;
+      response.end(JSON.stringify({
+        desired: { autoUpdate: true, selector: { mode: "latest" } },
+        current: null,
+      }));
+    } else if (request.method === "POST") {
+      mutations.push(request.url ?? "");
       response.statusCode = status;
       response.end(
         status === 200
@@ -59,7 +54,7 @@ async function runRefresh(status: number, code: string, drift = false) {
         },
         timeout: 5_000,
       });
-      return { exitCode: 0, stdout, stderr, posts };
+      return { exitCode: 0, stdout, stderr, mutations, stateReads };
     } catch (error) {
       const failure = error as Error & {
         code?: number;
@@ -70,7 +65,8 @@ async function runRefresh(status: number, code: string, drift = false) {
         exitCode: failure.code,
         stdout: failure.stdout ?? "",
         stderr: failure.stderr ?? "",
-        posts,
+        mutations,
+        stateReads,
       };
     }
   } finally {
@@ -88,16 +84,16 @@ describe("scheduled Image Manager refresh", () => {
   ] as const)("defers expected concurrent mutation (%i %s)", async (status, code) => {
     const result = await runRefresh(status, code);
     expect(result.exitCode).toBe(0);
-    expect(result.posts).toBe(1);
+    expect(result.mutations).toEqual(["/v1/refresh"]);
     expect(result.stdout).toContain('"event":"image_refresh.deferred"');
     expect(result.stdout).toContain(`"code":"${code}"`);
   });
 
-  it("defers the drift-rebuild path while the application mutation lock is held", async () => {
-    const result = await runRefresh(409, "MUTATION_LOCK_BUSY", true);
+  it("delegates drift and policy decisions without reading state before the mutation", async () => {
+    const result = await runRefresh(409, "MUTATION_LOCK_BUSY");
     expect(result.exitCode).toBe(0);
-    expect(result.posts).toBe(1);
-    expect(result.stdout).toContain('"event":"image_refresh.deferred"');
+    expect(result.mutations).toEqual(["/v1/refresh"]);
+    expect(result.stateReads).toBe(0);
   });
 
   it.each([
@@ -106,7 +102,7 @@ describe("scheduled Image Manager refresh", () => {
   ] as const)("does not hide unexpected API failure (%i %s)", async (status, code) => {
     const result = await runRefresh(status, code);
     expect(result.exitCode).not.toBe(0);
-    expect(result.posts).toBe(1);
+    expect(result.mutations).toEqual(["/v1/refresh"]);
     expect(result.stdout).not.toContain("image_refresh.deferred");
     expect(result.stderr).toContain("busy fixture");
   });
@@ -114,7 +110,7 @@ describe("scheduled Image Manager refresh", () => {
   it("still waits for and verifies an accepted operation", async () => {
     const result = await runRefresh(200, "");
     expect(result.exitCode).toBe(0);
-    expect(result.posts).toBe(1);
+    expect(result.mutations).toEqual(["/v1/refresh"]);
     expect(result.stdout).toContain('"status":"succeeded"');
   });
 });

@@ -109,6 +109,17 @@ describe("deployment prerequisite failure boundary", () => {
     expect(prepare.match(/ln -sfn/g)).toHaveLength(1);
   });
 
+  it("normalizes TeX state with the active deployment tools before switching releases", () => {
+    const source = readFileSync("deploy/scripts/deploy-production-release.sh", "utf8");
+    const quiesce = source.indexOf('sh "$source_root/deploy/scripts/quiesce-image-manager.sh"');
+    const normalize = source.indexOf('/usr/local/bin/node "$image_policy_tool" --prepare-deployment');
+    const prepare = source.indexOf('sh "$tools_root/deploy/scripts/prepare-host.sh"');
+    expect(source).toContain('image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"');
+    expect(quiesce).toBeGreaterThanOrEqual(0);
+    expect(normalize).toBeGreaterThan(quiesce);
+    expect(prepare).toBeGreaterThan(normalize);
+  });
+
   it.skipIf(process.platform === "win32")(
     "rejects maintenance before release mutation so the render smoke can run",
     () => {
@@ -194,14 +205,15 @@ describe("deployment prerequisite failure boundary", () => {
         writeFileSync(
           join(root, "sqlite3"),
           `#!${process.execPath}
-const {DatabaseSync}=require('node:sqlite');
-try {
-  const db=new DatabaseSync(process.argv[3],{readOnly:true});
+import('node:sqlite').then(({ DatabaseSync }) => {
   try {
-    for(const row of db.prepare(process.argv[4]).all())
-      console.log(Object.values(row).join('|'));
-  } finally {db.close();}
-} catch(error) {console.error(error.message);process.exitCode=1;}
+    const db = new DatabaseSync(process.argv[3], { readOnly: true });
+    try {
+      for (const row of db.prepare(process.argv[4]).all())
+        console.log(Object.values(row).join('|'));
+    } finally { db.close(); }
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
+});
 `,
           { mode: 0o700 },
         );

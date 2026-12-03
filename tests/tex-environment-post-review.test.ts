@@ -12,7 +12,7 @@ describe("post-review TeX environment regressions", () => {
     expect(tagStatus).toContain("process.env.GITHUB_TOKEN");
     expect(tagStatus).toContain("AbortSignal.timeout");
     expect(tagStatus).toContain("X-GitHub-Api-Version");
-    expect(retention).toContain('"--prefer-index=false"');
+    expect(retention).toContain('`${repository}@${version.name}`');
     expect(retention).toContain("GHCR_PURGE_LEGACY_RUNTIMES");
     expect(retention).toContain("if (!purgeLegacyRuntimes) continue");
     const daily = read(".github/workflows/renderer-image-daily.yml");
@@ -172,23 +172,10 @@ describe("post-review TeX environment regressions", () => {
     expect(cli).toContain("TEX_LANGUAGE_CATALOG_UNAVAILABLE");
   });
 
-  it("re-applies desired language drift in every latest-refresh path", () => {
-    const client = read("apps/admin-api/src/services/image-manager.ts");
-    const runner = read("deploy/scripts/run-image-refresh.mjs");
+  it("uses the policy-aware operation for refresh requests", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
-    for (const source of [client, runner]) {
-      expect(source).toContain("runtimeDrift");
-      expect(source).toContain("desiredLanguages");
-      expect(source).toContain("currentLanguages");
-      expect(source).toContain('selector: { mode: "latest", value: null }');
-      expect(source).toContain("rebuildIfMissing: false");
-    }
-    expect(manager).toContain("const runtimeDrift =");
     expect(manager).toContain(
-      "sameLanguages(state.desired.languages, state.current?.languages)",
-    );
-    expect(manager).toContain(
-      "Already using the latest validated base with the desired language set",
+      'startOperation("refresh", refreshAutomaticUpdates)',
     );
   });
 

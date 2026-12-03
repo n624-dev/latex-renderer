@@ -1097,6 +1097,18 @@ describe("non-interactive approval and secret channels", () => {
     };
     const preview = await run("preview");
     expect(preview.code).toBe(0);
+    expect(preview.body).toMatchObject({
+      impact: {
+        imageUpdatePolicy: {
+          normalAutoUpdateMode: "weekly",
+          securityAutoUpdateEnabled: true,
+        },
+      },
+    });
+    expect(preview.body?.impact).toHaveProperty(
+      "services",
+      expect.arrayContaining(["latex-renderer-image-refresh.timer"]),
+    );
     if (when === "before preparation") await stageCredential();
     const approval = preview.body?.approval;
     if (typeof approval !== "string")

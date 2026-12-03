@@ -12,10 +12,11 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { currentPeriodTags, periodTagExpiry } from "./ghcr-period-tags.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 
 export const baseRepository = "ghcr.io/n624-dev/latex-renderer-texlive";
-const imagePath = baseRepository.slice("ghcr.io/".length);
+const pinRepository = "n624-dev/latex-renderer";
 const imageTypes = [
   "application/vnd.oci.image.manifest.v1+json",
   "application/vnd.docker.distribution.manifest.v2+json",
@@ -84,9 +85,11 @@ export function basePlatforms(manifest) {
 // means absent; auth, rate limiting and network failures must stop publication.
 export function registryClient({
   fetchImpl = globalThis.fetch,
+  repository = baseRepository,
   actor,
   token,
 } = {}) {
+  const imagePath = repository.slice("ghcr.io/".length);
   let bearer;
   async function authorization() {
     if (bearer) return bearer;
@@ -132,6 +135,7 @@ export function registryClient({
       if (
         !digestPattern.test(reference) &&
         !/^2026-\d{2}-\d{2}$/.test(reference) &&
+        !periodTagExpiry(reference) &&
         reference !== "latest"
       )
         throw new Error("Unsafe registry reference");
@@ -188,12 +192,13 @@ export function registryClient({
     },
     async put(tag, bytes) {
       if (!token) throw new Error("Registry writes require credentials");
-      if (tag !== "latest") dateTag(tag);
-      basePlatforms(JSON.parse(bytes));
+      if (tag !== "latest" && !periodTagExpiry(tag)) dateTag(tag);
+      const index = JSON.parse(bytes);
+      basePlatforms(index);
       const response = await request(`manifests/${tag}`, {
         method: "PUT",
         body: bytes,
-        headers: { "Content-Type": "application/vnd.oci.image.index.v1+json" },
+        headers: { "Content-Type": index.mediaType },
       });
       if (
         response.status !== 201 ||
@@ -217,6 +222,102 @@ async function boundedBody(response) {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+// Creating a Git ref is atomic and cannot replace an existing ref. The
+// annotated tag object stores a digest independently of GHCR tag visibility.
+export function periodPinStore({
+  token,
+  commit,
+  fetchImpl = globalThis.fetch,
+}) {
+  const gitSha = /^[a-f0-9]{40}$/;
+  function name(tag) {
+    if (!periodTagExpiry(tag)) throw new Error("Invalid fixed period tag");
+    return `ghcr-period/${tag}`;
+  }
+  function request(path, body) {
+    return fetchImpl(`https://api.github.com/repos/${pinRepository}/git/${path}`, {
+      method: body ? "POST" : "GET",
+      body: body ? JSON.stringify(body) : undefined,
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      redirect: "error",
+      signal: globalThis.AbortSignal.timeout(30_000),
+    });
+  }
+  async function read(tag) {
+    const tagName = name(tag);
+    const response = await request(`ref/tags/${tagName}`);
+    if (response.status === 404) return null;
+    if (!response.ok)
+      throw new Error(`Period pin lookup failed: HTTP ${response.status}`);
+    const ref = JSON.parse(await boundedBody(response));
+    if (
+      ref?.ref !== `refs/tags/${tagName}` ||
+      ref.object?.type !== "tag" ||
+      !gitSha.test(ref.object.sha ?? "")
+    )
+      throw new Error(`Invalid period pin reference for ${tag}`);
+    const record = await request(`tags/${ref.object.sha}`);
+    if (!record.ok)
+      throw new Error(`Period pin object lookup failed: HTTP ${record.status}`);
+    const annotation = JSON.parse(await boundedBody(record));
+    const digest =
+      typeof annotation?.message === "string" ? annotation.message.trim() : "";
+    if (
+      annotation?.sha !== ref.object.sha ||
+      annotation.tag !== tagName ||
+      annotation.object?.type !== "commit" ||
+      !digestPattern.test(digest)
+    )
+      throw new Error(`Invalid period pin object for ${tag}`);
+    return digest;
+  }
+  async function claim(tag, digest) {
+    const tagName = name(tag);
+    if (!gitSha.test(commit ?? "") || !digestPattern.test(digest))
+      throw new Error("Invalid period pin identity");
+    const response = await request("tags", {
+      tag: tagName,
+      object: commit,
+      type: "commit",
+      message: digest,
+    });
+    if (response.status !== 201)
+      throw new Error(
+        `Period pin object creation failed: HTTP ${response.status}`,
+      );
+    const { sha } = JSON.parse(await boundedBody(response));
+    if (!gitSha.test(sha ?? ""))
+      throw new Error("Invalid created period pin object");
+    const refName = `refs/tags/${tagName}`;
+    const created = await request("refs", { ref: refName, sha });
+    if (created.status === 201) {
+      const ref = JSON.parse(await boundedBody(created));
+      if (
+        ref?.ref !== refName ||
+        ref.object?.type !== "tag" ||
+        ref.object.sha !== sha
+      )
+        throw new Error(`Period pin creation not confirmed for ${tag}`);
+      return digest;
+    }
+    // A stale missing-ref read or lost creation reply can lead to a conflict.
+    // Proceed only if the existing choice can now be read.
+    if ([409, 422].includes(created.status)) {
+      const existing = await read(tag);
+      if (existing) return existing;
+    }
+    throw new Error(
+      `Period pin creation failed for ${tag}: HTTP ${created.status}`,
+    );
+  }
+  return { read, claim };
 }
 
 export async function planBase(date, registry = registryClient()) {
@@ -525,7 +626,24 @@ export async function stageBase(
   };
 }
 
-export async function promoteBase(digest, date, registry, pause = sleep) {
+async function confirmTag(tag, digest, registry, pause) {
+  // GHCR can acknowledge the write before a tag lookup returns the new index.
+  // Retry reads only. Transport and integrity failures still fail the job.
+  for (const delay of [0, 1000, 2000, 4000, 8000, 15000]) {
+    if (delay > 0) await pause(delay);
+    if ((await registry.manifest(tag))?.digest === digest) return;
+  }
+  throw new Error(`${tag} promotion digest not confirmed after 6 reads`);
+}
+
+export async function promoteBase(
+  digest,
+  date,
+  registry,
+  pins,
+  pause = sleep,
+  now = () => new Date(),
+) {
   if (!digestPattern.test(digest ?? ""))
     throw new Error("A verified index digest is required");
   const tag = dateTag(date);
@@ -536,15 +654,31 @@ export async function promoteBase(digest, date, registry, pause = sleep) {
   )
     throw new Error("Dated Base identity changed before promotion");
   basePlatforms(index.manifest);
-  await registry.put("latest", index.bytes);
 
-  // GHCR can acknowledge the write before a tag lookup returns the new index.
-  // Confirm the same digest, retrying only a successful read of an old or missing tag.
-  for (const delay of [0, 1000, 2000, 4000, 8000, 15000]) {
-    if (delay > 0) await pause(delay);
-    if ((await registry.manifest("latest"))?.digest === digest) return;
+  // Record choices before making any registry writes in this promotion.
+  const writes = [];
+  for (const tag of currentPeriodTags(now())) {
+    const recorded = await pins.read(tag);
+    const existing = await registry.manifest(tag);
+    if (existing) {
+      if (recorded && existing.digest !== recorded)
+        throw new Error(`${tag} does not match its recorded period pin`);
+      continue;
+    }
+    const chosen = recorded ?? (await pins.claim(tag, digest));
+    const source = chosen === digest ? index : await registry.manifest(chosen);
+    if (source?.digest !== chosen)
+      throw new Error(`Recorded Base digest unavailable for ${tag}`);
+    basePlatforms(source.manifest);
+    writes.push({ tag, source });
   }
-  throw new Error("Latest promotion digest not confirmed after 6 reads");
+
+  await registry.put("latest", index.bytes);
+  await confirmTag("latest", digest, registry, pause);
+  for (const { tag, source } of writes) {
+    await registry.put(tag, source.bytes);
+    await confirmTag(tag, source.digest, registry, pause);
+  }
 }
 
 async function main() {
@@ -616,6 +750,10 @@ async function main() {
       registryClient({
         actor: process.env.GHCR_ACTOR,
         token: process.env.GHCR_TOKEN,
+      }),
+      periodPinStore({
+        token: process.env.GHCR_TOKEN,
+        commit: expected.commit,
       }),
     );
   } else

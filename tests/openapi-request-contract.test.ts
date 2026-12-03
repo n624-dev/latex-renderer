@@ -25,6 +25,7 @@ import {
 import {
   texApplyRequestSchema,
   texCountryRequestSchema,
+  texUpdatePolicyRequestSchema,
 } from "../apps/admin-api/src/routes/tex-environment.js";
 import {
   updateApplyRequestSchema,
@@ -779,10 +780,27 @@ const adminBodies: readonly ContractCase[] = [
     [{ country: "JPN" }],
   ],
   [
+    "POST /tex-environment/update-policy",
+    texUpdatePolicyRequestSchema,
+    [
+      { ...reason, normalAutoUpdateMode: "weekly" },
+      { ...reason, securityAutoUpdateEnabled: false },
+      { ...reason, normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: true },
+    ],
+    [
+      reason,
+      { ...reason, normalAutoUpdateMode: "latest" },
+      { ...reason, securityAutoUpdateEnabled: "off" },
+      { ...reason, normalAutoUpdateMode: "manual", autoUpdate: true },
+      { normalAutoUpdateMode: "manual" },
+    ],
+  ],
+  [
     "POST /tex-environment/apply",
     texApplyRequestSchema,
     [
       tex,
+      { ...reason, selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` }, languages: [] },
       {
         ...tex,
         autoUpdate: false,

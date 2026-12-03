@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 import { updateBuildEnvironment } from "../deploy/scripts/update-build-environment.mjs";
+import * as imagePolicy from "../deploy/scripts/image-update-policy.mjs";
 
 const helper = readFileSync("deploy/scripts/update-manager-helper.mjs", "utf8");
 const buildFunction = helper
@@ -12,6 +14,58 @@ const buildFunction = helper
     helper.indexOf("async function sealControlTree"),
   )
   .replace(/^export /, "");
+
+it.each([
+  ["", "weekly", "true"],
+  ['\nIMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE="monthly"', "monthly", "true"],
+  ["\nIMAGE_MANAGER_INITIAL_SECURITY_AUTO_UPDATE_ENABLED=false", "weekly", "false"],
+  ["\nIMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE=manual\nIMAGE_MANAGER_INITIAL_SECURITY_AUTO_UPDATE_ENABLED=false", "manual", "false"],
+])("initializes the published-host environment before deployment (%j)", async (
+  overrides, normal, security,
+) => {
+  const template = readFileSync(".env.example", "utf8").trimEnd();
+  const before = template + overrides;
+  let contents = before;
+  let writes = 0;
+  const entry = helper.slice(
+    helper.indexOf("async function initializePublishedHostImagePolicy("),
+    helper.indexOf("async function installedRelease("),
+  ).replace("export async function", "async function");
+  const deployed = runInNewContext(
+    `${entry}; deploySealedAssembly("assembly", "stage", {version: "1.2.3"}, {commit: "a".repeat(40)}, true)`,
+    {
+      ...imagePolicy,
+      parseEnv,
+      join,
+      privilegedStagingRoot: "/staging",
+      assertSealedControlTree: () => {},
+      acquireMutationLockForPath: () => ({ release: () => {} }),
+      prepareDeploymentTrees: () => ({}),
+      applicationDatabaseIdentity: () => ({ uid: 101, gid: 102 }),
+      prepareInitialDeploymentDatabase: () => {},
+      ServerInstallStore: class {
+        read(slot: { path: string; gid: number; mode: number }) {
+          expect(slot).toMatchObject({ path: "/etc/latex-renderer/renderer.env", gid: 102, mode: 0o640 });
+          return contents;
+        }
+        write(_slot: unknown, next: string) {
+          writes++;
+          contents = next;
+        }
+      },
+      deployFromAssembly: () => {
+        expect(contents.startsWith(before)).toBe(true);
+        expect(imagePolicy.installedImageUpdatePolicy(parseEnv(contents))).toEqual({
+          normalAutoUpdateMode: normal,
+          securityAutoUpdateEnabled: security === "true",
+        });
+        expect(parseEnv(contents)).toMatchObject(parseEnv(before));
+        expect(writes).toBe(normal === "manual" ? 0 : 1);
+      },
+    },
+  ) as Promise<string>;
+  await expect(deployed).resolves.toBe("v1.2.3-aaaaaaaaaaaa");
+});
 
 async function build(failStatic = false) {
   const calls: string[] = [];

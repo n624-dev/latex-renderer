@@ -14,13 +14,13 @@ export interface RetentionOptions {
   now?: Date;
   log?: (record: Record<string, unknown>) => void;
   readManifestImpl?: (digest: string) => Promise<unknown>;
+  readPeriodPin?: (tag: string) => Promise<string | null>;
 }
 export function runGhcrRetention(options?: RetentionOptions): Promise<{
   event: string;
   dryRun: boolean;
   plannedVersions: number;
   alreadyAbsentVersions: number;
-  weeklyAliases: number;
   deletedVersions: number;
   deletedUntaggedVersions: number;
   deletedLegacyRuntimeVersions: number;

@@ -41,12 +41,22 @@ export interface Registry {
   config(digest: string): Promise<ImageConfig>;
   put(tag: string, bytes: string): Promise<void>;
 }
+export interface PeriodPins {
+  read(tag: string): Promise<string | null>;
+  claim(tag: string, digest: string): Promise<string>;
+}
+export function periodPinStore(options: {
+  token: string;
+  commit?: string;
+  fetchImpl?: typeof fetch;
+}): PeriodPins;
 export const baseRepository: string;
 export function basePlatforms(
   manifest: unknown,
 ): Record<Architecture, Descriptor>;
 export function registryClient(options?: {
   fetchImpl?: typeof fetch;
+  repository?: string;
   actor?: string;
   token?: string;
 }): Registry;
@@ -74,7 +84,9 @@ export function promoteBase(
   digest: string,
   date: string,
   registry: Registry,
+  pins: PeriodPins,
   pause?: (delay: number) => Promise<unknown>,
+  now?: () => Date,
 ): Promise<void>;
 export function stageBase(
   base: string,

@@ -115,6 +115,12 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   vi.spyOn(imageManager, "country").mockResolvedValue({
     countryOverride: "JP",
   });
+  vi.spyOn(imageManager, "updatePolicy").mockResolvedValue({
+    normalAutoUpdateMode: "weekly",
+    effectiveNormalAutoUpdateMode: "weekly",
+    securityAutoUpdateEnabled: true,
+    securityAutoUpdateStatus: "awaiting-trusted-evidence",
+  });
   vi.spyOn(imageManager, "inventory").mockResolvedValue({
     items: ["test"],
     total: 1,
@@ -424,7 +430,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/system/ticket-keys/old/revoke",
   );
 
-  for (const path of ["/updates/apply", "/tex-environment/apply"]) {
+  for (const path of ["/updates/apply", "/tex-environment/apply", "/tex-environment/update-policy"]) {
     await expect(
       conform("POST " + path, await call("POST", path, scopedAdmin, {}), 403),
     ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
@@ -454,6 +460,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/tex-environment/inventory/fonts",
   );
   await check("POST", "/tex-environment/country", 200, { country: "JP" });
+  await check("POST", "/tex-environment/update-policy", 200, {
+    normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true, reason: "test",
+  });
   await check(
     "GET",
     "/tex-environment/operations/{id}",

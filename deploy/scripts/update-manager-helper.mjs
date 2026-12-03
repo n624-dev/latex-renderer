@@ -32,6 +32,12 @@ import {
 import { createReadStream } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
+import { ServerInstallStore } from "./server-install-store.mjs";
+import {
+  freshImageUpdatePolicy,
+  initialImageUpdateEnvironment,
+} from "./image-update-policy.mjs";
 import {
   assembleBuildArtifacts,
   assertContainedSymlinks,
@@ -112,6 +118,9 @@ const bootstrapControlFiles = [
   "deploy/scripts/github-json.mjs",
   "deploy/scripts/github-cli-environment.mjs",
   "deploy/scripts/application-database-file.mjs",
+  "deploy/scripts/server-install-store.mjs",
+  "deploy/scripts/server-install-transaction.mjs",
+  "deploy/scripts/image-update-policy.mjs",
   "deploy/scripts/update-recovery.mjs",
   "deploy/scripts/update-recovery-host.mjs",
   "deploy/scripts/release-assembly.mjs",
@@ -888,6 +897,27 @@ async function apply(request) {
   }
 }
 
+async function initializePublishedHostImagePolicy(gid) {
+  const slot = {
+    path: "/etc/latex-renderer/renderer.env",
+    gid,
+    mode: 0o640,
+    maximum: 256 * 1024,
+  };
+  const store = new ServerInstallStore("/etc/latex-renderer", {});
+  const contents = await store.read(slot);
+  if (contents === null) throw new Error("Missing renderer environment file");
+  const environment = parseEnv(contents);
+  const missing = Object.entries(initialImageUpdateEnvironment(freshImageUpdatePolicy))
+    .filter(([key]) => !Object.hasOwn(environment, key));
+  if (!missing.length) return;
+  const separator = contents.endsWith("\n") || contents === "" ? "" : "\n";
+  await store.write(
+    slot,
+    contents + separator + missing.map(([key, value]) => `${key}=${value}\n`).join(""),
+  );
+}
+
 // Shared after verification only. CI imports this from the signed candidate;
 // stdin dispatch below has no candidate/path/skip-verification verb.
 export async function deploySealedAssembly(
@@ -915,11 +945,13 @@ export async function deploySealedAssembly(
     const deployment = await prepareDeploymentTrees(rootStage, assembly);
     const releaseId = `v${release.version}-${manifest.commit.slice(0, 12)}`;
     if (initialInstall) {
+      const identity = applicationDatabaseIdentity();
       await prepareInitialDeploymentDatabase(
         "/var/lib/latex-renderer/renderer.sqlite3",
-        applicationDatabaseIdentity(),
+        identity,
         assembly,
       );
+      await initializePublishedHostImagePolicy(identity.gid);
     } else
       await runLogged("systemctl", [
         "restart",

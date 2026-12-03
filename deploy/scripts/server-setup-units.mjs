@@ -17,6 +17,7 @@ export const setupMaintenanceUnits = [
   "cleanup",
   "image-log-cleanup",
   "image-operation-watchdog",
+  "image-refresh",
   "update-refresh",
   "update-recovery-gc",
 ]

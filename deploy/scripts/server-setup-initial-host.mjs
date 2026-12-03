@@ -1,4 +1,10 @@
 import { readSettingsInventory } from "./server-settings-inventory.mjs";
+import {
+  freshImageUpdatePolicy,
+  initialImageUpdateEnvironment,
+  installedImageUpdatePolicy,
+} from "./image-update-policy.mjs";
+import { parseEnv } from "node:util";
 import { operatorSettingsEnvironment } from "../../packages/server-setup-core/src/operator-settings.mjs";
 import { readSetupRuntimeOverrides } from "./server-setup-state.mjs";
 import {
@@ -261,14 +267,20 @@ export function installationSettingsUnchanged(before, after) {
   );
 }
 
-export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
+export function serverSetupEnvironmentFile(
+  kind,
+  contents,
+  review,
+  workerUid,
+  pendingEnvironment,
+) {
   if (!["initial", "ingress"].includes(kind))
     throw new Error("Invalid setup environment mode");
   const previous =
     kind === "ingress" ? importServerSetupReview(contents) : undefined;
   const env = serverSetupReviewEnvironment(review, { previous });
   if (review.idle) serverIdleReviewEnvironment(review.idle, contents);
-  if (kind === "initial")
+  if (kind === "initial") {
     for (const [key, value] of Object.entries({
       CLIENT_DIST_ROOT: "/opt/latex-renderer/current/client-dist",
       API_KEY_PEPPER_ID: "v1",
@@ -283,6 +295,13 @@ export function serverSetupEnvironmentFile(kind, contents, review, workerUid) {
       ADMIN_UI_ENABLED: "true",
     }))
       if (!env.has(key)) env.set(key, value);
+    const imagePolicy = pendingEnvironment === undefined
+      ? freshImageUpdatePolicy
+      : installedImageUpdatePolicy(parseEnv(pendingEnvironment));
+    if (imagePolicy)
+      for (const [key, value] of Object.entries(initialImageUpdateEnvironment(imagePolicy)))
+        env.set(key, value);
+  }
   if (previous) {
     const previousPolicy = new Map(
       operatorSettingsEnvironment(previous.operator),
@@ -1386,13 +1405,14 @@ export async function createInitialServerSetupHost(
         pepper.fill(0);
       }
     },
-    files(review, credentials, before) {
+    files(review, credentials, before, pending) {
       const result = {
         environment: serverSetupEnvironmentFile(
           kind,
           kind === "ingress" ? before.environment : "",
           review,
           workerUid,
+          pending?.after.environment,
         ),
         oidcSecret:
           kind === "ingress"
@@ -1570,13 +1590,16 @@ export async function createInitialServerSetupHost(
       credentials,
       before,
     );
-    const after = adapter.files(candidate, checked, before);
+    const after = adapter.files(candidate, checked, before, pending);
     const unchanged = kind === "ingress" && adapter.unchanged(before, after);
     const current =
       kind === "ingress" ? importServerSetupReview(before.environment) : null;
     return {
       envelope,
       pendingId: pending?.id ?? null,
+      ...(kind === "initial"
+        ? { imageUpdatePolicy: installedImageUpdatePolicy(parseEnv(after.environment)) }
+        : {}),
       ...(current
         ? {
             current,
@@ -1586,7 +1609,7 @@ export async function createInitialServerSetupHost(
       unchanged,
       units: unchanged
         ? []
-        : [
+        : pending?.units ?? [
             ...adapter.units(candidate, before, after),
             ...(current?.deployment.ingress?.tlsProvider === "automatic" ||
             candidate.deployment.ingress.tlsProvider === "automatic"
@@ -1639,13 +1662,22 @@ export async function createInitialServerSetupHost(
           : initialServerSetupDefaults(process.env.N624_INITIAL_RUNTIME);
     },
     settings: async () => {
-      const contents = kind === "ingress" ? await store.read(store.slot("environment")) : null;
+      const pending = kind === "initial" ? await store.journal() : null;
+      const contents = kind === "ingress"
+        ? await store.read(store.slot("environment"))
+        : pending?.after.environment ?? null;
       return {
-        inventory: await readSettingsInventory(contents, gid),
-        ...(contents === null ? {} : {
-          overrides: await readSetupRuntimeOverrides(importServerSetupReview(contents).runtime.limits),
-          configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(([, key]) => key),
+        inventory: await readSettingsInventory(contents, gid, {
+          initial: kind === "initial" && !pending,
         }),
+        ...(kind !== "ingress" || contents === null
+          ? {}
+          : {
+              overrides: await readSetupRuntimeOverrides(
+                importServerSetupReview(contents).runtime.limits,
+              ),
+              configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(([, key]) => key),
+            }),
       };
     },
     inspect,
@@ -1653,7 +1685,7 @@ export async function createInitialServerSetupHost(
       ? createIngressSetupWizard(inspect, applyConfirmed)
       : {
           async preview(review) {
-            const { envelope } = await inspectInstallation(
+            const { envelope, pending } = await inspectInstallation(
               store,
               adapter,
               review,
@@ -1662,7 +1694,7 @@ export async function createInitialServerSetupHost(
             return {
               envelope,
               wizard: {
-                units: [
+                units: pending?.units ?? [
                   ...installationSetupUnits(kind, review),
                   ...(review.deployment.ingress.tlsProvider === "automatic"
                     ? [lanUnit, lanTimer, lanRenew]

@@ -4,8 +4,15 @@
 
 Registry Runtime support (`runtime-v1-*`) has ended; current hosts build Runtime
 locally from verified Base. Daily retention removes unsupported legacy versions
-first, by default. Keep recent daily Base, weekly Base, `latest`, unknown/mixed tags and
-the bounded on-demand hold. This does not delete VPS snapshots or backups.
+first, by default. It keeps Daily through day 14, Weekly through day 90 from the
+ISO week's Monday, and Monthly until the first day of that month the following
+year. It also protects `latest`, unknown/mixed tags and the bounded on-demand
+hold. Dates use the registry retention calendar in UTC.
+
+Retention deletes GHCR versions by digest once all their tags and references
+allow deletion. A digest pin is usable for as long as the registry retains that
+version. Local Runtime, the TeX Live CI mirror and VPS backups have their own
+retention policies.
 
 Deletion requires package Admin for this repository in **Manage Actions access**,
 not just registry push/Write. CLI classic tokens need `read:packages` and
@@ -14,7 +21,6 @@ reading deleted inventory does not prove Admin, so every DELETE still logs its
 status and must be verified against an active list.
 An HTTP 404 never counts as a newly deleted version. Remaining versions after
 three bounded checks fail the job, and retention errors are not hidden by daily.
-Weekly tag promotion is verified before deleting the previous weekly source.
 Untagged manifests reachable from retained indexes/subjects are preserved.
 
 For cleanup without any image build/publication, manually dispatch
@@ -22,8 +28,15 @@ For cleanup without any image build/publication, manually dispatch
 `maintenance_only=true`, and `purge_legacy_runtimes=true`. Source checks still run,
 and the same workflow concurrency group serializes publication and retention.
 The default `maintenance_only=false` keeps ordinary daily validation/publication.
-Locally, `GHCR_DRY_RUN=true` plans retention without DELETE or tag promotion;
-its weekly changes are hypothetical until a real run verifies the aliases.
+Locally, `GHCR_DRY_RUN=true` plans retention without DELETE. Maintenance only
+reads existing tags and never promotes a date tag.
+For a completed ISO week still within the 90-day window with Daily images and
+no Weekly tag, retention holds the newest dated source. This covers the
+cutover from the delayed Weekly policy. Dry runs report the source tag and
+digest under `weeklyRecovery`. A separate one-time migration can verify the
+candidate, publish the missing Weekly tag, then confirm that the tag resolves
+to the verified digest. The hold ends when the Weekly tag is visible in the
+inventory or the week expires.
 The diagnostic `GHCR_PURGE_LEGACY_RUNTIMES=false` override is not a compatibility
 support guarantee. Public versions over GitHub's download deletion limit must
 not be forcibly removed. Version counts do not measure shared-layer GiB savings.
@@ -38,6 +51,55 @@ contract](texlive-ci-mirror.md#multi-platform-base-publication) for bounded
 transfer, receipt verification, failed-run cleanup and migration boundaries.
 Signed ARM host update/recovery acceptance is a separate mandatory release gate;
 passing the app's native unit tests alone does not certify an ARM deployment.
+
+## Server image update policy
+
+The Image Manager's authenticated loopback API accepts
+`POST /v1/update-policy` with either or both of these fields. An omitted field
+keeps its saved value. The existing Image Manager bearer credential is required.
+
+| Field | Explicit values |
+| --- | --- |
+| `normalAutoUpdateMode` | `daily` follows `latest`. `weekly` and `monthly` follow the current UTC ISO week or UTC month tag, respectively. `manual` disables normal refresh. |
+| `securityAutoUpdateEnabled` | `true` authorizes security updates independently of normal refresh and the saved image selector. `false` withholds that authorization. |
+
+New server installations start with `normalAutoUpdateMode: weekly` and
+`securityAutoUpdateEnabled: true`. Web, CUI and non-interactive setup all
+record these choices when they commit the first installation and enable the
+image refresh timer. Verified published-tarball bootstrap also fills in these
+defaults before the Image Manager starts, preserving settings in the host
+environment file. The setup settings inventory shows the defaults and the
+current effective policy.
+
+Upgrades preserve both settings, including unset values. On an existing
+installation with the normal mode unset, legacy `autoUpdate: true` with a
+`latest` selector continues to follow `latest`. Other legacy settings
+leave normal refresh disabled. An unset security setting keeps security
+authorization unconfigured. Apply requests can change the saved selector
+and language set.
+Owners can change either setting in the TeX environment page, with
+`n624-latex admin tex policy --normal weekly --security on --reason Maintenance --yes`,
+or through `POST /admin/api/v1/tex-environment/update-policy`. Apply with
+a fixed selector or legacy `autoUpdate: false` sets normal updates to Manual.
+Legacy `autoUpdate: true` requires `latest` and selects Daily. Applying
+`latest` with the flag omitted preserves the effective cadence. Rollback
+pauses normal following and preserves the security setting.
+
+The existing refresh timer retries missing Weekly and Monthly tags until
+publication. A refresh resolves the selected tag to a registry digest before
+pulling. It keeps the active Base when a period image has an older snapshot,
+and skips activation when the resolved digest and local Runtime are current.
+An explicit normal mode keeps the active Base during application reconciliation.
+`GET /v1/state` reports the saved policy and its effective normal refresh mode.
+`desired.selector` records the saved manual selection, while `current` records
+the applied selector, Base digest and update reason.
+
+Security opt-in reports `awaiting-trusted-evidence`. Security activation
+requires a trusted source that binds a verified fix to the affected running
+Base and provides evidence that later candidates preserve the fix. That source
+and its verification are pending. The application updater has its own policy.
+
+## Base validation
 
 Both `renderer-image` and `renderer-image-daily` use
 `deploy/scripts/ci-validate-texlive-base.sh`:
@@ -325,9 +387,20 @@ and reuses that Base rather than overwriting it. If no Base was published, the
 next attempt cold-builds it. Failed/unvalidated builds are not published as
 checkpoints. This deliberately favors correctness over faster failed retries.
 
-The public `latest` alias is changed only after validation, dated publication
-and an anonymous digest-qualified pull/Base test succeed. A failure before
-promotion leaves `latest` unchanged. Existing immutable dates are never replaced.
+Scheduled runs and publishing dispatches with `texlive_date=latest` promote
+the Base after validation, dated publication and anonymous digest-qualified
+pull/Base tests on both native architectures succeed. After confirming
+`latest`, the publisher creates any missing `weekly-YYYY-Www` and
+`monthly-YYYY-MM` tags for the current UTC periods. Before writing to GHCR,
+the promotion job records each choice in a create-only GitHub annotated tag
+reference under `refs/tags/ghcr-period/`. The annotation holds the verified
+Base digest and survives a failed workflow run. If a GHCR write commits but
+its reply is lost, the next run uses that same digest even if GHCR reports
+the period tag missing. Retention protects the recorded digests for the current
+periods while their public tags are pending. A reused snapshot is eligible
+after fresh validation. Existing fixed tags, including pre-migration Weekly
+tags, keep their digests. Historical Weekly recovery depends on the versions
+still available in the registry.
 
 ## Disk lifecycle and evidence
 
