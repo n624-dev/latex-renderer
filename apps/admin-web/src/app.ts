@@ -18,7 +18,7 @@ import { readBrowserAsset } from "./browser-assets.js";
 import { adminBrowserPages, adminPageRoutes, appBrowserPages } from "./browser-pages.js";
 import { styles } from "./assets/styles.js";
 import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
-import { editorAsset, readEditorAssetVersion } from "./editor-assets.js";
+import { createEditorAssets } from "./editor-assets.js";
 import { favicon } from "./favicon.js";
 import type { StatusProbe } from "./status-probe.js";
 import {
@@ -78,9 +78,10 @@ export function createWebApp(
       downloads: distribution.archive.byteLength > 0,
       checkedAt: new Date().toISOString(),
     }),
+  editorAssets = createEditorAssets(),
 ): Hono {
   const app = new Hono();
-  const editorVersion = readEditorAssetVersion();
+  const editorVersion = editorAssets.version;
   const editorPrefix = editorVersion && `/app/assets/editor/${editorVersion}/`;
   const editorNonces = new WeakMap<Request, string>();
   app.use("/app/projects/:id/edit/", async (c, next) => {
@@ -205,26 +206,26 @@ export function createWebApp(
     return c.body(styles);
   });
   app.get("/app/assets/editor.js", (c) =>
-    editorAsset("editor.js", c.req.header("Accept-Encoding")),
+    editorAssets.serve("editor.js", c.req.raw),
   );
   app.get("/app/assets/editor/:version/*", (c) => {
     if (!editorPrefix || c.req.param("version") !== editorVersion)
       return c.notFound();
-    return editorAsset(
+    return editorAssets.serve(
       c.req.path.slice(editorPrefix.length),
-      c.req.header("Accept-Encoding"),
+      c.req.raw,
     );
   });
   app.get("/app/assets/editor-locales/:dictionary", (c) =>
-    editorAsset(
+    editorAssets.serve(
       `locales/${c.req.param("dictionary")}`,
-      c.req.header("Accept-Encoding"),
+      c.req.raw,
     ),
   );
   app.get("/app/assets/pdf/*", (c) =>
-    editorAsset(
+    editorAssets.serve(
       c.req.path.slice("/app/assets/".length),
-      c.req.header("Accept-Encoding"),
+      c.req.raw,
     ),
   );
 

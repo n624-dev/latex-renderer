@@ -27,6 +27,7 @@ import {
   resourceUri,
   webArtifactRoute,
   type RenderJobSummary,
+  type RenderLogReadOptions,
   type RendererSavedSources,
   type RendererSourceStore,
   type DocumentRequirementInventory,
@@ -151,17 +152,15 @@ export class RemoteArtifacts {
     identity: RemoteMcpIdentity,
     jobId: string,
     stage: "pdf" | "svg",
-    startByte?: number,
-    startLine?: number,
-    sha256?: string,
+    range: RenderLogReadOptions,
+    signal?: AbortSignal,
   ) {
     requireScope(identity.scopes, "mcp:read");
     return this.artifactReads.readRenderLog(
       assertReadableJob(this.database, identity.userId, jobId),
       stage,
-      startByte,
-      startLine,
-      sha256,
+      range,
+      signal,
     );
   }
 

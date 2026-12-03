@@ -30,6 +30,15 @@ export interface DraftRenderFile extends DraftFileRow {
   status: string;
 }
 
+export const DRAFT_WORK_CACHE_VERSION = 4;
+
+const ELIGIBLE_PREVIEW_OBSERVATION_SQL = `EXISTS (
+  SELECT 1 FROM job_stage_observations o
+  WHERE o.job_id=j.id AND o.stage='pdf' AND o.generation=j.lease_generation
+    AND (o.work_cache_used=0 OR (o.work_cache_used=1
+      AND json_extract(o.container_sample_json, '$.draftWorkCacheVersion')=${DRAFT_WORK_CACHE_VERSION}))
+)`;
+
 export type DraftWorkCacheIdentity = {
   projectId: string;
   userId: string;
@@ -279,7 +288,7 @@ export class DraftsRepository {
         AND (j.status IN ('queued','validating','running')
           OR (j.status IN ('failed','timeout','canceled','rejected')
             AND COALESCE(j.completed_at,j.updated_at)>?)
-          OR (j.status='succeeded' AND EXISTS (
+          OR (j.status='succeeded' AND ${ELIGIBLE_PREVIEW_OBSERVATION_SQL} AND EXISTS (
             SELECT 1 FROM artifacts a WHERE a.job_id=j.id AND a.relative_path='result.pdf'
               AND a.type='pdf' AND ${ARTIFACT_AVAILABLE_SQL})))
       ORDER BY d.draft_version DESC,j.created_at DESC,j.rowid DESC LIMIT 1`,
@@ -295,6 +304,7 @@ export class DraftsRepository {
       LEFT JOIN job_preview_documents p ON p.job_id=j.id AND p.pdf_artifact_id=a.id AND p.pdf_sha256=a.sha256
       WHERE d.project_id=? AND j.user_id=? AND j.status='succeeded'
         AND j.deleted_at IS NULL AND ${ARTIFACT_AVAILABLE_SQL}
+        AND ${ELIGIBLE_PREVIEW_OBSERVATION_SQL}
       ORDER BY d.draft_version DESC,j.completed_at DESC,j.rowid DESC LIMIT 1`,
       )
       .get(projectId, userId, cutoff) as
@@ -316,6 +326,7 @@ export class DraftsRepository {
         WHERE d.project_id=? AND j.user_id=? AND j.entrypoint=? AND j.engine=?
           AND j.source_sha256=? AND j.runtime_digest=? AND j.outputs_json='["pdf"]'
           AND j.status='succeeded'
+          AND ${ELIGIBLE_PREVIEW_OBSERVATION_SQL}
         ORDER BY j.completed_at DESC, j.id LIMIT 3`,
       )
       .all(

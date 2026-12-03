@@ -1,15 +1,20 @@
+export interface EditorBrowserRequest {
+  method: string;
+  path: string;
+  status: number;
+  cacheControl: string | null;
+  elapsedMs: number;
+}
+
 export function startEditorBrowserFixture(options?: {
   saveConflict?: boolean;
   renderFailure?: boolean;
-  onRequest?(event: {
-    method: string;
-    path: string;
-    status: number;
-    elapsedMs: number;
-  }): void;
+  nextEditorAssetsDirectory?: URL;
+  onRequest?(event: EditorBrowserRequest): void;
 }): Promise<{
   origin: string;
   editorPath: string;
   state: Readonly<{ text: string; version: number }>;
+  activateUpdate(): void;
   close(): Promise<void>;
 }>;

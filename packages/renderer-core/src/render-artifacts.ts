@@ -11,11 +11,18 @@ import {
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import {
   assertLogRange,
+  invalidLogRange,
   readLogWindow,
   renderDiagnostics,
   type RemoteRenderDiagnostics,
+  type RenderLogRange,
+  type RenderLogReadOptions,
 } from "./render-diagnostics.js";
-import { artifactMimeType, resourceUri } from "./render-job-metadata.js";
+import {
+  artifactMimeType,
+  renderArtifactExpiry,
+  resourceUri,
+} from "./render-job-metadata.js";
 
 const MAX_INLINE_ARTIFACT_BYTES_IN_FLIGHT = 64 * 1024 * 1024;
 const ARTIFACT_READ_CHUNK_BYTES = 64 * 1024;
@@ -90,7 +97,9 @@ export class RendererArtifactReads {
         (artifact) => artifact.relative_path === `${prefix}errors.json`,
       ),
       logArtifact = available.find(
-        (artifact) => artifact.relative_path === `${prefix}compile.log`,
+        (artifact) =>
+          artifact.type === "log" &&
+          artifact.relative_path === `${prefix}compile.log`,
       ),
       errorsJson =
         errorsArtifact === undefined
@@ -107,8 +116,8 @@ export class RendererArtifactReads {
       ...(logArtifact === undefined
         ? {}
         : {
-            readLog: () =>
-              this.logWindow(logArtifact, undefined, undefined, 16_384),
+            logSha256: logArtifact.sha256,
+            readLog: () => this.logWindow(logArtifact, {}, 16_384),
             rawLogResourceUri:
               !this.exposeMcpResources ||
               logArtifact.size > this.maxInlineArtifactBytes
@@ -121,67 +130,101 @@ export class RendererArtifactReads {
   async readRenderLog(
     job: JobRow,
     stage: "pdf" | "svg",
-    startByte?: number,
-    startLine?: number,
-    sha256?: string,
+    { cursor, sha256, ...range }: RenderLogReadOptions,
+    signal?: AbortSignal,
   ) {
+    signal?.throwIfAborted();
     const jobId = job.id;
     const path = stage === "svg" ? "svg/compile.log" : "compile.log";
-    const artifact = this.database.artifacts.getDownloadable(jobId, path, {
+    const artifact = this.requireLog(job, path);
+    if (sha256 !== undefined && artifact.sha256 !== sha256) throw logChanged();
+    assertLogRange(artifact.size, range);
+    if (
+      cursor !== undefined &&
+      (range.startByte !== undefined ||
+        range.startLine !== undefined ||
+        range.endLine !== undefined)
+    )
+      throw invalidLogRange();
+    const windowRange =
+      cursor === undefined ? range : resumeLogRange(cursor, artifact, stage);
+    try {
+      const { continuation, ...window } = await this.logWindow(
+        artifact,
+        windowRange,
+        maxRenderLogWindowBytes,
+        signal,
+      );
+      signal?.throwIfAborted();
+      return {
+        jobId,
+        stage,
+        sha256: artifact.sha256,
+        ...window,
+        ...(continuation === undefined
+          ? {}
+          : {
+              nextCursor: [
+                "v1",
+                jobId,
+                stage,
+                artifact.sha256,
+                continuation.byte,
+                continuation.line,
+                continuation.endLine,
+              ].join("."),
+            }),
+      };
+    } catch (error) {
+      if (error instanceof AppError && error.code === "ARTIFACT_NOT_FOUND") {
+        // The lease admission rechecks retention and generation after waiting.
+        this.requireLog(this.database.jobs.get(jobId) ?? job, path);
+        throw logChanged();
+      }
+      throw error;
+    }
+  }
+
+  private requireLog(job: JobRow, path: string): ArtifactRow {
+    const artifact = this.database.artifacts.getDownloadable(job.id, path, {
       retentionHours: this.artifactRetentionHours,
     });
-    if (artifact === undefined) {
-      const stored =
-        job.status === "expired" ||
-        job.status === "deleted" ||
-        job.status === "deleting";
+    if (artifact?.type === "log") return artifact;
+    if (
+      ["expired", "deleted", "deleting"].includes(job.status) ||
+      (this.database.artifacts.hasPublishedLog(job.id, path) &&
+        Date.parse(
+          renderArtifactExpiry(this.database, job, this.artifactRetentionHours),
+        ) <= Date.now())
+    )
       throw new AppError(
-        stored ? "LOG_EXPIRED" : "LOG_NOT_FOUND",
-        stored
-          ? "The compile log has expired"
-          : "The compile log is not available",
-        stored ? 410 : 404,
+        "LOG_EXPIRED",
+        "The compile log has expired",
+        410,
       );
-    }
-    if (sha256 !== undefined && artifact.sha256 !== sha256)
-      throw new AppError(
-        "LOG_CHANGED",
-        "The stored log changed; start a new read",
-        409,
-      );
-    return {
-      jobId,
-      stage,
-      sha256: artifact.sha256,
-      ...(await this.logWindow(
-        artifact,
-        startByte,
-        startLine,
-        maxRenderLogWindowBytes,
-      )),
-    };
+    throw new AppError("LOG_NOT_FOUND", "The compile log is not available", 404);
   }
 
   private async logWindow(
     artifact: ArtifactRow,
-    startByte: number | undefined,
-    startLine: number | undefined,
+    range: RenderLogRange,
     maxBytes: number,
+    signal?: AbortSignal,
   ) {
-    assertLogRange(artifact.size, startByte, startLine);
-    const release = await this.acquireInlineArtifactBytes(maxBytes);
+    const release = await this.acquireInlineArtifactBytes(maxBytes, signal);
     try {
-      return await this.withArtifactLease(artifact, (path, signal) =>
+      signal?.throwIfAborted();
+      return await this.withArtifactLease(artifact, (path, leaseSignal) =>
         readLogWindow(
           path,
-          signal,
+          signal ? AbortSignal.any([signal, leaseSignal]) : leaseSignal,
           artifact.size,
-          startByte,
-          startLine,
+          range,
           maxBytes,
         ),
       );
     } catch (error) {
+      signal?.throwIfAborted();
       if (error instanceof AppError) throw error;
       throw new AppError(
         "LOG_UNAVAILABLE",
@@ -247,7 +290,11 @@ export class RendererArtifactReads {
     }
   }
 
-  private acquireInlineArtifactBytes(bytes: number): Promise<() => void> {
+  private acquireInlineArtifactBytes(
+    bytes: number,
+    signal?: AbortSignal,
+  ): Promise<() => void> {
+    signal?.throwIfAborted();
     if (
       this.inlineArtifactBytesInFlight + bytes <=
       MAX_INLINE_ARTIFACT_BYTES_IN_FLIGHT
@@ -255,8 +302,26 @@ export class RendererArtifactReads {
       this.inlineArtifactBytesInFlight += bytes;
       return Promise.resolve(() => this.releaseInlineArtifactBytes(bytes));
     }
-    return new Promise((resolve) => {
-      this.inlineArtifactWaiters.push({ bytes, resolve });
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        bytes,
+        resolve: (release: () => void) => {
+          signal?.removeEventListener("abort", abort);
+          resolve(release);
+        },
+      };
+      const abort = () => {
+        const index = this.inlineArtifactWaiters.indexOf(waiter);
+        if (index >= 0) this.inlineArtifactWaiters.splice(index, 1);
+        const reason: unknown = signal?.reason;
+        reject(
+          reason instanceof Error
+            ? reason
+            : new Error("Compile log read canceled", { cause: reason }),
+        );
+      };
+      this.inlineArtifactWaiters.push(waiter);
+      signal?.addEventListener("abort", abort, { once: true });
     });
   }
 
@@ -278,6 +343,38 @@ export class RendererArtifactReads {
       waiter.resolve(() => this.releaseInlineArtifactBytes(waiter.bytes));
     }
   }
+}
+
+function resumeLogRange(
+  cursor: string,
+  artifact: ArtifactRow,
+  stage: "pdf" | "svg",
+): RenderLogRange {
+  const match =
+    /^v1\.(job_[a-f0-9]{32})\.(pdf|svg)\.([a-f0-9]{64})\.([1-9]\d{0,15})\.([1-9]\d{0,15})\.([1-9]\d{0,15})$/.exec(
+      cursor,
+    );
+  if (match?.[1] !== artifact.job_id || match[2] !== stage)
+    throw invalidLogRange();
+  if (match[3] !== artifact.sha256) throw logChanged();
+  const startByte = Number(match[4]);
+  const startLine = Number(match[5]);
+  const endLine = Number(match[6]);
+  if (
+    ![startByte, startLine, endLine].every(Number.isSafeInteger) ||
+    startByte >= artifact.size ||
+    startLine > endLine
+  )
+    throw invalidLogRange();
+  return { startByte, startLine, endLine };
+}
+
+function logChanged(): AppError {
+  return new AppError(
+    "LOG_CHANGED",
+    "The stored log changed; start a new read",
+    409,
+  );
 }
 
 async function readBoundedArtifact(

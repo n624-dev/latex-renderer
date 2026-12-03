@@ -161,48 +161,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [expectedVersion, entries]
-              properties:
-                expectedVersion: { type: integer, minimum: 0 }
-                entries:
-                  type: array
-                  maxItems: 50
-                  items:
-                    type: object
-                    additionalProperties: false
-                    required: [kind, basis, text]
-                    properties:
-                      kind:
-                        {
-                          type: string,
-                          enum:
-                            [
-                              purpose,
-                              format,
-                              required,
-                              excluded,
-                              change,
-                              preserve,
-                              unresolved,
-                              authoring_profile,
-                            ],
-                        }
-                      basis:
-                        {
-                          type: string,
-                          enum:
-                            [user_specified, existing_document, unconfirmed],
-                        }
-                      text: { type: string, pattern: '^\s*\S[\s\S]{0,999}\s*$' }
-                    if:
-                      properties:
-                        kind: { const: authoring_profile }
-                    then:
-                      properties:
-                        basis: { const: user_specified }
-                        text: { const: tagged-ja-v1 }
+              $ref: "#/components/schemas/UpdateDocumentConditionsRequest"
       responses:
         "200": { description: "Current conditions version and change status", content: { application/json: { schema: { $ref: "#/components/schemas/UpdatedConditions" } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -1297,7 +1256,10 @@ paths:
   /api/v1/job-tickets/{jobId}/diagnostics:
     get:
       summary: Read a page of render diagnostics
-      description: Requires the render:read:own scope and Job ownership.
+      description: >-
+        Requires the render:read:own scope and Job ownership.
+        Omit limit to return the stored diagnostics list. An offset requires an explicit limit.
+        Prefer diagnostics-log-digest includes the selected log artifact's SHA-256 when available.
       security: [{ renderApiKey: [] }]
       parameters:
         - {
@@ -1307,6 +1269,7 @@ paths:
             schema: { type: string, pattern: "^job_[a-f0-9]{32}$" },
           }
         - { in: query, name: stage, schema: { type: string, enum: [pdf, svg] } }
+        - { in: header, name: Prefer, schema: { type: string } }
         - { in: query, name: offset, schema: { type: integer, minimum: 0 } }
         - {
             in: query,
@@ -1317,11 +1280,18 @@ paths:
         "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [diagnostics], properties: { diagnostics: { type: object } } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "416": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/log:
     get:
       summary: Read a compile-log window
-      description: Requires the render:read:own scope and Job ownership. Supply at most one of startByte or startLine. Without either, read from the tail of the log.
+      description: >-
+        Requires the render:read:own scope and Job ownership.
+        Supply at most one of startByte, startLine, or cursor. Omit all three to read from the tail of the log.
+        With startLine, optionally set an inclusive endLine to stop at that physical line.
+        Reads are limited to 8192 bytes and return byte positions and the artifact SHA-256.
+        An explicit endLine also returns the last physical line touched and whether the requested range was complete.
+        If the byte limit cuts a bounded line range, pass nextCursor as cursor on the same Job and stage to read the remainder.
       security: [{ renderApiKey: [] }]
       parameters:
         - {
@@ -1333,6 +1303,8 @@ paths:
         - { in: query, name: stage, schema: { type: string, enum: [pdf, svg], default: pdf } }
         - { in: query, name: startByte, schema: { type: integer, minimum: 0 } }
         - { in: query, name: startLine, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: endLine, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: cursor, schema: { type: string, minLength: 1, maxLength: 192 } }
         - {
             in: query,
             name: sha256,
@@ -1342,6 +1314,9 @@ paths:
         "200": { description: "Successful operation", content: { application/json: { schema: { type: object, required: [log], properties: { log: { type: object } } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "416": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/manifest:
     get:
@@ -1579,6 +1554,32 @@ components:
            basis: { type: string }, text: { type: string } } } }, createdAt: { type: string, format: date-time } } },
            { type: "null" }] }
         adoptedRevisionId: { type: [string, "null"] }
+    UpdateDocumentConditionsRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, entries]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        entries:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, basis, text]
+            properties:
+              kind:
+                type: string
+                enum: [purpose, format, required, excluded, change, preserve, unresolved, authoring_profile]
+              basis: { type: string, enum: [user_specified, existing_document, unconfirmed] }
+              text: { type: string, pattern: '^\s*\S[\s\S]{0,999}\s*$' }
+            if:
+              properties:
+                kind: { const: authoring_profile }
+            then:
+              properties:
+                basis: { const: user_specified }
+                text: { const: tagged-ja-v1 }
     UpdatedConditions:
       type: object
       required: [projectId, version, entries, changed]

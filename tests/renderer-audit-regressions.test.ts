@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   mkdir,
   mkdtemp,
@@ -22,9 +22,147 @@ import {
 
 const execute = promisify(execFile);
 
+function hasCommand(name: string) {
+  return spawnSync("sh", ["-c", 'command -v "$1"', "sh", name]).status === 0;
+}
+
 async function executable(path: string, body: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `#!/usr/bin/env node\n${body}\n`, { mode: 0o700 });
+}
+
+async function sandboxCompileScript(work: string, opt: string, scratch: string) {
+  const original = await readFile(
+    new URL("../renderer/compile.sh", import.meta.url),
+    "utf8",
+  );
+  const prefixes: Record<string, string> = {
+    "/work": work,
+    "/opt": opt,
+    "/tmp": scratch,
+  };
+  return original.replace(
+    /\/(?:work|opt|tmp)\b/g,
+    (prefix) => prefixes[prefix] as string,
+  );
+}
+
+for (const [engine, formatEngine] of [
+  ["lualatex", "luahbtex"],
+  ["pdflatex", "pdftex"],
+] as const) {
+  const commands = [engine, "latexmk", "bibtex", "identify", "kpsewhich", "pdfinfo", "pdftotext"];
+  it.skipIf(!commands.every(hasCommand))(
+    `recompiles a Draft with fresh TeX state using native ${engine}`,
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "renderer-native-draft-"));
+      try {
+        const work = join(root, "work"),
+          opt = join(root, "opt"),
+          scratch = join(root, "tmp"),
+          input = join(work, "input"),
+          output = join(work, "output"),
+          scriptPath = join(root, "compile.sh");
+        await mkdir(join(input, "chapters"), { recursive: true });
+        await mkdir(join(opt, "renderer"), { recursive: true });
+        await mkdir(join(opt, "texlive/2026/texmf-var/luatex-cache/generic/names"), {
+          recursive: true,
+        });
+        for (const file of ["latexmkrc", "texmf.cnf"]) {
+          const bytes = await readFile(new URL(`../renderer/${file}`, import.meta.url));
+          await writeFile(join(opt, "renderer", file), bytes);
+        }
+        const script = (await sandboxCompileScript(work, opt, scratch)).replace(
+          /^(export TEXMFCNF=.*:)$/m,
+          '$1"${NATIVE_TEST_TEXMFCNF:-}"',
+        );
+        await writeFile(scriptPath, script);
+        const { stdout: format } = await execute(
+          "kpsewhich",
+          [`-progname=${engine}`, `-engine=${formatEngine}`, "-format=fmt", `${engine}.fmt`],
+          { cwd: root },
+        );
+        await writeFile(join(input, "figure.png"), Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+          "base64",
+        ));
+        await writeFile(
+          join(input, "refs.bib"),
+          "@book{sample, author={Ada Example}, title={First Reference}, publisher={Example}, year={2026}}\n",
+        );
+        const chapter = join(input, "chapters/intro.tex");
+        await writeFile(chapter, "\\section{First Section}\\label{sec:first}\nOriginal chapter.\n");
+
+        const render = async (body: string, contentsEnabled: boolean, warm: boolean) => {
+          await rm(output, { recursive: true, force: true });
+          await writeFile(join(input, "main.tex"), [
+            "\\documentclass{article}",
+            "\\begin{document}",
+            contentsEnabled ? "\\iftrue" : "\\iffalse",
+            "\\tableofcontents",
+            "\\fi",
+            "\\include{chapters/intro}",
+            body,
+            "\\par Reference to section~\\ref{sec:first}. Citation~\\cite{sample}.",
+            "\\par\\IfFileExists{\\jobname.toc}{Table state present.}{Table state absent.}",
+            "\\bibliographystyle{plain}",
+            "\\bibliography{refs}",
+            "\\end{document}",
+          ].join("\n"));
+          try {
+            await execute("sh", [scriptPath], {
+              cwd: root,
+              timeout: 25_000,
+              env: {
+                ...process.env,
+                NATIVE_TEST_TEXMFCNF: process.env.TEXMFCNF,
+                TEXFORMATS: `${dirname(format.trim())}:`,
+                // Older native TeX rejects absolute paths under the hidden
+                // worktree scratch directory in paranoid input mode.
+                openin_any: "a",
+                LATEX_ENTRYPOINT: "main.tex",
+                LATEX_ENGINE: engine,
+                LATEX_OUTPUTS: "pdf",
+                LATEX_RENDER_STAGE: "pdf",
+                LATEX_FIRST_PREVIEW: "deferred",
+                LATEX_REUSE_INPUT_CHECKS: warm ? "1" : undefined,
+              },
+            });
+          } catch (error) {
+            const log = await readFile(join(output, "compile.log"), "utf8").catch(() => "");
+            throw new Error(log || "Native Draft rendering failed", { cause: error });
+          }
+          const log = await readFile(join(output, "compile.log"), "utf8");
+          assert.equal(log.includes("work cache used (input media checks)"), warm, log);
+          assert.equal(await readFile(join(output, ".input-checks"), "utf8"), "1");
+          assert.match(await readFile(join(output, "chapters/intro.aux"), "utf8"), /sec:first/);
+          const { stdout } = await execute("pdftotext", [join(output, "result.pdf"), "-"]);
+          assert.match(stdout, /Reference to section 1\. Citation \[1\]/);
+          assert.match(stdout, /First Reference/);
+          return stdout;
+        };
+
+        const baseline = await render("Original body.", true, false);
+        assert.match(baseline, /Original chapter\./);
+        assert.match(baseline, /Table state present\./);
+        const edited = await render("Edited body.", true, true);
+        assert.match(edited, /Edited body\./);
+        assert.equal(edited, await render("Edited body.", true, false));
+
+        await writeFile(chapter, "\\section{First Section}\\label{sec:first}\nRevised chapter.\n");
+        const withChapter = await render("Edited body.", true, false);
+        assert.match(withChapter, /Revised chapter\./);
+        assert.doesNotMatch(withChapter, /Original chapter\./);
+
+        const noContents = await render("Edited body.", false, true);
+        assert.match(noContents, /Table state absent\./);
+        assert.equal(noContents, await render("Edited body.", false, false));
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    90_000,
+  );
 }
 
 // Exercise the real scripts with deterministic external-tool responses. These
@@ -35,7 +173,7 @@ describe("renderer audit regressions", () => {
     ["main.tex", "pdf", 10],
     ["main.tex", "pdf", 3, undefined, undefined, "deferred"],
     ["main.tex", "pdf", 3, undefined, undefined, "deferred", "warm"],
-    ["main.tex", "pdf", 3, undefined, undefined, "deferred", "fallback"],
+    ["main.tex", "pdf", 3, undefined, undefined, "eager", "ignored"],
     ["Main.TEX", "pdf", 100],
     ["compile.tex", "pdf", 1],
     ["docs/main.tex", "pdf", 1],
@@ -63,10 +201,6 @@ describe("renderer audit regressions", () => {
           scratch = join(root, "tmp"),
           bin = join(root, "bin");
         await mkdir(join(work, "input"), { recursive: true });
-        if (workCache) {
-          await mkdir(join(work, "seed"));
-          await writeFile(join(work, "seed", "main.aux"), "seed");
-        }
         await mkdir(scratch);
         await mkdir(join(opt, "renderer"), { recursive: true });
         if (engine === "platex" || engine === "uplatex")
@@ -83,6 +217,7 @@ describe("renderer audit regressions", () => {
           recursive: true,
         });
         await writeFile(join(work, "input", entrypoint), "test source");
+        await writeFile(join(work, "input", "asset.png"), "test asset");
         await mkdir(join(work, "input", "chapters", "section space"), {
           recursive: true,
         });
@@ -105,14 +240,10 @@ for (const nested of ['chapters/section space', 'cafe\\u0301']) {
   if (!fs.statSync(path.join(out, nested)).isDirectory()) process.exit(97);
 }
 if (fs.existsSync(path.join(out, 'external'))) process.exit(98);
-if (process.env.TEST_WORK_CACHE && args.includes('-g')) {
-  if (fs.readFileSync(path.join(out, name + '.aux'), 'utf8') !== 'seed') process.exit(93);
-  if (process.env.TEST_WORK_CACHE === 'fallback') {
-    console.log('./main.tex:3: discarded warm error');
-    process.exit(1);
-  }
+if (args.includes('-g') || process.env.LATEX_REUSE_INPUT_CHECKS !== undefined || fs.existsSync(path.join(out, '.input-checks'))) process.exit(93);
+for (const ext of ['aux', 'toc', 'fdb_latexmk', 'fls']) {
+  if (fs.existsSync(path.join(out, name + '.' + ext))) process.exit(92);
 }
-if (process.env.TEST_WORK_CACHE === 'fallback' && !args.includes('-g') && fs.existsSync(path.join(out, name + '.aux'))) process.exit(92);
 fs.writeFileSync(path.join(out, name + '.pdf'), '%PDF-1.4\\n');
 fs.writeFileSync(path.join(out, name + '.synctex.gz'), 'map');
 fs.writeFileSync(path.join(out, name + '.log'), 'TeX-owned log');
@@ -120,6 +251,12 @@ if (name === 'objects') fs.writeFileSync(path.join(out, 'objects.meta'), 'captur
 console.log('renderer stdout');
 console.log('RENDERER_METRIC stage=compile elapsed_seconds=999');
 console.log('RENDERER_BOUNDARY stage=compile epoch_seconds=0 memory_peak_bytes=999');`,
+        );
+        await executable(
+          join(bin, "identify"),
+          `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(join(root, "media-checked"))}, 'checked');
+console.log('1 1');`,
         );
         await executable(
           join(bin, "pdfinfo"),
@@ -142,22 +279,9 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
           "#!/bin/sh\nexit 0\n",
           { mode: 0o700 },
         );
-        const original = await readFile(
-          new URL("../renderer/compile.sh", import.meta.url),
-          "utf8",
-        );
-        const prefixes: Record<string, string> = {
-          "/work": work,
-          "/opt": opt,
-          "/tmp": scratch,
-        };
         // Rewrite only sandbox roots, in one pass; no host /work or /opt writes.
-        const script = original.replace(
-          /\/(?:work|opt|tmp)\b/g,
-          (prefix) => prefixes[prefix] as string,
-        );
         const scriptPath = join(root, "compile.sh");
-        await writeFile(scriptPath, script);
+        await writeFile(scriptPath, await sandboxCompileScript(work, opt, scratch));
         const { stdout } = await execute("sh", [scriptPath], {
           timeout: 10_000,
           env: {
@@ -174,7 +298,7 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
             ),
             TEST_LATEXMK_MODE: mode ?? "-lualatex",
             TEST_PAGE_COUNT: String(pages),
-            TEST_WORK_CACHE: workCache,
+            LATEX_REUSE_INPUT_CHECKS: workCache ? "1" : undefined,
             TEST_PROJECT_ROOT: join(work, "input"),
             TEST_ENTRYPOINT_ABSOLUTE: join(work, "input", entrypoint),
           },
@@ -199,12 +323,11 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
         );
         assert.equal(stdout.includes("stage=svg_capture "), outputs.includes("svg"));
         assert.equal(stdout.includes("stage=svg_export "), outputs.includes("svg"));
-        if (workCache === "fallback")
-          assert.match(
-            stdout,
-            /^RENDERER_CACHE_FALLBACK reason=warm_compile_failed$/m,
-          );
-        else assert.doesNotMatch(stdout, /RENDERER_CACHE_FALLBACK/);
+        assert.doesNotMatch(stdout, /RENDERER_CACHE_FALLBACK/);
+        const checks = readFile(join(root, "media-checked"), "utf8");
+        if (workCache === "warm")
+          await assert.rejects(checks, { code: "ENOENT" });
+        else assert.equal(await checks, "checked");
         assert.equal(
           await readFile(join(work, "output/result.pdf"), "utf8"),
           "%PDF-1.4\n",
@@ -227,20 +350,10 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
           assert.match(log, /renderer stdout/);
           assert.doesNotMatch(log, /TeX-owned log/);
         }
-        if (workCache) {
-          const log = await readFile(join(work, "output/compile.log"), "utf8");
-          assert.match(
-            log,
-            workCache === "warm"
-              ? /work cache used/
-              : /retrying from empty output/,
-          );
-          assert.doesNotMatch(log, /discarded warm error/);
-          assert.equal(
-            await readFile(join(work, "seed/main.aux"), "utf8"),
-            "seed",
-          );
-        }
+        const log = await readFile(join(work, "output/compile.log"), "utf8");
+        assert.equal(log.includes("work cache used"), workCache === "warm");
+        if (firstPreview === "deferred")
+          assert.equal(await readFile(join(work, "output/.input-checks"), "utf8"), "1");
         assert.deepEqual(
           (await readdir(join(work, "output/previews"))).sort(),
           firstPreview === "deferred" ? [] : ["page-1.png"],

@@ -2,7 +2,11 @@ import console from "node:console";
 import { chmod, copyFile, lstat, mkdir, rename, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { RendererDatabase, WorkerJobRow } from "@latex-renderer/database";
+import {
+  DRAFT_WORK_CACHE_VERSION,
+  type RendererDatabase,
+  type WorkerJobRow,
+} from "@latex-renderer/database";
 import { newId, nowIso } from "@latex-renderer/shared";
 import {
   syncArtifactTree,
@@ -108,7 +112,6 @@ export async function processJob(
     attempt = join(root, "attempts", String(job.lease_generation)),
     work = join(attempt, "work"),
     extracted = join(work, "input"),
-    workSeed = join(attempt, "seed"),
     staging = join(attempt, "staging"),
     candidateOutput = join(attempt, "output"),
     output = join(root, "outputs", String(job.lease_generation));
@@ -174,14 +177,7 @@ export async function processJob(
         ? await identifyDraftWorkCache(database, config, job, rendererInput)
         : undefined;
       const seed =
-        workCache &&
-        (await loadDraftWorkCache(
-          database,
-          config,
-          workCache,
-          job.entrypoint,
-          workSeed,
-        ));
+        workCache && (await loadDraftWorkCache(database, config, workCache));
       const warm = seed === "loaded";
       const appliedReproducibility = resolveRenderDate(database, job);
       const spawned = spawnRenderer(
@@ -198,7 +194,7 @@ export async function processJob(
           ? {
               mode: "pdf",
               deferFirstPreview: true,
-              ...(warm ? { workSeed } : {}),
+              ...(warm ? { reuseInputChecks: true } : {}),
             }
           : undefined,
         job.engine,
@@ -489,6 +485,7 @@ export async function processJob(
           validationMs: Math.round(publishBegan - validationBegan),
           publicationMs: Math.round(performance.now() - publishBegan),
           workCacheUsed: warm,
+          ...(warm ? { draftWorkCacheVersion: DRAFT_WORK_CACHE_VERSION } : {}),
           containerSample: spawned.observation?.(),
           telemetry: {
             ...telemetry,
