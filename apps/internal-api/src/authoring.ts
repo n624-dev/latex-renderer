@@ -8,8 +8,10 @@ import {
   localMcpOperationAvailabilityPreference,
   localMcpRenderManifestPreference,
   localMcpManifestResourcesPreference,
+  localMcpManifestStageDatesPreference,
   localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
+  localMcpPdfComparisonDatesPreference,
   localMcpDocumentRequirementsPreference,
   localMcpCleanupRetentionPreference,
   type RenderApiScope,
@@ -640,7 +642,8 @@ export function mountAuthoringRoutes(
     const prefer = c.req.header("Prefer");
     if (
       prefer !== localMcpRenderManifestPreference &&
-      prefer !== localMcpManifestResourcesPreference
+      prefer !== localMcpManifestResourcesPreference &&
+      prefer !== localMcpManifestStageDatesPreference
     )
       return c.json(
         renderJobManifest(deps.database, readJob(), retentionHours, publicOrigin, {
@@ -654,7 +657,10 @@ export function mountAuthoringRoutes(
         retentionHours,
         publicOrigin,
         manifestInventory,
-        prefer === localMcpManifestResourcesPreference,
+        {
+          resourceEvidence: prefer !== localMcpRenderManifestPreference,
+          stageDateEvidence: prefer === localMcpManifestStageDatesPreference,
+        },
       ),
     );
   });
@@ -715,7 +721,7 @@ export function mountAuthoringRoutes(
     const right = tickets.requireOwnedJob(identity, after.jobId);
     const readJob = (jobId: string) => (jobId === left.id ? left : right);
     const sources = sourceStore();
-    const { pdfMetadata, pageInfo, ...legacy } =
+    const { pdfMetadata, pageInfo, appliedDateComparison, ...legacy } =
       compareJobPdfInspections(
         deps.database,
         before,
@@ -730,11 +736,12 @@ export function mountAuthoringRoutes(
           }),
         readJob,
       );
-    return c.json(
-      c.req.header("Prefer") === localMcpSplitPdfComparisonPreference
-        ? { ...legacy, pdfMetadata, pageInfo }
-        : legacy,
-    );
+    const prefer = c.req.header("Prefer");
+    if (prefer === localMcpPdfComparisonDatesPreference)
+      return c.json({ ...legacy, pdfMetadata, pageInfo, appliedDateComparison });
+    if (prefer === localMcpSplitPdfComparisonPreference)
+      return c.json({ ...legacy, pdfMetadata, pageInfo });
+    return c.json(legacy);
   });
 }
 

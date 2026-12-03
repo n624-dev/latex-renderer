@@ -1,15 +1,24 @@
-import type { Browser } from "playwright";
+import type { Browser, Route } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
-import { updateViewSource } from "../helpers/admin-ui-source.js";
-import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-script.js";
-import { styles } from "../../apps/admin-web/src/assets/styles.js";
-import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
-import { adminPage } from "../../apps/admin-web/src/templates-admin.js";
-import {
-  adminCatalog,
-  createAdminMessage,
-} from "../../apps/admin-web/src/admin-messages.js";
+import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
+import { createWebApp } from "../../apps/admin-web/src/app.js";
+
+const origin = "https://renderer.invalid";
+const empty = new Uint8Array();
+const web = createWebApp({
+  version: "1.0.0",
+  archiveName: "fixture.zip",
+  manifest: empty,
+  installer: empty,
+  uninstaller: empty,
+  commonInstaller: empty,
+  commonUninstaller: empty,
+  archive: empty,
+  gatewayOpenApi: empty,
+  rendererOpenApi: empty,
+  adminOpenApi: empty,
+});
 
 let browser: Browser | undefined;
 beforeAll(async () => {
@@ -19,10 +28,48 @@ afterAll(async () => {
   await browser?.close();
 });
 
-it("shows rejected policy writes and reloads the confirmed policy and accepted operation ID", async () => {
+function defer() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function updatesPage(
+  locale: "en" | "ja",
+  api: (route: Route, path: string) => Promise<void> | undefined,
+) {
   if (!browser) throw new Error("Browser not started");
-  const page = await newTestPage(browser);
-  const origin = "https://renderer.invalid";
+  const page = await newTestPage(browser, {
+    viewport: { width: 390, height: 844 },
+  });
+  await page.route(origin + "/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/auth/session")
+      return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
+    if (path === "/admin/api/v1/me")
+      return route.fulfill({ json: { role: "owner", displayLocale: locale } });
+    if (path.startsWith("/admin/api/v1/")) {
+      if (request.method() === "POST")
+        expect(request.headers()["x-csrf-token"]).toBe("fixture-csrf");
+      const handled = api(route, path);
+      if (handled) return handled;
+    }
+    const response = await web.request(request.url(), {
+      headers: request.headers(),
+    });
+    return route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    });
+  });
+  return page;
+}
+
+it("shows rejected policy writes and reloads the confirmed policy and accepted operation ID", async () => {
   const id = "updop_1700000000000_fixture";
   const errors = [
     {
@@ -36,68 +83,41 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
       message: "Update Manager could not commit the change",
     },
   ];
-  const recovery = "Update Manager could not durably record the operation. Restart the Update Manager and inspect the active release before retrying";
+  const recovery =
+    "Update Manager could not durably record the operation. Restart the Update Manager and inspect the active release before retrying";
   let policyRequests = 0,
     applyRequests = 0,
     persistenceFailed = false;
-  const script = localizedAdminScript("en", "updates");
-  try {
-    await page.route("**/*", async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.origin !== origin) return route.abort();
-      switch (url.pathname) {
-        case "/admin/updates/":
-          return route.fulfill({
-            contentType: "text/html",
-            body: adminPage("updates", "en"),
-          });
-        case "/admin/assets/styles.css":
-          return route.fulfill({ contentType: "text/css", body: styles });
-        case "/admin/assets/site.js":
-          return route.fulfill({
-            contentType: "text/javascript",
-            body: readBrowserAsset("site"),
-          });
-        case "/admin/assets/admin.js":
-          return route.fulfill({
-            contentType: "text/javascript",
-            body: script,
-          });
-        case "/auth/session":
-          return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
-        case "/admin/api/v1/me":
-          return route.fulfill({
-            json: { role: "owner", displayLocale: "en" },
-          });
-        case "/admin/api/v1/updates/state":
-          return route.fulfill({
-            json: {
-              policy: { channel: "stable", mode: "automatic" },
-              lastOperationId: persistenceFailed ? id : null,
-              persistenceError: persistenceFailed ? recovery : null,
-            },
-          });
-        case "/admin/api/v1/updates/policy": {
-          const failure = errors[policyRequests++];
-          if (!failure) throw new Error("Unexpected extra policy mutation");
-          const { status, code, message } = failure;
-          return route.fulfill({ status, json: { error: { code, message } } });
-        }
-        case "/admin/api/v1/updates/apply":
-          applyRequests++;
-          return route.fulfill({
-            status: 202,
-            json: { id, status: "running" },
-          });
-        case `/admin/api/v1/updates/operations/${id}`:
-          return route.fulfill({
-            json: { id, status: persistenceFailed ? "unconfirmed" : "running" },
-          });
-        default:
-          return route.fulfill({ status: 404, body: "" });
+  const page = await updatesPage("en", (route, path) => {
+    switch (path) {
+      case "/admin/api/v1/updates/state":
+        return route.fulfill({
+          json: {
+            policy: { channel: "stable", mode: "automatic" },
+            activeOperationId: null,
+            lastOperationId: persistenceFailed ? id : null,
+            persistenceError: persistenceFailed ? recovery : null,
+          },
+        });
+      case "/admin/api/v1/updates/policy": {
+        const failure = errors[policyRequests++];
+        if (!failure) throw new Error("Unexpected extra policy mutation");
+        const { status, code, message } = failure;
+        return route.fulfill({ status, json: { error: { code, message } } });
       }
-    });
+      case "/admin/api/v1/updates/apply":
+        applyRequests++;
+        return route.fulfill({
+          status: 202,
+          json: { id, status: "running" },
+        });
+      case `/admin/api/v1/updates/operations/${id}`:
+        return route.fulfill({
+          json: { id, status: persistenceFailed ? "unconfirmed" : "running" },
+        });
+    }
+  });
+  try {
     await page.goto(`${origin}/admin/updates/?locale=en`);
     const policy = page.locator("#update-policy-form");
     const mode = policy.locator('select[name="mode"]');
@@ -120,9 +140,14 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
     persistenceFailed = true;
     await page.reload();
     await operation.waitFor();
-    await operation.getByText("Could not verify status", { exact: true }).waitFor();
+    await operation
+      .getByText("Could not verify status", { exact: true })
+      .waitFor();
     expect(await mode.inputValue()).toBe("automatic");
-    await page.getByRole("alert").getByText(recovery, { exact: true }).waitFor();
+    await page
+      .getByRole("alert")
+      .getByText(recovery, { exact: true })
+      .waitFor();
     expect(await page.locator("#error").textContent()).toBe("");
     expect([policyRequests, applyRequests]).toEqual([2, 1]);
   } finally {
@@ -131,85 +156,335 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
 });
 
 it("preserves update log disclosure, focus, and scroll across polling and page refresh", async () => {
-  if (!browser) throw new Error("Browser not started");
-  const page = await newTestPage(browser);
-  try {
-    await page.setContent(
-      `<!doctype html><html lang="ja"><style>${styles}</style><main><div id="update-operation"></div></main></html>`,
-    );
-    await page.addScriptTag({
-      content: `const adminMessage=(${createAdminMessage.toString()})(${JSON.stringify(adminCatalog("ja"))});\n${updateViewSource}\nwindow.updateLogTest={render:renderUpdateOperation,remember:rememberUpdateLogView};`,
-    });
-    const result = await page.evaluate(() => {
-      const controls = (
-        window as typeof window & {
-          updateLogTest: {
-            render: (operation: {
-              id: string;
-              status: string;
-              log: string;
-            }) => void;
-            remember: () => void;
-          };
-        }
-      ).updateLogTest;
-      // Exercise the shipped string, not an independently reimplemented view.
-      const render = (id: string, suffix = "") => {
-        controls.render({
+  const catalog = adminCatalog("ja");
+  const longLog = "line\n".repeat(150);
+  const note = '<strong id="update-log-marker">Literal log text</strong>';
+  let id = "op-1";
+  let log = longLog;
+  let malformed = false;
+  const page = await updatesPage("ja", (route, path) => {
+    if (path === "/admin/api/v1/updates/state")
+      return route.fulfill({ json: { activeOperationId: id } });
+    if (path === `/admin/api/v1/updates/operations/${id}`)
+      return route.fulfill({
+        json: {
           id,
-          status: "running",
-          log: "line\n".repeat(150) + suffix,
-        });
-      };
-      const details = () => {
-        const element = document.querySelector<HTMLDetailsElement>("details");
-        if (!element) throw new Error("Missing details");
-        return element;
-      };
-      const log = () => {
-        const element = document.querySelector<HTMLPreElement>("pre");
-        if (!element) throw new Error("Missing log");
-        return element;
-      };
-      render("op-1");
-      const initiallyClosed = !details().open;
-      details().open = true;
-      const summary = details().querySelector("summary");
-      if (!summary) throw new Error("Missing summary");
-      summary.focus();
-      log().scrollTop = 120;
-      render("op-1", "next");
-      const retained = {
-        open: details().open,
-        focus: document.activeElement === summary,
-        scroll: log().scrollTop,
-        sameNode: details().querySelector("summary") === summary,
-      };
-      // updates() captures the view immediately before replacing its content.
-      controls.remember();
-      document.querySelector("#update-operation")?.replaceChildren();
-      render("op-1", "refreshed");
-      const refreshed = { open: details().open, scroll: log().scrollTop };
-      details().open = false;
-      render("op-1", "closed");
-      const staysClosed = !details().open;
-      render("op-2");
-      return {
-        initiallyClosed,
-        retained,
-        refreshed,
-        staysClosed,
-        newOperationClosed: !details().open,
-      };
+          status: malformed ? "succeeded" : "running",
+          outcome: malformed ? { complete: "false" } : undefined,
+          log,
+        },
+      });
+  });
+  try {
+    const response = await page.goto(`${origin}/admin/updates/?locale=ja`);
+    expect(response?.headers()["content-security-policy"]).toContain(
+      "script-src 'self'",
+    );
+    const details = page.locator("#update-operation details");
+    const summary = details.locator("summary");
+    const pre = details.locator("pre");
+    const isOpen = () =>
+      details.evaluate((element: HTMLDetailsElement) => element.open);
+    const scroll = () => pre.evaluate((element) => element.scrollTop);
+    await summary.waitFor();
+    expect(await isOpen()).toBe(false);
+    await summary.click();
+    await summary.focus();
+    await pre.evaluate((element) => {
+      element.scrollTop = 120;
     });
-    expect(result).toEqual({
-      initiallyClosed: true,
-      retained: { open: true, focus: true, scroll: 120, sameNode: true },
-      refreshed: { open: true, scroll: 120 },
-      staysClosed: true,
-      newOperationClosed: true,
-    });
+
+    malformed = true;
+    log = longLog + "Invalid operation reply";
+    await page
+      .getByText(catalog.reconnectingToAdminApi, { exact: true })
+      .waitFor();
+    expect(await pre.textContent()).toBe(longLog);
+    expect(await page.locator("#success").textContent()).toBe("");
+
+    malformed = false;
+    log = longLog + note;
+    await pre.filter({ hasText: note }).waitFor();
+    expect(await page.locator("#update-log-marker").count()).toBe(0);
+    expect(await isOpen()).toBe(true);
+    expect(await scroll()).toBe(120);
+    expect(
+      await summary.evaluate((element) => document.activeElement === element),
+    ).toBe(true);
+
+    log = longLog + "Refreshed operation";
+    await page.locator("#refresh").click();
+    await pre.filter({ hasText: "Refreshed operation" }).waitFor();
+    expect(await isOpen()).toBe(true);
+    expect(await scroll()).toBe(120);
+    await summary.click();
+
+    log = longLog + "Closed operation";
+    await pre
+      .filter({ hasText: "Closed operation" })
+      .waitFor({ state: "attached" });
+    expect(await isOpen()).toBe(false);
+
+    id = "op-2";
+    await page.locator("#refresh").click();
+    await page.locator('[data-operation-id="op-2"] summary').waitFor();
+    expect(await isOpen()).toBe(false);
   } finally {
+    await page.close();
+  }
+});
+
+it("reports malformed initial state and release metadata", async () => {
+  const catalog = adminCatalog("en");
+  let validState = false;
+  const mutations: string[] = [];
+  const page = await updatesPage("en", (route, path) => {
+    switch (path) {
+      case "/admin/api/v1/updates/state":
+        return route.fulfill({
+          json: validState
+            ? { activeOperationId: null }
+            : { activeOperationId: 42 },
+        });
+      case "/admin/api/v1/updates/check":
+        mutations.push(path);
+        return route.fulfill({ json: { version: 42 } });
+    }
+  });
+  try {
+    await page.goto(`${origin}/admin/updates/?locale=en`);
+    const invalid = catalog.theServerReturnedAnInvalidResponse;
+    await page.locator("#error").filter({ hasText: invalid }).waitFor();
+    expect(await page.locator("#update-check").count()).toBe(0);
+
+    validState = true;
+    await page.locator("#refresh").click();
+    await page.locator("#update-check").click();
+    await page.locator("#error").filter({ hasText: invalid }).waitFor();
+    expect(await page.locator("#success").textContent()).toBe("");
+    expect(mutations).toEqual(["/admin/api/v1/updates/check"]);
+  } finally {
+    await page.close();
+  }
+});
+
+it.each([
+  { action: "apply", receipt: "missing ID" },
+  { action: "apply", receipt: "invalid JSON" },
+  { action: "rollback", receipt: "usable ID" },
+  { action: "rollback", receipt: "lost response" },
+] as const)(
+  "recovers an unconfirmed $action receipt with $receipt",
+  async ({ action, receipt }) => {
+    const catalog = adminCatalog("en");
+    const id = "updop_1700000000000_recover";
+    const hasId = receipt === "usable ID";
+    const readOperation = defer();
+    let submissions = 0;
+    let stateReads = 0;
+    let operationReads = 0;
+    const page = await updatesPage("en", (route, path) => {
+      switch (path) {
+        case "/admin/api/v1/updates/state":
+          stateReads++;
+          return route.fulfill({
+            json: {
+              activeOperationId: null,
+              lastOperationId: submissions ? id : null,
+              previousReleaseId: "prior-release",
+              previousRollbackCompatible: true,
+            },
+          });
+        case `/admin/api/v1/updates/${action}`:
+          submissions++;
+          if (receipt === "lost response") return route.abort("connectionreset");
+          if (receipt === "invalid JSON")
+            return route.fulfill({
+              status: 202,
+              contentType: "application/json",
+              body: "{",
+            });
+          return route.fulfill({
+            status: 202,
+            json: hasId ? { id, status: false } : { status: "running" },
+          });
+        case `/admin/api/v1/updates/operations/${id}`:
+          operationReads++;
+          return readOperation.promise.then(() =>
+            route.fulfill({
+              json: {
+                id,
+                status: "succeeded",
+                outcome: {
+                  application: "succeeded",
+                  updater: "succeeded",
+                  complete: true,
+                },
+              },
+            }),
+          );
+      }
+    });
+    try {
+      await page.goto(`${origin}/admin/updates/?locale=en`);
+      await page.locator(`#update-${action}`).click();
+      await page.locator("dialog textarea").fill("Fixture deployment");
+      await page.locator('dialog button[type="submit"]').click();
+      await page.locator("dialog").waitFor({ state: "hidden" });
+      const warning = page.getByText(
+        catalog.updateOperationReceiptUnconfirmed,
+        { exact: true },
+      );
+      await warning.waitFor();
+      const apply = page.locator("#update-apply");
+      const rollback = page.locator("#update-rollback");
+      expect(await apply.isDisabled()).toBe(true);
+      expect(await rollback.isDisabled()).toBe(true);
+      expect(await page.locator("#success").textContent()).toBe("");
+      await expect.poll(() => operationReads, { timeout: 5_000 }).toBe(1);
+      expect(stateReads).toBe(hasId ? 1 : 2);
+      readOperation.resolve();
+
+      const card = page.locator(`[data-operation-id="${id}"]`);
+      await card
+        .getByText(catalog.completedSuccessfully, { exact: true })
+        .waitFor();
+      if (hasId) {
+        await page
+          .locator("#success")
+          .filter({ hasText: catalog.confirmedThatTheApplicationAndUpdater })
+          .waitFor();
+        await page.locator("#update-rollback:enabled").waitFor();
+        expect(await warning.isVisible()).toBe(false);
+      } else {
+        // Refreshing state can expose a log, but its ID did not come from the receipt.
+        await page.locator("#refresh").click();
+        await expect.poll(() => operationReads).toBe(2);
+        await card
+          .getByText(catalog.completedSuccessfully, { exact: true })
+          .waitFor();
+        expect(await warning.isVisible()).toBe(true);
+        expect(await apply.isDisabled()).toBe(true);
+        expect(await rollback.isDisabled()).toBe(true);
+        await apply.evaluate((button: HTMLButtonElement) => button.click());
+        await rollback.evaluate((button: HTMLButtonElement) => button.click());
+        expect(await page.locator("dialog[open]").count()).toBe(0);
+
+        await page.reload();
+        await page.locator("#update-rollback:enabled").waitFor();
+        expect(await apply.isEnabled()).toBe(true);
+        expect(await warning.isVisible()).toBe(false);
+      }
+      expect(submissions).toBe(1);
+    } finally {
+      readOperation.resolve();
+      await page.close();
+    }
+  },
+);
+
+it("keeps rollback retryable after definite HTTP errors", async () => {
+  const errors = [
+    { status: 409, message: "An operation is already running" },
+    { status: 503, message: "Update Manager could not commit the operation" },
+  ];
+  let submissions = 0;
+  const page = await updatesPage("en", (route, path) => {
+    if (path === "/admin/api/v1/updates/state")
+      return route.fulfill({
+        json: {
+          activeOperationId: null,
+          previousReleaseId: "prior-release",
+          previousRollbackCompatible: true,
+        },
+      });
+    if (path === "/admin/api/v1/updates/rollback") {
+      const failure = errors[submissions++];
+      if (!failure) throw new Error("Unexpected extra rollback mutation");
+      const { status, message } = failure;
+      return route.fulfill({ status, json: { error: { message } } });
+    }
+  });
+  try {
+    await page.goto(`${origin}/admin/updates/?locale=en`);
+    await page.locator("#update-rollback").click();
+    await page.locator("dialog textarea").fill("Fixture rollback");
+    const submit = page.locator('dialog[open] button[type="submit"]');
+    for (const { message } of errors) {
+      await submit.click();
+      await page.locator("dialog[open] .dialog-error").getByText(message).waitFor();
+      expect(await submit.isEnabled()).toBe(true);
+      expect(await page.locator("#update-receipt-warning").isVisible()).toBe(false);
+    }
+    expect(submissions).toBe(errors.length);
+  } finally {
+    await page.close();
+  }
+});
+
+it("keeps stale update actions disabled through a failed refresh", async () => {
+  const catalog = adminCatalog("en");
+  const refreshStarted = defer();
+  const refreshReply = defer();
+  let stateReads = 0;
+  let rollbackPosts = 0;
+  const page = await updatesPage("en", (route, path) => {
+    if (path === "/admin/api/v1/updates/rollback") {
+      rollbackPosts++;
+      return route.fulfill({
+        status: 202,
+        json: { id: "updop_unexpected", status: "running" },
+      });
+    }
+    if (path !== "/admin/api/v1/updates/state") return;
+    stateReads++;
+    if (stateReads === 2) {
+      refreshStarted.resolve();
+      return refreshReply.promise.then(() =>
+        route.fulfill({ json: { activeOperationId: 42 } }),
+      );
+    }
+    return route.fulfill({
+      json: {
+        activeOperationId: null,
+        previousReleaseId: stateReads === 1 ? "old-release" : "new-release",
+        previousRollbackCompatible: true,
+      },
+    });
+  });
+  try {
+    await page.goto(`${origin}/admin/updates/?locale=en`);
+    await page.locator("#update-rollback:enabled").waitFor();
+    const rollback = page.locator("#update-rollback");
+    await page.locator("#refresh").click();
+    await refreshStarted.promise;
+    expect(await rollback.isDisabled()).toBe(true);
+    refreshReply.resolve();
+    await page
+      .locator("#error")
+      .filter({ hasText: catalog.theServerReturnedAnInvalidResponse })
+      .waitFor();
+    expect(await rollback.isDisabled()).toBe(true);
+    expect(await page.locator("#update-apply").isDisabled()).toBe(true);
+    expect(await page.locator("#update-check").isDisabled()).toBe(true);
+    expect(await page.locator("#update-policy-form button").isDisabled()).toBe(
+      true,
+    );
+    await rollback.evaluate((button: HTMLButtonElement) => button.click());
+    expect(await page.locator("dialog[open]").count()).toBe(0);
+    expect(rollbackPosts).toBe(0);
+
+    await page.locator("#refresh").click();
+    await rollback.click();
+    await page
+      .locator("dialog")
+      .getByText("new-release", { exact: false })
+      .waitFor();
+    expect(
+      await page.locator("dialog").filter({ hasText: "old-release" }).count(),
+    ).toBe(0);
+  } finally {
+    refreshReply.resolve();
     await page.close();
   }
 });

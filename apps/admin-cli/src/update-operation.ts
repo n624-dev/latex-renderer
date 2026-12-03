@@ -1,3 +1,5 @@
+import { updateCompletion } from "@latex-renderer/shared/update-completion";
+
 export const UPDATE_WAIT_MAX_MS = 90 * 60 * 1000;
 export const UPDATE_RECONNECT_MAX_MS = 10 * 60 * 1000;
 
@@ -69,15 +71,9 @@ export async function pollUpdateOperation(
         (status) => status === state.status,
       ) ?? "unknown";
     const outcome = record(state.outcome);
-    const activating =
-      next === "succeeded" &&
-      outcome.application === "succeeded" &&
-      outcome.updater === "activating" &&
-      outcome.complete === false;
-    const complete =
-      outcome.complete === true &&
-      outcome.application === "succeeded" &&
-      (outcome.updater === "succeeded" || outcome.updater === "not-required");
+    const completion = updateCompletion(next, outcome);
+    const activating = completion === "activating";
+    const complete = completion === "complete";
     status(
       activating
         ? "application succeeded; Updater activating"

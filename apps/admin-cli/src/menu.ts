@@ -44,6 +44,7 @@ function tokenizeList(value: string): string[] | undefined {
 
 export async function openAdminMenu(
   program: Command,
+  loadRenderEngines: (signal: AbortSignal) => Promise<readonly string[]>,
 ): Promise<AdminMenuInvocation | undefined> {
   let hidden = false;
   const output = new Writable({
@@ -80,6 +81,7 @@ export async function openAdminMenu(
         },
       },
       terminalDisplayLocale(process.env) === "ja",
+      () => loadRenderEngines(controller.signal),
     );
   } catch (error) {
     if (!controller.signal.aborted) throw error;
@@ -93,6 +95,7 @@ export async function chooseAdminInvocation(
   program: Command,
   terminal: MenuTerminal,
   japanese: boolean,
+  loadRenderEngines?: () => Promise<readonly string[]>,
 ): Promise<AdminMenuInvocation | undefined> {
   const message = japanese
     ? {
@@ -101,6 +104,7 @@ export async function chooseAdminInvocation(
         back: "戻る",
         optional: "任意",
         required: "値を入力してください。\n",
+        invalidChoice: "一覧の値を選んでください。\n",
         invalidList:
           "引用符が閉じていないか、末尾のバックスラッシュの後に文字がありません。\n",
         advanced: "任意の設定を指定しますか？ [y/N] ",
@@ -114,6 +118,7 @@ export async function chooseAdminInvocation(
         back: "Back",
         optional: "optional",
         required: "Enter a value.\n",
+        invalidChoice: "Choose a listed value.\n",
         invalidList: "Unclosed quote or trailing backslash.\n",
         advanced: "Set optional fields? [y/N] ",
         confirm: "Run this operation? [y/N] ",
@@ -155,6 +160,7 @@ export async function chooseAdminInvocation(
     label: string,
     mandatory: boolean,
     variadic: boolean,
+    choices?: readonly string[],
   ): Promise<string[]> {
     const prompt = `${label}${mandatory ? "" : ` (${message.optional})`}: `;
     for (;;) {
@@ -165,7 +171,11 @@ export async function chooseAdminInvocation(
         terminal.write(message.required);
         continue;
       }
-      if (!variadic) return [trimmed];
+      if (!variadic) {
+        if (choices === undefined || choices.includes(trimmed)) return [trimmed];
+        terminal.write(message.invalidChoice);
+        continue;
+      }
 
       const items = tokenizeList(value);
       if (items === undefined) terminal.write(message.invalidList);
@@ -192,9 +202,21 @@ export async function chooseAdminInvocation(
   for (const option of options) {
     const flag = option.long ?? option.short;
     if (flag === undefined || (!option.mandatory && !includeOptional)) continue;
-    const label = option.description
-      ? `${option.flags} (${option.description})`
-      : option.flags;
+    if (
+      flag === "--engine" &&
+      path[0] === "sources" &&
+      path[1] === "create" &&
+      !flags.includes("--render")
+    )
+      continue;
+    const choices =
+      flag === "--engine" && loadRenderEngines
+        ? await loadRenderEngines()
+        : option.argChoices;
+    const details = [option.description, choices?.join(", ")]
+      .filter(Boolean)
+      .join(" · ");
+    const label = details ? `${option.flags} (${details})` : option.flags;
     if (!option.required && !option.optional) {
       if (!option.mandatory && !(await confirm(`${label}? [y/N] `))) continue;
       if (flag === "--api-key-stdin") secretPrompt = message.apiKey;
@@ -202,7 +224,7 @@ export async function chooseAdminInvocation(
       flags.push(flag);
       continue;
     }
-    const values = await field(label, option.mandatory, option.variadic);
+    const values = await field(label, option.mandatory, option.variadic, choices);
     const [value] = values;
     if (value === undefined) continue;
     if (option.variadic) {

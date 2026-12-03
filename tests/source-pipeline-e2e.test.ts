@@ -32,7 +32,8 @@ import {
   documentRequirementsInventoryMaxBytes,
 } from "../deploy/scripts/document-requirements-inventory.mjs";
 import { diagnosticWriter } from "../deploy/scripts/service-diagnostics.mjs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as docker from "../apps/renderer-worker/src/docker.js";
 import {
   downloadJobArtifacts,
   renderProject,
@@ -154,6 +155,229 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       }
     },
   );
+
+  it.skipIf(realPipelineImage !== undefined).each(["fixed", "latest"] as const)(
+    "passes and records the %s date separately for PDF and both SVG attempts",
+    async (mode) => {
+      const f = await sourcePipelineFixture({}, { listenForHttp: false });
+      const identity = {
+        userId: "pipeline_user",
+        scopes: ["mcp:render", "mcp:read"] as const,
+      };
+      const admittedAt = Math.floor(Date.now() / 1000);
+      const fixedDate = "2024-05-06T12:34:00Z";
+      const expected = (offset: number) => ({
+        mode,
+        epochSeconds:
+          mode === "latest" ? admittedAt + offset : Date.parse(fixedDate) / 1000,
+      });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(admittedAt * 1000);
+      try {
+        const { id } = await f.renders.createRender(identity, {
+          inlineSource: pipelineDocument(),
+          outputs: ["pdf", "svg"],
+          reproducibility: mode === "latest" ? { mode } : { mode, date: fixedDate },
+        });
+        const manifest = () => f.renders.renderManifest(identity, id);
+        expect((await manifest()).workerObservations).toEqual([]);
+        vi.setSystemTime((admittedAt + 2) * 1000);
+        f.failNextSvg(83);
+        const spawned = f.holdNextRenderer();
+        const processing = f.runNext();
+        await spawned;
+        vi.setSystemTime((admittedAt + 4) * 1000);
+        await f.releaseRenderer();
+        await processing;
+
+        const first = await manifest();
+        expect(first.settingsFingerprint).toMatch(/^[a-f0-9]{64}$/);
+        expect(first.workerObservations).toMatchObject([
+          { stage: "pdf", appliedReproducibility: expected(2) },
+          { stage: "svg", svgAttempt: 1, appliedReproducibility: expected(4) },
+        ]);
+        f.renders.retrySvgRender(identity, id, randomUUID());
+        expect((await manifest()).workerObservations).toEqual(first.workerObservations);
+        vi.setSystemTime((admittedAt + 6) * 1000);
+        await f.runNext();
+        const retried = await manifest();
+        expect(retried.canonicalPdf).toEqual(first.canonicalPdf);
+        expect(retried.settingsFingerprint).toEqual(first.settingsFingerprint);
+        expect(first.appliedPdfSettingsFingerprint).toMatchObject({
+          version: 1,
+          sha256: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
+        });
+        expect(retried.appliedPdfSettingsFingerprint).toEqual(first.appliedPdfSettingsFingerprint);
+        expect(retried.workerObservations[0]).toEqual(first.workerObservations[0]);
+        expect(retried.workerObservations[1]).toMatchObject({
+          svgAttempt: 2,
+          appliedReproducibility: expected(6),
+        });
+        expect(retried.pdfSvgMatch).toBe("not_checked");
+        expect(vi.mocked(docker.spawnRenderer).mock.calls.map(
+          ([config]) => config.reproducibilityEpoch,
+        )).toEqual([2, 4, 6].map((offset) => expected(offset).epochSeconds));
+        rendererMcpToolDefinitions(1_000_000).get_render_manifest.outputSchema.parse({
+          operation: "get_render_manifest",
+          success: true,
+          result: retried,
+        });
+      } finally {
+        vi.useRealTimers();
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(realPipelineImage !== undefined)(
+    "preserves the admission date of queued jobs and staged SVG retries across migration 039",
+    async () => {
+      const f = await sourcePipelineFixture({}, { listenForHttp: false });
+      const identity = {
+        userId: "pipeline_user",
+        scopes: ["mcp:render", "mcp:read"] as const,
+      };
+      const midnight = Math.floor(Date.now() / 86_400_000) * 86_400;
+      const admittedAt = midnight - 1;
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(admittedAt * 1000);
+      try {
+        const staged = await f.renders.createRender(identity, {
+          inlineSource: pipelineDocument(),
+          outputs: ["pdf", "svg"],
+        });
+        // Model the old Worker's pinned date and missing execution-date telemetry.
+        f.config.reproducibilityEpoch = admittedAt;
+        f.failNextSvg(83);
+        await f.runNext();
+        const spawnedEpochs = () => vi.mocked(docker.spawnRenderer).mock.calls.map(
+          ([config]) => config.reproducibilityEpoch,
+        );
+        expect(spawnedEpochs()).toEqual([admittedAt, admittedAt]);
+        delete f.config.reproducibilityEpoch;
+        const original = await f.renders.renderManifest(identity, staged.id);
+        expect(original.stages).toMatchObject({
+          pdf: { status: "succeeded" },
+          svg: { status: "timeout", attempt: 1 },
+        });
+
+        const queued = await f.renders.createRender(identity, {
+          inlineSource: pipelineDocument(),
+        });
+        const db = f.database.raw;
+        db.exec(`
+          ALTER TABLE job_reproducibility DROP COLUMN policy_version;
+          DELETE FROM schema_migrations WHERE version=39;
+        `);
+        const insertLegacy = db.prepare(
+          "INSERT INTO job_reproducibility(job_id,mode,epoch_seconds) VALUES (?, 'latest', ?)",
+        );
+        insertLegacy.run(staged.id, admittedAt);
+        insertLegacy.run(queued.id, admittedAt);
+        vi.setSystemTime((midnight + 1) * 1000);
+        f.database.migrate();
+        for (const { id } of [staged, queued]) {
+          expect(f.database.jobs.reproducibility(id)).toEqual({
+            mode: "latest",
+            epochSeconds: admittedAt,
+            policyVersion: 1,
+          });
+        }
+
+        await f.runNext();
+        f.renders.retrySvgRender(identity, staged.id, randomUUID());
+        await f.runNext();
+        const expected = { mode: "latest", epochSeconds: admittedAt };
+        const finished = await f.renders.renderManifest(identity, queued.id);
+        expect(finished.status).toBe("succeeded");
+        expect(finished.workerObservations).toMatchObject([
+          { stage: "pdf", appliedReproducibility: expected },
+        ]);
+        const retried = await f.renders.renderManifest(identity, staged.id);
+        expect(retried.status).toBe("succeeded");
+        expect(retried.canonicalPdf).toEqual(original.canonicalPdf);
+        expect(retried.reproducibilityPolicy?.latestDatePolicy).toBe("job_admission");
+        expect(retried.workerObservations).toMatchObject([
+          { stage: "pdf", appliedReproducibility: null },
+          { stage: "svg", svgAttempt: 2, appliedReproducibility: expected },
+        ]);
+        expect(spawnedEpochs().slice(2)).toEqual([admittedAt, admittedAt]);
+      } finally {
+        vi.useRealTimers();
+        await f.close();
+      }
+    },
+  );
+
+  it("compares the PDF-only execution dates across a whole-Job retry", async () => {
+    const f = await sourcePipelineFixture({}, { listenForHttp: false });
+    const identity = {
+      userId: "pipeline_user",
+      scopes: ["mcp:render", "mcp:read"] as const,
+    };
+    const admittedAt = Math.floor(Date.now() / 60_000) * 60;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(admittedAt * 1000);
+    try {
+      const { id } = await f.renders.createRender(identity, {
+        inlineSource: pipelineDocument(
+          1,
+          String.raw`Date: \number\year-\number\month-\number\day/\number\time`,
+        ),
+        reproducibility: { mode: "latest" },
+      });
+      vi.setSystemTime((admittedAt + 60) * 1000);
+      await f.runNext();
+      const retry = f.renders.retryRender(identity, id, randomUUID());
+      vi.setSystemTime((admittedAt + 120) * 1000);
+      await f.runNext();
+
+      const targets = [];
+      for (const [jobId, epochSeconds] of [
+        [id, admittedAt + 60],
+        [retry.id, admittedAt + 120],
+      ] as const) {
+        const manifest = await f.renders.renderManifest(identity, jobId);
+        expect(manifest.status).toBe("succeeded");
+        expect(manifest.workerObservations).toMatchObject([{
+          stage: "pdf",
+          appliedReproducibility: { mode: "latest", epochSeconds },
+        }]);
+        targets.push({ jobId, pdfSha256: defined(manifest.pdfSha256) });
+        if (realPipelineImage !== undefined) {
+          const date = new Date(epochSeconds * 1000);
+          const minutes = date.getUTCHours() * 60 + date.getUTCMinutes();
+          expect(extractPdfPages(f, jobId)[0]).toContain(
+            `Date: ${date.getUTCFullYear()}-${date.getUTCMonth() + 1}-${date.getUTCDate()}/${minutes}`,
+          );
+        }
+      }
+      const before = defined(targets[0]);
+      const after = defined(targets[1]);
+      const compare = () => f.renders.comparePdfInspections(identity, before, after);
+      expect(compare().appliedDateComparison).toEqual({
+        status: "changed_observation",
+        beforeEpochSeconds: admittedAt + 60,
+        afterEpochSeconds: admittedAt + 120,
+      });
+      // A legacy observation does not establish when the PDF compiler ran.
+      f.database.raw
+        .prepare("UPDATE job_stage_observations SET container_sample_json=NULL WHERE job_id=? AND stage='pdf'")
+        .run(id);
+      const legacy = await f.renders.renderManifest(identity, id);
+      expect(legacy.workerObservations[0]).toMatchObject({ appliedReproducibility: null });
+      expect(legacy.settingsFingerprint).toMatch(/^[a-f0-9]{64}$/);
+      expect(legacy.appliedPdfSettingsFingerprint).toBeUndefined();
+      expect(compare().appliedDateComparison).toEqual({
+        status: "not_checked",
+        beforeEpochSeconds: null,
+        afterEpochSeconds: admittedAt + 120,
+      });
+    } finally {
+      vi.useRealTimers();
+      await f.close();
+    }
+  });
 
   it("removes an expired attached PDF, report and crop from private storage", async () => {
     const f = await sourcePipelineFixture();

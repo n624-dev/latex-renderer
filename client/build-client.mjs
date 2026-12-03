@@ -78,6 +78,10 @@ const workspaceAliases = {
     repository,
     "packages/shared/src/locale.ts",
   ),
+  "@latex-renderer/shared/update-completion": join(
+    repository,
+    "packages/shared/src/update-completion.ts",
+  ),
   "@latex-renderer/zip-validation": join(
     repository,
     "packages/zip-validation/src/index.ts",

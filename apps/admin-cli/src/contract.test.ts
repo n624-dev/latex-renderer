@@ -176,6 +176,7 @@ const cases: Record<string, Case | null> = {
     { id: job, output, artifact: "result.pdf" },
   ),
   "jobs render-targets": api("GET /jobs/render-targets"),
+  "jobs render-capabilities": api("GET /jobs/render-capabilities"),
   "jobs bulk-delete": api("POST /jobs/bulk-delete", `${job} job_other --yes`),
   "jobs cancel": api(`POST /jobs/${job}/cancel`, `${job} --yes`),
   "jobs delete": api(`DELETE /jobs/${job}`, `${job} --yes`, {

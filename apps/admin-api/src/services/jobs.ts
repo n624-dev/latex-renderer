@@ -1,5 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { AppError, newId, nowIso } from "@latex-renderer/shared";
+import {
+  AppError,
+  effectiveResourceLimits,
+  newId,
+  nowIso,
+} from "@latex-renderer/shared";
 import {
   ProjectDraftOperations,
   SvgRetryOperations,
@@ -21,6 +26,10 @@ import {
 } from "@latex-renderer/contracts";
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
 import type { JobTicketAuthScope } from "@latex-renderer/ticket";
+import {
+  RendererEnvironment,
+  inlineArtifactLimit,
+} from "@latex-renderer/renderer-core";
 import type { AdminDependencies, AppActor } from "../types.js";
 import { artifactContentType, retentionExpiresAt } from "./artifacts.js";
 
@@ -35,6 +44,62 @@ const RETAINED = new Set([
 
 export class AdminJobsService {
   constructor(private readonly deps: AdminDependencies) {}
+
+  async renderCapabilities() {
+    const environment = new RendererEnvironment(
+      this.deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
+      this.deps.rendererVersion,
+      effectiveResourceLimits(this.deps),
+      inlineArtifactLimit(this.deps.maxOutputBytes),
+    );
+    const { engines, engineVerification, engineOutputs } =
+      await environment.verifiedCapabilities();
+    return { engines, engineVerification, engineOutputs };
+  }
+
+  private async requireAvailableEngine(engine: RenderEngine | undefined) {
+    if (engine === undefined || engine === defaultRenderEngine) return;
+    const capabilities = await this.renderCapabilities();
+    if (
+      capabilities.engineVerification === "verified" &&
+      !capabilities.engines.includes(engine)
+    )
+      throw new AppError(
+        "RENDER_ENGINE_UNAVAILABLE",
+        "The selected TeX engine is unavailable in the current Runtime",
+        409,
+      );
+  }
+
+  private async requireAvailableSourceEngine(
+    actor: AppActor,
+    keyHash: string,
+    input: { apiKeyId: string; engine?: RenderEngine | undefined },
+    sourceId?: string,
+  ) {
+    const { engine, apiKeyId } = input;
+    if (engine === undefined || engine === defaultRenderEngine) return;
+    if (sourceId !== undefined) {
+      const render = this.deps.database.security.idempotency(
+        actor.type,
+        actor.id,
+        "admin.render.create",
+        keyHash,
+        nowIso(),
+      );
+      const job = render?.resource_id
+        ? this.deps.database.jobs.get(render.resource_id)
+        : undefined;
+      // The Job endpoint still checks the complete render request hash.
+      if (
+        job?.source_id === sourceId &&
+        job.api_key_id === apiKeyId &&
+        job.engine === engine
+      )
+        return;
+    }
+    await this.requireAvailableEngine(engine);
+  }
   async createDraftPreview(
     actor: AppActor,
     projectId: string,
@@ -307,6 +372,7 @@ export class AdminJobsService {
         value: await this.issueExisting(existing.resource_id),
       };
     }
+    await this.requireAvailableEngine(selectedEngine);
     const identity = this.deps.database.apiKeys.renderIdentity(
       input.apiKeyId,
       timestamp,
@@ -392,7 +458,12 @@ export class AdminJobsService {
 
   async createSource(
     actor: AppActor,
-    input: { apiKeyId: string; size: number; sha256: string },
+    input: {
+      apiKeyId: string;
+      size: number;
+      sha256: string;
+      engine?: RenderEngine | undefined;
+    },
     idempotencyKey: string,
   ) {
     assertSourceWritable(this.deps.database);
@@ -412,9 +483,13 @@ export class AdminJobsService {
         "Selected render target is unavailable",
         409,
       );
+    // The engine is a render precondition. The Source reservation keeps its
+    // original content identity so requests accepted by older releases replay.
+    const { engine, ...sourceInput } = input;
+    const renderPrecondition = { apiKeyId: sourceInput.apiKeyId, engine };
     const keyHash = createHash("sha256").update(idempotencyKey).digest("hex"),
       requestHash = createHash("sha256")
-        .update(JSON.stringify(input))
+        .update(JSON.stringify(sourceInput))
         .digest("hex"),
       existing = this.deps.database.security.idempotency(
         actor.type,
@@ -436,6 +511,12 @@ export class AdminJobsService {
           "Original request is incomplete",
           409,
         );
+      await this.requireAvailableSourceEngine(
+        actor,
+        keyHash,
+        renderPrecondition,
+        existing.resource_id,
+      );
       return {
         status: 200 as const,
         value: await this.issueExistingSource(identity, existing.resource_id),
@@ -446,6 +527,12 @@ export class AdminJobsService {
       input.sha256,
       input.size,
       nowIso(),
+    );
+    await this.requireAvailableSourceEngine(
+      actor,
+      keyHash,
+      renderPrecondition,
+      ready?.id,
     );
     if (ready !== undefined) {
       try {
@@ -656,6 +743,7 @@ export class AdminJobsService {
         value: await this.issueExistingSourceJob(existing.resource_id),
       };
     }
+    await this.requireAvailableEngine(input.engine);
     requireReadyRenderSource(this.deps.database, {
       sourceId: input.sourceId,
       userId: identity.user_id,

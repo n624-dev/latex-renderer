@@ -34,6 +34,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "jobs get": ["Read a job and its available artifacts", "jobs get <job-id>"],
   "jobs download": ["Download a job artifact or archive", "jobs download <job-id> --artifact result.pdf --output ./result.pdf"],
   "jobs render-targets": ["List render targets", "jobs render-targets"],
+  "jobs render-capabilities": ["List the Runtime's TeX engines and verified output support", "jobs render-capabilities --json"],
   "jobs bulk-delete": ["Delete completed jobs", "jobs bulk-delete <job-id> <job-id> --yes"],
   "jobs cancel": ["Request job cancellation", "jobs cancel <job-id> --yes"],
   "jobs delete": ["Delete a completed job", "jobs delete <job-id> --yes"],
@@ -42,8 +43,8 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   sources: ["Manage render Sources", "sources list"],
   "sources list": ["List and filter Sources", "sources list --page-size 20"],
   "sources get": ["Read a Source", "sources get <source-id>"],
-  "sources create": ["Register a local Source", "sources create ./project --key <key-id> --render --entrypoint main.tex --yes"],
-  "sources render": ["Render an existing Source", "sources render <source-id> --api-key-id <key-id> --entrypoint main.tex --yes"],
+  "sources create": ["Register a local Source", "sources create ./project --key <key-id> --render --entrypoint main.tex --engine xelatex --yes"],
+  "sources render": ["Render an existing Source", "sources render <source-id> --api-key-id <key-id> --entrypoint main.tex --engine pdflatex --yes"],
   "sources reference": ["Issue a short-lived Source reference", "sources reference <source-id> --api-key-id <key-id> --yes"],
   "sources delete": ["Delete an unreferenced Source", "sources delete <source-id> --yes"],
   maintenance: ["Control maintenance mode", "maintenance status"],
@@ -127,6 +128,8 @@ const conditions: Readonly<Record<string, string>> = {
   "users update":
     "Supply at least one field. Use either --email or --clear-email.",
   "service-accounts update": "Supply --name, --client-type, or both.",
+  "sources create": "Use --engine with --render. The default is LuaLaTeX.",
+  "sources render": "The default engine is LuaLaTeX.",
   "backup retention":
     "Supply all three limits to preview, or omit them all to read the current policy.",
   "backup retention set":

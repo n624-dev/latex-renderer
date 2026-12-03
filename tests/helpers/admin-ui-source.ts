@@ -36,7 +36,6 @@ export const jobViewSource =
   `${feature("jobs")}\nconst adminJobLabel = ${adminJobLabel.toString()};\nconst jobDocument = ${jobDocument.toString()};`;
 export const keyViewSource = feature("keys");
 export const texViewSource = feature("tex");
-export const updateViewSource = feature("updates");
 export const adminSource = [
   JSON.stringify(adminCatalog("ja")),
   source("controller.ts"),

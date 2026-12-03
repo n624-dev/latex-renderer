@@ -1324,9 +1324,10 @@ paths:
       description: >-
         Requires the render:read:own scope and Job ownership.
         The original manifest is returned when no supported preference is supplied.
-        The render-manifest-evidence and render-manifest-resources preferences both
-        add input file hashes, a settings fingerprint, and execution evidence.
-        Only render-manifest-resources includes PDF font and Runtime recorder evidence.
+        Supported preferences add input file hashes, recorded settings, and execution evidence.
+        The render-manifest-resources and render-manifest-stage-dates preferences
+        include PDF font and Runtime recorder evidence.
+        The render-manifest-stage-dates preference also includes the recorded date for each execution.
       security: [{ renderApiKey: [] }]
       parameters:
         - {
@@ -1337,7 +1338,7 @@ paths:
           }
         - in: header
           name: Prefer
-          description: Use render-manifest-evidence or render-manifest-resources to request additional evidence.
+          description: Use render-manifest-evidence, render-manifest-resources, or render-manifest-stage-dates to request additional evidence.
           schema: { type: string }
       responses:
         "200":
@@ -1356,6 +1357,11 @@ paths:
       summary: Compare observations for two exact PDFs
       description: Requires the render:pdf:inspect scope and ownership of both Jobs.
       security: [{ renderApiKey: [] }]
+      parameters:
+        - in: header
+          name: Prefer
+          description: Use compare-pdf-execution-dates to include applied date observations for the exact PDFs.
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -1370,7 +1376,25 @@ paths:
       responses:
         "200":
           description: "Successful operation"
-          content: { application/json: { schema: { type: object, required: [before, after, samePdfBytes, extractedText, fontInventory], properties: { before: { type: object }, after: { type: object }, samePdfBytes: { type: boolean }, extractedText: { type: string }, fontInventory: { type: string } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [before, after, samePdfBytes, extractedText, fontInventory]
+                properties:
+                  before: { type: object }
+                  after: { type: object }
+                  samePdfBytes: { type: boolean }
+                  extractedText: { type: string }
+                  fontInventory: { type: string }
+                  appliedDateComparison:
+                    type: object
+                    required: [status, beforeEpochSeconds, afterEpochSeconds]
+                    additionalProperties: false
+                    properties:
+                      status: { enum: [not_checked, same_observation, changed_observation] }
+                      beforeEpochSeconds: { type: [integer, "null"], minimum: 0 }
+                      afterEpochSeconds: { type: [integer, "null"], minimum: 0 }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
@@ -1800,6 +1824,13 @@ components:
         styles: { type: array, items: { type: string } }
         loadable: { const: not_checked }
         mathSupport: { enum: [not_checked, null] }
+    RenderDateProfile:
+      type: [object, "null"]
+      additionalProperties: false
+      required: [mode, epochSeconds]
+      properties:
+        mode: { enum: [fixed, latest] }
+        epochSeconds: { type: integer, minimum: 0 }
     RenderManifestBase:
       type: object
       required: [schemaVersion, jobId, status, projectRevisionId, sourceId, inputSha256, inputKind, entrypoint,
@@ -1843,11 +1874,8 @@ components:
             startedAt: { type: [string, "null"], format: date-time }
             finishedAt: { type: [string, "null"], format: date-time }
         reproducibility:
-          type: [object, "null"]
-          required: [mode, epochSeconds]
-          properties:
-            mode: { enum: [fixed, latest] }
-            epochSeconds: { type: integer, minimum: 0 }
+          $ref: "#/components/schemas/RenderDateProfile"
+          description: Job-level selection. Latest retains the Job acceptance time for compatibility.
         pdfSvgMatch: { const: not_checked }
     RenderManifestWorkerObservation:
       type: object
@@ -1896,7 +1924,18 @@ components:
                       path: { type: string }
                       sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
                 truncated: { type: boolean }
-            settingsFingerprint: { type: string, pattern: "^[a-f0-9]{64}$" }
+            settingsFingerprint:
+              type: string
+              pattern: "^[a-f0-9]{64}$"
+              description: Fingerprint of recorded Job settings, including the requested date profile.
+            appliedPdfSettingsFingerprint:
+              type: object
+              required: [version, sha256]
+              additionalProperties: false
+              description: With render-manifest-stage-dates, returned when the canonical PDF has a recorded execution date.
+              properties:
+                version: { const: 1 }
+                sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
             errorCode: { type: [string, "null"] }
             runtimeInventory: { type: [object, "null"] }
             canonicalPdf: { type: [object, "null"] }
@@ -1904,7 +1943,7 @@ components:
             reproducibilityPolicy: { type: [object, "null"] }
             pdfFontResources:
               type: object
-              description: Included with render-manifest-resources.
+              description: Included with render-manifest-resources or render-manifest-stage-dates.
             workerObservations:
               type: array
               items:
@@ -1914,11 +1953,14 @@ components:
                       queueWaitMs: { type: [integer, "null"], minimum: 0 }
                       errorCode: { type: [string, "null"] }
                       svgAttempt: { type: [integer, "null"], minimum: 1 }
+                      appliedReproducibility:
+                        $ref: "#/components/schemas/RenderDateProfile"
+                        description: Date profile and UTC epoch passed to this execution. Null means the application record is unavailable.
                       runtimeBoundarySamples: { type: object }
                       containerLimits: { type: [object, "null"] }
                       recorderResources:
                         type: [object, "null"]
-                        description: Included with render-manifest-resources.
+                        description: Included with render-manifest-resources or render-manifest-stage-dates.
                 unevaluatedProperties: false
       unevaluatedProperties: false
     DocumentRequirement:

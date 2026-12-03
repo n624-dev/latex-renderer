@@ -5,6 +5,7 @@ import { jobCredentialId } from "../job-credentials.js";
 import {
   defaultRenderEngine,
   renderManifestInputFilesSchema,
+  type RecordedDateProfile,
   type JobStatus,
   type RenderEngine,
   type RenderManifestInputFiles,
@@ -762,7 +763,7 @@ export class JobsRepository {
   ) {
     this.db
       .prepare(
-        "INSERT INTO job_reproducibility(job_id,mode,epoch_seconds) VALUES (?,?,?)",
+        "INSERT INTO job_reproducibility(job_id,mode,epoch_seconds,policy_version) VALUES (?,?,?,2)",
       )
       .run(jobId, mode, epochSeconds);
   }
@@ -770,10 +771,10 @@ export class JobsRepository {
   reproducibility(jobId: string) {
     return this.db
       .prepare(
-        "SELECT mode,epoch_seconds AS epochSeconds FROM job_reproducibility WHERE job_id=?",
+        "SELECT mode,epoch_seconds AS epochSeconds,policy_version AS policyVersion FROM job_reproducibility WHERE job_id=?",
       )
       .get(jobId) as
-      { mode: "fixed" | "latest"; epochSeconds: number } | undefined;
+      (RecordedDateProfile & { policyVersion: 1 | 2 }) | undefined;
   }
 
   inputFileHashes(jobId: string): RenderManifestInputFiles | null {

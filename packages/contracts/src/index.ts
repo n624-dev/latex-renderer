@@ -93,6 +93,11 @@ export const renderReproducibilitySchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("latest") }).strict(),
 ]);
 export type RenderReproducibility = z.infer<typeof renderReproducibilitySchema>;
+export const recordedDateProfileSchema = z.strictObject({
+  mode: z.enum(["fixed", "latest"]),
+  epochSeconds: z.int().nonnegative(),
+});
+export type RecordedDateProfile = z.infer<typeof recordedDateProfileSchema>;
 export const renderManifestInputFileLimit = 100;
 export const renderManifestInputFilesSchema = z.strictObject({
   files: z
@@ -171,6 +176,7 @@ export const recorderResourcesSchema = z.strictObject({
 });
 export type RendererStageTelemetry = {
   runtimePhaseSeconds: z.infer<typeof runtimePhaseSecondsSchema>;
+  appliedReproducibility?: RecordedDateProfile;
   runtimeBoundarySamples?: z.infer<typeof runtimeBoundarySamplesSchema>;
   workCacheFallbackReason?: z.infer<typeof workCacheFallbackReasonSchema>;
   containerLimits?: z.infer<typeof rendererContainerLimitsSchema>;

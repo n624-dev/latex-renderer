@@ -13,9 +13,8 @@ import {
   expectedUpdater,
   updateOutcome,
 } from "../deploy/scripts/updater-status.mjs";
-import { runInNewContext } from "node:vm";
-import { updateViewSource as part7 } from "./helpers/admin-ui-source.js";
 import { installAdmin } from "../apps/admin-web/src/browser/admin/controller.js";
+import { updateOperationLabel } from "../apps/admin-web/src/browser/admin/updates.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 
 const roots: string[] = [];
@@ -130,30 +129,49 @@ it("only reports combined success for an exact committed slot identity", async (
   ).toBe("needs-attention");
 });
 it("renders application success separately until controller activation is confirmed", () => {
-  const label = (operation: unknown): unknown =>
-    runInNewContext(`${part7}\nupdateOperationLabel(operation)`, {
-      operation,
-      adminMessage: japaneseAdminMessage,
-    });
+  const label = (operation: Parameters<typeof updateOperationLabel>[1]) =>
+    updateOperationLabel(japaneseAdminMessage, operation);
   expect(label({ status: "succeeded" })).toBe("アプリ更新済み・Updater要確認");
   expect(
-    label({ status: "succeeded", outcome: { updater: "activating" } }),
+    label({
+      status: "succeeded",
+      outcome: {
+        application: "succeeded",
+        updater: "activating",
+        complete: false,
+      },
+    }),
   ).toBe("アプリ更新済み・Updater切替待ち");
-  expect(label({ status: "succeeded", outcome: { complete: true } })).toBe(
-    "正常に完了",
-  );
+  for (const updater of ["succeeded", "not-required"])
+    expect(
+      label({
+        status: "succeeded",
+        outcome: { application: "succeeded", updater, complete: true },
+      }),
+    ).toBe("正常に完了");
+  for (const outcome of [
+    { complete: true },
+    { application: "succeeded", updater: "needs-attention", complete: true },
+    { application: "succeeded", updater: "activating", complete: true },
+    { application: "failed", updater: "succeeded", complete: true },
+  ])
+    expect(label({ status: "succeeded", outcome })).toBe(
+      "アプリ更新済み・Updater要確認",
+    );
   expect(label({ status: "failed" })).toBe(japaneseAdminMessage("failed"));
   expect(
     label({ status: "failed", outcome: { application: "interrupted" } }),
   ).toBe("アプリケーション更新が中断されました");
 });
 
-it.each(["succeeded", "interrupted"] as const)(
+it.each(["succeeded", "interrupted", "contradictory", "partial"] as const)(
   "aborts on pagehide and reports %s after reconnecting",
   exerciseUpdateReconnect,
 );
 
-async function exerciseUpdateReconnect(result: "succeeded" | "interrupted") {
+async function exerciseUpdateReconnect(
+  result: "succeeded" | "interrupted" | "contradictory" | "partial",
+) {
   vi.useFakeTimers();
   class ElementFixture {
     readonly dataset: Record<string, string> = {};
@@ -212,7 +230,15 @@ async function exerciseUpdateReconnect(result: "succeeded" | "interrupted") {
         ...operation,
         status: "succeeded",
         log: "Done",
-        outcome: { complete: true },
+        outcome:
+          result === "partial"
+            ? { complete: true }
+            : {
+                application: "succeeded",
+                updater:
+                  result === "succeeded" ? "succeeded" : "needs-attention",
+                complete: true,
+              },
       };
   const polls: AbortSignal[] = [];
   let finished = false;
@@ -246,8 +272,11 @@ async function exerciseUpdateReconnect(result: "succeeded" | "interrupted") {
           Response.json(
             finished
               ? {
+                  activeOperationId: null,
                   lastOperationId: operation.id,
-                  lastOperationOutcome: result,
+                  lastOperationOutcome: interrupted
+                    ? "interrupted"
+                    : "succeeded",
                   lastError: interrupted ? interruption : null,
                 }
               : { activeOperationId: operation.id },
@@ -290,7 +319,9 @@ async function exerciseUpdateReconnect(result: "succeeded" | "interrupted") {
     expect(target?.querySelector("strong")?.textContent).toBe(
       interrupted
         ? catalog.applicationUpdateInterrupted
-        : catalog.completedSuccessfully,
+        : result === "succeeded"
+          ? catalog.completedSuccessfully
+          : catalog.applicationUpdatedCheckUpdater,
     );
     if (interrupted) {
       expect(elements.get("#content")?.innerHTML).toContain(
@@ -301,12 +332,18 @@ async function exerciseUpdateReconnect(result: "succeeded" | "interrupted") {
       );
     }
     expect(elements.get("#success")?.textContent).toBe(
-      interrupted ? "" : catalog.confirmedThatTheApplicationAndUpdater,
+      result === "succeeded"
+        ? catalog.confirmedThatTheApplicationAndUpdater
+        : "",
     );
     await vi.advanceTimersByTimeAsync(10_000);
     expect(polls).toHaveLength(5);
     expect(elements.get("#error")?.textContent).toBe(
-      interrupted ? interruption : "",
+      interrupted
+        ? interruption
+        : result === "succeeded"
+          ? ""
+          : catalog.theApplicationHasBeenUpdatedUpdater,
     );
   } finally {
     vi.unstubAllGlobals();

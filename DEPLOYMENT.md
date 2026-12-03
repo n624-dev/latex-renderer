@@ -21,8 +21,9 @@ Migration 035 stores bounded per-file hashes for the render manifest.
 Migration 036 adds the optional authoring profile to the Project revision key.
 Migration 037 indexes idempotency receipt cleanup and Source history lookups.
 Migration 038 records which Source uploads were reserved for native attachments.
+Migration 039 records the date policy that each job was admitted under.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 38 after
+application services and scheduled cleanup together. Verify schema 39 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),

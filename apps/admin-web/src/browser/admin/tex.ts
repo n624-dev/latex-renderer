@@ -167,7 +167,10 @@ function startTexOperation(operation: TexOperation,signal: AbortSignal) {
     try {
       await watchManagerOperation(operation, {
         signal,
-        endpoint: "/tex-environment/operations/",
+        read: (id, signal) =>
+          request("/tex-environment/operations/" + encodeURIComponent(id), {
+            signal,
+          }) as Promise<TexOperation | null>,
         target,
         pending: texOperationPending,
         render: renderTexOperation,

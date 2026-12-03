@@ -572,6 +572,7 @@
   "updateApplication": "Zaktualizuj aplikację",
   "updateCandidate": "Proponowana aktualizacja",
   "updateChannel": "Kanał aktualizacji:",
+  "updateOperationReceiptUnconfirmed": "Żądanie mogło rozpocząć operację. Przed ponowną próbą sprawdź bieżące wydanie i dziennik operacji.",
   "updatePolicy": "Zasady aktualizacji",
   "updaterDetails": "Szczegóły programu aktualizującego",
   "updates": "Aktualizacje",

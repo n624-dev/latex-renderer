@@ -572,6 +572,7 @@
   "updateApplication": "Mettre à jour l’application",
   "updateCandidate": "Mise à jour proposée",
   "updateChannel": "Canal de mise à jour :",
+  "updateOperationReceiptUnconfirmed": "La requête a peut-être lancé une opération. Vérifiez la version actuelle et le journal de l’opération avant de réessayer.",
   "updatePolicy": "Politique de mise à jour",
   "updaterDetails": "Détails du programme de mise à jour",
   "updates": "Mises à jour",

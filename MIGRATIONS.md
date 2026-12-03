@@ -236,6 +236,18 @@ Adds indexes for bounded cleanup of Remote render receipts by acceptance time, o
 
 Deploy the application and scheduled cleanup together after backup, restore testing, and migration preflight. Verify schema 37 at startup. Previous application versions reject schema 37, so `rollbackCompatible` stays `false` and downgrade requires the pre-migration backup.
 
+## Migration 039: Job reproducibility policy
+
+Adds a date-policy version to each job's reproducibility record. Existing jobs
+keep version 1, so a job accepted before the upgrade, including a later
+SVG-only retry, keeps its admission timestamp as the typesetting date. Jobs
+admitted after the upgrade use version 2, which takes the start time of each
+execution for the `latest` date profile.
+
+Deploy after the backup, restore test and migration preflight. Verify schema
+39. Previous versions reject this schema, so downgrades require restoring the
+pre-migration backup.
+
 ## Migration 038: Native attachment reservations
 
 Adds a marker for new native attachment reservations. Existing reservations
