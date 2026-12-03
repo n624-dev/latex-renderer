@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { ApiKeyService } from "@latex-renderer/auth";
 import { sha256Hex } from "@latex-renderer/shared";
@@ -27,15 +28,7 @@ async function upload(
   files = [{ path: "main.tex", bytes: tex }],
   client = f.client,
 ) {
-  const zip = await zipFiles(files, {
-    ...f.config,
-    maxArchiveBytes: f.config.maxUploadBytes,
-    maxFileBytes: f.config.maxUploadBytes,
-    maxEntries: f.config.maxZipEntries,
-    maxFiles: f.config.maxFileCount,
-    maxDepth: 10,
-    maxNameLength: 200,
-  });
+  const zip = await sourceZip(f, files);
   const zipPath = join(f.root, "source.zip");
   await writeFile(zipPath, zip);
   const info = await client.createSource(
@@ -45,6 +38,18 @@ async function upload(
   );
   await client.uploadSource(info, zipPath, zip.length);
   return { zip, id: info.sourceId, ticket: info.uploadTicket };
+}
+
+function sourceZip(f: Fixture, files: { path: string; bytes: Buffer }[]) {
+  return zipFiles(files, {
+    ...f.config,
+    maxArchiveBytes: f.config.maxUploadBytes,
+    maxFileBytes: f.config.maxUploadBytes,
+    maxEntries: f.config.maxZipEntries,
+    maxFiles: f.config.maxFileCount,
+    maxDepth: 10,
+    maxNameLength: 200,
+  });
 }
 
 function request(
@@ -75,13 +80,14 @@ function createKey(
   f: Fixture,
   scopes: string[],
   serviceAccountId = "pipeline_account_0",
+  kind: "render" | "admin" = "render",
 ) {
   const apiKeys = new ApiKeyService(
     f.database,
     new Map([["v1", Buffer.alloc(32, 7)]]),
     "v1",
   );
-  const key = apiKeys.create("render");
+  const key = apiKeys.create(kind);
   f.database.apiKeys.insert({
     id: key.id,
     serviceAccountId,
@@ -253,6 +259,102 @@ it("applies owner and scope checks before exposing Source state or contents", as
   expect(saved.status).toBe(200);
   expect(Buffer.from(await saved.arrayBuffer())).toEqual(zip);
   await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+});
+
+it("rejects invalid download credentials and scopes while another connection holds the writer lock", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [] },
+  );
+  onTestFinished(f.close);
+  const { id } = await upload(f);
+  const base = `http://internal.invalid/internal/v1/sources/downloads/${id}`;
+  assert.ok(f.token);
+  const invalid = f.token.slice(0, -1) + (f.token.endsWith("A") ? "B" : "A");
+  const writeOnly = createKey(f, ["render:create"]);
+  const admin = createKey(f, ["admin:*"], "pipeline_account_0", "admin");
+
+  // Fail an attempted write immediately so the test does not depend on timing.
+  f.database.raw.exec("PRAGMA busy_timeout=0");
+  using writer = new DatabaseSync(f.config.databasePath);
+  writer.exec("BEGIN IMMEDIATE");
+  expect(() => f.database.raw.exec("BEGIN IMMEDIATE")).toThrow(
+    "database is locked",
+  );
+  for (const target of ["archive", "file?path=main.tex"]) {
+    for (const [token, status, code] of [
+      [invalid, 401, "INVALID_API_KEY"],
+      [writeOnly.token, 403, "INSUFFICIENT_SCOPE"],
+      [admin.token, 403, "INSUFFICIENT_SCOPE"],
+    ] as const) {
+      const reply = await f.internalFetch(new Request(`${base}/${target}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }));
+      expect(reply.status).toBe(status);
+      expect(await reply.json()).toMatchObject({ error: { code } });
+    }
+  }
+  expect(leaseCount(f)).toEqual({ count: 0 });
+});
+
+it("reuses a pre-upgrade direct Source at quota for direct and inline requests without enabling downloads", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [], schemaVersion: 39 },
+  );
+  onTestFinished(f.close);
+  const identity = { userId: "pipeline_user", scopes: ["mcp:render"] as const };
+  const id = `source_${"a".repeat(32)}`;
+  const storageKey = `sources/${id}/source.zip`;
+  const archive = await sourceZip(f, [{ path: "main.tex", bytes: tex }]);
+  const path = join(f.storage, storageKey);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, archive);
+  const created = "2026-01-01T00:00:00.000Z";
+  f.database.raw
+    .prepare(
+      `INSERT INTO sources (id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,uploaded_at,expires_at,paths_json)
+       VALUES (?,?,?,?,?,'ready',?,?,?,?,?)`,
+    )
+    .run(
+      id, identity.userId, archive.length, sha256Hex(archive), storageKey,
+      created, created, created, "2099-01-01T00:00:00.000Z", '["main.tex"]',
+    );
+  f.database.migrate();
+
+  const timestamp = new Date().toISOString();
+  f.database.settings.upsert(
+    "max_user_storage_bytes", archive.length, "fixture", timestamp,
+  );
+  const text = tex.toString("utf8");
+  const direct = await f.renders.createSource(identity, [
+    { path: "main.tex", text },
+  ]);
+  expect(direct).toMatchObject({ id, size: archive.length });
+
+  // Leave exactly enough space for the Job's output reservation.
+  f.database.settings.upsert(
+    "max_user_storage_bytes",
+    archive.length + f.config.maxOutputBytes,
+    "fixture",
+    timestamp,
+  );
+  const job = await f.renders.createRender(identity, { inlineSource: text });
+  expect(job.status).toBe("queued");
+  expect(f.database.jobs.get(job.id)?.source_id).toBe(id);
+  expect(f.database.sources.list().map((source) => source.id)).toEqual([id]);
+  expect(f.database.sources.get(id)).toMatchObject({
+    one_off_download: 0,
+    legacy_origin_unknown: 1,
+  });
+
+  for (const target of ["archive", "file?path=main.tex"]) {
+    const reply = await request(f, `${downloadBase}/${id}/${target}`);
+    expect(reply.status).toBe(404);
+    expect(await reply.json()).toMatchObject({
+      error: { code: "SOURCE_NOT_FOUND" },
+    });
+  }
 });
 
 it("keeps a Project-created Source ineligible after Project deletion while a Job retains it", async () => {

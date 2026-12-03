@@ -35,6 +35,7 @@ export interface SourceRow {
   dedupe_eligible: number;
   native_attachment: 0 | 1;
   one_off_download: 0 | 1;
+  legacy_origin_unknown: 0 | 1;
   deleted_at: string | null;
   upload_received_bytes: number;
   upload_lease_owner: string | null;
@@ -215,7 +216,7 @@ export class SourcesRepository {
       .prepare(
         `SELECT s.id,s.owner_user_id,s.size,s.sha256,s.storage_key,s.status,s.created_at,s.updated_at,
            s.expires_at,s.render_retained_until,s.uploaded_at,s.paths_json,s.dedupe_eligible,
-           s.native_attachment,s.one_off_download,s.deleted_at,
+           s.native_attachment,s.one_off_download,s.legacy_origin_unknown,s.deleted_at,
            s.upload_received_bytes,s.upload_lease_owner,s.upload_lease_expires_at,
            COUNT(j.id) AS job_count,
            ${sourceReferenceCountSql("s")} AS blocking_reference_count,
@@ -318,7 +319,11 @@ export class SourcesRepository {
     sha256: string,
     size: number,
     now: string,
-    options: { serviceAccountId?: string; oneOffDownload?: boolean } = {},
+    options: {
+      serviceAccountId?: string;
+      oneOffDownload?: boolean;
+      allowUnknownLegacyOrigin?: boolean;
+    } = {},
   ): SourceRow | undefined {
     const eligible = options.oneOffDownload === undefined
       ? null
@@ -327,12 +332,13 @@ export class SourcesRepository {
       .prepare(
         `SELECT * FROM sources WHERE owner_user_id=? AND sha256=? AND size=? AND dedupe_eligible=1
       AND purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
-      AND (? IS NULL OR one_off_download=?)
+      AND (? IS NULL OR one_off_download=? OR (? AND legacy_origin_unknown=1))
       AND ${readySourceSql("sources")} ORDER BY created_at DESC LIMIT 1`,
       )
       .get(
         ownerUserId, sha256, size, options.serviceAccountId ?? "",
         eligible, eligible,
+        Number(options.oneOffDownload === true && options.allowUnknownLegacyOrigin === true),
         now,
       ) as unknown as
       SourceRow | undefined;

@@ -284,6 +284,13 @@ Verify schema 41 after startup. Keep `rollbackCompatible: false` and use a
 verified pre-upgrade recovery point for downgrade. Reverting a setting cannot
 restore files already removed by cleanup.
 
+## Migration 042: Legacy Source origin
+
+Migration 042 marks Sources created before migration 040 whose upload origin
+is unknown. Direct and inline Remote MCP requests can reuse these ready
+archives for the same owner. Download eligibility stays as recorded by
+migration 040.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

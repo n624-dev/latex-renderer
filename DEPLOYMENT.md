@@ -24,8 +24,9 @@ Migration 038 records which Source uploads were reserved for native attachments.
 Migration 039 records the date policy that each job was admitted under.
 Migration 040 records one-off Source download eligibility and adds temporary download leases.
 Migration 041 records the retention policy for one-off and Project revision Jobs.
+Migration 042 preserves direct and inline Remote MCP reuse of Sources with unknown legacy origin.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 41 after
+application services and scheduled cleanup together. Verify schema 42 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -33,8 +34,9 @@ startup. See the migration notes for
 [037](MIGRATIONS.md#migration-037-idempotency-cleanup-indexes),
 [038](MIGRATIONS.md#migration-038-native-attachment-reservations),
 [039](MIGRATIONS.md#migration-039-job-reproducibility-policy),
-[040](MIGRATIONS.md#migration-040-source-download-leases), and
-[041](MIGRATIONS.md#migration-041-render-and-source-retention).
+[040](MIGRATIONS.md#migration-040-source-download-leases),
+[041](MIGRATIONS.md#migration-041-render-and-source-retention), and
+[042](MIGRATIONS.md#migration-042-legacy-source-origin).
 
 Draft previews are subject to the legacy artifact limit. The cleanup timer
 keeps up to three completed previews and targets 32 MiB of retained preview

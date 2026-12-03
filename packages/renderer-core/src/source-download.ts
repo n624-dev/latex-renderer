@@ -23,7 +23,7 @@ export async function openSourceDownload(input: {
   database: RendererDatabase;
   storageRoot: string;
   limits: ResourceLimits;
-  authorize: () => SourceDownloadOwner;
+  authorize: (options: { recordUsage: boolean }) => SourceDownloadOwner;
   sourceId: string;
   target: { kind: "archive" } | { kind: "file"; path: string };
   signal: AbortSignal;
@@ -51,7 +51,7 @@ export async function openSourceDownload(input: {
       503,
     );
   const authorizeSource = () => {
-    const owner = input.authorize();
+    const owner = input.authorize({ recordUsage: true });
     const source = sources.getOwned(
       sourceId,
       owner.userId,
@@ -72,6 +72,8 @@ export async function openSourceDownload(input: {
       throw new AppError("SOURCE_NOT_READY", "Source is not ready", 409);
     return { owner, source };
   };
+  // Reject invalid credentials and scopes before waiting for the writer lock.
+  input.authorize({ recordUsage: false });
   const leaseId = newId("download");
   const { source, path } = database.transaction(() => {
     signal.throwIfAborted();

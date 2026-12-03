@@ -56,7 +56,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });
 });
 
-it("migration 040 recognizes only established one-off Source origins", () => {
+it("preserves established one-off origins and marks ambiguous pre-040 Sources for legacy reuse", () => {
   const db = new RendererDatabase(":memory:");
   try {
     for (const sql of numberedSql.slice(0, 39)) db.raw.exec(sql);
@@ -80,10 +80,19 @@ it("migration 040 recognizes only established one-off Source origins", () => {
       targetId: "source_uploaded",
       result: "success",
     });
+    db.raw.exec(migrationSql(40));
+    const afterUpgrade = db.raw.prepare(
+      "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', applied_at, '+1 second') AS time FROM schema_migrations WHERE version=40",
+    ).get() as { time: string };
+    insert.run("source_project", user, 1, "d".repeat(64), "sources/source_project/source.zip", afterUpgrade.time, afterUpgrade.time, "2099-01-01T00:00:00.000Z");
     db.migrate();
-    expect(db.sources.get("source_uploaded")?.one_off_download).toBe(1);
-    expect(db.sources.get("source_legacy")?.one_off_download).toBe(1);
-    expect(db.sources.get("source_unknown")?.one_off_download).toBe(0);
+    for (const id of ["source_uploaded", "source_legacy"])
+      expect(db.sources.get(id)).toMatchObject({ one_off_download: 1, legacy_origin_unknown: 0 });
+    expect(db.sources.get("source_unknown")).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 1 });
+    expect(db.sources.get("source_project")).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 0 });
+    expect(db.sources.findReady(user, "d".repeat(64), 1, afterUpgrade.time, {
+      oneOffDownload: true, allowUnknownLegacyOrigin: true,
+    })).toBeUndefined();
   } finally {
     db.close();
   }

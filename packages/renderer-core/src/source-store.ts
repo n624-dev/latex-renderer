@@ -34,8 +34,9 @@ export class RendererSourceStore {
     userId: string,
     archive: Buffer,
     paths: readonly string[],
-    { oneOffDownload, onReady }: {
+    { oneOffDownload, allowUnknownLegacyOrigin = false, onReady }: {
       oneOffDownload: boolean;
+      allowUnknownLegacyOrigin?: boolean;
       onReady?: (sourceId: string) => void;
     },
   ): Promise<SourceRow> {
@@ -46,7 +47,7 @@ export class RendererSourceStore {
         sha256,
         archive.byteLength,
         nowIso(),
-        { oneOffDownload },
+        { oneOffDownload, allowUnknownLegacyOrigin },
       );
     if (existing !== undefined) {
       if (onReady !== undefined)
