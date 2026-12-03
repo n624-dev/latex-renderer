@@ -1,4 +1,5 @@
 const job = `job_${"0".repeat(32)}`;
+const source = `source_${"0".repeat(32)}`;
 
 export const publicRoutingCases = [
   {
@@ -23,6 +24,20 @@ export const publicRoutingCases = [
   {
     method: "POST",
     path: "/api/v1/source-tickets",
+    cloudflare: "gateway",
+    standalone: "gateway",
+    gatewayStatus: 401,
+  },
+  {
+    method: "GET",
+    path: `/api/v1/sources/downloads/${source}/archive`,
+    cloudflare: "gateway",
+    standalone: "gateway",
+    gatewayStatus: 401,
+  },
+  {
+    method: "GET",
+    path: `/api/v1/sources/downloads/${source}/file?path=main.tex`,
     cloudflare: "gateway",
     standalone: "gateway",
     gatewayStatus: 401,

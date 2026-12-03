@@ -22,6 +22,7 @@ Migration 036 adds the optional authoring profile to the Project revision key.
 Migration 037 indexes idempotency receipt cleanup and Source history lookups.
 Migration 038 records which Source uploads were reserved for native attachments.
 Migration 039 records the date policy that each job was admitted under.
+Migration 040 records one-off Source download eligibility and adds temporary download leases.
 Migration 041 records the retention policy for one-off and Project revision Jobs.
 Run the backup, restore test and migration preflight before deploying all
 application services and scheduled cleanup together. Verify schema 41 after
@@ -31,7 +32,8 @@ startup. See the migration notes for
 [036](MIGRATIONS.md#migration-036-saved-revision-authoring-profile),
 [037](MIGRATIONS.md#migration-037-idempotency-cleanup-indexes),
 [038](MIGRATIONS.md#migration-038-native-attachment-reservations),
-[039](MIGRATIONS.md#migration-039-job-reproducibility-policy), and
+[039](MIGRATIONS.md#migration-039-job-reproducibility-policy),
+[040](MIGRATIONS.md#migration-040-source-download-leases), and
 [041](MIGRATIONS.md#migration-041-render-and-source-retention).
 
 Draft previews are subject to the legacy artifact limit. The cleanup timer

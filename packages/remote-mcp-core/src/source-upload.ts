@@ -84,7 +84,9 @@ export class RemoteSourceUploads {
     this.validateUpload({ expectedBytes, sha256 });
     const existing = nativeAttachment
       ? undefined
-      : this.database.sources.findReady(identity.userId, sha256, expectedBytes, nowIso());
+      : this.database.sources.findReady(
+          identity.userId, sha256, expectedBytes, nowIso(), { oneOffDownload: true },
+        );
     if (existing !== undefined)
       return {
         uploadId: existing.id,

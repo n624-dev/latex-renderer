@@ -74,6 +74,7 @@ Only these canonical routes belong to Gateway Worker:
 latex.example.com/api/v1/health
 latex.example.com/api/v1/render-tickets
 latex.example.com/api/v1/source-tickets
+latex.example.com/api/v1/sources/downloads/*
 latex.example.com/api/v1/job-tickets/*
 latex.example.com/api/v1/environment
 latex.example.com/api/v1/environment/*

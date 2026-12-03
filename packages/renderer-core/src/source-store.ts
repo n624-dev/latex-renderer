@@ -34,7 +34,10 @@ export class RendererSourceStore {
     userId: string,
     archive: Buffer,
     paths: readonly string[],
-    onReady?: (sourceId: string) => void,
+    { oneOffDownload, onReady }: {
+      oneOffDownload: boolean;
+      onReady?: (sourceId: string) => void;
+    },
   ): Promise<SourceRow> {
     assertSourceWritable(this.database);
     const sha256 = sha256Hex(archive),
@@ -43,6 +46,7 @@ export class RendererSourceStore {
         sha256,
         archive.byteLength,
         nowIso(),
+        { oneOffDownload },
       );
     if (existing !== undefined) {
       if (onReady !== undefined)
@@ -66,6 +70,7 @@ export class RendererSourceStore {
         storageKey,
         timestamp,
         expiresAt: stagingExpiresAt,
+        oneOffDownload,
       });
     });
     try {
@@ -109,8 +114,11 @@ export class RendererSourceStore {
     userId: string,
     archive: string,
     paths: readonly string[],
-    onReady?: (sourceId: string) => void,
-    expectedSha256?: string,
+    { oneOffDownload, onReady, expectedSha256 }: {
+      oneOffDownload: boolean;
+      onReady?: (sourceId: string) => void;
+      expectedSha256?: string;
+    },
   ): Promise<SourceRow> {
     assertSourceWritable(this.database);
     const metadata = await stat(archive);
@@ -144,6 +152,7 @@ export class RendererSourceStore {
       sha256,
       metadata.size,
       nowIso(),
+      { oneOffDownload },
     );
     if (existing !== undefined) {
       if (onReady !== undefined)
@@ -167,6 +176,7 @@ export class RendererSourceStore {
         storageKey,
         timestamp,
         expiresAt: stagingExpiresAt,
+        oneOffDownload,
       });
     });
     try {

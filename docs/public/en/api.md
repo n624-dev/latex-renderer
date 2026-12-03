@@ -52,6 +52,8 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/source-tickets` | Read current ZIP limits with a rendering API key |
 | `POST` | `/api/v1/source-tickets` | Reserve a source or reuse an existing ZIP owned by the same user |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Upload and validate a source ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Download the original one-off Source ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Download one file as its original bytes using `path` |
 | `POST` | `/api/v1/render-tickets` | Create a job from a source, retry SVG extraction, or reserve a legacy single-job upload |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reissue a `jobTicket` for an owned job |
 | `POST` | `/api/v1/job-tickets/{jobId}/retry` | Queue a new Job using a finished Job’s retained Source and settings |
@@ -91,6 +93,14 @@ Independently issued keys receive `404` for these operations, even when they bel
 > - **Maintenance restrictions**
 >   - `reject-new-jobs` permits viewing, renaming, and deleting projects, saving revisions, and preparing sources. New jobs are rejected.
 >   - `read-only` and `lockdown` reject project changes and all source reservations, uploads, revisions, and reference creation. Even reserved uploads check maintenance mode just before publication and cannot complete if the mode has changed to prohibit it.
+
+## Download a one-off Source {#単発sourceのダウンロード}
+
+Use a render API key with `render:read:own` and the `sourceId` from Source reservation or Job status. An owned ready Source eligible for one-off download can be retrieved without a Job or after its Job fails, as long as the Source is still retained. Eligibility is recorded at creation. Sources created by Project edits or saves use the Project APIs.
+
+For a single file, URL-encode its full relative ZIP path as the `path` query value, including the original case and spelling. Both routes return attachments with a SHA-256 `Content-Digest`, a quoted hexadecimal SHA-256 `ETag`, and `X-Source-Download-Size` in bytes. The ZIP response is suitable for re-upload.
+
+`404` covers unknown or inaccessible Sources and missing files. `409 SOURCE_NOT_READY` means the upload has yet to complete. `410` distinguishes `SOURCE_EXPIRED`, `SOURCE_DELETED`, and `SOURCE_ARCHIVE_UNAVAILABLE` (storage missing or failed integrity verification). `429 SOURCE_DOWNLOAD_LIMIT` means the owner or service has reached its active download limit. Retry once a transfer finishes.
 
 ## Create a job {#ジョブ作成}
 

@@ -7,24 +7,23 @@ const canonicalDirectory = new URL(
   import.meta.url,
 );
 export const latestDatabaseMigration = 41;
-const numberedSqlFiles = new Map<number, string>();
-for (const name of readdirSync(canonicalDirectory).filter((name) => name.endsWith(".sql"))) {
+const numberedSqlFiles = readdirSync(canonicalDirectory)
+  .filter((name) => name.endsWith(".sql"))
+  .sort();
+for (const [index, name] of numberedSqlFiles.entries()) {
   const match = /^(\d{3})_[a-z0-9_]+\.sql$/.exec(name);
-  const version = Number(match?.[1]);
-  if (!Number.isInteger(version) || version < 1 || version > latestDatabaseMigration || numberedSqlFiles.has(version))
+  if (match === null || Number(match[1]) !== index + 1)
     throw new Error(
-      `Database migration list has a duplicate or invalid name: ${name}`,
+      `Database migration list has a gap, duplicate or invalid name: ${name}`,
     );
-  numberedSqlFiles.set(version, name);
 }
-for (let version = 1; version <= latestDatabaseMigration; version += 1) {
-  // 040 is reserved and may be absent from the bundle.
-  if (version !== 40 && !numberedSqlFiles.has(version))
-    throw new Error(`Database migration ${version} is missing`);
-}
+if (numberedSqlFiles.length !== latestDatabaseMigration)
+  throw new Error(
+    `Database migration list must include versions 1 through ${latestDatabaseMigration}`,
+  );
 
 export function readNumberedMigration(version: number): string {
-  const name = numberedSqlFiles.get(version);
+  const name = numberedSqlFiles[version - 1];
   if (name === undefined)
     throw new Error(`Database migration ${version} is missing`);
   return readFileSync(new URL(name, canonicalDirectory), "utf8");
@@ -175,7 +174,7 @@ export function applyDatabaseMigrations(db: DatabaseSync): void {
   applyNumberedMigrations(db, 37, 37);
   applyNumberedMigrations(db, 38, 38);
   applyNumberedMigrations(db, 39, 39);
-  if (numberedSqlFiles.has(40)) applyNumberedMigrations(db, 40, 40);
+  applyNumberedMigrations(db, 40, 40);
   applyNumberedMigrations(db, 41, 41);
 }
 

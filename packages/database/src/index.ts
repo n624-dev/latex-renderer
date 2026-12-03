@@ -70,6 +70,7 @@ export { waitForPreview } from "./preview-wait.js";
 export {
   bindArtifactDownloadLeases,
   protectArtifactDownloadLeases,
+  protectDownloadLeases,
   ARTIFACT_DOWNLOAD_LEASE_MS,
 } from "./artifact-download-lease.js";
 import {

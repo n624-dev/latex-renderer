@@ -13,11 +13,10 @@ import { schemaSql } from "../packages/database/src/schema.js";
 
 const roots: string[] = [];
 const migrationsDirectory = new URL("../deploy/migrations/", import.meta.url);
-const migrationNames = readdirSync(migrationsDirectory)
+const numberedSql = readdirSync(migrationsDirectory)
   .filter((name) => /^\d{3}_.+\.sql$/.test(name))
-  .sort();
-const versions = migrationNames.map((name) => Number(name.slice(0, 3)));
-const numberedSql = migrationNames.map((name) => readFileSync(new URL(name, migrationsDirectory), "utf8"));
+  .sort()
+  .map((name) => readFileSync(new URL(name, migrationsDirectory), "utf8"));
 const initialSql = migrationSql(1);
 const deploymentMigration = migrationSql(2);
 const sourcesMigration = migrationSql(3);
@@ -35,6 +34,39 @@ const apiKeyKindMigration = migrationSql(16);
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+});
+
+it("migration 040 recognizes only established one-off Source origins", () => {
+  const db = new RendererDatabase(":memory:");
+  try {
+    for (const sql of numberedSql.slice(0, 39)) db.raw.exec(sql);
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const user = "old-source-owner";
+    db.users.insertInvitation({
+      id: user, displayName: user, role: "user", createdBy: "fixture", timestamp,
+    });
+    const insert = db.raw.prepare(
+      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+       VALUES (?,?,?,?,?,'ready',?,?,?)`,
+    );
+    insert.run("source_uploaded", user, 1, "a".repeat(64), "sources/source_uploaded/source.zip", timestamp, timestamp, timestamp);
+    insert.run("source_legacy", user, 1, "b".repeat(64), "jobs/job_legacy/input/source.zip", timestamp, timestamp, timestamp);
+    insert.run("source_unknown", user, 1, "c".repeat(64), "sources/source_unknown/source.zip", timestamp, timestamp, timestamp);
+    db.audit({
+      actorType: "user",
+      actorId: user,
+      action: "source.reserved",
+      targetType: "source",
+      targetId: "source_uploaded",
+      result: "success",
+    });
+    db.migrate();
+    expect(db.sources.get("source_uploaded")?.one_off_download).toBe(1);
+    expect(db.sources.get("source_legacy")?.one_off_download).toBe(1);
+    expect(db.sources.get("source_unknown")?.one_off_download).toBe(0);
+  } finally {
+    db.close();
+  }
 });
 
 describe("database migration 002", () => {
@@ -81,7 +113,9 @@ describe("database migration 002", () => {
         .prepare("SELECT version FROM schema_migrations ORDER BY version")
         .all(),
     ).toEqual(
-      versions.map((version) => ({ version })),
+      Array.from({ length: latestDatabaseMigration }, (_, index) => ({
+        version: index + 1,
+      })),
     );
 
     expect(() => migrated.migrate()).not.toThrow();
@@ -972,7 +1006,7 @@ function applyRuntimeThrough16(db: DatabaseSync): void {
   const markApplied = db.prepare(
     "INSERT INTO schema_migrations VALUES (?, 'fixture')",
   );
-  for (const version of versions.filter((version) => version >= 17))
+  for (let version = 17; version <= latestDatabaseMigration; version += 1)
     markApplied.run(version);
   applyDatabaseMigrations(db);
 }
@@ -1050,6 +1084,32 @@ function alignNumberedColumns(
 }
 
 describe("numbered SQL application lifecycle", () => {
+  const migrationFiles = readdirSync(migrationsDirectory);
+  it.each([
+    {
+      problem: "a missing migration 040",
+      files: migrationFiles.filter((name) => !name.startsWith("040_")),
+    },
+    {
+      problem: "a duplicate migration 040",
+      files: [...migrationFiles, "040_duplicate.sql"],
+    },
+  ])("rejects a migration bundle with $problem", async ({ files }) => {
+    vi.resetModules();
+    vi.doMock("node:fs", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("node:fs")>()),
+      readdirSync: () => files,
+    }));
+    try {
+      await expect(import("../packages/database/src/migrations.js")).rejects.toThrow(
+        "Database migration list has a gap, duplicate or invalid name",
+      );
+    } finally {
+      vi.doUnmock("node:fs");
+      vi.resetModules();
+    }
+  });
+
   it.each([36, 37])(
     "preserves an in-flight chunk upload as unmarked when upgrading from schema %i",
     (version) => {
@@ -1093,7 +1153,7 @@ describe("numbered SQL application lifecycle", () => {
   );
 
   it.each(
-    [0, ...versions].map((version) => ({
+    Array.from({ length: latestDatabaseMigration + 1 }, (_, version) => ({
       version,
       start: version === 0 ? "a fresh database" : `schema version ${version}`,
     })),
@@ -1118,7 +1178,7 @@ describe("numbered SQL application lifecycle", () => {
             INSERT INTO artifact_download_leases(id,job_id,artifact_id,expires_at,created_at)
               VALUES ('lease_legacy','job_legacy','artifact_legacy','date','date');
           `);
-          for (const sql of numberedSql.slice(1, versions.indexOf(version) + 1)) db.exec(sql);
+          for (const sql of numberedSql.slice(1, version)) db.exec(sql);
           db.exec("UPDATE schema_migrations SET applied_at='2026-01-01T00:00:00Z'");
         }
         const markerSql =
@@ -1129,8 +1189,13 @@ describe("numbered SQL application lifecycle", () => {
 
         const markers = db.prepare(markerSql);
         const applied = markers.all();
-        expect(applied.map(({ version }) => version)).toEqual(versions);
-        expect(applied.slice(0, previousMarkers.length)).toEqual(previousMarkers);
+        expect(applied.map(({ version }) => version)).toEqual(
+          Array.from(
+            { length: latestDatabaseMigration },
+            (_, index) => index + 1,
+          ),
+        );
+        expect(applied.slice(0, version)).toEqual(previousMarkers);
         expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
         expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
         expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -1176,8 +1241,7 @@ describe("numbered SQL application lifecycle", () => {
     const database = new RendererDatabase(":memory:");
     const db = database.raw;
     try {
-      for (const version of versions.filter((version) => version < 41))
-        db.exec(migrationSql(version));
+      for (const sql of numberedSql.slice(0, 40)) db.exec(sql);
       seedLegacyUsers(db);
       db.exec(`INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
         VALUES ('sa_legacy','user_owner','Legacy','generic','date','date');

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { RendererDatabase } from "@latex-renderer/database";
 import { afterEach, expect, it } from "vitest";
+import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 
 const roots: string[] = [];
@@ -48,11 +49,10 @@ function startService(root: string, service: string) {
 
 const markersSql =
   "SELECT version, applied_at FROM schema_migrations ORDER BY version";
-const migratedVersions = readdirSync(new URL("../deploy/migrations/", import.meta.url))
-  .filter((name) => /^\d{3}_.+\.sql$/.test(name))
-  .sort()
-  .slice(1)
-  .map((name) => Number(name.slice(0, 3)));
+const migratedVersions = Array.from(
+  { length: latestDatabaseMigration - 1 },
+  (_, index) => index + 2,
+);
 
 function expectMigrated(db: DatabaseSync) {
   const markers = db.prepare(markersSql).all();

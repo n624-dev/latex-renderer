@@ -1,0 +1,565 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { ApiKeyService } from "@latex-renderer/auth";
+import { sha256Hex } from "@latex-renderer/shared";
+import { expect, it, onTestFinished, vi } from "vitest";
+import gateway from "../apps/gateway-worker/src/index.js";
+import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { responseContract } from "./helpers/openapi-response.js";
+import {
+  pipelineDocument,
+  sourcePipelineFixture,
+} from "./helpers/source-pipeline.js";
+
+type Fixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
+const downloadBase = "/api/v1/sources/downloads";
+const contractBase = `${downloadBase}/{sourceId}`;
+const tex = Buffer.from(pipelineDocument());
+const expired = "2000-01-01T00:00:00.000Z";
+const contract = responseContract("gateway");
+
+async function upload(
+  f: Fixture,
+  files = [{ path: "main.tex", bytes: tex }],
+  client = f.client,
+) {
+  const zip = await zipFiles(files, {
+    ...f.config,
+    maxArchiveBytes: f.config.maxUploadBytes,
+    maxFileBytes: f.config.maxUploadBytes,
+    maxEntries: f.config.maxZipEntries,
+    maxFiles: f.config.maxFileCount,
+    maxDepth: 10,
+    maxNameLength: 200,
+  });
+  const zipPath = join(f.root, "source.zip");
+  await writeFile(zipPath, zip);
+  const info = await client.createSource(
+    zip.length,
+    sha256Hex(zip),
+    "source-download-fixture",
+  );
+  await client.uploadSource(info, zipPath, zip.length);
+  return { zip, id: info.sourceId, ticket: info.uploadTicket };
+}
+
+function request(
+  f: Fixture,
+  path: string,
+  token = f.token,
+  signal?: AbortSignal,
+) {
+  return fetch(f.origin + path, {
+    headers: { Authorization: `Bearer ${token}` },
+    ...(signal ? { signal } : {}),
+  });
+}
+
+function leaseCount(f: Fixture) {
+  return f.database.raw
+    .prepare("SELECT COUNT(*) AS count FROM source_download_leases")
+    .get();
+}
+
+function orphan(f: Fixture, id: string) {
+  f.database.raw
+    .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+    .run(expired, id);
+}
+
+function createKey(
+  f: Fixture,
+  scopes: string[],
+  serviceAccountId = "pipeline_account_0",
+) {
+  const apiKeys = new ApiKeyService(
+    f.database,
+    new Map([["v1", Buffer.alloc(32, 7)]]),
+    "v1",
+  );
+  const key = apiKeys.create("render");
+  f.database.apiKeys.insert({
+    id: key.id,
+    serviceAccountId,
+    name: "download",
+    prefix: key.prefix,
+    kind: key.kind,
+    secretHash: key.secretHash,
+    pepperId: key.pepperId,
+    scopes,
+    createdAt: new Date().toISOString(),
+    createdBy: "fixture",
+  });
+  return key;
+}
+
+async function expectBytes(response: Response, bytes: Buffer) {
+  expect(response.status).toBe(200);
+  expect(response.headers.get("X-Source-Download-Size")).toBe(
+    String(bytes.length),
+  );
+  expect(response.headers.get("Content-Digest")).toBe(
+    `sha-256=:${Buffer.from(sha256Hex(bytes), "hex").toString("base64")}:`,
+  );
+  expect(response.headers.get("ETag")).toBe(`"${sha256Hex(bytes)}"`);
+  expect(response.headers.get("Cache-Control")).toContain("no-store");
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+}
+
+it("delivers the identical ZIP and original Unicode, text and binary files through the public API", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { authoringScopes: [], sameOriginUploads: true },
+  );
+  onTestFinished(f.close);
+  const entries = [
+    { path: "main.tex", bytes: tex },
+    {
+      path: "章/日本語 e\u0301+#%.tex",
+      bytes: Buffer.from([0x82, 0xa0, 0x0d, 0x0a]),
+    },
+    { path: "章/図.png", bytes: randomBytes(1024 * 1024 + 1) },
+    { path: "表/data.csv", bytes: Buffer.from("first,second\r\n1,2\r\n") },
+    { path: "empty.bib", bytes: Buffer.alloc(0) },
+  ];
+  const { id, zip } = await upload(f, entries);
+  const base = `${downloadBase}/${id}`;
+  const original = f.database.sources.get(id);
+  const response = await request(f, `${base}/archive`);
+  expect(response.headers.get("Content-Type")).toBe("application/zip");
+  await expect(
+    contract(`GET ${contractBase}/archive`, response, 200),
+  ).resolves.toEqual(zip);
+  // Sibling render keys share Sources belonging to the same user.
+  const key = createKey(f, ["render:read:own"], "pipeline_account_1");
+  await expectBytes(await request(f, `${base}/archive`, key.token), zip);
+  for (const file of entries) {
+    const path = `${base}/file?path=${encodeURIComponent(file.path)}`;
+    const reply = await request(f, path);
+    expect(reply.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(reply.headers.get("Content-Disposition")).toContain(
+      `filename*=UTF-8''${encodeURIComponent(file.path.split("/").at(-1) ?? "")}`,
+    );
+    await expectBytes(reply, file.bytes);
+  }
+  expect(f.database.sources.get(id)).toEqual(original);
+  expect(
+    f.database.raw.prepare("SELECT COUNT(*) AS count FROM jobs").get(),
+  ).toEqual({ count: 0 });
+  expect(
+    f.database.raw.prepare("SELECT COUNT(*) AS count FROM projects").get(),
+  ).toEqual({ count: 0 });
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+
+  // Cross the Cloudflare Worker adapter too, with a body above the JSON cap.
+  const file = entries[2];
+  assert.ok(file);
+  const edge = await gateway.request(
+    `${base}/file?path=${encodeURIComponent(file.path)}`,
+    { headers: { Authorization: `Bearer ${f.token}` } },
+    {
+      INTERNAL_API: {
+        fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+          Promise.resolve(f.internalFetch(new Request(input, init))),
+      },
+    },
+  );
+  await expectBytes(edge, file.bytes);
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+
+  const downloadedZip = Buffer.from(await response.arrayBuffer());
+  const reimportPath = join(f.root, "reimport.zip");
+  await writeFile(reimportPath, downloadedZip);
+  const reimported = await f.outsider.createSource(
+    downloadedZip.length,
+    sha256Hex(downloadedZip),
+    "source-download-reimport",
+  );
+  await f.outsider.uploadSource(reimported, reimportPath, downloadedZip.length);
+  expect(f.database.sources.get(reimported.sourceId)?.status).toBe("ready");
+
+  const job = await f.client.createSourceJob(
+    id,
+    "main.tex",
+    "source-download-job",
+  );
+  f.failNextPdf(1);
+  await f.runNext();
+  expect(f.database.jobs.get(job.jobId)?.status).toBe("failed");
+  orphan(f, id);
+  await expectBytes(await request(f, `${base}/archive`), zip);
+  await expectBytes(await request(f, `${base}/file?path=main.tex`), tex);
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+});
+
+it("applies owner and scope checks before exposing Source state or contents", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    {
+      inProcess: true,
+      authoringScopes: ["render:project:read"],
+    },
+  );
+  onTestFinished(f.close);
+  const { id, zip, ticket } = await upload(f);
+  const base = `${downloadBase}/${id}`;
+  const { token: other } = createKey(
+    f,
+    ["render:read:own"],
+    "pipeline_account_2",
+  );
+  const { token: writeOnly } = createKey(f, ["render:create"]);
+  const revoked = createKey(f, ["render:read:own"]);
+  f.database.apiKeys.revoke(revoked.id, new Date().toISOString());
+  async function fails(
+    suffix: string,
+    status: number,
+    code: string,
+    token?: string,
+  ) {
+    const reply = await request(f, base + suffix, token);
+    expect(reply.status).toBe(status);
+    expect(await reply.json()).toMatchObject({ error: { code } });
+  }
+  await fails("/archive", 401, "UNAUTHORIZED", ticket);
+  await fails("/file?path=main.tex", 401, "API_KEY_INACTIVE", revoked.token);
+  await fails("/archive", 403, "INSUFFICIENT_SCOPE", writeOnly);
+  await fails("/file?path=../main.tex", 404, "SOURCE_NOT_FOUND", other);
+  await fails("/archive", 404, "SOURCE_NOT_FOUND", other);
+  await fails("/file?path=missing.tex", 404, "SOURCE_FILE_NOT_FOUND");
+  await fails("/file?path=..%2Fmain.tex", 422, "ZIP_DOT_PATH");
+  await fails("/file?path=foo%5Cmain.tex", 422, "INVALID_SOURCE_PATH");
+  await fails("/file?path=main.tex&path=main.tex", 400, "INVALID_SOURCE_PATH");
+  expect(leaseCount(f)).toEqual({ count: 0 });
+
+  const project = await f.client.createProject("Saved Source");
+  const revision = await f.client.attachProjectRevision({
+    projectId: project.id,
+    sourceId: id,
+    entrypoint: "main.tex",
+    displayName: "Saved",
+    originalFilename: "source.zip",
+  });
+  const readOnly = createKey(f, ["render:read:own"]);
+  await expectBytes(await request(f, `${base}/archive`, readOnly.token), zip);
+  const saved = await request(
+    f,
+    `/api/v1/projects/${project.id}/revisions/${revision.id}/source.zip`,
+  );
+  expect(saved.status).toBe(200);
+  expect(Buffer.from(await saved.arrayBuffer())).toEqual(zip);
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+});
+
+it("keeps a Project-created Source ineligible after Project deletion while a Job retains it", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    {
+      inProcess: true,
+      authoringScopes: ["render:draft:write", "render:project:read"],
+    },
+  );
+  onTestFinished(f.close);
+  const project = await f.client.createProject("Project-created Source");
+  const projectPath = `/api/v1/projects/${project.id}`;
+  async function draftCommand(action: string, body: object) {
+    const reply = await fetch(f.origin + projectPath + "/draft/" + action, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${f.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const data: unknown = await reply.json();
+    expect(reply.status, JSON.stringify(data)).toBe(200);
+    return data;
+  }
+  await draftCommand("open", {});
+  await draftCommand("changes", {
+    version: 1,
+    idempotencyKey: "project-download-draft-main",
+    files: [{ path: "main.tex", text: tex.toString("utf8") }],
+  });
+  await draftCommand("changes", {
+    version: 2,
+    idempotencyKey: "project-download-draft-part",
+    files: [{ path: "part.tex", text: "An additional file." }],
+  });
+  const { revision } = (await draftCommand("save", {
+    version: 3,
+    displayName: "Revision",
+    idempotencyKey: "project-download-draft-save",
+  })) as { revision: { id: string; sourceId: string } };
+  const job = await f.client.renderProjectRevision(
+    project.id,
+    revision.id,
+    "project-download-retaining-job",
+  );
+  expect(f.database.jobs.get(job.jobId)?.source_id).toBe(revision.sourceId);
+  const readOnly = createKey(f, ["render:read:own"]);
+  const metadata = await request(f, projectPath, readOnly.token);
+  expect(metadata.status).toBe(200);
+  expect(await metadata.json()).toMatchObject({
+    latestRevision: { sourceId: revision.sourceId },
+  });
+
+  const source = f.database.sources.get(revision.sourceId);
+  assert.ok(source);
+  expect(source.one_off_download).toBe(0);
+  const reservation = await f.client.createSource(
+    source.size,
+    source.sha256,
+    "project-download-dedupe",
+  );
+  expect(reservation.uploadRequired).toBe(true);
+  expect(reservation.sourceId).not.toBe(source.id);
+
+  async function assertDenied() {
+    for (const target of ["archive", "file?path=main.tex"]) {
+      const reply = await request(
+        f,
+        `${downloadBase}/${revision.sourceId}/${target}`,
+        readOnly.token,
+      );
+      expect(reply.status).toBe(404);
+      expect(await reply.json()).toMatchObject({
+        error: { code: "SOURCE_NOT_FOUND" },
+      });
+    }
+  }
+  await assertDenied();
+  await f.client.deleteProject(project.id);
+  orphan(f, source.id);
+  expect(
+    f.database.sources.getOwnedReady(
+      source.id,
+      source.owner_user_id,
+      new Date().toISOString(),
+    )?.id,
+  ).toBe(source.id);
+  await assertDenied();
+  expect(leaseCount(f)).toEqual({ count: 0 });
+});
+
+it("bounds owner and service capacity before opening archives and releases capacity on cancellation", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [] },
+  );
+  onTestFinished(f.close);
+  const owner = await upload(f, [
+    { path: "main.tex", bytes: tex },
+    { path: "big.dat", bytes: randomBytes(2 * 1024 * 1024) },
+  ]);
+  const other = await upload(f, undefined, f.outsider);
+  const sibling = createKey(f, ["render:read:own"], "pipeline_account_1");
+  const outsider = createKey(f, ["render:read:own"], "pipeline_account_2");
+  const base = `${downloadBase}/${owner.id}`;
+  const active = await Promise.all([
+    request(f, base + "/archive"),
+    request(f, base + "/file?path=big.dat", sibling.token),
+  ]);
+  expect(active.map(({ status }) => status)).toEqual([200, 200]);
+  expect(leaseCount(f)).toEqual({ count: 2 });
+
+  async function expectLimited(id: string, target: string, token: string) {
+    const archive = join(f.storage, "sources", id, "source.zip");
+    await rename(archive, archive + ".held");
+    try {
+      const reply = await request(f, `${downloadBase}/${id}/${target}`, token);
+      // An attempt to open or hash the missing archive would return 410.
+      const operation = target.startsWith("file?") ? "file" : "archive";
+      await expect(
+        contract(`GET ${contractBase}/${operation}`, reply, 429),
+      ).resolves.toMatchObject({
+        error: { code: "SOURCE_DOWNLOAD_LIMIT" },
+      });
+    } finally {
+      await rename(archive + ".held", archive);
+    }
+  }
+  await expectLimited(owner.id, "file?path=missing.tex", sibling.token);
+  await expectBytes(
+    await request(f, `${downloadBase}/${other.id}/archive`, outsider.token),
+    other.zip,
+  );
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 2 }));
+
+  // Fill service-wide capacity across three more owners. Their leases model
+  // concurrent readers in other internal API processes sharing this database.
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  f.database.transaction(() => {
+    for (let index = 0; index < 3; index++) {
+      const id = `capacity-source-${index}`;
+      const user = `capacity-owner-${index}`;
+      f.database.users.insertInvitation({
+        id: user,
+        displayName: user,
+        role: "user",
+        createdBy: "fixture",
+        timestamp: now,
+      });
+      f.database.sources.insertReserved({
+        id,
+        ownerUserId: user,
+        storageKey: id,
+        size: 1,
+        sha256: "0".repeat(64),
+        timestamp: now,
+        expiresAt,
+      });
+      const source = f.database.sources.get(id);
+      assert.ok(source);
+      f.database.sources.createLease(
+        `capacity-${index}-1`,
+        source,
+        now,
+        expiresAt,
+      );
+      f.database.sources.createLease(
+        `capacity-${index}-2`,
+        source,
+        now,
+        expiresAt,
+      );
+    }
+  });
+  expect(leaseCount(f)).toEqual({ count: 8 });
+  await expectLimited(other.id, "archive", outsider.token);
+  await active[0].body?.cancel();
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 7 }));
+  await expectBytes(
+    await request(f, `${downloadBase}/${other.id}/archive`, outsider.token),
+    other.zip,
+  );
+  await active[1].body?.cancel();
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 6 }));
+  await expectBytes(
+    await request(f, base + "/archive", sibling.token),
+    owner.zip,
+  );
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 6 }));
+});
+
+it("blocks cleanup while a response is open, rejects expired starts and releases on cancellation or lease loss", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [] },
+  );
+  onTestFinished(f.close);
+  const { id } = await upload(f, [
+    { path: "main.tex", bytes: tex },
+    { path: "big.dat", bytes: randomBytes(2 * 1024 * 1024) },
+  ]);
+  const url = `${downloadBase}/${id}/archive`;
+  const cleanup = () =>
+    promisify(execFile)(process.execPath, ["deploy/scripts/cleanup.mjs"], {
+      env: {
+        ...process.env,
+        DATABASE_PATH: f.config.databasePath,
+        STORAGE_ROOT: f.storage,
+      },
+    });
+  const active = await request(f, url);
+  expect(active.status).toBe(200);
+  expect(leaseCount(f)).toEqual({ count: 1 });
+  expect(f.database.sources.markDeleting(id, new Date().toISOString())).toBe(0);
+  orphan(f, id);
+  const denied = await request(f, url);
+  expect(denied.status).toBe(410);
+  expect(await denied.json()).toMatchObject({
+    error: { code: "SOURCE_EXPIRED" },
+  });
+  await cleanup();
+  expect(f.database.sources.get(id)?.status).toBe("ready");
+  await active.body?.cancel();
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+
+  f.database.raw
+    .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+    .run("2099-01-01T00:00:00.000Z", id);
+  const controller = new AbortController();
+  const file = await request(
+    f,
+    `${downloadBase}/${id}/file?path=big.dat`,
+    f.token,
+    controller.signal,
+  );
+  expect(file.status).toBe(200);
+  assert.ok(file.body);
+  const fileReader = file.body.getReader();
+  const aborted = expect(fileReader.closed).rejects.toThrow();
+  controller.abort();
+  await aborted;
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const losing = await request(f, url);
+  assert.ok(losing.body);
+  const reader = losing.body.getReader();
+  const interrupted = expect(reader.closed).rejects.toThrow();
+  f.database.raw
+    .prepare("UPDATE source_download_leases SET expires_at=?")
+    .run(expired);
+  await vi.advanceTimersByTimeAsync(30_000);
+  await interrupted;
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+  vi.useRealTimers();
+  orphan(f, id);
+  await cleanup();
+  const deleted = await request(f, url);
+  expect(deleted.status).toBe(410);
+  expect(await deleted.json()).toMatchObject({
+    error: { code: "SOURCE_DELETED" },
+  });
+});
+
+it("checks old Job input storage and rejects missing, changed, oversized and unfinished Sources", async () => {
+  const f = await sourcePipelineFixture(
+    { maxUploadBytes: 4096 },
+    {
+      inProcess: true,
+      authoringScopes: [],
+    },
+  );
+  onTestFinished(f.close);
+  const { id, zip } = await upload(f);
+  const base = `${downloadBase}/${id}`;
+  const key = `jobs/job_${id.slice("source_".length)}/input/source.zip`;
+  const diskPath = join(f.storage, key);
+  await mkdir(dirname(diskPath), { recursive: true });
+  f.database.raw
+    .prepare("UPDATE sources SET storage_key=? WHERE id=?")
+    .run(key, id);
+
+  async function fails(status: number, code: string, route = "archive") {
+    const reply = await request(f, `${base}/${route}`);
+    expect(reply.status).toBe(status);
+    expect(await reply.json()).toMatchObject({ error: { code } });
+    await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+  }
+  await fails(410, "SOURCE_ARCHIVE_UNAVAILABLE");
+  await rename(join(f.storage, "sources", id, "source.zip"), diskPath);
+  await expectBytes(await request(f, `${base}/archive`), zip);
+  await expectBytes(await request(f, `${base}/file?path=main.tex`), tex);
+  const changed = Buffer.from(zip);
+  changed[0] = changed.readUInt8(0) ^ 1;
+  await writeFile(diskPath, changed);
+  await fails(410, "SOURCE_ARCHIVE_UNAVAILABLE");
+  await fails(410, "SOURCE_ARCHIVE_UNAVAILABLE", "file?path=main.tex");
+  f.database.raw.prepare("UPDATE sources SET size=4097 WHERE id=?").run(id);
+  await fails(422, "SOURCE_ARCHIVE_SIZE");
+  f.database.raw
+    .prepare("UPDATE sources SET status='reserved' WHERE id=?")
+    .run(id);
+  await fails(409, "SOURCE_NOT_READY");
+});

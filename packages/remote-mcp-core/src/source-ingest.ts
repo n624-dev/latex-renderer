@@ -203,6 +203,7 @@ export class RemoteSourceIngest {
           userId,
           archive,
           verified.paths,
+          { oneOffDownload: true },
         );
       return source;
     } finally {

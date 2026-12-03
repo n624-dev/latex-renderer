@@ -100,6 +100,7 @@ function reserveSource(
     id: sourceId,
     storageKey,
     dedupeEligible: !chunkUpload,
+    oneOffDownload: true,
   });
   if (idempotency !== undefined) {
     db.security.insertSourceNonce(nonce, sourceId, expiresAt);
@@ -285,6 +286,11 @@ export function sourceRetentionDeadline(
 export function readySourceSql(alias: SourceAlias, includeActiveJobs = false): string {
   return `${alias}.status='ready' AND
     (${sourceExpirySql(alias)}>? OR ${sourceReferenceCountSql(alias, true, includeActiveJobs)}>0)`;
+}
+
+export function noSourceDownloadLeaseSql(alias: SourceAlias, timestamp: "?" | ":now"): string {
+  return `NOT EXISTS (SELECT 1 FROM source_download_leases l
+    WHERE l.source_id=${alias}.id AND l.expires_at>${timestamp})`;
 }
 
 /** A completed Source request is remembered for 24h, not its orphan deadline. */

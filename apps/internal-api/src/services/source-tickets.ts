@@ -56,7 +56,7 @@ export class SourceTicketsService {
       input.sha256,
       input.size,
       now,
-      actor.serviceAccountId,
+      { serviceAccountId: actor.serviceAccountId, oneOffDownload: true },
     );
     if (ready !== undefined) {
       try {

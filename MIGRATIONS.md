@@ -236,18 +236,16 @@ Adds indexes for bounded cleanup of Remote render receipts by acceptance time, o
 
 Deploy the application and scheduled cleanup together after backup, restore testing, and migration preflight. Verify schema 37 at startup. Previous application versions reject schema 37, so `rollbackCompatible` stays `false` and downgrade requires the pre-migration backup.
 
-## Migration 041: Render and Source retention
+## Migration 038: Native attachment reservations
 
-The application migrator records the installed `ARTIFACT_RETENTION_HOURS`
-value on every existing Job, with a 24-hour fallback. Run the migrator with the
-installed renderer environment so it captures any explicit legacy value. The
-numbered SQL by itself uses the 24-hour fallback. New one-off and Project
-revision Jobs record their own settings. Existing Source references and history
-stay in place. The migration claims no files and performs no cleanup.
+Adds a marker for new native attachment reservations. Existing reservations
+retain their upload progress and remain unmarked, including any native intake
+that was still pending at upgrade. Restart those native intakes after upgrading.
+Ordinary resumable uploads can continue using their existing upload IDs.
 
-Version 040 is reserved and can be absent in a release bundle. Keep
-`rollbackCompatible: false` and use a verified pre-upgrade recovery point for
-downgrade. Reverting a setting cannot restore files already removed by cleanup.
+Deploy after the backup, restore test and migration preflight. Verify schema
+38. Previous versions reject this schema, so downgrades require restoring the
+pre-migration backup.
 
 ## Migration 039: Job reproducibility policy
 
@@ -261,16 +259,30 @@ Deploy after the backup, restore test and migration preflight. Verify schema
 39. Previous versions reject this schema, so downgrades require restoring the
 pre-migration backup.
 
-## Migration 038: Native attachment reservations
+## Migration 040: Source download leases
 
-Adds a marker for new native attachment reservations. Existing reservations
-retain their upload progress and remain unmarked, including any native intake
-that was still pending at upgrade. Restart those native intakes after upgrading.
-Ordinary resumable uploads can continue using their existing upload IDs.
+Adds temporary leases that protect Source archives during owner downloads.
+Existing Sources keep their identifiers, archives and retention deadlines.
+One-off download eligibility is recorded at Source creation. For existing
+data, the migration recognizes recorded upload reservations and the legacy
+Job input path. Sources whose upload origin cannot be established remain
+available through their existing operations.
 
-Deploy after the backup, restore test and migration preflight. Verify schema
-38. Previous versions reject this schema, so downgrades require restoring the
-pre-migration backup.
+Deploy the API and scheduled cleanup together after the backup, restore test
+and migration preflight. Restore the pre-migration backup for downgrade.
+
+## Migration 041: Render and Source retention
+
+The application migrator records the installed `ARTIFACT_RETENTION_HOURS`
+value on every existing Job, with a 24-hour fallback. Run the migrator with the
+installed renderer environment so it captures any explicit legacy value. The
+numbered SQL by itself uses the 24-hour fallback. New one-off and Project
+revision Jobs record their own settings. Existing Source references and history
+stay in place. The migration claims no files and performs no cleanup.
+
+Verify schema 41 after startup. Keep `rollbackCompatible: false` and use a
+verified pre-upgrade recovery point for downgrade. Reverting a setting cannot
+restore files already removed by cleanup.
 
 ## Migration 022: PDF-bound preview requests
 
