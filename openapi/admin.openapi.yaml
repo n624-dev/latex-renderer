@@ -710,7 +710,7 @@ paths:
       responses:
         "200":
           description: "TeX environment state"
-          content: { application/json: { schema: { type: object, required: [desired, activeOperationId], properties: { desired: { type: object }, activeOperationId: { type: [string, "null"] }, updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" } } } } }
+          content: { application/json: { schema: { type: object, required: [desired, activeOperationId], properties: { desired: { type: object }, activeOperationId: { type: [string, "null"] }, updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" }, current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } } } } } }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/images:
@@ -1430,6 +1430,7 @@ components:
         finishedAt: { type: [string, "null"], format: date-time }
         error: { type: [string, "null"] }
         log: { type: string }
+        securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
     UpdateRelease:
       { type: object, required: [version, installable], properties: { version: { type: string }, installable: { type: boolean } } }
     UpdatePolicy:
@@ -1747,7 +1748,19 @@ components:
         normalAutoUpdateMode: { enum: [daily, weekly, monthly, manual, null] }
         effectiveNormalAutoUpdateMode: { enum: [daily, weekly, monthly, manual] }
         securityAutoUpdateEnabled: { type: [boolean, "null"] }
-        securityAutoUpdateStatus: { enum: [unconfigured, disabled, awaiting-trusted-evidence] }
+        securityAutoUpdateStatus:
+          enum: [unconfigured, disabled, awaiting-trusted-evidence, base-unidentified, no-applicable-advisory, advisory-check-failed, security-update-failed, security-update-applied]
+        securityCheckedAt: { type: string, format: date-time }
+    TexSecurityUpdate:
+      type: object
+      required: [operationId, advisoryIds, cves, fromDigest, fixedDigest, catalogDigest]
+      properties:
+        operationId: { type: string }
+        advisoryIds: { type: array, items: { type: string } }
+        cves: { type: array, items: { type: string } }
+        fromDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+        fixedDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+        catalogDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
     TexEnvironmentApply:
       type: object
       additionalProperties: false

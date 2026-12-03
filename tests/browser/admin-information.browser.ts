@@ -1609,6 +1609,30 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   expect(errors).toEqual([]);
 });
 
+it("shows the signed fix and enables the security check in Manual mode", async () => {
+  const { page, errors } = await fixture("tex");
+  await page.route(origin + texApi + "/state", route => route.fulfill({
+    json: {
+      current: { securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] } },
+      updatePolicy: {
+        effectiveNormalAutoUpdateMode: "manual",
+        securityAutoUpdateEnabled: true,
+        securityAutoUpdateStatus: "security-update-applied",
+        securityCheckedAt: "2026-12-03T12:00:00.000Z",
+      },
+    },
+  }));
+  await page.locator("#refresh").click();
+  await expect.poll(() => page.locator("#tex-update-policy-form").textContent())
+    .toContain(messages("texSecurityUpdateApplied"));
+  expect(await page.getByText("LR-1, CVE-2026-12345").isVisible()).toBe(true);
+  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
+  expect(await page.getByRole("button", {
+    name: messages("checkForSignedTexSecurityAdvisories"),
+  }).isEnabled()).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 it.each([
   ["daily", "retentionDaily"],
   ["weekly", "retentionWeekly"],

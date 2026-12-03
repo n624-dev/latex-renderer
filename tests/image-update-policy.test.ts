@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
+import { baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
+import { advisoryAffects, advisoryIsFresh, effectiveAdvisories } from "../deploy/scripts/security-advisories.mjs";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
 import {
@@ -38,6 +39,7 @@ const declarations = [
     "currentRuntimeMatches",
     "normalUpdateTarget",
     "securityAutoUpdateStatus",
+    "refreshSecurityUpdate",
     "refreshAutomaticUpdates",
     "assertPublicRegistryResponse",
     "setUpdatePolicy",
@@ -59,7 +61,8 @@ const declarations = [
   })
   .join("\n");
 
-const imageRepository = "ghcr.io/fixture/texlive";
+const imageRepository = baseRepository;
+const imagePath = imageRepository.slice("ghcr.io/".length);
 const imageId = `sha256:${"1".repeat(64)}`;
 const runtimeImageId = `sha256:${"2".repeat(64)}`;
 const mediaType = "application/vnd.oci.image.index.v1+json";
@@ -67,10 +70,28 @@ const oldSelector = { mode: "weekly", value: "2026-W48" };
 const languages = ["collection-langenglish"];
 const fingerprint = "renderer-fingerprint";
 const manifest = JSON.stringify({ schemaVersion: 2, mediaType });
+const oldManifest = JSON.stringify({ schemaVersion: 2, mediaType, old: true });
 const digest = `sha256:${createHash("sha256").update(manifest).digest("hex")}`;
 const digestRef = `${imageRepository}@${digest}`;
-const differentDigest = `sha256:${"3".repeat(64)}`;
+const differentDigest = `sha256:${createHash("sha256").update(oldManifest).digest("hex")}`;
 const differentRef = `${imageRepository}@${differentDigest}`;
+const catalogDigest = `sha256:${"a".repeat(64)}`;
+const advisory = {
+  id: "LR-TEST-1",
+  cves: ["CVE-2026-12345"],
+  affected: { digests: [differentDigest] },
+  fixedDigest: digest,
+  publishedAt: "2026-12-02T12:00:00.000Z",
+  expiresAt: "2026-12-06T12:00:00.000Z",
+};
+type VerifiedCatalog = {
+  digest: string;
+  catalog: { version: number; publishedAt: string; advisories: (typeof advisory)[] };
+};
+const verification = (entries = [advisory]): VerifiedCatalog => ({
+  digest: catalogDigest,
+  catalog: { version: 1, publishedAt: advisory.publishedAt, advisories: entries },
+});
 
 type Selector = { mode: string; value: string | null };
 type Desired = {
@@ -91,12 +112,14 @@ type Current = {
   rendererRuntimeFingerprint?: string;
   updateReason?: string;
   languages?: string[];
+  securityUpdate?: Record<string, unknown>;
 };
 type State = {
   desired: Desired;
   current?: Current | null;
   previous?: Current | null;
   lastOperationId?: string | null;
+  securityCatalog?: VerifiedCatalog;
   normalUpdatePolicyCheckpoint?: {
     operationId: string | null;
     selector: Selector;
@@ -130,6 +153,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
   const pulls: string[] = [];
   const log: string[] = [];
   const validated: string[] = [];
+  const audit: unknown[] = [];
   const published = new Set<string>();
   let saved = initial === undefined ? undefined : JSON.stringify(initial);
   const fixture = {
@@ -148,6 +172,11 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     invalidRuntime: false,
     active: false,
     storageFailure: "" as "" | "before-rename" | "after-rename",
+    advisoryChecks: 0,
+    advisoryResult: null as VerifiedCatalog | null | Error,
+    wrongRunningRuntime: false,
+    expireDuringValidation: false,
+    audit,
     saved: () => JSON.parse(saved ?? "{}") as State,
   };
   class Clock extends Date {
@@ -175,6 +204,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     const statePath = "state.json";
     const repoRoot = "repo";
     const op = { id: "imgop_fixture" };
+    let refreshCount = 0;
     const persistState = (value = state, renamed) => {
       recordImageUpdatePolicyCheckpoint(value);
       saveState(value, renamed);
@@ -198,7 +228,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       get quiescing() { return quiescing; },
       setPolicy(input) { return setUpdatePolicy(input); },
       apply(input) { return startApply(input); },
-      refresh() { return refreshAutomaticUpdates(op); },
+    refresh() { return refreshAutomaticUpdates({ id: "imgop_refresh_" + ++refreshCount }); },
       seed() { return seedCurrentRuntimeIfNeeded(); },
       reconcile() { return reconcileDesired(op); },
       rollback() { return rollback(op); },
@@ -210,7 +240,23 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       },
       registryClient,
       currentPeriodTags,
+      baseRepository,
       imageRepository,
+      advisoryAffects,
+      advisoryIsFresh: (entry: typeof advisory) => advisoryIsFresh(entry, Date.parse(fixture.day)),
+      effectiveAdvisories,
+      tmpdir,
+      fetchAdvisoryCatalog() {
+        fixture.advisoryChecks += 1;
+        if (fixture.advisoryResult instanceof Error)
+          throw fixture.advisoryResult;
+        return fixture.advisoryResult;
+      },
+      saveOperation(operation: unknown) { audit.push(operation); },
+      verifyRendererConsumers(expected: string) {
+        expect(expected).toBe(runtimeImageId);
+        if (fixture.wrongRunningRuntime) throw new Error("Running Runtime does not match");
+      },
       join,
       Date: Clock,
       fetchWithTimeout(url: string) {
@@ -254,7 +300,9 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       dockerLogged(_: unknown, args: string[]) {
         if (args[0] === "pull" && args[1]) pulls.push(args[1]);
       },
-      dockerCapture(args: string[]) { return inspect(args[2] ?? ""); },
+      dockerCapture(args: string[]) {
+        return args[4]?.includes("base-image-id") ? imageId : inspect(args[2] ?? "");
+      },
       allowApply: () => fixture.allowApply,
       rendererRuntimeFingerprint: () => fixture.fingerprint,
       acquireRuntime(
@@ -273,6 +321,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       },
       validateRuntime(_: unknown, ref: string) {
         validated.push(ref);
+        if (fixture.expireDuringValidation) fixture.day = advisory.expiresAt;
         if (fixture.invalidRuntime)
           throw new Error("Runtime validation failed");
         return {};
@@ -387,7 +436,7 @@ describe("Image Manager update policy", () => {
     });
     await manager.refresh();
     expect(requests.at(-1)).toBe(mode === "manual" ? undefined
-      : `/v2/fixture/texlive/manifests/${mode === "daily" ? "latest" : "weekly-2026-W49"}`);
+      : `/v2/${imagePath}/manifests/${mode === "daily" ? "latest" : "weekly-2026-W49"}`);
   });
 
   it("keeps a midweek Latest installation when the Weekly snapshot is older", async () => {
@@ -433,7 +482,7 @@ describe("Image Manager update policy", () => {
     "keeps %s normal following independent of security consent",
     async (mode, tag) => {
       for (const enabled of [false, true]) {
-        const { manager, requests, pulls, published, validated, log } =
+        const { manager, fixture, requests, pulls, published, validated, log } =
           await managerFixture({
             desired: { selector: oldSelector, languages },
           });
@@ -453,9 +502,11 @@ describe("Image Manager update policy", () => {
             ? "awaiting-trusted-evidence"
             : "Security automatic update: disabled",
         );
-        expect(requests).toEqual(
-          tag ? ["/token", `/v2/fixture/texlive/manifests/${tag}`] : [],
-        );
+        expect(requests).toEqual(tag ? ["/token", `/v2/${imagePath}/manifests/${tag}`] : []);
+        expect(manager.updatePolicyView()).toMatchObject({
+          securityAutoUpdateStatus: enabled ? "awaiting-trusted-evidence" : "disabled",
+        });
+        expect(fixture.advisoryChecks).toBe(enabled ? 1 : 0);
         expect(pulls).toEqual(tag ? [digestRef] : []);
         expect(validated).toEqual(tag ? ["local-runtime"] : []);
         expect(manager.state.desired.selector).toEqual(oldSelector);
@@ -759,9 +810,9 @@ describe("Image Manager update policy", () => {
       });
       await upgraded.manager.refresh();
       expect(upgraded.requests.at(-1)).toBe({
-        daily: "/v2/fixture/texlive/manifests/latest",
-        weekly: "/v2/fixture/texlive/manifests/weekly-2026-W49",
-        monthly: "/v2/fixture/texlive/manifests/monthly-2026-12",
+        daily: `/v2/${imagePath}/manifests/latest`,
+        weekly: `/v2/${imagePath}/manifests/weekly-2026-W49`,
+        monthly: `/v2/${imagePath}/manifests/monthly-2026-12`,
         manual: undefined,
       }[expected]);
 
@@ -821,5 +872,119 @@ describe("Image Manager update policy", () => {
     await expect(
       manager.setPolicy({ securityAutoUpdateEnabled: true }),
     ).rejects.toMatchObject({ code: "IMAGE_MANAGER_QUIESCING" });
+  });
+});
+
+describe("signed security Base updates", () => {
+  const active = {
+    selector: oldSelector,
+    baseDigest: differentDigest,
+    baseRef: differentRef,
+    baseImageId: imageId,
+    runtimeImageId,
+    snapshotDate: "2026-12-03",
+    rendererRuntimeFingerprint: fingerprint,
+    languages,
+  };
+
+  async function setup(mode: string | null = "weekly", enabled = true) {
+    const result = await managerFixture({
+      current: active,
+      desired: {
+        normalAutoUpdateMode: mode,
+        securityAutoUpdateEnabled: enabled,
+        selector: oldSelector,
+        languages,
+      },
+    }, `RENDERER_IMAGE=${runtimeImageId}\n`);
+    result.fixture.advisoryResult = verification();
+    result.published.add("weekly-2026-W49");
+    return result;
+  }
+
+  it.each(["manual", "daily", "weekly", "monthly", null])(
+    "uses the signed digest directly with normal mode %s",
+    async (mode) => {
+      const { manager, requests, pulls, validated, fixture, saved } = await setup(mode);
+      await manager.refresh();
+      expect(requests).toEqual([]);
+      expect(pulls).toEqual([digestRef]);
+      expect(validated).toEqual(["local-runtime"]);
+      const securityUpdate = {
+        advisoryIds: [advisory.id],
+        cves: advisory.cves,
+        fromDigest: differentDigest,
+        fixedDigest: digest,
+        catalogDigest,
+      };
+      expect(saved()).toMatchObject({
+        desired: { selector: oldSelector, normalAutoUpdateMode: mode },
+        current: { selector: { mode: "digest", value: digest }, updateReason: "security", securityUpdate },
+        previous: active,
+      });
+      expect(fixture.audit).toMatchObject([{ securityUpdate }]);
+      expect(manager.updatePolicyView()).toMatchObject({
+        securityAutoUpdateStatus: "security-update-applied",
+      });
+      fixture.fingerprint = "updated-renderer";
+      await manager.reconcile();
+      expect(saved().current).toMatchObject({ baseDigest: digest, securityUpdate });
+      expect(pulls).toEqual([digestRef]);
+    },
+  );
+
+  it("blocks a later affected normal candidate using the catalog persisted across restart", async () => {
+    const installed = await setup();
+    await installed.manager.refresh();
+    const stored = installed.saved();
+    const { manager, fixture, published, pulls, log, validated } = await managerFixture({
+      ...stored, desired: { ...stored.desired, securityAutoUpdateEnabled: false },
+    });
+    fixture.day = advisory.expiresAt;
+    fixture.registryManifests.set("weekly-2026-W49", oldManifest);
+    published.add("weekly-2026-W49");
+    await manager.refresh();
+    expect(pulls).toEqual([differentRef]);
+    expect(validated).toEqual([]);
+    expect(manager.state.current?.baseDigest).toBe(digest);
+    expect(log.join("")).toContain("affected by a signed advisory");
+  });
+
+  it("does not check or apply a signed fix with security updates disabled", async () => {
+    const { manager, fixture, requests, pulls } = await setup("manual", false);
+    await manager.refresh();
+    expect(fixture.advisoryChecks).toBe(0);
+    expect(requests).toEqual([]);
+    expect(pulls).toEqual([]);
+  });
+
+  it("does not apply evidence for a different running digest", async () => {
+    const { manager, fixture, pulls } = await setup("manual");
+    fixture.advisoryResult = verification([{ ...advisory, affected: { digests: [imageId] } }]);
+    await manager.refresh();
+    expect(pulls).toEqual([]);
+    expect(manager.updatePolicyView()).toMatchObject({ securityAutoUpdateStatus: "no-applicable-advisory" });
+  });
+
+  it.each([
+    ["signature", "Signature verification failed", "advisory-check-failed"],
+    ["expired", "Applicable signed advisory has expired", "advisory-check-failed"],
+    ["expiry during build", "Applicable signed advisory has expired", "security-update-failed"],
+    ["active runtime", "Running Runtime does not match", "advisory-check-failed"],
+    ["digest", "Pulled Base does not match", "security-update-failed"],
+    ["runtime", "Runtime validation failed", "security-update-failed"],
+  ] as const)("keeps the active Base and stops refresh on %s failure", async (kind, message, status) => {
+    const { manager, fixture, requests, pulls } = await setup();
+    if (kind === "signature") fixture.advisoryResult = new Error(message);
+    if (kind === "expired") fixture.day = advisory.expiresAt;
+    if (kind === "expiry during build") fixture.expireDuringValidation = true;
+    if (kind === "active runtime") fixture.wrongRunningRuntime = true;
+    if (kind === "digest") fixture.repoDigests = [differentRef];
+    if (kind === "runtime") fixture.invalidRuntime = true;
+    await expect(manager.refresh()).rejects.toThrow(message);
+    expect(manager.state.current).toEqual(active);
+    expect(requests).toEqual([]);
+    expect(pulls).toEqual(status === "security-update-failed" ? [digestRef] : []);
+    expect(manager.updatePolicyView()).toMatchObject({ securityAutoUpdateStatus: status });
   });
 });

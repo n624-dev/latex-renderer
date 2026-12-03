@@ -4,8 +4,14 @@ import { withContainerEngine } from "./on-demand-engine.mjs";
 import { collectDocumentRequirementsInventory } from "./document-requirements-inventory.mjs";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
-import { registryClient } from "./ghcr-base-publication.mjs";
+import { baseRepository, registryClient } from "./ghcr-base-publication.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
+import {
+  advisoryAffects,
+  advisoryIsFresh,
+  effectiveAdvisories,
+  fetchAdvisoryCatalog,
+} from "./security-advisories.mjs";
 import {
   effectiveNormalUpdateMode,
   imageUpdatePolicyNeedsInitialization,
@@ -16,6 +22,7 @@ import {
   restoreLegacyImageUpdatePolicy,
 } from "./image-update-policy.mjs";
 import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
+import { githubCliEnvironment } from "./github-cli-environment.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -389,6 +396,7 @@ function operationView(op) {
     startedAt: op.startedAt,
     finishedAt: op.finishedAt ?? null,
     error: op.error ?? null,
+    ...(op.securityUpdate ? { securityUpdate: op.securityUpdate } : {}),
   };
 }
 
@@ -1452,6 +1460,8 @@ async function applyRuntime(
     desired = state.desired,
     updateReason = "manual",
     rebuildIfMissing = false,
+    securityUpdate,
+    beforeActivation,
   },
   resolvedBase = null,
 ) {
@@ -1473,6 +1483,7 @@ async function applyRuntime(
       selector,
       ...(periodSelector ? { periodSelector } : {}),
       updateReason,
+      ...(securityUpdate ? { securityUpdate } : {}),
       baseRef: base.ref,
       baseDigest: base.digest,
       baseImageId: base.imageId,
@@ -1490,6 +1501,7 @@ async function applyRuntime(
       legacy: false,
     },
   };
+  beforeActivation?.(nextState);
   await activateAndPersistState(
     op,
     previousState,
@@ -1716,7 +1728,10 @@ async function reconcileDesired(op) {
 
   // Application deployment can rebuild the local Runtime without selecting
   // a new Base or undoing a prior automatic selection.
-  if (state.desired.normalAutoUpdateMode != null && current?.baseImageId) {
+  if (
+    current?.baseImageId &&
+    (state.desired.normalAutoUpdateMode != null || state.securityCatalog || current.securityUpdate)
+  ) {
     if (runtimeMatches) {
       await appendLog(
         op,
@@ -1732,6 +1747,7 @@ async function reconcileDesired(op) {
         periodSelector: current.periodSelector,
         languages,
         updateReason: current.updateReason ?? "reconcile",
+        securityUpdate: current.securityUpdate,
       },
       {
         ...base,
@@ -1770,9 +1786,11 @@ async function reconcileDesired(op) {
   });
 }
 
-function securityAutoUpdateStatus(desired) {
+function securityAutoUpdateStatus(desired, check, current) {
   if (desired.securityAutoUpdateEnabled === true)
-    return "awaiting-trusted-evidence";
+    return check && check.baseDigest === (current?.baseDigest ?? null)
+      ? check.status
+      : "awaiting-trusted-evidence";
   if (desired.securityAutoUpdateEnabled === false) return "disabled";
   return "unconfigured";
 }
@@ -1786,13 +1804,112 @@ function normalUpdateTarget(mode, date) {
   return { tag, selector: { mode, value: tag.slice(mode.length + 1) } };
 }
 
+async function refreshSecurityUpdate(op) {
+  const { desired, current } = state;
+  const checkedAt = new Date().toISOString();
+  const check = (status, baseDigest = current?.baseDigest ?? null) => ({
+    status, checkedAt, baseDigest,
+  });
+  const report = async (status) => {
+    state.securityCheck = check(status);
+    await appendLog(op, `Security automatic update: ${status}.\n`);
+    return false;
+  };
+  let failure = "advisory-check-failed";
+  try {
+    if (imageRepository !== baseRepository) return await report("base-unidentified");
+    const verified = await fetchAdvisoryCatalog({
+      fetchImpl: fetchWithTimeout,
+      directory: tmpdir(),
+      previous: state.securityCatalog,
+      verify: async (args, stage) => runCapture("/usr/local/bin/gh", args, {
+        cwd: stage,
+        env: await githubCliEnvironment(stage),
+        signal: globalThis.AbortSignal.timeout(fetchTimeoutMs),
+        maxOutputBytes: 128 * 1024,
+      }),
+    });
+    if (!verified) return await report("awaiting-trusted-evidence");
+    if (verified.digest !== state.securityCatalog?.digest) {
+      const next = { ...state, securityCatalog: verified };
+      await persistState(next, () => { state = next; });
+    }
+    if (!current?.baseDigest || current.baseRef !== `${baseRepository}@${current.baseDigest}`)
+      return await report("base-unidentified");
+    const entries = effectiveAdvisories(verified.catalog);
+    const applicable = entries.filter((entry) => advisoryAffects(entry, {
+      digest: current.baseDigest, snapshotDate: current.snapshotDate,
+    }));
+    if (!applicable.length) return await report(current.securityUpdate
+      ? "security-update-applied" : "no-applicable-advisory");
+    const digest = applicable[0].fixedDigest;
+    const assertFresh = () => {
+      if (!applicable.every((entry) => advisoryIsFresh(entry)))
+        throw new Error("Applicable signed advisory has expired");
+    };
+    assertFresh();
+    if (!applicable.every((entry) => entry.fixedDigest === digest))
+      throw new Error("Applicable advisories do not identify a common fixed Base");
+
+    const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
+    const activeBase = await inspectBase(current.baseRef);
+    const runningBase = (await dockerCapture([
+      "image", "inspect", current.runtimeImageId, "--format",
+      '{{index .Config.Labels "jp.n624.latex-renderer.base-image-id"}}',
+    ])).trim();
+    if (
+      configured !== current.runtimeImageId ||
+      runningBase !== activeBase.imageId ||
+      current.baseImageId !== activeBase.imageId ||
+      current.snapshotDate !== activeBase.snapshotDate
+    )
+      throw new Error("Managed Base does not match the configured Runtime");
+    await verifyRendererConsumers(current.runtimeImageId);
+
+    failure = "security-update-failed";
+    const selector = { mode: "digest", value: digest };
+    const ref = selectorReference(selector);
+    await dockerLogged(op, ["pull", ref]);
+    const base = await inspectBase(ref);
+    if (base.digest !== digest || entries.some((entry) => advisoryAffects(entry, base)))
+      throw new Error("Pulled Base does not satisfy signed security advisories");
+    const securityUpdate = {
+      operationId: op.id,
+      advisoryIds: applicable.map((entry) => entry.id),
+      cves: [...new Set(applicable.flatMap((entry) => entry.cves))],
+      fromDigest: current.baseDigest,
+      fixedDigest: digest,
+      catalogDigest: verified.digest,
+    };
+    op.securityUpdate = securityUpdate;
+    await saveOperation(op);
+    await appendLog(op, `Verified security update: ${JSON.stringify(securityUpdate)}\n`);
+    await applyRuntime(op, {
+      selector,
+      languages: validateLanguages(desired.languages ?? []),
+      updateReason: "security",
+      securityUpdate,
+      beforeActivation: (next) => {
+        assertFresh();
+        next.securityCheck = check("security-update-applied", digest);
+      },
+    }, base);
+    await appendLog(op, "Security automatic update: security-update-applied.\n");
+    return true;
+  } catch (error) {
+    if (state.current?.securityUpdate?.operationId !== op.id)
+      await report(failure);
+    throw error;
+  }
+}
+
 async function refreshAutomaticUpdates(op) {
   const { desired, current } = state;
-  // A tag conveys no evidence that a fix applies to the running Base.
-  await appendLog(
-    op,
-    `Security automatic update: ${securityAutoUpdateStatus(desired)}.\n`,
-  );
+  if (desired.securityAutoUpdateEnabled === true) {
+    if (await refreshSecurityUpdate(op)) return;
+  } else {
+    await appendLog(op, `Security automatic update: ${securityAutoUpdateStatus(desired)}.\n`);
+  }
   const target = normalUpdateTarget(
     effectiveNormalUpdateMode(desired),
     new Date(),
@@ -1831,6 +1948,13 @@ async function refreshAutomaticUpdates(op) {
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
   await dockerLogged(op, ["pull", ref]);
   const base = await inspectBase(ref);
+  if (
+    imageRepository === baseRepository &&
+    effectiveAdvisories(state.securityCatalog?.catalog).some((entry) => advisoryAffects(entry, base))
+  ) {
+    await appendLog(op, `Keeping the active Base because ${target.tag} is affected by a signed advisory.\n`);
+    return;
+  }
   if (
     target.selector.mode !== "latest" &&
     validDate(current?.snapshotDate) &&
@@ -1986,12 +2110,14 @@ async function setUpdatePolicy(input) {
 }
 
 function updatePolicyView() {
-  const { desired } = state;
+  const { desired, securityCheck, current } = state;
   return {
     normalAutoUpdateMode: desired.normalAutoUpdateMode ?? null,
     effectiveNormalAutoUpdateMode: effectiveNormalUpdateMode(desired),
     securityAutoUpdateEnabled: desired.securityAutoUpdateEnabled ?? null,
-    securityAutoUpdateStatus: securityAutoUpdateStatus(desired),
+    securityAutoUpdateStatus: securityAutoUpdateStatus(desired, securityCheck, current),
+    ...(securityCheck?.baseDigest === (current?.baseDigest ?? null)
+      ? { securityCheckedAt: securityCheck.checkedAt } : {}),
   };
 }
 
@@ -2265,6 +2391,8 @@ const server = createServer(
       if (req.method === "GET" && url.pathname === "/v1/state") {
         const publicState = { ...state };
         delete publicState.normalUpdatePolicyCheckpoint;
+        delete publicState.securityCatalog;
+        delete publicState.securityCheck;
         return send(res, 200, {
           ...publicState,
           updatePolicy: updatePolicyView(),

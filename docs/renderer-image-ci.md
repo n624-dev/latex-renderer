@@ -94,10 +94,46 @@ An explicit normal mode keeps the active Base during application reconciliation.
 `desired.selector` records the saved manual selection, while `current` records
 the applied selector, Base digest and update reason.
 
-Security opt-in reports `awaiting-trusted-evidence`. Security activation
-requires a trusted source that binds a verified fix to the affected running
-Base and provides evidence that later candidates preserve the fix. That source
-and its verification are pending. The application updater has its own policy.
+### Signed Base security advisories
+
+After a fixed Base passes the existing native publication checks and a
+maintainer confirms remediation of each listed CVE on amd64 and arm64, dispatch
+`renderer-security-advisories` on `main` with the reviewed JSON array. Each
+entry has the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `cves` | Unique advisory ID and array of CVE IDs |
+| `affected` | Either `{"digests":["sha256:…"]}` or `{"snapshotRange":{"from":"2026-11-30","through":"2026-12-02"}}` (both dates inclusive) |
+| `fixedDigest` | Exact project Base index digest approved for this fix. A matching fixed digest is excluded from that entry's affected range. |
+| `publishedAt`, `expiresAt` | UTC ISO timestamps with milliseconds. A fix can be offered for up to 90 days after publication. |
+| `supersedes` | Optional IDs of earlier entries replaced by this entry. List those entries first and include their CVEs. |
+
+Include every previously published entry unchanged. Append a new advisory to
+extend, correct or replace earlier evidence. Describe the full affected scope
+and use a common fixed digest when several advisories affect the same Base.
+For each active fix, CI confirms the public GHCR digest has an amd64/arm64
+index and validates each platform's Base provenance.
+The dedicated workflow signs the catalog with GitHub Artifact Attestations and
+publishes the exact JSON payload and its bundle in one file on the
+`renderer-security-advisories` branch. This workflow runs independently of daily
+publication and keeps existing Base tags.
+
+The hourly refresh (also available in Admin and `n624-latex admin tex refresh`)
+checks the advisory catalog when security updates are enabled, including in
+Manual mode. It pins verification to the project workflow on `main` and rejects
+catalogs older than the last verified publication. For a matching advisory,
+the manager confirms the configured Runtime's Base and pulls the signed fixed
+digest directly. It checks expiry again before switching to the validated local
+Runtime. Failed checks or activation stop that refresh. Before the first
+catalog is published, a missing catalog reports `awaiting-trusted-evidence` and
+the normal schedule can proceed. The normal path skips candidates known to be
+affected by the last verified catalog, even after the corresponding fix offer
+expires.
+
+`n624-latex admin tex status` and Admin show the last check and active fix.
+`n624-latex admin tex operation <id>` includes the advisory IDs, CVEs, previous
+and fixed Base digests, and signed catalog digest for a verified update attempt.
 
 ## Base validation
 

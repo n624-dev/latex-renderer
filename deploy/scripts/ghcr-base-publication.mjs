@@ -352,14 +352,18 @@ export async function planBase(date, registry = registryClient()) {
   };
 }
 
-export async function nativeBaseDigest(arch, registry = registryClient()) {
+export async function nativeBaseDigest(
+  arch,
+  registry = registryClient(),
+  reference = "latest",
+) {
   if (!architectures.includes(arch))
     throw new Error("Unsupported native Base architecture");
-  const latest = await registry.manifest("latest");
-  if (!latest) throw new Error("No published Base is available");
-  let component = latest;
-  if (indexTypes.includes(latest.manifest.mediaType)) {
-    const selected = basePlatforms(latest.manifest)[arch];
+  const published = await registry.manifest(reference);
+  if (!published) throw new Error("No published Base is available");
+  let component = published;
+  if (indexTypes.includes(published.manifest.mediaType)) {
+    const selected = basePlatforms(published.manifest)[arch];
     component = await registry.manifest(selected.digest);
     if (!component || component.size !== selected.size)
       throw new Error("Published native Base is missing");
@@ -379,7 +383,7 @@ export async function nativeBaseDigest(arch, registry = registryClient()) {
     throw new Error("Published Base provenance is invalid");
   dateTag(date.slice(1).join("-"));
   verifyBaseConfig(config, arch, { canonical, installer });
-  return latest.digest;
+  return published.digest;
 }
 
 function identity(expected) {

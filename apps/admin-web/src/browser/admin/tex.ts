@@ -13,6 +13,7 @@ interface TexRuntime {
   selector?: TexSelector | null;
   appliedAt?: string | null;
   baseDigest?: string | null;
+  securityUpdate?: { advisoryIds: string[]; cves: string[] };
 }
 
 const cadenceLabels = {
@@ -20,6 +21,15 @@ const cadenceLabels = {
   weekly: "retentionWeekly",
   monthly: "texUpdateMonthly",
   manual: "texUpdateManual",
+} as const;
+
+const securityStatusLabels = {
+  "awaiting-trusted-evidence": "texSecurityAwaitingEvidence",
+  "no-applicable-advisory": "texSecurityNoApplicableAdvisory",
+  "base-unidentified": "texSecurityBaseUnidentified",
+  "security-update-applied": "texSecurityUpdateApplied",
+  "advisory-check-failed": "failed",
+  "security-update-failed": "failed",
 } as const;
 
 interface TexState {
@@ -31,7 +41,8 @@ interface TexState {
   updatePolicy?: {
     effectiveNormalAutoUpdateMode: keyof typeof cadenceLabels;
     securityAutoUpdateEnabled: boolean | null;
-    securityAutoUpdateStatus: string;
+    securityAutoUpdateStatus: keyof typeof securityStatusLabels | "disabled" | "unconfigured";
+    securityCheckedAt?: string;
   };
   current?: TexRuntime | null;
   previous?: TexRuntime | null;
@@ -104,9 +115,22 @@ async function texEnvironment(){
   const savedCountry=languages.countryOverride||'';
   const normalMode = state.updatePolicy?.effectiveNormalAutoUpdateMode ??
     (desired.autoUpdate && selector.mode === "latest" ? "daily" : "manual");
-  const refreshDisabled = normalMode === "manual";
-  const refreshTitle = adminMessage("checkForScheduledTexUpdates");
   const securityEnabled = state.updatePolicy?.securityAutoUpdateEnabled;
+  const refreshDisabled = normalMode === "manual" && securityEnabled !== true;
+  const signedCheck = adminMessage("checkForSignedTexSecurityAdvisories");
+  const refreshTitle = normalMode === "manual" && securityEnabled === true
+    ? signedCheck : adminMessage("checkForScheduledTexUpdates");
+  const refreshDescription = [
+    ...(normalMode === "manual" ? [] : [adminMessage("checkUsingSavedTexCadence", {
+      cadence: adminMessage(cadenceLabels[normalMode]),
+    })]),
+    ...(securityEnabled === true ? [signedCheck] : []),
+  ].join(" ");
+  const status = state.updatePolicy?.securityAutoUpdateStatus;
+  const statusLabel = status && status !== "disabled" && status !== "unconfigured"
+    ? securityStatusLabels[status] : undefined;
+  const checkedAt = state.updatePolicy?.securityCheckedAt;
+  const securityUpdate = state.current?.securityUpdate;
   const securityValue = securityEnabled == null ? "" : String(securityEnabled);
   const owner = me.role === "owner";
   const policyForm = `
@@ -124,10 +148,11 @@ async function texEnvironment(){
           <option value="true" ${securityEnabled === true ? "selected" : ""}>${esc(adminMessage("enabled"))}</option>
           <option value="false" ${securityEnabled === false ? "selected" : ""}>${esc(adminMessage("disabled"))}</option>
         </select>
-        ${state.updatePolicy?.securityAutoUpdateStatus === "awaiting-trusted-evidence"
-          ? `<small>${esc(adminMessage("texSecurityAwaitingEvidence"))}</small>`
+        ${statusLabel
+          ? `<small>${esc(adminMessage(statusLabel))}${checkedAt ? ` · <time datetime="${esc(checkedAt)}">${esc(fmt(checkedAt))}</time>` : ""}</small>`
           : ""}
       </label>
+      ${securityUpdate ? `<p class="wide"><code>${esc([...securityUpdate.advisoryIds, ...securityUpdate.cves].join(", "))}</code></p>` : ""}
       ${owner ? `
         <label class="wide">${esc(adminMessage("reasonForTheChangeSavedIn"))}
           <textarea name="reason" required maxlength="500"></textarea>
@@ -254,9 +279,7 @@ async function texEnvironment(){
     }
   };
   for(const [id,path,title,danger,description] of [
-    ['tex-refresh','refresh',refreshTitle,false,adminMessage("checkUsingSavedTexCadence", {
-      cadence: adminMessage(cadenceLabels[normalMode]),
-    })],
+    ['tex-refresh','refresh',refreshTitle,false,refreshDescription],
     ['tex-rollback','rollback',adminMessage("restoreThePreviousWorkingEnvironment"),true,adminMessage("switchToThePreviousWorkingEnvironment")],
     ['tex-revalidate','revalidate',adminMessage("verifyTheCurrentEnvironmentAgain"),false,adminMessage("runVerificationInTheCurrentEnvironment")],
     ['tex-cleanup','cleanup',adminMessage("cleanUpUnusedImages"),false,adminMessage("removeUnusedLocalImagesWhileProtecting")]

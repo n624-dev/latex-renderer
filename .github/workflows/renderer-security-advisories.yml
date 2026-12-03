@@ -1,0 +1,46 @@
+name: renderer-security-advisories
+
+on:
+  workflow_dispatch:
+    inputs:
+      advisories:
+        description: "Reviewed JSON advisory array, including previously published entries"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renderer-security-advisories
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'n624-dev/latex-renderer' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.13.0"
+      - name: Validate catalog and public fixed Base indexes
+        env:
+          ADVISORIES: ${{ inputs.advisories }}
+        run: |
+          mkdir -m 0700 "$RUNNER_TEMP/renderer-advisories"
+          node deploy/ci/publish-renderer-advisories.mjs prepare "$RUNNER_TEMP/renderer-advisories"
+      - name: Attest signed advisory catalog
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/renderer-advisories/catalog.json
+      - name: Verify and publish catalog and bundle together
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: node deploy/ci/publish-renderer-advisories.mjs publish "$RUNNER_TEMP/renderer-advisories" "$BUNDLE"
