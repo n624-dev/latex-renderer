@@ -19,12 +19,15 @@ import { dirname, join } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { RendererClient } from "@latex-renderer/api-client";
 import { uploadProjectSource } from "@latex-renderer/client-core";
 import {
+  defaultRenderEngine,
+  renderEngineSchema,
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
+  type RenderEngine,
 } from "@latex-renderer/contracts";
 import {
   ADMIN_API_PREFIX,
@@ -356,6 +359,9 @@ jobs
   .description("List available render credentials and input limits")
   .action(async () => print(await request("GET", "/jobs/render-targets")));
 jobs
+  .command("render-capabilities")
+  .action(async () => print(await requestRenderCapabilities()));
+jobs
   .command("bulk-delete")
   .description("Delete a list of completed jobs")
   .argument("<ids...>")
@@ -501,6 +507,36 @@ for (const action of ["pause", "resume", "drain"] as const)
     .requiredOption("--yes")
     .action(async () => print(await request("POST", `/worker/${action}`, {})));
 
+function sourceEngineOption(): Option {
+  return new Option("--engine <engine>").choices(renderEngineSchema.options);
+}
+
+function requestRenderCapabilities(signal?: AbortSignal) {
+  return request("GET", "/jobs/render-capabilities", undefined, {}, signal);
+}
+
+export async function loadRenderEngines(
+  signal?: AbortSignal,
+): Promise<readonly RenderEngine[]> {
+  try {
+    const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    const capabilities = asRecord(
+      await requestRenderCapabilities(
+        signal ? AbortSignal.any([deadline, signal]) : deadline,
+      ),
+    );
+    const engines = renderEngineSchema
+      .array()
+      .min(1)
+      .safeParse(capabilities.engines);
+    if (capabilities.engineVerification === "verified" && engines.success)
+      return engines.data;
+  } catch {
+    signal?.throwIfAborted();
+  }
+  return [defaultRenderEngine];
+}
+
 const sources = program.command("sources");
 addReadCommands(sources, "/sources", ["--status <status>"]);
 sources
@@ -510,6 +546,7 @@ sources
   .requiredOption("--key <apiKeyId>", humanText("sourceOwnerKey"))
   .option("--render", humanText("renderSourceAfterRegistration"))
   .option("--entrypoint <path>")
+  .addOption(sourceEngineOption())
   .option("--svg")
   .option("--idempotency-key <key>")
   .requiredOption("--yes")
@@ -518,6 +555,12 @@ sources
       path: string,
       options: SourceRenderOptions & { key: string; render?: boolean },
     ) => {
+      if (options.engine !== undefined && !options.render)
+        throw new AppError(
+          "INVALID_OPTION",
+          "sources create requires --render when --engine is supplied",
+          400,
+        );
       const idempotencyKey = options.idempotencyKey ?? randomUUID();
       const base = adminBaseUrl();
       const renderer = new RendererClient(base.origin, "", {
@@ -536,7 +579,7 @@ sources
               await request(
                 "POST",
                 "/jobs/source-tickets",
-                { apiKeyId: options.key, size, sha256 },
+                { apiKeyId: options.key, size, sha256, engine: options.engine },
                 { "Idempotency-Key": key },
               ),
             );
@@ -593,6 +636,7 @@ sources
   .argument("<id>")
   .requiredOption("--api-key-id <id>")
   .option("--entrypoint <path>")
+  .addOption(sourceEngineOption())
   .option("--svg")
   .option("--idempotency-key <key>")
   .requiredOption("--yes")
@@ -1064,7 +1108,7 @@ async function run(argv: string[], stdin: AdminStdin): Promise<void> {
     await program.parseAsync(argv);
     return;
   }
-  const invocation = await openAdminMenu(program);
+  const invocation = await openAdminMenu(program, loadRenderEngines);
   if (invocation === undefined) return;
   terminalSecret = invocation.secret;
   delete invocation.secret;
@@ -1223,6 +1267,7 @@ function issueApiKey(
 
 interface SourceRenderOptions {
   entrypoint?: string;
+  engine?: RenderEngine;
   svg?: boolean;
   idempotencyKey?: string;
 }
@@ -1237,6 +1282,7 @@ function renderAdminSource(
     {
       apiKeyId: options.apiKeyId,
       entrypoint: options.entrypoint,
+      engine: options.engine,
       outputs: options.svg ? ["pdf", "svg"] : ["pdf"],
     },
     { "Idempotency-Key": options.idempotencyKey ?? randomUUID() },

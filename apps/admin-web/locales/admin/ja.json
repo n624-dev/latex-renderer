@@ -572,6 +572,7 @@
   "updateApplication": "アプリケーションを更新",
   "updateCandidate": "更新候補",
   "updateChannel": "更新チャンネル:",
+  "updateOperationReceiptUnconfirmed": "リクエストによって処理が開始された可能性があります。再試行する前に、現在のリリースと処理ログを確認してください。",
   "updatePolicy": "更新ポリシー",
   "updaterDetails": "更新プログラムの詳細",
   "updates": "更新",

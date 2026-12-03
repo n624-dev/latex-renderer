@@ -572,6 +572,7 @@
   "updateApplication": "Aktualizovat aplikaci",
   "updateCandidate": "Navržená aktualizace",
   "updateChannel": "Aktualizační kanál:",
+  "updateOperationReceiptUnconfirmed": "Požadavek mohl spustit operaci. Než to zkusíte znovu, zkontrolujte aktuální vydání a protokol operace.",
   "updatePolicy": "Zásady aktualizací",
   "updaterDetails": "Podrobnosti aktualizačního programu",
   "updates": "Aktualizace",

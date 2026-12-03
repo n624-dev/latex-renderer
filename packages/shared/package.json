@@ -23,6 +23,10 @@
       "types": "./dist/api-key-receipt.d.ts",
       "import": "./dist/api-key-receipt.js"
     },
+    "./update-completion": {
+      "types": "./dist/update-completion.d.ts",
+      "import": "./dist/update-completion.js"
+    },
     "./login-redirect": {
       "types": "./dist/login-redirect.d.ts",
       "import": "./dist/login-redirect.js"
