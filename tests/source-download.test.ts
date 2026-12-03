@@ -8,6 +8,9 @@ import { promisify } from "node:util";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished, vi } from "vitest";
 import gateway from "../apps/gateway-worker/src/index.js";
+import { parseMcpEventStream } from "../apps/public-mcp-gateway/src/https-json.js";
+import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
+import type { RemoteSourceSummary } from "../packages/remote-mcp-core/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { responseContract } from "./helpers/openapi-response.js";
 import {
@@ -330,13 +333,9 @@ it.each(["archive", "file?path=main.tex"])("rejects a key revoked after prevalid
   expect(f.database.apiKeys.get(key.id)?.last_used_at).toBe(expired);
 });
 
-it("reuses a pre-upgrade direct Source at quota for direct and inline requests without enabling downloads", async () => {
-  const f = await sourcePipelineFixture(
-    {},
-    { inProcess: true, authoringScopes: [], schemaVersion: 39 },
-  );
-  onTestFinished(f.close);
-  const identity = { userId: "pipeline_user", scopes: ["mcp:render"] as const };
+const mcpIdentity = { userId: "pipeline_user", scopes: ["mcp:render"] as const };
+
+async function migrateUnknownLegacySource(f: Fixture) {
   const id = `source_${"a".repeat(32)}`;
   const storageKey = `sources/${id}/source.zip`;
   const archive = await sourceZip(f, [{ path: "main.tex", bytes: tex }]);
@@ -350,37 +349,65 @@ it("reuses a pre-upgrade direct Source at quota for direct and inline requests w
        VALUES (?,?,?,?,?,'ready',?,?,?,?,?)`,
     )
     .run(
-      id, identity.userId, archive.length, sha256Hex(archive), storageKey,
+      id, mcpIdentity.userId, archive.length, sha256Hex(archive), storageKey,
       created, created, created, "2099-01-01T00:00:00.000Z", '["main.tex"]',
     );
   f.database.migrate();
+  return { id, archive };
+}
 
-  const timestamp = new Date().toISOString();
+function setStorageQuota(f: Fixture, bytes: number) {
   f.database.settings.upsert(
-    "max_user_storage_bytes", archive.length, "fixture", timestamp,
+    "max_user_storage_bytes", bytes, "fixture", new Date().toISOString(),
   );
-  const text = tex.toString("utf8");
-  const direct = await f.renders.createSource(identity, [
-    { path: "main.tex", text },
-  ]);
-  expect(direct).toMatchObject({ id, size: archive.length });
+}
 
-  // Leave exactly enough space for the Job's output reservation.
-  f.database.settings.upsert(
-    "max_user_storage_bytes",
-    archive.length + f.config.maxOutputBytes,
-    "fixture",
-    timestamp,
+async function createDirectSource(f: Fixture) {
+  const remote = createRemoteMcpHandler(f.renders, "test");
+  const response = await remote.fetch(
+    new Request(`${f.origin}/mcp`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "create_source",
+          arguments: { files: [{ path: "main.tex", text: tex.toString("utf8") }] },
+        },
+      }),
+    }),
+    {
+      authInfo: {
+        token: "fixture",
+        clientId: "fixture",
+        scopes: [...mcpIdentity.scopes],
+        extra: { userId: mcpIdentity.userId },
+      },
+    },
   );
-  const job = await f.renders.createRender(identity, { inlineSource: text });
-  expect(job.status).toBe("queued");
-  expect(f.database.jobs.get(job.id)?.source_id).toBe(id);
-  expect(f.database.sources.list().map((source) => source.id)).toEqual([id]);
+  expect(response.status).toBe(200);
+  const reply: unknown = response.headers.get("Content-Type")?.includes("text/event-stream")
+    ? parseMcpEventStream(await response.text())
+    : await response.json();
+  expect(reply).toMatchObject({
+    result: { structuredContent: { success: true, operation: "create_source" } },
+  });
+  return (reply as {
+    result: { structuredContent: { result: { source: RemoteSourceSummary } } };
+  }).result.structuredContent.result.source;
+}
+
+async function expectLegacyDownloadDenied(f: Fixture, id: string) {
   expect(f.database.sources.get(id)).toMatchObject({
     one_off_download: 0,
     legacy_origin_unknown: 1,
   });
-
   for (const target of ["archive", "file?path=main.tex"]) {
     const reply = await request(f, `${downloadBase}/${id}/${target}`);
     expect(reply.status).toBe(404);
@@ -388,6 +415,58 @@ it("reuses a pre-upgrade direct Source at quota for direct and inline requests w
       error: { code: "SOURCE_NOT_FOUND" },
     });
   }
+}
+
+it("creates a downloadable copy of a matching pre-upgrade Source when it fits quota", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [], schemaVersion: 39 },
+  );
+  onTestFinished(f.close);
+  const { id, archive } = await migrateUnknownLegacySource(f);
+  setStorageQuota(f, archive.length * 2);
+
+  const direct = await createDirectSource(f);
+  expect(direct.id).not.toBe(id);
+  expect(direct).not.toHaveProperty("downloadUnavailableReason");
+  expect(f.database.sources.get(direct.id)).toMatchObject({
+    one_off_download: 1,
+    legacy_origin_unknown: 0,
+  });
+  expect(f.database.jobs.storageUsageForUser(mcpIdentity.userId)).toBe(
+    archive.length * 2,
+  );
+  const base = `${downloadBase}/${direct.id}`;
+  await expectBytes(await request(f, `${base}/archive`), archive);
+  await expectBytes(await request(f, `${base}/file?path=main.tex`), tex);
+  await expectLegacyDownloadDenied(f, id);
+});
+
+it("explains legacy reuse when a downloadable copy would exceed quota and leaves the Source usable for rendering", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [], schemaVersion: 39 },
+  );
+  onTestFinished(f.close);
+  const { id, archive } = await migrateUnknownLegacySource(f);
+  setStorageQuota(f, archive.length * 2 - 1);
+
+  const direct = await createDirectSource(f);
+  expect(direct).toMatchObject({
+    id,
+    size: archive.length,
+    downloadUnavailableReason: "legacy_origin",
+  });
+  await expectLegacyDownloadDenied(f, id);
+
+  // Leave exactly enough space for the Job's output reservation.
+  setStorageQuota(f, archive.length + f.config.maxOutputBytes);
+  const job = await f.renders.createRender(mcpIdentity, {
+    inlineSource: tex.toString("utf8"),
+  });
+  expect(job.status).toBe("queued");
+  expect(f.database.jobs.get(job.id)?.source_id).toBe(id);
+  expect(f.database.sources.list().map((source) => source.id)).toEqual([id]);
 });
 
 it("prefers the downloadable Source for direct and inline reuse when a newer legacy match exists", async () => {
@@ -408,11 +487,13 @@ it("prefers the downloadable Source for direct and inline reuse when a newer leg
      SELECT ?,owner_user_id,size,sha256,?,status,?,?,?,expires_at,paths_json,1 FROM sources WHERE id=?`,
   ).run(legacyId, storageKey, newer, newer, newer, id);
 
-  const identity = { userId: "pipeline_user", scopes: ["mcp:render"] as const };
+  setStorageQuota(f, zip.length * 2);
   const text = tex.toString("utf8");
-  const direct = await f.renders.createSource(identity, [{ path: "main.tex", text }]);
+  const direct = await createDirectSource(f);
   expect(direct.id).toBe(id);
-  const job = await f.renders.createRender(identity, { inlineSource: text });
+  expect(direct).not.toHaveProperty("downloadUnavailableReason");
+  setStorageQuota(f, zip.length * 2 + f.config.maxOutputBytes);
+  const job = await f.renders.createRender(mcpIdentity, { inlineSource: text });
   expect(f.database.jobs.get(job.id)?.source_id).toBe(id);
   expect(f.database.sources.list().map((source) => source.id)).toEqual([legacyId, id]);
   await expectBytes(await request(f, `${downloadBase}/${direct.id}/archive`), zip);

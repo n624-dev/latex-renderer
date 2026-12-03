@@ -38,6 +38,9 @@ export function sourceContent(
       `Status: ${stringField(source, "status")}`,
       `Files: ${paths.length}`,
       `Size: ${numberField(source, "size")} bytes`,
+      ...(source.downloadUnavailableReason === "legacy_origin"
+        ? ["Download unavailable (legacy_origin). Storage quota prevented creating a downloadable copy."]
+        : []),
       ...(entrypoint
         ? [
             mcpText(locale, "entrypointUntrustedDataValue", {

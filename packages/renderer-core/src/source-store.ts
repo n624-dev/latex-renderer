@@ -34,35 +34,56 @@ export class RendererSourceStore {
     userId: string,
     archive: Buffer,
     paths: readonly string[],
-    { oneOffDownload, allowUnknownLegacyOrigin = false, onReady }: {
+    {
+      oneOffDownload,
+      allowUnknownLegacyOrigin = false,
+      outputReservationBytes = 0,
+      onReady,
+    }: {
       oneOffDownload: boolean;
       allowUnknownLegacyOrigin?: boolean;
+      outputReservationBytes?: number;
       onReady?: (sourceId: string) => void;
     },
   ): Promise<SourceRow> {
     assertSourceWritable(this.database);
     const sha256 = sha256Hex(archive),
-      existing = this.database.sources.findReady(
+      sourceId = newId("source"),
+      storageKey = `sources/${sourceId}/source.zip`,
+      path = join(this.storageRoot, storageKey),
+      timestamp = nowIso(),
+      expiresAt = this.sourceRetentionExpiresAt(),
+      stagingExpiresAt = new Date(Date.now() + SOURCE_UPLOAD_MS).toISOString();
+    const existing = this.database.transaction(() => {
+      assertSourceWritable(this.database);
+      const match = this.database.sources.findReady(
         userId,
         sha256,
         archive.byteLength,
         nowIso(),
         { oneOffDownload, allowUnknownLegacyOrigin },
       );
-    if (existing !== undefined) {
-      if (onReady !== undefined)
-        this.database.transaction(() => onReady(existing.id));
-      return existing;
-    }
-    const sourceId = newId("source"),
-      storageKey = `sources/${sourceId}/source.zip`,
-      path = join(this.storageRoot, storageKey),
-      timestamp = nowIso(),
-      expiresAt = this.sourceRetentionExpiresAt(),
-      stagingExpiresAt = new Date(Date.now() + SOURCE_UPLOAD_MS).toISOString();
-    this.database.transaction(() => {
-      this.assertStorageQuota(userId, archive.byteLength);
-      assertSourceWritable(this.database);
+      const legacyMatch = oneOffDownload && match?.one_off_download === 0;
+      if (match !== undefined && !legacyMatch) {
+        onReady?.(match.id);
+        return match;
+      }
+      try {
+        // Leave room for inline render output when deciding whether to copy a legacy Source.
+        this.assertStorageQuota(
+          userId,
+          archive.byteLength + (legacyMatch ? outputReservationBytes : 0),
+        );
+      } catch (error) {
+        if (
+          match === undefined ||
+          !(error instanceof AppError) ||
+          error.code !== "USER_STORAGE_QUOTA"
+        )
+          throw error;
+        onReady?.(match.id);
+        return match;
+      }
       this.database.sources.insertReserved({
         id: sourceId,
         ownerUserId: userId,
@@ -73,7 +94,9 @@ export class RendererSourceStore {
         expiresAt: stagingExpiresAt,
         oneOffDownload,
       });
+      return undefined;
     });
+    if (existing !== undefined) return existing;
     try {
       await mkdir(dirname(path), { recursive: true, mode: 0o770 });
       await writeFile(path, archive, {

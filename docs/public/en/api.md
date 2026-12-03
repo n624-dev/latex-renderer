@@ -96,7 +96,9 @@ Independently issued keys receive `404` for these operations, even when they bel
 
 ## Download a one-off Source {#単発sourceのダウンロード}
 
-Use a render API key with `render:read:own` and the `sourceId` from Source reservation or Job status. An owned ready Source eligible for one-off download can be retrieved without a Job or after its Job fails, as long as the Source is still retained. Eligibility is recorded at creation. Sources created by Project edits or saves use the Project APIs.
+Use a render API key with `render:read:own` and the Source ID from a Source reservation, Job status, or the `create_source` result (`source.id`) from a direct Remote MCP connection. An owned ready Source eligible for one-off download can be retrieved without a Job or after its Job fails, as long as the Source is still retained. Eligibility is recorded at creation. Sources created by Project edits or saves use the Project APIs.
+
+`create_source` reuses a downloadable match first. If the only match is a legacy Source of unknown origin, it stores a new downloadable copy when quota permits. If the copy would exceed the owner's storage quota, the tool returns the legacy Source and sets the optional `source.downloadUnavailableReason` field to `"legacy_origin"`. The returned ID still works for rendering. Both one-off download routes return `404 SOURCE_NOT_FOUND` for that ID.
 
 For a single file, URL-encode its full relative ZIP path as the `path` query value, including the original case and spelling. Both routes return attachments with a SHA-256 `Content-Digest`, a quoted hexadecimal SHA-256 `ETag`, and `X-Source-Download-Size` in bytes. The ZIP response is suitable for re-upload.
 

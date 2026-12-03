@@ -861,7 +861,16 @@ function rendererMcpRenderToolDefinitions(
         .strict(),
       outputSchema: operationOutput(
         "create_source",
-        z.object({ source: sourceSchema }).strict(),
+        z.strictObject({
+          source: sourceSchema.extend({
+            downloadUnavailableReason: z
+              .literal("legacy_origin")
+              .optional()
+              .describe(
+                "A matching legacy Source was reused because the owner's storage quota could not accommodate a downloadable copy.",
+              ),
+          }),
+        }),
       ),
       annotations: {
         readOnlyHint: false,

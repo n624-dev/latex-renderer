@@ -111,7 +111,9 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 
 ## 単発 Source のダウンロード
 
-`render:read:own` スコープのレンダリング API キーと、Source 予約または Job 状態の `sourceId` を使用します。所有者は、単発ダウンロードの対象となる保持中の ready Source を Job の作成前や失敗後にも取得できます。対象かどうかは Source の作成時に記録されます。Project の編集や保存で作成された Source は Project API を使用してください。
+`render:read:own` スコープのレンダリング API キーと、Source 予約、Job 状態、または Remote MCP に直接接続して実行した `create_source` の結果（`source.id`）から取得した Source ID を使用します。所有者は、単発ダウンロードの対象となる保持中の ready Source を Job の作成前や失敗後にも取得できます。対象かどうかは Source の作成時に記録されます。Project の編集や保存で作成された Source は Project API を使用してください。
+
+`create_source` は、一致するダウンロード可能な Source を優先して再利用します。一致するのが作成経路不明の旧 Source のみの場合、保存容量に空きがあればダウンロード可能なコピーを新規保存します。コピーが所有者の保存容量上限を超える場合は、旧 Source と任意のフィールド `source.downloadUnavailableReason: "legacy_origin"` を返します。この ID は引き続きレンダリングに使用できますが、どちらの単発ダウンロード API も `404 SOURCE_NOT_FOUND` を返します。
 
 個別ファイルは ZIP 内の相対パスを、大文字小文字や Unicode 表記を維持したまま `path` クエリ値として URL エンコードします。両方のレスポンスは添付ファイルとして返り、`Content-Digest` に SHA-256、`ETag` に引用符付きの SHA-256 の16進表記、`X-Source-Download-Size` にバイト数を含みます。ZIP はそのまま再アップロードできます。
 
