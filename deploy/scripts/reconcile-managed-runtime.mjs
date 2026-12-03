@@ -8,6 +8,10 @@ if (process.getuid?.() !== 0) {
   console.error("reconcile-managed-runtime.mjs must run as root");
   process.exit(77);
 }
+const args = process.argv.slice(2);
+const overrideSecurityUpdate = args.length === 1 && args[0] === "--override-security-update";
+if (args.length && !overrideSecurityUpdate)
+  throw new Error("Usage: reconcile-managed-runtime.mjs [--override-security-update]");
 
 const endpoint = new URL(process.env.IMAGE_MANAGER_URL ?? "http://127.0.0.1:3110");
 if (
@@ -54,7 +58,7 @@ async function request(path, init = {}) {
 
 const operation = await request("/v1/reconcile", {
   method: "POST",
-  body: "{}",
+  body: JSON.stringify(overrideSecurityUpdate ? { overrideSecurityUpdate } : {}),
 });
 if (!/^imgop_[A-Za-z0-9_-]+$/.test(operation?.id ?? "")) {
   throw new Error("Image Manager returned an invalid operation id");

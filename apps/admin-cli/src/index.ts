@@ -783,7 +783,16 @@ const tex = program
   .description(humanText("manageTheTexLiveBaseImage"));
 tex
   .command("status")
-  .action(async () => print(await request("GET", "/tex-environment/state")));
+  .action(async () => {
+    const state = await request("GET", "/tex-environment/state");
+    const warning = asRecord(asRecord(state).runningAffectedImage);
+    const advisoryIdentifiers = [warning.advisoryIds, warning.cves].flatMap((values) =>
+      Array.isArray(values) ? values.filter((id): id is string => typeof id === "string") : [],
+    );
+    if (!jsonOutput() && advisoryIdentifiers.length)
+      process.stderr.write(`WARNING: Running an affected image (${advisoryIdentifiers.join(", ")}).\n`);
+    print(state);
+  });
 tex
   .command("images")
   .action(async () => print(await request("GET", "/tex-environment/images")));
@@ -857,7 +866,7 @@ tex
     humanText("selectZeroOptionalLanguageCollections"),
   )
   .option("--auto-update <on|off>", "use on with latest for Daily, or off for Manual")
-  .option("--override-security-update", "allow replacing the active signed TeX Live fix")
+  .option("--override-security-update", "allow an affected image or removal of an active signed fix")
   .option(
     "--rebuild-if-missing <on|off>",
     humanText("rebuildAnUnavailableDatedImageLocally"),
@@ -929,7 +938,7 @@ tex
   );
 tex
   .command("rollback")
-  .option("--override-security-update", "allow rolling back without the active signed CVE fixes")
+  .option("--override-security-update", "allow an affected image or removal of an active signed fix")
   .requiredOption("--reason <reason>", "reason recorded in the audit log")
   .requiredOption("--yes")
   .action(async (o: { reason: string; overrideSecurityUpdate?: boolean }) =>

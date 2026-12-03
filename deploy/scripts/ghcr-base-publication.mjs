@@ -89,6 +89,27 @@ export function basePlatforms(manifest) {
   return selected;
 }
 
+export async function baseDigestIdentities(digest, registry) {
+  const root = await registry.manifest(digest);
+  if (root?.digest !== digest) throw new Error("Cannot verify advisory Base digest");
+  if (imageTypes.includes(root.manifest.mediaType)) {
+    const configDigest = root.manifest.config?.digest;
+    if (!digestPattern.test(configDigest ?? ""))
+      throw new Error("Cannot verify advisory Base manifest");
+    return [configDigest];
+  }
+  const descriptors = Object.values(basePlatforms(root.manifest));
+  const identities = await Promise.all(descriptors.map(async (descriptor) => {
+    const child = await registry.manifest(descriptor.digest);
+    const configDigest = child?.manifest.config?.digest;
+    if (child?.digest !== descriptor.digest || child.size !== descriptor.size ||
+        child.manifest.mediaType !== descriptor.mediaType || !digestPattern.test(configDigest ?? ""))
+      throw new Error("Cannot verify advisory Base platform manifest");
+    return [descriptor.digest, configDigest];
+  }));
+  return [...new Set(identities.flat())].sort();
+}
+
 // Metadata only, with bounded bodies/timeouts. Only an actual manifest 404
 // means absent; auth, rate limiting and network failures must stop publication.
 export function registryClient({

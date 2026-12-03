@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   advisoryAffects,
+  bindAdvisoryPlatforms,
+  validateAdvisoryProgress,
   advisoryHoldBranch,
   advisoryPublicationBranch,
   confirmAdvisoryHead,
@@ -15,6 +17,7 @@ import {
   maxAdvisoryBytes,
   parseAdvisoryCatalog,
 } from "../deploy/scripts/security-advisories.mjs";
+import { registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 
 const affectedDigest = `sha256:${"1".repeat(64)}`;
 const fixedDigest = `sha256:${"2".repeat(64)}`;
@@ -136,6 +139,55 @@ describe("signed advisory catalog", () => {
     vi.setSystemTime(new Date("2025-01-06T00:00:00.000Z"));
     await expect(get(empty)).rejects.toThrow("checkpoint is stale");
     await expect(get(body, accepted)).rejects.toThrow("checkpoint is stale");
+  });
+
+  it("binds an affected index to authenticated native manifest and image digests", async () => {
+    const imageManifestType = "application/vnd.oci.image.manifest.v1+json";
+    const contentDigest = (contents: string) =>
+      "sha256:" + createHash("sha256").update(contents).digest("hex");
+    const contentsByDigest = new Map<string, string>();
+    const add = (manifest: unknown) => {
+      const contents = JSON.stringify(manifest);
+      const digest = contentDigest(contents);
+      contentsByDigest.set(digest, contents);
+      return { digest, size: Buffer.byteLength(contents) };
+    };
+    const configs = ["8", "9"].map((digit) => "sha256:" + digit.repeat(64));
+    const platforms = configs.map((config, index) => ({
+      ...add({ schemaVersion: 2, mediaType: imageManifestType, config: { digest: config } }),
+      mediaType: imageManifestType,
+      platform: { os: "linux", architecture: index === 0 ? "amd64" : "arm64" },
+    }));
+    const root = add({
+      schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json", manifests: platforms,
+    });
+    const entry = { ...advisory, affected: { digests: [root.digest] } };
+    const reviewed = parseAdvisoryCatalog(JSON.stringify({ ...catalog, advisories: [entry] }));
+    const registry = registryClient({ fetchImpl: (input) => {
+      const url = input instanceof Request ? input.url : input;
+      const path = new URL(url).pathname;
+      if (path === "/token") return Promise.resolve(Response.json({ token: "anonymous" }));
+      const digest = path.split("/").at(-1) ?? "";
+      return Promise.resolve(new Response(contentsByDigest.get(digest), {
+        headers: { "docker-content-digest": digest },
+      }));
+    } });
+    const platformDigests = await bindAdvisoryPlatforms(reviewed, undefined, registry, false);
+    const signedCatalog = parseAdvisoryCatalog(JSON.stringify({ ...reviewed, platformDigests }));
+    for (const { digest } of platforms) expect(advisoryAffects(entry, { digest }, platformDigests)).toBe(true);
+    for (const imageId of configs) expect(advisoryAffects(entry, { imageId }, platformDigests)).toBe(true);
+    expect(advisoryAffects(entry, { digest: fixedDigest }, platformDigests)).toBe(false);
+    expect(() => parseAdvisoryCatalog(JSON.stringify({
+      ...signedCatalog, platformDigests: { ...platformDigests, [fixedDigest]: [configs[0]] },
+    }))).toThrow("shares a platform identity");
+    expect(() => validateAdvisoryProgress(signedCatalog, {
+      ...signedCatalog, publishedAt: replacement.publishedAt, platformDigests: {},
+    })).toThrow("rewrote");
+    const child = platforms[0];
+    if (!child) throw new Error("Missing fixture manifest");
+    contentsByDigest.set(child.digest, "{}");
+    await expect(bindAdvisoryPlatforms(reviewed, undefined, registry, false)).rejects.toThrow("digest mismatch");
+    expect(await bindAdvisoryPlatforms(reviewed, platformDigests, registry, false)).toEqual(platformDigests);
   });
 
   it("holds a long-lived fix throughout staged publication, supersession and expiry", async () => {

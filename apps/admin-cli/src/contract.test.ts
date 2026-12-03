@@ -565,6 +565,26 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
   });
 });
 
+it("shows the affected image warning in TeX status without changing JSON output", async () => {
+  const state = {
+    runningAffectedImage: {
+      message: "Running an affected image", advisoryIds: ["LR-CLI"], cves: ["CVE-2026-12345"],
+    },
+  };
+  await fixture(async (env) => {
+    const human = await run(["tex", "status"], env);
+    expect(human.code).toBe(0);
+    expect(human.stderr).toContain("WARNING: Running an affected image (LR-CLI, CVE-2026-12345).");
+    const json = await run(["tex", "status", "--json"], env);
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe("");
+    expect(JSON.parse(json.stdout)).toEqual(state);
+  }, (call, res) => {
+    expect(call).toBe("GET /tex-environment/state");
+    send(res, state);
+  });
+});
+
 it("reports safe codes for parser, local, authentication and transport failures", async () => {
   const privateMarker = "private-fixture-marker";
   await fixture(

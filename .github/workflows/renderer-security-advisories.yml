@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   publish:
-    if: github.repository == 'n624-dev/latex-renderer' && github.ref == 'refs/heads/main'
+    if: github.repository == 'n624-dev/latex-renderer' && github.ref == 'refs/heads/main' && vars.GHCR_RETENTION_CUTOVER_COMPLETE == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:

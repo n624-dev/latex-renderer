@@ -16,6 +16,7 @@ import {
   advisoryHoldBranch,
   advisoryHoldDigests,
   advisoryPublicationBranch,
+  bindAdvisoryPlatforms,
   maxAdvisoryBytes,
   parseAdvisoryCatalog,
   validateAdvisoryProgress,
@@ -129,12 +130,16 @@ async function publish(phase, directory, bundlePath) {
         git("show", `${prior}:${advisoryFilename}`), directory, verify, { allowLegacy: true },
       );
     }
-    const payload = JSON.stringify({
+    const reviewed = parseAdvisoryCatalog(JSON.stringify({
       version: 2,
       sourceCommit,
       publishedAt: new Date().toISOString(),
       advisories: readReviewedAdvisories(process.env.ADVISORY_CATALOG_ID, sourceCommit),
-    });
+    }));
+    const platformDigests = await bindAdvisoryPlatforms(
+      reviewed, previous?.catalog.platformDigests, registryClient(),
+    );
+    const payload = JSON.stringify({ ...reviewed, platformDigests });
     const catalog = parseAdvisoryCatalog(payload);
     validateAdvisoryProgress(previous?.catalog, catalog);
     await verifyFixedBases(catalog);

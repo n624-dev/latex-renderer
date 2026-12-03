@@ -14,14 +14,31 @@ allow deletion. A digest pin is usable for as long as the registry retains that
 version. Local Runtime, the TeX Live CI mirror and VPS backups have their own
 retention policies.
 
-Deletion requires package Admin for this repository in **Manage Actions access**,
-not just registry push/Write. CLI classic tokens need `read:packages` and
-`delete:packages`. A read-only deleted-inventory preflight catches missing access;
-reading deleted inventory does not prove Admin, so every DELETE still logs its
-status and must be verified against an active list.
+Project Base deletion uses the `registry-maintenance` job under the advisory
+publication lock. Its dedicated classic token needs package Admin for the
+maintenance identity and the `read:packages` and `delete:packages` scopes. The
+ordinary workflow token reads package inventory. Each DELETE logs its status
+and is verified against a fresh active-version list.
 An HTTP 404 never counts as a newly deleted version. Remaining versions after
 three bounded checks fail the job, and retention errors are not hidden by daily.
 Untagged manifests reachable from retained indexes/subjects are preserved.
+
+Complete the cutover before enabling advisory publication and registry maintenance.
+
+1. Pause the daily and advisory workflows. Cancel or drain queued and running
+   jobs that could delete GHCR versions, including older cleanup jobs and
+   reruns. Wait for their API requests to finish before relying on keep tags.
+2. In the Base package settings, disable inherited repository access if needed
+   and reduce the publishing repository's **Manage Actions access** to Write.
+   Revoke any other deletion credentials that old workflows could still use.
+   GitHub reruns use the original revision and can run for up to 30 days.
+   [GitHub rerun behavior](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+   [GitHub package permissions](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package)
+3. Put `GHCR_MAINTENANCE_TOKEN` in the protected
+   `renderer-registry-maintenance` Actions environment restricted to
+   protected `main`. Confirm the repository token has Write access and the
+   maintenance identity has Admin. Set the repository variable
+   `GHCR_RETENTION_CUTOVER_COMPLETE` to `true` and re-enable the workflows.
 
 For cleanup without any image build/publication, manually dispatch
 `renderer-image-daily` with `texlive_date=latest`, `publish=true`,
@@ -123,7 +140,9 @@ binds it to the reviewed `main` commit. Before publishing the exact payload
 and its bundle on the `renderer-security-advisories` branch, the workflow
 verifies a GHCR `advisory-keep-<digest>` tag for each fixed index in the package
 inventory and stages the signed catalog on `renderer-security-advisory-holds`.
-Older retention jobs preserve the keep tag and the index's platform manifests.
+The signed catalog also binds named Base digests to verified platform manifest
+and image identities. The publisher carries these bindings forward after the
+referenced versions age out.
 After expiry or published supersession, the publisher moves unused keep tags to
 an empty index so the original Base can age out. Registry maintenance
 shares the publication job's concurrency group. It retains the fixed index
@@ -139,31 +158,39 @@ age. Set `IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS` to change the default 72-hour
 limit. The manager rejects checkpoints older than its last accepted one,
 verifies the configured Runtime, live consumers and Base before determining
 applicability, and reconfirms the publication head and fix expiry immediately
-before replacing `renderer.env`. Missing
-evidence, an unidentified Base, or failed verification stops the refresh.
-Publish the initial checkpoint and set up a managed Runtime before enabling
-security refresh on a legacy installation.
+before replacing `renderer.env`. Publish the initial checkpoint and set up a
+managed Runtime before enabling security refresh on a legacy installation.
+
+When a refresh cannot install a fix,
+rendering continues on the configured Runtime. Admin Web and CLI status show **Running an affected
+image** with the advisory and CVE IDs, including after activation recovery.
+For enabled security updates, failed attempts defer the next scheduled retry
+by one, two, and then four hours while an affected Base remains active. Owners can retry
+immediately with a manual refresh.
 
 When signed evidence identifies the active or selected Base as a fix, the
 manager records its CVEs. A normal refresh can replace that Base only with a
-digest that has current signed coverage for all recorded CVEs.
-An owner can explicitly override the fix in Admin or with
-`n624-latex admin tex apply --override-security-update`. A rollback that
-drops coverage for any recorded CVE requires a separate confirmation in the
-Admin rollback dialog or `n624-latex admin tex rollback --override-security-update`.
-The operation records the dropped CVEs and the request audit records the
+digest that has current signed coverage for all recorded CVEs. An affected
+target requires an explicit override before apply, rollback, or reconciliation.
+For manual host reconciliation, root can pass `--override-security-update` to
+`deploy/scripts/reconcile-managed-runtime.mjs`. Owners can supply the override
+for apply or rollback in Admin or with
+`n624-latex admin tex apply --override-security-update` or
+`n624-latex admin tex rollback --override-security-update`. Rollback also
+requires an override when it would drop recorded CVE coverage. The operation
+records the advisory and CVE IDs, and the Admin request audit records the
 owner and reason.
 
-Before converting a deferred preview, the worker checks the document's pinned
-Runtime against the manager's verified catalog. If it is affected, the worker
-uses the configured Runtime only when signed evidence covers the relevant CVEs.
-Otherwise the preview returns an error and the original PDF stays available.
+A deferred preview uses its pinned Runtime unless the pinned Base is known
+affected and the configured Runtime is a verified replacement. Replacement
+requires a confirmed, fresh checkpoint and signed coverage for every
+applicable CVE. When no verified replacement is available, conversion
+continues and logs a warning with the known advisory and CVE IDs.
 
-`n624-latex admin tex status` and Admin show the last check and active fix.
 `n624-latex admin tex operation <id>` includes the advisory IDs, CVEs, previous
-and fixed Base digests, signed catalog commit and digest, and separate pull,
-validation and activation outcomes. The manager persists the authorization
-before attempting the pull.
+and target Base digests, signed catalog commit and digest, and activation
+target and outcome. Signed refresh also records pull and validation outcomes.
+The manager records authorization before attempting a signed fix pull.
 
 ## Base validation
 

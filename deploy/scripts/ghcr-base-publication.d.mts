@@ -57,6 +57,10 @@ export const releasedAdvisoryDigest: string;
 export function basePlatforms(
   manifest: unknown,
 ): Record<Architecture, Descriptor>;
+export function baseDigestIdentities(
+  digest: string,
+  registry: Pick<Registry, "manifest">,
+): Promise<string[]>;
 export function registryClient(options?: {
   fetchImpl?: typeof fetch;
   repository?: string;

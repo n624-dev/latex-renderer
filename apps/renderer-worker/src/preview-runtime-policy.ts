@@ -1,13 +1,16 @@
 import { readFile } from "node:fs/promises";
-import { AppError } from "@latex-renderer/shared";
+import console from "node:console";
 import { baseRepository } from "../../../deploy/scripts/ghcr-base-publication.mjs";
 import { snapshotDateFromRepository } from "../../../deploy/scripts/runtime-image-identity.mjs";
 import {
-  type Advisory,
-  type AdvisoryCatalog,
-  advisoryAffects,
+  type AdvisoryCheckpoint,
+  affectedImageWarning,
+  advisoryPolicy,
+  applicableAdvisories,
   advisoryIsFresh,
   effectiveAdvisories,
+  hasFreshAdvisoryCheckpoint,
+  matchesAdvisoryBase,
 } from "../../../deploy/scripts/security-advisories.mjs";
 import type { WorkerConfig } from "./config.js";
 import { runDocker } from "./docker.js";
@@ -23,11 +26,13 @@ type Runtime = {
   runtimeImageId: string;
   baseImageId: string;
   baseDigest: string;
+  baseRepoDigests?: string[];
+  snapshotDate?: string;
 };
 type AdvisoryState = {
   current?: Runtime | null;
   previous?: Runtime | null;
-  securityCatalog?: { catalog: AdvisoryCatalog };
+  securityCatalog?: AdvisoryCheckpoint;
 };
 
 async function inspect(reference: string): Promise<Image> {
@@ -43,13 +48,27 @@ async function inspect(reference: string): Promise<Image> {
   ) as Image;
 }
 
-async function runtimeBase(reference: string) {
+async function runtimeBase(reference: string, allowMissingBase = false) {
   const runtime = await inspect(reference);
-  const baseId =
-    runtime.Config?.Labels?.["jp.n624.latex-renderer.base-image-id"];
+  const runtimeLabels = runtime.Config?.Labels;
+  const baseId = runtimeLabels?.["jp.n624.latex-renderer.base-image-id"];
   if (!imageId.test(runtime.Id) || !baseId || !imageId.test(baseId))
     throw new Error("Preview Runtime has no managed Base identity");
-  const base = await inspect(baseId);
+  let base: Image;
+  try {
+    base = await inspect(baseId);
+  } catch (error) {
+    // A pinned Runtime can outlive its Base. Its managed label still identifies
+    // the Base config digest, which the signed catalog binds to affected indexes.
+    if (!allowMissingBase ||
+        runtimeLabels["jp.n624.latex-renderer.runtime-kind"] !== "managed-local-v1") throw error;
+    return {
+      id: runtime.Id, baseId, digests: [],
+      snapshotDate: snapshotDateFromRepository(
+        runtimeLabels["jp.n624.latex-renderer.texlive.repository"],
+      ),
+    };
+  }
   const labels = base.Config?.Labels;
   if (
     base.Id !== baseId ||
@@ -70,113 +89,94 @@ async function runtimeBase(reference: string) {
   };
 }
 
-function affected(
-  entries: Advisory[],
-  base: Awaited<ReturnType<typeof runtimeBase>>,
-  recorded?: Runtime | null,
-) {
-  // Older Runtimes lack a Base digest label. Use a matching manager record
-  // where available, and account for every local registry alias otherwise.
-  const matchingRecord =
-    recorded?.baseImageId === base.baseId ? recorded : null;
-  if (
-    !base.digests.length &&
-    !matchingRecord &&
-    entries.some((entry) => entry.affected.digests)
-  )
-    throw new Error("Preview Runtime Base has no verified digest provenance");
-  const known = [
-    ...new Set([
-      base.baseId,
-      ...base.digests,
-      ...(matchingRecord ? [matchingRecord.baseDigest] : []),
-    ]),
-  ];
-  const rangeDigests = matchingRecord
-    ? [matchingRecord.baseDigest]
-    : base.digests.length
-      ? base.digests
-      : known;
-  return entries.filter((entry) =>
-    (entry.affected.digests ? known : rangeDigests).some((digest) =>
-      advisoryAffects(entry, { digest, snapshotDate: base.snapshotDate }),
-    ),
-  );
+async function readAdvisoryState(path: string): Promise<AdvisoryState> {
+  return JSON.parse(await readFile(path, "utf8")) as AdvisoryState;
 }
 
-export async function previewRuntimeImage(
-  config: WorkerConfig,
-  pinned: string,
-): Promise<string> {
-  const path = config.imageManagerStatePath;
-  if (!path) return pinned;
-  try {
-    const readState = async () =>
-      JSON.parse(await readFile(path, "utf8")) as AdvisoryState;
-    const state = await readState();
-    const catalog = state.securityCatalog?.catalog;
-    const entries = effectiveAdvisories(catalog);
-    if (!entries.length) return pinned;
+function warnAffected(runtimeImageId: string, entries: ReturnType<typeof applicableAdvisories>) {
+  const warning = affectedImageWarning(entries);
+  if (warning) console.warn(JSON.stringify({
+    event: "renderer.running_affected_image", runtimeImageId, ...warning,
+  }));
+}
 
-    const original = await runtimeBase(pinned);
-    const recorded = [state.current, state.previous].find(
-      (row) => row?.runtimeImageId === original.id,
-    );
-    const applicable = affected(entries, original, recorded);
-    let selected = original.id;
-    if (applicable.length) {
-      const current = state.current;
-      if (
-        !current ||
-        current.runtimeImageId !== config.image ||
-        current.runtimeImageId === original.id
-      )
-        throw affectedRuntime();
-      const replacement = await runtimeBase(current.runtimeImageId);
-      if (
-        replacement.id !== current.runtimeImageId ||
-        replacement.baseId !== current.baseImageId ||
-        !replacement.digests.includes(current.baseDigest) ||
-        affected(entries, replacement, current).length
-      )
-        throw affectedRuntime();
-      const coverage = entries.filter(
-        (entry) =>
-          entry.fixedDigest === current.baseDigest && advisoryIsFresh(entry),
-      );
-      if (
-        !applicable.every((entry) =>
-          entry.cves.every((cve) =>
-            coverage.some((fix) => fix.cves.includes(cve)),
-          ),
-        )
-      )
-        throw affectedRuntime();
-      selected = replacement.id;
-    }
-    // Inspection can wait on Docker while the manager accepts a new catalog.
-    if (
-      JSON.stringify((await readState()).securityCatalog?.catalog) !==
-      JSON.stringify(catalog)
-    )
-      throw new Error(
-        "Preview advisory policy changed during Runtime verification",
-      );
-    return selected;
+export async function warnIfRunningAffectedImage(config: WorkerConfig): Promise<void> {
+  if (!config.imageManagerStatePath) return;
+  try {
+    const state = await readAdvisoryState(config.imageManagerStatePath);
+    const runtime = [state.current, state.previous].find((row) => row?.runtimeImageId === config.image);
+    if (runtime) warnAffected(config.image, applicableAdvisories(advisoryPolicy(state.securityCatalog), {
+      imageId: runtime.baseImageId,
+      digest: runtime.baseDigest,
+      digests: runtime.baseRepoDigests,
+      snapshotDate: runtime.snapshotDate,
+    }, true));
   } catch (error) {
-    if (error instanceof AppError) throw error;
-    throw new AppError(
-      "PREVIEW_RUNTIME_UNVERIFIED",
-      "Could not verify the preview Runtime against signed advisories",
-      503,
-    );
+    console.warn(JSON.stringify({
+      event: "renderer.advisory_state_unavailable",
+      message: error instanceof Error ? error.message : String(error),
+    }));
   }
 }
 
-function affectedRuntime() {
-  return new AppError(
-    "PREVIEW_RUNTIME_AFFECTED",
-    "The preview Runtime is affected by a security advisory and no verified replacement is available",
-    503,
-  );
+export async function previewRuntimeImage(config: WorkerConfig, pinned: string): Promise<string> {
+  const path = config.imageManagerStatePath;
+  if (!path) return pinned;
+  let originalId = pinned;
+  let applicable: ReturnType<typeof applicableAdvisories> = [];
+  try {
+    const initial = await readAdvisoryState(path);
+    const hasAdvisories = Boolean(initial.securityCatalog?.catalog.advisories.length);
+    const original = hasAdvisories ? await runtimeBase(pinned, true) : null;
+    const state = original
+      ? await readAdvisoryState(path).catch(() => ({ ...initial, securityCatalog: undefined }))
+      : initial;
+    const checkpoint = state.securityCatalog;
+    const catalog = advisoryPolicy(checkpoint ?? initial.securityCatalog);
+    const fresh = hasFreshAdvisoryCheckpoint(checkpoint);
+    if (!fresh) console.warn(JSON.stringify({
+      event: "preview.advisory_checkpoint_unavailable",
+      message: "No confirmed fresh signed advisory checkpoint for the pinned Runtime",
+      runtimeImageId: pinned,
+    }));
+    if (!original || !catalog?.advisories.length) return pinned;
+    originalId = original.id;
+    const recorded = [state.current, state.previous].find(
+      (row) => row?.runtimeImageId === original.id && row.baseImageId === original.baseId,
+    );
+    applicable = applicableAdvisories(catalog, {
+      ...original, imageId: original.baseId, digest: recorded?.baseDigest,
+      digests: [...original.digests, ...(recorded?.baseRepoDigests ?? [])],
+    }, true);
+    const current = state.current;
+    if (fresh && applicable.length && current?.runtimeImageId === config.image &&
+        current.runtimeImageId !== original.id) {
+      const replacement = await runtimeBase(current.runtimeImageId);
+      const base = { ...replacement, imageId: replacement.baseId };
+      if (replacement.id === current.runtimeImageId && replacement.baseId === current.baseImageId &&
+          replacement.digests.includes(current.baseDigest) &&
+          !applicableAdvisories(catalog, base).length) {
+        const latest = await readAdvisoryState(path);
+        const coverage = effectiveAdvisories(catalog).filter((entry) =>
+          matchesAdvisoryBase(entry.fixedDigest, base, catalog.platformDigests) && advisoryIsFresh(entry),
+        );
+        if (hasFreshAdvisoryCheckpoint(latest.securityCatalog) &&
+            JSON.stringify(latest.securityCatalog) === JSON.stringify(checkpoint) &&
+            latest.current?.runtimeImageId === current.runtimeImageId &&
+            latest.current.baseDigest === current.baseDigest &&
+            latest.current.baseImageId === current.baseImageId &&
+            applicable.every((entry) => entry.cves.every((cve) =>
+              coverage.some((fix) => fix.cves.includes(cve)),
+            ))) return replacement.id;
+      }
+    }
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: "preview.advisory_verification_failed",
+      message: error instanceof Error ? error.message : String(error),
+      runtimeImageId: pinned,
+    }));
+  }
+  warnAffected(originalId, applicable);
+  return originalId;
 }

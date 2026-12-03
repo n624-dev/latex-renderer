@@ -1,3 +1,4 @@
+import console from "node:console";
 import { defined } from "./helpers/assert-defined.js";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -76,7 +77,10 @@ async function fixture() {
 }
 
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
-  it.each(["affected", "unaffected", "verified replacement"] as const)(
+  it.each([
+    "affected without replacement", "unaffected", "verified replacement", "verified replacement after Base cleanup",
+    "missing checkpoint", "unconfirmed checkpoint", "stale checkpoint", "checkpoint changed during inspection",
+  ] as const)(
     "checks the document's pinned Runtime before starting conversion with %s evidence",
     async (kind) => {
       const f = await fixture();
@@ -84,6 +88,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
         const pinned = digest("1"), pinnedBase = digest("2"), pinnedDigest = digest("3");
         const current = digest("4"), currentBase = digest("5"), currentDigest = digest("6");
+        const affectedIndex = digest("9");
         const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
         f.config.image = current;
         f.config.imageManagerStatePath = join(f.root, "image-manager-state.json");
@@ -93,17 +98,30 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const advisory = {
           id: "LR-DEFERRED-PREVIEW",
           cves: ["CVE-2026-12345"],
-          fixedDigest: kind === "verified replacement" ? currentDigest : digest("7"),
-          affected: { digests: [kind === "unaffected" ? digest("8") : pinnedDigest] },
+          fixedDigest: kind === "affected without replacement" ? digest("7") : currentDigest,
+          affected: { digests: [kind === "unaffected" ? digest("8") : affectedIndex] },
           publishedAt: new Date(now - 60_000).toISOString(),
           expiresAt: new Date(now + 60_000).toISOString(),
         };
-        await fs.writeFile(f.config.imageManagerStatePath, JSON.stringify({
+        const statePath = f.config.imageManagerStatePath;
+        const state = {
           current: { runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest },
-          securityCatalog: { catalog: { advisories: [advisory] } },
-        }));
+          securityCatalog: {
+            ...(kind === "unconfirmed checkpoint" ? {} : {
+              confirmedUntil: kind === "stale checkpoint" ? now : now + 60_000,
+            }),
+            catalog: {
+              publishedAt: advisory.publishedAt, advisories: [advisory],
+              platformDigests: { [affectedIndex]: [pinnedDigest, pinnedBase] },
+            },
+          },
+        };
+        await fs.writeFile(statePath, JSON.stringify(kind === "missing checkpoint" ? {} : state));
         const runtime = (Id: string, baseId: string) => ({
-          Id, Config: { Labels: { "jp.n624.latex-renderer.base-image-id": baseId } },
+          Id, Config: { Labels: {
+            "jp.n624.latex-renderer.base-image-id": baseId,
+            "jp.n624.latex-renderer.runtime-kind": "managed-local-v1",
+          } },
         });
         const base = (Id: string, registryDigest: string) => ({
           Id, RepoDigests: [`${repo}@${registryDigest}`],
@@ -115,28 +133,59 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           [current, runtime(current, currentBase)],
           [currentBase, base(currentBase, currentDigest)],
         ]);
-        const inspect = vi.spyOn(docker, "runDocker").mockImplementation((args) =>
-          Promise.resolve(JSON.stringify(images.get(args.at(-1) ?? ""))),
-        );
+        const replaced = kind === "verified replacement" || kind === "verified replacement after Base cleanup";
+        const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
+          const reference = args.at(-1) ?? "";
+          if (kind === "verified replacement after Base cleanup" && reference === pinnedBase)
+            throw new Error("Base image has been cleaned up");
+          if (kind === "checkpoint changed during inspection" && reference === currentBase)
+            await fs.writeFile(statePath, JSON.stringify({
+              ...state, securityCatalog: { ...state.securityCatalog, confirmedUntil: now },
+            }));
+          return JSON.stringify(images.get(reference));
+        });
+        const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
         await processPreview(f.database, f.config, f.claim());
-        expect(inspect.mock.calls[0]?.[0].at(-1)).toBe(pinned);
-        if (kind === "affected") {
-          expect(f.spawn).not.toHaveBeenCalled();
-          const result = waitForPreview(f.database, f.job.id, 2, {});
-          await expect(result).rejects.toThrow("affected by a security advisory");
-          await expect(result).rejects.toMatchObject({
-            details: { previewErrorCode: "PREVIEW_RUNTIME_AFFECTED" },
-          });
-        } else {
-          expect(f.spawn.mock.calls[0]?.[1].image).toBe(kind === "unaffected" ? pinned : current);
-          expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
-        }
+        if (kind !== "missing checkpoint") expect(inspect.mock.calls[0]?.[0].at(-1)).toBe(pinned);
+        expect(f.spawn.mock.calls[0]?.[1].image).toBe(replaced ? current : pinned);
+        expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
+        if (replaced || kind === "unaffected") expect(warning).not.toHaveBeenCalled();
+        else if (kind === "missing checkpoint")
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("No confirmed fresh signed advisory checkpoint"));
+        else expect(warning).toHaveBeenCalledWith(expect.stringContaining(advisory.id));
         expect(f.database.artifacts.getDownloadable(f.job.id, "result.pdf")).toEqual(f.pdf);
       } finally {
         await f.close();
       }
     },
   );
+
+  it("keeps running ordinary renders on the affected image and warns with advisory and CVE IDs", async () => {
+    const f = await sourcePipelineFixture();
+    try {
+      const path = join(f.root, "image-manager-state.json");
+      f.config.imageManagerStatePath = path;
+      const affected = {
+        id: "LR-RENDER", cves: ["CVE-2026-12345"],
+        affected: { digests: ["sha256:" + "a".repeat(64)] },
+        fixedDigest: "sha256:" + "b".repeat(64),
+      };
+      await fs.writeFile(path, JSON.stringify({
+        current: { runtimeImageId: f.config.image, baseDigest: affected.affected.digests[0] },
+        securityCatalog: { confirmedUntil: 0, catalog: { advisories: [affected] } },
+      }));
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const job = await f.renders.createRender(
+        { userId: "pipeline_user", scopes: ["mcp:render", "mcp:read"] },
+        { inlineSource: pipelineDocument(2) },
+      );
+      await f.runNext();
+      expect(f.database.artifacts.getDownloadable(job.id, "result.pdf")).toBeDefined();
+      expect(warning).toHaveBeenCalledWith(expect.stringMatching(/Running an affected image.*LR-RENDER.*CVE-2026-12345/));
+    } finally {
+      await f.close();
+    }
+  });
 
   it("queues only authenticated HTTP access, waits on the existing URL and advertises real metadata separately from page count", async () => {
     const f = await fixture();

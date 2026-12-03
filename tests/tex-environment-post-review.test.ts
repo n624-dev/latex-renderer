@@ -100,7 +100,7 @@ describe("post-review TeX environment regressions", () => {
   it("reconciles saved selectors through the same manager path during deployment", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
     const deploy = read("deploy/scripts/deploy-production-release.sh");
-    expect(manager).toContain("async function reconcileDesired(op)");
+    expect(manager).toMatch(/async function reconcileDesired\(op[,)]/);
     expect(manager).toContain('selector.mode === "latest"');
     expect(manager).toContain('rebuildIfMissing: selector.mode === "date"');
     expect(manager).toContain('url.pathname === "/v1/reconcile"');
@@ -174,8 +174,9 @@ describe("post-review TeX environment regressions", () => {
 
   it("uses the policy-aware operation for refresh requests", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
-    expect(manager).toContain(
-      'startOperation("refresh", refreshAutomaticUpdates)',
+    expect(manager).toMatch(/startOperation\("refresh", \(op\) => refreshAutomaticUpdates\(op, scheduled === true\)\)/);
+    expect(read("deploy/scripts/run-image-refresh.mjs")).toContain(
+      '"/v1/refresh", { scheduled: true }',
     );
   });
 

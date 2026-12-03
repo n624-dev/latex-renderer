@@ -431,7 +431,7 @@ jobs:
     # Wait for every publisher, but do not leave orphan uploads unbounded when
     # a native build, anonymous check or promotion fails. Non-publishing runs
     # never mutate registry retention, and source validation remains mandatory.
-    if: always() && needs.validate-source.result == 'success' && github.repository == 'n624-dev/latex-renderer' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true) && (github.event_name == 'schedule' || inputs.texlive_date == 'latest')
+    if: always() && needs.validate-source.result == 'success' && github.repository == 'n624-dev/latex-renderer' && github.ref == 'refs/heads/main' && vars.GHCR_RETENTION_CUTOVER_COMPLETE == 'true' && (github.event_name == 'schedule' || inputs.publish == true) && (github.event_name == 'schedule' || inputs.texlive_date == 'latest')
     needs:
       [
         validate-source,
@@ -442,12 +442,13 @@ jobs:
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: renderer-registry-maintenance
     concurrency:
       group: renderer-base-advisory-retention
       cancel-in-progress: false
     permissions:
       contents: read
-      packages: write
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -472,6 +473,7 @@ jobs:
       - name: Verify and perform registry retention
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GHCR_MAINTENANCE_TOKEN: ${{ secrets.GHCR_MAINTENANCE_TOKEN }}
           GHCR_PUBLICATION_DIGEST: ${{ needs.publish-index.outputs.digest }}
           GHCR_PURGE_LEGACY_RUNTIMES: ${{ github.event_name == 'schedule' || inputs.purge_legacy_runtimes == true }}
         run: node deploy/scripts/ghcr-retention.mjs

@@ -29,6 +29,7 @@ import { classifyRenderResult } from "./render-result.js";
 import { resolveRenderDate } from "./render-date.js";
 import { processStagedJob } from "./staged-job-processor.js";
 import { previewPageCount } from "./preview-metadata.js";
+import { warnIfRunningAffectedImage } from "./preview-runtime-policy.js";
 import { rendererRuntimeDigest } from "./config.js";
 import {
   identifyDraftWorkCache,
@@ -82,6 +83,7 @@ export async function processJob(
     });
     return;
   }
+  await warnIfRunningAffectedImage(config);
   if (renderOutputs(job.outputs_json).includes("svg"))
     return processStagedJob(database, config, job);
   const lease = { lost: false };

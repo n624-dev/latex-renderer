@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { baseDigestIdentities } from "./ghcr-base-publication.mjs";
 
 const project = "n624-dev/latex-renderer";
 const sourceRef = "refs/heads/main";
@@ -52,6 +53,17 @@ export function parseAdvisoryCatalog(contents, now = Date.now()) {
     "Invalid advisory catalog or publication time",
   );
   const seen = new Map();
+  if (Object.hasOwn(catalog, "platformDigests")) {
+    requireValid(
+      catalog.platformDigests && typeof catalog.platformDigests === "object" &&
+        !Array.isArray(catalog.platformDigests),
+      "Invalid advisory Base platform bindings",
+    );
+    for (const [digest, identities] of Object.entries(catalog.platformDigests)) {
+      requireValid(matches(digestPattern, digest) && uniqueStrings(identities, digestPattern, 4) &&
+        !identities.includes(digest), "Invalid advisory Base platform binding");
+    }
+  }
   for (const entry of catalog.advisories) {
     const issued = timestamp(entry?.publishedAt);
     const expires = timestamp(entry?.expiresAt);
@@ -101,6 +113,15 @@ export function parseAdvisoryCatalog(contents, now = Date.now()) {
     }
     seen.set(entry.id, entry);
   }
+  if (catalog.platformDigests) {
+    for (const entry of effectiveAdvisories(catalog)) {
+      const fixed = { digest: entry.fixedDigest, digests: catalog.platformDigests[entry.fixedDigest] };
+      requireValid(
+        !entry.affected.digests?.some((digest) => matchesAdvisoryBase(digest, fixed, catalog.platformDigests)),
+        "A fixed Base shares a platform identity with its affected Base",
+      );
+    }
+  }
   return catalog;
 }
 
@@ -109,7 +130,9 @@ export function validateAdvisoryProgress(previous, next) {
   const entries = new Map(next.advisories.map((entry) => [entry.id, entry]));
   requireValid(
     timestamp(previous.publishedAt) < timestamp(next.publishedAt) &&
-    previous.advisories.every((entry) => isDeepStrictEqual(entry, entries.get(entry.id))),
+    previous.advisories.every((entry) => isDeepStrictEqual(entry, entries.get(entry.id))) &&
+    Object.entries(previous.platformDigests ?? {}).every(([digest, identities]) =>
+      isDeepStrictEqual(identities, next.platformDigests?.[digest])),
     "Advisory catalog was replayed or rewrote previously published advisories",
   );
 }
@@ -120,12 +143,57 @@ export function effectiveAdvisories(catalog) {
   return entries.filter((entry) => !superseded.has(entry.id));
 }
 
-export function advisoryAffects(entry, base) {
-  if (base.digest === entry.fixedDigest) return false;
-  if (entry.affected.digests) return entry.affected.digests.includes(base.digest);
+export function advisoryPolicy(checkpoint) {
+  return checkpoint?.platformDigests
+    ? { ...checkpoint.catalog, platformDigests: checkpoint.platformDigests }
+    : checkpoint?.catalog;
+}
+
+export function matchesAdvisoryBase(digest, base, platformDigests) {
+  const digests = [base.digest, ...(base.digests ?? [])];
+  return digests.includes(digest) ||
+    (platformDigests?.[digest] ?? []).some((identity) =>
+      identity === base.imageId || digests.includes(identity));
+}
+
+export function advisoryAffects(entry, base, platformDigests) {
+  if (matchesAdvisoryBase(entry.fixedDigest, base, platformDigests)) return false;
+  if (entry.affected.digests)
+    return entry.affected.digests.some((digest) => matchesAdvisoryBase(digest, base, platformDigests));
   const { from, through } = entry.affected.snapshotRange;
   requireValid(date(base.snapshotDate), "Cannot evaluate a signed advisory without a valid Base snapshot date");
   return base.snapshotDate >= from && base.snapshotDate <= through;
+}
+
+export function applicableAdvisories(catalog, base, knownOnly = false) {
+  if (!base) return [];
+  return effectiveAdvisories(catalog).filter((entry) =>
+    (!knownOnly || entry.affected.digests || date(base.snapshotDate)) &&
+    advisoryAffects(entry, base, catalog.platformDigests));
+}
+
+export function affectedImageWarning(entries) {
+  if (!entries.length) return null;
+  const advisoryIds = entries.map((entry) => entry.id);
+  const cves = [...new Set(entries.flatMap((entry) => entry.cves))];
+  return { message: "Running an affected image", advisoryIds, cves };
+}
+
+export async function bindAdvisoryPlatforms(catalog, previous, registry, includeFixes = true) {
+  const bindings = { ...previous, ...catalog.platformDigests };
+  const digests = new Set(effectiveAdvisories(catalog).flatMap((entry) =>
+    [...(entry.affected.digests ?? []), ...(includeFixes && advisoryIsFresh(entry) ? [entry.fixedDigest] : [])]));
+  for (const digest of digests) {
+    if (Object.hasOwn(bindings, digest)) continue;
+    bindings[digest] = await baseDigestIdentities(digest, registry);
+  }
+  return bindings;
+}
+
+export function hasFreshAdvisoryCheckpoint(checkpoint, now = Date.now()) {
+  const validUntil = checkpoint?.confirmedUntil;
+  return typeof validUntil === "number" && now < validUntil &&
+    timestamp(checkpoint.catalog?.publishedAt) <= now;
 }
 
 export function advisoryIsFresh(entry, now = Date.now()) {

@@ -46,6 +46,7 @@ interface TexState {
   };
   current?: TexRuntime | null;
   previous?: TexRuntime | null;
+  runningAffectedImage?: { advisoryIds: string[]; cves: string[]; retryAt: string | null };
   lastApplyError?: string | null;
   activeOperationId?: string | null;
   lastOperationId?: string | null;
@@ -131,6 +132,13 @@ async function texEnvironment(){
     ? securityStatusLabels[status] : undefined;
   const checkedAt = state.updatePolicy?.securityCheckedAt;
   const securityUpdate = state.current?.securityUpdate;
+  const affected = state.runningAffectedImage;
+  const affectedNotice = affected
+    ? `<div class="notice warning" role="alert"><strong>${esc(adminMessage("texRunningAffectedImage"))}</strong>
+        <p><code>${esc([...affected.advisoryIds, ...affected.cves].join(", "))}</code></p>
+        ${affected.retryAt ? `<p>${esc(adminMessage("texSecurityRetryDue", { time: fmt(affected.retryAt) }))}</p>` : ""}
+      </div>`
+    : "";
   const securityValue = securityEnabled == null ? "" : String(securityEnabled);
   const owner = me.role === "owner";
   const policyForm = `
@@ -161,7 +169,7 @@ async function texEnvironment(){
       ` : ""}
     </form>`;
   out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("texEnvironment"))+"</h1></div>")+
-    section(adminMessage("currentStatus"),(state.lastApplyError?("<div class=\"notice warning\"><strong>"+esc(adminMessage("thePreviousTexEnvironmentChangeFailed"))+"</strong><p>")+esc(state.lastApplyError)+'</p></div>':'')+'<div class="grid">'+texRuntimeCard(state.current,adminMessage("currentEnvironment"))+texRuntimeCard(state.previous,adminMessage("previousWorkingEnvironment"))+'</div>'+(images.registryUnavailable?("<p class=\"notice warning\">"+esc(adminMessage("couldNotFetchTheListOf"))+"</p>"):'')+("<details><summary>"+esc(adminMessage("distributionSourceDetails"))+"</summary><code>")+esc(images.repository||'—')+'</code></details>')+
+    section(adminMessage("currentStatus"),affectedNotice+(state.lastApplyError?("<div class=\"notice warning\"><strong>"+esc(adminMessage("thePreviousTexEnvironmentChangeFailed"))+"</strong><p>")+esc(state.lastApplyError)+'</p></div>':'')+'<div class="grid">'+texRuntimeCard(state.current,adminMessage("currentEnvironment"))+texRuntimeCard(state.previous,adminMessage("previousWorkingEnvironment"))+'</div>'+(images.registryUnavailable?("<p class=\"notice warning\">"+esc(adminMessage("couldNotFetchTheListOf"))+"</p>"):'')+("<details><summary>"+esc(adminMessage("distributionSourceDetails"))+"</summary><code>")+esc(images.repository||'—')+'</code></details>')+
     section(adminMessage("version"), `
       <form id="tex-image-form" class="form-grid">
         <label>${esc(adminMessage("selectionMethod"))}
@@ -186,7 +194,7 @@ async function texEnvironment(){
           <input id="tex-rebuild-missing" type="checkbox" checked>
           <span>${esc(adminMessage("buildOnThisServerIfNo"))}</span>
         </label>
-        ${owner && securityUpdate ? `<label class="check">
+        ${owner ? `<label class="check">
           <input id="tex-override-security-update" type="checkbox">
           <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span>
         </label>` : ""}
@@ -290,7 +298,7 @@ async function texEnvironment(){
       title,
       reason: true,
       summary: `<p>${esc(adminMessage("switchToThePreviousWorkingEnvironment"))}</p>`
-        + (owner && securityUpdate && state.current?.baseDigest !== state.previous?.baseDigest
+        + (owner && state.previous
           ? `<label class="check"><input type="checkbox" name="overrideSecurityUpdate">
               <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span></label>` : ""),
       submitLabel: title,

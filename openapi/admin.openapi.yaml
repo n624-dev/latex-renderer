@@ -710,7 +710,7 @@ paths:
       responses:
         "200":
           description: "TeX environment state"
-          content: { application/json: { schema: { type: object, required: [desired, activeOperationId], properties: { desired: { type: object }, activeOperationId: { type: [string, "null"] }, updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" }, current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } } } } } }
+          content: { application/json: { schema: { type: object, required: [desired, activeOperationId], properties: { desired: { type: object }, activeOperationId: { type: [string, "null"] }, updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" }, runningAffectedImage: { $ref: "#/components/schemas/TexAffectedImageWarning" }, current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } } } } } }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/images:
@@ -1431,20 +1431,29 @@ components:
         error: { type: [string, "null"] }
         log: { type: string }
         securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
+        activeSecurityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
+        runningAffectedImage: { $ref: "#/components/schemas/TexAffectedImageWarning" }
+        securityActivationTarget:
+          type: object
+          required: [baseDigest, runtimeImageId]
+          properties:
+            baseDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+            runtimeImageId: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
         securityUpdateOutcomes:
           type: object
-          required: [pull, validation, activation]
+          required: [activation]
           properties:
             pull: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
             validation: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
             activation: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
         securityOverride:
           type: object
-          required: [fromDigest, targetDigest, cves, securityUpdateOperationId]
+          required: [fromDigest, targetDigest, cves]
           properties:
-            fromDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+            fromDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
             targetDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
             cves: { type: array, items: { type: string } }
+            advisoryIds: { type: array, items: { type: string } }
             securityUpdateOperationId: { type: string }
     UpdateRelease:
       { type: object, required: [version, installable], properties: { version: { type: string }, installable: { type: boolean } } }
@@ -1768,6 +1777,15 @@ components:
         securityCheckedAt: { type: string, format: date-time }
     TexSecurityPhaseStatus:
       enum: [pending, running, succeeded, failed, interrupted]
+    TexAffectedImageWarning:
+      type: object
+      required: [message, advisoryIds, cves]
+      properties:
+        message: { type: string }
+        advisoryIds: { type: array, items: { type: string } }
+        cves: { type: array, items: { type: string } }
+        retryAt: { type: [string, "null"], format: date-time }
+        runtimeImageId: { type: string }
     TexSecurityUpdate:
       type: object
       required: [operationId, advisoryIds, cves, fromDigest, fixedDigest, catalogDigest]
@@ -1803,7 +1821,7 @@ components:
           description: Legacy setting. False selects Manual. True selects Daily and requires the latest selector.
         overrideSecurityUpdate:
           type: boolean
-          description: Explicitly allow this owner-requested operation to replace the active signed fix.
+          description: Explicitly allow the requested operation to select an affected Base or replace an active signed fix.
         rebuildIfMissing:
           type: boolean
           default: true
@@ -1821,7 +1839,7 @@ components:
         reason: { $ref: "#/components/schemas/AdminMutationReason" }
         overrideSecurityUpdate:
           type: boolean
-          description: Explicitly authorize this owner-requested rollback to drop signed CVE coverage.
+          description: Explicitly allow the requested rollback to select an affected Base or drop signed CVE coverage.
     AdminMutationReasonRequest:
       type: object
       additionalProperties: false

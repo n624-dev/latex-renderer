@@ -50,7 +50,7 @@ async function request(method, path, body) {
 let operation;
 
 try {
-  operation = await request("POST", "/v1/refresh", {});
+  operation = await request("POST", "/v1/refresh", { scheduled: true });
 } catch (error) {
   // The timer will retry. A concurrent application/Image Manager mutation is
   // expected during deployment; do not leave a failed systemd unit for it.

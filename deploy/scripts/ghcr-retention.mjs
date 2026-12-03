@@ -62,6 +62,10 @@ export async function runGhcrRetention({
     env.GHCR_DRY_RUN ?? "false",
     "GHCR_DRY_RUN",
   );
+  const projectBase = repository.toLowerCase() === baseRepository;
+  const deletionToken = projectBase ? env.GHCR_MAINTENANCE_TOKEN : token;
+  if (!dryRun && projectBase && (!deletionToken || deletionToken === token))
+    throw new Error("Project Base deletion requires the dedicated registry maintenance credential");
   const onDemandRetentionDays = positiveInteger(
     env.GHCR_ON_DEMAND_RETENTION_DAYS ?? "7",
     "GHCR_ON_DEMAND_RETENTION_DAYS",
@@ -86,6 +90,7 @@ export async function runGhcrRetention({
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "latex-renderer-ghcr-retention",
   };
+  const deletionHeaders = { ...headers, Authorization: `Bearer ${deletionToken}` };
   const packagePath = encodeURIComponent(packageName);
   const baseUrl = `https://api.github.com/${ownerType}/${encodeURIComponent(owner)}/packages/container/${packagePath}/versions`;
   const today = new Date(
@@ -132,7 +137,7 @@ export async function runGhcrRetention({
       signal: globalThis.AbortSignal.timeout(requestTimeoutMs),
     });
   }
-  async function readApi(url, json = true) {
+  async function readApi(url, json = true, requestHeaders = headers) {
     const deadline =
       globalThis.performance.now() +
       Math.min(95_000, 3 * requestTimeoutMs + 3000);
@@ -150,7 +155,7 @@ export async function runGhcrRetention({
       try {
         response = await fetchImpl(url, {
           method: "GET",
-          headers,
+          headers: requestHeaders,
           redirect: "error",
           signal,
         });
@@ -280,8 +285,8 @@ export async function runGhcrRetention({
   let inventoryBaseline;
   const accountedAbsent = new Set();
   async function deleteVersion(version) {
-    // Re-read immediately before DELETE. Workflow-level concurrency serializes
-    // this repository's publishers; unexpected concurrent tag changes fail closed.
+    // The maintenance job holds the advisory publication lock. Recheck the
+    // registry as well, since the package API can lag behind tag writes.
     const current = await versions();
     const live = current.find((item) => item.id === version.id);
     if (!live) {
@@ -315,7 +320,7 @@ export async function runGhcrRetention({
     try {
       const response = await apiFetch(`${baseUrl}/${version.id}`, {
         method: "DELETE",
-        headers,
+        headers: deletionHeaders,
       });
       status = response.status;
       await response.body?.cancel().catch(() => {});
@@ -363,7 +368,6 @@ export async function runGhcrRetention({
     throw new Error("Published Base missing from GHCR inventory; retry retention");
   const periodTags = currentPeriodTags(today);
   const heldDigests = new Set([publicationDigest]);
-  const projectBase = repository.toLowerCase() === baseRepository;
   if (projectBase) {
     const securityHolds = await readSecurityHolds({
       now: now.getTime(),
@@ -408,10 +412,11 @@ export async function runGhcrRetention({
     const { response: permission } = await readApi(
       `${baseUrl}?state=deleted&per_page=1`,
       false,
+      deletionHeaders,
     );
     if (!permission.ok)
       throw new Error(
-        `GHCR deletion preflight HTTP ${permission.status}; grant this repository Admin in package Manage Actions access (CLI tokens need read:packages and delete:packages)`,
+        `GHCR deletion preflight HTTP ${permission.status}; check the maintenance account's package Admin access and token scopes (read:packages and delete:packages)`,
       );
   }
   // Weeks from before the cutover can age out of Daily retention without

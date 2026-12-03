@@ -1,3 +1,5 @@
+import type { Registry } from "./ghcr-base-publication.mjs";
+
 export interface Advisory {
   id: string;
   cves: string[];
@@ -13,7 +15,19 @@ export interface Advisory {
 export type AdvisoryCatalog = {
   advisories: Advisory[];
   publishedAt: string;
+  platformDigests?: Record<string, string[]>;
 } & ({ version: 1 } | { version: 2; sourceCommit: string });
+type BaseIdentity = {
+  digest?: string | undefined;
+  digests?: string[] | undefined;
+  imageId?: string | undefined;
+  snapshotDate?: string | null | undefined;
+};
+export type AdvisoryCheckpoint = {
+  catalog: AdvisoryCatalog;
+  confirmedUntil?: number | null;
+  platformDigests?: Record<string, string[]>;
+};
 type VerifiedEnvelope = { catalog: AdvisoryCatalog; digest: string };
 type VerifiedCatalog = VerifiedEnvelope & { commit: string; tree: string };
 type Fetch = (url: string, init: RequestInit) => Response | Promise<Response>;
@@ -35,10 +49,34 @@ export function validateAdvisoryProgress(
 export function effectiveAdvisories(
   catalog?: AdvisoryCatalog | null,
 ): Advisory[];
+export function advisoryPolicy(checkpoint?: AdvisoryCheckpoint): AdvisoryCatalog | undefined;
+export function bindAdvisoryPlatforms(
+  catalog: AdvisoryCatalog,
+  previous: Record<string, string[]> | undefined,
+  registry: Pick<Registry, "manifest">,
+  includeFixes?: boolean,
+): Promise<Record<string, string[]>>;
 export function advisoryAffects(
   entry: Advisory,
-  base: { digest: string; snapshotDate?: string | null },
+  base: BaseIdentity,
+  platformDigests?: Record<string, string[]>,
 ): boolean;
+export function matchesAdvisoryBase(
+  digest: string,
+  base: BaseIdentity,
+  platformDigests?: Record<string, string[]>,
+): boolean;
+export function applicableAdvisories(
+  catalog: AdvisoryCatalog | undefined,
+  base: BaseIdentity | null,
+  knownOnly?: boolean,
+): Advisory[];
+export function affectedImageWarning(entries: Advisory[]): {
+  message: string;
+  advisoryIds: string[];
+  cves: string[];
+} | null;
+export function hasFreshAdvisoryCheckpoint(checkpoint?: AdvisoryCheckpoint, now?: number): boolean;
 export function advisoryIsFresh(entry: Advisory, now?: number): boolean;
 export function verifyAdvisoryEnvelope(
   contents: string | Buffer,

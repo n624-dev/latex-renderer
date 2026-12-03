@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { runGhcrRetention } from "../deploy/scripts/ghcr-retention.mjs";
 import { advisoryHoldDigests, parseAdvisoryCatalog } from "../deploy/scripts/security-advisories.mjs";
@@ -86,7 +87,7 @@ function fixture(
     .fn<(ms: number) => Promise<unknown>>()
     .mockResolvedValue(undefined);
   const config = {
-    env: { GITHUB_TOKEN: "fixture-not-a-secret" },
+    env: { GITHUB_TOKEN: "fixture-not-a-secret", GHCR_MAINTENANCE_TOKEN: "maintenance-token" },
     now: new Date("2026-09-30T12:00:00Z"),
     fetchImpl,
     spawnImpl,
@@ -105,6 +106,32 @@ const transportError = (code = "ECONNRESET") =>
   });
 
 describe("verified GHCR retention", () => {
+  it("requires the locked maintenance job's separate credential for project deletes", async () => {
+    const f = fixture();
+    for (const credential of [undefined, f.config.env.GITHUB_TOKEN]) {
+      const env = { ...f.config.env, GHCR_MAINTENANCE_TOKEN: credential };
+      await expect(runGhcrRetention({ ...f.config, env })).rejects.toThrow("dedicated registry maintenance credential");
+      expect(deleteCalls(f)).toEqual([]);
+      await expect(runGhcrRetention({ ...f.config, env: { ...env, GHCR_DRY_RUN: "true" } }))
+        .resolves.toMatchObject({ dryRun: true, deletedVersions: 0 });
+    }
+    await runGhcrRetention(f.config);
+    expect(deleteCalls(f)).toHaveLength(1);
+    expect(deleteCalls(f)[0]?.[1]?.headers).toMatchObject({ Authorization: "Bearer maintenance-token" });
+
+    const daily = readFileSync(".github/workflows/renderer-image-daily.yml", "utf8");
+    const publisher = readFileSync(".github/workflows/renderer-security-advisories.yml", "utf8");
+    const [build, maintenance] = daily.split("  registry-maintenance:");
+    expect(build).not.toMatch(/GHCR_MAINTENANCE_TOKEN|ghcr-retention\.mjs/);
+    expect(maintenance).toContain("environment: renderer-registry-maintenance");
+    expect(maintenance).toContain("packages: read");
+    expect(maintenance).toContain("secrets.GHCR_MAINTENANCE_TOKEN");
+    for (const workflow of [maintenance, publisher]) {
+      expect(workflow).toContain("group: renderer-base-advisory-retention");
+      expect(workflow).toContain("vars.GHCR_RETENTION_CUTOVER_COMPLETE");
+    }
+  });
+
   it.each([
     "ECONNRESET",
     "ETIMEDOUT",
@@ -388,7 +415,7 @@ describe("verified GHCR retention", () => {
     async (permission) => {
       const f = fixture({ permission });
       await expect(runGhcrRetention(f.config)).rejects.toThrow(
-        "Manage Actions access",
+        "package Admin access",
       );
       expect(deleteCalls(f)).toHaveLength(0);
       expect(f.spawnImpl).not.toHaveBeenCalled();
