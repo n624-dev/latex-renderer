@@ -328,18 +328,19 @@ export class SourcesRepository {
     const eligible = options.oneOffDownload === undefined
       ? null
       : Number(options.oneOffDownload);
+    const allowUnknownLegacyOrigin =
+      options.oneOffDownload === true && options.allowUnknownLegacyOrigin === true;
     return this.db
       .prepare(
         `SELECT * FROM sources WHERE owner_user_id=? AND sha256=? AND size=? AND dedupe_eligible=1
       AND purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
       AND (? IS NULL OR one_off_download=? OR (? AND legacy_origin_unknown=1))
-      AND ${readySourceSql("sources")} ORDER BY created_at DESC LIMIT 1`,
+      AND ${readySourceSql("sources")}
+      ORDER BY ${allowUnknownLegacyOrigin ? "one_off_download DESC, " : ""}created_at DESC LIMIT 1`,
       )
       .get(
         ownerUserId, sha256, size, options.serviceAccountId ?? "",
-        eligible, eligible,
-        Number(options.oneOffDownload === true && options.allowUnknownLegacyOrigin === true),
-        now,
+        eligible, eligible, Number(allowUnknownLegacyOrigin), now,
       ) as unknown as
       SourceRow | undefined;
   }

@@ -517,6 +517,7 @@ export async function sourcePipelineFixture(
       root,
       config,
       database,
+      apiKeys,
       storage,
       origin,
       rendererOrigin,

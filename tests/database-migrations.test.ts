@@ -98,6 +98,94 @@ it("preserves established one-off origins and marks ambiguous pre-040 Sources fo
   }
 });
 
+describe("migration 042 timestamp cutoff", () => {
+  const cutoff = "2026-01-02T00:00:00.000Z";
+  const expiresAt = "2026-01-03T00:00:00.000Z";
+  const id = "source_ambiguous";
+  const sha256 = "a".repeat(64);
+
+  function seedSource(db: RendererDatabase, createdAt: string) {
+    db.raw.prepare(
+      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+       VALUES (?,'user_owner',1,?,?,'ready',?,?,?)`,
+    ).run(id, sha256, `sources/${id}/source.zip`, createdAt, createdAt, expiresAt);
+  }
+
+  function recordCutoff(db: RendererDatabase) {
+    db.raw.prepare("UPDATE schema_migrations SET applied_at=? WHERE version=40").run(cutoff);
+  }
+
+  function expectReuseBoundary(db: RendererDatabase, unknownOrigin: 0 | 1) {
+    expect(db.sources.get(id)).toMatchObject({
+      one_off_download: 0,
+      legacy_origin_unknown: unknownOrigin,
+    });
+    const options = { oneOffDownload: true, allowUnknownLegacyOrigin: true };
+    expect(db.sources.findReady("user_owner", sha256, 1, cutoff, options)?.id)
+      .toBe(unknownOrigin === 1 ? id : undefined);
+    expect(db.sources.findReady("user_disabled", sha256, 1, cutoff, options))
+      .toBeUndefined();
+    expect(db.sources.findReady("user_owner", sha256, 1, cutoff, { oneOffDownload: true }))
+      .toBeUndefined();
+  }
+
+  it.each([
+    ["allows reuse at an equal timestamp", cutoff, 1],
+    ["leaves a pre-040 Source stamped by a fast clock outside the cutoff", "2026-01-02T00:00:01.000Z", 0],
+  ] as const)("%s", (_description, createdAt, unknownOrigin) => {
+    const db = new RendererDatabase(":memory:");
+    try {
+      for (const sql of numberedSql.slice(0, 39)) db.raw.exec(sql);
+      seedLegacyUsers(db.raw);
+      seedSource(db, createdAt);
+      db.raw.exec(migrationSql(40));
+      recordCutoff(db);
+      db.migrate();
+      expectReuseBoundary(db, unknownOrigin);
+    } finally {
+      db.close();
+    }
+  });
+
+  it.each([40, 41])("limits reuse after restoring schema %i and rolling back the clock", (version) => {
+    const root = mkdtempSync(join(tmpdir(), "source-origin-restore-"));
+    roots.push(root);
+    const snapshot = join(root, "snapshot.sqlite3");
+    const original = new RendererDatabase(":memory:");
+    try {
+      for (const sql of numberedSql.slice(0, version)) original.raw.exec(sql);
+      seedLegacyUsers(original.raw);
+      recordCutoff(original);
+      original.raw.prepare("VACUUM INTO ?").run(snapshot);
+    } finally {
+      original.close();
+    }
+
+    const restored = new RendererDatabase(snapshot);
+    try {
+      // A Project Source created after restore can bear a timestamp from before 040.
+      const timestamp = "2026-01-01T23:59:59.000Z";
+      seedSource(restored, timestamp);
+      restored.projects.insert({
+        id: "project", ownerUserId: "user_owner", displayName: "Project", timestamp,
+      });
+      restored.projects.insertRevision({
+        id: "revision",
+        projectId: "project",
+        sourceId: id,
+        displayName: "Revision",
+        originalFilename: "source.zip",
+        entrypoint: "main.tex",
+        timestamp,
+      });
+      restored.migrate();
+      expectReuseBoundary(restored, 1);
+    } finally {
+      restored.close();
+    }
+  });
+});
+
 describe("database migration 002", () => {
   it("preserves legacy users and dependent rows through the runtime migration", () => {
     const { path, db: legacy } = legacyDatabase();

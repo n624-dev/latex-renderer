@@ -117,6 +117,13 @@ On the measurement host, a fresh `RendererDatabase` opened and migrated on the
 benchmark mount returned `journal_mode=wal`, `synchronous=2` (`FULL`),
 `busy_timeout=5000`, `foreign_keys=1`, and `wal_autocheckpoint=1000` pages.
 
+Restoring a schema 040 or 041 backup preserves the recorded application time
+of migration 040. Migration 042 uses that time as an inclusive cutoff for
+legacy Source reuse. Clock rollback can put a newer Project Source inside the
+cutoff, and a fast clock can put a pre-040 Source outside it. The resulting
+flag permits same-owner reuse of matching ready archives. One-off downloads
+still require download eligibility. [Migration 042](../MIGRATIONS.md#migration-042-legacy-source-origin)
+
 ## Measure barrier cost
 
 Run this from a checkout with Node.js 24 or later. Choose `TMPDIR` on the mount

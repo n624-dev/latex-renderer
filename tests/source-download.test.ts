@@ -5,7 +5,6 @@ import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
-import { ApiKeyService } from "@latex-renderer/auth";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished, vi } from "vitest";
 import gateway from "../apps/gateway-worker/src/index.js";
@@ -82,12 +81,7 @@ function createKey(
   serviceAccountId = "pipeline_account_0",
   kind: "render" | "admin" = "render",
 ) {
-  const apiKeys = new ApiKeyService(
-    f.database,
-    new Map([["v1", Buffer.alloc(32, 7)]]),
-    "v1",
-  );
-  const key = apiKeys.create(kind);
+  const key = f.apiKeys.create(kind);
   f.database.apiKeys.insert({
     id: key.id,
     serviceAccountId,
@@ -297,6 +291,45 @@ it("rejects invalid download credentials and scopes while another connection hol
   expect(leaseCount(f)).toEqual({ count: 0 });
 });
 
+it.each(["archive", "file?path=main.tex"])("rejects a key revoked after prevalidation for %s", async (target) => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [] },
+  );
+  onTestFinished(f.close);
+  const { id } = await upload(f);
+  const key = createKey(f, ["render:read:own"]);
+  f.database.raw.prepare("UPDATE api_keys SET last_used_at=? WHERE id=?")
+    .run(expired, key.id);
+
+  using writer = new DatabaseSync(f.config.databasePath);
+  const authenticate = f.apiKeys.authenticate.bind(f.apiKeys);
+  const authentication = vi.spyOn(f.apiKeys, "authenticate")
+    .mockImplementationOnce((token, scope, options) => {
+      expect(options).toEqual({ recordUsage: false });
+      expect(f.database.raw.isTransaction).toBe(false);
+      const identity = authenticate(token, scope, options);
+      expect(identity.apiKeyId).toBe(key.id);
+      expect(writer.prepare("UPDATE api_keys SET revoked_at=? WHERE id=?")
+        .run(new Date().toISOString(), key.id).changes).toBe(1);
+      return identity;
+    })
+    .mockImplementationOnce((...args) => {
+      expect(f.database.raw.isTransaction).toBe(true);
+      return authenticate(...args);
+    });
+  onTestFinished(() => authentication.mockRestore());
+
+  const reply = await f.internalFetch(new Request(
+    `http://internal.invalid/internal/v1/sources/downloads/${id}/${target}`,
+    { headers: { Authorization: `Bearer ${key.token}` } },
+  ));
+  expect(reply.status).toBe(401);
+  expect(await reply.json()).toMatchObject({ error: { code: "API_KEY_INACTIVE" } });
+  expect(leaseCount(f)).toEqual({ count: 0 });
+  expect(f.database.apiKeys.get(key.id)?.last_used_at).toBe(expired);
+});
+
 it("reuses a pre-upgrade direct Source at quota for direct and inline requests without enabling downloads", async () => {
   const f = await sourcePipelineFixture(
     {},
@@ -355,6 +388,34 @@ it("reuses a pre-upgrade direct Source at quota for direct and inline requests w
       error: { code: "SOURCE_NOT_FOUND" },
     });
   }
+});
+
+it("prefers the downloadable Source for direct and inline reuse when a newer legacy match exists", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [] },
+  );
+  onTestFinished(f.close);
+  const { id, zip } = await upload(f);
+  const legacyId = `source_${"a".repeat(32)}`;
+  const storageKey = `sources/${legacyId}/source.zip`;
+  const path = join(f.storage, storageKey);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, zip);
+  const newer = "2098-01-01T00:00:00.000Z";
+  f.database.raw.prepare(
+    `INSERT INTO sources (id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,uploaded_at,expires_at,paths_json,legacy_origin_unknown)
+     SELECT ?,owner_user_id,size,sha256,?,status,?,?,?,expires_at,paths_json,1 FROM sources WHERE id=?`,
+  ).run(legacyId, storageKey, newer, newer, newer, id);
+
+  const identity = { userId: "pipeline_user", scopes: ["mcp:render"] as const };
+  const text = tex.toString("utf8");
+  const direct = await f.renders.createSource(identity, [{ path: "main.tex", text }]);
+  expect(direct.id).toBe(id);
+  const job = await f.renders.createRender(identity, { inlineSource: text });
+  expect(f.database.jobs.get(job.id)?.source_id).toBe(id);
+  expect(f.database.sources.list().map((source) => source.id)).toEqual([legacyId, id]);
+  await expectBytes(await request(f, `${downloadBase}/${direct.id}/archive`), zip);
 });
 
 it("keeps a Project-created Source ineligible after Project deletion while a Job retains it", async () => {
