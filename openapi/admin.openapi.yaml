@@ -743,10 +743,20 @@ paths:
   /tex-environment/images:
     get:
       x-admin-cli: [tex images]
-      summary: List available Daily and Weekly GHCR image selectors
+      summary: List available Daily, Weekly, and Monthly GHCR image selectors
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       responses:
-        "200": { description: "Available image tags or degraded registryUnavailable response", content: { application/json: { schema: { type: object, required: [daily], properties: { daily: { type: array, items: { type: string } } } } } } }
+        "200":
+          description: Available image tags or degraded registryUnavailable response
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [daily]
+                properties:
+                  daily: { type: array, items: { type: string } }
+                  weekly: { type: array, items: { type: string } }
+                  monthly: { type: array, items: { type: string } }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/languages:
@@ -1762,6 +1772,11 @@ components:
                 type: string,
                 pattern: "^\\d{4}-W(?:0[1-9]|[1-4][0-9]|5[0-3])$",
               }
+        - type: object
+          required: [mode, value]
+          properties:
+            mode: { type: string, const: monthly }
+            value: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$" }
         - type: object
           required: [mode, value]
           properties:

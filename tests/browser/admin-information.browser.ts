@@ -1609,6 +1609,59 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   expect(errors).toEqual([]);
 });
 
+it.each(["saved selector", "active digest"])(
+  "keeps the Monthly Base selected when applying a language change (%s)",
+  async (selection) => {
+    const { page, errors } = await fixture("tex");
+    const month = { mode: "monthly", value: "2026-12" };
+    const language = "collection-langjapanese";
+    const savedMonthly = selection === "saved selector";
+    await page.route(origin + texApi + "/state", route => route.fulfill({
+      json: {
+        desired: {
+          selector: savedMonthly ? month : { mode: "latest", value: null },
+          languages: [],
+        },
+        current: savedMonthly ? null : {
+          selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+          periodSelector: month,
+        },
+        updatePolicy: { effectiveNormalAutoUpdateMode: "monthly" },
+      },
+    }));
+    await page.route(origin + texApi + "/images", route => route.fulfill({
+      json: { monthly: ["2026-12", "2026-11"] },
+    }));
+    await page.route(origin + texApi + "/languages", route => route.fulfill({
+      json: { items: [{ id: language, name: "Japanese" }] },
+    }));
+    await page.route(origin + texApplyPath, route => route.fulfill({
+      status: 202,
+      json: { id: "imgop_monthly", status: "succeeded" },
+    }));
+    await page.locator("#refresh").click();
+    await page.getByRole("checkbox", { name: "Japanese" }).check();
+    expect(await page.locator("#tex-image-mode").inputValue()).toBe(month.mode);
+    expect(await page.locator("#tex-image-value").inputValue()).toBe(month.value);
+    expect(await page.locator('#tex-image-values option[value="2026-11"]').count()).toBe(1);
+
+    await page.locator("#tex-apply").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("textarea").fill("Add Japanese support");
+    const [response] = await Promise.all([
+      page.waitForResponse(origin + texApplyPath),
+      dialog.locator('button[type="submit"]').click(),
+    ]);
+    expect(response.request().postDataJSON()).toEqual({
+      selector: month,
+      languages: [language],
+      rebuildIfMissing: true,
+      reason: "Add Japanese support",
+    });
+    expect(errors).toEqual([]);
+  },
+);
+
 it.each([
   ["daily", "retentionDaily"],
   ["weekly", "retentionWeekly"],

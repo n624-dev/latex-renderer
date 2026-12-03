@@ -801,6 +801,7 @@ const adminBodies: readonly ContractCase[] = [
     [
       tex,
       { ...reason, selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` }, languages: [] },
+      { ...reason, selector: { mode: "monthly", value: "2026-12" }, languages: [] },
       {
         ...tex,
         autoUpdate: false,
@@ -810,6 +811,7 @@ const adminBodies: readonly ContractCase[] = [
     ],
     [
       { ...tex, selector: { mode: "date", value: "2026-01-01" } },
+      { ...reason, selector: { mode: "monthly", value: "2026-13" }, languages: [] },
       { ...tex, languages: ["english"] },
     ],
   ],

@@ -17,6 +17,10 @@ const selectorSchema = z.discriminatedUnion("mode", [
   }),
   z.object({ mode: z.literal("weekly"), value: weeklySchema }),
   z.object({
+    mode: z.literal("monthly"),
+    value: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  }),
+  z.object({
     mode: z.literal("digest"),
     value: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   }),
@@ -261,6 +265,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
         latest: false,
         daily: [],
         weekly: [],
+        monthly: [],
         registryUnavailable: true,
       });
     }

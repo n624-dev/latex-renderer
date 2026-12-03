@@ -11,6 +11,7 @@ interface TexRuntime {
   effectiveLanguageCollections?: string[];
   snapshotDate?: string | null;
   selector?: TexSelector | null;
+  periodSelector?: TexSelector | null;
   appliedAt?: string | null;
   baseDigest?: string | null;
 }
@@ -45,6 +46,7 @@ interface TexImages {
   repository?: string;
   daily?: string[];
   weekly?: string[];
+  monthly?: string[];
 }
 
 interface TexLanguage {
@@ -80,7 +82,13 @@ export function createTex({
   adminMessage, adminAction, beginManagerWatch, confirmDialog, err, esc, fmt, jsonBody, me, ok, out, request, section, watchManagerOperation
 }: AdminView) {
 function texLanguageLabel(item: TexLanguage){return item.description||item.name||item.id}
-function texSelectorDisplay(selector: TexSelector | null | undefined){if(!selector)return adminMessage("notSet");if(selector.mode==='latest')return adminMessage("latestVersion");if(selector.mode==='weekly')return (adminMessage("weeklyBuild")+" ")+String(selector.value);return selector.value||selector.mode}
+function texSelectorDisplay(selector: TexSelector | null | undefined) {
+  if (!selector) return adminMessage("notSet");
+  if (selector.mode === "latest") return adminMessage("latestVersion");
+  if (selector.mode === "weekly") return `${adminMessage("weeklyBuild")} ${selector.value}`;
+  if (selector.mode === "monthly") return `${adminMessage("texUpdateMonthly")} ${selector.value}`;
+  return selector.value || selector.mode;
+}
 function texRuntimeCard(value: TexRuntime | null | undefined,title: string){if(!value)return '<article class="card"><h3>'+esc(title)+("</h3><p class=\"muted\">"+esc(adminMessage("none"))+"</p></article>");const selected=value.languages||[],effective=value.effectiveLanguageCollections||selected,dependencies=effective.filter(x=>!selected.includes(x));return '<article class="card"><h3>'+esc(title)+("</h3><dl class=\"details\"><dt>"+esc(adminMessage("version"))+"</dt><dd>")+esc(value.snapshotDate||texSelectorDisplay(value.selector))+("</dd><dt>"+esc(adminMessage("language"))+"</dt><dd>")+esc(selected.join(', ')||adminMessage("none"))+("</dd><dt>"+esc(adminMessage("appliedAt"))+"</dt><dd>")+esc(value.appliedAt?fmt(value.appliedAt):'—')+("</dd></dl><details><summary>"+esc(adminMessage("environmentDetails"))+"</summary><dl class=\"details\"><dt>Base digest</dt><dd><code>")+esc(value.baseDigest||'—')+("</code></dd><dt>Runtime</dt><dd>"+esc(adminMessage("builtAndVerifiedOnThisServer"))+"</dd><dt>"+esc(adminMessage("requiredLanguageCollections"))+"</dt><dd>")+esc(dependencies.join(', ')||adminMessage("none"))+'</dd></dl></details></article>'}
 function renderTexOperation(operation: TexOperation | null,reconnecting=false){const target=document.querySelector('#tex-operation');if(!target||!operation)return;const status=reconnecting?adminMessage("reconnectingToAdminApi"):operation.status==='running'?adminMessage("processing"):operation.status==='succeeded'?adminMessage("completedSuccessfully"):adminMessage("failed");let card=target.querySelector<HTMLElement>('[data-tex-operation]');if(!card||card.dataset.operationId!==operation.id){target.replaceChildren();card=document.createElement('article');card.className='card';card.dataset.texOperation='';card.dataset.operationId=operation.id||'';const strong=document.createElement('strong');strong.dataset.operationStatus='';const label=document.createElement('p');label.className='muted';label.dataset.operationLabel='';const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');summary.textContent=adminMessage("showDetailedLog");details.append(summary,pre);card.append(strong,label,details);target.append(card)}requireElement<HTMLElement>(card,'[data-operation-status]').textContent=status;requireElement<HTMLElement>(card,'[data-operation-label]').textContent=(operation.type||'Image operation')+' / '+(operation.id||'');const pre=requireElement<HTMLPreElement>(card,'pre'),nextLog=operation.log||adminMessage("noLogEntriesYet"),previousScrollTop=pre.scrollTop,followTail=pre.scrollHeight-pre.scrollTop-pre.clientHeight<8;if(pre.textContent!==nextLog){pre.textContent=nextLog;pre.scrollTop=followTail?pre.scrollHeight:previousScrollTop}}
 async function texEnvironment(){
@@ -100,10 +108,14 @@ async function texEnvironment(){
   if(aborted()||responses===undefined)return;
   const [state,images,languages]=responses;
   const desired=state.desired||{};
-  const selector=desired.selector||{mode:'latest',value:null},selected=new Set(desired.languages||[]),recommended=languages.items.filter(x=>x.recommended),others=languages.items.filter(x=>!x.recommended),languageRows=(items: readonly TexLanguage[])=>items.map(item=>'<label class="check" data-language-row data-label="'+esc((texLanguageLabel(item)+' '+item.id).toLowerCase())+'"><input type="checkbox" name="tex-language" value="'+esc(item.id)+'"'+(selected.has(item.id)?' checked':'')+'><span>'+esc(texLanguageLabel(item))+'</span></label>').join('');
+  const activeSelector = state.current?.periodSelector ?? state.current?.selector;
+  const selector = activeSelector?.mode === "monthly"
+    ? activeSelector
+    : desired.selector ?? { mode: "latest", value: null };
+  const selected=new Set(desired.languages||[]),recommended=languages.items.filter(x=>x.recommended),others=languages.items.filter(x=>!x.recommended),languageRows=(items: readonly TexLanguage[])=>items.map(item=>'<label class="check" data-language-row data-label="'+esc((texLanguageLabel(item)+' '+item.id).toLowerCase())+'"><input type="checkbox" name="tex-language" value="'+esc(item.id)+'"'+(selected.has(item.id)?' checked':'')+'><span>'+esc(texLanguageLabel(item))+'</span></label>').join('');
   const savedCountry=languages.countryOverride||'';
   const normalMode = state.updatePolicy?.effectiveNormalAutoUpdateMode ??
-    (desired.autoUpdate && selector.mode === "latest" ? "daily" : "manual");
+    (desired.autoUpdate && (desired.selector?.mode ?? "latest") === "latest" ? "daily" : "manual");
   const refreshDisabled = normalMode === "manual";
   const refreshTitle = adminMessage("checkForScheduledTexUpdates");
   const securityEnabled = state.updatePolicy?.securityAutoUpdateEnabled;
@@ -143,17 +155,18 @@ async function texEnvironment(){
           <select id="tex-image-mode" name="mode">
             ${([
               ["latest", "latestVersion"], ["date", "date2"],
-              ["weekly", "weeklyBuild"], ["digest", "digestAdvanced"],
+              ["weekly", "weeklyBuild"], ["monthly", "texUpdateMonthly"],
+              ["digest", "digestAdvanced"],
             ] as const).map(([mode, label]) =>
               `<option value="${mode}" ${selector.mode === mode ? "selected" : ""}>${esc(adminMessage(label))}</option>`
             ).join("")}
           </select>
         </label>
-        <label>${esc(adminMessage("dateWeekOrDigest"))}
+        <label>${esc(adminMessage("version"))}
           <input id="tex-image-value" name="value" value="${esc(selector.value ?? "")}" list="tex-image-values">
         </label>
         <datalist id="tex-image-values">
-          ${[...(images.daily ?? []), ...(images.weekly ?? [])].map(value =>
+          ${[...(images.daily ?? []), ...(images.weekly ?? []), ...(images.monthly ?? [])].map(value =>
             `<option value="${esc(value)}"></option>`
           ).join("")}
         </datalist>
@@ -184,7 +197,19 @@ async function texEnvironment(){
     section(adminMessage("packagesAndFonts"),("<form id=\"tex-inventory-form\" class=\"form-grid\"><label>"+esc(adminMessage("type"))+"<select name=\"kind\"><option value=\"packages\">"+esc(adminMessage("packages"))+"</option><option value=\"fonts\">"+esc(adminMessage("fonts"))+"</option></select></label><label>"+esc(adminMessage("search"))+"<input name=\"query\" placeholder=\"tikz / Noto ...\"></label><button>"+esc(adminMessage("search"))+"</button></form><div id=\"tex-inventory-result\"></div>"));
 
   const mode=requireElement<HTMLSelectElement>(document,'#tex-image-mode'),value=requireElement<HTMLInputElement>(document,'#tex-image-value');
-  const syncImageInput=()=>{const m=mode.value;value.disabled=m==='latest';value.placeholder=m==='date'?'YYYY-MM-DD':m==='weekly'?'YYYY-Www':m==='digest'?'sha256:...':'';if(m==='latest')value.value=''};mode.onchange=syncImageInput;syncImageInput();
+  const placeholders: Record<string, string> = {
+    date: "YYYY-MM-DD",
+    weekly: "YYYY-Www",
+    monthly: "YYYY-MM",
+    digest: "sha256:...",
+  };
+  const syncImageInput = () => {
+    value.disabled = mode.value === "latest";
+    value.placeholder = placeholders[mode.value] ?? "";
+    if (value.disabled) value.value = "";
+  };
+  mode.onchange = syncImageInput;
+  syncImageInput();
   const languageSearch=requireElement<HTMLInputElement>(document,'#tex-language-search');
   if (owner) {
     const form = requireElement<HTMLFormElement>(document, "#tex-update-policy-form");
@@ -301,7 +326,23 @@ async function texEnvironment(){
     else renderTexOperation(operation);
   }
 }
-function collectTexApply(){const mode=requireElement<HTMLSelectElement>(document,'#tex-image-mode').value,raw=requireElement<HTMLInputElement>(document,'#tex-image-value').value.trim();let selector: TexSelector;if(mode==='latest')selector={mode:'latest',value:null};else if(mode==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(raw))selector={mode,value:raw};else if(mode==='weekly'&&/^\d{4}-W\d{2}$/.test(raw))selector={mode,value:raw};else if(mode==='digest'&&/^sha256:[a-f0-9]{64}$/.test(raw))selector={mode,value:raw};else throw new Error(adminMessage("invalidImageSelector"));return{selector,languages:[...document.querySelectorAll<HTMLInputElement>('input[name="tex-language"]:checked')].map(x=>x.value),rebuildIfMissing:requireElement<HTMLInputElement>(document,'#tex-rebuild-missing').checked}}
+function collectTexApply() {
+  const mode = requireElement<HTMLSelectElement>(document, "#tex-image-mode").value;
+  const value = requireElement<HTMLInputElement>(document, "#tex-image-value").value.trim();
+  const patterns: Record<string, RegExp> = {
+    date: /^\d{4}-\d{2}-\d{2}$/,
+    weekly: /^\d{4}-W\d{2}$/,
+    monthly: /^\d{4}-(0[1-9]|1[0-2])$/,
+    digest: /^sha256:[a-f0-9]{64}$/,
+  };
+  if (mode !== "latest" && !patterns[mode]?.test(value))
+    throw new Error(adminMessage("invalidImageSelector"));
+  return {
+    selector: { mode, value: mode === "latest" ? null : value },
+    languages: [...document.querySelectorAll<HTMLInputElement>('input[name="tex-language"]:checked')].map(input => input.value),
+    rebuildIfMissing: requireElement<HTMLInputElement>(document, "#tex-rebuild-missing").checked,
+  };
+}
 function texOperationPending(operation: TexOperation){return operation.status==='running'}
 function startTexOperation(operation: TexOperation,signal: AbortSignal) {
   const target=document.querySelector('#tex-operation');

@@ -1869,6 +1869,13 @@ async function startApply(body) {
 
   return startOperation("apply", async (op) => {
     const previous = state.desired;
+    const current = state.current;
+    const activeSelector = current?.periodSelector ?? current?.selector;
+    // The active Monthly Base remains usable if its registry tag moves or expires.
+    const activeBase = selector.mode === "monthly" &&
+      current?.baseRef && sameSelector(selector, activeSelector)
+      ? await inspectBase(current.baseRef)
+      : null;
     let normalAutoUpdateMode = previous.normalAutoUpdateMode;
     const followsLatest = selector.mode === "latest" &&
       (autoUpdate ?? effectiveNormalUpdateMode(previous) === "daily");
@@ -1879,20 +1886,24 @@ async function startApply(body) {
         normalAutoUpdateMode = "manual";
       if (autoUpdate === true) normalAutoUpdateMode = "daily";
     }
-    await applyRuntime(op, {
-      selector,
-      languages,
-      rebuildIfMissing: body.rebuildIfMissing !== false,
-      desired: {
-        ...previous,
+    await applyRuntime(
+      op,
+      {
         selector,
         languages,
-        normalAutoUpdateMode,
-        autoUpdate: normalAutoUpdateMode == null
-          ? followsLatest
-          : legacyAutoUpdateFlag(normalAutoUpdateMode, selector),
+        rebuildIfMissing: body.rebuildIfMissing !== false,
+        desired: {
+          ...previous,
+          selector,
+          languages,
+          normalAutoUpdateMode,
+          autoUpdate: normalAutoUpdateMode == null
+            ? followsLatest
+            : legacyAutoUpdateFlag(normalAutoUpdateMode, selector),
+        },
       },
-    });
+      activeBase,
+    );
   });
 }
 

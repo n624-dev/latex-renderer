@@ -390,6 +390,32 @@ describe("Image Manager update policy", () => {
       : `/v2/fixture/texlive/manifests/${mode === "daily" ? "latest" : "weekly-2026-W49"}`);
   });
 
+  it("applies a language change on the active Monthly Base by digest", async () => {
+    const monthly = { mode: "monthly", value: "2026-12" };
+    const pinned = { mode: "digest", value: digest };
+    const { manager, published, pulls, saved } = await managerFixture({
+      desired: {
+        ...policy.freshImageUpdatePolicy,
+        normalAutoUpdateMode: "monthly",
+        selector: { mode: "latest", value: null },
+        languages,
+      },
+    });
+    published.add("monthly-2026-12");
+    await manager.refresh();
+    expect(pulls).toEqual([digestRef]);
+
+    const changedLanguages = [...languages, "collection-langjapanese"];
+    await manager.apply({ selector: monthly, languages: changedLanguages });
+    expect(pulls).toEqual([digestRef]);
+    expect(saved().current).toMatchObject({
+      selector: pinned,
+      periodSelector: monthly,
+      baseDigest: digest,
+      languages: changedLanguages,
+    });
+  });
+
   it("keeps a midweek Latest installation when the Weekly snapshot is older", async () => {
     const { manager, fixture, published, pulls, validated, saved } =
       await managerFixture({ desired: { ...policy.freshImageUpdatePolicy } });
