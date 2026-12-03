@@ -88,8 +88,9 @@
 | `get_render_diagnostics`    | 診断一覧とページング                               |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
 | `read_render_log`           | ログの範囲読み取り                                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
 | `get_render_manifest`       | 描画のマニフェスト                                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`。Localの成果物取得は `download_render_artifacts` |
-| `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。Localは `download_render_artifacts` で直接保存                           |
+| `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。直接Remoteのみ `sourceId` と任意の `path` で単発Sourceを取得。Localは `download_render_artifacts` または `download_source` |
 | `download_render_artifacts` | ローカルにPDF・SVG・ログ・指定PNGを保存            |     ○     |       ×        |    ×    | —                                                                                             |
+| `download_source`           | 単発Sourceの原本ZIPまたは個別ファイルを保存        |     ○     |       ×        |    ×    | Local `render:read:own`。出力先の既存ファイルは保護される                                      |
 | `get_render_preview`        | 個別のページプレビュー                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。Localは成果物ダウンロードで指定ページのPNGを保存可                       |
 | `get_render_preview_pages`  | 指定ページ群のプレビュー                           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect` で所有Jobの各ページの状態を取得。PNGは `download_render_artifacts` で保存可 |
 | `get_render_preview_crop`   | ページの指定領域を拡大                             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。`compareTo` に別のJobとPDFのSHA-256を指定すると、両方から同じ物理ページ番号と正規化矩形を切り出す。Local `render:pdf:inspect` |

@@ -180,6 +180,106 @@ describe("Remote MCP HTTP server", () => {
     ).toEqual(Object.values(otherUris).sort());
   });
 
+  it("delivers owner-only one-off Source files and the exact ZIP from a failed Job", async () => {
+    const f = await createFixture();
+    const owner = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const token = issueAccessToken(f.oauth, owner.userId, "mcp:read");
+    const path = "章/ファイル e\u0301+#%.tex";
+    const bytes = Buffer.from([0x82, 0xa0, 0x00, 0x0d, 0x0a]);
+    const { id: sourceId, sha256 } = await f.renders.createSource(owner, [
+      { path: "main.tex", text: "Source download" },
+      { path, base64: bytes.toString("base64") },
+    ]);
+    const archive = await readFile(join(f.storage, "sources", sourceId, "source.zip"));
+    const tool = (args: Record<string, unknown>, access = token, app = f.app) =>
+      callTool(app, access, 2, "get_render_artifacts", args);
+    const read = (uri: string, app = f.app, access = token) => mcpWire(app, access, {
+      jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri },
+    });
+    const ownedFile = await tool({ sourceId, path });
+    const download = structuredObject(ownedFile, "sourceDownload");
+    expect(download).toMatchObject({
+      sourceId, path, filename: path.split("/").at(-1),
+      availability: "available", expiresAt: expect.any(String),
+      size: bytes.length, sha256: sha256Hex(bytes), mimeType: "application/octet-stream",
+      deliveryModes: ["mcp_resource", "protected_web_download"],
+      untrustedNamesAndPaths: true,
+    });
+    expect(contentText(ownedFile)).toContain("untrusted data");
+    expect(JSON.parse(await read(String(download.resourceUri)))).toMatchObject({
+      result: { contents: [{ blob: bytes.toString("base64"), mimeType: "application/octet-stream" }] },
+    });
+
+    const job = await f.renders.createRender(owner, { sourceId });
+    f.database.raw.prepare("UPDATE jobs SET status='failed' WHERE id=?").run(job.id);
+    const jobResult = await tool({ jobId: job.id });
+    expect(structuredObject(jobResult, "job")).toMatchObject({ id: job.id, status: "failed" });
+    const zip = structuredObject(jobResult, "sourceDownload");
+    expect(zip).toMatchObject({ sourceId, sha256, size: archive.length, mimeType: "application/zip", expiresAt: null });
+    expect(JSON.parse(await read(String(zip.resourceUri)))).toMatchObject({
+      result: { contents: [{ blob: archive.toString("base64"), mimeType: "application/zip" }] },
+    });
+
+    const other = "user_other";
+    f.database.users.insertInvitation({
+      id: other, email: "other@example.test", displayName: "Other",
+      role: "admin", createdBy: "test", timestamp: new Date().toISOString(),
+    });
+    f.database.raw.prepare("UPDATE users SET access_subject='other-subject' WHERE id=?").run(other);
+    const otherToken = issueAccessToken(f.oauth, other, "mcp:read");
+    expect(await tool({ sourceId, path }, otherToken)).toMatchObject({
+      result: { structuredContent: { error: { code: "SOURCE_NOT_FOUND" } } },
+    });
+    expect(JSON.parse(await read(String(download.resourceUri), f.app, otherToken))).toMatchObject({
+      error: { data: { code: "SOURCE_NOT_FOUND" } },
+    });
+    const renderOnly = issueAccessToken(f.oauth, owner.userId, "mcp:render");
+    expect(await tool({ sourceId, path }, renderOnly)).toMatchObject({
+      result: { structuredContent: { error: { code: "INSUFFICIENT_SCOPE" } } },
+    });
+
+    const smaller = remoteFixtureServices(f.database, f.storage, ORIGIN, undefined, 1);
+    expect(structuredObject(await tool({ sourceId, path }, token, smaller.app), "sourceDownload")).toMatchObject({
+      inlineMaxBytes: 1, deliveryModes: ["protected_web_download"],
+    });
+    expect(structuredObject(await tool({ sourceId }, token, smaller.app), "sourceDownload")).not.toHaveProperty("resourceUri");
+    expect(JSON.parse(await read(String(download.resourceUri), smaller.app))).toMatchObject({
+      error: { data: { code: "ARTIFACT_TOO_LARGE" } },
+    });
+
+    const access = fixtureAccess();
+    vi.spyOn(access, "verify").mockImplementation((assertion) => Promise.resolve({
+      provider: "cloudflare-access", issuer: ORIGIN, subject: assertion, payload: { sub: assertion },
+    }));
+    const web = createAdminApp({
+      database: f.database,
+      apiKeys: new ApiKeyService(f.database, new Map([["v1", Buffer.alloc(32, 1)]]), "v1"),
+      browserAuth: legacyTestBrowserAuth(f.database, access),
+      deploymentMode: "cloudflare", publicOrigin: ORIGIN, allowedOrigins: new Set(),
+      writeEnabled: true, storageRoot: f.storage, rendererVersion: "renderer:test",
+      maxOutputBytes: 1024 * 1024, maxQueueLength: 20, maxUserStorageBytes: 1024 * 1024,
+      minFreeStorageBytes: 1, activeTicketKid: "v1", verificationTicketKids: [],
+    });
+    const fallback = download.protectedFallback as { url: string; access: string };
+    expect(fallback.access).toBe("renderer_sign_in");
+    expect((await web.request(fallback.url)).status).toBe(401);
+    expect((await web.request(fallback.url, { headers: { "Cf-Access-Jwt-Assertion": "other-subject" } })).status).toBe(404);
+    const headers = { "Cf-Access-Jwt-Assertion": "access-subject" };
+    const response = await web.request(fallback.url, { headers });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toContain("attachment");
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+    const stale = new URL(fallback.url);
+    stale.searchParams.set("sha256", "0".repeat(64));
+    expect((await web.request(stale, { headers })).status).toBe(409);
+    f.database.raw.prepare("UPDATE sources SET status='expired' WHERE id=?").run(sourceId);
+    expect((await web.request(fallback.url, { headers })).status).toBe(410);
+    expect(JSON.parse(await read(String(download.resourceUri)))).toMatchObject({
+      error: { data: { code: "SOURCE_EXPIRED" } },
+    });
+  });
+
   it.each(["runtime", "numbered"])("keeps existing inspection records through the %s migration", async (migration) => {
     const f = await createFixture();
     const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
@@ -8111,6 +8211,7 @@ function remoteFixtureServices(
   storage: string,
   publicOrigin: string,
   resourceLimits?: Readonly<ResourceLimits>,
+  maxOutputBytes?: number,
 ) {
   const environment = join(storage, "environment");
   const oauth = new RemoteOAuthService(database, publicOrigin, RESOURCE),
@@ -8123,6 +8224,7 @@ function remoteFixtureServices(
       1024 * 1024 * 1024,
       environment,
       resourceLimits,
+      maxOutputBytes,
     ),
     app = createRemoteMcpApp({
       database,

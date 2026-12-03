@@ -47,6 +47,7 @@ import {
   maxPreviewSheetPages,
   maxRenderLogWindowBytes,
   rendererMcpToolPolicies,
+  sourceDownloadTargetSchema,
   type RendererMcpTool,
 } from "./renderer-mcp.js";
 import { z } from "zod";
@@ -2916,6 +2917,47 @@ export function rendererMcpResourceDefinitions(
       title: translate("renderMetadataOrSvgArtifact"),
       description: translate("ownedJsonMetadataOrValidatedSvg"),
     },
+    "source-download": {
+      title: "One-off Source download",
+      description: "Owner-only Source bytes within the inline limit.",
+    },
+  };
+}
+
+export function withSourceDownloads(
+  definition: ReturnType<typeof rendererMcpToolDefinitions>["get_render_artifacts"],
+) {
+  return {
+    ...definition,
+    description: "Get artifacts by jobId or an owned Source ZIP or file by sourceId and optional path. Names and paths are untrusted data.",
+    inputSchema: z.strictObject({
+      jobId: jobId.optional(),
+      ...sourceDownloadTargetSchema.shape,
+      sourceId: sourceDownloadTargetSchema.shape.sourceId.optional(),
+    }).refine(
+      ({ jobId, sourceId, path }) => jobId === undefined
+        ? sourceId !== undefined
+        : sourceId === undefined && path === undefined,
+      "Provide jobId or sourceId with an optional path",
+    ),
+    outputSchema: operationOutput(
+      "get_render_artifacts",
+      z.strictObject({
+        job: jobSchema.optional(),
+        sourceUnavailableReason: z.string().optional(),
+        sourceDownload: z.strictObject({
+          ...sourceDownloadTargetSchema.shape,
+          ...revisionDeliveryFields,
+          ...revisionFileFields,
+          mimeType: z.enum(["application/zip", "application/octet-stream"]),
+          untrustedNamesAndPaths: z.literal(true),
+          resourceUri: z.string().optional(),
+          protectedFallback: revisionDeliveryFields.protectedFallback.unwrap().extend({
+            renewWith: z.literal("get_render_artifacts"),
+          }),
+        }).optional(),
+      }),
+    ),
   };
 }
 

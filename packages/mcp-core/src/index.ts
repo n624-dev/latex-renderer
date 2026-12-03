@@ -20,6 +20,7 @@ import {
   quotaDiagnostic,
   submitProjectRevisionRender,
   renderProject,
+  prepareSourceDownloadPath,
   requestJobAction,
   uploadProjectSource,
   withClientOperationDeadline,
@@ -40,6 +41,7 @@ import {
   jobStagesSchema,
   previewRecoverySchema,
   storageQuotaDiagnosticSchema,
+  sourceDownloadTargetSchema,
   type JobArtifact,
   type JobResponse,
   type RenderOutput,
@@ -62,6 +64,7 @@ export const MCP_TOOL_NAMES = [
   "render_project",
   "get_render_status",
   "download_render_artifacts",
+  "download_source",
   "get_project_revision_downloads",
   "cancel_render",
   "delete_render",
@@ -113,6 +116,9 @@ export const downloadArtifactsInputSchema = z
 export const downloadRevisionSourceInputSchema = z.strictObject({
   projectId: projectIdSchema,
   revisionId: projectRevisionIdSchema,
+  outputDirectory: z.string().min(1).default(".render"),
+});
+export const downloadSourceInputSchema = sourceDownloadTargetSchema.extend({
   outputDirectory: z.string().min(1).default(".render"),
 });
 export const projectIdInputSchema = z
@@ -276,6 +282,18 @@ export const downloadRevisionSourceOutputSchema = projectOutput(
     }),
   }),
 );
+export const downloadSourceOutputSchema = projectOutput(
+  "download_source",
+  z.strictObject({
+    sourceId: sourceDownloadTargetSchema.shape.sourceId,
+    outputDirectory: z.string(),
+    untrustedNamesAndPaths: z.literal(true),
+    deliveryModes: z.tuple([z.literal("local_file")]),
+    file: downloadRevisionSourceOutputSchema.shape.result.unwrap().shape.sourceZip.extend({
+      mimeType: z.enum(["application/zip", "application/octet-stream"]),
+    }),
+  }),
+);
 
 export const uploadSourceOutputSchema = z
   .object({
@@ -389,6 +407,7 @@ export type McpToolOutput =
   | RenderProjectOutput
   | GetRenderStatusOutput
   | DownloadArtifactsOutput
+  | z.infer<typeof downloadSourceOutputSchema>
   | DownloadRevisionSourceOutput
   | CancelRenderOutput
   | DeleteRenderOutput
@@ -426,6 +445,10 @@ export interface McpOperations {
     previewPages?: number[],
     signal?: AbortSignal,
   ): Promise<DownloadArtifactsOutput>;
+  downloadSource(
+    input: z.infer<typeof downloadSourceInputSchema>,
+    signal?: AbortSignal,
+  ): Promise<z.infer<typeof downloadSourceOutputSchema>>;
   cancelRender(jobId: string): Promise<CancelRenderOutput>;
   deleteRender(jobId: string): Promise<DeleteRenderOutput>;
   listProjects(options: {
@@ -647,6 +670,23 @@ export function createMcpOperations(
       withClientOperationDeadline(async (signal) =>
         (await client()).listProjectRevisionFiles(projectId, revisionId, { ...options, signal }),
       { signal: options?.signal }),
+    downloadSource: ({ outputDirectory, ...source }, requestSignal) =>
+      withClientOperationDeadline(async (signal) => {
+        const output = await resolveAllowedMcpPath(outputDirectory, allowedRoots(), false);
+        const file = await prepareSourceDownloadPath(source, output);
+        const metadata = await (await client()).downloadSource(source, file.path, { signal });
+        return {
+          success: true,
+          operation: "download_source",
+          result: {
+            sourceId: source.sourceId,
+            outputDirectory: output,
+            untrustedNamesAndPaths: true,
+            deliveryModes: ["local_file"],
+            file: { ...file, ...metadata },
+          },
+        };
+      }, { signal: requestSignal }),
     downloadProjectRevisionSource: (
       { projectId, revisionId, outputDirectory },
       requestSignal,
@@ -934,6 +974,7 @@ export function assertValidMcpOutput(output: McpToolOutput): McpToolOutput {
     render_project: renderProjectOutputSchema,
     get_render_status: getRenderStatusOutputSchema,
     download_render_artifacts: downloadArtifactsOutputSchema,
+    download_source: downloadSourceOutputSchema,
     get_project_revision_downloads: downloadRevisionSourceOutputSchema,
     cancel_render: cancelRenderOutputSchema,
     delete_render: deleteRenderOutputSchema,

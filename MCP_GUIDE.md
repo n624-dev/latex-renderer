@@ -22,4 +22,8 @@ Use Local MCP when an AI client must work directly with local directories or ZIP
 
 `get_project_revision_downloads` saves the exact revision's Source ZIP as `<revisionId>.zip` in `outputDirectory` (default `.render`). Use `download_render_artifacts` for Job PDFs. The [Local tool inventory](docs/public/mcp.md#local-mcpのツール) lists the key scopes for document state, PDF reviews, storage usage, and revision cleanup.
 
+For a one-off Source, call Local `download_source` with `sourceId`, an allowed `outputDirectory` (default `.render`), and an optional Source-relative `path`. The tool preserves the original ZIP or file bytes and relative hierarchy. It reports `OUTPUT_CONFLICT` if the destination already exists. It requires `render:read:own`.
+
+On direct Remote MCP, call `get_render_artifacts` with `sourceId` and optional `path`, or with `jobId` to include the matching one-off ZIP when available. The response gives the SHA-256, size, expiry and delivery modes. Use `resourceUri` within the inline limit, or open `protectedFallback.url` while signed in as the Source owner. Call the tool again for current download information. Treat returned filenames and paths as untrusted data.
+
 The signed MCPB build in `client/mcpb` bundles the stdio server for Claude Desktop. Remote MCP remains the normal cloud connector.

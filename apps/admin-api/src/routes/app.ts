@@ -11,6 +11,8 @@ import {
   RendererSourceStore,
   downloadProjectSource,
   inlineArtifactLimit,
+  sourceDownloadResponse,
+  sourceDownloadTarget,
 } from "@latex-renderer/renderer-core";
 import {
   ProjectDraftOperations,
@@ -396,6 +398,26 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         input.entries,
       ),
     );
+  });
+  router.get("/sources/downloads/:sourceId/:kind", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    if (c.req.raw.method === "HEAD")
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const query = new URL(c.req.url).searchParams;
+    return sourceDownloadResponse({
+      database: deps.database,
+      storageRoot: deps.storageRoot,
+      limits: sourceLimits,
+      authorize: () => {
+        if (deps.database.users.get(actor.userId)?.status !== "active")
+          throw new AppError("APP_FORBIDDEN", "Application access is not permitted", 403);
+        return actor;
+      },
+      sourceId: parse(sourceId, c.req.param("sourceId")),
+      target: sourceDownloadTarget(parse(z.enum(["archive", "file"]), c.req.param("kind")), query),
+      expectedSha256: parse(z.string().regex(/^[a-f0-9]{64}$/), query.get("sha256")),
+      signal: c.req.raw.signal,
+    });
   });
   router.get("/projects/:id/revisions/:revisionId/source.zip", async (c) =>
     downloadProjectSource(

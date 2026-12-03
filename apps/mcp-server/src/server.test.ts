@@ -1,4 +1,4 @@
-import { mkdir, readFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -109,6 +109,17 @@ const operations: McpOperations = {
         },
       },
     }),
+  downloadSource: () => Promise.resolve({
+    success: true,
+    operation: "download_source",
+    result: {
+      sourceId,
+      outputDirectory: ".render",
+      untrustedNamesAndPaths: true,
+      deliveryModes: ["local_file"],
+      file: { path: `.render/${sourceId}.zip`, filename: `${sourceId}.zip`, mimeType: "application/zip", size: 10, sha256: "e".repeat(64) },
+    },
+  }),
   cancelRender: () =>
     Promise.resolve({
       success: true,
@@ -978,6 +989,70 @@ describe("local MCP v2", () => {
     }
   });
 
+  it("saves a one-off Source ZIP and nested binary files without overwriting", async () => {
+    const root = await mkdtemp(join(tmpdir(), "local-mcp-source-download-"));
+    const client = new RendererClient("https://renderer.example.test", secret);
+    const connection = await connect(createMcpOperations({
+      allowedRoots: [root],
+      clientFactory: () => Promise.resolve(client),
+    }));
+    const outputDirectory = join(root, "output");
+    const part = "章/図+#%.png";
+    const archive = Buffer.from("504b0506000000000000000000000000000000000000", "hex");
+    const binary = Buffer.from([0x82, 0xff, 0x00, 0x0d, 0x0a]);
+    const response = (bytes: Buffer, mimeType: string, expected = bytes) => new Response(new Uint8Array(bytes), {
+      headers: {
+        "Content-Type": mimeType,
+        "X-Source-Download-Size": String(expected.length),
+        "Content-Digest": `sha-256=:${Buffer.from(sha256Hex(expected), "hex").toString("base64")}:`,
+      },
+    });
+    const call = (args: Record<string, unknown> = {}) => connection.request("tools/call", {
+      name: "download_source",
+      arguments: { sourceId, outputDirectory, ...args },
+    });
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const error = (code: string) => ({ isError: true, structuredContent: { error: { code } } });
+    try {
+      await expect(call({ outputDirectory: tmpdir() })).resolves.toMatchObject(error("OUTSIDE_ALLOWED_ROOT"));
+      await expect(call({ path: "../outside.tex" })).resolves.toMatchObject(error("ZIP_DOT_PATH"));
+      await mkdir(outputDirectory);
+      await symlink(root, join(outputDirectory, "link"), "dir");
+      await expect(call({ path: "link/file.tex" })).resolves.toMatchObject(error("UNSAFE_OUTPUT_DIRECTORY"));
+      expect(fetch).not.toHaveBeenCalled();
+
+      fetch.mockResolvedValueOnce(response(archive, "application/zip"));
+      await expect(call()).resolves.toMatchObject({ structuredContent: {
+        result: { untrustedNamesAndPaths: true, deliveryModes: ["local_file"], file: { sha256: sha256Hex(archive) } },
+      } });
+      await expect(readFile(join(outputDirectory, `${sourceId}.zip`))).resolves.toEqual(archive);
+
+      const mime = "application/octet-stream";
+      fetch.mockResolvedValueOnce(response(Buffer.alloc(binary.length), mime, binary));
+      await expect(call({ path: part })).resolves.toMatchObject(error("ARTIFACT_INTEGRITY_MISMATCH"));
+      await expect(readdir(join(outputDirectory, "章"))).resolves.toEqual([]);
+      fetch.mockImplementation(() => Promise.resolve(response(binary, mime)));
+      const results = await Promise.all([call({ path: part }), call({ path: part })]);
+      const failure = results.findIndex((result) => asRecord(result).isError === true);
+      expect(results[failure]).toMatchObject(error("OUTPUT_CONFLICT"));
+      expect(results[1 - failure]).toMatchObject({ structuredContent: { success: true } });
+      const url = fetch.mock.lastCall?.[0];
+      expect(url).toBeInstanceOf(URL);
+      if (!(url instanceof URL)) throw new Error("Expected a download URL");
+      expect(url.pathname).toBe(`/api/v1/sources/downloads/${sourceId}/file`);
+      expect(url.searchParams.get("path")).toBe(part);
+      await expect(readFile(join(outputDirectory, part))).resolves.toEqual(binary);
+      await expect(readdir(join(outputDirectory, "章"))).resolves.toEqual(["図+#%.png"]);
+      fetch.mockResolvedValueOnce(response(Buffer.alloc(binary.length), mime));
+      await expect(call({ path: part })).resolves.toMatchObject(error("OUTPUT_CONFLICT"));
+      await expect(readFile(join(outputDirectory, part))).resolves.toEqual(binary);
+    } finally {
+      fetch.mockRestore();
+      await connection.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("saves a verified revision ZIP under an allowed root and preserves it on corruption", async () => {
     const root = await mkdtemp(join(tmpdir(), "local-mcp-revision-download-"));
     const client = new RendererClient("https://renderer.example.test", secret);
@@ -1517,6 +1592,7 @@ describe("local MCP v2", () => {
       render_project: { directory: "/tmp/project", entrypoint: "main.tex" },
       get_render_status: { jobId },
       download_render_artifacts: { jobId, outputDirectory: "/tmp/output" },
+      download_source: { sourceId },
       get_project_revision_downloads: { projectId, revisionId },
       cancel_render: { jobId },
       delete_render: { jobId },

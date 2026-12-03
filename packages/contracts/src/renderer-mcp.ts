@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 // The scopes below are the individual grants used by the renderer.
 // The direct connection also accepts its existing legacy "mcp" grant.
 export const rendererMcpScopes = [
@@ -373,7 +375,17 @@ export const rendererMcpResourceUris = {
   "compile-log": "latex-renderer://jobs/{jobId}/build.log",
   "render-preview": "latex-renderer://jobs/{jobId}/preview/{page}",
   "render-metadata-artifact": "latex-renderer://jobs/{jobId}/artifact/{name}",
+  "source-archive": "latex-renderer://sources/{sourceId}/archive/{sha256}",
+  "source-file": "latex-renderer://sources/{sourceId}/file/{sha256}{?path}",
 } as const;
+
+export const sourceDownloadIdSchema = z.string().regex(/^source_[a-f0-9]{32}$/);
+export const sourceDownloadPathSchema = z.string().min(1).max(2_560);
+export const sourceDownloadTargetSchema = z.strictObject({
+  sourceId: sourceDownloadIdSchema,
+  path: sourceDownloadPathSchema.optional(),
+});
+export type SourceDownloadTarget = z.infer<typeof sourceDownloadTargetSchema>;
 
 export const authoringTopics = [
   "overview",

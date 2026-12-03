@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { lstat, rename, rm } from "node:fs/promises";
+import { link, lstat, realpath, rename, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -22,6 +23,7 @@ import {
   attachProjectRevisionResponseSchema,
   sourceRenderResponseSchema,
   sourceLimitsSchema,
+  sourceDownloadTargetSchema,
   sourceTicketResponseSchema,
   ticketResponseSchema,
   storageQuotaDiagnosticSchema,
@@ -513,6 +515,42 @@ export class RendererClient {
     );
     return { size, sha256 };
   }
+  async downloadSource(
+    target: z.input<typeof sourceDownloadTargetSchema>,
+    destination: string,
+    options: RendererRequestOptions = {},
+  ) {
+    const { sourceId, path } = sourceDownloadTargetSchema.parse(target);
+    const url = new URL(
+      `${PUBLIC_API_PREFIX}/sources/downloads/${sourceId}/${path === undefined ? "archive" : "file"}`,
+      this.#baseUrl,
+    );
+    if (path !== undefined) url.searchParams.set("path", path);
+    const mimeType: "application/zip" | "application/octet-stream" =
+      path === undefined ? "application/zip" : "application/octet-stream";
+    const response = await fetch(url, {
+      headers: noStoreRequestHeaders(this.headers()),
+      cache: "no-store",
+      redirect: "error",
+      signal: options.signal ?? null,
+    });
+    if (!response.ok) await throwResponse(response);
+    const length = response.headers.get("X-Source-Download-Size") ?? "";
+    const size = Number(length);
+    const digest = /^sha-256=:([A-Za-z0-9+/]{43}=):$/.exec(
+      response.headers.get("Content-Digest") ?? "",
+    )?.[1];
+    if (
+      response.status !== 200 || response.headers.get("Content-Type") !== mimeType ||
+      !/^\d+$/.test(length) || !Number.isSafeInteger(size) || digest === undefined
+    ) {
+      await response.body?.cancel();
+      throw new AppError("INVALID_ARTIFACT_METADATA", "Source size and SHA-256 are required", 502);
+    }
+    const sha256 = Buffer.from(digest, "base64").toString("hex");
+    await this.#saveDownload(response, destination, { size, sha256 }, options.signal, true);
+    return { size, sha256, mimeType };
+  }
   async getProjectRevisionFile(
     projectId: string,
     revisionId: string,
@@ -869,16 +907,23 @@ export class RendererClient {
     destination: string,
     expected: { size: number; sha256: string },
     signal: AbortSignal | undefined,
+    exclusive = false,
   ): Promise<void> {
     if (response.body === null)
       throw new AppError("EMPTY_DOWNLOAD", "Artifact response body is empty");
-    const temporary = `${destination}.part-${randomUUID()}`;
+    const directory = dirname(destination);
+    const temporary = exclusive
+      ? join(directory, `.source-${randomUUID()}.part`)
+      : `${destination}.part-${randomUUID()}`;
     try {
+      if (exclusive && await realpath(directory) !== resolve(directory))
+        throw new AppError("UNSAFE_OUTPUT_DIRECTORY", "Source output directory changed", 400);
       const existing = await lstat(destination).catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT")
           return undefined;
         throw error;
       });
+      if (exclusive && existing !== undefined) throw sourceOutputConflict();
       if (
         existing !== undefined &&
         (existing.isSymbolicLink() ||
@@ -921,6 +966,17 @@ export class RendererClient {
           "Download size or SHA-256 does not match its metadata",
           502,
         );
+      if (exclusive) {
+        if (await realpath(directory) !== resolve(directory))
+          throw new AppError("UNSAFE_OUTPUT_DIRECTORY", "Source output directory changed", 400);
+        signal?.throwIfAborted();
+        await link(temporary, destination).catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException).code === "EEXIST") throw sourceOutputConflict();
+          throw error;
+        });
+        await rm(temporary, { force: true });
+        return;
+      }
       const current = await lstat(destination).catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT")
           return undefined;
@@ -955,6 +1011,9 @@ export class RendererClient {
       ...extra,
     };
   }
+}
+function sourceOutputConflict(): AppError {
+  return new AppError("OUTPUT_CONFLICT", "The Source destination already exists", 409);
 }
 export interface RendererRequestOptions {
   readonly signal?: AbortSignal | undefined;

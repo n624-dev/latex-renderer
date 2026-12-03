@@ -37,7 +37,9 @@ import {
   renderRecoverySchema,
   structuredErrorsSchema,
   storageQuotaDiagnosticSchema,
+  sourceDownloadTargetSchema,
   type RenderRecovery,
+  type SourceDownloadTarget,
   type StructuredErrors,
 } from "@latex-renderer/contracts";
 import {
@@ -75,6 +77,27 @@ export { ensureSecureDirectory } from "./output-safety.js";
 export { shouldExcludeProjectPath } from "./project-files.js";
 export { openLocalTarget } from "./open-local-target.js";
 export { withClientOperationDeadline };
+
+export async function prepareSourceDownloadPath(
+  source: SourceDownloadTarget,
+  outputDirectory: string,
+) {
+  const { sourceId, path } = sourceDownloadTargetSchema.parse(source);
+  if (path !== undefined && (
+    validateSourceFilePath(path) !== path ||
+    (process.platform === "win32" && /[<>:"|?*]/.test(path))
+  ))
+    throw new AppError("INVALID_SOURCE_PATH", "Source path cannot be saved as supplied", 422);
+  const parts = (path ?? `${sourceId}.zip`).split("/");
+  const filename = parts[parts.length - 1] ?? "";
+  let directory = outputDirectory;
+  await ensureSecureDirectory(directory);
+  for (const part of parts.slice(0, -1)) {
+    directory = join(directory, part);
+    await ensureSecureDirectory(directory);
+  }
+  return { filename, path: join(directory, filename) };
+}
 export {
   renderEngineSchema,
   renderIdempotencyKeyPattern,

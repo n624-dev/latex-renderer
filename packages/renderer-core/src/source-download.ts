@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import { addAbortSignal, type Readable } from "node:stream";
+import { addAbortSignal, Readable } from "node:stream";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
   protectDownloadLeases,
@@ -19,19 +19,65 @@ interface SourceDownloadOwner {
   serviceAccountId?: string;
 }
 
+export function sourceDownloadTarget(
+  kind: "archive" | "file",
+  query: URLSearchParams,
+) {
+  if (kind === "archive") return { kind } as const;
+  const paths = query.getAll("path");
+  const path = paths[0];
+  if (paths.length !== 1 || !path)
+    throw new AppError("INVALID_SOURCE_PATH", "One Source file path is required", 400);
+  return { kind, path } as const;
+}
+
+export async function sourceDownloadResponse(
+  input: Parameters<typeof openSourceDownload>[0],
+) {
+  const { stream, filename, size, sha256, mimeType } =
+    await openSourceDownload(input);
+  const encoded = encodeURIComponent(filename).replace(/[!'()*]/g, (char) =>
+    `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  const fallback = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const body = Readable.toWeb(stream, {
+    strategy: {
+      highWaterMark: stream.readableHighWaterMark,
+      size: (chunk: Buffer) => chunk.byteLength,
+    },
+  }) as ReadableStream<Uint8Array>;
+  return new Response(body, {
+    headers: {
+      "Content-Type": mimeType,
+      "Content-Length": String(size),
+      "X-Source-Download-Size": String(size),
+      "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+      "Content-Digest": `sha-256=:${Buffer.from(sha256, "hex").toString("base64")}:`,
+      ETag: `"${sha256}"`,
+      "Cache-Control": "private, no-store",
+      "X-Accel-Buffering": "no",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 export async function openSourceDownload(input: {
   database: RendererDatabase;
   storageRoot: string;
   limits: ResourceLimits;
   authorize: () => SourceDownloadOwner;
   sourceId: string;
-  target: { kind: "archive" } | { kind: "file"; path: string };
+  target: ReturnType<typeof sourceDownloadTarget>;
   signal: AbortSignal;
+  expectedSha256?: string;
+  inlineMaxBytes?: number;
 }): Promise<{
   stream: Readable;
   filename: string;
   size: number;
   sha256: string;
+  mimeType: "application/zip" | "application/octet-stream";
+  expiresAt: string | null;
 }> {
   const { database, storageRoot, sourceId, limits, target } = input;
   const sources = database.sources;
@@ -50,6 +96,14 @@ export async function openSourceDownload(input: {
       "Source download protection was lost",
       503,
     );
+  const checkInlineSize = (size: number) => {
+    if (input.inlineMaxBytes !== undefined && size > input.inlineMaxBytes)
+      throw new AppError(
+        "ARTIFACT_TOO_LARGE",
+        "Source exceeds the MCP inline resource limit. Use the protected download link.",
+        413,
+      );
+  };
   const authorizeSource = () => {
     const owner = input.authorize();
     const source = sources.getOwned(
@@ -101,6 +155,7 @@ export async function openSourceDownload(input: {
         "Source archive exceeds the configured size limit",
         422,
       );
+    if (target.kind === "archive") checkInlineSize(source.size);
     sources.createLease(
       leaseId,
       source,
@@ -152,6 +207,7 @@ export async function openSourceDownload(input: {
         maxNameLength: 200,
       });
       size = entry.size;
+      checkInlineSize(size);
       const hash = createHash("sha256");
       let bytes = 0;
       for await (const chunk of addAbortSignal(
@@ -165,6 +221,12 @@ export async function openSourceDownload(input: {
       if (bytes !== size) throw unavailable();
       sha256 = hash.digest("hex");
     }
+    if (input.expectedSha256 !== undefined && input.expectedSha256 !== sha256)
+      throw new AppError(
+        "SOURCE_DOWNLOAD_STALE",
+        "Source digest changed. Request new download information.",
+        409,
+      );
     const stream =
       entry === undefined
         ? file.createReadStream({ start: 0, end: size - 1 })
@@ -198,6 +260,8 @@ export async function openSourceDownload(input: {
         filename: path?.split("/").at(-1) ?? `${source.id}.zip`,
         size,
         sha256,
+        mimeType: path === undefined ? "application/zip" : "application/octet-stream",
+        expiresAt: sources.isRetained(source.id) ? null : current.expires_at,
       };
     } catch (error) {
       stream.destroy();
