@@ -31,6 +31,7 @@ import { recordFailure } from "../../apps/renderer-worker/src/failure.js";
 import type { WorkerConfig } from "../../apps/renderer-worker/src/config.js";
 import type { diagnosticWriter } from "../../deploy/scripts/service-diagnostics.mjs";
 import * as docker from "../../apps/renderer-worker/src/docker.js";
+import { applyMigrationsThrough } from "../fixtures/database-migrations.js";
 
 export const realPipelineImage = process.env.SOURCE_PIPELINE_RENDERER_IMAGE;
 if (
@@ -60,6 +61,7 @@ export async function sourcePipelineFixture(
     sourceLimitDiscoveryStatus?: 404 | 405 | 503;
     dropGatewayReply?: (request: Request, status: number) => boolean;
     compileLog?: string;
+    schemaVersion?: number;
   } = {},
 ) {
   // All consumers must see the same instance limits, not only the MCP producer.
@@ -117,7 +119,8 @@ export async function sourcePipelineFixture(
       assert.equal(realPipelineImage, undefined);
       await writeFile(compileLogPath, options.compileLog);
     }
-    database.migrate();
+    if (options.schemaVersion === undefined) database.migrate();
+    else applyMigrationsThrough(database, options.schemaVersion);
     const storage = join(root, "storage");
     await mkdir(storage);
     const timestamp = new Date().toISOString();
@@ -514,6 +517,7 @@ export async function sourcePipelineFixture(
       root,
       config,
       database,
+      apiKeys,
       storage,
       origin,
       rendererOrigin,

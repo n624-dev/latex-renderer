@@ -35,6 +35,10 @@ paths:
         Requires a render API key with render:read:own and Source ownership.
         Eligible ready Sources can be downloaded without a Job. Eligibility is
         recorded at creation. Sources created by Project edits or saves use the Project routes.
+        The MCP create_source response can include the optional Source field
+        downloadUnavailableReason with value legacy_origin when the owner's storage quota
+        prevents storing a downloadable copy of a matching Source with unknown origin.
+        That Source can still be rendered. Both one-off download routes return 404 for it.
       security: [{ renderApiKey: [] }]
       responses:
         "200":
@@ -54,7 +58,9 @@ paths:
       - { $ref: "#/components/parameters/SourceId" }
     get:
       summary: Download the original bytes of one file from a one-off Source
-      description: Requires a render API key with render:read:own and ownership of a Source eligible for one-off downloads.
+      description: >-
+        Requires a render API key with render:read:own and ownership of a Source eligible for one-off downloads.
+        Returns 404 for a Source returned by MCP create_source with downloadUnavailableReason set to legacy_origin.
       security: [{ renderApiKey: [] }]
       parameters:
         - in: query

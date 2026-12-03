@@ -53,7 +53,11 @@ export class ApiKeyService {
     };
   }
 
-  authenticate(token: string, requiredScope?: string): AuthenticatedServiceAccount {
+  authenticate(
+    token: string,
+    requiredScope?: string,
+    { recordUsage = true }: { recordUsage?: boolean } = {},
+  ): AuthenticatedServiceAccount {
     const parsed = /^(lrk|lra)_([a-f0-9]{32})_([A-Za-z0-9_-]{43})$/.exec(token);
     if (parsed === null) throw new AppError("INVALID_API_KEY", "API key is invalid", 401);
     const credentialPrefix = String(parsed[1]);
@@ -86,7 +90,8 @@ export class ApiKeyService {
     if (requiredScope !== undefined && !scopes.includes(requiredScope) && !scopes.includes("admin:*")) {
       throw new AppError("INSUFFICIENT_SCOPE", "API key lacks the required scope", 403);
     }
-    this.database.raw.prepare("UPDATE api_keys SET last_used_at=? WHERE id=?").run(nowIso(), row.id);
+    if (recordUsage)
+      this.database.raw.prepare("UPDATE api_keys SET last_used_at=? WHERE id=?").run(nowIso(), row.id);
     return {
       apiKeyId: row.id,
       serviceAccountId: row.service_account_id,
