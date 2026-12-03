@@ -20,7 +20,7 @@ import {
   quotaDiagnostic,
   submitProjectRevisionRender,
   renderProject,
-  prepareSourceDownloadPath,
+  withSourceDownloadDestination,
   requestJobAction,
   uploadProjectSource,
   withClientOperationDeadline,
@@ -498,7 +498,8 @@ export interface McpOperationsOptions {
 export function createMcpOperations(
   options: McpOperationsOptions = {},
 ): McpOperations {
-  const allowedRoots = lazyAllowedRoots(options.allowedRoots);
+  const roots = lazyAllowedRoots(options.allowedRoots);
+  const allowedRoots = async () => (await roots()).map(({ canonical }) => canonical);
   const { renderTimeoutMs } = options;
   const client =
     options.clientFactory ??
@@ -672,20 +673,21 @@ export function createMcpOperations(
       { signal: options?.signal }),
     downloadSource: ({ outputDirectory, ...source }, requestSignal) =>
       withClientOperationDeadline(async (signal) => {
-        const output = await resolveAllowedMcpPath(outputDirectory, allowedRoots(), false);
-        const file = await prepareSourceDownloadPath(source, output);
-        const metadata = await (await client()).downloadSource(source, file.path, { signal });
-        return {
-          success: true,
-          operation: "download_source",
-          result: {
-            sourceId: source.sourceId,
-            outputDirectory: output,
-            untrustedNamesAndPaths: true,
-            deliveryModes: ["local_file"],
-            file: { ...file, ...metadata },
-          },
-        };
+        const { root, output } = sourceDownloadOutput(outputDirectory, await roots());
+        return withSourceDownloadDestination(source, root, output, signal, async ({ path, filename, save }) => {
+          const metadata = await (await client()).downloadSource(source, save, { signal });
+          return {
+            success: true,
+            operation: "download_source",
+            result: {
+              sourceId: source.sourceId,
+              outputDirectory: output,
+              untrustedNamesAndPaths: true,
+              deliveryModes: ["local_file"],
+              file: { path, filename, ...metadata },
+            },
+          };
+        });
       }, { signal: requestSignal }),
     downloadProjectRevisionSource: (
       { projectId, revisionId, outputDirectory },
@@ -894,9 +896,12 @@ function summarizeLocalArtifacts(
   };
 }
 
-function resolveAllowedRoots(
-  configured: readonly string[] | undefined,
-): Promise<string[]> {
+interface AllowedRoot {
+  configured: string;
+  canonical: string;
+}
+
+function resolveAllowedRoots(configured: readonly string[] | undefined): Promise<AllowedRoot[]> {
   const roots =
     configured ??
     (process.env.LATEX_RENDER_ALLOWED_ROOTS ?? "")
@@ -904,14 +909,28 @@ function resolveAllowedRoots(
       .map((value) => value.trim())
       .filter((value) => value !== "");
   const selected = roots.length === 0 ? [process.cwd()] : roots;
-  return Promise.all(selected.map((root) => realpath(resolve(root))));
+  return Promise.all(selected.map(async (root) => {
+    const configured = resolve(root);
+    return { configured, canonical: await realpath(configured) };
+  }));
 }
 
 function lazyAllowedRoots(
   configured: readonly string[] | undefined,
-): () => Promise<readonly string[]> {
-  let result: Promise<readonly string[]> | undefined;
+): () => Promise<readonly AllowedRoot[]> {
+  let result: Promise<readonly AllowedRoot[]> | undefined;
   return () => (result ??= resolveAllowedRoots(configured));
+}
+
+function sourceDownloadOutput(value: string, roots: readonly AllowedRoot[]) {
+  const requested = resolve(value);
+  const match = roots.flatMap(({ configured, canonical }) =>
+    [configured, canonical].filter((alias) => containsPath(alias, requested))
+      .map((alias) => ({ alias, canonical })),
+  ).sort((a, b) => b.alias.length - a.alias.length)[0];
+  if (match === undefined)
+    throw new AppError("OUTSIDE_ALLOWED_ROOT", "Local MCP path is outside LATEX_RENDER_ALLOWED_ROOTS", 403);
+  return { root: match.canonical, output: resolve(match.canonical, relative(match.alias, requested)) };
 }
 
 export async function resolveAllowedMcpPath(

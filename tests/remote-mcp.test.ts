@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import {
   cp,
@@ -185,10 +185,12 @@ describe("Remote MCP HTTP server", () => {
     const owner = { userId: "user_test", scopes: ["mcp:render"] as const };
     const token = issueAccessToken(f.oauth, owner.userId, "mcp:read");
     const path = "章/ファイル e\u0301+#%.tex";
+    const longPath = `${("章".repeat(84) + "/").repeat(9)}main.tex`;
     const bytes = Buffer.from([0x82, 0xa0, 0x00, 0x0d, 0x0a]);
     const { id: sourceId, sha256 } = await f.renders.createSource(owner, [
       { path: "main.tex", text: "Source download" },
       { path, base64: bytes.toString("base64") },
+      { path: longPath, text: "Long encoded delivery URLs" },
     ]);
     const archive = await readFile(join(f.storage, "sources", sourceId, "source.zip"));
     const tool = (args: Record<string, unknown>, access = token, app = f.app) =>
@@ -208,6 +210,21 @@ describe("Remote MCP HTTP server", () => {
       untrustedNamesAndPaths: true,
     });
     expect(contentText(ownedFile)).toContain("untrusted data");
+    const longDownload = { sourceId, path: longPath };
+    const modern = await callTool(f.app, token, 2, "get_render_artifacts", longDownload, "2025-06-18");
+    const { resourceUri, protectedFallback } = structuredObject(modern, "sourceDownload");
+    const { url: protectedUrl } = protectedFallback as { url: string };
+    const legacy = await callTool(f.app, token, 2, "get_render_artifacts", longDownload, "2025-03-26");
+    const noVersion = await callTool(f.app, token, 2, "get_render_artifacts", longDownload);
+    for (const reply of [modern, legacy, noVersion]) {
+      expect(contentText(reply)).toContain(`Protected download URL (Renderer owner sign-in required): ${JSON.stringify(protectedUrl)}`);
+      expect(contentText(reply)).toContain(`MCP resource URI: ${JSON.stringify(resourceUri)}`);
+      const links = reply === modern ? [
+        { type: "resource_link", uri: resourceUri },
+        { type: "resource_link", uri: protectedUrl },
+      ] : [];
+      expect(reply.result.content).toMatchObject([{ type: "text" }, ...links]);
+    }
     expect(JSON.parse(await read(String(download.resourceUri)))).toMatchObject({
       result: { contents: [{ blob: bytes.toString("base64"), mimeType: "application/octet-stream" }] },
     });
@@ -255,15 +272,7 @@ describe("Remote MCP HTTP server", () => {
     vi.spyOn(access, "verify").mockImplementation((assertion) => Promise.resolve({
       provider: "cloudflare-access", issuer: ORIGIN, subject: assertion, payload: { sub: assertion },
     }));
-    const web = createAdminApp({
-      database: f.database,
-      apiKeys: new ApiKeyService(f.database, new Map([["v1", Buffer.alloc(32, 1)]]), "v1"),
-      browserAuth: legacyTestBrowserAuth(f.database, access),
-      deploymentMode: "cloudflare", publicOrigin: ORIGIN, allowedOrigins: new Set(),
-      writeEnabled: true, storageRoot: f.storage, rendererVersion: "renderer:test",
-      maxOutputBytes: 1024 * 1024, maxQueueLength: 20, maxUserStorageBytes: 1024 * 1024,
-      minFreeStorageBytes: 1, activeTicketKid: "v1", verificationTicketKids: [],
-    });
+    const web = protectedSourceWeb(f, access);
     const fallback = download.protectedFallback as { url: string; access: string };
     expect(fallback.access).toBe("renderer_sign_in");
     expect((await web.request(fallback.url)).status).toBe(401);
@@ -282,6 +291,65 @@ describe("Remote MCP HTTP server", () => {
     expect(JSON.parse(await read(String(download.resourceUri)))).toMatchObject({
       error: { data: { code: "SOURCE_EXPIRED" } },
     });
+  });
+
+  it("preserves Job artifacts when optional Source I/O fails and propagates cancellation", async () => {
+    const f = await createFixture();
+    const owner = { userId: "user_test", scopes: ["mcp:read", "mcp:render"] as const };
+    const { id: sourceId } = await f.renders.createSource(owner, [{ path: "main.tex", text: "Source I/O" }]);
+    const job = await f.renders.createRender(owner, { sourceId });
+    const denied = Object.assign(new Error("private storage path"), { code: "EACCES" });
+    const delivery = vi.spyOn(f.renders, "sourceDelivery").mockRejectedValueOnce(denied);
+    const reply = await callTool(f.app, issueAccessToken(f.oauth), 1, "get_render_artifacts", { jobId: job.id });
+    expect(structuredResult(reply)).toMatchObject({
+      job: { id: job.id, sourceId }, sourceUnavailableReason: "SOURCE_ARCHIVE_UNAVAILABLE",
+    });
+    expect(contentText(reply)).not.toContain(denied.message);
+    const controller = new AbortController();
+    const reason = new Error("request cancelled");
+    delivery.mockImplementationOnce(() => {
+      controller.abort(reason);
+      return Promise.reject(denied);
+    });
+    await expect(f.renders.jobArtifactDownloads(owner, job.id, controller.signal)).rejects.toBe(reason);
+  });
+
+  it.each(["browser disconnect", "lease loss"])("releases protected Source downloads promptly on %s", async (interruption) => {
+    if (interruption === "lease loss") vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const f = await createFixture();
+    const owner = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const { id: sourceId } = await f.renders.createSource(owner, [
+      { path: "main.tex", text: "Interruptible download" },
+      { path: "data.png", base64: randomBytes(512 * 1024).toString("base64") },
+    ]);
+    const token = issueAccessToken(f.oauth, owner.userId, "mcp:read");
+    const target = interruption === "browser disconnect" ? { sourceId, path: "data.png" } : { sourceId };
+    const reply = await callTool(f.app, token, 1, "get_render_artifacts", target);
+    const { url } = structuredObject(reply, "sourceDownload").protectedFallback as { url: string };
+    const controller = new AbortController();
+    const response = await protectedSourceWeb(f).request(url, {
+      headers: { "Cf-Access-Jwt-Assertion": "access-subject" }, signal: controller.signal,
+    });
+    expect(response.status).toBe(200);
+    if (response.body === null) throw new Error("Expected a protected response body");
+    const reader = response.body.getReader();
+    try {
+      expect((await reader.read()).done).toBe(false);
+      const releases = f.database.raw.prepare("SELECT COUNT(*) AS count FROM source_download_leases WHERE source_id=?");
+      expect(releases.get(sourceId)).toEqual({ count: 1 });
+      const rejected = expect(reader.closed).rejects.toMatchObject({ name: "AbortError" });
+      if (interruption === "browser disconnect") {
+        controller.abort();
+      } else {
+        f.database.raw.prepare("UPDATE source_download_leases SET expires_at=? WHERE source_id=?")
+          .run("2000-01-01T00:00:00.000Z", sourceId);
+        await vi.advanceTimersByTimeAsync(30_000);
+      }
+      await rejected;
+      await vi.waitFor(() => expect(releases.get(sourceId)).toEqual({ count: 0 }));
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
   });
 
   it.each(["runtime", "numbered"])("keeps existing inspection records through the %s migration", async (migration) => {
@@ -8208,6 +8276,18 @@ function fixtureAccess(): AccessJwtVerifier {
         payload: { sub: "access-subject" },
       }),
   } as unknown as AccessJwtVerifier;
+}
+
+function protectedSourceWeb(f: Awaited<ReturnType<typeof createFixture>>, access = fixtureAccess()) {
+  return createAdminApp({
+    database: f.database,
+    apiKeys: new ApiKeyService(f.database, new Map([["v1", Buffer.alloc(32, 1)]]), "v1"),
+    browserAuth: legacyTestBrowserAuth(f.database, access),
+    deploymentMode: "cloudflare", publicOrigin: ORIGIN, allowedOrigins: new Set(),
+    writeEnabled: true, storageRoot: f.storage, rendererVersion: "renderer:test",
+    maxOutputBytes: 1024 * 1024, maxQueueLength: 20, maxUserStorageBytes: 1024 * 1024,
+    minFreeStorageBytes: 1, activeTicketKid: "v1", verificationTicketKids: [],
+  });
 }
 
 function remoteFixtureServices(

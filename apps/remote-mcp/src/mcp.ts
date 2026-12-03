@@ -10,6 +10,7 @@ import type { RendererMcpTranslate } from "@latex-renderer/contracts/renderer-mc
 import {
   McpServer,
   createMcpHandler,
+  DEFAULT_NEGOTIATED_PROTOCOL_VERSION,
   type AuthInfo,
   type McpHttpHandler,
   type ServerContext,
@@ -73,6 +74,9 @@ export function createRemoteMcpHandler(
       const translate: RendererMcpTranslate = (key, values) =>
         mcpText(locale, key, values);
       const relayed = context.authInfo?.extra?.relay === true;
+      const protocolVersion = context.requestInfo?.headers.get("MCP-Protocol-Version") ??
+        DEFAULT_NEGOTIATED_PROTOCOL_VERSION;
+      const supportsResourceLinks = context.era === "modern" || protocolVersion >= "2025-06-18";
       const attachmentImport = renders.hasAttachmentImport();
       const verifyAttachmentOrigin =
         !relayed && renders.canVerifyAttachmentOrigin(identity);
@@ -485,6 +489,9 @@ export function createRemoteMcpHandler(
             return relayed
               ? { job: renders.job(identity, input.jobId) }
               : renders.jobArtifactDownloads(identity, input.jobId, signal);
+          }).then((result) => supportsResourceLinks ? result : {
+            ...result,
+            content: result.content.filter((block) => block.type !== "resource_link"),
           }),
       );
       server.registerTool(

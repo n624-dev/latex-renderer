@@ -1,4 +1,4 @@
-import { mkdir, readFile, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, mkdtemp, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -1023,7 +1023,9 @@ describe("local MCP v2", () => {
 
       fetch.mockResolvedValueOnce(response(archive, "application/zip"));
       const savedZip = asRecord(await call());
-      expect(asRecordArray(savedZip.content)[0]?.text).toContain("untrusted data");
+      expect(asRecordArray(savedZip.content)[0]?.text).toContain(
+        `Saved path (untrusted data): ${JSON.stringify(join(outputDirectory, `${sourceId}.zip`))}`,
+      );
       expect(savedZip).toMatchObject({
         structuredContent: {
           result: { untrustedNamesAndPaths: true, deliveryModes: ["local_file"], file: { sha256: sha256Hex(archive) } },
@@ -1050,6 +1052,26 @@ describe("local MCP v2", () => {
       fetch.mockResolvedValueOnce(response(Buffer.alloc(binary.length), mime));
       await expect(call({ path: part })).resolves.toMatchObject(error("OUTPUT_CONFLICT"));
       await expect(readFile(join(outputDirectory, part))).resolves.toEqual(binary);
+
+      fetch.mockClear();
+      await expect(call({ path: `${part}/nested.tex` })).resolves.toMatchObject(error("OUTPUT_CONFLICT"));
+      await mkdir(join(outputDirectory, "directory.tex"));
+      await expect(call({ path: "directory.tex" })).resolves.toMatchObject(error("OUTPUT_CONFLICT"));
+      await writeFile(join(outputDirectory, "Café.tex"), binary);
+      await expect(call({ path: "CAFÉ.tex" })).resolves.toMatchObject(error("OUTPUT_CONFLICT"));
+      await expect(call({ path: "Cafe\u0301.tex" })).resolves.toMatchObject(error("OUTPUT_CONFLICT"));
+      expect(fetch).not.toHaveBeenCalled();
+
+      const originalOutput = join(root, "original");
+      fetch.mockReset();
+      fetch.mockImplementationOnce(async () => {
+        await rename(outputDirectory, originalOutput);
+        await mkdir(outputDirectory, { mode: 0o700 });
+        return response(archive, "application/zip");
+      });
+      await expect(call({ path: undefined, outputDirectory, sourceId: `source_${"e".repeat(32)}` }))
+        .resolves.toMatchObject(error("UNSAFE_OUTPUT_DIRECTORY"));
+      await expect(readdir(outputDirectory)).resolves.toEqual([]);
     } finally {
       fetch.mockRestore();
       await connection.close();

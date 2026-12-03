@@ -671,6 +671,7 @@ export class RemoteRenderService {
   }
 
   async jobArtifactDownloads(identity: RemoteMcpIdentity, jobId: string, signal: AbortSignal) {
+    signal.throwIfAborted();
     const job = this.job(identity, jobId);
     if (job.sourceId === null || job.projectRevisionId !== null) return { job };
     const expectedSha256 = this.database.jobs.get(jobId)?.source_sha256;
@@ -678,8 +679,9 @@ export class RemoteRenderService {
     try {
       return { job, sourceDownload: await this.sourceDelivery(identity, { sourceId: job.sourceId }, signal, expectedSha256) };
     } catch (error) {
-      if (!(error instanceof AppError) || signal.aborted) throw error;
-      return error.code === "SOURCE_NOT_FOUND" ? { job } : { job, sourceUnavailableReason: error.code };
+      signal.throwIfAborted();
+      const code = error instanceof AppError ? error.code : "SOURCE_ARCHIVE_UNAVAILABLE";
+      return code === "SOURCE_NOT_FOUND" ? { job } : { job, sourceUnavailableReason: code };
     }
   }
 
@@ -694,6 +696,7 @@ export class RemoteRenderService {
     const { stream, closed, ...metadata } = await this.openSource(identity, source, signal, expectedSha256);
     stream.destroy();
     await closed;
+    signal.throwIfAborted();
     const query = new URLSearchParams({ sha256: metadata.sha256 });
     if (path !== undefined) query.set("path", path);
     const url = new URL(`/app/api/v1/sources/downloads/${sourceId}/${kind}?${query}`, this.publicOrigin);
