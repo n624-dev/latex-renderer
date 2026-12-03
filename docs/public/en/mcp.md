@@ -33,7 +33,7 @@ Render the final saved version with `render_project_revision`. Read `get_render_
 
 ### Recover an attachment import
 
-If the reply to `import_source_attachment` is lost or the host URL expires, call `get_source_attachment_status` with the original `idempotencyKey`. The lookup needs no attachment and returns the accepted Source and any placement receipts while the Source is available. It uses the same account and `mcp:render` permission as the import.
+If a host-URL `import_source_attachment` reply is lost or the URL expires, call `get_source_attachment_status` with the original `idempotencyKey`. The lookup needs no attachment and returns the accepted Source and any placement receipts while the Source is available. It uses the same account and `mcp:render` permission as the import. For Public MCP, the connected Renderer must support the lookup. The gateway returns `renderer_upgrade_required` when it does not.
 
 The receipt is available for 24 hours after acceptance. If the lookup returns `unknown` for a recent request, attach the same files again and retry with the original key, paths, and entrypoint. The import checks the bytes before replaying an accepted result. If the status is `unavailable`, the import was accepted and its Source is no longer available. Use a new key for an intentional new import.
 

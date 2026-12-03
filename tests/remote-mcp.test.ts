@@ -53,6 +53,7 @@ import {
   pdfInspectionUploadResult,
 } from "@latex-renderer/database";
 import { AppError, DEFAULT_RESOURCE_LIMITS, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
+import { displayLocales } from "@latex-renderer/shared/locale";
 import { RendererDrafts } from "../packages/renderer-core/src/drafts.js";
 import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
@@ -119,7 +120,6 @@ describe("Remote MCP HTTP server", () => {
     });
     const catalog = assertCompleteWireCatalog(result);
     expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
-    expect(catalog.bytes).toBeLessThan(256 * 1024);
     const scopesByTool = Object.fromEntries(
       (result.tools ?? []).map(({ name, _meta }) => [name, _meta?.securitySchemes]),
     );
@@ -131,6 +131,20 @@ describe("Remote MCP HTTP server", () => {
         ]),
       ),
     );
+  });
+
+  it.each(displayLocales)("keeps the complete %s tool catalogue under budget", async (locale) => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+    vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "user_test");
+    const { app, database, oauth } = await createFixture();
+    const token = issueAccessToken(oauth);
+    expect(database.users.setDisplayLocale("user_test", locale)).toBe(true);
+    const wire = await mcpWire(app, token, {
+      jsonrpc: "2.0", id: 1, method: "tools/list",
+    });
+    const { result } = parseJsonRpcResponse(wire);
+    expect(result.tools).toHaveLength(Object.keys(rendererMcpToolPolicies).length);
+    expect(Buffer.byteLength(wire)).toBeLessThan(254 * 1024);
   });
 
   it.each([false, true])("reports connection capabilities with attachments configured: %s", async (enabled) => {

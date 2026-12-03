@@ -94,10 +94,10 @@ export const rendererMcpEnglishMessages = {
   humanWebResult: "Human Web result",
   importSourceAttachment: "Import ChatGPT attachments as a LaTeX Source",
   importSourceAttachmentDescription:
-    "Import one attached ZIP using file or several loose files using files. Loose files use their original names as paths unless you supply paths in the same order. Specify the .tex entrypoint when there is more than one .tex file. Pass the Source ID and selected entrypoint to create_render. If the reply is lost or a URL expires, call get_source_attachment_status with the original idempotencyKey.",
+    "Import one ZIP with file or loose files with files. Supply paths in file order to override filenames and entrypoint when there are multiple .tex files. Pass the Source ID and entrypoint to create_render. If a host URL expires or the reply is lost, look up the original idempotencyKey with get_source_attachment_status if supported.",
   getSourceAttachmentStatus: "Get attachment import status",
   getSourceAttachmentStatusDescription:
-    "Recover an accepted import_source_attachment result using the original idempotencyKey alone, even if the host URL has expired. Results are recorded for 24 hours.",
+    "Recover a host-URL import_source_attachment result for 24 hours using its original idempotencyKey, even after the URL expires.",
   sourceAttachmentExpired:
     "The host attachment URL has expired or is no longer authorized. Call get_source_attachment_status with the original idempotencyKey. If the status is unknown for a recent request, attach the same files again and retry with the same key, paths, and entrypoint.",
   sourceAttachmentStatusUnknown:

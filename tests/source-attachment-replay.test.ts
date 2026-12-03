@@ -2,6 +2,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as durableStorage from "../deploy/scripts/durable-storage.mjs";
 import { RendererDatabase } from "../packages/database/src/index.js";
 import * as attachmentDownload from "../packages/remote-mcp-core/src/attachment-download.js";
 import { RemoteAttachments } from "../packages/remote-mcp-core/src/attachments.js";
@@ -261,6 +262,56 @@ describe("ChatGPT ZIP attachment replay", () => {
     await expect(readdir(join(storage, "sources"))).resolves.toEqual([
       first.id,
     ]);
+  });
+
+  it("keeps a receipt hidden until publication commits and rolls back a failed receipt write", async () => {
+    const original = await archive("publication");
+    download(original);
+    let published!: (path: string) => void;
+    const atPublication = new Promise<string>((resolve) => { published = resolve; });
+    let resume!: () => void;
+    const paused = new Promise<void>((resolve) => { resume = resolve; });
+    const sync = durableStorage.syncPublishedAncestors;
+    vi.spyOn(durableStorage, "syncPublishedAncestors").mockImplementationOnce(
+      async (path, root) => {
+        await sync(path, root);
+        published(path);
+        await paused;
+      },
+    );
+    const failure = new Error("Injected receipt write failure");
+    const insert = database.security.insertIdempotency.bind(database.security);
+    const receiptWrite = vi.spyOn(database.security, "insertIdempotency")
+      .mockImplementationOnce((receipt) => {
+        insert(receipt);
+        throw failure;
+      });
+    const pending = importZip(firstFile);
+    try {
+      const path = await Promise.race([
+        atPublication,
+        pending.then(() => { throw new Error("Import finished before the publication pause"); }),
+      ]);
+      expect(database.sources.list()).toMatchObject([{ status: "reserved" }]);
+      await expect(readFile(path)).resolves.toEqual(original);
+      expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({ status: "unknown" });
+      expect(receiptWrite).not.toHaveBeenCalled();
+    } finally {
+      resume();
+      await expect(pending).rejects.toThrow(failure);
+    }
+    expect(receiptWrite).toHaveBeenCalledTimes(1);
+    expect(database.sources.list()).toEqual([]);
+    await expect(readdir(join(storage, "sources"))).resolves.toEqual([]);
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({ status: "unknown" });
+
+    const accepted = await importZip(reissuedFile);
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "accepted",
+      source: accepted,
+    });
+    expect(database.sources.list()).toMatchObject([{ id: accepted.id, status: "ready" }]);
+    await expect(readFile(join(storage, "sources", accepted.id, "source.zip"))).resolves.toEqual(original);
   });
 
   const files = [

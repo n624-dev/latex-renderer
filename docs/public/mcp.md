@@ -35,7 +35,7 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 
 ### 添付の取り込み結果を確認する
 
-`import_source_attachment` の応答が失われた場合やホストのURLが失効した場合は、元の `idempotencyKey` を指定して `get_source_attachment_status` を呼び出します。添付を送らなくても、保存済みのSourceとファイルの配置・ハッシュ情報を確認できます。取り込み時と同じアカウントと `mcp:render` 権限が必要です。
+ホストURL経由の `import_source_attachment` で応答が失われたりURLが失効したりした場合は、元の `idempotencyKey` を指定して `get_source_attachment_status` を呼び出します。添付を送らなくても、保存済みのSourceとファイルの配置・ハッシュ情報を確認できます。取り込み時と同じアカウントと `mcp:render` 権限が必要です。公開MCPでこの操作を使うには接続先のRendererが対応している必要があります。未対応の場合は `renderer_upgrade_required` が返ります。
 
 受付結果は24時間保持されます。直近の要求で `unknown` が返った場合は、同じファイルを再添付し、元のキー、配置先、エントリーポイントで再試行します。再試行ではファイルの内容を照合します。`unavailable` は、取り込みが受け付けられた後にSourceが利用できなくなったことを示します。取り込み直す場合は新しいキーを使います。
 

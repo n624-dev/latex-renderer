@@ -50,7 +50,10 @@ import {
   type RendererMcpTool,
 } from "./renderer-mcp.js";
 import { z } from "zod";
-import { compactMcpOutputJsonSchema } from "./mcp-output-json-schema.js";
+import {
+  compactMcpInputJsonSchema,
+  compactMcpOutputJsonSchema,
+} from "./mcp-output-json-schema.js";
 import {
   rendererMcpEnglishText,
   type RendererMcpTranslate,
@@ -1368,7 +1371,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_manifest"),
       title: "Get a render's input, Runtime and artifact identities",
       description:
-        "Read the manifest for one Job. Worker durations are wall-clock milliseconds. Runtime phase durations are seconds. Cgroup counters cover the container from startup through the sample. Canonical PDF identity can remain recorded after the download window ends.",
+        "Read one Job's manifest. Worker timings use wall-clock milliseconds and Runtime phases use seconds. Canonical PDF identity may outlast its download window.",
       inputSchema: z.object({ jobId }).strict(),
       outputSchema: operationOutput(
         "get_render_manifest",
@@ -1387,18 +1390,18 @@ function rendererMcpRenderToolDefinitions(
               .nullable()
               .optional()
               .describe(
-                "Recorded input file hashes in path order, or null when unavailable.",
+                "Input hashes in path order, if recorded.",
               ),
             settingsFingerprint: z
               .string()
               .regex(/^[a-f0-9]{64}$/)
               .optional()
-              .describe("Fingerprint of recorded Job settings, including the requested date profile."),
+              .describe("Job settings hash, including the requested date profile."),
             appliedPdfSettingsFingerprint: z.strictObject({
               version: z.literal(1),
               sha256: z.string().regex(/^[a-f0-9]{64}$/),
             }).optional().describe(
-              "Fingerprint of the canonical PDF settings using the recorded execution date. Included when that date is available.",
+              "Canonical PDF settings hash using the recorded execution date.",
             ),
             entrypoint: z.string(),
             engine: renderEngineSchema,
@@ -1411,7 +1414,7 @@ function rendererMcpRenderToolDefinitions(
               })
               .nullable()
               .optional()
-              .describe("Reference to the installed inventory for the recorded Runtime. Null means no exact inventory is available."),
+              .describe("Exact installed Runtime inventory reference, if available."),
             outputs: z.array(z.enum(["pdf", "svg"])),
             pdfSha256: z.string().nullable(),
             pdfFontResources: z.discriminatedUnion("status", [
@@ -1428,12 +1431,12 @@ function rendererMcpRenderToolDefinitions(
                   sourceFile: z.literal("unknown"),
                 })).max(96),
               }),
-            ]).optional().describe("Font observations from the saved quality inspection of the exact canonical PDF."),
+            ]).optional().describe("Fonts observed in the canonical PDF quality inspection."),
             canonicalPdf: z
               .strictObject({
                 sha256: z.string().regex(/^[a-f0-9]{64}$/),
                 generation: z.int().positive().nullable(),
-                downloadable: z.boolean().describe("Eligible for download under the recorded publication and retention state."),
+                downloadable: z.boolean(),
               })
               .nullable()
               .optional(),
@@ -1461,17 +1464,17 @@ function rendererMcpRenderToolDefinitions(
                 .object({
                   stage: z.enum(["pdf", "svg"]),
                   generation: z.int().positive().describe(
-                    "Storage generation of the observed execution. Only the last retained observation per stage is returned.",
+                    "Storage generation of the last retained observation for this stage.",
                   ),
                   queueWaitMs: z.int().nonnegative().nullable().optional().describe(
-                    "Wall time from enqueue to Worker claim for this execution. PDF and SVG can share a claim.",
+                    "From enqueue to Worker claim. PDF and SVG can share a claim.",
                   ),
                   svgAttempt: z.int().positive().nullable().optional(),
                   appliedReproducibility: dateProfile.nullable().optional().describe(
-                    "Date profile and UTC epoch seconds passed to this renderer execution. Null means no application record was retained. See the Job-level reproducibility field for the configured mode.",
+                    "Date profile and UTC epoch passed to this execution, if recorded.",
                   ),
                   errorCode: z.string().nullable().optional().describe(
-                    "Error classified for the observed execution. Null denotes success and omission denotes unavailable evidence.",
+                    "Null on success. Omitted if unavailable.",
                   ),
                   rendererMs: z.number().int().nonnegative().nullable(),
                   validationMs: z.number().int().nonnegative().nullable(),
@@ -1480,13 +1483,13 @@ function rendererMcpRenderToolDefinitions(
                   workCacheUsed: z.boolean().nullable(),
                   runtimePhaseSeconds: runtimePhaseSecondsSchema.optional(),
                   runtimeBoundarySamples: runtimeBoundarySamplesSchema.optional().describe(
-                    "Samples emitted by the Runtime at phase boundaries. Missing phase entries mean no boundary sample was received. Null readings mean a counter was unavailable. CPU, I/O, OOM kills and memory high-water mark are container-wide through the sample. Memory breakdown is instantaneous and file memory includes shmem. Temporary usage is allocated blocks in /tmp and the output tree at the sample.",
+                    "Runtime phase samples. Cgroup counters cover container startup through the sample. Memory breakdown includes shmem in file memory. Temporary usage counts allocated /tmp and output blocks.",
                   ),
                   containerLimits: rendererContainerLimitsSchema.nullable().optional().describe(
-                    "Limits requested by the Worker for this container. The temporary limit applies only to the /tmp mount. Null means no allocation record was retained.",
+                    "Requested limits. The temporary limit covers only the /tmp mount.",
                   ),
                   recorderResources: recorderResourcesSchema.nullable().optional().describe(
-                    "Bounded final-pass recorder inputs for this execution. Null means evidence is unavailable.",
+                    "Bounded final-pass recorder inputs, if available.",
                   ),
                   workCacheFallbackReason: workCacheFallbackReasonSchema
                     .nullable()
@@ -1512,7 +1515,7 @@ function rendererMcpRenderToolDefinitions(
             ),
             pdfSvgMatch: z.literal("not_checked"),
             reproducibility: dateProfile.nullable().describe(
-              "Job-level selection. For latest, epochSeconds is the Job acceptance time retained for compatibility. Use the stage observation for the epoch passed to that execution.",
+              "For latest, epochSeconds records Job admission. The stage observation records the execution epoch.",
             ),
             reproducibilityPolicy: z
               .strictObject({
@@ -1525,7 +1528,7 @@ function rendererMcpRenderToolDefinitions(
               })
               .nullable()
               .optional()
-              .describe("Policy selected for this Job. The template seed has no recorded value."),
+              .describe("Job policy. No template seed is recorded."),
           })
           .strict(),
       ),
@@ -2403,7 +2406,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("get_project_storage_usage"),
       title: "Get Project storage use",
       description:
-        "Read logical Source archive, artifact and reservation bytes for this Project, the account's visible usage and the bytes checked against quota. Sources come from saved revisions, the current Draft and retained Job inputs for this Project. Each shared archive counts once within the Project and once in account Source bytes. Other Projects may attribute the same archive. Physical disk usage is unmeasured.",
+        "Read logical storage and quota usage. Each shared Source archive counts once per Project and once per account. Sources come from saved revisions, the current Draft and retained Job inputs. Physical disk usage is unmeasured.",
       inputSchema: z.object({ projectId }).strict(),
       outputSchema: operationOutput(
         "get_project_storage_usage",
@@ -2437,20 +2440,20 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                           )
                           .optional()
                           .describe(
-                            "Owner-visible Jobs that retain the archive. source is a Job's direct archive. draft_input is a pinned input of a Draft preview. A Job can retain the same archive in both ways.",
+                            "Owner-visible Jobs retaining this archive directly or as a pinned Draft preview input.",
                           ),
                       })
                       .strict(),
                   )
                   .optional()
                   .describe(
-                    "Saved revisions, current Drafts and Jobs that retain these archives across the account. References are limited to owner-visible resources. Each Draft is identified by its Project ID.",
+                    "Owner-visible revisions, Drafts by Project ID, and Jobs retaining these archives.",
                   ),
                 sourceAttributionTruncated: z
                   .boolean()
                   .optional()
                   .describe(
-                    "Some Source references were omitted when true. Source counts and bytes cover the whole Project.",
+                    "Source totals cover the full Project even if some references are omitted.",
                   ),
               })
               .strict(),
@@ -2466,7 +2469,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 draftCacheBytes: bytes,
                 totalBytes: bytes.describe("Visible logical usage in the account breakdown."),
                 quotaUsedBytes: bytes.optional().describe(
-                  "Logical usage checked against quota, including internal accounting such as expanded Source cache reservations excluded from the visible breakdown.",
+                  "Quota usage includes internal reservations such as the expanded Source cache.",
                 ),
                 quotaBytes: bytes,
               })
@@ -3262,7 +3265,7 @@ export function rendererMcpToolDefinitions(
   );
   const crop = definitions.get_render_preview_crop;
   const cropResult = crop.outputSchema.shape.result.unwrap();
-  return {
+  const tools = {
     ...definitions,
     get_render_preview_crop: {
       ...crop,
@@ -3276,4 +3279,7 @@ export function rendererMcpToolDefinitions(
       ),
     },
   };
+  for (const { inputSchema } of Object.values(tools))
+    compactMcpInputJsonSchema(inputSchema);
+  return tools;
 }

@@ -156,20 +156,6 @@ export function createPublicMcp(options: {
                 options.transport(authorization.transportId)?.endpoint.kind === "https"
               )
                 return failure("renderer_maintenance");
-              if (
-                !native &&
-                name === "import_source_attachment" &&
-                code === "ATTACHMENT_EXPIRED"
-              )
-                return {
-                  ...failure(code),
-                  content: [
-                    {
-                      type: "text",
-                      text: rendererMcpEnglishMessages.sourceAttachmentExpired,
-                    },
-                  ],
-                };
               const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
                 body.error,
               );
@@ -356,11 +342,37 @@ export function createPublicMcp(options: {
               content: [{ type: "text", text: JSON.stringify(structuredContent) }],
             };
           }
-          return formatReply(await options.dispatch.call(
+          const signal = ctx.mcpReq.signal;
+          if (
+            name === "get_source_attachment_status" &&
+            (await supportsAttachmentRecovery(options.dispatch, authorization, signal)) === false
+          )
+            return failure("renderer_upgrade_required");
+          const reply = formatReply(await options.dispatch.call(
             authorization,
             { method: "tools/call", name, arguments: validation.data },
-            ctx.mcpReq.signal,
+            signal,
           ));
+          const body = reply.structuredContent;
+          if (
+            name === "import_source_attachment" &&
+            isRecord(body) &&
+            isRecord(body.error) &&
+            body.error.code === "ATTACHMENT_EXPIRED"
+          ) {
+            const supported = await supportsAttachmentRecovery(
+              options.dispatch,
+              authorization,
+              signal,
+            );
+            const text = supported === true
+              ? rendererMcpEnglishMessages.sourceAttachmentExpired
+              : supported === false
+                ? "The host attachment URL has expired or is no longer authorized. Upgrade the connected Renderer to look up the import using the original idempotency key."
+                : "The host attachment URL has expired or is no longer authorized. If the connected Renderer supports get_source_attachment_status, use it with the original idempotency key.";
+            return { ...reply, content: [{ type: "text", text }] };
+          }
+          return reply;
         } catch (error) {
           if (error instanceof ProtocolError) throw error;
           const code =
@@ -504,6 +516,42 @@ export function createPublicMcp(options: {
       },
     });
   };
+}
+
+async function supportsAttachmentRecovery(
+  dispatch: RendererDispatch,
+  authorization: ConnectionAuthorization,
+  signal: AbortSignal,
+): Promise<boolean | undefined> {
+  if (
+    !authorization.scopes.includes("mcp:read") ||
+    !authorization.scopes.includes("mcp:render")
+  )
+    return undefined;
+  const reply = await dispatch.call(
+    authorization,
+    { method: "tools/call", name: "get_renderer_capabilities", arguments: {} },
+    signal,
+  ).catch(() => undefined);
+  if (!isRecord(reply) || !isRecord(reply.result)) return undefined;
+  const body = reply.result.structuredContent;
+  if (!isRecord(body) || body.success !== true || !isRecord(body.result))
+    return undefined;
+  const { capabilities } = body.result;
+  if (!isRecord(capabilities)) return undefined;
+  // Renderers predating the operation list also predate attachment recovery.
+  if (
+    capabilities.connection === undefined &&
+    typeof capabilities.serverVersion === "string"
+  )
+    return false;
+  if (!isRecord(capabilities.connection)) return undefined;
+  const operations = mcpConnectionCapabilitiesSchema.shape.operations.safeParse(
+    capabilities.connection.operations,
+  );
+  return operations.success
+    ? operations.data.includes("get_source_attachment_status")
+    : undefined;
 }
 
 function publicArtifactOutputSchema(

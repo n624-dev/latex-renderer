@@ -39,17 +39,18 @@ function omitRedundantStringType(schema: JsonSchema): JsonSchema {
   return result;
 }
 
-// Each advertised output schema is independently usable. Share identical
+// Each advertised schema is independently usable. Share identical
 // fragments through local references while keeping the root fields in place.
-function compactOutput(source: JsonSchema): JsonSchema {
+function compactSchema(source: JsonSchema): JsonSchema {
+  // MCP uses JSON Schema 2020-12 when the dialect is omitted.
+  const input = { ...source };
+  if (input.$schema === "https://json-schema.org/draft/2020-12/schema")
+    delete input.$schema;
   // Keep existing reference scopes and pointers intact.
   if (/"\$(?:id|ref|defs|anchor|dynamicAnchor|dynamicRef)":/.test(JSON.stringify(source)))
-    return source;
+    return input;
 
-  const schema = mapSubschemas(source, omitRedundantStringType);
-  // MCP uses JSON Schema 2020-12 when the dialect is omitted.
-  if (schema.$schema === "https://json-schema.org/draft/2020-12/schema")
-    delete schema.$schema;
+  const schema = mapSubschemas(input, omitRedundantStringType);
   const original = JSON.stringify(schema);
 
   const encodings = new WeakMap<JsonSchema, string>();
@@ -126,14 +127,26 @@ function compactOutput(source: JsonSchema): JsonSchema {
   return JSON.stringify(compacted).length < original.length ? compacted : schema;
 }
 
-export function compactMcpOutputJsonSchema<T extends z.ZodType>(schema: T): T {
+function compactMcpJsonSchema<T extends z.ZodType>(schema: T, io: "input" | "output"): T {
   const standard = schema["~standard"];
   schema["~standard"] = {
     ...standard,
     jsonSchema: {
       ...standard.jsonSchema,
-      output: (options) => compactOutput(standard.jsonSchema.output(options)),
+      [io]: (options: Parameters<typeof standard.jsonSchema.input>[0]) =>
+        compactSchema(standard.jsonSchema[io](options)),
     },
   };
   return schema;
+}
+
+export function compactMcpOutputJsonSchema<T extends z.ZodType>(schema: T): T {
+  return compactMcpJsonSchema(schema, "output");
+}
+
+const compactedInputs = new WeakSet<z.ZodType>();
+export function compactMcpInputJsonSchema(schema: z.ZodType): void {
+  if (compactedInputs.has(schema)) return;
+  compactMcpJsonSchema(schema, "input");
+  compactedInputs.add(schema);
 }
