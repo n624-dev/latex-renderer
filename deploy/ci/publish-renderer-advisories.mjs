@@ -1,7 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { basePlatforms, nativeBaseDigest, registryClient } from "../scripts/ghcr-base-publication.mjs";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  advisoryKeepTagPattern,
+  basePlatforms,
+  nativeBaseDigest,
+  registryClient,
+  releasedAdvisoryDigest,
+  releasedAdvisoryIndex,
+} from "../scripts/ghcr-base-publication.mjs";
 import { isMainModule } from "../scripts/is-main-module.mjs";
 import {
   advisoryFilename,
@@ -47,6 +55,64 @@ export async function verifyFixedBases(catalog, registry = registryClient(), now
     const index = await registry.manifest(digest);
     basePlatforms(index?.manifest);
     await Promise.all(["amd64", "arm64"].map((arch) => nativeBaseDigest(arch, registry, digest)));
+  }
+}
+
+function packageKeepTags() {
+  const rows = execFileSync("gh", [
+    "api", "--paginate",
+    "/users/n624-dev/packages/container/latex-renderer-texlive/versions?state=active&per_page=100",
+    "--jq",
+    '.[] | .name as $digest | .metadata.container.tags[] | select(startswith("advisory-keep-")) | [., $digest] | @tsv',
+  ], { encoding: "utf8", timeout: 90_000 }).trim();
+  const tags = new Map();
+  for (const row of rows ? rows.split("\n") : []) {
+    const [tag, digest] = row.split("\t");
+    if (!advisoryKeepTagPattern.test(tag) || !/^sha256:[a-f0-9]{64}$/.test(digest) || tags.has(tag))
+      throw new Error("Invalid advisory keep tag inventory");
+    tags.set(tag, digest);
+  }
+  return tags;
+}
+
+export async function publishWithAdvisoryKeeps(catalog, {
+  registry,
+  publicRegistry = registryClient(),
+  readKeepTags = packageKeepTags,
+  publish,
+  now = Date.now(),
+  wait = (milliseconds) => sleep(milliseconds),
+}) {
+  const desired = new Map(advisoryHoldDigests(catalog, now).map((digest) =>
+    [`advisory-keep-${digest.slice(7)}`, digest]));
+  for (const [tag, digest] of desired) {
+    if ((await publicRegistry.manifest(tag))?.digest !== digest) {
+      const index = await publicRegistry.manifest(digest);
+      if (!index) throw new Error("Cannot tag a missing fixed Base index");
+      await registry.put(tag, index.bytes);
+    }
+  }
+  // Older cleanup reads the Packages API, which can lag behind registry PUTs.
+  let tags;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    tags = await readKeepTags();
+    if ([...desired].every(([tag, digest]) => tags.get(tag) === digest)) break;
+    if (attempt === 4) throw new Error("Fixed Base keep tags are missing from GHCR package inventory");
+    await wait(2_000);
+  }
+  await verifyFixedBases(catalog, publicRegistry, now);
+  for (const [tag, digest] of desired) {
+    if ((await publicRegistry.manifest(tag))?.digest !== digest)
+      throw new Error("Fixed Base keep tag no longer resolves to its digest");
+  }
+  await publish();
+  // GHCR's version deletion would remove the image and every other tag.
+  // Move released tags to one empty index so they protect no Base or child.
+  for (const [tag, digest] of tags) {
+    if (desired.has(tag) || digest === releasedAdvisoryDigest) continue;
+    await registry.put(tag, releasedAdvisoryIndex);
+    if ((await publicRegistry.manifest(tag))?.digest !== releasedAdvisoryDigest)
+      throw new Error("Released advisory keep tag did not move off the fixed Base");
   }
 }
 
@@ -96,12 +162,18 @@ async function publish(phase, directory, bundlePath) {
     if (remoteHead(ref) !== parent)
       throw new Error("Advisory publication head changed after preparation");
 
-    // Registry maintenance shares this job's concurrency group. Publish the
-    // durable protection before exposing the signed offers to hosts.
-    const priorHold = remoteHead(holdRef);
-    if (priorHold) git("fetch", "--no-tags", "origin", priorHold);
-    git("push", "origin", `${commit(priorHold, "Hold fixed renderer Bases")}:${holdRef}`);
-    git("push", "origin", `${commit(parent, "Publish signed renderer advisories")}:${ref}`);
+    await publishWithAdvisoryKeeps(catalog, {
+      registry: registryClient({ actor: process.env.GITHUB_ACTOR, token: process.env.GH_TOKEN }),
+      publish() {
+        assertMainCommit(catalog.sourceCommit);
+        if (remoteHead(ref) !== parent)
+          throw new Error("Advisory publication head changed after preparation");
+        const priorHold = remoteHead(holdRef);
+        if (priorHold) git("fetch", "--no-tags", "origin", priorHold);
+        git("push", "origin", `${commit(priorHold, "Hold fixed renderer Bases")}:${holdRef}`);
+        git("push", "origin", `${commit(parent, "Publish signed renderer advisories")}:${ref}`);
+      },
+    });
   } else {
     throw new Error("Expected prepare or publish");
   }

@@ -111,6 +111,7 @@ has the following fields.
 | `fixedDigest` | Exact project Base index digest approved for this fix. A matching fixed digest is excluded from that entry's affected range. |
 | `publishedAt`, `expiresAt` | UTC ISO timestamps with milliseconds. A fix can be offered for up to 90 days after publication. |
 | `supersedes` | Optional IDs of earlier entries replaced by this entry. List those entries first and include their CVEs. |
+| `withdrawsAffectedScope` | Optional subset of `supersedes`. Use only when the review approves dropping part of an earlier entry's affected scope. Without this field, each superseded digest list or snapshot range must be fully covered. |
 
 Include every previously published entry unchanged. Append a new advisory to
 extend, correct or replace earlier evidence. Describe the full affected scope
@@ -119,8 +120,12 @@ For each active fix, CI confirms the public GHCR digest has an amd64/arm64
 index and validates each platform's Base provenance.
 The dedicated workflow signs the catalog with GitHub Artifact Attestations and
 binds it to the reviewed `main` commit. Before publishing the exact payload
-and its bundle on the `renderer-security-advisories` branch, the workflow stages
-the signed catalog on `renderer-security-advisory-holds`. Registry maintenance
+and its bundle on the `renderer-security-advisories` branch, the workflow
+verifies a GHCR `advisory-keep-<digest>` tag for each fixed index in the package
+inventory and stages the signed catalog on `renderer-security-advisory-holds`.
+Older retention jobs preserve the keep tag and the index's platform manifests.
+After expiry or published supersession, the publisher moves unused keep tags to
+an empty index so the original Base can age out. Registry maintenance
 shares the publication job's concurrency group. It retains the fixed index
 and its platform manifests through expiry or published supersession, including
 when the index loses its Daily tag. Require PR review on `main` and restrict
@@ -133,16 +138,26 @@ the catalog bytes at that immutable commit and checks the signed checkpoint's
 age. Set `IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS` to change the default 72-hour
 limit. The manager rejects checkpoints older than its last accepted one,
 verifies the configured Runtime, live consumers and Base before determining
-applicability, and reconfirms the publication head before activation. Missing
+applicability, and reconfirms the publication head and fix expiry immediately
+before replacing `renderer.env`. Missing
 evidence, an unidentified Base, or failed verification stops the refresh.
 Publish the initial checkpoint and set up a managed Runtime before enabling
 security refresh on a legacy installation.
 
-Once a signed fix is installed, a normal refresh can replace it only with a
-digest that has current signed evidence for all installed CVE requirements.
+When signed evidence identifies the active or selected Base as a fix, the
+manager records its CVEs. A normal refresh can replace that Base only with a
+digest that has current signed coverage for all recorded CVEs.
 An owner can explicitly override the fix in Admin or with
-`n624-latex admin tex apply --override-security-update`. An owner-requested
-rollback also records the override when it switches to an earlier Base.
+`n624-latex admin tex apply --override-security-update`. A rollback that
+drops coverage for any recorded CVE requires a separate confirmation in the
+Admin rollback dialog or `n624-latex admin tex rollback --override-security-update`.
+The operation records the dropped CVEs and the request audit records the
+owner and reason.
+
+Before converting a deferred preview, the worker checks the document's pinned
+Runtime against the manager's verified catalog. If it is affected, the worker
+uses the configured Runtime only when signed evidence covers the relevant CVEs.
+Otherwise the preview returns an error and the original PDF stays available.
 
 `n624-latex admin tex status` and Admin show the last check and active fix.
 `n624-latex admin tex operation <id>` includes the advisory IDs, CVEs, previous

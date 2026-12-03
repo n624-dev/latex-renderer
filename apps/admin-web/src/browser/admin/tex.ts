@@ -284,9 +284,31 @@ async function texEnvironment(){
       err.textContent = error instanceof Error ? error.message : String(error);
     }
   };
+  requireElement<HTMLButtonElement>(document, "#tex-rollback").onclick = () => {
+    const title = adminMessage("restoreThePreviousWorkingEnvironment");
+    confirmDialog({
+      title,
+      reason: true,
+      summary: `<p>${esc(adminMessage("switchToThePreviousWorkingEnvironment"))}</p>`
+        + (owner && securityUpdate && state.current?.baseDigest !== state.previous?.baseDigest
+          ? `<label class="check"><input type="checkbox" name="overrideSecurityUpdate">
+              <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span></label>` : ""),
+      submitLabel: title,
+      danger: true,
+      successMessage: adminMessage("operationStarted"),
+      reload: false,
+      onSubmit: form => request("/tex-environment/rollback", {
+        method: "POST",
+        ...jsonBody({
+          reason: formText(form, "reason").trim(),
+          ...(form.has("overrideSecurityUpdate") ? { overrideSecurityUpdate: true } : {}),
+        }),
+      }) as Promise<TexOperation>,
+      afterSuccess: watchNewOperation,
+    });
+  };
   for(const [id,path,title,danger,description] of [
     ['tex-refresh','refresh',refreshTitle,false,refreshDescription],
-    ['tex-rollback','rollback',adminMessage("restoreThePreviousWorkingEnvironment"),true,adminMessage("switchToThePreviousWorkingEnvironment")],
     ['tex-revalidate','revalidate',adminMessage("verifyTheCurrentEnvironmentAgain"),false,adminMessage("runVerificationInTheCurrentEnvironment")],
     ['tex-cleanup','cleanup',adminMessage("cleanUpUnusedImages"),false,adminMessage("removeUnusedLocalImagesWhileProtecting")]
   ] as const){const button=document.querySelector<HTMLButtonElement>('#'+id);if(!button)continue;button.onclick=()=>confirmDialog({title,reason:true,summary:'<p>'+esc(description)+'</p>',submitLabel:title,danger,successMessage:adminMessage("operationStarted"),reload:false,onSubmit:f=>request('/tex-environment/'+path,{method:'POST',...jsonBody({reason:formText(f,'reason').trim()})}) as Promise<TexOperation>,afterSuccess:watchNewOperation})}

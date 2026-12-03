@@ -26,9 +26,17 @@ const indexTypes = [
   "application/vnd.docker.distribution.manifest.list.v2+json",
 ];
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
-const architectures = ["amd64", "arm64"];
 const hash = (bytes) =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+export const advisoryKeepTagPattern = /^advisory-keep-[a-f0-9]{64}$/;
+export const releasedAdvisoryIndex = JSON.stringify({
+  schemaVersion: 2,
+  mediaType: indexTypes[0],
+  manifests: [],
+  annotations: { "org.opencontainers.image.description": "Released renderer advisory holds" },
+});
+export const releasedAdvisoryDigest = hash(releasedAdvisoryIndex);
+const architectures = ["amd64", "arm64"];
 
 function dateTag(value) {
   if (
@@ -135,6 +143,7 @@ export function registryClient({
       if (
         !digestPattern.test(reference) &&
         !/^2026-\d{2}-\d{2}$/.test(reference) &&
+        !advisoryKeepTagPattern.test(reference) &&
         !periodTagExpiry(reference) &&
         reference !== "latest"
       )
@@ -192,9 +201,15 @@ export function registryClient({
     },
     async put(tag, bytes) {
       if (!token) throw new Error("Registry writes require credentials");
-      if (tag !== "latest" && !periodTagExpiry(tag)) dateTag(tag);
+      const keep = advisoryKeepTagPattern.test(tag);
+      if (!keep && tag !== "latest" && !periodTagExpiry(tag)) dateTag(tag);
       const index = JSON.parse(bytes);
-      basePlatforms(index);
+      const digest = hash(bytes);
+      if (!keep || digest !== releasedAdvisoryDigest) {
+        basePlatforms(index);
+        if (keep && tag !== `advisory-keep-${digest.slice(7)}`)
+          throw new Error("Advisory keep tag must identify its fixed Base");
+      }
       const response = await request(`manifests/${tag}`, {
         method: "PUT",
         body: bytes,
@@ -202,7 +217,7 @@ export function registryClient({
       });
       if (
         response.status !== 201 ||
-        response.headers.get("docker-content-digest") !== hash(bytes)
+        response.headers.get("docker-content-digest") !== digest
       )
         throw new Error(
           `Registry index write not confirmed: HTTP ${response.status}`,

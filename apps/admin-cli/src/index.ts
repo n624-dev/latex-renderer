@@ -927,8 +927,18 @@ tex
       ),
     ),
   );
+tex
+  .command("rollback")
+  .option("--override-security-update", "allow rolling back without the active signed CVE fixes")
+  .requiredOption("--reason <reason>", "reason recorded in the audit log")
+  .requiredOption("--yes")
+  .action(async (o: { reason: string; overrideSecurityUpdate?: boolean }) =>
+    runTexMutation("/tex-environment/rollback", {
+      reason: o.reason,
+      ...(o.overrideSecurityUpdate ? { overrideSecurityUpdate: true } : {}),
+    }),
+  );
 for (const [action, path] of [
-  ["rollback", "/tex-environment/rollback"],
   ["revalidate", "/tex-environment/revalidate"],
   ["cleanup", "/tex-environment/cleanup"],
   ["refresh", "/tex-environment/refresh"],

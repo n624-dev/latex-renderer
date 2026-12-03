@@ -162,10 +162,11 @@ describe("signed advisory catalog", () => {
       id: "LR-2",
       publishedAt: "2025-01-02T00:00:00.000Z",
       supersedes: ["LR-1"],
+      withdrawsAffectedScope: ["LR-1"],
       affected: { snapshotRange: { from: "2025-01-01", through: "2025-01-31" } },
     };
     const next = { ...catalog, publishedAt: replacement.publishedAt, advisories: [advisory, replacement] };
-    const parsed: unknown = parseAdvisoryCatalog(JSON.stringify(next));
+    const parsed = parseAdvisoryCatalog(JSON.stringify(next));
     expect(effectiveAdvisories(parsed)).toEqual([replacement]);
     expect(advisoryIsFresh(replacement, Date.parse(replacement.expiresAt) - 1)).toBe(true);
     expect(advisoryIsFresh(replacement, Date.parse(replacement.expiresAt))).toBe(false);
@@ -182,5 +183,35 @@ describe("signed advisory catalog", () => {
     expect(() => {
       parseAdvisoryCatalog(JSON.stringify(next));
     }).toThrow("snapshot range");
+  });
+
+  it.each([
+    [
+      { digests: [affectedDigest, `sha256:${"4".repeat(64)}`] },
+      { digests: [affectedDigest] },
+    ],
+    [
+      { snapshotRange: { from: "2025-01-01", through: "2025-01-31" } },
+      { snapshotRange: { from: "2025-01-02", through: "2025-01-31" } },
+    ],
+  ])("requires a reviewed withdrawal to narrow affected scope", (prior, next) => {
+    const entries = (withdrawals?: string[]) => [
+      { ...advisory, affected: prior },
+      {
+        ...replacement, affected: next,
+        ...(withdrawals ? { withdrawsAffectedScope: withdrawals } : {}),
+      },
+    ];
+    const parse = (advisories: unknown[]) => parseAdvisoryCatalog(JSON.stringify({
+      ...supersedingCatalog, advisories,
+    }));
+    expect(() => parse(entries())).toThrow("must preserve affected Base scope");
+    expect(() => parse(entries(["LR-OTHER"]))).toThrow("must name superseded advisories");
+    expect(effectiveAdvisories(parse(entries([advisory.id])))).toEqual([entries([advisory.id])[1]]);
+    const [original, narrowed] = entries();
+    const effective = effectiveAdvisories(parse([original, { ...narrowed, affected: prior }]));
+    expect(effective.some((entry) => advisoryAffects(entry, {
+      digest: `sha256:${"4".repeat(64)}`, snapshotDate: "2025-01-01",
+    }))).toBe(true);
   });
 });

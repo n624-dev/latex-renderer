@@ -107,6 +107,11 @@ export function runtimeIdentity({ baseImageId, rendererFingerprint, languages, s
   };
 }
 
+export function snapshotDateFromRepository(repository) {
+  const match = /tlnet-archive\/(\d{4})\/(\d{2})\/(\d{2})\/tlnet/.exec(repository ?? "");
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -138,12 +143,11 @@ async function main() {
     ["image", "inspect", baseRef, "--format", '{{index .Config.Labels "jp.n624.latex-renderer.texlive.repository"}}'],
     { encoding: "utf8" },
   ).trim();
-  const snapshotMatch = /tlnet-archive\/(\d{4})\/(\d{2})\/(\d{2})\/tlnet/.exec(repository);
   const identity = runtimeIdentity({
     baseImageId,
     rendererFingerprint: await rendererRuntimeFingerprint(rendererRoot),
     languages: args,
-    snapshotDate: snapshotMatch ? `${snapshotMatch[1]}-${snapshotMatch[2]}-${snapshotMatch[3]}` : null,
+    snapshotDate: snapshotDateFromRepository(repository),
   });
   if (format === "json") process.stdout.write(`${JSON.stringify(identity)}\n`);
   else if (format === "tag") process.stdout.write(`${identity.tag}\n`);

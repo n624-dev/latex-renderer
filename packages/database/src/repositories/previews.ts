@@ -43,6 +43,8 @@ const publicPreviewFailures = new Set([
   "USER_STORAGE_QUOTA_EXCEEDED",
   "PREVIEW_INTERRUPTED",
   "PREVIEW_CONVERSION_FAILED",
+  "PREVIEW_RUNTIME_AFFECTED",
+  "PREVIEW_RUNTIME_UNVERIFIED",
 ]);
 
 function previewFailureDetails(row: PreviewRequest) {
@@ -57,11 +59,16 @@ function previewFailureDetails(row: PreviewRequest) {
 
 export function previewFailure(row: PreviewRequest): AppError {
   const details = previewFailureDetails(row);
-  const message =
+  let message = "Preview could not be generated. The original PDF is still available.";
+  if (details.previewErrorCode === "PREVIEW_RUNTIME_AFFECTED")
+    message = "The preview Runtime is affected by a security advisory and no verified replacement is available. The original PDF is still available.";
+  else if (details.previewErrorCode === "PREVIEW_RUNTIME_UNVERIFIED")
+    message = "The preview Runtime could not be verified against signed security advisories. The original PDF is still available.";
+  else if (
     details.previewErrorCode === "INSUFFICIENT_STORAGE" ||
     details.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
-      ? "Preview could not be generated because storage is insufficient. The original PDF is still available."
-      : "Preview could not be generated. The original PDF is still available.";
+  )
+    message = "Preview could not be generated because storage is insufficient. The original PDF is still available.";
   return new AppError("PREVIEW_FAILED", message, 409, details);
 }
 

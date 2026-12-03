@@ -491,6 +491,12 @@ function artifactButton(
               };
             } | null;
             if (
+              (body?.error?.previewErrorCode === "PREVIEW_RUNTIME_AFFECTED" ||
+                body?.error?.previewErrorCode === "PREVIEW_RUNTIME_UNVERIFIED") &&
+              typeof body.error.message === "string"
+            )
+              throw new Error(body.error.message);
+            if (
               body?.error?.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED" &&
               typeof body.error.message === "string"
             )

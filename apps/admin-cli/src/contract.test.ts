@@ -282,6 +282,7 @@ const cases: Record<string, Case | null> = {
     "/tex-environment/rollback",
     "/tex-environment/operations",
     texResult,
+    `--override-security-update ${reason}`,
   ),
   "tex revalidate": operation(
     "/tex-environment/revalidate",
@@ -380,7 +381,7 @@ async function fixture(
     const path = req.url?.replace(/^\/admin\/api\/v1/, "") ?? "";
     const call = `${req.method ?? ""} ${path}`;
     requests.push(call);
-    if (call === "POST /tex-environment/update-policy" || call === "POST /tex-environment/apply") {
+    if (["POST /tex-environment/update-policy", "POST /tex-environment/apply", "POST /tex-environment/rollback"].includes(call)) {
       let body = "";
       req.setEncoding("utf8");
       req.on("data", (chunk: string) => { body += chunk; });
@@ -533,6 +534,8 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
           selector: { mode: "latest", value: null }, languages: [], autoUpdate: false,
           overrideSecurityUpdate: true, rebuildIfMissing: true, reason: "Maintenance",
         }]);
+      if (path === "tex rollback")
+        expect(texBodies.splice(0)).toEqual([{ overrideSecurityUpdate: true, reason: "Maintenance" }]);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(password);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(loginKey);
       if (

@@ -81,6 +81,24 @@ export function parseAdvisoryCatalog(contents, now = Date.now()) {
         "An advisory can only supersede earlier entries covering the same CVEs",
       );
     }
+    const withdrawals = entry.withdrawsAffectedScope;
+    requireValid(
+      !Object.hasOwn(entry, "withdrawsAffectedScope") ||
+        (uniqueStrings(withdrawals, idPattern, 256) &&
+          withdrawals.every((id) => entry.supersedes?.includes(id))),
+      "Affected scope withdrawals must name superseded advisories",
+    );
+    for (const id of entry.supersedes ?? []) {
+      if (withdrawals?.includes(id)) continue;
+      const prior = seen.get(id).affected;
+      requireValid(
+        prior.digests
+          ? prior.digests.every((digest) => digests?.includes(digest))
+          : snapshotRange && snapshotRange.from <= prior.snapshotRange.from &&
+            snapshotRange.through >= prior.snapshotRange.through,
+        "Supersession must preserve affected Base scope or explicitly withdraw it",
+      );
+    }
     seen.set(entry.id, entry);
   }
   return catalog;

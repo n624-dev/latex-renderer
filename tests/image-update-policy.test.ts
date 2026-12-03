@@ -11,6 +11,7 @@ import { baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publ
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
 import { advisoryAffects, advisoryIsFresh, effectiveAdvisories } from "../deploy/scripts/security-advisories.mjs";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
+import { snapshotDateFromRepository } from "../deploy/scripts/runtime-image-identity.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
 import {
   initialServerSetupDefaults,
@@ -41,6 +42,9 @@ const declarations = [
     "securityAutoUpdateStatus",
     "verifyCurrentSecurityBase",
     "signedFixEntries",
+    "securityEvidence",
+    "rememberCurrentFix",
+    "confirmSecurityActivation",
     "applySignedFix",
     "refreshSecurityUpdate",
     "refreshAutomaticUpdates",
@@ -51,8 +55,9 @@ const declarations = [
     "recordSecurityOverride",
     "startApply",
     "inspectBase",
-    "snapshotDateFromRepository",
     "applyRuntime",
+    "activateAndPersistState",
+    "rendererEnvWithImage",
     "reconcileDesired",
     "rollback",
   ].map((name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`)),
@@ -156,7 +161,7 @@ type Manager = {
   refresh(): Promise<void>;
   seed(): Promise<void>;
   reconcile(): Promise<void>;
-  rollback(): Promise<void>;
+  rollback(overrideSecurityUpdate?: boolean): Promise<void>;
   setPolicy(input: unknown): Promise<{
     normalAutoUpdateMode: string | null;
     effectiveNormalAutoUpdateMode: string;
@@ -198,6 +203,10 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     advisoryResult: verification([]) as VerifiedCatalog | Error,
     headChanged: false,
     changeHeadDuringValidation: false,
+    changeDuringEnvPreparation: "" as "" | "head" | "expiry",
+    useActivationJournal: false,
+    journal: undefined as string | undefined,
+    envSwitches: [] as string[],
     activationFailure: false,
     pullFailure: false,
     auditAtPull: null as unknown,
@@ -245,11 +254,6 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       if (!allowApply()) throw new Error("Unexpected legacy pull or local Base rebuild");
       return inspectBase(selectorReference(selector));
     };
-    const activateAndPersistState = async (op, previous, next) => {
-      activate(next.current.runtimeImageId);
-      await persistState(next);
-      state = next;
-    };
     return {
       updatePolicyView, validateSelector,
       get state() { return state; },
@@ -259,7 +263,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     refresh() { return refreshAutomaticUpdates({ id: "imgop_refresh_" + ++refreshCount }); },
       seed() { return seedCurrentRuntimeIfNeeded(); },
       reconcile() { return reconcileDesired(op); },
-      rollback() { return rollback(op); },
+      rollback(override) { return rollback(op, override); },
     };
   })()`,
     {
@@ -273,6 +277,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       advisoryAffects,
       advisoryIsFresh: (entry: Advisory) => advisoryIsFresh(entry, Date.parse(fixture.day)),
       effectiveAdvisories,
+      snapshotDateFromRepository,
       advisoryMaxAgeMs: 3 * 86_400_000,
       confirmAdvisoryHead() {
         if (fixture.headChanged) throw new Error("Advisory publication head changed during refresh");
@@ -285,13 +290,34 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
         return fixture.advisoryResult;
       },
       saveOperation(operation: unknown) { audit.push(structuredClone(operation)); },
-      activate(id: string) {
-        if (fixture.activationFailure) throw new Error("Could not activate the Runtime");
-        configuredRuntime = id;
-      },
       verifyRendererConsumers(expected: string) {
-        expect(expected).toBe(runtimeImageId);
+        expect(expected).toBe(configuredRuntime);
         if (fixture.wrongRunningRuntime) throw new Error("Running Runtime does not match");
+      },
+      activationJournalPath: "activation-journal.json",
+      readInventorySnapshot: () => ({}),
+      restartRendererConsumers: () => {},
+      restoreActivation(snapshot: { oldEnv: string }) {
+        configuredRuntime = parseEnv(snapshot.oldEnv).RENDERER_IMAGE;
+      },
+      clearActivationJournal() {
+        fixture.journal = undefined;
+        return Promise.resolve();
+      },
+      async writeAtomic(path: string, contents: string, _mode: number, _onRename: undefined, _owner: undefined, beforeRename?: () => Promise<void>) {
+        if (path === "activation-journal.json") {
+          fixture.journal = contents;
+          return;
+        }
+        expect(path).toBe("renderer.env");
+        if (fixture.changeDuringEnvPreparation === "head") fixture.headChanged = true;
+        if (fixture.changeDuringEnvPreparation === "expiry") fixture.day = advisory.expiresAt;
+        await beforeRename?.();
+        configuredRuntime = parseEnv(contents).RENDERER_IMAGE;
+        if (configuredRuntime) fixture.envSwitches.push(configuredRuntime);
+      },
+      writeInventory() {
+        if (fixture.activationFailure) throw new Error("Could not activate the Runtime");
       },
       join,
       Date: Clock,
@@ -332,6 +358,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       },
       appendLog(_: unknown, message: string) {
         log.push(message);
+        return Promise.resolve();
       },
       dockerLogged(_: unknown, args: string[]) {
         if (args[0] === "pull" && args[1]) {
@@ -353,7 +380,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
         expect(fixture.repoDigests).toContain(base.ref);
         return {
           ref: "local-runtime",
-          imageId: runtimeImageId,
+          imageId: fixture.useActivationJournal ? `sha256:${"9".repeat(64)}` : runtimeImageId,
           rendererFingerprint: fixture.fingerprint,
           effectiveLanguages: requestedLanguages,
           source: "local-build",
@@ -1050,6 +1077,77 @@ describe("signed security Base updates", () => {
     expect(saved().current).toMatchObject({
       baseDigest: nextDigest, updateReason: "normal",
       securityUpdate: { cves: advisory.cves, advisoryIds: [coverage.id] },
+    });
+  });
+
+  it.each(["already active", "selected by normal refresh"])(
+    "records all signed CVE requirements for a fix %s and retains them across restart",
+    async (path) => {
+      const current = path === "already active" ? { ...active, baseDigest: digest, baseRef: digestRef } : active;
+      const configured = `RENDERER_IMAGE=${runtimeImageId}\n`;
+      const initial = await managerFixture({
+        current,
+        desired: { normalAutoUpdateMode: "daily", securityAutoUpdateEnabled: true, languages },
+      }, configured);
+      const fix = { ...advisory, affected: { digests: [`sha256:${"8".repeat(64)}`] } };
+      const extraFix = { ...fix, id: "LR-TEST-EXTRA", cves: ["CVE-2026-54321"] };
+      const verified = verification([fix, extraFix]);
+      initial.fixture.advisoryResult = verified;
+      initial.published.add("latest");
+      if (path === "already active") initial.fixture.registryManifests.set("latest", oldManifest);
+      await initial.manager.refresh();
+      expect(initial.pulls).toEqual(path === "already active" ? [] : [digestRef]);
+      expect(initial.saved().current).toMatchObject({
+        baseDigest: digest,
+        securityUpdate: {
+          fixedDigest: digest, cves: [...fix.cves, ...extraFix.cves],
+          advisoryIds: [fix.id, extraFix.id], catalogDigest,
+        },
+      });
+
+      const restarted = await managerFixture(initial.saved(), configured);
+      restarted.fixture.advisoryResult = verified;
+      restarted.fixture.registryManifests.set("latest", oldManifest);
+      restarted.published.add("latest");
+      await restarted.manager.refresh();
+      expect(restarted.pulls).toEqual([]);
+      expect(restarted.saved().current?.baseDigest).toBe(digest);
+    },
+  );
+
+  it.each(["head", "expiry"] as const)(
+    "fences activation when the advisory %s changes after journal and env preparation",
+    async (change) => {
+      const { manager, fixture, saved } = await setup();
+      fixture.useActivationJournal = true;
+      fixture.changeDuringEnvPreparation = change;
+      await expect(manager.refresh()).rejects.toThrow(change === "head" ? "publication head changed" : "has expired");
+      expect(saved().current).toEqual(active);
+      expect(fixture.envSwitches).toEqual([]);
+      expect(fixture.journal).toBeUndefined();
+      expect(fixture.audit.at(-1)).toMatchObject({
+        securityUpdateOutcomes: { pull: "succeeded", validation: "succeeded", activation: "failed" },
+      });
+    },
+  );
+
+  it("requires an explicit rollback override before dropping signed CVE coverage", async () => {
+    const { manager, fixture, saved } = await setup();
+    await manager.refresh();
+    const fixed = saved().current;
+    expect(fixed?.baseDigest).toBe(digest);
+    await expect(manager.rollback()).rejects.toThrow("requires an explicit security override");
+    await expect(manager.rollback(false)).rejects.toThrow("requires an explicit security override");
+    expect(saved().current).toEqual(fixed);
+    expect(fixture.audit.at(-1)).not.toHaveProperty("securityOverride");
+    await manager.rollback(true);
+    expect(saved().current?.baseDigest).toBe(differentDigest);
+    expect(saved().current?.securityUpdate).toBeUndefined();
+    expect(fixture.audit.at(-1)).toMatchObject({
+      securityOverride: {
+        fromDigest: digest, targetDigest: differentDigest, cves: advisory.cves,
+        securityUpdateOperationId: fixed?.securityUpdate?.operationId,
+      },
     });
   });
 

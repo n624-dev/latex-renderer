@@ -1,12 +1,15 @@
-import { readFileSync } from "node:fs";
+import { constants, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
-import { imageUpdatePolicyNeedsInitialization } from "../deploy/scripts/image-update-policy.mjs";
+import { parseEnv } from "node:util";
+import * as policy from "../deploy/scripts/image-update-policy.mjs";
 
 const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
+const storage = readFileSync("deploy/scripts/durable-storage.mjs", "utf8");
 const functions = [
-  "emptyState", "loadState", "persistState", "writeAtomic", "syncParent",
+  "emptyState", "loadState", "restoreImageUpdateState", "persistState",
+  "writeAtomic", "syncPath", "syncDirectory", "syncParent",
   "clearActivationJournal", "serializeMutation", "operationView",
   "operationMetaPath", "saveOperation", "loadOperation", "rendererImageFromEnv",
   "rendererEnvWithImage", "readActivationJournal", "recoverPendingActivation",
@@ -17,7 +20,7 @@ const functions = [
 ].map((name) => {
   const declaration = name === "emptyState"
     ? /const emptyState = [\s\S]*?\n\}\);/.exec(source)?.[0]
-    : new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(source)?.[0];
+    : new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`).exec(source + storage)?.[0];
   if (!declaration) throw new Error(`Missing Manager declaration ${name}`);
   return declaration;
 }).join("\n");
@@ -51,7 +54,7 @@ const restarted = "Image manager restarted while this operation was running";
 
 type State = Omit<typeof previousState, "lastApplyError"> & { lastApplyError: string | null };
 type Manager = {
-  activate(): Promise<void>;
+  activate(confirm?: () => void): Promise<void>;
   recover(): Promise<void>;
   fail(error: unknown): Promise<void>;
   setCountryOverride(country: string): Promise<void>;
@@ -115,9 +118,9 @@ function fixture() {
       const journal = await readActivationJournal();
       let quiescing = journal !== null;
       return {
-        activate: () => activateAndPersistState({ ...op },
+        activate: (confirm) => activateAndPersistState({ ...op },
           JSON.parse(JSON.stringify(previousState)), JSON.parse(JSON.stringify(nextState)),
-          candidate, inventory(candidate), "Runtime apply"),
+          candidate, inventory(candidate), "Runtime apply", confirm),
         recover: () => journal ? restoreInterruptedActivation(journal) : recoverInterruptedOperation(),
         fail: (error) => finishOperationFailed({ ...op }, error),
         setCountryOverride,
@@ -127,12 +130,12 @@ function fixture() {
     })()`, {
       activationJournalPath, rendererEnv, statePath, operationsRoot, environmentRoot,
       previousState, nextState, op, candidate, inventory, dirname, join, Error,
-      imageUpdatePolicyNeedsInitialization,
+      ...policy, parseEnv, constants,
       process: { pid: 123, env: {} },
       console: { log() {} },
-      open(path: string, flags: string) {
+      open(path: string, flags: string | number) {
         alive();
-        if (flags === "r") {
+        if (typeof flags === "number" || flags === "r") {
           return {
             close() {},
             sync() {
@@ -226,6 +229,20 @@ const boundaries = [
     ["write", "file-sync", "rename", "directory-sync"].map((step) => `${path}:${step}`)),
   journalRemoval, removalSynced,
 ];
+
+it("clears prepared activation without renaming renderer.env when confirmation fails", async () => {
+  const disk = fixture();
+  const manager = await disk.manager();
+  await expect(manager.activate(() => {
+    expect(disk.trace).toContain(journalSynced);
+    expect(disk.trace.at(-1)).toBe(`${rendererEnv}:file-sync`);
+    throw new Error("Advisory publication head changed");
+  })).rejects.toThrow("Advisory publication head changed");
+  expect(disk.trace).not.toContain(`${rendererEnv}:rename`);
+  expect(disk.trace).not.toContain("restart consumers");
+  disk.powerLoss();
+  disk.expectConsistent(previous);
+});
 
 it.each(boundaries)("recovers after a power cut at %s", async (at) => {
   const disk = fixture();

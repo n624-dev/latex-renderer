@@ -832,12 +832,12 @@ paths:
     post:
       x-admin-cli: [tex rollback]
       summary: Validate and activate the previous known-good runtime
-      description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
+      description: Requires admin:tex-environment:write and an owner actor. A rollback that drops signed CVE coverage requires explicit authorization. The request reason and authorization are recorded in audit metadata.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/AdminMutationReasonRequest" }
+            schema: { $ref: "#/components/schemas/TexEnvironmentRollback" }
       responses:
         "202": { $ref: "#/components/responses/AcceptedOperation", description: "Rollback operation accepted" }
         default: { $ref: "#/components/responses/Error" }
@@ -1813,6 +1813,15 @@ components:
       type: string
       pattern: '^\s*\S[\s\S]{0,499}\s*$'
       description: Human-readable change reason of 1 to 500 characters after trimming, recorded in audit metadata. Do not include secrets or credentials.
+    TexEnvironmentRollback:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { $ref: "#/components/schemas/AdminMutationReason" }
+        overrideSecurityUpdate:
+          type: boolean
+          description: Explicitly authorize this owner-requested rollback to drop signed CVE coverage.
     AdminMutationReasonRequest:
       type: object
       additionalProperties: false

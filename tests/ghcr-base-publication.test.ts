@@ -11,7 +11,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { readReviewedAdvisories, verifyFixedBases } from "../deploy/ci/publish-renderer-advisories.mjs";
+import { publishWithAdvisoryKeeps, readReviewedAdvisories, verifyFixedBases } from "../deploy/ci/publish-renderer-advisories.mjs";
 import {
   basePlatforms,
   nativeBaseDigest,
@@ -22,6 +22,8 @@ import {
   publicationIndex,
   publishBase,
   registryClient,
+  releasedAdvisoryDigest,
+  releasedAdvisoryIndex,
   stageBase,
   verifyBaseConfig,
   type Architecture,
@@ -123,6 +125,50 @@ function fixture() {
 }
 
 describe("advisory publication", () => {
+  it("verifies legacy-compatible keep tags before publishing and releases superseded and expired holds", async () => {
+    const { documents, registry } = fixture();
+    const original = publicationIndex(receipts(), pin);
+    const replacement = JSON.stringify({ ...remote(original).manifest, annotations: { fixture: "replacement" } });
+    const first = hash(original), second = hash(replacement);
+    expect(first).not.toBe(second);
+    documents.set(first, original);
+    documents.set(second, replacement);
+    const oldTag = `advisory-keep-${first.slice(7)}`, newTag = `advisory-keep-${second.slice(7)}`;
+    documents.set(oldTag, original);
+    const publishedAt = "2026-12-01T00:00:00.000Z";
+    const expiresAt = "2026-12-03T00:00:00.000Z";
+    const catalog = { advisories: [
+      { id: "LR-FIRST", fixedDigest: first, publishedAt, expiresAt },
+      { id: "LR-SECOND", supersedes: ["LR-FIRST"], fixedDigest: second, publishedAt, expiresAt },
+    ] };
+    const inventory = () => new Map([...documents].filter(([tag]) => tag.startsWith("advisory-keep-"))
+      .map(([tag, bytes]) => [tag, hash(bytes)]));
+    const now = Date.parse("2026-12-02T00:00:00.000Z");
+    const wait = vi.fn(() => Promise.resolve());
+    const readKeepTags = vi.fn(inventory).mockReturnValueOnce(new Map([[oldTag, first]]));
+    await publishWithAdvisoryKeeps(catalog, {
+      registry, publicRegistry: registry, readKeepTags, now, wait,
+      publish() {
+        expect(inventory()).toEqual(new Map([[oldTag, first], [newTag, second]]));
+      },
+    });
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(inventory()).toEqual(new Map([[oldTag, releasedAdvisoryDigest], [newTag, second]]));
+
+    await expect(publishWithAdvisoryKeeps(catalog, {
+      registry, publicRegistry: registry, readKeepTags: inventory, now: Date.parse(expiresAt),
+      publish() { throw new Error("Publication rejected"); },
+    })).rejects.toThrow("Publication rejected");
+    expect(inventory().get(newTag)).toBe(second);
+    await publishWithAdvisoryKeeps(catalog, {
+      registry, publicRegistry: registry, readKeepTags: inventory, now: Date.parse(expiresAt),
+      publish() { expect(inventory().get(newTag)).toBe(second); },
+    });
+    expect(inventory().get(newTag)).toBe(releasedAdvisoryDigest);
+    expect((await registry.manifest(newTag))?.manifest.manifests).toEqual([]);
+    expect(documents.get(second)).toBe(replacement);
+  });
+
   it("reads advisory claims only from the selected regular file at the reviewed commit", () => {
     const path = "deploy/advisories/catalog.json";
     const git = vi.fn((command: string) => command === "ls-tree"
@@ -796,6 +842,26 @@ describe("bounded registry metadata transport", () => {
         bytes,
       ),
     ).rejects.toThrow("date");
+  });
+  it("allows keep tags only for their exact Base or the shared release index", async () => {
+    const bytes = publicationIndex(receipts(), pin);
+    const fixed = hash(bytes);
+    const tag = `advisory-keep-${fixed.slice(7)}`;
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ token: "fixture" }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 201, headers: { "docker-content-digest": fixed },
+      }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 201, headers: { "docker-content-digest": releasedAdvisoryDigest },
+      }));
+    const registry = registryClient({ fetchImpl, actor: "fixture", token: "fixture" });
+    await expect(registry.put(`advisory-keep-${"0".repeat(64)}`, bytes)).rejects.toThrow("must identify");
+    await expect(registry.put("latest", releasedAdvisoryIndex)).rejects.toThrow("exactly amd64 and arm64");
+    await registry.put(tag, bytes);
+    await registry.put(tag, releasedAdvisoryIndex);
+    expect(fetchImpl.mock.calls.slice(1).map(([url]) => url))
+      .toEqual(Array<string>(2).fill(`https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests/${tag}`));
   });
   it.each(["weekly-2026-W53", "monthly-2027-01"])(
     "reads and writes a fixed tag %s with the verified index bytes and media type",

@@ -33,6 +33,7 @@ import {
   RendererCleanupDeferred,
 } from "./docker.js";
 import { runRendererStage } from "./renderer-stage.js";
+import { previewRuntimeImage } from "./preview-runtime-policy.js";
 
 // Separate from the small generations used by PDF/SVG, but still an exact JS
 // and SQLite integer. Sequence+attempt makes publication paths immutable.
@@ -256,6 +257,7 @@ export async function processPreview(
           db.previews.get(request.job_id, request.page)?.lease_expires_at ?? "",
         ) > Date.now(),
     };
+    const image = await previewRuntimeImage(config, document.runtime_image);
     if (!lifecycle.owns()) throw new Error("Preview ownership lost");
     const job = {
       id: request.job_id,
@@ -264,7 +266,7 @@ export async function processPreview(
     };
     const result = await runRendererStage(
       db,
-      { ...config, image: document.runtime_image, maxOutputBytes: limit },
+      { ...config, image, maxOutputBytes: limit },
       job,
       input,
       staging,

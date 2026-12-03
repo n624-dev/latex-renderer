@@ -90,8 +90,8 @@ export class ImageManagerClient {
     }
     return this.request("POST", "/v1/apply", value);
   }
-  rollback(): Promise<unknown> {
-    return this.request("POST", "/v1/rollback", {});
+  rollback(input: { overrideSecurityUpdate?: boolean | undefined } = {}): Promise<unknown> {
+    return this.request("POST", "/v1/rollback", input);
   }
   revalidate(): Promise<unknown> {
     return this.request("POST", "/v1/revalidate", {});

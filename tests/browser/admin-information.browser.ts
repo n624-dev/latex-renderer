@@ -1640,6 +1640,45 @@ it("shows the signed fix and enables the security check in Manual mode", async (
   expect(errors).toEqual([]);
 });
 
+it("asks separately before sending a TeX rollback security override", async () => {
+  const { page, errors } = await fixture("tex");
+  await page.route(origin + texApi + "/state", (route) => route.fulfill({
+    json: {
+      current: {
+        baseDigest: `sha256:${"a".repeat(64)}`,
+        securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] },
+      },
+      previous: { baseDigest: `sha256:${"b".repeat(64)}` },
+    },
+  }));
+  const requests: unknown[] = [];
+  await page.route(origin + texApi + "/rollback", (route) => {
+    requests.push(route.request().postDataJSON() as unknown);
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: "ROLLBACK_BLOCKED", message: "Rollback blocked" } },
+    });
+  });
+  await page.locator("#refresh").click();
+  await page.locator("#tex-override-security-update").check();
+  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
+  await page.locator("#tex-rollback").click();
+  const dialog = page.getByRole("dialog");
+  const override = dialog.getByRole("checkbox", { name: messages("overrideTexSecurityUpdate") });
+  expect(await override.isChecked()).toBe(false);
+  await dialog.locator("textarea").fill("Recover the prior runtime");
+  await dialog.locator('button[type="submit"]').click();
+  await expect.poll(() => requests.length).toBe(1);
+  await override.check();
+  await dialog.locator('button[type="submit"]').click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests).toEqual([
+    { reason: "Recover the prior runtime" },
+    { reason: "Recover the prior runtime", overrideSecurityUpdate: true },
+  ]);
+  expect(errors).toEqual([]);
+});
+
 it.each([
   ["daily", "retentionDaily"],
   ["weekly", "retentionWeekly"],

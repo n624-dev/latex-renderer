@@ -12,6 +12,7 @@ import {
 import {
   texApplyRequestSchema,
   texCountryRequestSchema,
+  texRollbackRequestSchema,
   texUpdatePolicyRequestSchema,
 } from "../apps/admin-api/src/routes/tex-environment.js";
 import {
@@ -787,7 +788,13 @@ const adminBodies: readonly ContractCase[] = [
       { ...tex, overrideSecurityUpdate: "true" },
     ],
   ],
-  ...["rollback", "revalidate", "cleanup", "refresh"].map(
+  [
+    "POST /tex-environment/rollback",
+    texRollbackRequestSchema,
+    [reason, { ...reason, overrideSecurityUpdate: true }],
+    [{ reason: " " }, { ...reason, overrideSecurityUpdate: "true" }],
+  ],
+  ...["revalidate", "cleanup", "refresh"].map(
     (action) =>
       [
         `POST /tex-environment/${action}`,

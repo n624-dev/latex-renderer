@@ -51,6 +51,9 @@ export function periodPinStore(options: {
   fetchImpl?: typeof fetch;
 }): PeriodPins;
 export const baseRepository: string;
+export const advisoryKeepTagPattern: RegExp;
+export const releasedAdvisoryIndex: string;
+export const releasedAdvisoryDigest: string;
 export function basePlatforms(
   manifest: unknown,
 ): Record<Architecture, Descriptor>;

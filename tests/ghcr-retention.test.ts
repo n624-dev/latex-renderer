@@ -630,7 +630,7 @@ describe("verified GHCR retention", () => {
   });
   it("keeps a signed long-lived daily Base and both platform manifests until expiry", async () => {
     const expiry = "2026-10-28T00:00:00.000Z";
-    const catalog: unknown = parseAdvisoryCatalog(JSON.stringify({
+    const catalog = parseAdvisoryCatalog(JSON.stringify({
       version: 2, sourceCommit: "a".repeat(40),
       publishedAt: "2026-08-01T00:00:00.000Z",
       advisories: [{
@@ -650,7 +650,7 @@ describe("verified GHCR retention", () => {
     const config = {
       ...f.config,
       env: { ...f.config.env, GHCR_OWNER: "N624-DEV" },
-      readSecurityHolds: ({ now }: { now: number }) =>
+      readSecurityHolds: ({ now }: { now?: number }) =>
         Promise.resolve(new Set<string>(advisoryHoldDigests(catalog, now))),
     };
     expect(await runGhcrRetention(config)).toMatchObject({ deletedVersions: 1 });
@@ -658,6 +658,26 @@ describe("verified GHCR retention", () => {
     expect(await runGhcrRetention({ ...config, now: new Date(expiry) }))
       .toMatchObject({ deletedVersions: 3 });
     expect(f.list.map(({ id }) => id)).toEqual([1]);
+  });
+
+  it("retains a keep-tagged index and both native manifests without reading a Git hold", async () => {
+    const tag = `advisory-keep-${digest(2).slice(7)}`;
+    const f = fixture({ list: [
+      version(1, ["latest"]), version(2, ["2026-08-01", tag]), version(3, []), version(4, []), version(5, []),
+    ] });
+    f.readManifestImpl.mockImplementation((ref) => Promise.resolve(ref === digest(2) ? {
+      schemaVersion: 2,
+      mediaType: "application/vnd.oci.image.index.v1+json",
+      manifests: [{ digest: digest(3) }, { digest: digest(4) }],
+    } : manifest));
+    const readSecurityHolds = vi.fn(() => Promise.resolve(new Set<string>()));
+    const config = { ...f.config, readSecurityHolds, now: new Date("2026-11-10T00:00:00Z") };
+    expect(await runGhcrRetention(config)).toMatchObject({ deletedVersions: 1 });
+    expect(f.list.map(({ id }) => id)).toEqual([1, 2, 3, 4]);
+    const fixed = f.list.find(({ id }) => id === 2);
+    if (!fixed) throw new Error("Missing held Base");
+    fixed.metadata.container.tags = ["2026-08-01"];
+    expect(await runGhcrRetention(config)).toMatchObject({ deletedVersions: 3 });
   });
 
   it("stops deletion when signed retention holds cannot be verified", async () => {

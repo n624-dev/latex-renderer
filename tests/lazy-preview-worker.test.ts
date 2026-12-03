@@ -76,6 +76,68 @@ async function fixture() {
 }
 
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
+  it.each(["affected", "unaffected", "verified replacement"] as const)(
+    "checks the document's pinned Runtime before starting conversion with %s evidence",
+    async (kind) => {
+      const f = await fixture();
+      try {
+        const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
+        const pinned = digest("1"), pinnedBase = digest("2"), pinnedDigest = digest("3");
+        const current = digest("4"), currentBase = digest("5"), currentDigest = digest("6");
+        const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
+        f.config.image = current;
+        f.config.imageManagerStatePath = join(f.root, "image-manager-state.json");
+        f.database.raw.prepare("UPDATE job_preview_documents SET runtime_image=? WHERE job_id=?")
+          .run(pinned, f.job.id);
+        const now = Date.now();
+        const advisory = {
+          id: "LR-DEFERRED-PREVIEW",
+          cves: ["CVE-2026-12345"],
+          fixedDigest: kind === "verified replacement" ? currentDigest : digest("7"),
+          affected: { digests: [kind === "unaffected" ? digest("8") : pinnedDigest] },
+          publishedAt: new Date(now - 60_000).toISOString(),
+          expiresAt: new Date(now + 60_000).toISOString(),
+        };
+        await fs.writeFile(f.config.imageManagerStatePath, JSON.stringify({
+          current: { runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest },
+          securityCatalog: { catalog: { advisories: [advisory] } },
+        }));
+        const runtime = (Id: string, baseId: string) => ({
+          Id, Config: { Labels: { "jp.n624.latex-renderer.base-image-id": baseId } },
+        });
+        const base = (Id: string, registryDigest: string) => ({
+          Id, RepoDigests: [`${repo}@${registryDigest}`],
+          Config: { Labels: { "jp.n624.latex-renderer.base-kind": "texlive-only-v1" } },
+        });
+        const images = new Map<string, unknown>([
+          [pinned, runtime(pinned, pinnedBase)],
+          [pinnedBase, base(pinnedBase, pinnedDigest)],
+          [current, runtime(current, currentBase)],
+          [currentBase, base(currentBase, currentDigest)],
+        ]);
+        const inspect = vi.spyOn(docker, "runDocker").mockImplementation((args) =>
+          Promise.resolve(JSON.stringify(images.get(args.at(-1) ?? ""))),
+        );
+        await processPreview(f.database, f.config, f.claim());
+        expect(inspect.mock.calls[0]?.[0].at(-1)).toBe(pinned);
+        if (kind === "affected") {
+          expect(f.spawn).not.toHaveBeenCalled();
+          const result = waitForPreview(f.database, f.job.id, 2, {});
+          await expect(result).rejects.toThrow("affected by a security advisory");
+          await expect(result).rejects.toMatchObject({
+            details: { previewErrorCode: "PREVIEW_RUNTIME_AFFECTED" },
+          });
+        } else {
+          expect(f.spawn.mock.calls[0]?.[1].image).toBe(kind === "unaffected" ? pinned : current);
+          expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
+        }
+        expect(f.database.artifacts.getDownloadable(f.job.id, "result.pdf")).toEqual(f.pdf);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
   it("queues only authenticated HTTP access, waits on the existing URL and advertises real metadata separately from page count", async () => {
     const f = await fixture();
     let pending: Promise<void> | undefined;
