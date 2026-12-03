@@ -1,5 +1,6 @@
+import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -21,7 +22,10 @@ import {
 import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../../apps/admin-api/src/app.js";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
-import { zipStoredFiles } from "../../apps/admin-web/src/assets/render-script.js";
+import {
+  zipSingleTex,
+  zipStoredFiles,
+} from "../../apps/admin-web/src/assets/render-script.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createRendererApp } from "../../apps/renderer-api/src/app.js";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
@@ -38,6 +42,7 @@ const tex = {
   bytes: Buffer.from("\\documentclass{article}\n"),
 };
 const zipLabel = "Download Source ZIP";
+const unavailableMessage = "Could not download the source files.";
 let browser: Browser | undefined;
 beforeAll(async () => {
   browser = await launchTestBrowser();
@@ -46,7 +51,9 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function fixture() {
+async function fixture(
+  seed?: (database: RendererDatabase, storageRoot: string) => Promise<void>,
+) {
   const tls = ingressTlsFixture();
   const database = new RendererDatabase(":memory:");
   const server = createServer({ key: tls.key, cert: tls.certificate });
@@ -69,6 +76,7 @@ async function fixture() {
     throw new Error("No fixture address");
   const origin = `https://127.0.0.1:${address.port}`;
   const timestamp = new Date().toISOString();
+  await seed?.(database, tls.root);
   database.migrate();
   const browserAuth = new BrowserAuthenticationService({
     database,
@@ -129,7 +137,7 @@ async function fixture() {
         method,
         headers: forwarded,
         signal: cancel.signal,
-        ...(method === "POST" && {
+        ...((method === "POST" || method === "PUT") && {
           body: new Uint8Array(await readFixtureBody(incoming)),
         }),
       });
@@ -161,13 +169,14 @@ async function fixture() {
   async function openPage(id: string, locale = "en") {
     if (!browser) throw new Error("Browser not started");
     const testBrowser = browser;
-    database.users.insertInvitation({
-      id,
-      displayName: id,
-      role: id === userId ? "user" : "admin",
-      createdBy: "test",
-      timestamp,
-    });
+    if (!database.users.get(id))
+      database.users.insertInvitation({
+        id,
+        displayName: id,
+        role: id === userId ? "user" : "admin",
+        createdBy: "test",
+        timestamp,
+      });
     const password = "browser test source downloads";
     await browserAuth.createPasswordCredential({
       userId: id,
@@ -195,12 +204,14 @@ async function fixture() {
         url: origin,
         secure: true,
         httpOnly: true,
+        sameSite: "Lax",
       },
       {
         name: CSRF_COOKIE,
         value: session.csrfToken,
         url: origin,
         secure: true,
+        sameSite: "Strict",
       },
     ]);
     return page;
@@ -215,8 +226,9 @@ async function fixture() {
       files.map(({ path, bytes }) => ({ name: path, bytes })),
     );
     const storageKey = `sources/${id}/source.zip`;
-    await mkdir(dirname(join(tls.root, storageKey)), { recursive: true });
-    await writeFile(join(tls.root, storageKey), zip);
+    const archivePath = join(tls.root, storageKey);
+    await mkdir(dirname(archivePath), { recursive: true });
+    await writeFile(archivePath, zip);
     const sha256 = sha256Hex(zip);
     database.sources.insertReserved({
       id,
@@ -236,6 +248,7 @@ async function fixture() {
       id,
       zip: Buffer.from(zip),
       sha256,
+      archivePath,
       apiPath: `/app/api/v1/sources/${id}`,
       path: `/app/sources/${id}/`,
     };
@@ -351,7 +364,7 @@ it("shows a single file for a standalone Source and localizes its unavailable re
     .run(oldDeadline, input.id);
   // The page still has a link from its earlier metadata read.
   await zip.click();
-  await page.waitForURL(origin + input.path + "?download=failed");
+  await page.waitForURL(origin + input.path + "?download=expired");
   await page
     .getByText("ソースファイルの有効期限が切れました。", { exact: true })
     .waitFor();
@@ -388,9 +401,7 @@ it("requires browser authentication and hides a foreign Source from an administr
   const input = await source([tex]);
   const visitor = await openPage(outsiderId);
   await visitor.goto(origin + input.path);
-  await visitor
-    .getByText("Could not download the source files.", { exact: true })
-    .waitFor();
+  await visitor.getByText(unavailableMessage, { exact: true }).waitFor();
   expect(await visitor.getByRole("link", { name: zipLabel }).count()).toBe(0);
   const unknownPath = `/app/api/v1/sources/${newId("source")}`;
   for (const suffix of ["", "/archive", "/file?path=main.tex"]) {
@@ -407,3 +418,238 @@ it("requires browser authentication and hides a foreign Source from an administr
     expect(signedOut.status()).toBe(401);
   }
 });
+
+it("downloads individual files from both pages for a Source backfilled by migration 003", async () => {
+  const jobId = newId("job");
+  const sourceId = `source_${jobId.slice("job_".length)}`;
+  const chapter = {
+    path: "parts/intro.tex",
+    bytes: Buffer.from("Introduction\n"),
+  };
+  const zip = zipStoredFiles(
+    [tex, chapter].map(({ path, bytes }) => ({ name: path, bytes })),
+  );
+  const { database, origin, openPage } = await fixture(
+    async ({ raw }, storageRoot) => {
+      raw.exec(
+        await readFile(
+          new URL("../../deploy/migrations/001_initial.sql", import.meta.url),
+          "utf8",
+        ),
+      );
+      raw
+        .prepare(
+          `INSERT INTO users(id,access_subject,email,display_name,role,created_by,created_at,updated_at)
+      VALUES (?,'legacy-subject','legacy@example.test','Legacy user','user','test',?,?)`,
+        )
+        .run(userId, oldDeadline, oldDeadline);
+      raw
+        .prepare(
+          `INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+      VALUES ('sa_legacy',?,'Legacy','generic',?,?)`,
+        )
+        .run(userId, oldDeadline, oldDeadline);
+      raw
+        .prepare(
+          `INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
+      VALUES ('key_legacy','sa_legacy','Legacy','legacy','hash','v1','["render:create"]',?,'test')`,
+        )
+        .run(oldDeadline);
+      raw
+        .prepare(
+          `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at,completed_at)
+      VALUES (?,?,'sa_legacy','key_legacy','failed','legacy',?,?,?,?,?)`,
+        )
+        .run(
+          jobId,
+          userId,
+          zip.length,
+          sha256Hex(zip),
+          oldDeadline,
+          oldDeadline,
+          oldDeadline,
+        );
+      const archive = join(storageRoot, "jobs", jobId, "input", "source.zip");
+      await mkdir(dirname(archive), { recursive: true });
+      await writeFile(archive, zip);
+    },
+  );
+  expect(database.sources.get(sourceId)).toMatchObject({ paths_json: null });
+
+  const page = await openPage(userId);
+  await page.goto(`${origin}/app/jobs/${jobId}/`);
+  await downloaded(
+    page.getByRole("link", { name: "Download main.tex" }),
+    "main.tex",
+    tex.bytes,
+  );
+  await page.getByRole("link", { name: "Source details" }).click();
+  await page.waitForURL(`${origin}/app/sources/${sourceId}/`);
+  await downloaded(
+    page.getByRole("link", { name: `Download ${chapter.path}` }),
+    "intro.tex",
+    chapter.bytes,
+  );
+  expect(database.sources.get(sourceId)?.paths_json).toBeNull();
+});
+
+it.each(["missing", "changed"] as const)(
+  "hides broken links after a %s archive download fails",
+  async (failure) => {
+    const { origin, openPage, source, failedJob } = await fixture();
+    const page = await openPage(userId);
+    const input = await source([tex]);
+    const zip = page.getByRole("link", { name: zipLabel });
+    const file = page.getByRole("link", { name: "Download main.tex" });
+    const problem = page
+      .getByRole("status")
+      .filter({ hasText: unavailableMessage });
+    await page.goto(origin + input.path);
+    await zip.waitFor();
+    if (failure === "missing") await unlink(input.archivePath);
+    else {
+      const changed = Buffer.from(input.zip);
+      changed[0] = changed.readUInt8(0) ^ 1;
+      await writeFile(input.archivePath, changed);
+    }
+    await zip.click();
+    await page.waitForURL(origin + input.path + "?download=unavailable");
+    await problem.waitFor();
+    expect(await zip.count()).toBe(0);
+    expect(await file.count()).toBe(0);
+    if (failure === "missing") {
+      for (const path of [input.path, failedJob(input)]) {
+        await page.goto(origin + path);
+        await problem.waitFor();
+        expect(await zip.count()).toBe(0);
+        expect(await file.count()).toBe(0);
+      }
+    }
+  },
+);
+
+it.each(["projects", "render-tickets"])(
+  "keeps an uploaded Source downloadable when %s rejects the submission",
+  async (endpoint) => {
+    const { database, origin, openPage } = await fixture();
+    const page = await openPage(userId);
+    await page.route(`${origin}/app/api/v1/${endpoint}`, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "MAINTENANCE" } },
+      });
+    });
+    await page.goto(`${origin}/app/`);
+    await page
+      .locator("#app-files")
+      .setInputFiles({
+        name: tex.path,
+        mimeType: "text/x-tex",
+        buffer: tex.bytes,
+      });
+    await page.locator("#app-render-start").click();
+    const card = page.locator(".render-result-card");
+    await card
+      .getByText("main.tex: Could not start conversion.", { exact: true })
+      .waitFor();
+    const input = database.sources.list()[0];
+    assert.ok(input);
+    expect(input.status).toBe("ready");
+    expect(
+      database.raw.prepare("SELECT COUNT(*) AS count FROM jobs").get(),
+    ).toEqual({ count: 0 });
+    await downloaded(
+      card.getByRole("link", { name: zipLabel }),
+      `${input.id}.zip`,
+      Buffer.from(zipSingleTex(tex.bytes)),
+    );
+    await downloaded(
+      card.getByRole("link", { name: "Download main.tex" }),
+      "main.tex",
+      tex.bytes,
+    );
+  },
+);
+
+it.each(["cross-site", "same-site"])(
+  "rejects native download navigation from a %s external origin",
+  async (site) => {
+    const { origin, openPage, source } = await fixture();
+    const page = await openPage(userId);
+    const input = await source([tex]);
+    const external =
+      site === "cross-site" ? "https://external.test/" : "https://127.0.0.1/";
+    for (const suffix of ["/archive", "/file?path=main.tex"]) {
+      const downloadUrl = origin + input.apiPath + suffix;
+      await page.route(
+        external,
+        (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<a href="${downloadUrl}">Open link</a>`,
+          }),
+        { times: 1 },
+      );
+      await page.goto(external);
+      const [response] = await Promise.all([
+        page.waitForResponse(downloadUrl),
+        page.getByRole("link", { name: "Open link" }).click(),
+      ]);
+      expect(await response.request().headerValue("sec-fetch-site")).toBe(site);
+      expect(await response.request().headerValue("cookie")).toContain(
+        `${SESSION_COOKIE}=`,
+      );
+      expect(response.status()).toBe(403);
+      expect(response.headers()["content-disposition"]).toBeUndefined();
+      expect(await response.json()).toMatchObject({
+        error: { code: "CROSS_SITE_REJECTED" },
+      });
+    }
+    await page.goto(origin + input.path);
+    await downloaded(
+      page.getByRole("link", { name: zipLabel }),
+      `${input.id}.zip`,
+      input.zip,
+    );
+  },
+);
+
+it.each([true, false])(
+  "updates the same live region after loading Source metadata (ready: %s)",
+  async (ready) => {
+    const { origin, openPage, source } = await fixture();
+    const page = await openPage(userId);
+    const input = await source([tex]);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(origin + input.apiPath, async (route) => {
+      await gate;
+      if (ready) await route.continue();
+      else await route.fulfill({ status: 503, json: {} });
+    });
+    const status = page.locator("#app-source-detail").getByRole("status");
+    let original;
+    try {
+      await Promise.all([
+        page.waitForRequest(origin + input.apiPath),
+        page.goto(origin + input.path),
+      ]);
+      expect(await status.textContent()).toBe("Loading…");
+      original = await status.elementHandle();
+    } finally {
+      release();
+    }
+    await expect
+      .poll(() => status.textContent())
+      .toMatch(ready ? /Source files available until/ : unavailableMessage);
+    expect(
+      await status.evaluate(
+        (current, initial) => current === initial,
+        original,
+      ),
+    ).toBe(true);
+  },
+);

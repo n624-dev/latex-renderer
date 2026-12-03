@@ -10,10 +10,11 @@ import {
 } from "@latex-renderer/database";
 import { AppError, newId, type ResourceLimits } from "@latex-renderer/shared";
 import {
+  listValidatedSourceFiles,
   openValidatedSourceEntry,
   validateSourceFilePath,
 } from "@latex-renderer/zip-validation";
-import { openVerifiedDownload } from "./project-source.js";
+import { openSizedDownload, openVerifiedDownload } from "./project-source.js";
 
 interface SourceDownloadOwner {
   userId: string;
@@ -38,11 +39,32 @@ function hasSourceArchive(source: SourceRow) {
   );
 }
 
-export function describeSourceDownload(
+function sourceArchiveUnavailable() {
+  return new AppError(
+    "SOURCE_ARCHIVE_UNAVAILABLE",
+    "Source archive is unavailable",
+    410,
+  );
+}
+
+function sourceDownloadZipLimits(limits: ResourceLimits) {
+  return {
+    maxExtractedBytes: limits.maxExtractedBytes,
+    maxFileBytes: Math.min(limits.maxUploadBytes, limits.maxExtractedBytes),
+    maxEntries: limits.maxZipEntries,
+    maxFiles: limits.maxFileCount,
+    maxDepth: 10,
+    maxNameLength: 200,
+  };
+}
+
+export async function describeSourceDownload(
   database: RendererDatabase,
+  storageRoot: string,
   sourceId: string,
   owner: SourceDownloadOwner,
   limits: ResourceLimits,
+  signal: AbortSignal,
 ) {
   const { sources } = database;
   const source = sources.getOwned(
@@ -55,6 +77,7 @@ export function describeSourceDownload(
     throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
   let availability: ReturnType<typeof oneOffSourceStatus> | "unavailable" =
     oneOffSourceStatus(source);
+  let paths: readonly string[] = [];
   if (availability === "ready") {
     if (
       !sources.getOwnedReady(
@@ -67,6 +90,41 @@ export function describeSourceDownload(
       availability = "expired";
     else if (!hasSourceArchive(source) || source.size > limits.maxUploadBytes)
       availability = "unavailable";
+    else {
+      paths = sources.paths(source);
+      const archivePath = join(storageRoot, source.storage_key);
+      try {
+        if (paths.length > 0) {
+          const { file } = await openSizedDownload(
+            archivePath,
+            source.size,
+            signal,
+            sourceArchiveUnavailable,
+          );
+          await file.close();
+        } else {
+          // Migration 003 left legacy Job inputs without a path index.
+          const file = await openVerifiedDownload(
+            archivePath,
+            source,
+            signal,
+            sourceArchiveUnavailable,
+          );
+          try {
+            const entries = await listValidatedSourceFiles(
+              { file, size: source.size, signal },
+              sourceDownloadZipLimits(limits),
+            );
+            paths = entries.map(({ path }) => path);
+          } finally {
+            await file.close();
+          }
+        }
+      } catch {
+        signal.throwIfAborted();
+        availability = "unavailable";
+      }
+    }
   }
   return {
     availability,
@@ -74,7 +132,7 @@ export function describeSourceDownload(
       availability === "ready" && !sources.isRetained(sourceId)
         ? source.expires_at
         : null,
-    paths: availability === "ready" ? sources.paths(source) : [],
+    paths: availability === "ready" ? paths : [],
   };
 }
 
@@ -143,12 +201,6 @@ export async function openSourceDownload(input: SourceDownloadInput): Promise<{
   const lost = new AbortController();
   const deadline = AbortSignal.timeout(10 * 60_000);
   const signal = AbortSignal.any([input.signal, deadline, lost.signal]);
-  const unavailable = () =>
-    new AppError(
-      "SOURCE_ARCHIVE_UNAVAILABLE",
-      "Source archive is unavailable",
-      410,
-    );
   const protectionLost = () =>
     new AppError(
       "SOURCE_DOWNLOAD_INTERRUPTED",
@@ -233,23 +285,20 @@ export async function openSourceDownload(input: SourceDownloadInput): Promise<{
     }
   };
   try {
-    if (!hasSourceArchive(source)) throw unavailable();
+    if (!hasSourceArchive(source)) throw sourceArchiveUnavailable();
     file = await openVerifiedDownload(
       join(storageRoot, source.storage_key),
       source,
       signal,
-      unavailable,
+      sourceArchiveUnavailable,
     );
     let { size, sha256 } = source;
     if (path !== undefined) {
-      entry = await openValidatedSourceEntry({ file, size, signal }, path, {
-        maxExtractedBytes: limits.maxExtractedBytes,
-        maxFileBytes: Math.min(limits.maxUploadBytes, limits.maxExtractedBytes),
-        maxEntries: limits.maxZipEntries,
-        maxFiles: limits.maxFileCount,
-        maxDepth: 10,
-        maxNameLength: 200,
-      });
+      entry = await openValidatedSourceEntry(
+        { file, size, signal },
+        path,
+        sourceDownloadZipLimits(limits),
+      );
       size = entry.size;
       const hash = createHash("sha256");
       let bytes = 0;
@@ -258,10 +307,10 @@ export async function openSourceDownload(input: SourceDownloadInput): Promise<{
         await entry.openStream(),
       ) as AsyncIterable<Buffer>) {
         bytes += chunk.length;
-        if (bytes > size) throw unavailable();
+        if (bytes > size) throw sourceArchiveUnavailable();
         hash.update(chunk);
       }
-      if (bytes !== size) throw unavailable();
+      if (bytes !== size) throw sourceArchiveUnavailable();
       sha256 = hash.digest("hex");
     }
     const stream =
@@ -282,7 +331,7 @@ export async function openSourceDownload(input: SourceDownloadInput): Promise<{
         current.storage_key !== source.storage_key ||
         current.size !== source.size
       )
-        throw unavailable();
+        throw sourceArchiveUnavailable();
       const now = Date.now();
       if (
         !sources.renewLease(

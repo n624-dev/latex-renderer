@@ -263,10 +263,28 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const actor = await requireAppActor(deps, c);
     const id = parse(sourceId, c.req.param("id"));
     return c.json(
-      describeSourceDownload(deps.database, id, actor, sourceLimits),
+      await describeSourceDownload(
+        deps.database,
+        deps.storageRoot,
+        id,
+        actor,
+        sourceLimits,
+        c.req.raw.signal,
+      ),
     );
   });
   async function downloadSource(c: Context, kind: "archive" | "file") {
+    const fetchSite = c.req.header("Sec-Fetch-Site");
+    if (
+      fetchSite !== undefined &&
+      fetchSite !== "same-origin" &&
+      fetchSite !== "none"
+    )
+      throw new AppError(
+        "CROSS_SITE_REJECTED",
+        "Cross-site request is not allowed",
+        403,
+      );
     const id = parse(sourceId, c.req.param("id"));
     try {
       return await sourceDownloadResponse(
@@ -285,8 +303,22 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       if (
         error instanceof AppError &&
         c.req.header("Sec-Fetch-Mode") === "navigate"
-      )
-        return c.redirect(`/app/sources/${id}/?download=failed`, 303);
+      ) {
+        let reason = "failed";
+        switch (error.code) {
+          case "SOURCE_EXPIRED":
+            reason = "expired";
+            break;
+          case "SOURCE_DELETED":
+            reason = "deleted";
+            break;
+          case "SOURCE_ARCHIVE_UNAVAILABLE":
+          case "SOURCE_ARCHIVE_SIZE":
+            reason = "unavailable";
+            break;
+        }
+        return c.redirect(`/app/sources/${id}/?download=${reason}`, 303);
+      }
       throw error;
     }
   }

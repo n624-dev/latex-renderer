@@ -878,33 +878,52 @@ function loadSourceDownloads(
   resultPage = false,
 ) {
   const validId = sourceId !== null && /^source_[a-f0-9]{32}$/.test(sourceId);
-  const heading = resultPage
-    ? `<h2>${escape(appMessage("sourceDownloads"))}</h2>`
-    : "";
-  const show = (message: AppMessage, actions = "") => {
-    panel.innerHTML = `${heading}<p role="status">${escape(appMessage(message))}</p>${actions}`;
-  };
+  const status =
+    panel.querySelector<HTMLElement>('[role="status"]') ??
+    panel.appendChild(document.createElement("p"));
+  status.setAttribute("role", "status");
+  if (resultPage)
+    status.insertAdjacentHTML(
+      "beforebegin",
+      `<h2>${escape(appMessage("sourceDownloads"))}</h2>`,
+    );
+  const actions = panel.appendChild(document.createElement("div"));
   if (!validId) {
-    show("sourceDownloadNotEligible");
+    status.textContent = appMessage("sourceDownloadNotEligible");
     return;
   }
   const base = `/app/api/v1/sources/${sourceId}`;
   const detail = resultPage
     ? `<a href="/app/sources/${sourceId}/">${escape(appMessage("sourceDetails"))}</a>`
     : "";
-  show("loading");
-  void json(fetcher, base)
-    .then((value) => {
-      const source = value as {
+  const failure = resultPage
+    ? null
+    : new URLSearchParams(location.search).get("download");
+  const permanentFailure =
+    failure === "expired" || failure === "deleted" || failure === "unavailable"
+      ? failure
+      : undefined;
+  let pending: AbortController | undefined;
+  const refresh = async () => {
+    pending?.abort();
+    pending = new AbortController();
+    const { signal } = pending;
+    try {
+      const source = (await json(fetcher, base, { signal })) as {
         availability: "ready" | keyof typeof sourceUnavailableMessages;
         expiresAt: string | null;
         paths: string[];
       };
-      if (source.availability !== "ready") {
-        show(sourceUnavailableMessages[source.availability], detail);
+      if (signal.aborted) return;
+      const availability = permanentFailure ?? source.availability;
+      if (availability !== "ready") {
+        status.textContent = appMessage(
+          sourceUnavailableMessages[availability],
+        );
+        actions.innerHTML = detail;
         return;
       }
-      const retention =
+      status.textContent =
         source.expiresAt === null
           ? appMessage("sourceDownloadRetained")
           : appMessage("sourceDownloadExpiresAt", {
@@ -914,16 +933,22 @@ function loadSourceDownloads(
         (path) =>
           `<a href="${base}/file?path=${encodeURIComponent(path)}">${escape(appMessage("downloadSourceFile", { path }))}</a>`,
       );
-      const failed =
-        !resultPage && new URLSearchParams(location.search).get("download") === "failed";
-      panel.innerHTML = `${heading}
-        ${failed ? `<p role="alert">${escape(appMessage("sourceDownloadUnavailable"))}</p>` : ""}
-        <p>${escape(retention)}</p>
+      actions.innerHTML = `
+        ${failure === "failed" ? `<p role="alert">${escape(appMessage("sourceDownloadUnavailable"))}</p>` : ""}
         <div class="actions"><a class="button secondary" href="${base}/archive">${escape(appMessage("downloadSourceZip"))}</a>
         ${files.length === 1 ? files[0] : ""}${detail}</div>
         ${files.length > 1 ? `<ul>${files.map((link) => `<li>${link}</li>`).join("")}</ul>` : ""}`;
-    })
-    .catch(() => show("sourceDownloadUnavailable"));
+    } catch {
+      if (signal.aborted) return;
+      status.textContent = appMessage(
+        sourceUnavailableMessages[permanentFailure ?? "unavailable"],
+      );
+      actions.replaceChildren();
+    }
+  };
+  status.textContent = appMessage("loading");
+  void refresh();
+  return refresh;
 }
 
 async function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
@@ -1229,18 +1254,26 @@ function installRender(
           );
           sources.set(task.bytes, sourcePromise);
         }
-        const source = await sourcePromise,
-          project = projectId
-            ? { id: projectId }
-            : ((await json(fetcher, "/app/api/v1/projects", {
-                method: "POST",
-                body: JSON.stringify({
-                  displayName:
-                    selected.length === 1
-                      ? name || task.label
-                      : `${name || appMessage("document")} - ${task.label}`,
-                }),
-              })) as { id: string });
+        const source = await sourcePromise;
+        const downloads = document.createElement("section");
+        container.after(downloads);
+        const refreshDownloads = loadSourceDownloads(
+          fetcher,
+          downloads,
+          source,
+          true,
+        );
+        const project = projectId
+          ? { id: projectId }
+          : ((await json(fetcher, "/app/api/v1/projects", {
+              method: "POST",
+              body: JSON.stringify({
+                displayName:
+                  selected.length === 1
+                    ? name || task.label
+                    : `${name || appMessage("document")} - ${task.label}`,
+              }),
+            })) as { id: string });
         const request = {
           method: "POST",
           headers: {
@@ -1276,9 +1309,7 @@ function installRender(
         detail.textContent = jobDetails;
         actions.append(detail);
         container.after(actions);
-        const downloads = document.createElement("section");
-        actions.after(downloads);
-        loadSourceDownloads(fetcher, downloads, source, true);
+        void refreshDownloads?.();
         history.replaceState(null, "", detailPath);
         if (
           !(await followJob(
