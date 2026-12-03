@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -13,7 +14,6 @@ import {
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
   type RendererDatabase,
-  type SourceRow,
 } from "@latex-renderer/database";
 import {
   AppError,
@@ -34,6 +34,7 @@ import {
   findOperationRequestRecord,
   operationRequest,
   sha256File,
+  sourceFileKind,
   writeZipFiles,
   type RendererSourceStore,
 } from "@latex-renderer/renderer-core";
@@ -48,9 +49,8 @@ import {
   validateUploadedPdf,
 } from "./attachment-pdf.js";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
-import { summarizeSource } from "./source-ingest.js";
+import { summarizeSource, type RemoteSourceSummary } from "./source-ingest.js";
 import {
-  findRemoteOperationRequest,
   projectActor,
   recordRemoteOperationRequest,
 } from "./operation-policy.js";
@@ -68,6 +68,15 @@ export type ReadStagedAttachment = (
 type LooseAttachmentPlacement = {
   entrypoint: string;
   receipts: { originalName: string | null; path: string; sha256: string }[];
+};
+
+type SourceAttachmentReceipt = Partial<LooseAttachmentPlacement> & {
+  archiveReceipt?: { originalName: string | null; sha256: string };
+  nonUtf8Paths?: string[];
+};
+
+type SourceAttachmentResult = SourceAttachmentReceipt & {
+  source: RemoteSourceSummary;
 };
 
 export type SourceAttachmentInput = {
@@ -117,6 +126,24 @@ async function receiveAttachment(
   }
 }
 
+async function isUtf8(path: string): Promise<boolean> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  try {
+    for await (const chunk of createReadStream(path))
+      decoder.decode(chunk as Buffer, { stream: true });
+    decoder.decode();
+    return true;
+  } catch (error) {
+    if (
+      error instanceof TypeError &&
+      "code" in error &&
+      error.code === "ERR_ENCODING_INVALID_ENCODED_DATA"
+    )
+      return false;
+    throw error;
+  }
+}
+
 export class RemoteAttachments {
   private attachmentImportsInFlight = 0;
 
@@ -152,7 +179,7 @@ export class RemoteAttachments {
     input: SourceAttachmentInput,
     idempotencyKey: string,
     readStaged?: ReadStagedAttachment,
-  ) {
+  ): Promise<SourceAttachmentResult> {
     requireScope(identity.scopes, "mcp:render");
     const origins = attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
     if (!readStaged && origins.size === 0)
@@ -172,13 +199,7 @@ export class RemoteAttachments {
         stagedRequest,
         nowIso(),
       );
-      if (!accepted) return undefined;
-      const source = this.sources.resolveOwnedSource(
-        identity.userId,
-        accepted.resourceId,
-      );
-      const placement = JSON.parse(accepted.responseJson ?? "{}") as LooseAttachmentPlacement;
-      return { source: summarizeSource(this.database, source, null), ...placement };
+      return accepted && this.acceptedImport(identity.userId, accepted);
     };
     const stagedReplay = replayStaged();
     if (stagedReplay) return stagedReplay;
@@ -206,19 +227,15 @@ export class RemoteAttachments {
           "ZIP",
         );
       const sha256 = await sha256File(archive);
-      const result = (source: SourceRow) => ({
-        source: summarizeSource(this.database, source, null),
-        ...loose,
-      });
       const request = operationRequest(
         "remote_mcp.import_source_attachment",
         idempotencyKey,
         { sha256, ...loose },
       );
       const findReplay = (timestamp: string) => {
-        const sourceId = findRemoteOperationRequest(
+        const accepted = findOperationRequestRecord(
           this.database,
-          identity.userId,
+          projectActor(identity),
           request,
           timestamp,
           // Older records used the URL. Their owned Source retains the ZIP digest.
@@ -228,18 +245,15 @@ export class RemoteAttachments {
             this.database.sources.getOwned(id, identity.userId)?.sha256 ===
               sha256,
         );
-        if (sourceId === undefined) return undefined;
-        const source = this.sources.resolveOwnedSource(
-          identity.userId,
-          sourceId,
-        );
-        if (source.sha256 !== sha256)
+        if (!accepted) return undefined;
+        const replay = this.acceptedImport(identity.userId, accepted);
+        if (replay.source.sha256 !== sha256)
           throw new AppError(
             "SOURCE_FILE_CHANGED",
             "The accepted Source does not match the attachment",
             409,
           );
-        return source;
+        return replay;
       };
       const replay = findReplay(nowIso());
       if (replay) {
@@ -249,35 +263,52 @@ export class RemoteAttachments {
           return this.database.transaction(() => {
             const existing = replayStaged();
             if (existing) return existing;
+            const { source, ...receipt } = replay;
             recordRemoteOperationRequest(
               this.database,
               identity.userId,
               stagedRequest,
-              replay.id,
+              source.id,
               nowIso(),
-              loose,
+              receipt,
             );
-            return result(replay);
+            return replay;
           });
-        return result(replay);
+        return replay;
       }
       assertSourceWritable(this.database);
+      const inspectionRoot = join(root, "inspection");
       const validated = await validateAndExtract(
         archive,
-        join(root, "inspection"),
+        inspectionRoot,
         this.sources.zipLimits(),
         loose?.entrypoint ?? "",
       );
-      let accepted: string | undefined;
-      const source = await this.sources
+      const nonUtf8Paths: string[] = [];
+      for (const path of validated.paths) {
+        if (
+          sourceFileKind(path) === "text" &&
+          !(await isUtf8(join(inspectionRoot, path)))
+        )
+          nonUtf8Paths.push(path);
+      }
+      const receipt: SourceAttachmentReceipt = {
+        ...loose,
+        ...(input.file && {
+          archiveReceipt: { originalName: input.file.file_name || null, sha256 },
+        }),
+        nonUtf8Paths,
+      };
+      let accepted: SourceAttachmentResult | undefined;
+      return await this.sources
         .storeReadySourceArchive(
           identity.userId,
           archive,
           validated.paths,
           (sourceId) => {
             const timestamp = nowIso();
-            accepted = replayStaged()?.source.id ?? findReplay(timestamp)?.id;
-            if (accepted !== undefined && accepted !== sourceId)
+            accepted = replayStaged() ?? findReplay(timestamp);
+            if (accepted !== undefined && accepted.source.id !== sourceId)
               throw new AppError(
                 "ATTACHMENT_REPLAY",
                 "The attachment was already accepted",
@@ -290,10 +321,16 @@ export class RemoteAttachments {
                 stagedRequest ?? request,
                 sourceId,
                 timestamp,
-                loose,
+                receipt,
               );
           },
           sha256,
+        )
+        .then((source) =>
+          accepted ?? {
+            source: summarizeSource(this.database, source, null),
+            ...receipt,
+          },
         )
         .catch((error: unknown) => {
           if (
@@ -301,10 +338,9 @@ export class RemoteAttachments {
             error.code === "ATTACHMENT_REPLAY" &&
             accepted !== undefined
           )
-            return this.sources.resolveOwnedSource(identity.userId, accepted);
+            return accepted;
           throw error;
         });
-      return result(source);
     } catch (error) {
       // Another completion may have published the result and removed the chunks.
       const replay = replayStaged();
@@ -318,6 +354,17 @@ export class RemoteAttachments {
         this.attachmentImportsInFlight -= 1;
       }
     }
+  }
+
+  private acceptedImport(
+    userId: string,
+    accepted: { resourceId: string; responseJson: string | null },
+  ): SourceAttachmentResult {
+    const source = this.sources.resolveOwnedSource(userId, accepted.resourceId);
+    const receipt = JSON.parse(
+      accepted.responseJson ?? "{}",
+    ) as SourceAttachmentReceipt;
+    return { source: summarizeSource(this.database, source, null), ...receipt };
   }
 
   private async assembleLooseAttachments(

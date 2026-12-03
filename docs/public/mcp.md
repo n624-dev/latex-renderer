@@ -76,6 +76,7 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 > - **利用者識別とスコープ**：`get_profile` は認証済み利用者を識別する不透明な固定 ID だけを返します（トークン更新や再接続後も同一ですが、メールアドレスや表示名は返しません）。各ツールが必要とする OAuth スコープはツール一覧で宣言され、実行時に検査されます。
 > - **Source の作成と上限**：
 >   - 小さな複数ファイル Source は text または base64 を含む `create_source` で直接作成します（上限：合計 4 MiB、1 ファイル 1 MiB、100 ファイルまで。サーバー設定上限がそれより小さい場合はサーバー設定を適用し、完成 ZIP も設定上限で検証します）。
+>   - 添付に対応する接続では `import_source_attachment` を使えます。ZIP の `archiveReceipt` にはホストが渡した元ファイル名（省略時は `null`）と原本の SHA-256、`source.paths` には ZIP 内の配置が含まれます。個別添付の元ファイル名・配置・SHA-256 は `receipts` で確認できます。`nonUtf8Paths` は UTF-8 として読めないテキストファイルの配置を示します。空配列は対象ファイルが UTF-8 検査に通ったことを示し、項目のない過去の取り込み結果は未検査です。原本バイトはそのまま保存されます。
 >   - 大きな ZIP は `begin_source_upload` で予約し、最大 512 KiB の base64 チャンクを offset 順に `upload_source_chunk` で送って `finalize_source_upload` します（既定上限：ZIP 20 MiB、展開後 100 MiB、500 ファイル、1 ファイル 20 MiB。未完了アップロードは 10 分で失効）。上限値は `get_renderer_capabilities` の `directBytes` / `directFiles` / `directFileBytes`（直接作成）と `uploadBytes` / `files` / `fileBytes`（ZIP アップロード）で確認できます。
 >   - 改訂のファイル更新がサイズ上限を超えると、エラーにバイト単位の上限と分割アップロードの案内が表示されます。`finalize_source_upload` が ZIP の上限超過を検出した場合、予約と送信済みのチャンクはすぐに削除されます。
 >   - `update_source_file` と `delete_source_file` は元の Source を書き換えず、新しい不変の Source revision を返します。Remote MCP 内で作った Source は `sourceId` のまま render 可能です。別経路へ 15 分間の owner-scoped handoff が必要な場合のみ `create_source_ref` で `sourceRef` を作ります。
