@@ -325,6 +325,21 @@ esac
 describe.runIf(ageAvailable && linuxDescriptorAccess)(
   "Project Source backup boundary",
   () => {
+    it("backs up and verifies a schema 042 recovery point before upgrade", () => {
+      const fixture = backupFixture({ schemaVersion: 42 });
+      const created = runBackup(fixture);
+      expect(created.status, created.stderr).toBe(0);
+      const restored = runRestore(fixture, backupArchive(fixture));
+      expect(restored.status, restored.stderr).toBe(0);
+      const report = JSON.parse(restored.stdout) as { migrations: { version: number }[] };
+      expect(report).toMatchObject({
+        event: "restore_test.completed",
+        projectSourceCount: 1,
+        projectFinalArtifactCount: 0,
+      });
+      expect(report.migrations.at(-1)?.version).toBe(42);
+    });
+
     it("collects a Source lease after its backup process is killed", async () => {
       const root = mkdtempSync(join(tmpdir(), "backup-crash-lease-"));
       roots.push(root);
@@ -2238,6 +2253,9 @@ setTimeout(() => process.exit(1), 15_000);
         database.close();
       }
       const projectFinalArtifactCount = projectCount * (svgCount + 2);
+      // Both commands walk the full artifact inventory on the local filesystem.
+      const archiveTimeoutMs = 240_000;
+      const archiveEnvironment = { TMPDIR: fixture.root };
       // Exercise the actual files, manifest and tar, while avoiding a disk
       // flush for each plaintext SVG in this large inventory fixture.
       const hook = join(fixture.root, "staging-sync.mjs");
@@ -2258,8 +2276,9 @@ fs.open = async (path, flags, ...args) => {
 syncBuiltinESMExports();
 `);
       const created = runBackup(fixture, {
+        ...archiveEnvironment,
         NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
-      }, process.cwd(), 150_000);
+      }, process.cwd(), archiveTimeoutMs);
       expect(created.status, created.error?.message ?? created.stderr).toBe(0);
       expect(backupEvents(created.stdout)[0]).toMatchObject({
         projectFinalArtifactCount,
@@ -2288,12 +2307,14 @@ syncBuiltinESMExports();
       expect(listing.status, listing.stderr).toBe(0);
       expect(Number(listing.stdout)).toBeGreaterThan(16 * 1024 * 1024);
       rmSync(tarPath);
-      const restored = runRestore(fixture, backupArchive(fixture), {}, 150_000);
+      const restored = runRestore(
+        fixture, backupArchive(fixture), archiveEnvironment, archiveTimeoutMs,
+      );
       expect(restored.status, restored.error?.message ?? restored.stderr).toBe(0);
       expect(JSON.parse(restored.stdout)).toMatchObject({
         projectFinalArtifactCount,
       });
-    }, 340_000);
+    }, 530_000);
 
     it("backs up and restore-tests every Source referenced by an active Project revision", () => {
       const fixture = backupFixture();

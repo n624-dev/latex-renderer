@@ -120,7 +120,7 @@ async function createBackup(createOnly) {
         schemaVersion = snapshotDatabase
           .prepare("SELECT MAX(version) AS version FROM schema_migrations")
           .get()?.version;
-        if (schemaVersion >= 42) reconcileSnapshotOutputs(snapshotDatabase);
+        if (schemaVersion >= 43) reconcileSnapshotOutputs(snapshotDatabase);
         const revisions = projectRevisionRows(snapshotDatabase);
         const snapshotBytes = BigInt((await stat(snapshot)).size);
         const remaining = estimateArchiveBytes(

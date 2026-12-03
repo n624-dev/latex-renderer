@@ -87,13 +87,13 @@ try {
     const artifacts = projectFinalArtifactRows(database);
     if (
       !isDeepStrictEqual(manifest.projectFinalArtifacts ?? [], artifacts) ||
-      (manifest.artifactsIncluded === true) !== artifacts.length > 0
+      (manifest.artifactsIncluded === true) !== (artifacts.length > 0)
     )
       throw new Error(
         "Project final artifact manifest does not match the database",
       );
     if (
-      migrations.at(-1)?.version >= 42 &&
+      migrations.at(-1)?.version >= 43 &&
       database
         .prepare(
           `SELECT 1 FROM artifacts a

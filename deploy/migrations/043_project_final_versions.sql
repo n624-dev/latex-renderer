@@ -39,5 +39,5 @@ JOIN project_final_output_candidates a ON a.job_id=f.job_id AND a.relative_path=
   AND a.storage_generation IS s.storage_generation;
 
 INSERT INTO schema_migrations(version,applied_at)
-VALUES (42,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+VALUES (43,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 COMMIT;

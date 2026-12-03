@@ -14,6 +14,9 @@ const resourceProperty = /resourceUri$/i;
 const localId =
   /^(?:job|project|revision|source|pdfupload|probe|inspection|artifact)_[a-f0-9]{32}$/;
 const resourcePrefix = "latex-renderer://relay/";
+export const relayResourceUriPattern = new RegExp(
+  `^${resourcePrefix}${encodedReference.source.slice(1)}`,
+);
 
 export class RelayReferences {
   readonly #key: Buffer;
@@ -221,7 +224,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function publicInputSchema(schema: JsonSchema): JsonSchema {
+export function publicReferenceJsonSchema(schema: JsonSchema): JsonSchema {
   function visit(value: JsonSchema, field?: string): JsonSchema {
     if (
       field !== undefined &&

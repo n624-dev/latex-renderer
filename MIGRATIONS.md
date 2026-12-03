@@ -284,6 +284,32 @@ Verify schema 41 after startup. Keep `rollbackCompatible: false` and use a
 verified pre-upgrade recovery point for downgrade. Reverting a setting cannot
 restore files already removed by cleanup.
 
+## Migration 042: Legacy Source origin
+
+Migration 042 marks Sources without one-off download eligibility whose
+creation timestamp is at or before the recorded application time of migration
+040. Direct and inline Remote MCP requests can reuse these ready archives for
+the same owner and prefer a downloadable copy when one exists.
+
+The timestamp is a heuristic. A fast clock can leave a pre-040 Source outside
+the cutoff, so a repeat submission at quota can fail. A clock rollback can put
+a newer Project Source inside the cutoff, including after restoring a schema
+040 or 041 backup that carries the original cutoff. The flag permits only
+same-owner reuse of matching content. One-off downloads still require the
+eligibility recorded by migration 040 or at Source creation.
+
+## Migration 043: Project final versions
+
+Adds one optional final-version selection per Project, a revision token for
+updates to that selection, and the recorded identities of the retained output
+files. Existing Projects start with no final version. Existing Sources, Jobs
+and retention deadlines are preserved.
+
+Deploy the application, cleanup, backup and restore verification together
+after a verified backup and migration preflight. Verify schema 43 after
+startup. Downgrading requires the matching pre-upgrade database and storage
+recovery point.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

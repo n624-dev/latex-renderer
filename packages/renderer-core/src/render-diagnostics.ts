@@ -29,6 +29,7 @@ export interface RemoteRenderDiagnostics {
   engine: RenderEngine;
   diagnostics: RemoteRenderDiagnostic[];
   logExcerpt: string;
+  logSha256?: string;
   rawLogResourceUri: string | null;
   coverage: {
     parser: ReturnType<typeof diagnosticCoverageSchema.parse> | null;
@@ -52,6 +53,7 @@ export async function renderDiagnostics({
   limit,
   errorsJson,
   readLog,
+  logSha256,
   rawLogResourceUri = null,
 }: {
   row: Pick<JobRow, "id" | "status" | "engine">;
@@ -62,8 +64,15 @@ export async function renderDiagnostics({
   limit: number | undefined;
   errorsJson: string | undefined;
   readLog?: () => Promise<{ text: string; startByte: number }>;
+  logSha256?: string;
   rawLogResourceUri?: string | null;
 }): Promise<RemoteRenderDiagnostics> {
+  if (offset !== undefined && limit === undefined)
+    throw new AppError(
+      "DIAGNOSTICS_RANGE",
+      "A diagnostic offset requires an explicit limit",
+      416,
+    );
   const parsed =
     errorsJson === undefined
       ? { errors: [], warnings: [], coverage: null, storedListOmitted: 0 }
@@ -93,10 +102,8 @@ export async function renderDiagnostics({
       "Diagnostic page is outside stored results",
       416,
     );
-  const diagnostics = entries.slice(
-    start,
-    start + (limit ?? (offset === undefined ? entries.length : 25)),
-  );
+  const diagnostics =
+    limit === undefined ? entries : entries.slice(start, start + limit);
   const log = (await readLog?.().catch(() => null)) ?? null;
   const excerpt = log === null ? null : diagnosticLogExcerpt(log.text, entries);
   return {
@@ -105,6 +112,7 @@ export async function renderDiagnostics({
     engine: row.engine,
     diagnostics,
     logExcerpt: excerpt?.text ?? "",
+    ...(logSha256 === undefined ? {} : { logSha256 }),
     rawLogResourceUri,
     coverage: {
       parser: parsed.coverage,
@@ -131,10 +139,20 @@ export async function renderDiagnostics({
   };
 }
 
+export interface RenderLogRange {
+  startByte?: number | undefined;
+  startLine?: number | undefined;
+  endLine?: number | undefined;
+}
+
+export interface RenderLogReadOptions extends RenderLogRange {
+  cursor?: string | undefined;
+  sha256?: string | undefined;
+}
+
 export function assertLogRange(
   size: number,
-  startByte: number | undefined,
-  startLine: number | undefined,
+  { startByte, startLine, endLine }: RenderLogRange,
 ): void {
   if (
     (startByte !== undefined &&
@@ -143,19 +161,27 @@ export function assertLogRange(
         startByte > size ||
         startLine !== undefined)) ||
     (startLine !== undefined &&
-      (!Number.isSafeInteger(startLine) || startLine < 1))
+      (!Number.isSafeInteger(startLine) || startLine < 1)) ||
+    (endLine !== undefined &&
+      (startLine === undefined ||
+        !Number.isSafeInteger(endLine) ||
+        endLine < startLine))
   )
-    throw new AppError("LOG_RANGE_INVALID", "Invalid compile log range", 416);
+    throw invalidLogRange();
+}
+
+export function invalidLogRange(): AppError {
+  return new AppError("LOG_RANGE_INVALID", "Invalid compile log range", 416);
 }
 
 export async function readLogWindow(
   path: string,
   signal: AbortSignal,
   size: number,
-  startByte: number | undefined,
-  startLine: number | undefined,
+  { startByte, startLine, endLine }: RenderLogRange,
   maxBytes: number,
 ) {
+  signal.throwIfAborted();
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const info = await file.stat();
@@ -166,11 +192,18 @@ export async function readLogWindow(
         409,
       );
     let start = startByte ?? Math.max(0, size - maxBytes);
-    if (startLine !== undefined)
+    // A resolved cursor supplies the byte position and its physical line.
+    if (startByte === undefined && startLine !== undefined)
       start = await locateLogLine(
         file,
         startLine,
         AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+      );
+    if (startLine !== undefined && start === size)
+      throw new AppError(
+        "LOG_RANGE_INVALID",
+        "Log line is outside the stored log",
+        416,
       );
     const bytes = Buffer.alloc(Math.min(maxBytes, size - start));
     const { bytesRead } = await file.read(bytes, 0, bytes.length, start);
@@ -181,36 +214,102 @@ export async function readLogWindow(
         "The stored compile log cannot be read",
         409,
       );
-    // Avoid cutting a UTF-8 code point at the end of a requested page.
     let end = bytesRead;
     if (start + bytesRead < size) {
-      const leading = Buffer.alloc(1);
-      while (end > 0) {
-        const next = await file.read(leading, 0, 1, start + end);
-        if (next.bytesRead !== 1)
-          throw new AppError(
-            "LOG_UNAVAILABLE",
-            "The stored compile log cannot be read",
-            409,
-          );
-        if ((leading.readUInt8(0) & 0xc0) !== 0x80) break;
-        end--;
-      }
+      const next = Buffer.alloc(1);
+      if ((await file.read(next, 0, 1, start + end)).bytesRead !== 1)
+        throw new AppError(
+          "LOG_UNAVAILABLE",
+          "The stored compile log cannot be read",
+          409,
+        );
+      if (isUtf8Continuation(next.readUInt8(0)))
+        end = completeUtf8Prefix(bytes, end);
     }
     let begin = 0;
     if (start > 0 && startLine === undefined)
-      while (begin < end && (bytes.readUInt8(begin) & 0xc0) === 0x80) begin++;
+      while (
+        begin < Math.min(end, 3) &&
+        isUtf8Continuation(bytes.readUInt8(begin))
+      )
+        begin++;
+    let lineRange: { endLine: number; lineRangeComplete: boolean } | undefined;
+    let continuation: { byte: number; line: number; endLine: number } | undefined;
+    if (startLine !== undefined && endLine !== undefined) {
+      const limit = boundLogLines(
+        bytes.subarray(0, end),
+        startLine,
+        endLine,
+        start + end === size,
+      );
+      end = limit.end;
+      lineRange = {
+        endLine: limit.endLine,
+        lineRangeComplete: limit.complete,
+      };
+      if (!limit.complete && start + end < size)
+        continuation = { byte: start + end, line: limit.nextLine, endLine };
+    }
+    signal.throwIfAborted();
     return {
       startByte: start + begin,
       endByte: start + end,
       totalBytes: size,
       startLine: startLine ?? (start === 0 ? 1 : null),
-      nextByte: start + end < size ? start + end : null,
+      ...lineRange,
+      nextByte: lineRange === undefined && start + end < size ? start + end : null,
+      continuation,
       text: sanitizeLog(bytes.subarray(begin, end).toString("utf8")),
     };
   } finally {
     await file.close();
   }
+}
+
+function isUtf8Continuation(byte: number): boolean {
+  return (byte & 0xc0) === 0x80;
+}
+
+function completeUtf8Prefix(bytes: Buffer, end: number): number {
+  // Valid UTF-8 has at most three bytes before a split. For malformed bytes
+  // let the decoder substitute a replacement character and advance the page.
+  for (let length = 1; length <= Math.min(end, 3); length++) {
+    const byte = bytes.readUInt8(end - length);
+    if (isUtf8Continuation(byte)) continue;
+    const width =
+      byte >= 0xf0 && byte <= 0xf4
+        ? 4
+        : byte >= 0xe0 && byte <= 0xef
+          ? 3
+          : byte >= 0xc2 && byte <= 0xdf
+            ? 2
+            : 1;
+    return width > length ? end - length : end;
+  }
+  return end;
+}
+
+function boundLogLines(
+  bytes: Buffer,
+  startLine: number,
+  requestedEnd: number,
+  atEof: boolean,
+) {
+  let line = startLine;
+  let position = 0;
+  for (let lf = bytes.indexOf(10); lf >= 0; lf = bytes.indexOf(10, position)) {
+    position = lf + 1;
+    if (line === requestedEnd)
+      return { end: position, endLine: line, nextLine: line + 1, complete: true };
+    line++;
+  }
+  const endLine = position === bytes.length ? line - 1 : line;
+  return {
+    end: bytes.length,
+    endLine,
+    nextLine: line,
+    complete: atEof && endLine === requestedEnd,
+  };
 }
 
 type ParsedDiagnosticItem = Omit<RemoteRenderDiagnostic, "severity" | "column">;

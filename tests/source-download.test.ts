@@ -3,11 +3,14 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
-import { ApiKeyService } from "@latex-renderer/auth";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished, vi } from "vitest";
 import gateway from "../apps/gateway-worker/src/index.js";
+import { parseMcpEventStream } from "../apps/public-mcp-gateway/src/https-json.js";
+import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
+import type { RemoteSourceSummary } from "../packages/remote-mcp-core/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { responseContract } from "./helpers/openapi-response.js";
 import {
@@ -27,15 +30,7 @@ async function upload(
   files = [{ path: "main.tex", bytes: tex }],
   client = f.client,
 ) {
-  const zip = await zipFiles(files, {
-    ...f.config,
-    maxArchiveBytes: f.config.maxUploadBytes,
-    maxFileBytes: f.config.maxUploadBytes,
-    maxEntries: f.config.maxZipEntries,
-    maxFiles: f.config.maxFileCount,
-    maxDepth: 10,
-    maxNameLength: 200,
-  });
+  const zip = await sourceZip(f, files);
   const zipPath = join(f.root, "source.zip");
   await writeFile(zipPath, zip);
   const info = await client.createSource(
@@ -45,6 +40,18 @@ async function upload(
   );
   await client.uploadSource(info, zipPath, zip.length);
   return { zip, id: info.sourceId, ticket: info.uploadTicket };
+}
+
+function sourceZip(f: Fixture, files: { path: string; bytes: Buffer }[]) {
+  return zipFiles(files, {
+    ...f.config,
+    maxArchiveBytes: f.config.maxUploadBytes,
+    maxFileBytes: f.config.maxUploadBytes,
+    maxEntries: f.config.maxZipEntries,
+    maxFiles: f.config.maxFileCount,
+    maxDepth: 10,
+    maxNameLength: 200,
+  });
 }
 
 function request(
@@ -75,13 +82,9 @@ function createKey(
   f: Fixture,
   scopes: string[],
   serviceAccountId = "pipeline_account_0",
+  kind: "render" | "admin" = "render",
 ) {
-  const apiKeys = new ApiKeyService(
-    f.database,
-    new Map([["v1", Buffer.alloc(32, 7)]]),
-    "v1",
-  );
-  const key = apiKeys.create("render");
+  const key = f.apiKeys.create(kind);
   f.database.apiKeys.insert({
     id: key.id,
     serviceAccountId,
@@ -253,6 +256,247 @@ it("applies owner and scope checks before exposing Source state or contents", as
   expect(saved.status).toBe(200);
   expect(Buffer.from(await saved.arrayBuffer())).toEqual(zip);
   await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+});
+
+it("rejects invalid download credentials and scopes while another connection holds the writer lock", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [] },
+  );
+  onTestFinished(f.close);
+  const { id } = await upload(f);
+  const base = `http://internal.invalid/internal/v1/sources/downloads/${id}`;
+  assert.ok(f.token);
+  const invalid = f.token.slice(0, -1) + (f.token.endsWith("A") ? "B" : "A");
+  const writeOnly = createKey(f, ["render:create"]);
+  const admin = createKey(f, ["admin:*"], "pipeline_account_0", "admin");
+
+  // Fail an attempted write immediately so the test does not depend on timing.
+  f.database.raw.exec("PRAGMA busy_timeout=0");
+  using writer = new DatabaseSync(f.config.databasePath);
+  writer.exec("BEGIN IMMEDIATE");
+  expect(() => f.database.raw.exec("BEGIN IMMEDIATE")).toThrow(
+    "database is locked",
+  );
+  for (const target of ["archive", "file?path=main.tex"]) {
+    for (const [token, status, code] of [
+      [invalid, 401, "INVALID_API_KEY"],
+      [writeOnly.token, 403, "INSUFFICIENT_SCOPE"],
+      [admin.token, 403, "INSUFFICIENT_SCOPE"],
+    ] as const) {
+      const reply = await f.internalFetch(new Request(`${base}/${target}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }));
+      expect(reply.status).toBe(status);
+      expect(await reply.json()).toMatchObject({ error: { code } });
+    }
+  }
+  expect(leaseCount(f)).toEqual({ count: 0 });
+});
+
+it.each(["archive", "file?path=main.tex"])("rejects a key revoked after prevalidation for %s", async (target) => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [] },
+  );
+  onTestFinished(f.close);
+  const { id } = await upload(f);
+  const key = createKey(f, ["render:read:own"]);
+  f.database.raw.prepare("UPDATE api_keys SET last_used_at=? WHERE id=?")
+    .run(expired, key.id);
+
+  using writer = new DatabaseSync(f.config.databasePath);
+  const authenticate = f.apiKeys.authenticate.bind(f.apiKeys);
+  const authentication = vi.spyOn(f.apiKeys, "authenticate")
+    .mockImplementationOnce((token, scope, options) => {
+      expect(options).toEqual({ recordUsage: false });
+      expect(f.database.raw.isTransaction).toBe(false);
+      const identity = authenticate(token, scope, options);
+      expect(identity.apiKeyId).toBe(key.id);
+      expect(writer.prepare("UPDATE api_keys SET revoked_at=? WHERE id=?")
+        .run(new Date().toISOString(), key.id).changes).toBe(1);
+      return identity;
+    })
+    .mockImplementationOnce((...args) => {
+      expect(f.database.raw.isTransaction).toBe(true);
+      return authenticate(...args);
+    });
+  onTestFinished(() => authentication.mockRestore());
+
+  const reply = await f.internalFetch(new Request(
+    `http://internal.invalid/internal/v1/sources/downloads/${id}/${target}`,
+    { headers: { Authorization: `Bearer ${key.token}` } },
+  ));
+  expect(reply.status).toBe(401);
+  expect(await reply.json()).toMatchObject({ error: { code: "API_KEY_INACTIVE" } });
+  expect(leaseCount(f)).toEqual({ count: 0 });
+  expect(f.database.apiKeys.get(key.id)?.last_used_at).toBe(expired);
+});
+
+const mcpIdentity = { userId: "pipeline_user", scopes: ["mcp:render"] as const };
+
+async function migrateUnknownLegacySource(f: Fixture) {
+  const id = `source_${"a".repeat(32)}`;
+  const storageKey = `sources/${id}/source.zip`;
+  const archive = await sourceZip(f, [{ path: "main.tex", bytes: tex }]);
+  const path = join(f.storage, storageKey);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, archive);
+  const created = "2026-01-01T00:00:00.000Z";
+  f.database.raw
+    .prepare(
+      `INSERT INTO sources (id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,uploaded_at,expires_at,paths_json)
+       VALUES (?,?,?,?,?,'ready',?,?,?,?,?)`,
+    )
+    .run(
+      id, mcpIdentity.userId, archive.length, sha256Hex(archive), storageKey,
+      created, created, created, "2099-01-01T00:00:00.000Z", '["main.tex"]',
+    );
+  f.database.migrate();
+  return { id, archive };
+}
+
+function setStorageQuota(f: Fixture, bytes: number) {
+  f.database.settings.upsert(
+    "max_user_storage_bytes", bytes, "fixture", new Date().toISOString(),
+  );
+}
+
+async function createDirectSource(f: Fixture) {
+  const remote = createRemoteMcpHandler(f.renders, "test");
+  const response = await remote.fetch(
+    new Request(`${f.origin}/mcp`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": "2025-06-18",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "create_source",
+          arguments: { files: [{ path: "main.tex", text: tex.toString("utf8") }] },
+        },
+      }),
+    }),
+    {
+      authInfo: {
+        token: "fixture",
+        clientId: "fixture",
+        scopes: [...mcpIdentity.scopes],
+        extra: { userId: mcpIdentity.userId },
+      },
+    },
+  );
+  expect(response.status).toBe(200);
+  const reply: unknown = response.headers.get("Content-Type")?.includes("text/event-stream")
+    ? parseMcpEventStream(await response.text())
+    : await response.json();
+  expect(reply).toMatchObject({
+    result: { structuredContent: { success: true, operation: "create_source" } },
+  });
+  return (reply as {
+    result: { structuredContent: { result: { source: RemoteSourceSummary } } };
+  }).result.structuredContent.result.source;
+}
+
+async function expectLegacyDownloadDenied(f: Fixture, id: string) {
+  expect(f.database.sources.get(id)).toMatchObject({
+    one_off_download: 0,
+    legacy_origin_unknown: 1,
+  });
+  for (const target of ["archive", "file?path=main.tex"]) {
+    const reply = await request(f, `${downloadBase}/${id}/${target}`);
+    expect(reply.status).toBe(404);
+    expect(await reply.json()).toMatchObject({
+      error: { code: "SOURCE_NOT_FOUND" },
+    });
+  }
+}
+
+it("creates a downloadable copy of a matching pre-upgrade Source when it fits quota", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [], schemaVersion: 39 },
+  );
+  onTestFinished(f.close);
+  const { id, archive } = await migrateUnknownLegacySource(f);
+  setStorageQuota(f, archive.length * 2);
+
+  const direct = await createDirectSource(f);
+  expect(direct.id).not.toBe(id);
+  expect(direct).not.toHaveProperty("downloadUnavailableReason");
+  expect(f.database.sources.get(direct.id)).toMatchObject({
+    one_off_download: 1,
+    legacy_origin_unknown: 0,
+  });
+  expect(f.database.jobs.storageUsageForUser(mcpIdentity.userId)).toBe(
+    archive.length * 2,
+  );
+  const base = `${downloadBase}/${direct.id}`;
+  await expectBytes(await request(f, `${base}/archive`), archive);
+  await expectBytes(await request(f, `${base}/file?path=main.tex`), tex);
+  await expectLegacyDownloadDenied(f, id);
+});
+
+it("explains legacy reuse when a downloadable copy would exceed quota and leaves the Source usable for rendering", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [], schemaVersion: 39 },
+  );
+  onTestFinished(f.close);
+  const { id, archive } = await migrateUnknownLegacySource(f);
+  setStorageQuota(f, archive.length * 2 - 1);
+
+  const direct = await createDirectSource(f);
+  expect(direct).toMatchObject({
+    id,
+    size: archive.length,
+    downloadUnavailableReason: "legacy_origin",
+  });
+  await expectLegacyDownloadDenied(f, id);
+
+  // Leave exactly enough space for the Job's output reservation.
+  setStorageQuota(f, archive.length + f.config.maxOutputBytes);
+  const job = await f.renders.createRender(mcpIdentity, {
+    inlineSource: tex.toString("utf8"),
+  });
+  expect(job.status).toBe("queued");
+  expect(f.database.jobs.get(job.id)?.source_id).toBe(id);
+  expect(f.database.sources.list().map((source) => source.id)).toEqual([id]);
+});
+
+it("prefers the downloadable Source for direct and inline reuse when a newer legacy match exists", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    { inProcess: true, authoringScopes: [] },
+  );
+  onTestFinished(f.close);
+  const { id, zip } = await upload(f);
+  const legacyId = `source_${"a".repeat(32)}`;
+  const storageKey = `sources/${legacyId}/source.zip`;
+  const path = join(f.storage, storageKey);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, zip);
+  const newer = "2098-01-01T00:00:00.000Z";
+  f.database.raw.prepare(
+    `INSERT INTO sources (id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,uploaded_at,expires_at,paths_json,legacy_origin_unknown)
+     SELECT ?,owner_user_id,size,sha256,?,status,?,?,?,expires_at,paths_json,1 FROM sources WHERE id=?`,
+  ).run(legacyId, storageKey, newer, newer, newer, id);
+
+  setStorageQuota(f, zip.length * 2);
+  const text = tex.toString("utf8");
+  const direct = await createDirectSource(f);
+  expect(direct.id).toBe(id);
+  expect(direct).not.toHaveProperty("downloadUnavailableReason");
+  setStorageQuota(f, zip.length * 2 + f.config.maxOutputBytes);
+  const job = await f.renders.createRender(mcpIdentity, { inlineSource: text });
+  expect(f.database.jobs.get(job.id)?.source_id).toBe(id);
+  expect(f.database.sources.list().map((source) => source.id)).toEqual([legacyId, id]);
+  await expectBytes(await request(f, `${downloadBase}/${direct.id}/archive`), zip);
 });
 
 it("keeps a Project-created Source ineligible after Project deletion while a Job retains it", async () => {

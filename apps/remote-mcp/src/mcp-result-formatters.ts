@@ -38,6 +38,9 @@ export function sourceContent(
       `Status: ${stringField(source, "status")}`,
       `Files: ${paths.length}`,
       `Size: ${numberField(source, "size")} bytes`,
+      ...(source.downloadUnavailableReason === "legacy_origin"
+        ? ["Download unavailable (legacy_origin). Storage quota prevented creating a downloadable copy."]
+        : []),
       ...(entrypoint
         ? [
             mcpText(locale, "entrypointUntrustedDataValue", {
@@ -183,12 +186,27 @@ export function jobContent(
         .slice(0, 20)
         .map(
           (artifact) =>
-            `- type=${safeValue(stringField(artifact, "type"))}; filename=${quoted(stringField(artifact, "filename"))}; size=${numberField(artifact, "size")} bytes; mime=${safeValue(stringField(artifact, "mimeType"))}`,
+            `- type=${safeValue(stringField(artifact, "type"))}; filename=${quoted(stringField(artifact, "filename"))}; size=${numberField(artifact, "size")} bytes; mime=${safeValue(stringField(artifact, "mimeType"))}` +
+            (operation === "get_render_artifacts"
+              ? artifactDeliveryText(artifact)
+              : ""),
         ),
+      ...(operation === "get_render_artifacts"
+        ? recordArray(job.unavailableArtifacts).slice(0, 20).map(
+            (artifact) =>
+              `- ${quoted(stringField(artifact, "relativePath"))} is ${safeValue(stringField(artifact, "availability"))}.`,
+          )
+        : []),
     ];
   return [
     ...textContent(lines),
-    ...artifactResourceLinks(artifacts),
+    ...artifactResourceLinks(
+      operation === "get_render_artifacts"
+        ? artifacts.filter(({ deliveryModes }) =>
+            stringArray(deliveryModes).includes("mcp_resource"),
+          )
+        : artifacts,
+    ),
     {
       type: "resource_link" as const,
       name: "human-render-result",
@@ -198,6 +216,19 @@ export function jobContent(
       mimeType: "text/html",
     },
   ];
+}
+
+function artifactDeliveryText(artifact: Record<string, unknown>): string {
+  const modes = stringArray(artifact.deliveryModes);
+  const url = nullableString(recordField(artifact, "protectedFallback").url);
+  const resource = modes.includes("mcp_resource");
+  return (
+    `\n  Inline limit ${numberField(artifact, "inlineMaxBytes")} bytes. Available until ${nullableString(artifact.expiresAt) ?? "unknown"}.` +
+    (resource ? " MCP resource available." : "") +
+    (url && (!resource || artifact.type === "pdf")
+      ? ` Sign in to Renderer to download: ${url}`
+      : "")
+  );
 }
 
 export function diagnosticsContent(

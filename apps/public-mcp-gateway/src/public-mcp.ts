@@ -41,7 +41,8 @@ import {
 import {
   RelayReferences,
   isRecord,
-  publicInputSchema,
+  publicReferenceJsonSchema,
+  relayResourceUriPattern,
 } from "./relay-references.js";
 
 const guideUri = "latex-renderer://remote-mcp/guide";
@@ -63,6 +64,7 @@ export function createPublicMcp(options: {
   dispatch: RendererDispatch;
   references: RelayReferences;
   maxRequestBytes: number;
+  maxResponseBytes: number;
   maxSourceBytes: number;
   maxDownloadBytes?: number;
   uploads?: ReturnType<typeof createNativeUploads>;
@@ -87,14 +89,16 @@ export function createPublicMcp(options: {
       description,
       annotations,
       _meta,
-      inputSchema: publicInputSchema(
+      inputSchema: publicReferenceJsonSchema(
         z.toJSONSchema(inputSchema, { io: "input", unrepresentable: "any" }),
       ) as Tool["inputSchema"],
       ...(name === "get_profile"
         ? {
             outputSchema: z.toJSONSchema(definition.outputSchema),
           }
-        : {}),
+        : name === "get_render_artifacts"
+          ? { outputSchema: publicArtifactOutputSchema(definitions) }
+          : {}),
     } satisfies Tool;
     return [tool];
   });
@@ -170,8 +174,9 @@ export function createPublicMcp(options: {
             if (!isRecord(result.structuredContent))
               return failure("renderer_unavailable");
             const links: GatewayDownload[] = [];
-            const revisionBrowserLinks = new Map<Record<string, unknown>, BrowserDownloadLink>();
+            const browserLinks = new Map<Record<string, unknown>, BrowserDownloadLink>();
             const revisionDownloads = name === "get_project_revision_downloads";
+            const jobArtifacts = name === "get_render_artifacts";
             const nativeFiles = declaresFiles(ctx.mcpReq.envelope, "download");
             const transportId = authorization.transportId;
             const supportsProduction = revisionDownloads &&
@@ -181,7 +186,7 @@ export function createPublicMcp(options: {
               authorization,
               result.structuredContent,
               (target, file) => {
-                if (revisionDownloads) {
+                if (revisionDownloads || jobArtifacts) {
                   if (target.kind === "production" && !supportsProduction)
                     return undefined;
                   const { size } = file;
@@ -193,7 +198,7 @@ export function createPublicMcp(options: {
                   )
                     return undefined;
                   const browserLink = options.browserDownload?.(authorization, target);
-                  if (browserLink) revisionBrowserLinks.set(file, browserLink);
+                  if (browserLink) browserLinks.set(file, browserLink);
                   if (target.kind === "production") return undefined;
                 }
                 const url = options.download?.(authorization, target);
@@ -205,9 +210,17 @@ export function createPublicMcp(options: {
             const revisionDetails = revisionDownloads
               ? describeRevisionDownloads(
                   structuredContent.result,
-                  revisionBrowserLinks,
+                  browserLinks,
                   options.maxDownloadBytes,
                   supportsProduction,
+                )
+              : [];
+            const artifactDetails = jobArtifacts
+              ? describeJobArtifacts(
+                  structuredContent.result,
+                  browserLinks,
+                  options.maxDownloadBytes,
+                  options.maxResponseBytes,
                 )
               : [];
             if (
@@ -234,6 +247,8 @@ export function createPublicMcp(options: {
             ];
             if (revisionDetails.length)
               content.push({ type: "text", text: revisionDetails.join("\n") });
+            if (artifactDetails.length)
+              content.push({ type: "text", text: artifactDetails.join("\n") });
             if (name === "get_renderer_capabilities") {
               const body = structuredContent.result;
               if (isRecord(body) && isRecord(body.capabilities)) {
@@ -452,6 +467,130 @@ export function createPublicMcp(options: {
       },
     });
   };
+}
+
+function publicArtifactOutputSchema(
+  definitions: ReturnType<typeof rendererMcpToolDefinitions>,
+): Tool["outputSchema"] {
+  const output = definitions.get_render_artifacts.outputSchema;
+  const result = output.shape.result.unwrap();
+  const job = result.shape.job;
+  const artifact = job.shape.artifacts.element.extend({
+    resourceUri: z.string().regex(relayResourceUriPattern),
+    downloadUrl: z.url().optional(),
+  });
+  const schema = output.extend({
+    operation: output.shape.operation.optional(),
+    result: result
+      .extend({
+        job: job.omit({ webResultUrl: true }).extend({
+          artifacts: z.array(artifact),
+        }),
+      })
+      .optional(),
+    error: rendererMcpRecoveryDetailsSchema
+      .extend({ code: z.string() })
+      .strict()
+      .optional(),
+  });
+  return publicReferenceJsonSchema(z.toJSONSchema(schema));
+}
+
+function describeJobArtifacts(
+  result: unknown,
+  browserLinks: Map<Record<string, unknown>, BrowserDownloadLink>,
+  maxDownloadBytes: number | undefined,
+  maxResponseBytes: number,
+): string[] {
+  if (
+    !isRecord(result) ||
+    !isRecord(result.job) ||
+    !Array.isArray(result.job.artifacts)
+  )
+    return [];
+  result.job.unavailableArtifacts ??= [];
+  const details: string[] = [];
+  for (const file of result.job.artifacts as unknown[]) {
+    if (!isRecord(file)) continue;
+    file.availability ??= "available";
+    if (file.expiresAt === undefined)
+      file.expiresAt = result.job.retentionExpiresAt ?? null;
+    file.inlineMaxBytes ??= null;
+    delete file.protectedFallback;
+    delete file.fallbackUnavailableReason;
+    const modes = [];
+    if (artifactResourceFits(file, maxResponseBytes))
+      modes.push("mcp_resource");
+    if (typeof file.downloadUrl === "string") modes.push("gateway_download");
+    const browserLink = browserLinks.get(file);
+    if (browserLink) {
+      modes.push("protected_web_download");
+      file.protectedFallback = {
+        ...browserLink,
+        access: "gateway_approved_browser",
+        renewWith: "get_render_artifacts",
+      };
+    }
+    file.deliveryModes = modes;
+    const tooLarge =
+      typeof file.size === "number" && file.size > (maxDownloadBytes ?? Infinity);
+    if (tooLarge) file.fallbackUnavailableReason = "gateway_size_limit";
+    if (
+      file.relativePath !== "result.pdf" &&
+      (details.length >= 20 || modes.includes("mcp_resource"))
+    )
+      continue;
+    const filename = JSON.stringify(
+      typeof file.filename === "string" ? file.filename.slice(0, 160) : "artifact",
+    );
+    details.push(
+      browserLink
+        ? `${filename} is available in the browser that approved this Renderer connection: ${browserLink.url}`
+        : tooLarge
+          ? `${filename} exceeds the gateway download limit. Use the Renderer Web app.`
+          : `See the structured result for delivery methods for ${filename}, or use the Renderer Web app.`,
+    );
+  }
+  return details;
+}
+
+function artifactResourceFits(
+  file: Record<string, unknown>,
+  maxResponseBytes: number,
+): boolean {
+  const { resourceUri, mimeType, size, inlineMaxBytes, deliveryModes } = file;
+  if (
+    typeof resourceUri !== "string" ||
+    typeof mimeType !== "string" ||
+    typeof size !== "number" ||
+    !Number.isSafeInteger(size) ||
+    size < 0 ||
+    typeof inlineMaxBytes !== "number" ||
+    !Number.isSafeInteger(inlineMaxBytes) ||
+    size > inlineMaxBytes ||
+    !Array.isArray(deliveryModes) ||
+    !deliveryModes.includes("mcp_resource")
+  )
+    return false;
+
+  const binary = mimeType === "application/pdf" ||
+    mimeType === "image/png" || mimeType === "image/svg+xml";
+  // JSON may escape a byte of text as a six-character Unicode sequence.
+  const payloadBytes = binary ? 4 * Math.ceil(size / 3) : 6 * size;
+  // Budget for the outer agent frame as well as the JSON-RPC resource reply.
+  // The gateway URI is longer than the underlying Renderer URI.
+  const requestId = "0".repeat(36);
+  const framingBytes = Buffer.byteLength(JSON.stringify({
+    id: requestId,
+    result: {
+      jsonrpc: "2.0",
+      id: requestId,
+      result: {
+        contents: [{ uri: resourceUri, mimeType, [binary ? "blob" : "text"]: "" }],
+      },
+    },
+  }));
+  return payloadBytes + framingBytes <= maxResponseBytes;
 }
 
 function describeRevisionDownloads(

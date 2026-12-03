@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import {
   ARTIFACT_AVAILABLE_SQL,
+  ARTIFACT_CURRENT_GENERATION_SQL,
   artifactAvailabilityParameters,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
@@ -52,6 +53,15 @@ export class ArtifactsRepository {
 
   isFinalJob(jobId: string): boolean {
     return this.db.prepare("SELECT 1 FROM project_final_versions WHERE job_id=?").get(jobId) !== undefined;
+  }
+
+  finalVersionArtifactPaths(jobId: string): string[] {
+    const rows = this.db.prepare(
+      `SELECT a.relative_path FROM project_final_versions f
+       JOIN project_final_version_artifacts a ON a.project_id=f.project_id
+       WHERE f.job_id=?`,
+    ).all(jobId) as { relative_path: string }[];
+    return rows.map(({ relative_path }) => relative_path);
   }
 
   referencedGenerations(jobId: string): number[] {
@@ -120,12 +130,28 @@ export class ArtifactsRepository {
     );
   }
 
+  hasPublishedLog(jobId: string, relativePath: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM artifacts a WHERE a.job_id=? AND a.relative_path=? AND a.type='log' AND ${ARTIFACT_CURRENT_GENERATION_SQL}`,
+        )
+        .get(jobId, relativePath) !== undefined
+    );
+  }
+
   recordedPdf(jobId: string): ArtifactRow | undefined {
     return this.db
       .prepare(
         "SELECT * FROM artifacts WHERE job_id=? AND type='pdf' AND relative_path='result.pdf'",
       )
       .get(jobId) as ArtifactRow | undefined;
+  }
+
+  listRecorded(jobId: string): ArtifactRow[] {
+    return this.db
+      .prepare("SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path")
+      .all(jobId) as unknown as ArtifactRow[];
   }
 
   listDownloadable(

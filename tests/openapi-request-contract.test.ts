@@ -1,6 +1,19 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
+import {
+  appConditionsRequestSchema,
+  appDraftReplaceRequestSchema,
+  appDraftSaveRequestSchema,
+  appDraftTextRequestSchema,
+  appDraftVersionRequestSchema,
+  appEnvironmentNamesRequestSchema,
+  appEnvironmentSearchQuerySchema,
+  appLocaleRequestSchema,
+  appProjectNameRequestSchema,
+  appRenderTicketRequestSchema,
+  appRevisionRenderRequestSchema,
+} from "../apps/admin-api/src/routes/app.js";
 import { backupRetentionRequestSchema } from "../apps/admin-api/src/routes/backups.js";
 import { updateServiceAccountRequestSchema } from "../apps/admin-api/src/routes/service-accounts.js";
 import {
@@ -31,16 +44,21 @@ import {
   adminMutationReasonRequestSchema,
   apiKeyScopeSchema,
   createApiKeySchema,
+  createLegacyRenderTicketRequestSchema,
+  createProjectDraftUpdateRequestSchema,
   createServiceAccountSchema,
   createUserSchema,
   pdfInspectionInputSchema,
   projectFinalVersionUpdateSchema,
+  projectDraftOpenRequestSchema,
   projectIdSchema,
   projectRevisionIdSchema,
   renderTicketRequestSchema,
   sourceTicketRequestSchema,
   sourceTicketResponseSchema,
 } from "../packages/contracts/src/index.js";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
+import { displayLocales } from "../packages/shared/src/locale.js";
 import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import {
   localMcpCapabilitiesPreference,
@@ -57,10 +75,12 @@ type Parameter = {
   in: string;
   name: string;
   required?: boolean;
+  description?: string;
   schema?: object;
   content?: { "application/json"?: { schema: object } };
 };
 type Operation = {
+  description?: string;
   parameters?: Parameter[];
   requestBody?: {
     required?: boolean;
@@ -79,6 +99,7 @@ type ContractCase = readonly [
 const gatewayFile = "openapi/gateway.openapi.yaml";
 const adminFile = "openapi/admin.openapi.yaml";
 const rendererFile = "openapi/renderer.openapi.yaml";
+const appFile = "openapi/app.openapi.yaml";
 const projectPath = "/api/v1/projects/{projectId}";
 const revisionPath = projectPath + "/revisions/{revisionId}";
 const jobPath = "/api/v1/job-tickets/{jobId}";
@@ -103,6 +124,9 @@ function openApi(file: string) {
   };
   const ajv = new Ajv2020({ strict: false });
   addFormats.default(ajv);
+  if (file === appFile) {
+    ajv.addSchema(readOpenApi(gatewayFile) as object, "gateway.openapi.yaml");
+  }
 
   function get(path: string, method: string) {
     const item = doc.paths[path];
@@ -256,6 +280,13 @@ const inspection = tools.request_render_quality_report.inputSchema
 const previewPages = tools.get_render_preview_pages.inputSchema.omit({
   jobId: true,
 });
+const finalVersionUpdates = [
+  [
+    { expectedSelectionRevision: null, target: { revisionId, jobId } },
+    { expectedSelectionRevision: `final_${"a".repeat(32)}`, target: null },
+  ],
+  [{ target: null }, { expectedSelectionRevision: null, target: { jobId } }],
+] as const;
 const gatewayBodies: readonly ContractCase[] = [
   [
     "POST /api/v1/projects",
@@ -272,8 +303,7 @@ const gatewayBodies: readonly ContractCase[] = [
   [
     `PATCH ${projectPath}/final-version`,
     projectFinalVersionUpdateSchema,
-    [{ expectedSelectionRevision: null, target: { revisionId, jobId } }, { expectedSelectionRevision: `final_${"a".repeat(32)}`, target: null }],
-    [{ target: null }, { expectedSelectionRevision: null, target: { jobId } }],
+    ...finalVersionUpdates,
   ],
   [
     `PATCH ${projectPath}/document-state/conditions`,
@@ -579,8 +609,10 @@ describe("Gateway OpenAPI request contracts", () => {
         [
           { stage: "pdf", startByte: 0, sha256 },
           { stage: "svg", startLine: 1 },
+          { stage: "svg", startLine: 2, endLine: 4 },
+          { stage: "svg", cursor: "opaque-log-range-cursor" },
         ],
-        [{ startLine: 0 }],
+        [{ startLine: 0 }, { cursor: "" }, { cursor: "x".repeat(193) }],
       ],
       [
         `GET ${jobPath}/pdf-inspection`,
@@ -933,5 +965,343 @@ describe("Renderer OpenAPI request contracts", () => {
       "PUT /api/v1/jobs/{jobId}/source",
       "PUT /api/v1/sources/{sourceId}/content",
     ]);
+  });
+});
+
+describe("Browser App OpenAPI request contracts", () => {
+  const api = openApi(appFile);
+  const draft = "/projects/{id}/draft";
+  const revision = "/projects/{id}/revisions/{revisionId}";
+  const names = appEnvironmentNamesRequestSchema;
+  const search = appEnvironmentSearchQuerySchema;
+  const render = {
+    sourceId,
+    projectId,
+    entrypoint: "main.tex",
+    displayName: "Paper",
+    originalFilename: "paper.zip",
+  };
+  const bodyCases: readonly ContractCase[] = [
+    [
+      "POST /environment/fonts/check",
+      names,
+      [{ names: [" Latin Modern "] }],
+      [{ names: [] }, { names: [" "] }],
+    ],
+    [
+      "POST /environment/packages/check",
+      names,
+      [{ names: [" amsmath "] }],
+      [{ names: Array(51).fill("amsmath") }],
+    ],
+    [
+      "PATCH /me/locale",
+      appLocaleRequestSchema,
+      displayLocales.map((locale) => ({ locale })),
+      [{ locale: "en-US" }],
+    ],
+    [
+      "POST /projects",
+      appProjectNameRequestSchema,
+      [{ displayName: " Paper " }],
+      [{ displayName: " " }, { displayName: "a".repeat(201) }],
+    ],
+    [
+      "PATCH /projects/{id}",
+      appProjectNameRequestSchema,
+      [{ displayName: "Renamed" }],
+    ],
+    [
+      "PATCH /projects/{id}/final-version",
+      projectFinalVersionUpdateSchema,
+      ...finalVersionUpdates,
+    ],
+    [
+      "PATCH /projects/{id}/document-state/conditions",
+      appConditionsRequestSchema,
+      [
+        {
+          expectedVersion: 0,
+          entries: [
+            { kind: "purpose", basis: "unconfirmed", text: " Draft " },
+            {
+              kind: "authoring_profile",
+              basis: "user_specified",
+              text: "tagged-ja-v1",
+            },
+          ],
+        },
+      ],
+      [
+        {
+          expectedVersion: 0,
+          entries: [
+            {
+              kind: "authoring_profile",
+              basis: "unconfirmed",
+              text: "tagged-ja-v1",
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      `POST ${draft}`,
+      projectDraftOpenRequestSchema,
+      [{}, { revisionId }],
+      [{ revisionId, replaceVersion: 1 }],
+    ],
+    [
+      `PATCH ${draft}`,
+      createProjectDraftUpdateRequestSchema(
+        DEFAULT_RESOURCE_LIMITS.maxFileCount * 2,
+      ),
+      [
+        {
+          version: 1,
+          engine: "uplatex",
+          outputs: ["pdf", "svg"],
+          files: [
+            { path: "one.tex", remove: true },
+            { path: "two.tex", sourcePath: "main.tex", sourceId },
+          ],
+        },
+      ],
+      [
+        {
+          version: 1,
+          files: [{ path: "main.tex", text: "invalid App patch" }],
+        },
+        { version: 1, files: [{ path: "main.tex", sourceId }] },
+        { version: 1, files: [], outputs: ["svg"] },
+      ],
+    ],
+    [
+      `PUT ${draft}/file`,
+      appDraftTextRequestSchema,
+      [{ version: 2, path: "main.tex", text: "" }],
+      [{ version: 0, path: "main.tex", text: "" }],
+    ],
+    [`POST ${draft}/preview`, appDraftVersionRequestSchema, [{ version: 2 }]],
+    [
+      `POST ${draft}/replace`,
+      appDraftReplaceRequestSchema,
+      [{ version: 2, revisionId }],
+    ],
+    [
+      `POST ${draft}/revisions`,
+      appDraftSaveRequestSchema,
+      [
+        {
+          version: 2,
+          displayName: "Saved",
+          description: " Review ",
+          conditionsVersion: null,
+          outputs: ["pdf"],
+        },
+      ],
+      [{ version: 2, displayName: "Saved", conditionsVersion: 0 }],
+    ],
+    [
+      `POST ${revision}/render`,
+      appRevisionRenderRequestSchema,
+      [{}, { outputs: ["pdf", "svg"] }],
+      [{ outputs: ["svg"] }, { outputs: ["pdf", "pdf"] }],
+    ],
+    [
+      "POST /render-tickets",
+      appRenderTicketRequestSchema,
+      [render, { ...render, outputs: ["pdf", "svg"], engine: "platex" }],
+      [
+        { ...render, originalFilename: "path/a.zip" },
+        { ...render, originalFilename: " .. " },
+        { ...render, engine: "unknown" },
+      ],
+    ],
+    [
+      "POST /source-tickets",
+      createLegacyRenderTicketRequestSchema(
+        DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
+      ),
+      [{ size: 1, sha256 }],
+      [
+        { size: 0, sha256 },
+        { size: 1, sha256, forRender: true },
+      ],
+    ],
+  ];
+  compareRequests(api, bodyCases, "body");
+  compareRequests(
+    api,
+    [
+      [
+        "GET /environment/fonts/search",
+        search,
+        [{ query: " Latin ", cursor: "2" }],
+        [{ query: " " }, { query: "a".repeat(101) }],
+      ],
+      [
+        "GET /environment/packages/search",
+        search,
+        [{ query: "math" }],
+        [{ query: "math", cursor: "-1" }],
+      ],
+    ],
+    "query",
+  );
+
+  it("accounts for the body media types and optional bodies across all operations", () => {
+    const json = api.operations.filter(
+      ({ requestBody }) => requestBody?.content["application/json"],
+    );
+    expect(json.map(({ method, path }) => `${method} ${path}`).sort()).toEqual(
+      bodyCases.map(([operation]) => operation).sort(),
+    );
+    expect(
+      json
+        .filter(({ requestBody }) => !requestBody?.required)
+        .map(({ method, path }) => `${method} ${path}`)
+        .sort(),
+    ).toEqual([`POST ${draft}`, `POST ${revision}/render`]);
+    const stream = api.operations.filter(
+      ({ requestBody }) =>
+        requestBody && !requestBody.content["application/json"],
+    );
+    expect(
+      stream.map(({ method, path, requestBody }) => ({
+        method,
+        path,
+        required: requestBody?.required ?? false,
+        content: requestBody?.content,
+      })),
+    ).toEqual([
+      {
+        method: "PUT",
+        path: `${draft}/file/content`,
+        required: false,
+        content: {
+          "application/octet-stream": {
+            schema: { type: "string", format: "binary" },
+          },
+          "text/plain; charset=utf-8": { schema: { type: "string" } },
+        },
+      },
+    ]);
+  });
+
+  it("requires matching path parameters and the origin on mutations", () => {
+    for (const { method, path, parameters } of api.operations) {
+      const pathParameters = parameters.filter(
+        ({ in: location }) => location === "path",
+      );
+      expect(
+        pathParameters.map(({ name }) => name).sort(),
+        `${method} ${path}`,
+      ).toEqual(
+        Array.from(path.matchAll(/\{(\w+)\}/g), ([, name]) => name).sort(),
+      );
+      for (const { name, required, schema } of pathParameters) {
+        const examples: Record<string, string> = {
+          id: path.startsWith("/jobs/") ? jobId : projectId,
+          jobId,
+          revisionId,
+          name: "page-1.png",
+          path: "svg/objects/math-000001.svg",
+        };
+        const validate = api.compile(schema);
+        expect(required, path).toBe(true);
+        expect(validate(examples[name]), `${path} ${name}`).toBe(true);
+        expect(validate(""), `${path} ${name}`).toBe(false);
+        if (name === "id") {
+          expect(
+            validate(path.startsWith("/jobs/") ? projectId : jobId),
+            path,
+          ).toBe(false);
+        }
+      }
+      expect(
+        parameters.find(({ name }) => name === "Origin")?.required ?? false,
+        path,
+      ).toBe(!["GET", "HEAD", "OPTIONS"].includes(method));
+    }
+  });
+
+  it("documents page defaults and requires version, path, size and PDF digest where used", () => {
+    const query = (path: string, method = "GET") =>
+      api
+        .get(path, method)
+        .parameters.filter(({ in: location }) => location === "query");
+    for (const path of [
+      "/jobs",
+      "/projects",
+      "/projects/{id}",
+      `${revision}/jobs`,
+    ]) {
+      const [size, cursor] = query(path);
+      expect(size).toMatchObject({
+        name: "pageSize",
+        schema: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+      });
+      expect(cursor?.name).toBe("cursor");
+      expect([size?.required, cursor?.required]).not.toContain(true);
+    }
+    const required = (parameters: Parameter[]) =>
+      parameters
+        .filter(({ required }) => required)
+        .map(({ name }) => name)
+        .sort();
+    expect(required(query(`${draft}/file`))).toEqual(["path", "version"]);
+    expect(required(query(`${draft}/file/content`, "PUT"))).toEqual([
+      "path",
+      "size",
+      "version",
+    ]);
+    const bundle = query(`${revision}/jobs/{jobId}/bundle.zip`);
+    expect(required(bundle)).toEqual(["pdfSha256"]);
+    expect(bundle.map(({ name }) => name).sort()).toEqual([
+      "manifestSha256",
+      "pdfSha256",
+      "reportSha256",
+    ]);
+    for (const { schema } of bundle) {
+      const validate = api.compile(schema);
+      expect(validate(sha256)).toBe(true);
+      expect(validate("not-a-digest")).toBe(false);
+    }
+  });
+
+  it("documents the key requirement and replay window for each operation", () => {
+    const documented = api.operations.flatMap(
+      ({ method, path, parameters }) => {
+        const key = parameters.find(
+          ({ in: location, name }) =>
+            location === "header" && name === "Idempotency-Key",
+        );
+        if (!key) return [];
+        const validate = api.compile(key.schema);
+        expect(validate("a".repeat(16)), path).toBe(true);
+        expect(validate("a".repeat(15)), path).toBe(false);
+        expect(validate("a".repeat(200)), path).toBe(true);
+        expect(validate("a".repeat(201)), path).toBe(false);
+        const window = key.description?.match(/\b\d+ (?:minutes|hours)\b/g);
+        if (!key.required) expect(key.description).toContain("seven days");
+        return [[`${method} ${path}`, key.required ?? false, window]];
+      },
+    );
+    expect(documented).toEqual([
+      ["POST /jobs/{id}/retry", true, ["24 hours"]],
+      ["POST /jobs/{id}/retry-svg", true, ["24 hours"]],
+      [`POST ${draft}/preview`, false, ["24 hours"]],
+      [`POST ${draft}/revisions`, false, ["24 hours"]],
+      [`POST ${revision}/render`, true, ["24 hours"]],
+      ["POST /render-tickets", true, ["24 hours"]],
+      ["POST /source-tickets", true, ["10 minutes", "24 hours"]],
+    ]);
+    const rerender = api.get(`${revision}/render`, "POST").description;
+    expect(rerender).toContain(`GET ${revision}/jobs before resubmitting`);
+    expect(rerender).toContain("can enqueue another Job");
+    expect(api.get("/render-tickets", "POST").description).toContain(
+      "job list before resubmitting",
+    );
   });
 });

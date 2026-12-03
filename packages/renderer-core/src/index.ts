@@ -49,6 +49,7 @@ export { requestRenderPreviewPages } from "./render-preview-pages.js";
 export type {
   RemoteRenderDiagnostic,
   RemoteRenderDiagnostics,
+  RenderLogReadOptions,
 } from "./render-diagnostics.js";
 export {
   artifactMimeType,
@@ -58,6 +59,7 @@ export {
   readRenderJobManifest,
   resourceUri,
   summarizeRenderJob,
+  webArtifactRoute,
   type RenderJobSummary,
 } from "./render-job-metadata.js";
 export { retryRenderJob } from "./retry-render.js";

@@ -201,16 +201,34 @@ describe("App API route contract", () => {
   });
 
   it("accepts a mutation with a valid session and matching CSRF token", async () => {
-    const response = await app.request("/app/api/v1/me/locale", {
-      method: "PATCH",
-      headers: {
-        Origin: origin,
-        Cookie: `${SESSION_COOKIE}=${session.token}; ${CSRF_COOKIE}=${session.csrfToken}`,
-        "X-CSRF-Token": session.csrfToken,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ locale: "en" }),
+    const headers = {
+      Cookie: `${SESSION_COOKIE}=${session.token}; ${CSRF_COOKIE}=${session.csrfToken}`,
+      "X-CSRF-Token": session.csrfToken,
+      "Content-Type": "application/json",
+    };
+    const setLocale = (requestHeaders: HeadersInit) =>
+      app.request("/app/api/v1/me/locale", {
+        method: "PATCH",
+        headers: requestHeaders,
+        body: JSON.stringify({ locale: "en" }),
+      });
+    const missingOrigin = await setLocale(headers);
+    await expect(
+      conform("PATCH /me/locale", missingOrigin, 403),
+    ).resolves.toMatchObject({
+      error: { code: "ORIGIN_REJECTED" },
     });
+    const crossSite = await setLocale({
+      ...headers,
+      Origin: origin,
+      "Sec-Fetch-Site": "same-site",
+    });
+    await expect(
+      conform("PATCH /me/locale", crossSite, 403),
+    ).resolves.toMatchObject({
+      error: { code: "CROSS_SITE_REJECTED" },
+    });
+    const response = await setLocale({ ...headers, Origin: origin });
     await expect(conform("PATCH /me/locale", response, 200)).resolves.toEqual({
       displayLocale: "en",
     });
@@ -221,6 +239,44 @@ describe("App API route contract", () => {
       }),
       200,
     );
+  });
+
+  it("enforces pagination and ticket headers with a valid browser session", async () => {
+    const cookie = `${SESSION_COOKIE}=${session.token}`;
+    const getProjects = (query: string) =>
+      app.request(`/app/api/v1/projects?${query}`, {
+        headers: { Cookie: cookie },
+      });
+    await conform("GET /projects", await getProjects("pageSize=100"), 200);
+    await expect(
+      conform("GET /projects", await getProjects("pageSize=101"), 400),
+    ).resolves.toMatchObject({ error: { code: "INVALID_PAGE_SIZE" } });
+    await expect(
+      conform("GET /projects", await getProjects("cursor=%3F"), 400),
+    ).resolves.toMatchObject({ error: { code: "INVALID_CURSOR" } });
+
+    const createSource = (extraHeaders: Record<string, string>, size: number) =>
+      app.request("/app/api/v1/source-tickets", {
+        method: "POST",
+        headers: {
+          Cookie: `${cookie}; ${CSRF_COOKIE}=${session.csrfToken}`,
+          "X-CSRF-Token": session.csrfToken,
+          Origin: origin,
+          "Content-Type": "application/json",
+          ...extraHeaders,
+        },
+        body: JSON.stringify({ size, sha256: "0".repeat(64) }),
+      });
+    await expect(
+      conform("POST /source-tickets", await createSource({}, 1), 400),
+    ).resolves.toMatchObject({ error: { code: "IDEMPOTENCY_KEY_REQUIRED" } });
+    const invalidSize = await createSource(
+      { "Idempotency-Key": "source-size-fixture" },
+      0,
+    );
+    await expect(
+      conform("POST /source-tickets", invalidSize, 400),
+    ).resolves.toMatchObject({ error: { code: "INVALID_REQUEST" } });
   });
 
   it("limits Web storage details to the signed-in Project owner", async () => {

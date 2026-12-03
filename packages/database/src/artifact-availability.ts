@@ -66,6 +66,10 @@ export const finalOutputCandidateSql = `EXISTS(SELECT 1 FROM project_final_outpu
 export const ordinaryArtifactAvailableSql = `${jobArtifactExpirySql}>:artifactNow
   AND (a.type NOT IN ('preview','log') OR j.auxiliary_retention_hours IS NULL OR ${auxiliaryExpirySql}>:artifactNow)`;
 
+export const ARTIFACT_CURRENT_GENERATION_SQL = `
+  (a.relative_path NOT LIKE 'svg/%' OR NOT EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=a.job_id)
+    OR a.storage_generation=(SELECT p.svg_generation FROM job_output_stages p WHERE p.job_id=a.job_id))`;
+
 // A staged Job may expose only its committed PDF generation while SVG runs.
 // Retention starts at PDF publication and is never renewed by an SVG retry.
 export const ARTIFACT_AVAILABLE_SQL = `
@@ -74,5 +78,4 @@ export const ARTIFACT_AVAILABLE_SQL = `
   AND (j.status IN ('succeeded','failed','timeout','canceled','rejected') OR
    (j.status IN ('queued','validating','running') AND EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=j.id AND p.pdf_status='succeeded')))
   AND ((${ordinaryArtifactAvailableSql}) OR EXISTS(SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id))
-  AND (a.relative_path NOT LIKE 'svg/%' OR NOT EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=j.id)
-    OR a.storage_generation=(SELECT p.svg_generation FROM job_output_stages p WHERE p.job_id=j.id))`;
+  AND ${ARTIFACT_CURRENT_GENERATION_SQL}`;

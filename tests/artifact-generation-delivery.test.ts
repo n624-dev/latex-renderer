@@ -270,7 +270,7 @@ describe("generation-selected artifact delivery", () => {
         ALTER TABLE jobs DROP COLUMN was_project_final;
         ALTER TABLE artifacts DROP COLUMN storage_available;
         ALTER TABLE artifacts DROP COLUMN storage_generation;
-        DELETE FROM schema_migrations WHERE version IN (17,42)`);
+        DELETE FROM schema_migrations WHERE version IN (17,43)`);
       if (mode === "runtime") f.database.migrate();
       else
         f.database.raw.exec(

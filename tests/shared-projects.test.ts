@@ -495,7 +495,9 @@ describe("shared saved Project operations", () => {
       .prepare("UPDATE jobs SET lease_owner=NULL WHERE id=?")
       .run(first.jobId);
     expect(db.drafts.renderInput(first.jobId)?.files).toEqual([]);
-    expect(db.worker.claimNext("another-worker", now, deadline)).toMatchObject({
+    const completed = db.worker.claimNext("another-worker", now, deadline);
+    if (!completed) throw new Error("Fixture replacement claim missing");
+    expect(completed).toMatchObject({
       id: latest.jobId,
       engine: "xelatex",
     });
@@ -505,6 +507,13 @@ describe("shared saved Project operations", () => {
       lease_owner=NULL,runtime_digest=?,completed_at=? WHERE id=?`,
       )
       .run(options.runtime, now, latest.jobId);
+    db.jobs.recordStageObservation({
+      jobId: latest.jobId,
+      stage: "pdf",
+      generation: completed.lease_generation,
+      rendererMs: 1,
+      workCacheUsed: false,
+    });
     db.artifacts.insert({
       id: "example-pdf-artifact",
       job_id: latest.jobId,

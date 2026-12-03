@@ -9,6 +9,7 @@ import {
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
   localMcpPdfComparisonDatesPreference,
+  localMcpDiagnosticsLogDigestPreference,
   localMcpRenderManifestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpDocumentRequirementsPreference,
@@ -701,6 +702,23 @@ describe("Local MCP parity Internal API routes", () => {
         { log: { startLine: 3, startByte: 8, text: "three\n" } },
       ],
       [
+        `log?startLine=2&endLine=2&sha256=${log.sha256}`,
+        {
+          log: {
+            jobId,
+            stage: "pdf",
+            sha256: log.sha256,
+            startByte: 4,
+            endByte: 8,
+            startLine: 2,
+            endLine: 2,
+            lineRangeComplete: true,
+            nextByte: null,
+            text: "two\n",
+          },
+        },
+      ],
+      [
         "manifest",
         {
           jobId,
@@ -738,6 +756,29 @@ describe("Local MCP parity Internal API routes", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject(expected);
     }
+    const diagnostics = `/jobs/${jobId}/diagnostics`;
+    const legacy = await f.request(f.successor.token, "GET", diagnostics);
+    expect(await legacy.json()).not.toHaveProperty("diagnostics.logSha256");
+    const preferred = await f.request(
+      f.successor.token,
+      "GET",
+      diagnostics,
+      undefined,
+      localMcpDiagnosticsLogDigestPreference,
+    );
+    expect(await preferred.json()).toHaveProperty(
+      "diagnostics.logSha256",
+      log.sha256,
+    );
+    const offsetOnly = await f.request(
+      f.successor.token,
+      "GET",
+      diagnostics + "?offset=1",
+    );
+    expect(offsetOnly.status).toBe(416);
+    expect(await offsetOnly.json()).toMatchObject({
+      error: { code: "DIAGNOSTICS_RANGE" },
+    });
     f.database.jobs.recordStageObservation({
       jobId,
       stage: "pdf",

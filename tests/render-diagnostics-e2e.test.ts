@@ -5,6 +5,7 @@ import { createLatexRendererMcpServer } from "../apps/mcp-server/src/server.js";
 import { parseMcpEventStream } from "../apps/public-mcp-gateway/src/https-json.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { createMcpOperations } from "../packages/mcp-core/src/index.js";
+import { defined } from "./helpers/assert-defined.js";
 import { connectLocalMcp } from "./helpers/local-mcp.js";
 import {
   pipelineDocument,
@@ -95,16 +96,20 @@ describe("compile diagnostics through MCP", () => {
             expect(entries(first), surface).toEqual(expected.slice(0, 25));
             expect(first.length, surface).toBeLessThanOrEqual(16_000);
 
+            const sha256 = defined(/Log SHA-256 ([a-f0-9]{64})/.exec(first)?.[1]);
+            expect(first, surface).toContain(
+              `with stage pdf and sha256 ${sha256}`,
+            );
             const log = await call("read_render_log", {
               jobId,
               stage: "pdf",
+              sha256,
               startLine: Number(clipped?.[1]),
             });
             expect(log, surface).toContain(
               `Job ${jobId}, stage pdf, log SHA-256`,
             );
-            const sha256 = /log SHA-256 ([a-f0-9]{64})/.exec(log)?.[1];
-            expect(sha256, surface).toBeDefined();
+            expect(log, surface).toContain(`log SHA-256 ${sha256}`);
             const nextByte = Number(/\bnextByte: (\d+)\./.exec(log)?.[1]);
             expect(nextByte, surface).toBe(preamble.length + 8_192);
             expect(log, surface).toContain(`with startByte ${nextByte}.`);
@@ -122,6 +127,27 @@ describe("compile diagnostics through MCP", () => {
             expect(continued.split(compilerOutput)[1], surface).toBe(
               compileLog.slice(nextByte, nextByte + 8_192),
             );
+
+            for (const omittedLine of [
+              ...(errorsOmitted ? [202] : []),
+              ...(warningsOmitted ? [1 + errors.length + warnings.length] : []),
+            ]) {
+              const raw = await call("read_render_log", {
+                jobId,
+                stage: "pdf",
+                sha256,
+                startLine: omittedLine,
+                endLine: omittedLine,
+              });
+              expect(raw, surface).toContain(
+                `Physical lines ${omittedLine}–${omittedLine} (inclusive). Requested line range complete.`,
+              );
+              const logLines = compileLog.split("\n");
+              expect(raw.split(compilerOutput)[1], surface).toBe(
+                defined(logLines[omittedLine - 1]) +
+                  (omittedLine < logLines.length ? "\n" : ""),
+              );
+            }
 
             let offset: number | null = 0;
             for (let page = 0; page < 28; page++) {
@@ -168,6 +194,123 @@ describe("compile diagnostics through MCP", () => {
             );
             expect(boundary, surface).toContain("with offset 201 and limit 2");
           },
+        );
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(realPipelineImage !== undefined)(
+    "resumes a single long log line and stops before the sentinel line",
+    async () => {
+      const line = "x".repeat(10_213) + "\n";
+      const sentinel = "NEXT-LINE-SENTINEL";
+      const compilerOutput = "Untrusted compiler output:\n";
+      const f = await sourcePipelineFixture(
+        {},
+        {
+          authoringScopes: [],
+          inProcess: true,
+          compileLog: line + sentinel + "\n",
+        },
+      );
+      try {
+        const source = await f.renders.createSource(identity, [
+          { path: "main.tex", text: pipelineDocument() },
+        ]);
+        await withDiagnosticTools(f, source.id, async (surface, call, queue) => {
+          const jobId = await queue();
+          await f.runNext();
+          const target = { jobId, stage: "pdf" };
+          const first = await call("read_render_log", {
+            ...target,
+            startLine: 1,
+            endLine: 1,
+          });
+          expect(first, surface).toContain(
+            "Requested line range clipped by the byte limit.",
+          );
+          expect(first, surface).not.toContain("with startByte");
+          const cursor = defined(/\bcursor (\S+)\.$/m.exec(first)?.[1]);
+          const last = await call("read_render_log", { ...target, cursor });
+          expect(last, surface).toContain(
+            "Physical lines 1–1 (inclusive). Requested line range complete.",
+          );
+          expect(last, surface).not.toContain("Continue");
+          expect(first + last, surface).not.toContain(sentinel);
+          expect(
+            [first, last].map((reply) => reply.split(compilerOutput)[1]).join(""),
+            surface,
+          ).toBe(line);
+        });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(realPipelineImage !== undefined)(
+    "uses only diagnostics values to read an SVG error before and after a retry",
+    async () => {
+      const f = await sourcePipelineFixture({}, { inProcess: true });
+      try {
+        const job = await f.renders.createRender(identity, {
+          inlineSource: pipelineDocument(),
+          outputs: ["pdf", "svg"],
+        });
+        const remote = createRemoteMcpHandler(f.renders, "0.2.0-test");
+        let id = 0;
+        const diagnosticTarget = async () => {
+          const reply = await callRemoteDiagnosticTool(
+            remote,
+            ++id,
+            "get_render_diagnostics",
+            { jobId: job.id },
+          );
+          const text = diagnosticText(reply);
+          const sha256 = defined(/Log SHA-256 ([a-f0-9]{64})/.exec(text)?.[1]);
+          const stage = defined(/^Stage: (pdf|svg)$/m.exec(text)?.[1]);
+          const startLine = Number(defined(/\blogLine=(\d+);/.exec(text)?.[1]));
+          expect(stage).toBe("svg");
+          expect(text).toContain(`with stage svg and sha256 ${sha256}`);
+          expect(reply).toMatchObject({
+            structuredContent: {
+              result: { diagnostics: { logSha256: sha256, stage } },
+            },
+          });
+          return {
+            jobId: defined(/^Job ID: (job_[a-f0-9]{32})$/m.exec(text)?.[1]),
+            stage,
+            sha256,
+            startLine,
+            endLine: startLine,
+          };
+        };
+        f.failNextSvg(79);
+        await f.runNext();
+        const firstTarget = await diagnosticTarget();
+        const read = (target: typeof firstTarget) =>
+          callRemoteDiagnosticTool(remote, ++id, "read_render_log", target);
+        expect(diagnosticText(await read(firstTarget))).toContain(
+          "SVG deterministic fixture, exit 79",
+        );
+
+        f.renders.retrySvgRender(identity, job.id, randomUUID());
+        expect(await read(firstTarget)).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code: "LOG_NOT_FOUND" } },
+        });
+        f.failNextSvg(84);
+        await f.runNext();
+        expect(await read(firstTarget)).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code: "LOG_CHANGED" } },
+        });
+        const replacementTarget = await diagnosticTarget();
+        expect(replacementTarget.sha256).not.toBe(firstTarget.sha256);
+        expect(diagnosticText(await read(replacementTarget))).toContain(
+          "SVG deterministic fixture, exit 84",
         );
       } finally {
         await f.close();
@@ -227,8 +370,9 @@ describe("compile diagnostics through MCP", () => {
 });
 
 type Fixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
+type DiagnosticTool = "get_render_diagnostics" | "read_render_log";
 type DiagnosticCall = (
-  name: "get_render_diagnostics" | "read_render_log",
+  name: DiagnosticTool,
   args: Record<string, unknown>,
 ) => Promise<string>;
 
@@ -249,41 +393,10 @@ async function withDiagnosticTools(
   const remote = createRemoteMcpHandler(f.renders, "0.2.0-test");
   let id = 0;
   try {
-    const callRemote: DiagnosticCall = async (name, args) => {
-      const response = await remote.fetch(
-        new Request("https://renderer.example.test/mcp", {
-          method: "POST",
-          headers: {
-            Accept: "application/json, text/event-stream",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: ++id,
-            method: "tools/call",
-            params: { name, arguments: args },
-          }),
-        }),
-        {
-          authInfo: {
-            token: "fixture",
-            clientId: "fixture",
-            scopes: [...identity.scopes],
-            extra: { userId: identity.userId },
-          },
-        },
-      );
-      expect(response.status).toBe(200);
-      const reply = response.headers
-        .get("Content-Type")
-        ?.includes("text/event-stream")
-        ? parseMcpEventStream(await response.text())
-        : ((await response.json()) as unknown);
-      return diagnosticText((reply as { result?: unknown }).result);
-    };
     await check(
       "Remote MCP",
-      callRemote,
+      async (name, args) =>
+        diagnosticText(await callRemoteDiagnosticTool(remote, ++id, name, args)),
       async () => (await f.renders.createRender(identity, { sourceId })).id,
     );
     await check(
@@ -297,6 +410,44 @@ async function withDiagnosticTools(
   } finally {
     await server.close();
   }
+}
+
+async function callRemoteDiagnosticTool(
+  remote: ReturnType<typeof createRemoteMcpHandler>,
+  id: number,
+  name: DiagnosticTool,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const response = await remote.fetch(
+    new Request("https://renderer.example.test/mcp", {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    }),
+    {
+      authInfo: {
+        token: "fixture",
+        clientId: "fixture",
+        scopes: [...identity.scopes],
+        extra: { userId: identity.userId },
+      },
+    },
+  );
+  expect(response.status).toBe(200);
+  const reply = response.headers
+    .get("Content-Type")
+    ?.includes("text/event-stream")
+    ? parseMcpEventStream(await response.text())
+    : ((await response.json()) as unknown);
+  return (reply as { result?: unknown }).result;
 }
 
 function diagnosticText(reply: unknown): string {

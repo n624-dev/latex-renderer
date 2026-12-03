@@ -77,17 +77,22 @@ const deliveryModeSchema = z.enum([
   "local_file",
 ]);
 
-const revisionDeliveryFields = {
+const artifactDeliveryFields = {
   expiresAt: z.string().nullable(),
   inlineMaxBytes: z.number().int().positive().nullable(),
   deliveryModes: z.array(deliveryModeSchema),
+};
+const protectedFallbackSchema = z.strictObject({
+  url: z.url(),
+  access: z.enum(["renderer_sign_in", "gateway_approved_browser"]),
+  linkExpiresAt: z.string().optional(),
+});
+const revisionDeliveryFields = {
+  ...artifactDeliveryFields,
   fallbackUnavailableReason: z.enum(["gateway_size_limit", "agent_upgrade_required"]).optional(),
-  protectedFallback: z
-    .strictObject({
-      url: z.url(),
-      access: z.enum(["renderer_sign_in", "gateway_approved_browser"]),
+  protectedFallback: protectedFallbackSchema
+    .extend({
       archiveEntry: z.string().optional(),
-      linkExpiresAt: z.string().optional(),
       renewWith: z.literal("get_project_revision_downloads").optional(),
     })
     .optional(),
@@ -302,6 +307,24 @@ const jobSchema = z
     stages: jobStagesSchema.optional(),
   })
   .strict();
+const jobArtifactInventorySchema = jobSchema.extend({
+  artifacts: z.array(
+    artifactSchema.extend({
+      ...artifactDeliveryFields,
+      availability: z.literal("available"),
+      fallbackUnavailableReason: z.literal("gateway_size_limit").optional(),
+      protectedFallback: protectedFallbackSchema
+        .extend({ renewWith: z.literal("get_render_artifacts").optional() })
+        .optional(),
+    }),
+  ),
+  unavailableArtifacts: z.array(
+    artifactSchema.omit({ pageCount: true, resourceUri: true }).extend({
+      ...artifactDeliveryFields,
+      availability: z.enum(["expired", "deleted", "unavailable"]),
+    }),
+  ),
+});
 const retainedSourcesSchema = z
   .array(
     z.strictObject({
@@ -560,6 +583,7 @@ export const renderDiagnosticsSchema = z
         .strict(),
     ),
     logExcerpt: z.string(),
+    logSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     coverage: z
       .object({
         parser: diagnosticCoverageSchema.nullable(),
@@ -577,6 +601,8 @@ export const renderDiagnosticsSchema = z
   })
   .strict();
 
+const renderLogCursor = z.string().min(1).max(192);
+
 export const renderLogSchema = z.strictObject({
   jobId,
   stage: z.enum(["pdf", "svg"]),
@@ -585,7 +611,10 @@ export const renderLogSchema = z.strictObject({
   endByte: z.number().int().nonnegative(),
   totalBytes: z.number().int().nonnegative(),
   startLine: z.number().int().positive().nullable(),
+  endLine: z.number().int().positive().optional(),
+  lineRangeComplete: z.boolean().optional(),
   nextByte: z.number().int().nonnegative().nullable(),
+  nextCursor: renderLogCursor.optional(),
   text: z.string().max(maxRenderLogWindowBytes),
 });
 
@@ -832,7 +861,16 @@ function rendererMcpRenderToolDefinitions(
         .strict(),
       outputSchema: operationOutput(
         "create_source",
-        z.object({ source: sourceSchema }).strict(),
+        z.strictObject({
+          source: sourceSchema.extend({
+            downloadUnavailableReason: z
+              .literal("legacy_origin")
+              .optional()
+              .describe(
+                "A matching legacy Source was reused because the owner's storage quota could not accommodate a downloadable copy.",
+              ),
+          }),
+        }),
       ),
       annotations: {
         readOnlyHint: false,
@@ -1501,7 +1539,7 @@ function rendererMcpRenderToolDefinitions(
         .object({
           jobId,
           stage: z.enum(["pdf", "svg"]).optional(),
-          offset: z.number().int().nonnegative().optional(),
+          offset: z.number().int().nonnegative().optional().describe("Requires limit."),
           limit: z.number().int().min(1).max(25).optional(),
         })
         .strict(),
@@ -1524,7 +1562,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("read_render_log"),
       title: "Read a compile log range",
       description:
-        "Read the tail of an owned PDF or SVG compile log, or specify a byte offset or physical start line. Pass sha256 and nextByte to continue reading the same log.",
+        "Read the tail of an owned PDF or SVG compile log, or specify a byte offset or a 1-based physical startLine with optional inclusive endLine. Each read is limited to 8192 bytes. Use a diagnostic's logLine for startLine and the report's logSha256 for sha256. Resume a bounded line range with cursor set to nextCursor and no range arguments. For byte continuation pass sha256 and nextByte as startByte.",
       inputSchema: constrainInput(
         z.strictObject({
           jobId,
@@ -1535,6 +1573,8 @@ function rendererMcpRenderToolDefinitions(
             .optional(),
           startByte: z.number().int().nonnegative().optional(),
           startLine: z.number().int().positive().optional(),
+          endLine: z.number().int().positive().optional(),
+          cursor: renderLogCursor.optional(),
         }),
         z.union([
           z.object({ startByte: omitted }),
@@ -1629,7 +1669,7 @@ function rendererMcpRenderToolDefinitions(
       inputSchema: z.object({ jobId: jobId }).strict(),
       outputSchema: operationOutput(
         "get_render_artifacts",
-        z.object({ job: jobSchema }).strict(),
+        z.object({ job: jobArtifactInventorySchema }).strict(),
       ),
       annotations: {
         readOnlyHint: true,

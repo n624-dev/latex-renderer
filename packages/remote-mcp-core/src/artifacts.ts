@@ -25,6 +25,10 @@ import {
   requestJobPdfCropPair,
   requestRenderPreviewPages,
   resourceUri,
+  summarizeRenderJob,
+  webArtifactRoute,
+  type RenderJobSummary,
+  type RenderLogReadOptions,
   type RendererSavedSources,
   type RendererSourceStore,
   type DocumentRequirementInventory,
@@ -76,6 +80,82 @@ export class RemoteArtifacts {
     );
   }
 
+  jobArtifacts(identity: RemoteMcpIdentity, jobId: string, relayed: boolean) {
+    requireScope(identity.scopes, "mcp:read");
+    const row = assertReadableJob(this.database, identity.userId, jobId);
+    const now = Date.now();
+    const job = summarizeRenderJob(
+      this.database,
+      row,
+      this.artifactRetentionHours,
+      this.publicOrigin,
+      now,
+    );
+    const finalPaths = new Set(this.database.artifacts.finalVersionArtifactPaths(row.id));
+    const ordinaryExpiry = finalPaths.size === 0
+      ? job.retentionExpiresAt
+      : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
+    const auxiliaryExpiry = ordinaryExpiry === null
+      ? null
+      : renderArtifactExpiry(this.database, row, this.artifactRetentionHours, true);
+    const artifactExpiry = (type: string, path: string) => {
+      if (finalPaths.has(path)) return null;
+      return type === "preview" || type === "log" ? auxiliaryExpiry : ordinaryExpiry;
+    };
+    const available = new Set(job.artifacts.map(({ relativePath }) => relativePath));
+    return {
+      ...job,
+      artifacts: job.artifacts.map((artifact) => {
+        const path = webArtifactRoute(artifact.relativePath);
+        const webDownload = !relayed && path !== null;
+        return {
+          ...artifact,
+          availability: "available" as const,
+          expiresAt: artifactExpiry(artifact.type, artifact.relativePath),
+          inlineMaxBytes: this.maxInlineArtifactBytes,
+          deliveryModes: [
+            ...(path !== null && artifact.size <= this.maxInlineArtifactBytes
+              ? ["mcp_resource"]
+              : []),
+            ...(webDownload ? ["protected_web_download"] : []),
+          ],
+          ...(!webDownload
+            ? {}
+            : {
+                protectedFallback: {
+                  url: jobArtifactDownloadUrl(job, path, artifact.sha256),
+                  access: "renderer_sign_in" as const,
+                },
+              }),
+        };
+      }),
+      unavailableArtifacts: this.database.artifacts
+        .listRecorded(job.id)
+        .filter(({ relative_path }) => !available.has(relative_path))
+        .map(({ type, relative_path, size, sha256 }) => {
+          const expiresAt = artifactExpiry(type, relative_path);
+          const availability =
+            job.status === "deleting" || job.status === "deleted"
+              ? "deleted"
+              : job.status === "expired" || (expiresAt !== null && Date.parse(expiresAt) <= now)
+                ? "expired"
+                : "unavailable";
+          return {
+            type,
+            filename: relative_path.slice(relative_path.lastIndexOf("/") + 1),
+            mimeType: artifactMimeType(type),
+            relativePath: relative_path,
+            size,
+            sha256,
+            availability,
+            expiresAt,
+            inlineMaxBytes: this.maxInlineArtifactBytes,
+            deliveryModes: [],
+          };
+        }),
+    };
+  }
+
   async diagnostics(
     identity: RemoteMcpIdentity,
     jobId: string,
@@ -96,17 +176,15 @@ export class RemoteArtifacts {
     identity: RemoteMcpIdentity,
     jobId: string,
     stage: "pdf" | "svg",
-    startByte?: number,
-    startLine?: number,
-    sha256?: string,
+    range: RenderLogReadOptions,
+    signal?: AbortSignal,
   ) {
     requireScope(identity.scopes, "mcp:read");
     return this.artifactReads.readRenderLog(
       assertReadableJob(this.database, identity.userId, jobId),
       stage,
-      startByte,
-      startLine,
-      sha256,
+      range,
+      signal,
     );
   }
 
@@ -438,7 +516,8 @@ export class RemoteArtifacts {
     const pdfPublished =
       this.database.outputStages.checkpoint(jobId)?.pdf_status === "succeeded";
     const expiresAt =
-      pdf || pdfPublished || job.completed_at !== null
+      !this.database.artifacts.isFinalJob(jobId) &&
+        (pdf || pdfPublished || job.completed_at !== null)
         ? renderArtifactExpiry(this.database, job, this.artifactRetentionHours)
         : null;
     const unavailable = { expiresAt, inlineMaxBytes: null, deliveryModes: [] };
@@ -601,4 +680,14 @@ export class RemoteArtifacts {
       revisionId,
     );
   }
+}
+
+function jobArtifactDownloadUrl(
+  job: RenderJobSummary,
+  path: string,
+  sha256: string,
+) {
+  const url = new URL(`/app/api/v1/jobs/${job.id}/${path}`, job.webResultUrl);
+  url.searchParams.set("sha256", sha256);
+  return url.href;
 }

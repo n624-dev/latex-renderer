@@ -43,42 +43,35 @@ export class EditorPreview {
     const generation = this.startDisplay();
     const current = () => !signal.aborted && generation === this.generation;
     const resource = assets + "pdf.mjs";
-    let pdf: typeof import("pdfjs-dist");
-    try {
-      pdf = (await import(resource)) as typeof import("pdfjs-dist");
-    } catch (error) {
-      if (current()) this.report(error);
+    let dispose: (() => Promise<void>) | undefined;
+    const abort = () => {
       this.finishDisplay(generation);
-      return false;
-    }
-    if (!current()) {
-      this.finishDisplay(generation);
-      return false;
-    }
-    pdf.GlobalWorkerOptions.workerSrc = assets + "pdf.worker.mjs";
-    const task = pdf.getDocument({
-      url,
-      cMapUrl: assets + "cmaps/",
-      cMapPacked: true,
-      standardFontDataUrl: assets + "standard_fonts/",
-      iccUrl: assets + "iccs/",
-      wasmUrl: assets + "wasm/",
-      useWasm: false,
-      disableAutoFetch: true,
-      disableStream: true,
-      canvasMaxAreaInBytes: 16 * 1024 * 1024,
-    });
-    let disposal: Promise<void> | undefined;
-    const dispose = () => (disposal ??= task.destroy().catch(() => {}));
-    const abort = () => void dispose();
-    this.loading = dispose;
-    this.updateButtons();
+      void dispose?.();
+    };
     signal.addEventListener("abort", abort, { once: true });
     let accepted = false;
     try {
+      const pdf = (await import(resource)) as typeof import("pdfjs-dist");
+      if (!current()) return false;
+      pdf.GlobalWorkerOptions.workerSrc = assets + "pdf.worker.mjs";
+      const task = pdf.getDocument({
+        url,
+        cMapUrl: assets + "cmaps/",
+        cMapPacked: true,
+        standardFontDataUrl: assets + "standard_fonts/",
+        iccUrl: assets + "iccs/",
+        wasmUrl: assets + "wasm/",
+        useWasm: false,
+        disableAutoFetch: true,
+        disableStream: true,
+        canvasMaxAreaInBytes: 16 * 1024 * 1024,
+      });
+      let disposal: Promise<void> | undefined;
+      dispose = () => (disposal ??= task.destroy().catch(() => {}));
+      this.loading = dispose;
       const document = await task.promise;
       const page = Math.min(this.page, document.numPages);
-      if (!(await this.paint(document, page, generation)) || !current())
+      if (!(await this.paint(document, page, current)) || !current())
         return false;
       const previous = this.displayed;
       delete this.png;
@@ -89,8 +82,7 @@ export class EditorPreview {
       this.controls.download.hidden = false;
       this.controls.error.hidden = true;
       accepted = true;
-      this.updateButtons();
-      await previous?.destroy().catch(() => {});
+      void previous?.destroy().catch(() => {});
       return true;
     } catch (error) {
       if (current()) this.report(error);
@@ -98,17 +90,20 @@ export class EditorPreview {
     } finally {
       signal.removeEventListener("abort", abort);
       if (this.loading === dispose) delete this.loading;
-      if (!accepted) await dispose();
       this.finishDisplay(generation);
+      if (!accepted) void dispose?.();
     }
   }
 
   async showPng(source: PngSource, signal: AbortSignal): Promise<boolean> {
     const generation = this.startDisplay();
+    const abort = () => this.finishDisplay(generation);
+    signal.addEventListener("abort", abort, { once: true });
     const page = Math.min(this.page, source.pageCount);
     try {
       if (
         !(await this.paintPng(source, page, signal, generation)) ||
+        signal.aborted ||
         generation !== this.generation
       )
         return false;
@@ -118,9 +113,10 @@ export class EditorPreview {
       this.png = source;
       this.controls.download.href = source.pdf;
       this.controls.download.hidden = false;
-      await previous?.destroy().catch(() => {});
+      void previous?.destroy().catch(() => {});
       return true;
     } finally {
+      signal.removeEventListener("abort", abort);
       this.finishDisplay(generation);
     }
   }
@@ -148,7 +144,7 @@ export class EditorPreview {
     if (!doc || page < 1 || page > doc.numPages) return;
     const generation = ++this.generation;
     try {
-      if (await this.paint(doc, page, generation)) {
+      if (await this.paint(doc, page, () => generation === this.generation)) {
         this.page = page;
         this.controls.error.hidden = true;
         this.updateButtons();
@@ -204,7 +200,13 @@ export class EditorPreview {
         }
       }
     } catch (error) {
-      if (generation === this.generation) this.report(error);
+      if (
+        generation === this.generation &&
+        (!signal.aborted ||
+          (signal.reason instanceof DOMException &&
+            signal.reason.name === "TimeoutError"))
+      )
+        this.report(error);
     }
     return false;
   }
@@ -212,10 +214,11 @@ export class EditorPreview {
   private async paint(
     doc: PDFDocumentProxy,
     number: number,
-    generation: number,
+    current: () => boolean,
   ) {
+    if (!current()) return false;
     const page = await doc.getPage(number);
-    if (generation !== this.generation) return false;
+    if (!current()) return false;
     const size = page.getViewport({ scale: 1 });
     const available = this.canvas.parentElement?.clientWidth || size.width;
     const scale = Math.min(
@@ -231,7 +234,7 @@ export class EditorPreview {
     this.painting = task;
     try {
       await task.promise;
-      if (generation !== this.generation) return false;
+      if (!current()) return false;
       this.canvas.width = candidate.width;
       this.canvas.height = candidate.height;
       this.canvas.getContext("2d")?.drawImage(candidate, 0, 0);
@@ -270,7 +273,8 @@ export class EditorPreview {
   }
 
   private finishDisplay(generation: number) {
-    if (this.pendingDisplay === generation) delete this.pendingDisplay;
+    if (this.pendingDisplay !== generation) return;
+    delete this.pendingDisplay;
     this.updateButtons();
   }
 

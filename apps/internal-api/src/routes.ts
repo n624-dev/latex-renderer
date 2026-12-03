@@ -114,8 +114,8 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   mountAuthoringRoutes(r, deps, service, sourceStore, actor, resourceLimits);
   async function sourceDownload(c: Context, kind: "archive" | "file") {
     const token = parseBearer(c.req.header("Authorization"));
-    const authorize = () => {
-      const identity = deps.apiKeys.authenticate(token, "render:read:own");
+    const authorize = (options: { recordUsage: boolean }) => {
+      const identity = deps.apiKeys.authenticate(token, "render:read:own", options);
       if (identity.keyKind !== "render")
         throw new AppError("INSUFFICIENT_SCOPE", "A rendering API key is required", 403);
       return identity;

@@ -4,8 +4,18 @@ The user-scoped App API is mounted under `/app/api/v1`. Every mutation requires
 an active browser session, an exact `Origin` match, and an `X-CSRF-Token` header
 that matches the CSRF cookie and the token bound to that session.
 
-The [Browser App OpenAPI](../openapi/app.openapi.yaml) describes the response
-bodies, download media types, and browser authentication requirements.
+The [Browser App OpenAPI](../openapi/app.openapi.yaml) describes request bodies,
+path and query parameters, request headers, response bodies, download media
+types, and browser authentication. This contract is maintained with the source
+for the same-origin browser application.
+
+Project and Job listings default to 50 items per page, accept up to 100, and
+use the cursor returned by the preceding page of the same listing. Source
+ticket sizes and streamed Draft file sizes are measured in bytes. The signed-in
+account response (`GET /app/api/v1/me`) reports the deployment's Source limits.
+The Draft file stream accepts `application/octet-stream` or
+`text/plain; charset=utf-8` with the exact byte count in the `size` query
+parameter. When sent, `Content-Length` must match that count.
 
 Paths use Hono notation. A `:name` segment is a named parameter, and `*` matches
 an artifact path suffix. Update this inventory when a registered operation changes.
@@ -50,6 +60,8 @@ GET /app/api/v1/projects/:id/draft/preview
 POST /app/api/v1/projects/:id/draft/preview
 POST /app/api/v1/projects/:id/draft/replace
 POST /app/api/v1/projects/:id/draft/revisions
+GET /app/api/v1/projects/:id/final-version
+PATCH /app/api/v1/projects/:id/final-version
 GET /app/api/v1/projects/:id/revisions/:revisionId/jobs
 GET /app/api/v1/projects/:id/revisions/:revisionId/jobs/:jobId/bundle.zip
 POST /app/api/v1/projects/:id/revisions/:revisionId/render
@@ -58,7 +70,8 @@ POST /app/api/v1/render-tickets
 POST /app/api/v1/source-tickets
 ```
 
-The revision bundle requires `pdfSha256`. Pass `manifestSha256` and/or
+The revision bundle accepts GET and requires `pdfSha256`. A HEAD request
+returns HTTP 405 with `Allow: GET`. Pass `manifestSha256` and/or
 `reportSha256` from the downloads descriptor to require matching evidence
 bytes. A link with `manifestSha256` alone also requires the quality report to
 remain unavailable. A link with only `pdfSha256` includes any available report.
@@ -70,5 +83,16 @@ state, Source availability and render permission at the time of the read.
 `retryOfJobId` identifies the original owned Job and is `null` when there is no
 visible original. `POST /app/api/v1/jobs/:id/retry` rechecks eligibility and
 applies queue and storage limits before creating a new Job. Use the
-`Idempotency-Key` from the original request to recover the same Job after an
-interrupted response.
+`Idempotency-Key` from the original request within 24 hours to recover the
+same Job after an interrupted response.
+
+Render requests also have a 24-hour replay window. After it expires, check
+the revision's job list before resubmitting, since the same key can enqueue
+another Job. A new Source upload reservation can be replayed for 10 minutes.
+A request that reused a ready Source can be replayed for 24 hours while the
+Source remains available.
+
+On the Job artifact route, `disposition=inline` applies to PDF files. Other
+artifact types are sent as attachments. Nested paths such as
+`svg/objects/math-000001.svg` accept literal slashes or slashes
+percent-encoded once.

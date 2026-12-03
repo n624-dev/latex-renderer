@@ -56,7 +56,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });
 });
 
-it("migration 040 recognizes only established one-off Source origins", () => {
+it("preserves established one-off origins and marks ambiguous pre-040 Sources for legacy reuse", () => {
   const db = new RendererDatabase(":memory:");
   try {
     for (const sql of numberedSql.slice(0, 39)) db.raw.exec(sql);
@@ -80,10 +80,148 @@ it("migration 040 recognizes only established one-off Source origins", () => {
       targetId: "source_uploaded",
       result: "success",
     });
+    db.raw.exec(migrationSql(40));
+    const afterUpgrade = db.raw.prepare(
+      "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', applied_at, '+1 second') AS time FROM schema_migrations WHERE version=40",
+    ).get() as { time: string };
+    insert.run("source_project", user, 1, "d".repeat(64), "sources/source_project/source.zip", afterUpgrade.time, afterUpgrade.time, "2099-01-01T00:00:00.000Z");
     db.migrate();
-    expect(db.sources.get("source_uploaded")?.one_off_download).toBe(1);
-    expect(db.sources.get("source_legacy")?.one_off_download).toBe(1);
-    expect(db.sources.get("source_unknown")?.one_off_download).toBe(0);
+    for (const id of ["source_uploaded", "source_legacy"])
+      expect(db.sources.get(id)).toMatchObject({ one_off_download: 1, legacy_origin_unknown: 0 });
+    expect(db.sources.get("source_unknown")).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 1 });
+    expect(db.sources.get("source_project")).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 0 });
+    expect(db.sources.findReady(user, "d".repeat(64), 1, afterUpgrade.time, {
+      oneOffDownload: true, allowUnknownLegacyOrigin: true,
+    })).toBeUndefined();
+  } finally {
+    db.close();
+  }
+});
+
+describe("migration 042 timestamp cutoff", () => {
+  const cutoff = "2026-01-02T00:00:00.000Z";
+  const expiresAt = "2026-01-03T00:00:00.000Z";
+  const id = "source_ambiguous";
+  const sha256 = "a".repeat(64);
+
+  function seedSource(db: RendererDatabase, createdAt: string) {
+    db.raw.prepare(
+      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+       VALUES (?,'user_owner',1,?,?,'ready',?,?,?)`,
+    ).run(id, sha256, `sources/${id}/source.zip`, createdAt, createdAt, expiresAt);
+  }
+
+  function recordCutoff(db: RendererDatabase) {
+    db.raw.prepare("UPDATE schema_migrations SET applied_at=? WHERE version=40").run(cutoff);
+  }
+
+  function expectReuseBoundary(db: RendererDatabase, unknownOrigin: 0 | 1) {
+    expect(db.sources.get(id)).toMatchObject({
+      one_off_download: 0,
+      legacy_origin_unknown: unknownOrigin,
+    });
+    const options = { oneOffDownload: true, allowUnknownLegacyOrigin: true };
+    expect(db.sources.findReady("user_owner", sha256, 1, cutoff, options)?.id)
+      .toBe(unknownOrigin === 1 ? id : undefined);
+    expect(db.sources.findReady("user_disabled", sha256, 1, cutoff, options))
+      .toBeUndefined();
+    expect(db.sources.findReady("user_owner", sha256, 1, cutoff, { oneOffDownload: true }))
+      .toBeUndefined();
+  }
+
+  it.each([
+    ["allows reuse at an equal timestamp", cutoff, 1],
+    ["leaves a pre-040 Source stamped by a fast clock outside the cutoff", "2026-01-02T00:00:01.000Z", 0],
+  ] as const)("%s", (_description, createdAt, unknownOrigin) => {
+    const db = new RendererDatabase(":memory:");
+    try {
+      for (const sql of numberedSql.slice(0, 39)) db.raw.exec(sql);
+      seedLegacyUsers(db.raw);
+      seedSource(db, createdAt);
+      db.raw.exec(migrationSql(40));
+      recordCutoff(db);
+      db.migrate();
+      expectReuseBoundary(db, unknownOrigin);
+    } finally {
+      db.close();
+    }
+  });
+
+  it.each([40, 41])("limits reuse after restoring schema %i and rolling back the clock", (version) => {
+    const root = mkdtempSync(join(tmpdir(), "source-origin-restore-"));
+    roots.push(root);
+    const snapshot = join(root, "snapshot.sqlite3");
+    const original = new RendererDatabase(":memory:");
+    try {
+      for (const sql of numberedSql.slice(0, version)) original.raw.exec(sql);
+      seedLegacyUsers(original.raw);
+      recordCutoff(original);
+      original.raw.prepare("VACUUM INTO ?").run(snapshot);
+    } finally {
+      original.close();
+    }
+
+    const restored = new RendererDatabase(snapshot);
+    try {
+      // A Project Source created after restore can bear a timestamp from before 040.
+      const timestamp = "2026-01-01T23:59:59.000Z";
+      seedSource(restored, timestamp);
+      restored.projects.insert({
+        id: "project", ownerUserId: "user_owner", displayName: "Project", timestamp,
+      });
+      restored.projects.insertRevision({
+        id: "revision",
+        projectId: "project",
+        sourceId: id,
+        displayName: "Revision",
+        originalFilename: "source.zip",
+        entrypoint: "main.tex",
+        timestamp,
+      });
+      restored.migrate();
+      expectReuseBoundary(restored, 1);
+    } finally {
+      restored.close();
+    }
+  });
+});
+
+it("upgrades schema 042 without changing Source reuse or Job retention", () => {
+  const db = new RendererDatabase(":memory:");
+  try {
+    seedPreRetentionJob(db.raw);
+    db.raw.exec(migrationSql(41));
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const expiresAt = "2026-01-02T00:00:00.000Z";
+    const sha256 = "a".repeat(64);
+    db.raw.prepare(
+      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+       VALUES ('source_legacy','user_owner',1,?,'sources/source_legacy/source.zip','ready',?,?,?)`,
+    ).run(sha256, timestamp, timestamp, expiresAt);
+    db.raw.prepare("UPDATE schema_migrations SET applied_at=? WHERE version=40").run(timestamp);
+    db.projects.insert({
+      id: "project_legacy", ownerUserId: "user_owner", displayName: "Project", timestamp,
+    });
+    db.raw.exec(migrationSql(42));
+    const prior = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
+    expect(prior.at(-1)).toMatchObject({ version: 42 });
+
+    db.migrate();
+    const versions = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
+    expect(versions.slice(0, -1)).toEqual(prior);
+    expect(versions.at(-1)).toMatchObject({ version: 43 });
+    expect(db.raw.prepare("SELECT final_selection_revision FROM projects WHERE id='project_legacy'").get())
+      .toEqual({ final_selection_revision: null });
+    expect(db.raw.prepare("SELECT project_id FROM project_final_versions").all()).toEqual([]);
+    expect(db.raw.prepare("SELECT project_id FROM project_final_version_artifacts").all()).toEqual([]);
+    expect(db.jobs.get("job_legacy")?.artifact_retention_hours).toBe(24);
+    expect(db.sources.findReady("user_owner", sha256, 1, timestamp, {
+      oneOffDownload: true, allowUnknownLegacyOrigin: true,
+    })).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 1 });
+    const expiry = Date.parse(expiresAt);
+    expect(db.artifacts.listDownloadable("job_legacy", { now: expiry - 1 })).toHaveLength(1);
+    expect(db.artifacts.listDownloadable("job_legacy", { now: expiry })).toEqual([]);
+    expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   } finally {
     db.close();
   }
@@ -1308,19 +1446,13 @@ describe("numbered SQL application lifecycle", () => {
     delete env.ARTIFACT_RETENTION_HOURS;
     delete env.RENDERER_ENV_FILE;
     // Run the shipped command and built CLI with the fixture paths and current user.
-    execFileSync(
-      "sh",
-      [
-        "-eu",
-        "-c",
-        `runuser() { shift 3; "$@"; }\nenvironment_file="$1"\nadmin_local_root=.\n${invocation}`,
-        "fixture",
-        environmentPath,
-        path,
-        process.execPath,
-      ],
-      { env },
+    // The command is written to a script file; fixture paths are only positional arguments.
+    const script = join(root, "production-migration.sh");
+    writeFileSync(
+      script,
+      `set -eu\nrunuser() { shift 3; "$@"; }\nenvironment_file="$1"\nadmin_local_root=.\n${invocation}\n`,
     );
+    execFileSync("sh", [script, environmentPath, path, process.execPath], { env });
     using db = new DatabaseSync(path);
     expect(
       db.prepare("SELECT version FROM schema_migrations WHERE version=41").get(),
