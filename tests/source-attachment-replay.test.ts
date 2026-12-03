@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RendererDatabase } from "../packages/database/src/index.js";
+import { RendererDatabase } from "@latex-renderer/database";
 import * as attachmentDownload from "../packages/remote-mcp-core/src/attachment-download.js";
 import { RemoteAttachments } from "../packages/remote-mcp-core/src/attachments.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
@@ -292,13 +292,16 @@ describe("ChatGPT ZIP attachment replay", () => {
     });
   });
 
-  it("replays the encoding result of staged loose attachments after their chunks are gone", async () => {
+  it.each([false, true])("replays staged encoding after chunk removal (existing digest receipt: %s)", async (existingReceipt) => {
     const input = {
       files: [{ file_id: "upload-id", file_name: "本文.tex" }],
     };
-    const staged = vi.fn((_id: string, path: string) =>
-      writeFile(path, Buffer.from([0xe3, 0x81])),
-    );
+    const bytes = Buffer.from([0xe3, 0x81]);
+    if (existingReceipt) {
+      download(bytes);
+      await importLoose({ files: [{ ...firstFile, file_name: "本文.tex" }] });
+    }
+    const staged = vi.fn((_id: string, path: string) => writeFile(path, bytes));
     const accepted = await attachments.importSourceAttachment(
       identity,
       input,

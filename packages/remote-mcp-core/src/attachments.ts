@@ -191,15 +191,58 @@ export class RemoteAttachments {
     // Native retries have the same upload IDs even after the chunks are gone.
     const stagedRequest = readStaged &&
       operationRequest("remote_mcp.import_staged_source_attachment", idempotencyKey, input);
-    const replayStaged = () => {
+    const stagedEncodingRequest = stagedRequest && {
+      ...stagedRequest,
+      operation: "remote_mcp.import_staged_source_attachment_encoding" as const,
+    };
+    const actor = projectActor(identity);
+    const replayStaged = (timestamp = nowIso()) => {
       if (!stagedRequest) return undefined;
       const accepted = findOperationRequestRecord(
         this.database,
-        projectActor(identity),
+        actor,
         stagedRequest,
-        nowIso(),
+        timestamp,
       );
-      return accepted && this.acceptedImport(identity.userId, accepted);
+      if (!accepted) return undefined;
+      const replay = this.acceptedImport(identity.userId, accepted);
+      const encoding = findOperationRequestRecord(
+        this.database,
+        actor,
+        stagedEncodingRequest,
+        timestamp,
+      );
+      if (encoding?.resourceId !== accepted.resourceId) return replay;
+      const metadata = JSON.parse(encoding.responseJson ?? "{}") as Pick<
+        SourceAttachmentReceipt,
+        "nonUtf8Paths"
+      >;
+      return { ...replay, ...metadata };
+    };
+    const recordStaged = (
+      sourceId: string,
+      timestamp: string,
+      placement: LooseAttachmentPlacement | undefined,
+      nonUtf8Paths: string[] | undefined,
+    ) => {
+      // The previous release spreads this receipt into a strict MCP result.
+      recordRemoteOperationRequest(
+        this.database,
+        identity.userId,
+        stagedRequest,
+        sourceId,
+        timestamp,
+        placement,
+      );
+      if (nonUtf8Paths !== undefined)
+        recordRemoteOperationRequest(
+          this.database,
+          identity.userId,
+          stagedEncodingRequest,
+          sourceId,
+          timestamp,
+          { nonUtf8Paths },
+        );
     };
     const stagedReplay = replayStaged();
     if (stagedReplay) return stagedReplay;
@@ -235,7 +278,7 @@ export class RemoteAttachments {
       const findReplay = (timestamp: string) => {
         const accepted = findOperationRequestRecord(
           this.database,
-          projectActor(identity),
+          actor,
           request,
           timestamp,
           // Older records used the URL. Their owned Source retains the ZIP digest.
@@ -261,17 +304,10 @@ export class RemoteAttachments {
         // can still be verified from the original chunks on its first retry.
         if (stagedRequest)
           return this.database.transaction(() => {
-            const existing = replayStaged();
+            const timestamp = nowIso();
+            const existing = replayStaged(timestamp);
             if (existing) return existing;
-            const { source, ...receipt } = replay;
-            recordRemoteOperationRequest(
-              this.database,
-              identity.userId,
-              stagedRequest,
-              source.id,
-              nowIso(),
-              receipt,
-            );
+            recordStaged(replay.source.id, timestamp, loose, replay.nonUtf8Paths);
             return replay;
           });
         return replay;
@@ -307,22 +343,26 @@ export class RemoteAttachments {
           validated.paths,
           (sourceId) => {
             const timestamp = nowIso();
-            accepted = replayStaged() ?? findReplay(timestamp);
+            accepted = replayStaged(timestamp) ?? findReplay(timestamp);
             if (accepted !== undefined && accepted.source.id !== sourceId)
               throw new AppError(
                 "ATTACHMENT_REPLAY",
                 "The attachment was already accepted",
                 409,
               );
-            if (accepted === undefined)
-              recordRemoteOperationRequest(
-                this.database,
-                identity.userId,
-                stagedRequest ?? request,
-                sourceId,
-                timestamp,
-                receipt,
-              );
+            if (accepted !== undefined) return;
+            if (stagedRequest) {
+              recordStaged(sourceId, timestamp, loose, nonUtf8Paths);
+              return;
+            }
+            recordRemoteOperationRequest(
+              this.database,
+              identity.userId,
+              request,
+              sourceId,
+              timestamp,
+              receipt,
+            );
           },
           sha256,
         )

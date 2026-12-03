@@ -27,7 +27,8 @@ export type OperationRequest = {
     | "remote_mcp.update_project_file"
     | "remote_mcp.delete_project_file"
     | "remote_mcp.import_source_attachment"
-    | "remote_mcp.import_staged_source_attachment";
+    | "remote_mcp.import_staged_source_attachment"
+    | "remote_mcp.import_staged_source_attachment_encoding";
 };
 
 export function operationRequest(

@@ -68,6 +68,7 @@ import {
   AnonymousRegistrationLimiter,
 } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
+import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
 import { rendererIdentityFromEnvironment } from "../apps/remote-mcp/src/relay-identity.js";
@@ -305,6 +306,63 @@ describe("Remote MCP HTTP server", () => {
       archiveReceipt: { originalName: null, sha256 },
       nonUtf8Paths: [path],
     });
+  });
+
+  it.each([
+    { label: "valid UTF-8", bytes: Buffer.from("本文"), nonUtf8Paths: [] },
+    { label: "invalid UTF-8", bytes: Buffer.from([0xe3, 0x81]), nonUtf8Paths: ["main.tex"] },
+  ])("recovers a lost staged import reply after rollback with $label", async ({ bytes, nonUtf8Paths }) => {
+    const f = await createFixture(undefined, false, ORIGIN, true);
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const sha256 = sha256Hex(bytes);
+    const { uploadId } = await f.renders.beginSourceUpload(identity, bytes.length, sha256, true);
+    await f.renders.uploadSourceChunk(identity, uploadId, 0, bytes.toString("base64"));
+    const chunkRoot = join(f.storage, "sources", uploadId, ".chunks");
+    expect(await readdir(chunkRoot)).toHaveLength(1);
+
+    const operation = {
+      method: "tools/call",
+      name: "import_source_attachment",
+      arguments: {
+        stagedFiles: [{ file_id: uploadId, file_name: "main.tex" }],
+        idempotencyKey: "staged-import-rollback-retry",
+      },
+    } as const;
+    const send = () => dispatchRelayOperation({
+      handler: createRemoteMcpHandler(f.renders, "test-current"),
+      publicOrigin: ORIGIN,
+      ...identity,
+      clientId: "staged-attachment-test",
+      operation,
+      signal: new AbortController().signal,
+    });
+    const lostReply = await send();
+    expect(lostReply.status).toBe(200);
+    await lostReply.body?.cancel();
+    await expect(stat(chunkRoot)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(f.database.sources.get(uploadId)).toBeUndefined();
+    const [source] = f.database.sources.list();
+    expect(source).toMatchObject({ status: "ready" });
+    if (!source) throw new Error("Missing committed Source");
+
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "apps/remote-mcp/testing/previous-staged-attachment.mjs",
+      f.storage,
+      JSON.stringify({ publicOrigin: ORIGIN, ...identity, operation }),
+    ], { timeout: 10_000 });
+    const expected = {
+      source: expect.objectContaining({ id: source.id, status: "ready", paths: ["main.tex"] }) as unknown,
+      entrypoint: "main.tex",
+      receipts: [{ originalName: "main.tex", path: "main.tex", sha256 }],
+    };
+    expect(parseJsonRpcResponse(stdout).result.structuredContent).toEqual({
+      success: true,
+      operation: operation.name,
+      result: expected,
+    });
+    expect(structuredResult(parseJsonRpcResponse(await (await send()).text())))
+      .toEqual({ ...expected, nonUtf8Paths });
+    expect(f.database.sources.list().map(({ id }) => id)).toEqual([source.id]);
   });
 
   it("receives an attached PDF once, verifies its digest, and restricts its report to its owner", async () => {
