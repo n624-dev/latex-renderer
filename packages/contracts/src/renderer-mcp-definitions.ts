@@ -312,7 +312,10 @@ const jobArtifactInventorySchema = jobSchema.extend({
     artifactSchema.extend({
       ...artifactDeliveryFields,
       availability: z.literal("available"),
-      protectedFallback: protectedFallbackSchema.optional(),
+      fallbackUnavailableReason: z.literal("gateway_size_limit").optional(),
+      protectedFallback: protectedFallbackSchema
+        .extend({ renewWith: z.literal("get_render_artifacts").optional() })
+        .optional(),
     }),
   ),
   unavailableArtifacts: z.array(

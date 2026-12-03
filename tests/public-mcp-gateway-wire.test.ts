@@ -2176,6 +2176,7 @@ describe("public gateway wire", () => {
         let reportSize = reportBytes.length;
         let productionSupported = true;
         let evidenceStale = false;
+        let legacyRenderer = false;
         const downloads = createDownloads({
           origin,
           references,
@@ -2220,15 +2221,20 @@ describe("public gateway wire", () => {
             });
           },
         });
+        const finishedAt = new Date(now).toISOString();
+        const expiresAt = new Date(now + 3_600_000).toISOString();
         const preview = {
+          type: "preview",
           relativePath: "previews/page-1.png",
           filename: "page.png",
           sha256: "c".repeat(64),
           mimeType: "image/png",
           size: 44,
+          pageCount: null,
           inlineMaxBytes: 64,
           resourceUri: `latex-renderer://jobs/${jobId}/preview/1`,
           deliveryModes: ["mcp_resource"],
+          protectedFallback: undefined,
         };
         const paddedPreview = {
           ...preview,
@@ -2259,6 +2265,36 @@ describe("public gateway wire", () => {
         });
         const projectId = `project_${"a".repeat(32)}`;
         const revisionId = `revision_${"b".repeat(32)}`;
+        const artifacts = [
+          paddedPreview,
+          ...Array.from({ length: 10 }, (_, index) => ({
+            ...preview,
+            relativePath: `previews/page-${index + 2}.png`,
+          })),
+          {
+            ...preview,
+            relativePath: "previews/page-12.png",
+            filename: "page-12.png",
+            size: 1025,
+            deliveryModes: [],
+          },
+          {
+            type: "pdf",
+            relativePath: target.path,
+            filename: "result.pdf",
+            sha256: target.sha256,
+            mimeType: "application/pdf",
+            size: pdf.length,
+            pageCount: 1,
+            inlineMaxBytes: pdf.length - 1,
+            deliveryModes: [],
+            resourceUri: `latex-renderer://jobs/${jobId}/output.pdf`,
+            protectedFallback: {
+              url: "https://private.example.com/pdf",
+              access: "renderer_sign_in",
+            },
+          },
+        ];
         const forward: DispatchTransport = ({ operation }) => {
           if (operation.method === "resources/read")
             return Promise.resolve({
@@ -2268,6 +2304,7 @@ describe("public gateway wire", () => {
             result: {
               structuredContent: {
                 success: true,
+                operation: operation.name,
                 result:
                   operation.name === "get_project_revision_downloads"
                     ? {
@@ -2303,30 +2340,41 @@ describe("public gateway wire", () => {
                     : {
                         job: {
                           id: jobId,
+                          status: "succeeded",
+                          engine: "lualatex",
+                          runtimeDigest: null,
+                          rendererVersion: "test",
+                          sourceId: `source_${"c".repeat(32)}`,
+                          projectRevisionId: revisionId,
+                          entrypoint: "main.tex",
+                          outputs: ["pdf"],
+                          createdAt: finishedAt,
+                          updatedAt: finishedAt,
+                          queuedAt: null,
+                          startedAt: null,
+                          finishedAt,
+                          retentionExpiresAt: expiresAt,
+                          exitCode: 0,
+                          retryOf: null,
+                          errorCode: null,
+                          errorMessage: null,
+                          previewAvailable: true,
+                          previewPages: [1],
                           webResultUrl: "https://private.example.com/pdf",
-                          artifacts: [
-                            paddedPreview,
-                            ...Array.from({ length: 10 }, (_, index) => ({
-                              ...preview,
-                              relativePath: `previews/page-${index + 2}.png`,
-                            })),
-                            {
-                              ...preview,
-                              relativePath: "previews/page-12.png",
-                              filename: "page-12.png",
-                              size: 1025,
-                            },
-                            {
-                              relativePath: target.path,
-                              filename: "result.pdf",
-                              sha256: target.sha256,
-                              mimeType: "application/pdf",
-                              size: pdf.length,
-                              inlineMaxBytes: pdf.length - 1,
-                              resourceUri: `latex-renderer://jobs/${jobId}/output.pdf`,
-                              protectedFallback: { url: "https://private.example.com/pdf" },
-                            },
-                          ],
+                          artifacts: artifacts.map(
+                            ({ inlineMaxBytes, deliveryModes, protectedFallback, ...file }) =>
+                              legacyRenderer
+                                ? file
+                                : {
+                                    ...file,
+                                    availability: "available",
+                                    expiresAt,
+                                    inlineMaxBytes,
+                                    deliveryModes,
+                                    protectedFallback,
+                                  },
+                          ),
+                          ...(legacyRenderer ? {} : { unavailableArtifacts: [] }),
                         },
                       },
               },
@@ -2357,6 +2405,14 @@ describe("public gateway wire", () => {
           name: "get_render_artifacts",
           arguments: { jobId: references.seal(auth, "object", jobId) },
         };
+        const { result: catalog } = await publicRequest<{
+          result: { tools: { name: string; outputSchema?: object }[] };
+        }>(mcp, token, "tools/list", {});
+        const schema = catalog.tools.find(({ name }) => name === params.name)?.outputSchema;
+        if (!schema) throw new Error("Missing artifact output schema");
+        const ajv = new Ajv2020({ strictSchema: true, strictTypes: false });
+        addFormats.default(ajv);
+        const validateInventory = ajv.compile(schema);
         async function modern<T>(
           method: string,
           params: object,
@@ -2417,6 +2473,10 @@ describe("public gateway wire", () => {
           download: {},
         });
         expect(native).toMatchObject({ result: { resultType: "complete" } });
+        expect(
+          validateInventory(native.result.structuredContent),
+          ajv.errorsText(validateInventory.errors),
+        ).toBe(true);
         const filesOffered = native.result._meta[files]?.downloads ?? [];
         expect(filesOffered).toHaveLength(10);
         expect(filesOffered.slice(0, 2)).toMatchObject([
@@ -2668,6 +2728,7 @@ describe("public gateway wire", () => {
           }
           productionSupported = true;
         }
+        legacyRenderer = true;
         const legacy = await publicRequest<ToolReply>(
           mcp,
           token,
@@ -2676,11 +2737,19 @@ describe("public gateway wire", () => {
         );
         expect(JSON.stringify(legacy)).toContain("/downloads/");
         expect(JSON.stringify(legacy)).not.toContain(files);
+        expect(
+          validateInventory(legacy.result.structuredContent),
+          ajv.errorsText(validateInventory.errors),
+        ).toBe(true);
         const legacyInventory = legacy.result.structuredContent.result?.job;
         if (!isRecord(legacyInventory) || !Array.isArray(legacyInventory.artifacts))
           throw new Error("Missing render artifact inventory");
+        expect(legacyInventory.unavailableArtifacts).toEqual([]);
         const legacyPdf: unknown = legacyInventory.artifacts[12];
         expect(legacyPdf).toMatchObject({
+          availability: "available",
+          expiresAt,
+          inlineMaxBytes: null,
           deliveryModes: ["gateway_download", "protected_web_download"],
         });
         if (!isRecord(legacyPdf) || !isRecord(legacyPdf.protectedFallback) ||

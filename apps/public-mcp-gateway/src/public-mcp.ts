@@ -41,7 +41,8 @@ import {
 import {
   RelayReferences,
   isRecord,
-  publicInputSchema,
+  publicReferenceJsonSchema,
+  relayResourceUriPattern,
 } from "./relay-references.js";
 
 const guideUri = "latex-renderer://remote-mcp/guide";
@@ -88,14 +89,16 @@ export function createPublicMcp(options: {
       description,
       annotations,
       _meta,
-      inputSchema: publicInputSchema(
+      inputSchema: publicReferenceJsonSchema(
         z.toJSONSchema(inputSchema, { io: "input", unrepresentable: "any" }),
       ) as Tool["inputSchema"],
       ...(name === "get_profile"
         ? {
             outputSchema: z.toJSONSchema(definition.outputSchema),
           }
-        : {}),
+        : name === "get_render_artifacts"
+          ? { outputSchema: publicArtifactOutputSchema(definitions) }
+          : {}),
     } satisfies Tool;
     return [tool];
   });
@@ -466,6 +469,33 @@ export function createPublicMcp(options: {
   };
 }
 
+function publicArtifactOutputSchema(
+  definitions: ReturnType<typeof rendererMcpToolDefinitions>,
+): Tool["outputSchema"] {
+  const output = definitions.get_render_artifacts.outputSchema;
+  const result = output.shape.result.unwrap();
+  const job = result.shape.job;
+  const artifact = job.shape.artifacts.element.extend({
+    resourceUri: z.string().regex(relayResourceUriPattern),
+    downloadUrl: z.url().optional(),
+  });
+  const schema = output.extend({
+    operation: output.shape.operation.optional(),
+    result: result
+      .extend({
+        job: job.omit({ webResultUrl: true }).extend({
+          artifacts: z.array(artifact),
+        }),
+      })
+      .optional(),
+    error: rendererMcpRecoveryDetailsSchema
+      .extend({ code: z.string() })
+      .strict()
+      .optional(),
+  });
+  return publicReferenceJsonSchema(z.toJSONSchema(schema));
+}
+
 function describeJobArtifacts(
   result: unknown,
   browserLinks: Map<Record<string, unknown>, BrowserDownloadLink>,
@@ -478,10 +508,16 @@ function describeJobArtifacts(
     !Array.isArray(result.job.artifacts)
   )
     return [];
+  result.job.unavailableArtifacts ??= [];
   const details: string[] = [];
   for (const file of result.job.artifacts as unknown[]) {
     if (!isRecord(file)) continue;
+    file.availability ??= "available";
+    if (file.expiresAt === undefined)
+      file.expiresAt = result.job.retentionExpiresAt ?? null;
+    file.inlineMaxBytes ??= null;
     delete file.protectedFallback;
+    delete file.fallbackUnavailableReason;
     const modes = [];
     if (artifactResourceFits(file, maxResponseBytes))
       modes.push("mcp_resource");
