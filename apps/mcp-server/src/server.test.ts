@@ -1016,15 +1016,19 @@ describe("local MCP v2", () => {
     try {
       await expect(call({ outputDirectory: tmpdir() })).resolves.toMatchObject(error("OUTSIDE_ALLOWED_ROOT"));
       await expect(call({ path: "../outside.tex" })).resolves.toMatchObject(error("ZIP_DOT_PATH"));
-      await mkdir(outputDirectory);
+      await mkdir(outputDirectory, { mode: 0o700 });
       await symlink(root, join(outputDirectory, "link"), "dir");
       await expect(call({ path: "link/file.tex" })).resolves.toMatchObject(error("UNSAFE_OUTPUT_DIRECTORY"));
       expect(fetch).not.toHaveBeenCalled();
 
       fetch.mockResolvedValueOnce(response(archive, "application/zip"));
-      await expect(call()).resolves.toMatchObject({ structuredContent: {
-        result: { untrustedNamesAndPaths: true, deliveryModes: ["local_file"], file: { sha256: sha256Hex(archive) } },
-      } });
+      const savedZip = asRecord(await call());
+      expect(asRecordArray(savedZip.content)[0]?.text).toContain("untrusted data");
+      expect(savedZip).toMatchObject({
+        structuredContent: {
+          result: { untrustedNamesAndPaths: true, deliveryModes: ["local_file"], file: { sha256: sha256Hex(archive) } },
+        },
+      });
       await expect(readFile(join(outputDirectory, `${sourceId}.zip`))).resolves.toEqual(archive);
 
       const mime = "application/octet-stream";

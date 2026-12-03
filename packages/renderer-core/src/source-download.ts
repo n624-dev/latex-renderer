@@ -73,6 +73,7 @@ export async function openSourceDownload(input: {
   inlineMaxBytes?: number;
 }): Promise<{
   stream: Readable;
+  closed: Promise<void>;
   filename: string;
   size: number;
   sha256: string;
@@ -231,10 +232,12 @@ export async function openSourceDownload(input: {
       entry === undefined
         ? file.createReadStream({ start: 0, end: size - 1 })
         : await entry.openStream();
-    stream.once("close", () => {
-      void close().catch(() =>
-        process.emitWarning("Source download descriptor close failed"),
-      );
+    const closed = new Promise<void>((resolve) => {
+      stream.once("close", () => {
+        resolve(close().catch(() =>
+          process.emitWarning("Source download descriptor close failed"),
+        ));
+      });
     });
     handedOff = true;
     try {
@@ -257,6 +260,7 @@ export async function openSourceDownload(input: {
         throw protectionLost();
       return {
         stream: addAbortSignal(signal, stream),
+        closed,
         filename: path?.split("/").at(-1) ?? `${source.id}.zip`,
         size,
         sha256,
@@ -265,6 +269,7 @@ export async function openSourceDownload(input: {
       };
     } catch (error) {
       stream.destroy();
+      await closed;
       throw error;
     }
   } catch (error) {

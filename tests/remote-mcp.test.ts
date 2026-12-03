@@ -196,11 +196,13 @@ describe("Remote MCP HTTP server", () => {
     const read = (uri: string, app = f.app, access = token) => mcpWire(app, access, {
       jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri },
     });
+    const activeLeases = f.database.raw.prepare("SELECT COUNT(*) AS count FROM source_download_leases WHERE source_id=?");
     const ownedFile = await tool({ sourceId, path });
+    expect(activeLeases.get(sourceId)).toEqual({ count: 0 });
     const download = structuredObject(ownedFile, "sourceDownload");
     expect(download).toMatchObject({
       sourceId, path, filename: path.split("/").at(-1),
-      availability: "available", expiresAt: expect.any(String),
+      availability: "available", expiresAt: f.database.sources.get(sourceId)?.expires_at,
       size: bytes.length, sha256: sha256Hex(bytes), mimeType: "application/octet-stream",
       deliveryModes: ["mcp_resource", "protected_web_download"],
       untrustedNamesAndPaths: true,
@@ -209,10 +211,12 @@ describe("Remote MCP HTTP server", () => {
     expect(JSON.parse(await read(String(download.resourceUri)))).toMatchObject({
       result: { contents: [{ blob: bytes.toString("base64"), mimeType: "application/octet-stream" }] },
     });
+    expect(activeLeases.get(sourceId)).toEqual({ count: 0 });
 
     const job = await f.renders.createRender(owner, { sourceId });
     f.database.raw.prepare("UPDATE jobs SET status='failed' WHERE id=?").run(job.id);
     const jobResult = await tool({ jobId: job.id });
+    expect(activeLeases.get(sourceId)).toEqual({ count: 0 });
     expect(structuredObject(jobResult, "job")).toMatchObject({ id: job.id, status: "failed" });
     const zip = structuredObject(jobResult, "sourceDownload");
     expect(zip).toMatchObject({ sourceId, sha256, size: archive.length, mimeType: "application/zip", expiresAt: null });

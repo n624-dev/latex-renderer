@@ -12,6 +12,7 @@ import {
   createMcpHandler,
   type AuthInfo,
   type McpHttpHandler,
+  type ServerContext,
 } from "@modelcontextprotocol/server";
 import type {
   RemoteRenderService,
@@ -470,7 +471,10 @@ export function createRemoteMcpHandler(
       server.registerTool<typeof artifactDownloads.outputSchema, typeof artifactDownloads.inputSchema>(
         "get_render_artifacts",
         artifactDownloads,
-        (input, { mcpReq: { signal } }) =>
+        (
+          input: z.output<typeof artifactDownloads.inputSchema>,
+          { mcpReq: { signal } }: ServerContext,
+        ) =>
           execute("get_render_artifacts", identity, renders, 60, async () => {
             if ("sourceId" in input && input.sourceId !== undefined) {
               const { sourceId, path } = input;

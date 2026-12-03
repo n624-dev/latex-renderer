@@ -691,8 +691,9 @@ export class RemoteRenderService {
   ) {
     const { sourceId, path } = source;
     const kind = path === undefined ? "archive" : "file";
-    const { stream, ...metadata } = await this.openSource(identity, source, signal, expectedSha256);
+    const { stream, closed, ...metadata } = await this.openSource(identity, source, signal, expectedSha256);
     stream.destroy();
+    await closed;
     const query = new URLSearchParams({ sha256: metadata.sha256 });
     if (path !== undefined) query.set("path", path);
     const url = new URL(`/app/api/v1/sources/downloads/${sourceId}/${kind}?${query}`, this.publicOrigin);
@@ -718,13 +719,18 @@ export class RemoteRenderService {
     expectedSha256: string,
     signal: AbortSignal,
   ) {
-    const { stream, size, sha256, mimeType } = await this.openSource(
+    const { stream, closed, size, sha256, mimeType } = await this.openSource(
       identity, source, signal, expectedSha256, this.maxInlineArtifactBytes,
     );
-    const bytes = await buffer(stream);
-    if (bytes.length !== size || sha256Hex(bytes) !== sha256)
-      throw new AppError("SOURCE_ARCHIVE_UNAVAILABLE", "Source bytes changed during download", 410);
-    return { bytes, size, mimeType };
+    try {
+      const bytes = await buffer(stream);
+      if (bytes.length !== size || sha256Hex(bytes) !== sha256)
+        throw new AppError("SOURCE_ARCHIVE_UNAVAILABLE", "Source bytes changed during download", 410);
+      return { bytes, size, mimeType };
+    } finally {
+      stream.destroy();
+      await closed;
+    }
   }
 
   private openSource(
