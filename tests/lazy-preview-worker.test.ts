@@ -80,6 +80,8 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
   it.each([
     "affected without replacement", "unaffected", "verified replacement", "verified replacement after Base cleanup",
     "missing checkpoint", "unconfirmed checkpoint", "stale checkpoint", "checkpoint changed during inspection",
+    "revoked checkpoint after new head download fails", "unresolved snapshot range",
+    "unresolved range alongside digest match", "verified recorded snapshot date",
   ] as const)(
     "checks the document's pinned Runtime before starting conversion with %s evidence",
     async (kind) => {
@@ -103,16 +105,31 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           publishedAt: new Date(now - 60_000).toISOString(),
           expiresAt: new Date(now + 60_000).toISOString(),
         };
+        const rangeAdvisory = {
+          ...advisory,
+          id: "LR-PINNED-RANGE",
+          cves: ["CVE-2026-23456"],
+          affected: { snapshotRange: { from: "2026-11-01", through: "2026-11-30" } },
+          fixedDigest: digest("a"),
+        };
+        const advisories = kind === "unresolved snapshot range" ? [rangeAdvisory]
+          : kind === "unresolved range alongside digest match" || kind === "verified recorded snapshot date"
+            ? [advisory, rangeAdvisory] : [advisory];
         const statePath = f.config.imageManagerStatePath;
         const state = {
           current: { runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest },
+          ...(kind === "verified recorded snapshot date" ? { previous: {
+            runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: pinnedDigest,
+            snapshotDate: "2026-10-31",
+          } } : {}),
           securityCatalog: {
             ...(kind === "unconfirmed checkpoint" ? {} : {
-              confirmedUntil: kind === "stale checkpoint" ? now : now + 60_000,
+              confirmedUntil: kind === "revoked checkpoint after new head download fails" ? null
+                : kind === "stale checkpoint" ? now : now + 60_000,
             }),
             catalog: {
-              publishedAt: advisory.publishedAt, advisories: [advisory],
-              platformDigests: { [affectedIndex]: [pinnedDigest, pinnedBase] },
+              publishedAt: advisory.publishedAt, advisories,
+              platformDigests: { [affectedIndex]: [pinnedDigest, pinnedBase], [digest("8")]: [digest("8")] },
             },
           },
         };
@@ -125,7 +142,12 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         });
         const base = (Id: string, registryDigest: string) => ({
           Id, RepoDigests: [`${repo}@${registryDigest}`],
-          Config: { Labels: { "jp.n624.latex-renderer.base-kind": "texlive-only-v1" } },
+          Config: { Labels: {
+            "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
+            ...(Id === currentBase ? {
+              "jp.n624.latex-renderer.texlive.repository": "https://archive.example/tlnet-archive/2026/12/01/tlnet",
+            } : {}),
+          } },
         });
         const images = new Map<string, unknown>([
           [pinned, runtime(pinned, pinnedBase)],
@@ -133,7 +155,8 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           [current, runtime(current, currentBase)],
           [currentBase, base(currentBase, currentDigest)],
         ]);
-        const replaced = kind === "verified replacement" || kind === "verified replacement after Base cleanup";
+        const replaced = kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
+          kind === "verified recorded snapshot date";
         const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
           const reference = args.at(-1) ?? "";
           if (kind === "verified replacement after Base cleanup" && reference === pinnedBase)
@@ -150,7 +173,10 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         expect(f.spawn.mock.calls[0]?.[1].image).toBe(replaced ? current : pinned);
         expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
         if (replaced || kind === "unaffected") expect(warning).not.toHaveBeenCalled();
-        else if (kind === "missing checkpoint")
+        else if (kind === "unresolved snapshot range" || kind === "unresolved range alongside digest match") {
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining(rangeAdvisory.id));
+          expect(inspect.mock.calls.some(([args]) => args.at(-1) === current)).toBe(false);
+        } else if (kind === "missing checkpoint")
           expect(warning).toHaveBeenCalledWith(expect.stringContaining("No confirmed fresh signed advisory checkpoint"));
         else expect(warning).toHaveBeenCalledWith(expect.stringContaining(advisory.id));
         expect(f.database.artifacts.getDownloadable(f.job.id, "result.pdf")).toEqual(f.pdf);

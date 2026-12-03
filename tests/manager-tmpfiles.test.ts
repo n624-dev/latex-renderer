@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it as baseIt } from "vitest";
-import { installManagerTmpfiles } from "../deploy/scripts/install-manager-tmpfiles.mjs";
+import { installManagerTmpfiles, migrateManagerDirectory } from "../deploy/scripts/install-manager-tmpfiles.mjs";
 
 const it = baseIt.skipIf(process.platform === "win32");
 const roots: string[] = [];
@@ -138,6 +138,59 @@ it("uses one policy on initial install and upgrades, before changing current", a
   );
 });
 
+it("moves the checkpoint and its replay floor out of the shared service directory", async () => {
+  const { root } = await fixture();
+  const lib = join(root, "var/lib");
+  const shared = join(lib, "latex-renderer");
+  const old = join(shared, "image-manager");
+  const target = join(lib, "latex-renderer-image-manager");
+  await mkdir(join(old, "operations"), { recursive: true, mode: 0o750 });
+  await chmod(shared, 0o2770);
+  const catalog = { advisories: [{ id: "LR-OLD" }] };
+  const id = "imgop_migrated";
+  await writeFile(join(old, "state.json"), JSON.stringify({
+    securityCatalog: { catalog, commit: "known-head", confirmedUntil: Date.now() + 60_000 },
+    lastOperationId: id,
+  }), { mode: 0o640 });
+  await writeFile(join(old, "operations", `${id}.json`), "operator audit");
+  const uid = process.getuid?.() ?? 0, gid = process.getgid?.() ?? 0;
+  const verifyParent = async (parent: string) => {
+    expect(parent).toBe(lib);
+    expect((await lstat(parent)).mode & 0o022).toBe(0);
+  };
+  await migrateManagerDirectory(target, old, uid, gid, verifyParent);
+  expect(await readFile(join(target, "state.json"), "utf8").then(JSON.parse)).toEqual({
+    securityCatalog: { catalog, commit: "known-head", confirmedUntil: null },
+    lastOperationId: id,
+  });
+  expect((await lstat(target)).mode & 0o022).toBe(0);
+  expect((await lstat(join(target, "state.json"))).mode & 0o777).toBe(0o640);
+  expect(await readFile(join(target, "operations", `${id}.json`), "utf8")).toBe("operator audit");
+  await expect(lstat(old)).rejects.toMatchObject({ code: "ENOENT" });
+  // A stale service-controlled entry at the previous path cannot win on retry.
+  await symlink(target, old);
+  await migrateManagerDirectory(target, old, uid, gid, verifyParent);
+  expect((await lstat(shared)).mode & 0o7777).toBe(0o2770);
+});
+
+it("refuses a replaced legacy directory and a writable checkpoint during migration", async () => {
+  const { root } = await fixture();
+  const lib = join(root, "var/lib");
+  const old = join(lib, "latex-renderer/image-manager");
+  const target = join(lib, "latex-renderer-image-manager");
+  await mkdir(join(old, ".."), { recursive: true });
+  const uid = process.getuid?.() ?? 0, gid = process.getgid?.() ?? 0;
+  const check = () => migrateManagerDirectory(target, old, uid, gid, () => {});
+  await symlink(root, old);
+  await expect(check()).rejects.toThrow("Unsafe legacy Image Manager directory");
+  await rm(old);
+  await mkdir(old, { mode: 0o750 });
+  await writeFile(join(old, "state.json"), "{}");
+  await chmod(join(old, "state.json"), 0o660);
+  await expect(check()).rejects.toThrow("Unsafe Image Manager state");
+  await expect(lstat(target)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 baseIt.skipIf(process.platform !== "linux")(
   "applies the real policy with systemd-tmpfiles in an isolated root, including a later OS pass",
   async () => {
@@ -153,6 +206,7 @@ baseIt.skipIf(process.platform !== "linux")(
     await writeFile(join(root, "etc/group"), `latex-renderer:x:${gid}:\n`);
     const staging = join(root, "var/lib/latex-renderer/update-manager/staging");
     await mkdir(staging, { recursive: true });
+    await chmod(join(root, "var/lib"), 0o755);
     await chmod(staging, 0o750);
     await writeFile(join(staging, "in-progress"), "keep staged bytes");
     const apply = async () => {
@@ -173,6 +227,13 @@ baseIt.skipIf(process.platform !== "linux")(
     await writeFile(target, "# obsolete host policy\n");
     await installManagerTmpfiles(directory, apply);
     await apply();
+    const stateRoot = join(root, "var/lib/latex-renderer-image-manager");
+    const manager = await lstat(stateRoot);
+    expect(manager.uid).toBe(uid);
+    expect(manager.gid).toBe(gid);
+    expect(manager.mode & 0o7777).toBe(0o2750);
+    expect((await lstat(join(root, "var/lib"))).mode & 0o022).toBe(0);
+    expect((await lstat(join(root, "var/lib/latex-renderer"))).mode & 0o7777).toBe(0o2770);
     const info = await lstat(staging);
     expect(info.mode & 0o777).toBe(0o700);
     expect(info.uid).toBe(uid);

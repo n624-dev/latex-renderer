@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
-import { affectedImageWarning, advisoryIsFresh, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, effectiveAdvisories, matchesAdvisoryBase } from "../deploy/scripts/security-advisories.mjs";
+import { affectedImageWarning, advisoryIsFresh, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, effectiveAdvisories, evaluateAdvisories, hasFreshAdvisoryCheckpoint, matchesAdvisoryBase } from "../deploy/scripts/security-advisories.mjs";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
 import { snapshotDateFromRepository } from "../deploy/scripts/runtime-image-identity.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
@@ -25,6 +25,8 @@ const declarations = [
     "loadState",
     "restoreImageUpdateState",
     "seedCurrentRuntimeIfNeeded",
+    "inspectInstalledRuntime",
+    "verifiedBaseFields",
     "rendererImageFromEnv",
     "cloneState",
     "serializeMutation",
@@ -49,6 +51,8 @@ const declarations = [
     "auditTargetFix",
     "gateTarget",
     "confirmCheckpoint",
+    "revokeCheckpoint",
+    "refreshAdvisoryCheckpoint",
     "activationCommitted",
     "activateRuntimeState",
     "publicBaseRegistry",
@@ -112,15 +116,17 @@ type VerifiedCatalog = {
   digest: string;
   commit: string;
   confirmedUntil?: number | null;
+  tree?: string;
   catalog: { version: number; publishedAt: string; advisories: Advisory[]; platformDigests: Record<string, string[]> };
 };
 const verification = (entries: Advisory[] = [advisory]): VerifiedCatalog => ({
   digest: catalogDigest,
   commit: "c".repeat(40),
+  tree: "b".repeat(40),
   catalog: {
     version: 1, publishedAt: advisory.publishedAt, advisories: entries,
     platformDigests: Object.fromEntries(entries.flatMap((entry) =>
-      "digests" in entry.affected ? entry.affected.digests.map((digest) => [digest, []]) : [])),
+      "digests" in entry.affected ? entry.affected.digests.map((digest) => [digest, [digest]]) : [])),
   },
 });
 
@@ -223,6 +229,8 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     advisoryChecks: 0,
     advisoryResult: verification([]) as VerifiedCatalog | Error,
     headChanged: false,
+    failAfterNewHead: false,
+    managedSeed: false,
     changeHeadDuringValidation: false,
     changeDuringEnvPreparation: "" as "" | "head" | "expiry",
     useActivationJournal: false,
@@ -307,17 +315,26 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       imageRepository,
       affectedImageWarning, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, matchesAdvisoryBase,
       advisoryIsFresh: (entry: Advisory) => advisoryIsFresh(entry, Date.parse(fixture.day)),
+      startupRebuild: false,
       effectiveAdvisories,
+      evaluateAdvisories,
+      hasFreshAdvisoryCheckpoint: (checkpoint: Parameters<typeof hasFreshAdvisoryCheckpoint>[0]) =>
+        hasFreshAdvisoryCheckpoint(checkpoint, Date.parse(fixture.day)),
       snapshotDateFromRepository,
       advisoryMaxAgeMs: 3 * 86_400_000,
       confirmAdvisoryHead() {
         if (fixture.headChanged) throw new Error("Advisory publication head changed during refresh");
       },
       tmpdir,
-      fetchAdvisoryCatalog() {
+      async fetchAdvisoryCatalog(options: { onHead(head: { commit: string; tree?: string }): Promise<void> }) {
         fixture.advisoryChecks += 1;
         if (fixture.advisoryResult instanceof Error)
           throw fixture.advisoryResult;
+        if (fixture.failAfterNewHead) {
+          await options.onHead({ commit: "e".repeat(40), tree: "f".repeat(40) });
+          throw new Error("Advisory catalog unavailable");
+        }
+        await options.onHead(fixture.advisoryResult);
         return fixture.advisoryResult;
       },
       saveOperation(operation: unknown) { audit.push(structuredClone(operation)); },
@@ -403,7 +420,20 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
         }
       },
       dockerCapture(args: string[]) {
-        return args[4]?.includes("base-image-id") ? imageId : inspect(args[2] ?? "");
+        if (args[4]?.includes("base-image-id")) return imageId;
+        if (args[2] === runtimeImageId) return JSON.stringify({
+          Id: runtimeImageId,
+          Config: { Labels: {
+            "jp.n624.latex-renderer.texlive.repository": "https://archive.example/tlnet-archive/2026/12/03/tlnet",
+            ...(fixture.managedSeed ? {
+              "jp.n624.latex-renderer.runtime-kind": "managed-local-v1",
+              "jp.n624.latex-renderer.base-image-id": imageId,
+              "jp.n624.latex-renderer.languages": languages.join(","),
+              "jp.n624.latex-renderer.renderer-runtime-fingerprint": fingerprint,
+            } : {}),
+          } },
+        });
+        return inspect(args[2] ?? "");
       },
       allowApply: () => fixture.allowApply,
       rendererRuntimeFingerprint: () => fixture.fingerprint,
@@ -469,10 +499,11 @@ describe("Image Manager update policy", () => {
         "initial",
       );
       const contents = serverSetupEnvironmentFile("initial", "", review, 1001);
-      const { manager, saved, published, requests } = await managerFixture(
+      const { manager, saved, published, requests, fixture } = await managerFixture(
         preparationState,
         contents,
       );
+      fixture.managedSeed = true;
       await manager.seed();
       expect(saved().desired).toMatchObject({
         normalAutoUpdateMode: "weekly",
@@ -481,8 +512,10 @@ describe("Image Manager update policy", () => {
       });
       published.add("latest");
       published.add("weekly-2026-W49");
-      await expect(manager.refresh()).rejects.toThrow("Cannot identify the Base");
-      expect(requests).toEqual([]);
+      fixture.registryManifests.set("weekly-2026-W49", oldManifest);
+      await manager.refresh();
+      expect(saved().current).toMatchObject({ legacy: false, baseImageId: imageId });
+      expect(requests.join("\n")).toContain("weekly-2026-W49");
       await manager.setPolicy({
         normalAutoUpdateMode: "manual",
         securityAutoUpdateEnabled: false,
@@ -527,6 +560,7 @@ describe("Image Manager update policy", () => {
   ) => {
     const { manager, fixture, saved, requests } = await managerFixture({
       desired: { normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true },
+      securityCatalog: { ...verification([]), confirmedUntil: Date.parse("2026-12-04") },
     });
     fixture.allowApply = true;
     fixture.repoDigests = [digestRef];
@@ -544,7 +578,10 @@ describe("Image Manager update policy", () => {
 
   it("keeps a midweek Latest installation when the Weekly snapshot is older", async () => {
     const { manager, fixture, published, pulls, validated, saved } =
-      await managerFixture({ desired: { ...policy.freshImageUpdatePolicy } });
+      await managerFixture({
+        desired: { ...policy.freshImageUpdatePolicy },
+        securityCatalog: { ...verification([]), confirmedUntil: Date.parse("2026-12-04") },
+      });
     const mondayManifest = JSON.stringify({ schemaVersion: 2, mediaType, annotations: { day: "Monday" } });
     const mondayDigest = `sha256:${createHash("sha256").update(mondayManifest).digest("hex")}`;
     const mondayRef = `${imageRepository}@${mondayDigest}`;
@@ -740,6 +777,7 @@ describe("Image Manager update policy", () => {
         updateReason: "normal",
       },
       previous: { selector: oldSelector, runtimeImageId },
+      securityCatalog: { ...verification([]), confirmedUntil: Date.parse("2026-12-04") },
     });
     await manager.reconcile();
     expect(validated).toEqual(["local-runtime"]);
@@ -773,6 +811,7 @@ describe("Image Manager update policy", () => {
     const newerPinned = { mode: "digest", value: differentDigest };
     const { manager, fixture, saved } = await managerFixture({
       desired: { ...policy.freshImageUpdatePolicy, languages },
+      securityCatalog: { ...verification([]), confirmedUntil: Date.parse("2026-12-04") },
       current: {
         selector: newerMonthly, baseImageId: imageId, baseDigest: differentDigest,
         baseRef: differentRef, runtimeImageId, languages,
@@ -1029,6 +1068,31 @@ describe("signed security Base updates", () => {
     },
   );
 
+  it.each(["apply", "reconcile"] as const)(
+    "revokes authorization durably before a failed catalog download and gates %s",
+    async (path) => {
+      const { manager, fixture, saved } = await setup("manual");
+      fixture.advisoryResult = verification([]);
+      await manager.refresh();
+      expect(saved().securityCatalog?.confirmedUntil).toBeGreaterThan(Date.parse(fixture.day));
+      fixture.failAfterNewHead = true;
+      await expect(manager.refresh()).rejects.toThrow("Advisory catalog unavailable");
+      expect(saved().securityCatalog).toMatchObject({ catalog: { advisories: [] }, confirmedUntil: null });
+      expect(saved().current?.runtimeImageId).toBe(runtimeImageId);
+      const restarted = await managerFixture(saved(), `RENDERER_IMAGE=${runtimeImageId}\n`);
+      restarted.fixture.allowApply = true;
+      restarted.fixture.fingerprint = "changed-renderer";
+      const run = (overrideSecurityUpdate: boolean) => path === "apply"
+        ? restarted.manager.apply({ selector: { mode: "digest", value: digest }, languages, overrideSecurityUpdate })
+        : restarted.manager.reconcile(overrideSecurityUpdate);
+      await expect(run(false)).rejects.toThrow("No current verified signed advisory checkpoint");
+      expect(restarted.validated).toEqual([]);
+      await run(true);
+      expect(restarted.fixture.audit.at(-1)).toMatchObject({ securityOverride: { checkpointUnavailable: true } });
+      expect(restarted.saved().securityCatalog?.confirmedUntil).toBeNull();
+    },
+  );
+
   it("follows a signed affected index when the active Docker Base only records its platform digest", async () => {
     const { manager, fixture, pulls, saved } = await setup();
     const affectedIndex = `sha256:${"7".repeat(64)}`;
@@ -1197,7 +1261,7 @@ describe("signed security Base updates", () => {
 
   it("does not apply evidence for a different running digest", async () => {
     const { manager, fixture, pulls } = await setup("manual");
-    fixture.advisoryResult = verification([{ ...advisory, affected: { digests: [imageId] } }]);
+    fixture.advisoryResult = verification([{ ...advisory, affected: { digests: [`sha256:${"7".repeat(64)}`] } }]);
     await manager.refresh();
     expect(pulls).toEqual([]);
     expect(manager.updatePolicyView()).toMatchObject({ securityAutoUpdateStatus: "no-applicable-advisory" });

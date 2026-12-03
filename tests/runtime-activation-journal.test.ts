@@ -16,6 +16,7 @@ const functions = [
   "recoverInterruptedOperation", "finishOperationFailed", "readInventorySnapshot",
   "writeInventory", "restoreInventory", "verifyRendererConsumers",
   "restoreInterruptedActivation", "restoreActivation", "activateAndPersistState",
+  "activateRuntimeState", "activationCommitted",
   "httpError", "setCountryOverride",
 ].map((name) => {
   const declaration = name === "emptyState"
@@ -128,6 +129,7 @@ function fixture() {
         get quiescing() { return quiescing; },
       };
     })()`, {
+      startupRebuild: false,
       activationJournalPath, rendererEnv, statePath, operationsRoot, environmentRoot,
       previousState, nextState, op, candidate, inventory, dirname, join, Error,
       ...policy, parseEnv, constants,
@@ -186,6 +188,7 @@ function fixture() {
         });
       },
       appendLog: () => Promise.resolve().then(alive),
+      auditAffectedRuntime() {},
       dockerCapture(args: string[]) { trace.push(`inspect ${args[2]}`); },
       collectInventory: inventory,
       restartRendererConsumers() {
@@ -224,6 +227,7 @@ function fixture() {
 const journalRemoval = `${activationJournalPath}:unlink`;
 const removalSynced = `${journalRemoval}:directory-sync`;
 const journalSynced = `${activationJournalPath}:directory-sync`;
+const stateSynced = `${statePath}:directory-sync`;
 const boundaries = [
   ...[activationJournalPath, rendererEnv, statePath].flatMap((path) =>
     ["write", "file-sync", "rename", "directory-sync"].map((step) => `${path}:${step}`)),
@@ -254,15 +258,16 @@ it.each(boundaries)("recovers after a power cut at %s", async (at) => {
   expect(manager.quiescing).toBe(pending);
   await manager.recover();
   expect(manager.quiescing).toBe(false);
-  const image = at === removalSynced ? candidate : previous;
+  const committed = [stateSynced, journalRemoval, removalSynced].includes(at);
+  const image = committed ? candidate : previous;
   disk.expectConsistent(image);
-  const error = pending ? restored : restarted;
+  const error = pending && !committed ? restored : restarted;
   expect(manager.state.lastApplyError).toBe(error);
   expect(disk.operation()).toMatchObject({ status: "failed", error });
   if (pending) {
     const remove = disk.trace.lastIndexOf(journalRemoval);
-    const verify = disk.trace.lastIndexOf(`verify ${previous}`);
-    const persist = disk.trace.lastIndexOf(`${statePath}:directory-sync`);
+    const verify = disk.trace.lastIndexOf(`verify ${image}`);
+    const persist = disk.trace.lastIndexOf(stateSynced);
     expect(verify).toBeGreaterThan(disk.trace.lastIndexOf("restart consumers"));
     expect(persist).toBeGreaterThan(verify);
     expect(remove).toBeGreaterThan(persist);
@@ -282,7 +287,7 @@ it.each(boundaries)("reports EIO at %s and leaves a recoverable Runtime", async 
     await expect(manager.setCountryOverride("JP")).rejects.toMatchObject({ code: "IMAGE_MANAGER_QUIESCING" });
     disk.powerLoss();
     await (await disk.manager()).recover();
-    disk.expectConsistent(at === journalRemoval ? previous : candidate);
+    disk.expectConsistent(candidate);
   } else {
     expect(manager.quiescing).toBe(false);
     disk.powerLoss();
@@ -304,8 +309,9 @@ it("keeps mutations blocked if a failed journal write cannot be cleaned up", asy
 
 it("makes an already-visible env rollback durable before clearing the journal", async () => {
   const disk = fixture();
-  await expect((await disk.manager({ at: `${statePath}:directory-sync`, mode: "cut" })).activate())
+  await expect((await disk.manager({ at: `${statePath}:rename`, mode: "cut" })).activate())
     .rejects.toThrow("Power cut");
+  disk.powerLoss();
   await expect((await disk.manager({ at: `${rendererEnv}:rename`, mode: "cut" })).recover())
     .rejects.toThrow("Power cut");
   expect(disk.contents(rendererEnv)).toBe(env(previous));
@@ -318,6 +324,8 @@ it.each([previous, candidate])("verifies live consumers before closing a replaye
   const disk = fixture();
   await expect((await disk.manager({ at: `${statePath}:directory-sync`, mode: "cut" })).activate())
     .rejects.toThrow("Power cut");
+  // A journal from before activation operation IDs has no commit marker.
+  disk.seed(statePath, JSON.stringify(nextState));
   disk.seed(rendererEnv, env(configured, "updated"));
   disk.blockRestart(true);
   const manager = await disk.manager();

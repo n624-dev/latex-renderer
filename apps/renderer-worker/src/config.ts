@@ -53,7 +53,7 @@ export interface WorkerConfig extends ResourceLimits {
 }
 
 export function loadWorkerConfig(): WorkerConfig {
-  const imageManagerRoot = process.env.IMAGE_MANAGER_STATE_ROOT ?? "/var/lib/latex-renderer/image-manager";
+  const imageManagerRoot = process.env.IMAGE_MANAGER_STATE_ROOT ?? "/var/lib/latex-renderer-image-manager";
   const config: WorkerConfig = {
     ...loadResourceLimits(process.env),
     databasePath: required("DATABASE_PATH"),

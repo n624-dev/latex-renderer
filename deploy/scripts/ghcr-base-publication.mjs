@@ -267,18 +267,34 @@ export function periodPinStore({
   commit,
   fetchImpl = globalThis.fetch,
 }) {
-  const gitSha = /^[a-f0-9]{40}$/;
+  const tags = publicationTags({ token, commit, fetchImpl });
   function name(tag) {
     if (!periodTagExpiry(tag)) throw new Error("Invalid fixed period tag");
     return `ghcr-period/${tag}`;
   }
+  return {
+    async read(tag) {
+      const digest = await tags.read(name(tag));
+      if (digest !== null && !digestPattern.test(digest))
+        throw new Error(`Invalid period pin object for ${tag}`);
+      return digest;
+    },
+    claim(tag, digest) {
+      if (!digestPattern.test(digest)) throw new Error("Invalid period pin identity");
+      return tags.claim(name(tag), digest);
+    },
+  };
+}
+
+function publicationTags({ token, commit, fetchImpl }) {
+  const gitSha = /^[a-f0-9]{40}$/;
   function request(path, body) {
     return fetchImpl(`https://api.github.com/repos/${pinRepository}/git/${path}`, {
       method: body ? "POST" : "GET",
       body: body ? JSON.stringify(body) : undefined,
       headers: {
         Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token}`,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         "Content-Type": "application/json",
         "X-GitHub-Api-Version": "2022-11-28",
       },
@@ -286,8 +302,7 @@ export function periodPinStore({
       signal: globalThis.AbortSignal.timeout(30_000),
     });
   }
-  async function read(tag) {
-    const tagName = name(tag);
+  async function read(tagName) {
     const response = await request(`ref/tags/${tagName}`);
     if (response.status === 404) return null;
     if (!response.ok)
@@ -298,31 +313,29 @@ export function periodPinStore({
       ref.object?.type !== "tag" ||
       !gitSha.test(ref.object.sha ?? "")
     )
-      throw new Error(`Invalid period pin reference for ${tag}`);
+      throw new Error(`Invalid period pin reference for ${tagName}`);
     const record = await request(`tags/${ref.object.sha}`);
     if (!record.ok)
       throw new Error(`Period pin object lookup failed: HTTP ${record.status}`);
     const annotation = JSON.parse(await boundedBody(record));
-    const digest =
-      typeof annotation?.message === "string" ? annotation.message.trim() : "";
+    const message = annotation?.message;
     if (
       annotation?.sha !== ref.object.sha ||
       annotation.tag !== tagName ||
       annotation.object?.type !== "commit" ||
-      !digestPattern.test(digest)
+      typeof message !== "string"
     )
-      throw new Error(`Invalid period pin object for ${tag}`);
-    return digest;
+      throw new Error(`Invalid period pin object for ${tagName}`);
+    return message.trim();
   }
-  async function claim(tag, digest) {
-    const tagName = name(tag);
-    if (!gitSha.test(commit ?? "") || !digestPattern.test(digest))
+  async function claim(tagName, message) {
+    if (!gitSha.test(commit ?? "") || !token)
       throw new Error("Invalid period pin identity");
     const response = await request("tags", {
       tag: tagName,
       object: commit,
       type: "commit",
-      message: digest,
+      message,
     });
     if (response.status !== 201)
       throw new Error(
@@ -340,20 +353,62 @@ export function periodPinStore({
         ref.object?.type !== "tag" ||
         ref.object.sha !== sha
       )
-        throw new Error(`Period pin creation not confirmed for ${tag}`);
-      return digest;
+        throw new Error(`Period pin creation not confirmed for ${tagName}`);
+      return message;
     }
     // A stale missing-ref read or lost creation reply can lead to a conflict.
     // Proceed only if the existing choice can now be read.
     if ([409, 422].includes(created.status)) {
-      const existing = await read(tag);
+      const existing = await read(tagName);
       if (existing) return existing;
     }
     throw new Error(
-      `Period pin creation failed for ${tag}: HTTP ${created.status}`,
+      `Period pin creation failed for ${tagName}: HTTP ${created.status}`,
     );
   }
   return { read, claim };
+}
+
+// Archive the original OCI bytes. The reviewed index digest authenticates the
+// index, and its descriptors authenticate each platform's manifest bytes.
+export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch } = {}) {
+  const tags = publicationTags({ token, commit, fetchImpl });
+  function name(digest) {
+    if (!digestPattern.test(digest)) throw new Error("Invalid archived Base digest");
+    return `ghcr-base-bindings/${digest.slice(7)}`;
+  }
+  async function verify(digest, contents) {
+    const bytes = JSON.parse(contents);
+    if (!Array.isArray(bytes) || bytes.length !== 3 || bytes.some((item) => typeof item !== "string") ||
+        hash(bytes[0]) !== digest)
+      throw new Error("Invalid archived Base index");
+    basePlatforms(JSON.parse(bytes[0]));
+    const manifests = new Map(bytes.map((item) => {
+      const digest = hash(item);
+      return [digest, { digest, bytes: item, size: Buffer.byteLength(item), manifest: JSON.parse(item) }];
+    }));
+    return baseDigestIdentities(digest, { manifest: (reference) => manifests.get(reference) });
+  }
+  return {
+    async read(digest) {
+      const contents = await tags.read(name(digest));
+      return contents === null ? null : verify(digest, contents);
+    },
+    async save(indexBytes, registry) {
+      const digest = hash(indexBytes);
+      const tag = name(digest);
+      const existing = await tags.read(tag);
+      if (existing !== null) {
+        await verify(digest, existing);
+        return;
+      }
+      const platforms = Object.values(basePlatforms(JSON.parse(indexBytes)));
+      const children = await Promise.all(platforms.map((item) => registry.manifest(item.digest)));
+      const contents = JSON.stringify([indexBytes, ...children.map((child) => child?.bytes)]);
+      await verify(digest, contents);
+      await verify(digest, await tags.claim(tag, contents));
+    },
+  };
 }
 
 export async function planBase(date, registry = registryClient()) {
@@ -497,6 +552,7 @@ export async function publishBase(
   records,
   expected,
   registry = registryClient(),
+  archive,
 ) {
   const bytes = publicationIndex(records, expected),
     digest = hash(bytes);
@@ -514,6 +570,7 @@ export async function publishBase(
         })
       )
         throw new Error("Immutable date changed since validation");
+    await archive?.save(before.bytes, registry);
     return before.digest;
   }
   for (const record of records) {
@@ -535,6 +592,7 @@ export async function publishBase(
     throw new Error(
       "Immutable date appeared during publication; retry validation",
     );
+  await archive?.save(bytes, registry);
   await registry.put(expected.date, bytes);
   if ((await registry.manifest(expected.date))?.digest !== digest)
     throw new Error("Published date digest not confirmed");
@@ -781,6 +839,7 @@ async function main() {
         actor: process.env.GHCR_ACTOR,
         token: process.env.GHCR_TOKEN,
       }),
+      baseBindingArchive({ token: process.env.GHCR_TOKEN, commit: expected.commit }),
     );
     await appendFile(process.env.GITHUB_OUTPUT, `digest=${digest}\n`);
   } else if (verb === "promote") {

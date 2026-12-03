@@ -234,6 +234,6 @@ if (isMainModule(import.meta.url)) {
   const environment = parseEnv(await readFile(rendererEnvironment, "utf8"));
   await prepareImageUpdateStateForDeployment(
     environment.IMAGE_MANAGER_STATE_ROOT ??
-      "/var/lib/latex-renderer/image-manager",
+      "/var/lib/latex-renderer-image-manager",
   );
 }

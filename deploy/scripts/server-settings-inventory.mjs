@@ -21,7 +21,7 @@ const deployment = "deployment.env";
 const unit = "systemd";
 const root = "/etc/latex-renderer";
 const data = "/var/lib/latex-renderer";
-const imageStateRoot = join(data, "image-manager");
+const imageStateRoot = "/var/lib/latex-renderer-image-manager";
 const imageState = "image-manager/state.json";
 const released = "Managed by host preparation or the verified release.";
 const external = "Configure the Cloudflare account, DNS and connector externally.";
@@ -43,7 +43,7 @@ const readOnly = {
     AUTH_PASSWORD_PEPPER_FILE: [null, security, true],
     OIDC_CLIENT_SECRET_FILE: [null, "Use setup's dedicated OIDC credential input.", true],
     DOCKER_HOST: [null, security],
-    DOCKER_CONFIG: [join(data, "image-manager/docker-config"), security],
+    DOCKER_CONFIG: [join(imageStateRoot, "docker-config"), security],
     PORT: [["Renderer 3100", "Web 3101", "Admin 3102", "Internal 3103", "MCP 3104", "Standalone Gateway 3105"], released],
     RENDERER_CONTAINER_UID: [10000, security],
     RENDERER_CONTAINER_GID: [10000, security],

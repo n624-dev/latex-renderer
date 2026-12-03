@@ -25,7 +25,7 @@ runtime_dir="/run/user/$worker_uid"
 rootless_socket="unix://$runtime_dir/docker.sock"
 renderer_env=/etc/latex-renderer/renderer.env
 source_image=latex-renderer:texlive-2026
-image_manager_state=/var/lib/latex-renderer/image-manager/state.json
+image_manager_state=/var/lib/latex-renderer-image-manager/state.json
 
 active_release=$(readlink -f "$current_link")
 expected_release="$releases_root/$release_id"

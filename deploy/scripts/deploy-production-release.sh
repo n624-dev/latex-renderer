@@ -433,7 +433,7 @@ http_control ready latex-renderer-image-manager.service
 if [ "$parent_mutation_lock" = application-update ]; then
   echo "Application update owns the shared mutation lock; Image Manager startup restored the saved TeX Runtime."
 else
-  /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs
+  /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs --keep-current-on-security-block
 fi
 http_control enable latex-renderer-api.service latex-renderer-internal-api.service \
   latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service latex-renderer-worker.service

@@ -342,7 +342,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write # Archive Base index and platform manifests outside GHCR.
       packages: write
       actions: read
     outputs:

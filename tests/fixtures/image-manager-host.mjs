@@ -1,0 +1,138 @@
+import { Buffer } from "node:buffer";
+import childProcess from "node:child_process";
+import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { join } from "node:path";
+import process from "node:process";
+import { PassThrough } from "node:stream";
+import { URL } from "node:url";
+import { runtimeIdentity } from "../../deploy/scripts/runtime-image-identity.mjs";
+
+const root = process.env.IMAGE_MANAGER_TEST_HOST;
+if (!root) throw new Error("Image Manager host fixture requires a private fixture directory");
+const fixture = JSON.parse(readFileSync(join(root, "images.json"), "utf8"));
+const workerUid = process.getuid() || 1;
+const workerGid = process.getgid() || 1;
+process.geteuid = () => 0;
+process.setgid = () => {};
+
+function inspect(args) {
+  const ref = args[2];
+  const format = args[4];
+  const base = fixture.bases.find((image) => image.Id === ref || image.RepoDigests.includes(ref));
+  const unavailableBase = join(root, "unavailable-base");
+  if (base && existsSync(unavailableBase) && base.Id === readFileSync(unavailableBase, "utf8"))
+    throw new Error(`Missing fixture Base ${ref}`);
+  const runtime = fixture.runtimes.find((image) => image.Id === ref);
+  let image = base ?? runtime;
+  if (!image && ref.endsWith(":latest")) image = fixture.bases[0];
+  if (!image && ref.startsWith("latex-renderer:") && existsSync(join(root, "built-runtime")))
+    image = fixture.runtimes.find((item) => item.Id === readFileSync(join(root, "built-runtime"), "utf8"));
+  if (!image) throw new Error(`Missing fixture image ${ref}`);
+  if (!format) return JSON.stringify([image]);
+  if (format === "{{.Id}}") return image.Id;
+  if (format === "{{json .}}") return JSON.stringify(image);
+  const label = /"([^"]+)"/.exec(format)?.[1];
+  return label ? image.Config.Labels[label] ?? "" : "";
+}
+
+function execute(command, args) {
+  if (command === "id") return String(args[0] === "-u" ? workerUid : workerGid);
+  if (command === "getent") return `fixture:x:${workerUid}:${workerGid}::${root}:/bin/sh`;
+  if (command.endsWith("systemctl")) return "LoadState=not-found\nActiveState=inactive\n";
+  if (command === "/usr/local/bin/gh") {
+    if (args[0] !== "attestation" || args[1] !== "verify" || !args.includes("--source-digest"))
+      throw new Error("Expected signed checkpoint attestation verification");
+    return "";
+  }
+  if (command === "sh" && args[0].endsWith("build-language-runtime.sh")) {
+    const base = fixture.bases.find((item) => item.RepoDigests.includes(args[1]));
+    const fingerprint = fixture.runtimes[0].Config.Labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"];
+    const runtime = fixture.runtimes.find((item) =>
+      item.Config.Labels["jp.n624.latex-renderer.base-image-id"] === base?.Id &&
+      item.Config.Labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"] === fingerprint);
+    if (!base || !runtime) throw new Error("Missing Base and Runtime fixture");
+    const expected = runtimeIdentity({
+      baseImageId: base.Id,
+      rendererFingerprint: fingerprint,
+      languages: args.slice(4),
+      snapshotDate: "2026-11-30",
+    });
+    if (args[3] !== `latex-renderer:${expected.tag}`)
+      throw new Error("Unexpected Runtime build inputs");
+    writeFileSync(join(root, "built-runtime"), runtime.Id);
+    return "";
+  }
+  if (command === "sh" && args[0].endsWith("smoke-test-renderer-basic.sh")) return "";
+  if (command === "runuser") {
+    const docker = args.slice(args.indexOf("docker") + 1);
+    appendFileSync(join(root, "docker.log"), `${JSON.stringify(docker)}\n`);
+    if (docker[0] === "image" && docker[1] === "inspect") return inspect(docker);
+    if (docker[0] === "pull") return "";
+    if (docker[0] === "run") {
+      const script = docker.at(-1);
+      if (script.includes("collection-lang")) return fixture.languages.join("\n");
+      if (script.includes("tlmgr info")) return "amsmath\ntikz\n";
+      if (script.includes("fc-list")) return "Noto Serif\n";
+      return "";
+    }
+  }
+  throw new Error(`Unexpected host command: ${command} ${args.join(" ")}`);
+}
+
+childProcess.execFileSync = execute;
+childProcess.spawn = (command, args) => {
+  const child = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.kill = (signal) => {
+    child.signalCode = signal;
+    child.emit("close", null);
+    return true;
+  };
+  globalThis.queueMicrotask(() => {
+    if (command === "/usr/bin/flock") {
+      child.stdout.write("latex-renderer-mutation-lock-ready\n");
+      return;
+    }
+    let code = 0;
+    try {
+      child.stdout.end(execute(command, args));
+      child.stderr.end();
+    } catch (error) {
+      child.stdout.end();
+      child.stderr.end(error.message);
+      code = 1;
+    }
+    child.exitCode = code;
+    child.emit("close", code);
+  });
+  return child;
+};
+syncBuiltinESMExports();
+
+const gitHash = (type, bytes) => createHash("sha1").update(`${type} ${bytes.length}\0`).update(bytes).digest();
+globalThis.fetch = async (url) => {
+  const { hostname, pathname } = new URL(url);
+  if (hostname === "api.github.com" || hostname === "raw.githubusercontent.com") {
+    const { commit, catalog, unavailable } = JSON.parse(readFileSync(join(root, "publication.json"), "utf8"));
+    const bytes = Buffer.from(JSON.stringify({ payload: JSON.stringify(catalog), bundle: { mock: true } }));
+    const tree = gitHash("tree", Buffer.concat([
+      Buffer.from("100644 advisories.json\0"), gitHash("blob", bytes),
+    ])).toString("hex");
+    if (hostname === "api.github.com")
+      return globalThis.Response.json({ name: "renderer-security-advisories", commit: { sha: commit, commit: { tree: { sha: tree } } } });
+    return unavailable ? new globalThis.Response(null, { status: 503 }) : new globalThis.Response(bytes);
+  }
+  if (hostname === "ghcr.io") {
+    if (pathname === "/token") return globalThis.Response.json({ token: "fixture" });
+    appendFileSync(join(root, "registry.log"), `${pathname}\n`);
+    return new globalThis.Response(null, { status: 404 });
+  }
+  throw new Error(`Unexpected network request: ${url}`);
+};

@@ -24,7 +24,7 @@ async function record(path) {
   }
 }
 export async function imageManagerNeedsRecovery(
-  root = "/var/lib/latex-renderer/image-manager",
+  root = "/var/lib/latex-renderer-image-manager",
 ) {
   try {
     const journal = await record(join(root, "activation-journal.json"));

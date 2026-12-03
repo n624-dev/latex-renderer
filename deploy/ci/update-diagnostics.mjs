@@ -63,7 +63,7 @@ try {
   log += '\n{"event":"ci.job_diagnostic_unavailable"}';
 }
 try {
-  const root = "/var/lib/latex-renderer/image-manager";
+  const root = "/var/lib/latex-renderer-image-manager";
   const statePath = `${root}/state.json`;
   const info = lstatSync(statePath);
   if (!info.isFile() || info.nlink !== 1 || info.size > 1024 * 1024)

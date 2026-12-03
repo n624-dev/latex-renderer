@@ -368,7 +368,10 @@ intentionally excludes optional language collections and application renderer
 files. Before publishing a Base, the daily workflow derives an English/Japanese
 Runtime inside the hosted runner and requires its PDF, PNG, standard renderer,
 and SVG smoke tests to pass. That Runtime is a temporary validation artifact: it
-is never pushed to GHCR and is removed during job cleanup.
+is never pushed to GHCR and is removed during job cleanup. The publication
+workflow archives the Base index and its platform manifests in GitHub before
+publishing the dated tag. The advisory publisher verifies those manifests by
+digest so it can bind advisories for archived Bases after GHCR retention.
 
 Legacy `runtime-v1-*` package versions are preserved during the transition so
 an older server is not broken by the publication change. After every server
@@ -705,12 +708,25 @@ The Image Manager runs as a separate localhost-only privileged service. The
 Admin API does not receive the Docker socket or arbitrary command execution; it
 can call only the Image Manager's allowlisted operations. The helper itself
 connects only to the dedicated `latex-render-worker` rootless Docker daemon. Its
-systemd sandbox uses `/var/lib/latex-renderer/image-manager/tmp` as the explicit
+systemd sandbox uses `/var/lib/latex-renderer-image-manager/tmp` as the explicit
 shared writable temporary root so paths passed to the separate rootless Docker
 daemon remain visible while `ProtectSystem=strict` stays enabled. Worker,
 Internal API, and Remote MCP require successful Image Manager startup/restoration
 before they can start, preventing persisted managed state from silently falling
 back to the legacy bootstrap image.
+
+The signed advisory checkpoint and its verification history live in the
+root-owned `/var/lib/latex-renderer-image-manager` directory. Host preparation
+migrates existing manager state and checks that the worker can read it and the
+service accounts cannot modify it or replace its directory entry. Migration
+retains known affected scope and requires a successful refresh to renew
+checkpoint authorization.
+
+With security updates enabled, a new Runtime activation requires a current
+verified checkpoint or an explicit, audited override. If a deployment rebuild
+is blocked, the configured Runtime continues rendering and the Image Manager
+records the reason. Deferred previews keep their pinned Runtime when the
+checkpoint has been revoked or when a relevant advisory cannot be evaluated.
 
 Image operations normally complete or fail through their retained operation
 record. A five-minute watchdog checks for an operation that has remained running

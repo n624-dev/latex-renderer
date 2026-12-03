@@ -172,6 +172,28 @@ export function applicableAdvisories(catalog, base, knownOnly = false) {
     advisoryAffects(entry, base, catalog.platformDigests));
 }
 
+export function evaluateAdvisories(catalog, base) {
+  const affected = [];
+  const unresolved = [];
+  const bindings = catalog?.platformDigests;
+  for (const entry of effectiveAdvisories(catalog)) {
+    if (matchesAdvisoryBase(entry.fixedDigest, base, bindings)) continue;
+    if (entry.affected.digests) {
+      if (entry.affected.digests.some((digest) => matchesAdvisoryBase(digest, base, bindings))) {
+        affected.push(entry);
+      } else if (!matches(digestPattern, base.imageId) ||
+          entry.affected.digests.some((digest) => !bindings?.[digest]?.length)) {
+        unresolved.push(entry);
+      }
+    } else if (!date(base.snapshotDate)) {
+      unresolved.push(entry);
+    } else if (advisoryAffects(entry, base, bindings)) {
+      affected.push(entry);
+    }
+  }
+  return { affected, unresolved };
+}
+
 export function affectedImageWarning(entries) {
   if (!entries.length) return null;
   const advisoryIds = entries.map((entry) => entry.id);
@@ -179,13 +201,13 @@ export function affectedImageWarning(entries) {
   return { message: "Running an affected image", advisoryIds, cves };
 }
 
-export async function bindAdvisoryPlatforms(catalog, previous, registry, includeFixes = true) {
+export async function bindAdvisoryPlatforms(catalog, previous, registry, includeFixes = true, archive) {
   const bindings = { ...previous, ...catalog.platformDigests };
   const digests = new Set(effectiveAdvisories(catalog).flatMap((entry) =>
     [...(entry.affected.digests ?? []), ...(includeFixes && advisoryIsFresh(entry) ? [entry.fixedDigest] : [])]));
   for (const digest of digests) {
     if (Object.hasOwn(bindings, digest)) continue;
-    bindings[digest] = await baseDigestIdentities(digest, registry);
+    bindings[digest] = await archive?.read(digest) ?? await baseDigestIdentities(digest, registry);
   }
   return bindings;
 }
@@ -270,8 +292,9 @@ function gitObjectHash(type, bytes) {
   return createHash("sha1").update(`${type} ${bytes.length}\0`).update(bytes).digest();
 }
 
-async function readHeadCatalog({ fetchImpl, verify, directory, branch, allowMissing, allowLegacy }) {
+async function readHeadCatalog({ fetchImpl, verify, directory, branch, allowMissing, allowLegacy, onHead }) {
   const head = await resolveHead(fetchImpl, branch, allowMissing);
+  await onHead?.(head);
   if (!head) return null;
   const contents = await readResponse(await fetchImpl(
     `https://raw.githubusercontent.com/${project}/${head.commit}/${advisoryFilename}`,
@@ -292,9 +315,9 @@ function requireFreshCheckpoint(catalog, maxAgeMs, now) {
   requireValid(published <= now && now - published <= maxAgeMs, "Signed advisory checkpoint is stale");
 }
 
-export async function fetchAdvisoryCatalog({ fetchImpl, verify, directory, previous, maxAgeMs }) {
+export async function fetchAdvisoryCatalog({ fetchImpl, verify, directory, previous, maxAgeMs, onHead }) {
   const verified = await readHeadCatalog({
-    fetchImpl, verify, directory, branch: advisoryPublicationBranch,
+    fetchImpl, verify, directory, branch: advisoryPublicationBranch, onHead, allowMissing: true,
   });
   if (!verified) throw new Error("Advisory publication head is unavailable");
   validateAdvisoryProgress(previous?.catalog, verified.catalog);

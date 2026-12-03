@@ -50,6 +50,15 @@ export function periodPinStore(options: {
   commit?: string;
   fetchImpl?: typeof fetch;
 }): PeriodPins;
+export interface BaseBindingArchive {
+  read(digest: string): Promise<string[] | null>;
+  save(indexBytes: string, registry: Pick<Registry, "manifest">): Promise<void>;
+}
+export function baseBindingArchive(options?: {
+  token?: string;
+  commit?: string;
+  fetchImpl?: typeof fetch;
+}): BaseBindingArchive;
 export const baseRepository: string;
 export const advisoryKeepTagPattern: RegExp;
 export const releasedAdvisoryIndex: string;
@@ -86,6 +95,7 @@ export function publishBase(
   records: Receipt[],
   expected: Identity,
   registry?: Registry,
+  archive?: BaseBindingArchive,
 ): Promise<string>;
 export function promoteBase(
   digest: string,

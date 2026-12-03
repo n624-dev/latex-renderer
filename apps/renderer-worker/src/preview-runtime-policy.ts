@@ -9,6 +9,7 @@ import {
   applicableAdvisories,
   advisoryIsFresh,
   effectiveAdvisories,
+  evaluateAdvisories,
   hasFreshAdvisoryCheckpoint,
   matchesAdvisoryBase,
 } from "../../../deploy/scripts/security-advisories.mjs";
@@ -52,7 +53,8 @@ async function runtimeBase(reference: string, allowMissingBase = false) {
   const runtime = await inspect(reference);
   const runtimeLabels = runtime.Config?.Labels;
   const baseId = runtimeLabels?.["jp.n624.latex-renderer.base-image-id"];
-  if (!imageId.test(runtime.Id) || !baseId || !imageId.test(baseId))
+  if (!imageId.test(runtime.Id) || (imageId.test(reference) && runtime.Id !== reference) ||
+      !baseId || !imageId.test(baseId))
     throw new Error("Preview Runtime has no managed Base identity");
   let base: Image;
   try {
@@ -85,7 +87,7 @@ async function runtimeBase(reference: string, allowMissingBase = false) {
     digests,
     snapshotDate: snapshotDateFromRepository(
       labels["jp.n624.latex-renderer.texlive.repository"],
-    ),
+    ) ?? snapshotDateFromRepository(runtimeLabels["jp.n624.latex-renderer.texlive.repository"]),
   };
 }
 
@@ -144,18 +146,29 @@ export async function previewRuntimeImage(config: WorkerConfig, pinned: string):
     const recorded = [state.current, state.previous].find(
       (row) => row?.runtimeImageId === original.id && row.baseImageId === original.baseId,
     );
-    applicable = applicableAdvisories(catalog, {
-      ...original, imageId: original.baseId, digest: recorded?.baseDigest,
+    const { affected, unresolved } = evaluateAdvisories(catalog, {
+      imageId: original.baseId,
+      digest: recorded?.baseDigest,
       digests: [...original.digests, ...(recorded?.baseRepoDigests ?? [])],
-    }, true);
+      snapshotDate: original.snapshotDate ?? recorded?.snapshotDate,
+    });
+    applicable = affected;
+    if (unresolved.length) console.warn(JSON.stringify({
+      event: "preview.advisory_applicability_unresolved",
+      message: "Could not evaluate signed advisories for the pinned Runtime",
+      runtimeImageId: original.id,
+      advisoryIds: unresolved.map((entry) => entry.id),
+      cves: [...new Set(unresolved.flatMap((entry) => entry.cves))],
+    }));
     const current = state.current;
-    if (fresh && applicable.length && current?.runtimeImageId === config.image &&
+    if (fresh && !unresolved.length && applicable.length && current?.runtimeImageId === config.image &&
         current.runtimeImageId !== original.id) {
       const replacement = await runtimeBase(current.runtimeImageId);
       const base = { ...replacement, imageId: replacement.baseId };
+      const replacementScope = evaluateAdvisories(catalog, base);
       if (replacement.id === current.runtimeImageId && replacement.baseId === current.baseImageId &&
           replacement.digests.includes(current.baseDigest) &&
-          !applicableAdvisories(catalog, base).length) {
+          !replacementScope.affected.length && !replacementScope.unresolved.length) {
         const latest = await readAdvisoryState(path);
         const coverage = effectiveAdvisories(catalog).filter((entry) =>
           matchesAdvisoryBase(entry.fixedDigest, base, catalog.platformDigests) && advisoryIsFresh(entry),

@@ -63,14 +63,14 @@ describe("production hardening", () => {
       ),
       parent = "d /var/lib/latex-renderer 2770 root latex-renderer -",
       imageManager =
-        "d /var/lib/latex-renderer/image-manager 0750 root latex-renderer -",
+        "d /var/lib/latex-renderer-image-manager 2750 root latex-renderer -",
       updateManager =
         "d /var/lib/latex-renderer/update-manager 0750 latex-renderer-update latex-renderer -";
     expect(tmpfiles.indexOf(parent)).toBeLessThan(
       tmpfiles.indexOf(imageManager),
     );
     expect(tmpfiles.indexOf(imageManager)).toBeLessThan(
-      tmpfiles.indexOf("/var/lib/latex-renderer/image-manager/tmp"),
+      tmpfiles.indexOf("/var/lib/latex-renderer-image-manager/tmp"),
     );
     expect(tmpfiles.indexOf(updateManager)).toBeLessThan(
       tmpfiles.indexOf("/var/lib/latex-renderer/update-manager/operations"),

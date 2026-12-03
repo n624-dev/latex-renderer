@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   advisoryKeepTagPattern,
+  baseBindingArchive,
   basePlatforms,
   nativeBaseDigest,
   registryClient,
@@ -137,7 +138,8 @@ async function publish(phase, directory, bundlePath) {
       advisories: readReviewedAdvisories(process.env.ADVISORY_CATALOG_ID, sourceCommit),
     }));
     const platformDigests = await bindAdvisoryPlatforms(
-      reviewed, previous?.catalog.platformDigests, registryClient(),
+      reviewed, previous?.catalog.platformDigests, registryClient(), true,
+      baseBindingArchive({ token: process.env.GH_TOKEN }),
     );
     const payload = JSON.stringify({ ...reviewed, platformDigests });
     const catalog = parseAdvisoryCatalog(payload);

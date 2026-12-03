@@ -36,7 +36,7 @@ describe("post-review TeX environment regressions", () => {
     const internal = read("deploy/systemd/latex-renderer-internal-api.service");
     const remote = read("deploy/systemd/latex-renderer-remote-mcp.service");
     expect(manager).toContain(
-      "Environment=TMPDIR=/var/lib/latex-renderer/image-manager/tmp",
+      "Environment=TMPDIR=/var/lib/latex-renderer-image-manager/tmp",
     );
     expect(manager).toContain(
       "ExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh",
@@ -93,7 +93,7 @@ describe("post-review TeX environment regressions", () => {
     expect(prepare).toContain('[ "$renderer_env_preexisting" = true ]');
     expect(manager).toContain("legacyMigrationMarker");
     expect(manager).toContain("legacyLanguageMigrationRequested");
-    expect(manager).toContain("state.desired.languages = [...languages]");
+    expect(manager).toContain("next.desired.languages = [...languages]");
     expect(manager).toContain("languages: []");
   });
 

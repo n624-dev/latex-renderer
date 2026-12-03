@@ -10,8 +10,9 @@ if (process.getuid?.() !== 0) {
 }
 const args = process.argv.slice(2);
 const overrideSecurityUpdate = args.length === 1 && args[0] === "--override-security-update";
-if (args.length && !overrideSecurityUpdate)
-  throw new Error("Usage: reconcile-managed-runtime.mjs [--override-security-update]");
+const keepCurrent = args.length === 1 && args[0] === "--keep-current-on-security-block";
+if (args.length && !overrideSecurityUpdate && !keepCurrent)
+  throw new Error("Usage: reconcile-managed-runtime.mjs [--override-security-update | --keep-current-on-security-block]");
 
 const endpoint = new URL(process.env.IMAGE_MANAGER_URL ?? "http://127.0.0.1:3110");
 if (
@@ -74,6 +75,13 @@ while (Date.now() < deadline) {
   if (current.status === "failed") {
     if (typeof current.log === "string" && current.log.trim()) {
       console.error(current.log.trimEnd());
+    }
+    if (keepCurrent && current.securityActivationBlocked === true) {
+      const state = await request("/v1/state");
+      if (/^sha256:[a-f0-9]{64}$/.test(state.current?.runtimeImageId ?? "")) {
+        console.error(`WARNING: Keeping the configured Runtime. ${current.error}`);
+        process.exit(0);
+      }
     }
     throw new Error(current.error ?? "TeX Runtime reconciliation failed");
   }

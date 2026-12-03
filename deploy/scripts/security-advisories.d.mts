@@ -55,6 +55,7 @@ export function bindAdvisoryPlatforms(
   previous: Record<string, string[]> | undefined,
   registry: Pick<Registry, "manifest">,
   includeFixes?: boolean,
+  archive?: { read(digest: string): Promise<string[] | null> },
 ): Promise<Record<string, string[]>>;
 export function advisoryAffects(
   entry: Advisory,
@@ -71,6 +72,10 @@ export function applicableAdvisories(
   base: BaseIdentity | null,
   knownOnly?: boolean,
 ): Advisory[];
+export function evaluateAdvisories(
+  catalog: AdvisoryCatalog | undefined,
+  base: BaseIdentity,
+): { affected: Advisory[]; unresolved: Advisory[] };
 export function affectedImageWarning(entries: Advisory[]): {
   message: string;
   advisoryIds: string[];
@@ -88,6 +93,7 @@ export function fetchAdvisoryCatalog(
   options: Reader & {
     previous?: VerifiedCatalog | undefined;
     maxAgeMs: number;
+    onHead?: (head: { commit: string; tree: string } | null) => void | Promise<void>;
   },
 ): Promise<VerifiedCatalog>;
 export function confirmAdvisoryHead(

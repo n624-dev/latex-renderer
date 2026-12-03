@@ -11,8 +11,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { bindAdvisoryPlatforms, parseAdvisoryCatalog } from "../deploy/scripts/security-advisories.mjs";
 import { publishWithAdvisoryKeeps, readReviewedAdvisories, verifyFixedBases } from "../deploy/ci/publish-renderer-advisories.mjs";
 import {
+  baseBindingArchive,
   basePlatforms,
   nativeBaseDigest,
   planBase,
@@ -125,6 +127,68 @@ function fixture() {
 }
 
 describe("advisory publication", () => {
+  it("publishes an authenticated binding after the affected daily index and children age out of GHCR", async () => {
+    const { registry, documents, manifest } = fixture();
+    const archivedTag = "1".repeat(40);
+    let annotation: { tag: string; message: string } | undefined;
+    let reference: { ref: string; object: { type: string; sha: string } } | undefined;
+    const fetchImpl: typeof fetch = (url, init) => {
+      const path = new URL(url instanceof Request ? url.url : url).pathname;
+      if (path.endsWith("/git/tags") && typeof init?.body === "string") {
+        annotation = JSON.parse(init.body) as typeof annotation;
+        return Promise.resolve(Response.json({ sha: archivedTag }, { status: 201 }));
+      }
+      if (path.endsWith("/git/refs") && typeof init?.body === "string") {
+        const { ref, sha } = JSON.parse(init.body) as { ref: string; sha: string };
+        reference = { ref, object: { type: "tag", sha } };
+        return Promise.resolve(Response.json(reference, { status: 201 }));
+      }
+      if (path.endsWith(`/git/tags/${archivedTag}`) && annotation)
+        return Promise.resolve(Response.json({ ...annotation, sha: archivedTag, object: { type: "commit", sha: pin.commit } }));
+      if (reference && path.endsWith(`/git/ref/${reference.ref.slice(5)}`))
+        return Promise.resolve(Response.json(reference));
+      return Promise.resolve(new Response(null, { status: 404 }));
+    };
+    const archive = baseBindingArchive({ token: "fixture", commit: pin.commit, fetchImpl });
+    const affected = await publishBase(receipts(), pin, registry, archive);
+    expect(reference?.ref).toBe(`refs/tags/ghcr-base-bindings/${affected.slice(7)}`);
+    documents.clear();
+    const fixedManifests = receipts().map((record) => {
+      const imageId = hash(`fixed-${record.architecture}`);
+      const contents = JSON.stringify({ schemaVersion: 2, mediaType: imageType, config: { digest: imageId } });
+      const { digest, size } = remote(contents);
+      documents.set(digest, contents);
+      return { ...record, imageId, manifest: { digest, size, mediaType: imageType } };
+    });
+    const fixedIndex = publicationIndex(fixedManifests, pin);
+    const fixed = hash(fixedIndex);
+    documents.set(fixed, fixedIndex);
+    const now = Date.now();
+    const publishedAt = new Date(now - 1_000).toISOString();
+    const reviewed = parseAdvisoryCatalog(JSON.stringify({
+      version: 2, sourceCommit: pin.commit, publishedAt, advisories: [{
+        id: "LR-AGED-OUT", cves: ["CVE-2026-12345"], fixedDigest: fixed,
+        affected: { digests: [affected] }, publishedAt,
+        expiresAt: new Date(now + 60_000).toISOString(),
+      }],
+    }));
+    expect(await manifest(affected)).toBeNull();
+    manifest.mockClear();
+    const bindings = await bindAdvisoryPlatforms(
+      reviewed, undefined, registry, true, baseBindingArchive({ fetchImpl }),
+    );
+    const signedPayload = parseAdvisoryCatalog(JSON.stringify({ ...reviewed, platformDigests: bindings }));
+    expect(signedPayload.platformDigests?.[affected]).toEqual(receipts().flatMap((item) =>
+      [item.manifest.digest, item.imageId]).sort());
+    expect(signedPayload.platformDigests?.[fixed]).toEqual(fixedManifests.flatMap((item) =>
+      [item.manifest.digest, item.imageId]).sort());
+    expect(manifest).not.toHaveBeenCalledWith(affected);
+    if (!annotation) throw new Error("Missing archived metadata");
+    const [index, child, secondChild] = JSON.parse(annotation.message) as [string, string, string];
+    annotation.message = JSON.stringify([index, child + " ", secondChild]);
+    await expect(archive.read(affected)).rejects.toThrow("Cannot verify advisory Base platform manifest");
+  });
+
   it("verifies legacy-compatible keep tags before publishing and releases superseded and expired holds", async () => {
     const { documents, registry } = fixture();
     const original = publicationIndex(receipts(), pin);
