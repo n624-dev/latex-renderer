@@ -120,10 +120,7 @@ async function createBackup(createOnly) {
         schemaVersion = snapshotDatabase
           .prepare("SELECT MAX(version) AS version FROM schema_migrations")
           .get()?.version;
-        // Keep historical metadata in the snapshot, while advertising only
-        // artifact files that will exist after extraction into empty storage.
-        if (schemaVersion >= 42) snapshotDatabase.exec(`UPDATE artifacts AS a SET storage_available=0
-          WHERE ${availableUnbackedArtifactSql}`);
+        if (schemaVersion >= 42) reconcileSnapshotOutputs(snapshotDatabase);
         const revisions = projectRevisionRows(snapshotDatabase);
         const snapshotBytes = BigInt((await stat(snapshot)).size);
         const remaining = estimateArchiveBytes(
@@ -241,6 +238,27 @@ async function createBackup(createOnly) {
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+
+function reconcileSnapshotOutputs(database) {
+  database.exec(`
+    BEGIN;
+    -- Preview files and work directories are omitted. Release their row
+    -- identities and request slots so retained PDFs can generate fresh pages.
+    DELETE FROM artifact_download_leases
+      WHERE artifact_id IN (SELECT id FROM artifacts WHERE type='preview');
+    DELETE FROM artifacts WHERE type='preview';
+    DELETE FROM job_preview_requests;
+
+    UPDATE artifacts AS a SET storage_available=0
+      WHERE ${availableUnbackedArtifactSql};
+    UPDATE jobs AS j SET output_size=(
+      SELECT COALESCE(SUM(a.size),0) FROM artifacts a
+      WHERE a.job_id=j.id AND a.storage_available=1
+    )
+    WHERE j.status IN ('succeeded','failed','timeout','canceled','rejected','expired','deleting');
+    COMMIT;
+  `);
 }
 
 function projectRevisionRows(database) {

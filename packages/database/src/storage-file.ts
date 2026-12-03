@@ -49,6 +49,7 @@ export async function verifyStorageFile(
   key: string,
   expected: { size: number; sha256: string },
   label: string,
+  onChunk?: (chunk: Buffer) => void,
 ): Promise<void> {
   const handle = await openStorageFile(root, key);
   try {
@@ -62,8 +63,10 @@ export async function verifyStorageFile(
         start: 0,
         end: before.size - 1,
       });
-      for await (const chunk of contents as AsyncIterable<Buffer>)
+      for await (const chunk of contents as AsyncIterable<Buffer>) {
         hash.update(chunk);
+        onChunk?.(chunk);
+      }
     }
     const after = await handle.stat();
     if (

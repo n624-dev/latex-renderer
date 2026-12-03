@@ -288,12 +288,26 @@ export class ProjectOperations {
       try {
         for (const artifact of artifacts) {
           const path = relative(root, artifactStoragePath(root, artifact));
-          await verifyStorageFile(root, path, artifact, "Project final output");
+          if (artifact.type === "svg_manifest") {
+            const chunks: Buffer[] = [];
+            await verifyStorageFile(
+              root,
+              path,
+              artifact,
+              "Project final output",
+              (chunk) => {
+                chunks.push(chunk);
+              },
+            );
+            assertFinalSvgObjects(Buffer.concat(chunks), artifacts);
+          } else {
+            await verifyStorageFile(root, path, artifact, "Project final output");
+          }
         }
       } catch {
         throw new AppError(
           "FINAL_VERSION_UNAVAILABLE",
-          "A final output is unavailable or damaged in storage",
+          "A final output is incomplete, unavailable, or damaged in storage",
           409,
         );
       }
@@ -406,6 +420,22 @@ export class ProjectOperations {
       throw new AppError(
         "FINAL_VERSION_UNAVAILABLE",
         "Final versions require a finished Job with an unexpired published PDF",
+        409,
+      );
+    const stages = this.database.outputStages.checkpoint(job.id);
+    const hasPublishedSvg =
+      stages?.svg_status === "succeeded" ||
+      (stages === undefined &&
+        job.status === "succeeded" &&
+        this.database.jobs.outputs(job).includes("svg")) ||
+      artifacts.some(({ type }) => type === "svg");
+    if (
+      hasPublishedSvg &&
+      !artifacts.some(({ type }) => type === "svg_manifest")
+    )
+      throw new AppError(
+        "FINAL_VERSION_UNAVAILABLE",
+        "The published SVG manifest is unavailable",
         409,
       );
     return artifacts;
@@ -626,4 +656,31 @@ export class ProjectOperations {
       ...(stages.has(job.id) ? { stages: stages.get(job.id) } : {}),
     };
   }
+}
+
+function assertFinalSvgObjects(
+  contents: Buffer,
+  artifacts: readonly ArtifactRow[],
+): void {
+  const manifest = JSON.parse(contents.toString("utf8")) as {
+    objects?: unknown;
+  } | null;
+  const paths = new Set(
+    artifacts
+      .filter(({ type }) => type === "svg")
+      .map(({ relative_path }) => relative_path),
+  );
+  if (
+    !Array.isArray(manifest?.objects) ||
+    !manifest.objects.every(
+      (object: unknown) =>
+        typeof object === "object" &&
+        object !== null &&
+        "artifact" in object &&
+        typeof object.artifact === "string" &&
+        paths.delete(object.artifact),
+    ) ||
+    paths.size !== 0
+  )
+    throw new Error("The SVG manifest does not match the published SVG objects");
 }

@@ -327,6 +327,45 @@ it.skipIf(realPipelineImage !== undefined)(
   },
 );
 
+it.skipIf(realPipelineImage !== undefined)(
+  "keeps the previous final when a replacement has an incomplete SVG set",
+  async () => {
+    const { f, projectId, revision, select } = await finalVersionFixture();
+    await f.runNext();
+    const current = await f.client.projectFinalVersion(projectId, select);
+    const { jobId } = await f.client.renderProjectRevision(
+      projectId,
+      revision.id,
+      "final-render-replacement",
+    );
+    await f.runNext();
+    expect(f.database.outputStages.publicState(jobId)?.svg.status).toBe(
+      "succeeded",
+    );
+    const artifacts = f.database.artifacts.listDownloadable(jobId);
+    const object = artifacts.find(({ type }) => type === "svg");
+    const manifest = artifacts.find(({ type }) => type === "svg_manifest");
+    if (!object || !manifest) throw new Error("Expected published SVG output");
+    const replace = {
+      expectedSelectionRevision: current.selectionRevision,
+      target: { revisionId: revision.id, jobId },
+    };
+    const remove = f.database.raw.prepare("DELETE FROM artifacts WHERE id=?");
+    for (const missing of [[object], [manifest], [object, manifest]]) {
+      for (const row of missing) remove.run(row.id);
+      await expect(
+        f.client.projectFinalVersion(projectId, replace),
+      ).rejects.toMatchObject({ code: "FINAL_VERSION_UNAVAILABLE" });
+      expect(await f.client.projectFinalVersion(projectId)).toEqual(current);
+      for (const row of missing) f.database.artifacts.insert(row);
+    }
+    expect(
+      (await f.client.projectFinalVersion(projectId, replace)).finalVersion
+        ?.jobId,
+    ).toBe(jobId);
+  },
+);
+
 async function finalVersionFixture() {
   const f = await sourcePipelineFixture(
     {},
