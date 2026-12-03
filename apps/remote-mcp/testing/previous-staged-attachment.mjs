@@ -11,6 +11,7 @@ import { URL } from "node:url";
 const root = new URL("../../../", import.meta.url);
 const previousModules = new Map(
   [
+    "apps/remote-mcp/src/mcp.ts",
     "apps/remote-mcp/src/mcp-tool-output.ts",
     "packages/contracts/src/renderer-mcp-definitions.ts",
     "packages/remote-mcp-core/src/attachments.ts",

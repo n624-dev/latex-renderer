@@ -1,15 +1,15 @@
-import type { Stats } from "node:fs";
+import type { BigIntStats, Stats } from "node:fs";
 import { lstat, mkdir } from "node:fs/promises";
 import { AppError } from "@latex-renderer/shared";
 
 export function assertOutputDirectory(
-  info: Pick<Stats, "isDirectory" | "isSymbolicLink" | "uid" | "mode">,
+  info: Pick<Stats | BigIntStats, "isDirectory" | "isSymbolicLink" | "uid" | "mode">,
 ): void {
   if (
     !info.isDirectory() ||
     info.isSymbolicLink() ||
-    (process.getuid !== undefined && info.uid !== process.getuid()) ||
-    (process.platform !== "win32" && (info.mode & 0o022) !== 0)
+    (process.getuid !== undefined && Number(info.uid) !== process.getuid()) ||
+    (process.platform !== "win32" && (Number(info.mode) & 0o022) !== 0)
   )
     throw new AppError(
       "UNSAFE_OUTPUT_DIRECTORY",

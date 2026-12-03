@@ -7,6 +7,7 @@ export {
   appEnvironmentPage,
   appHistoryPage,
   appJobPage,
+  appSourcePage,
   appProjectPage,
   appProjectEditorPage,
   appProjectsPage,

@@ -1,0 +1,658 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:https";
+import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { Browser, Locator } from "playwright";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import {
+  ApiKeyService,
+  BrowserAuthenticationService,
+  CSRF_COOKIE,
+  SESSION_COOKIE,
+} from "@latex-renderer/auth";
+import { RendererDatabase } from "@latex-renderer/database";
+import {
+  DEFAULT_RESOURCE_LIMITS,
+  newId,
+  sha256Hex,
+} from "@latex-renderer/shared";
+import { TicketService } from "@latex-renderer/ticket";
+import { createAdminApp } from "../../apps/admin-api/src/app.js";
+import { createWebApp } from "../../apps/admin-web/src/app.js";
+import {
+  zipSingleTex,
+  zipStoredFiles,
+} from "../../apps/admin-web/src/assets/render-script.js";
+import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
+import { createRendererApp } from "../../apps/renderer-api/src/app.js";
+import { ingressTlsFixture } from "../fixtures/server-ingress.js";
+import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import { readFixtureBody } from "../helpers/fixture-http.js";
+
+const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
+const userId = "user_source";
+const outsiderId = "user_outsider";
+const oldDeadline = "2000-01-01T00:00:00.000Z";
+const futureDeadline = "2099-01-01T00:00:00.000Z";
+const tex = {
+  path: "main.tex",
+  bytes: Buffer.from("\\documentclass{article}\n"),
+};
+const zipLabel = "Download Source ZIP";
+const unavailableMessage = "Could not download the source files.";
+let browser: Browser | undefined;
+beforeAll(async () => {
+  browser = await launchTestBrowser();
+});
+afterAll(async () => {
+  await browser?.close();
+});
+
+async function fixture(
+  seed?: (database: RendererDatabase, storageRoot: string) => Promise<void>,
+) {
+  const tls = ingressTlsFixture();
+  const database = new RendererDatabase(":memory:");
+  const server = createServer({ key: tls.key, cert: tls.certificate });
+  onTestFinished(async () => {
+    try {
+      server.closeAllConnections();
+      if (server.listening) {
+        server.close();
+        await once(server, "close");
+      }
+    } finally {
+      database.close();
+      tls.cleanup();
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("No fixture address");
+  const origin = `https://127.0.0.1:${address.port}`;
+  const timestamp = new Date().toISOString();
+  await seed?.(database, tls.root);
+  database.migrate();
+  const browserAuth = new BrowserAuthenticationService({
+    database,
+    mode: "password",
+    publicOrigin: origin,
+    passwordPepper: Buffer.alloc(32, 4),
+    scryptLogN: 12,
+  });
+  const tickets = new TicketService(
+    database,
+    "latex-renderer",
+    "latex-render",
+    { kid: "v1", secret: Buffer.alloc(32, 7) },
+    [],
+  );
+  const api = createAdminApp({
+    database,
+    apiKeys: new ApiKeyService(
+      database,
+      new Map([["v1", Buffer.alloc(32, 1)]]),
+      "v1",
+    ),
+    browserAuth,
+    deploymentMode: "standalone",
+    publicOrigin: origin,
+    allowedOrigins: new Set([origin]),
+    writeEnabled: true,
+    storageRoot: tls.root,
+    rendererVersion: "test",
+    maxOutputBytes: 1024 * 1024,
+    maxQueueLength: 20,
+    maxUserStorageBytes: 1024 * 1024,
+    minFreeStorageBytes: 0,
+    activeTicketKid: "v1",
+    verificationTicketKids: [],
+    renderTickets: { tickets, rendererPublicUrl: origin },
+  });
+  const renderer = createRendererApp({
+    database,
+    tickets,
+    storageRoot: tls.root,
+    ...DEFAULT_RESOURCE_LIMITS,
+    minFreeStorageBytes: 0,
+    artifactRetentionHours: 24,
+  });
+  server.on("request", (incoming, outgoing) => {
+    void (async () => {
+      const url = new URL(incoming.url ?? "/", origin);
+      const method = incoming.method ?? "GET";
+      const cancel = new AbortController();
+      outgoing.on("close", () => cancel.abort());
+      const forwarded = new Headers();
+      for (const [name, value] of Object.entries(incoming.headers)) {
+        if (value !== undefined)
+          forwarded.set(name, Array.isArray(value) ? value.join(", ") : value);
+      }
+      const request = new Request(url, {
+        method,
+        headers: forwarded,
+        signal: cancel.signal,
+        ...((method === "POST" || method === "PUT") && {
+          body: new Uint8Array(await readFixtureBody(incoming)),
+        }),
+      });
+      const app = /^\/(?:app\/api|auth)\//.test(url.pathname)
+        ? api
+        : url.pathname.startsWith("/api/")
+          ? renderer
+          : web;
+      const response = await app.fetch(request);
+      const headers = Object.fromEntries(response.headers);
+      delete headers["set-cookie"];
+      outgoing.writeHead(response.status, {
+        ...headers,
+        "Set-Cookie": response.headers.getSetCookie(),
+      });
+      if (response.body)
+        await pipeline(
+          Readable.fromWeb(
+            response.body as Parameters<typeof Readable.fromWeb>[0],
+          ),
+          outgoing,
+        );
+      else outgoing.end();
+    })().catch((error: unknown) =>
+      outgoing.destroy(error instanceof Error ? error : undefined),
+    );
+  });
+
+  async function openPage(id: string, locale = "en") {
+    if (!browser) throw new Error("Browser not started");
+    const testBrowser = browser;
+    if (!database.users.get(id))
+      database.users.insertInvitation({
+        id,
+        displayName: id,
+        role: id === userId ? "user" : "admin",
+        createdBy: "test",
+        timestamp,
+      });
+    const password = "browser test source downloads";
+    await browserAuth.createPasswordCredential({
+      userId: id,
+      loginName: id,
+      password,
+    });
+    const session = await browserAuth.loginPassword({
+      loginName: id,
+      password,
+      ipAddress: "127.0.0.1",
+      request: new Request(origin, {
+        method: "POST",
+        headers: { Origin: origin },
+      }),
+    });
+    const page = await newTestPage(testBrowser, {
+      locale,
+      ignoreHTTPSErrors: true,
+    });
+    onTestFinished(() => page.close());
+    await page.context().addCookies([
+      {
+        name: SESSION_COOKIE,
+        value: session.token,
+        url: origin,
+        secure: true,
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+      {
+        name: CSRF_COOKIE,
+        value: session.csrfToken,
+        url: origin,
+        secure: true,
+        sameSite: "Strict",
+      },
+    ]);
+    return page;
+  }
+
+  async function source(files: readonly (typeof tex)[]) {
+    const id = newId("source");
+    const zip = zipStoredFiles(
+      files.map(({ path, bytes }) => ({ name: path, bytes })),
+    );
+    const storageKey = `sources/${id}/source.zip`;
+    const archivePath = join(tls.root, storageKey);
+    await mkdir(dirname(archivePath), { recursive: true });
+    await writeFile(archivePath, zip);
+    const sha256 = sha256Hex(zip);
+    database.sources.insertReserved({
+      id,
+      ownerUserId: userId,
+      size: zip.length,
+      sha256,
+      storageKey,
+      timestamp,
+      expiresAt: futureDeadline,
+      oneOffDownload: true,
+    });
+    database.sources.transition(id, ["reserved"], "ready", timestamp, {
+      uploaded_at: timestamp,
+      paths_json: JSON.stringify(files.map(({ path }) => path)),
+    });
+    return {
+      id,
+      zip: Buffer.from(zip),
+      archivePath,
+      apiPath: `/app/api/v1/sources/${id}`,
+      path: `/app/sources/${id}/`,
+    };
+  }
+
+  function failedJob(input: Awaited<ReturnType<typeof source>>) {
+    const id = newId("job");
+    const principal = database.transaction(() =>
+      database.webPrincipals.ensure(userId),
+    );
+    expect(
+      database.jobs.insertQueued({
+        id,
+        userId,
+        serviceAccountId: principal.service_account_id,
+        apiKeyId: principal.api_key_id,
+        rendererVersion: "test",
+        sourceId: input.id,
+        entrypoint: tex.path,
+        timestamp,
+        reservedOutputBytes: 0,
+      }),
+    ).toBe(1);
+    database.transitionJob(id, ["queued"], "failed", {
+      completed_at: timestamp,
+    });
+    return `/app/jobs/${id}/`;
+  }
+
+  return { database, origin, openPage, source, failedJob };
+}
+
+async function downloaded(link: Locator, filename: string, bytes: Buffer) {
+  const [download] = await Promise.all([
+    link.page().waitForEvent("download"),
+    link.click(),
+  ]);
+  // Chromium normalizes its suggested filename. The response header is tested separately.
+  expect(download.suggestedFilename().normalize()).toBe(filename.normalize());
+  expect(await readFile(await download.path())).toEqual(bytes);
+  await download.delete();
+}
+
+it("downloads the original ZIP and nested files from a failed one-off result and Source detail", async () => {
+  const { database, origin, openPage, source, failedJob } = await fixture();
+  const page = await openPage(userId);
+  const chapter = {
+    path: "章/日本語 e\u0301+#%.tex",
+    bytes: Buffer.from([0x82, 0xa0, 0x0d, 0x0a]),
+  };
+  const image = {
+    path: "章/figure.png",
+    bytes: Buffer.from([0x89, 0x50, 0x00, 0xff]),
+  };
+  const input = await source([tex, chapter, image]);
+  const jobPath = failedJob(input);
+  database.raw
+    .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+    .run(oldDeadline, input.id);
+  const initial = database.sources.get(input.id);
+  const retainedUntil = initial?.render_retained_until;
+  if (!retainedUntil) throw new Error("Missing one-off Job Source deadline");
+  await page.goto(origin + jobPath);
+  await page
+    .locator("#app-job-detail")
+    .getByText("Failed", { exact: true })
+    .waitFor();
+  const zip = page.getByRole("link", { name: zipLabel });
+  await page.getByText(/^Source files available until .+\.$/).waitFor();
+  expect(Date.parse(retainedUntil)).toBeGreaterThan(Date.now());
+  const details = await page.request.get(origin + input.apiPath);
+  expect(details.status()).toBe(200);
+  await expect(details.json()).resolves.toMatchObject({ expiresAt: retainedUntil });
+  await downloaded(zip, `${input.id}.zip`, input.zip);
+  await downloaded(
+    page.getByRole("link", { name: "Download main.tex" }),
+    "main.tex",
+    tex.bytes,
+  );
+  await page.getByRole("link", { name: "Source details" }).click();
+  await page.waitForURL(origin + input.path);
+  const head = await page.request.head(
+    origin + input.apiPath + "/file?path=" + encodeURIComponent(chapter.path),
+  );
+  expect(head.status()).toBe(200);
+  expect(head.headers()["content-disposition"]).toContain(
+    "filename*=UTF-8''" + encodeURIComponent(chapter.path.split("/")[1] ?? ""),
+  );
+  for (const file of [chapter, image])
+    await downloaded(
+      page.getByRole("link", { name: `Download ${file.path}` }),
+      file.path.split("/")[1] ?? "",
+      file.bytes,
+    );
+  expect(database.sources.get(input.id)).toEqual(initial);
+  expect(
+    database.raw.prepare("SELECT COUNT(*) AS count FROM projects").get(),
+  ).toEqual({ count: 0 });
+  expect(
+    database.raw.prepare("SELECT COUNT(*) AS count FROM jobs").get(),
+  ).toEqual({ count: 1 });
+});
+
+it("shows a single file for a standalone Source and localizes its unavailable reasons", async () => {
+  const { database, origin, openPage, source } = await fixture();
+  const page = await openPage(userId, "ja");
+  const input = await source([tex]);
+  await page.goto(origin + input.path);
+  await page.getByRole("heading", { name: "ソースの詳細" }).waitFor();
+  await page.getByText(/^ソースファイルの有効期限は .+ です。$/).waitFor();
+  await downloaded(
+    page.getByRole("link", { name: "main.tex をダウンロード" }),
+    "main.tex",
+    tex.bytes,
+  );
+  const zip = page.getByRole("link", { name: "Source ZIPをダウンロード" });
+  database.raw
+    .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+    .run(oldDeadline, input.id);
+  // The page still has a link from its earlier metadata read.
+  await zip.click();
+  await page.waitForURL(origin + input.path + "?download=expired");
+  await page
+    .getByText("ソースファイルの有効期限が切れました。", { exact: true })
+    .waitFor();
+  expect(await zip.count()).toBe(0);
+  database.sources.transition(
+    input.id,
+    ["ready"],
+    "deleted",
+    new Date().toISOString(),
+  );
+  await page.goto(origin + input.path);
+  await page
+    .getByText("ソースファイルは削除済み、または削除中です。", { exact: true })
+    .waitFor();
+  expect(await zip.count()).toBe(0);
+  const ineligible = await source([tex]);
+  database.raw
+    .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+    .run(ineligible.id);
+  await page.goto(origin + ineligible.path);
+  await page
+    .getByText("このソースは単発ダウンロードの対象外です。", { exact: true })
+    .waitFor();
+  expect(await zip.count()).toBe(0);
+  const denied = await page.request.get(
+    origin + ineligible.apiPath + "/archive",
+  );
+  expect(denied.status()).toBe(404);
+});
+
+it("requires browser authentication and hides a foreign Source from an administrator", async () => {
+  const { origin, openPage, source } = await fixture();
+  await openPage(userId);
+  const input = await source([tex]);
+  const visitor = await openPage(outsiderId);
+  await visitor.goto(origin + input.path);
+  await visitor.getByText(unavailableMessage, { exact: true }).waitFor();
+  expect(await visitor.getByRole("link", { name: zipLabel }).count()).toBe(0);
+  const unknownPath = `/app/api/v1/sources/${newId("source")}`;
+  for (const suffix of ["", "/archive", "/file?path=main.tex"]) {
+    const foreign = await visitor.request.get(origin + input.apiPath + suffix);
+    const missing = await visitor.request.get(origin + unknownPath + suffix);
+    expect(foreign.status()).toBe(404);
+    expect(await foreign.json()).toEqual(await missing.json());
+  }
+  await visitor.context().clearCookies();
+  for (const suffix of ["", "/archive", "/file?path=main.tex"]) {
+    const signedOut = await visitor.request.get(
+      origin + input.apiPath + suffix,
+    );
+    expect(signedOut.status()).toBe(401);
+  }
+});
+
+it("downloads individual files from both pages for a Source backfilled by migration 003", async () => {
+  const jobId = newId("job");
+  const sourceId = `source_${jobId.slice("job_".length)}`;
+  const chapter = {
+    path: "parts/intro.tex",
+    bytes: Buffer.from("Introduction\n"),
+  };
+  const zip = zipStoredFiles(
+    [tex, chapter].map(({ path, bytes }) => ({ name: path, bytes })),
+  );
+  const { database, origin, openPage } = await fixture(
+    async ({ raw }, storageRoot) => {
+      raw.exec(
+        await readFile(
+          new URL("../../deploy/migrations/001_initial.sql", import.meta.url),
+          "utf8",
+        ),
+      );
+      raw
+        .prepare(
+          `INSERT INTO users(id,access_subject,email,display_name,role,created_by,created_at,updated_at)
+      VALUES (?,'legacy-subject','legacy@example.test','Legacy user','user','test',?,?)`,
+        )
+        .run(userId, oldDeadline, oldDeadline);
+      raw
+        .prepare(
+          `INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+      VALUES ('sa_legacy',?,'Legacy','generic',?,?)`,
+        )
+        .run(userId, oldDeadline, oldDeadline);
+      raw
+        .prepare(
+          `INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
+      VALUES ('key_legacy','sa_legacy','Legacy','legacy','hash','v1','["render:create"]',?,'test')`,
+        )
+        .run(oldDeadline);
+      raw
+        .prepare(
+          `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at,completed_at)
+      VALUES (?,?,'sa_legacy','key_legacy','failed','legacy',?,?,?,?,?)`,
+        )
+        .run(
+          jobId,
+          userId,
+          zip.length,
+          sha256Hex(zip),
+          oldDeadline,
+          oldDeadline,
+          oldDeadline,
+        );
+      const archive = join(storageRoot, "jobs", jobId, "input", "source.zip");
+      await mkdir(dirname(archive), { recursive: true });
+      await writeFile(archive, zip);
+    },
+  );
+  expect(database.sources.get(sourceId)).toMatchObject({ paths_json: null });
+
+  const page = await openPage(userId);
+  await page.goto(`${origin}/app/jobs/${jobId}/`);
+  await page.getByText("No fixed expiry while the source is in use.").waitFor();
+  await downloaded(
+    page.getByRole("link", { name: "Download main.tex" }),
+    "main.tex",
+    tex.bytes,
+  );
+  await page.getByRole("link", { name: "Source details" }).click();
+  await page.waitForURL(`${origin}/app/sources/${sourceId}/`);
+  await downloaded(
+    page.getByRole("link", { name: `Download ${chapter.path}` }),
+    "intro.tex",
+    chapter.bytes,
+  );
+  expect(database.sources.get(sourceId)?.paths_json).toBeNull();
+});
+
+it.each(["missing", "changed"] as const)(
+  "hides broken links after a %s archive download fails",
+  async (failure) => {
+    const { origin, openPage, source, failedJob } = await fixture();
+    const page = await openPage(userId);
+    const input = await source([tex]);
+    const zip = page.getByRole("link", { name: zipLabel });
+    const file = page.getByRole("link", { name: "Download main.tex" });
+    const problem = page
+      .getByRole("status")
+      .filter({ hasText: unavailableMessage });
+    await page.goto(origin + input.path);
+    await zip.waitFor();
+    if (failure === "missing") await unlink(input.archivePath);
+    else {
+      const changed = Buffer.from(input.zip);
+      changed[0] = changed.readUInt8(0) ^ 1;
+      await writeFile(input.archivePath, changed);
+    }
+    await zip.click();
+    await page.waitForURL(origin + input.path + "?download=unavailable");
+    await problem.waitFor();
+    expect(await zip.count()).toBe(0);
+    expect(await file.count()).toBe(0);
+    if (failure === "missing") {
+      for (const path of [input.path, failedJob(input)]) {
+        await page.goto(origin + path);
+        await problem.waitFor();
+        expect(await zip.count()).toBe(0);
+        expect(await file.count()).toBe(0);
+      }
+    }
+  },
+);
+
+it.each(["projects", "render-tickets"])(
+  "keeps an uploaded Source downloadable when %s rejects the submission",
+  async (endpoint) => {
+    const { database, origin, openPage } = await fixture();
+    const page = await openPage(userId);
+    await page.route(`${origin}/app/api/v1/${endpoint}`, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "MAINTENANCE" } },
+      });
+    });
+    await page.goto(`${origin}/app/`);
+    await page
+      .locator("#app-files")
+      .setInputFiles({
+        name: tex.path,
+        mimeType: "text/x-tex",
+        buffer: tex.bytes,
+      });
+    await page.locator("#app-render-start").click();
+    const card = page.locator(".render-result-card");
+    await card
+      .getByText("main.tex: Could not start conversion.", { exact: true })
+      .waitFor();
+    const input = database.sources.list()[0];
+    assert.ok(input);
+    expect(input.status).toBe("ready");
+    expect(
+      database.raw.prepare("SELECT COUNT(*) AS count FROM jobs").get(),
+    ).toEqual({ count: 0 });
+    await downloaded(
+      card.getByRole("link", { name: zipLabel }),
+      `${input.id}.zip`,
+      Buffer.from(zipSingleTex(tex.bytes)),
+    );
+    await downloaded(
+      card.getByRole("link", { name: "Download main.tex" }),
+      "main.tex",
+      tex.bytes,
+    );
+  },
+);
+
+it.each(["cross-site", "same-site"])(
+  "rejects native download navigation from a %s external origin",
+  async (site) => {
+    const { origin, openPage, source } = await fixture();
+    const page = await openPage(userId);
+    const input = await source([tex]);
+    const external =
+      site === "cross-site" ? "https://external.test/" : "https://127.0.0.1/";
+    for (const suffix of ["/archive", "/file?path=main.tex"]) {
+      const downloadUrl = origin + input.apiPath + suffix;
+      await page.route(
+        external,
+        (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<a href="${downloadUrl}">Open link</a>`,
+          }),
+        { times: 1 },
+      );
+      await page.goto(external);
+      const [response] = await Promise.all([
+        page.waitForResponse(downloadUrl),
+        page.getByRole("link", { name: "Open link" }).click(),
+      ]);
+      expect(await response.request().headerValue("sec-fetch-site")).toBe(site);
+      expect(await response.request().headerValue("cookie")).toContain(
+        `${SESSION_COOKIE}=`,
+      );
+      expect(response.status()).toBe(403);
+      expect(response.headers()["content-disposition"]).toBeUndefined();
+      expect(await response.json()).toMatchObject({
+        error: { code: "CROSS_SITE_REJECTED" },
+      });
+    }
+    await page.goto(origin + input.path);
+    await downloaded(
+      page.getByRole("link", { name: zipLabel }),
+      `${input.id}.zip`,
+      input.zip,
+    );
+  },
+);
+
+it.each([true, false])(
+  "updates the same live region after loading Source metadata (ready: %s)",
+  async (ready) => {
+    const { origin, openPage, source } = await fixture();
+    const page = await openPage(userId);
+    const input = await source([tex]);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(origin + input.apiPath, async (route) => {
+      await gate;
+      if (ready) await route.continue();
+      else await route.fulfill({ status: 503, json: {} });
+    });
+    const status = page.locator("#app-source-detail").getByRole("status");
+    let original;
+    try {
+      await Promise.all([
+        page.waitForRequest(origin + input.apiPath),
+        page.goto(origin + input.path),
+      ]);
+      expect(await status.textContent()).toBe("Loading…");
+      original = await status.elementHandle();
+    } finally {
+      release();
+    }
+    await expect
+      .poll(() => status.textContent())
+      .toMatch(ready ? /Source files available until/ : unavailableMessage);
+    expect(
+      await status.evaluate(
+        (current, initial) => current === initial,
+        original,
+      ),
+    ).toBe(true);
+  },
+);

@@ -246,6 +246,10 @@ async function fixture(
       });
       return;
     }
+    if (/^\/app\/api\/v1\/sources\/source_[a-f0-9]{32}$/.test(path)) {
+      await json({ availability: "ready", expiresAt, paths: ["main.tex"] });
+      return;
+    }
     if (/^\/api\/v1\/sources\/source_[a-f0-9]{32}\/content$/.test(path)) {
       expect(request.headers().authorization).toBe(
         "Bearer test-upload-ticket-1234567890",
@@ -1443,6 +1447,11 @@ describe("App render in the selected browser", () => {
           .getByRole("link", { name: "ジョブ詳細" })
           .getAttribute("href"),
       ).toBe(`/app/jobs/${id}/`);
+      expect(
+        await card
+          .getByRole("link", { name: "Source ZIPをダウンロード" })
+          .getAttribute("href"),
+      ).toBe(`/app/api/v1/sources/${String(request.body.sourceId)}/archive`);
     }
     await links.first().click();
     await page

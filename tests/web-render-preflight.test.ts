@@ -501,12 +501,18 @@ describe("Web render ZIP preflight", () => {
         textContent = "";
         hidden = false;
         onclick?: () => void;
+        after = vi.fn<(element: ElementFixture) => void>();
+        insertAdjacentHTML = vi.fn();
         getButtons() {
           return this.children.filter((item) => item.tag === "button");
         }
         constructor(readonly tag: string) {}
         append(...children: ElementFixture[]) {
           this.children.push(...children);
+        }
+        appendChild(child: ElementFixture) {
+          this.append(child);
+          return child;
         }
         replaceChildren(...children: ElementFixture[]) {
           this.children = children;
@@ -521,12 +527,10 @@ describe("Web render ZIP preflight", () => {
       }
       const detail = new ElementFixture("main");
       const admin = new ElementFixture("a");
-      const after = vi.fn<(element: ElementFixture) => void>();
       const assign = vi.fn();
       const detailPath = `/app/jobs/${JOB_ID}/`;
       const endpoint = `/app/api/v1/jobs/${JOB_ID}`;
       const retryId = `job_${"b".repeat(32)}`;
-      Object.assign(detail, { after });
       vi.stubGlobal("document", {
         documentElement: { lang: "en" },
         body: { dataset: { appPage: "history" } },
@@ -572,6 +576,7 @@ describe("Web render ZIP preflight", () => {
               status,
               canRetry,
               retryOfJobId: null,
+              sourceId: null,
             }),
           );
         if (path === `/api/v1/jobs/${JOB_ID}`)
@@ -601,7 +606,7 @@ describe("Web render ZIP preflight", () => {
       const config = appBrowserConfig("en");
       await installApp(config, fetcher);
       expect(admin.hidden).toBe(true);
-      const panel = after.mock.calls[0]?.[0];
+      const panel = detail.after.mock.calls[0]?.[0];
       expect(panel).toBeDefined();
       const controls = panel?.children[0];
       const labels =

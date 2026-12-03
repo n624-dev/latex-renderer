@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
@@ -11,6 +11,7 @@ import gateway from "../apps/gateway-worker/src/index.js";
 import { parseMcpEventStream } from "../apps/public-mcp-gateway/src/https-json.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import type { RemoteSourceSummary } from "../packages/remote-mcp-core/src/index.js";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { responseContract } from "./helpers/openapi-response.js";
 import {
@@ -148,6 +149,19 @@ it("delivers the identical ZIP and original Unicode, text and binary files throu
       `filename*=UTF-8''${encodeURIComponent(file.path.split("/").at(-1) ?? "")}`,
     );
     await expectBytes(reply, file.bytes);
+  }
+  const local = createMcpOperations({
+    allowedRoots: [f.root],
+    clientFactory: () => Promise.resolve(f.client),
+  });
+  const outputDirectory = join(f.root, "local-source");
+  const savedZip = await local.downloadSource({ sourceId: id, outputDirectory });
+  expect(savedZip.result?.file.sha256).toBe(sha256Hex(zip));
+  await expect(readFile(join(outputDirectory, `${id}.zip`))).resolves.toEqual(zip);
+  for (const { path, bytes } of entries) {
+    const saved = await local.downloadSource({ sourceId: id, path, outputDirectory });
+    expect(saved.result?.file.sha256).toBe(sha256Hex(bytes));
+    await expect(readFile(join(outputDirectory, path))).resolves.toEqual(bytes);
   }
   expect(f.database.sources.get(id)).toEqual(original);
   expect(

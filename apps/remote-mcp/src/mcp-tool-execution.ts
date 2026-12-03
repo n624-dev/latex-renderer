@@ -53,6 +53,7 @@ export async function execute(
   renders: RemoteRenderService,
   limit: number,
   action: () => Promise<Record<string, unknown>>,
+  options?: { sourceResourceLinks: boolean },
 ): Promise<CallToolResult> {
   try {
     renders.enforceRateLimit(identity.userId, operation, limit);
@@ -61,7 +62,12 @@ export async function execute(
     renders.auditToolCall(identity, operation, "success");
     return {
       structuredContent: output,
-      content: modelReadableContent(identity.locale, operation, result),
+      content: modelReadableContent(
+        identity.locale,
+        operation,
+        result,
+        options?.sourceResourceLinks,
+      ),
     };
   } catch (error) {
     return toolFailure(operation, identity, renders, error);
@@ -126,7 +132,10 @@ function toolFailure(
   error: unknown,
 ) {
   const safe = safeError(error),
-    message = attachmentErrorMessages.get(safe.code),
+    message =
+      operation === "import_source_attachment" && safe.code === "ATTACHMENT_EXPIRED"
+        ? "sourceAttachmentExpired"
+        : attachmentErrorMessages.get(safe.code),
     details = error instanceof AppError ? error.details : undefined,
     quota = localizedStorageQuotaDetails(error, identity.locale),
     structuredError = {

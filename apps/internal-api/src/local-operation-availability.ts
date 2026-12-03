@@ -30,6 +30,7 @@ export const localOperationScopes = {
   probe_document_requirements: "render:create",
   get_render_status: "render:read:own",
   download_render_artifacts: "render:read:own",
+  download_source: "render:read:own",
   cancel_render: "render:read:own",
   delete_render: "render:read:own",
   get_render_diagnostics: "render:read:own",
@@ -70,6 +71,7 @@ export const localOperationScopes = {
 > & Record<string, RenderApiScope | readonly RenderApiScope[] | null>;
 
 const storageOperations = new Set<keyof typeof localOperationScopes>([
+  "download_source",
   "get_project_revision_downloads", "list_project_revision_files", "get_project_revision_file",
   "get_project_revision_diff",
   "get_project_draft", "get_project_draft_file", "open_project_draft",
