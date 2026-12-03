@@ -7567,6 +7567,149 @@ describe("Remote MCP HTTP server", () => {
     ).rejects.toMatchObject({ code: "ARTIFACT_TOO_LARGE", status: 413 });
   });
 
+  it.each([undefined, 1024 * 1024])(
+    "advertises artifact delivery at the inline boundary with output limit %s",
+    async (maxOutputBytes) => {
+      const fixture = await createFixture();
+      const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
+      const { app, oauth } = remoteFixtureServices(
+        fixture.database, fixture.storage, ORIGIN, undefined, maxOutputBytes,
+      );
+      const token = issueAccessToken(oauth);
+      const capabilities = structuredObject(
+        await callTool(app, token, 1, "get_renderer_capabilities", {}),
+        "capabilities",
+      );
+      const limit = maxOutputBytes ?? 16 * 1024 * 1024;
+      expect(capabilities.maxInlineArtifactBytes).toBe(limit);
+      const updateSize = fixture.database.raw.prepare(
+        "UPDATE artifacts SET size=? WHERE job_id=? AND relative_path=?",
+      );
+      updateSize.run(limit, jobId, "previews/page-1.png");
+      updateSize.run(limit + 1, jobId, "result.pdf");
+
+      const response = await callTool(app, token, 2, "get_render_artifacts", { jobId });
+      const job = structuredObject(response, "job");
+      const pdf = fixture.database.artifacts.recordedPdf(jobId);
+      if (!pdf) throw new Error("Missing PDF fixture");
+      const pdfUrl = `${ORIGIN}/app/api/v1/jobs/${jobId}/artifacts/result.pdf?sha256=${pdf.sha256}`;
+      const pdfUri = `latex-renderer://jobs/${jobId}/output.pdf`;
+      const previewUri = `latex-renderer://jobs/${jobId}/preview/1`;
+      expect(job).toMatchObject({
+        artifacts: [
+          {
+            availability: "available", resourceUri: previewUri, size: limit,
+            inlineMaxBytes: limit, expiresAt: job.retentionExpiresAt,
+            deliveryModes: ["mcp_resource", "protected_web_download"],
+          },
+          {
+            availability: "available", resourceUri: pdfUri, size: limit + 1,
+            inlineMaxBytes: limit, expiresAt: job.retentionExpiresAt,
+            deliveryModes: ["protected_web_download"],
+            protectedFallback: { url: pdfUrl, access: "renderer_sign_in" },
+          },
+        ],
+        unavailableArtifacts: [],
+      });
+      expect(response.result.content).toContainEqual(expect.objectContaining({
+        type: "resource_link", uri: previewUri,
+      }));
+      expect(response.result.content).not.toContainEqual(expect.objectContaining({
+        type: "resource_link", uri: pdfUri,
+      }));
+      expect(contentText(response)).toContain(pdfUrl);
+
+      const expiredAt = new Date(Date.now() - 48 * 60 * 60_000).toISOString();
+      fixture.database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+        .run(expiredAt, jobId);
+      const expired = await callTool(app, token, 3, "get_render_artifacts", { jobId });
+      expect(structuredObject(expired, "job")).toMatchObject({
+        artifacts: [],
+        unavailableArtifacts: [
+          { relativePath: "previews/page-1.png", availability: "expired", deliveryModes: [] },
+          { relativePath: "result.pdf", availability: "expired", sha256: pdf.sha256, deliveryModes: [] },
+        ],
+      });
+      expect(contentText(expired)).not.toContain(pdfUrl);
+    },
+  );
+
+  it("reports the PDF expiry when a queued SVG retry crosses its retention deadline", async () => {
+    const fixture = await createFixture();
+    const { app, database, oauth, storage } = fixture;
+    const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
+    const deadline = Date.now() + 2_000;
+    const expiresAt = new Date(deadline).toISOString();
+    const publishedAt = new Date(deadline - 24 * 60 * 60_000).toISOString();
+    const completedAt = new Date(deadline - 1_000).toISOString();
+    const pdf = database.artifacts.recordedPdf(jobId);
+    if (!pdf) throw new Error("Missing PDF fixture");
+    const generation = join(storage, "jobs", jobId, "outputs", "1");
+    await mkdir(generation, { recursive: true });
+    await rename(
+      join(storage, "jobs", jobId, "output", "result.pdf"),
+      join(generation, "result.pdf"),
+    );
+    database.raw.prepare("UPDATE artifacts SET storage_generation=1 WHERE id=?")
+      .run(pdf.id);
+    database.raw.prepare(`
+      UPDATE jobs SET status='failed', completed_at=?, outputs_json='["pdf","svg"]'
+      WHERE id=?
+    `).run(completedAt, jobId);
+    database.raw.prepare(`
+      INSERT INTO job_output_stages (
+        job_id, source_sha256, source_id, entrypoint, project_revision_id,
+        renderer_image, pdf_status, svg_status, pdf_generation, pdf_sha256,
+        synctex_sha256, pdf_completed_at, svg_completed_at
+      )
+      SELECT id, source_sha256, source_id, entrypoint, project_revision_id,
+        ?, 'succeeded', 'failed', 1, ?, ?, ?, ?
+      FROM jobs WHERE id=?
+    `).run(
+      process.env.RENDERER_IMAGE ?? "test-runtime",
+      pdf.sha256,
+      "0".repeat(64),
+      publishedAt,
+      completedAt,
+      jobId,
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(deadline - 1);
+    const token = issueAccessToken(oauth);
+    const retry = await callTool(app, token, 1, "retry_svg_render", {
+      jobId,
+      idempotencyKey: "svg-retry-pdf-retention",
+    });
+    expect(structuredObject(retry, "job")).toMatchObject({
+      status: "queued",
+      finishedAt: null,
+      retentionExpiresAt: expiresAt,
+    });
+    const before = await callTool(app, token, 2, "get_render_artifacts", { jobId });
+    expect(structuredObject(before, "job")).toMatchObject({
+      artifacts: expect.arrayContaining([
+        expect.objectContaining({ relativePath: "result.pdf", availability: "available", expiresAt }),
+      ]) as unknown,
+    });
+    vi.setSystemTime(deadline);
+    const after = await callTool(app, token, 3, "get_render_artifacts", { jobId });
+    expect(structuredObject(after, "job")).toMatchObject({
+      status: "queued",
+      finishedAt: null,
+      retentionExpiresAt: expiresAt,
+      artifacts: [],
+      unavailableArtifacts: expect.arrayContaining([
+        expect.objectContaining({
+          relativePath: "result.pdf",
+          sha256: pdf.sha256,
+          availability: "expired",
+          expiresAt,
+          deliveryModes: [],
+        }),
+      ]) as unknown,
+    });
+  });
+
   it("does not expose another user's artifacts through MCP resources", async () => {
     const fixture = await createFixture(),
       jobIdValue = await seedCompletedRemoteJob(fixture, "succeeded");
@@ -8200,6 +8343,7 @@ function remoteFixtureServices(
   storage: string,
   publicOrigin: string,
   resourceLimits?: Readonly<ResourceLimits>,
+  maxOutputBytes?: number,
 ) {
   const environment = join(storage, "environment");
   const oauth = new RemoteOAuthService(database, publicOrigin, RESOURCE),
@@ -8212,6 +8356,7 @@ function remoteFixtureServices(
       1024 * 1024 * 1024,
       environment,
       resourceLimits,
+      maxOutputBytes,
     ),
     app = createRemoteMcpApp({
       database,

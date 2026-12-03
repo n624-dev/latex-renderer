@@ -62,6 +62,8 @@ export function summarizeRenderJob(
   publicOrigin: string,
 ): RenderJobSummary {
   const stages = database.outputStages.publicState(row.id);
+  const pdfPublished = stages?.pdf.status === "succeeded" &&
+    stages.pdf.completedAt !== null;
   const authoringProfile = database.projects.authoringProfile(
     row.project_revision_id,
   );
@@ -96,7 +98,7 @@ export function summarizeRenderJob(
     startedAt: row.started_at,
     finishedAt: row.completed_at,
     retentionExpiresAt:
-      artifacts.length > 0 || row.completed_at !== null
+      pdfPublished || artifacts.length > 0 || row.completed_at !== null
         ? renderArtifactExpiry(database, row, retentionHours)
         : null,
     exitCode: row.exit_code,
@@ -361,6 +363,16 @@ export function artifactMimeType(type: string): string {
       svg_manifest: "application/json",
     }[type] ?? "application/octet-stream"
   );
+}
+
+export function webArtifactRoute(relativePath: string): string | null {
+  if (/^previews\/page-[0-9]{1,3}\.png$/.test(relativePath)) {
+    const page = previewPage(relativePath);
+    return page !== null && page >= 1 && page <= 100 ? relativePath : null;
+  }
+  if (/^(?:result\.pdf|compile\.log|errors\.json|dependencies\.json|svg\/(?:compile\.log|errors\.json|dependencies\.json|manifest\.json)|svg\/objects\/(?:math|tikz)-[0-9]{6}\.svg)$/.test(relativePath))
+    return `artifacts/${relativePath}`;
+  return null;
 }
 
 export function previewPage(relativePath: string): number | null {
