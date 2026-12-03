@@ -618,6 +618,7 @@ export const english = {
   technicalInformation: "Technical information",
   normalTexUpdates: "Normal automatic updates",
   normalTexRefreshDisabled: "Normal update checks are disabled in Manual mode.",
+  overrideTexSecurityUpdate: "Allow replacing the active signed security fix",
   securityTexUpdates: "Security automatic updates",
   texUpdateMonthly: "Monthly",
   texUpdateManual: "Manual",

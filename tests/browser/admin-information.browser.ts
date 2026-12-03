@@ -1626,6 +1626,13 @@ it("shows the signed fix and enables the security check in Manual mode", async (
   await expect.poll(() => page.locator("#tex-update-policy-form").textContent())
     .toContain(messages("texSecurityUpdateApplied"));
   expect(await page.getByText("LR-1, CVE-2026-12345").isVisible()).toBe(true);
+  const override = page.getByRole("checkbox", { name: messages("overrideTexSecurityUpdate") });
+  expect(await override.isChecked()).toBe(false);
+  await override.check();
+  await page.locator("#tex-apply").click();
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.locator("dl").textContent()).toContain(messages("overrideTexSecurityUpdate"));
+  await page.keyboard.press("Escape");
   await page.getByText(messages("maintenanceActions"), { exact: true }).click();
   expect(await page.getByRole("button", {
     name: messages("checkForSignedTexSecurityAdvisories"),

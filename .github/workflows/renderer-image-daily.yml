@@ -431,7 +431,7 @@ jobs:
     # Wait for every publisher, but do not leave orphan uploads unbounded when
     # a native build, anonymous check or promotion fails. Non-publishing runs
     # never mutate registry retention, and source validation remains mandatory.
-    if: always() && needs.validate-source.result == 'success' && (github.event_name == 'schedule' || inputs.publish == true) && (github.event_name == 'schedule' || inputs.texlive_date == 'latest')
+    if: always() && needs.validate-source.result == 'success' && github.repository == 'n624-dev/latex-renderer' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish == true) && (github.event_name == 'schedule' || inputs.texlive_date == 'latest')
     needs:
       [
         validate-source,
@@ -442,6 +442,9 @@ jobs:
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:
+      group: renderer-base-advisory-retention
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write

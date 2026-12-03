@@ -544,6 +544,7 @@
   "technicalInformation": "技术信息",
   "normalTexUpdates": "常规自动更新",
   "normalTexRefreshDisabled": "手动模式下已禁用常规更新检查。",
+  "overrideTexSecurityUpdate": "允许替换当前已签名的安全修复",
   "securityTexUpdates": "自动安全更新",
   "texUpdateMonthly": "每月",
   "texUpdateManual": "手动",

@@ -777,12 +777,14 @@ const adminBodies: readonly ContractCase[] = [
         ...tex,
         autoUpdate: false,
         selector: { mode: "weekly", value: "2026-W53" },
+        overrideSecurityUpdate: true,
         rebuildIfMissing: false,
       },
     ],
     [
       { ...tex, selector: { mode: "date", value: "2026-01-01" } },
       { ...tex, languages: ["english"] },
+      { ...tex, overrideSecurityUpdate: "true" },
     ],
   ],
   ...["rollback", "revalidate", "cleanup", "refresh"].map(

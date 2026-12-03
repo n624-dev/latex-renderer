@@ -7,7 +7,9 @@ import {
 } from "./ghcr-period-tags.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { setTimeout } from "node:timers/promises";
+import { readAdvisoryHolds } from "./security-advisories.mjs";
 
 const transientCodes = new Set([
   "ECONNRESET",
@@ -37,6 +39,7 @@ export async function runGhcrRetention({
   log = (record) => console.log(JSON.stringify(record)),
   readManifestImpl,
   readPeriodPin,
+  readSecurityHolds = readAdvisoryHolds,
 } = {}) {
   const token = env.GITHUB_TOKEN;
   const owner = env.GHCR_OWNER ?? "n624-dev";
@@ -360,7 +363,35 @@ export async function runGhcrRetention({
     throw new Error("Published Base missing from GHCR inventory; retry retention");
   const periodTags = currentPeriodTags(today);
   const heldDigests = new Set([publicationDigest]);
-  if (repository === baseRepository && readPeriodPin) {
+  const projectBase = repository.toLowerCase() === baseRepository;
+  if (projectBase) {
+    const securityHolds = await readSecurityHolds({
+      now: now.getTime(),
+      directory: tmpdir(),
+      fetchImpl: (url, init) => fetchImpl(url, {
+        ...init,
+        headers: {
+          ...init.headers,
+          ...(url.startsWith("https://api.github.com/") ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: globalThis.AbortSignal.timeout(requestTimeoutMs),
+      }),
+      verify(args) {
+        const result = spawnImpl("gh", args, {
+          env: { ...env, GH_TOKEN: token },
+          encoding: "utf8",
+          timeout: requestTimeoutMs,
+        });
+        if (result.status !== 0) throw new Error("Cannot verify signed advisory retention holds");
+      },
+    });
+    for (const digest of securityHolds) {
+      if (!list.some(({ name }) => name === digest))
+        throw new Error("Held security Base missing from GHCR inventory; retry retention");
+      heldDigests.add(digest);
+    }
+  }
+  if (projectBase && readPeriodPin) {
     for (const tag of periodTags) {
       const digest = await readPeriodPin(tag);
       if (!digest) continue;

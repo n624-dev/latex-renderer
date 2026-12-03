@@ -29,6 +29,7 @@ export const texApplyRequestSchema = z
     selector: selectorSchema,
     languages: z.array(languageSchema).max(100),
     autoUpdate: z.boolean().optional(),
+    overrideSecurityUpdate: z.boolean().optional(),
     rebuildIfMissing: z.boolean().default(true),
     reason: adminMutationReasonSchema,
   })
@@ -390,6 +391,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
         selector: input.selector,
         languages: input.languages,
         ...(input.autoUpdate === undefined ? {} : { autoUpdate: input.autoUpdate }),
+        ...(input.overrideSecurityUpdate === undefined ? {} : { overrideSecurityUpdate: input.overrideSecurityUpdate }),
         rebuildIfMissing: input.rebuildIfMissing,
         reason,
       },

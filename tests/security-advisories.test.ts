@@ -1,10 +1,14 @@
-import { generateKeyPairSync, sign, verify } from "node:crypto";
+import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   advisoryAffects,
+  advisoryHoldBranch,
+  advisoryPublicationBranch,
+  confirmAdvisoryHead,
+  readAdvisoryHolds,
   advisoryIsFresh,
   effectiveAdvisories,
   fetchAdvisoryCatalog,
@@ -22,17 +26,51 @@ const advisory = {
   affected: { digests: [affectedDigest] },
   fixedDigest,
 };
-const catalog = { version: 1, publishedAt: advisory.publishedAt, advisories: [advisory] };
+const sourceCommit = "a".repeat(40);
+const publicationCommit = "b".repeat(40);
+const priorCommit = "c".repeat(40);
+const maxAgeMs = 3 * 86_400_000;
+const catalog = { version: 2, sourceCommit, publishedAt: advisory.publishedAt, advisories: [advisory] };
+const replacement = {
+  ...advisory,
+  id: "LR-2",
+  publishedAt: "2025-01-02T00:00:00.000Z",
+  fixedDigest: `sha256:${"3".repeat(64)}`,
+  supersedes: [advisory.id],
+};
+const supersedingCatalog = { ...catalog, publishedAt: replacement.publishedAt, advisories: [advisory, replacement] };
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const signed = (value: unknown) => {
   const payload = JSON.stringify(value);
   return { payload, bundle: { signature: sign(null, Buffer.from(payload), privateKey).toString("base64") } };
 };
 
+const gitHash = (type: string, bytes: Buffer) =>
+  createHash("sha1").update(`${type} ${bytes.length}\0`).update(bytes).digest();
+
+function head(body: string, commit: string, branch: string) {
+  const tree = gitHash("tree", Buffer.concat([
+    Buffer.from("100644 advisories.json\0"), gitHash("blob", Buffer.from(body)),
+  ])).toString("hex");
+  return Response.json({ name: branch, commit: { sha: commit, commit: { tree: { sha: tree } } } });
+}
+
+function feed(body: string, { commit = publicationCommit, download = body } = {}) {
+  return vi.fn((url: string) => url.startsWith("https://api.github.com/")
+    ? head(body, commit, advisoryPublicationBranch) : new Response(download));
+}
+
 describe("signed advisory catalog", () => {
   let directory: string;
-  beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), "signed-advisory-test-")); });
-  afterEach(async () => { await rm(directory, { recursive: true, force: true }); });
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), "signed-advisory-test-"));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2025-01-02T12:00:00.000Z"));
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    await rm(directory, { recursive: true, force: true });
+  });
 
   const verifier = vi.fn(async (args: string[]) => {
     const artifact = args[2];
@@ -41,6 +79,7 @@ describe("signed advisory catalog", () => {
     expect(args.slice(5)).toEqual([
       "--repo", "n624-dev/latex-renderer",
       "--source-ref", "refs/heads/main",
+      "--source-digest", sourceCommit,
       "--cert-identity", "https://github.com/n624-dev/latex-renderer/.github/workflows/renderer-security-advisories.yml@refs/heads/main",
       "--predicate-type", "https://slsa.dev/provenance/v1", "--deny-self-hosted-runners",
     ]);
@@ -49,37 +88,72 @@ describe("signed advisory catalog", () => {
       throw new Error("Signature verification failed");
   });
 
-  it("checks provenance and verifies exact payload bytes before consuming any advisory", async () => {
-    const fetchImpl = vi.fn(() => Response.json(signed(catalog)));
-    const got = await fetchAdvisoryCatalog({ fetchImpl, verify: verifier, directory, previous: undefined });
-    expect(got).toMatchObject({ catalog, digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) as unknown });
+  const options = () => ({ verify: verifier, directory, maxAgeMs, previous: undefined });
+
+  it("checks provenance and exact payload bytes at the immutable publication commit", async () => {
+    const fetchImpl = feed(JSON.stringify(signed(catalog)));
+    const got = await fetchAdvisoryCatalog({ ...options(), fetchImpl });
+    expect(got).toMatchObject({ catalog, commit: publicationCommit });
     expect(fetchImpl).toHaveBeenCalledWith(
-      "https://raw.githubusercontent.com/n624-dev/latex-renderer/renderer-security-advisories/advisories.json",
+      `https://raw.githubusercontent.com/n624-dev/latex-renderer/${publicationCommit}/advisories.json`,
       { redirect: "error", cache: "no-store" },
     );
     const tampered = { ...signed(catalog), payload: JSON.stringify({ ...catalog, advisories: [] }) };
     await expect(fetchAdvisoryCatalog({
-      fetchImpl: () => Response.json(tampered), verify: verifier, directory, previous: undefined,
+      ...options(), fetchImpl: feed(JSON.stringify(tampered)),
     })).rejects.toThrow("Signature verification failed");
     expect(await readdir(directory)).toEqual([]);
   });
 
-  it("rejects older, rewritten, missing and oversized evidence after a verified catalog", async () => {
-    const options = { verify: verifier, directory };
-    const get = (response: Response, previous: Awaited<ReturnType<typeof fetchAdvisoryCatalog>> = null) =>
-      fetchAdvisoryCatalog({ ...options, previous, fetchImpl: () => response });
-    const missing = () => new Response(null, { status: 404 });
-    await expect(get(missing())).resolves.toBeNull();
-    const accepted = await get(Response.json(signed(catalog)));
-    await expect(get(Response.json(signed(catalog)), accepted)).resolves.toEqual(accepted);
-    await expect(get(missing(), accepted)).rejects.toThrow("unavailable");
-    await expect(get(Response.json(signed({
-      ...catalog, publishedAt: "2024-12-31T00:00:00.000Z", advisories: [],
-    })), accepted)).rejects.toThrow("replayed");
-    await expect(get(Response.json(signed({
-      ...catalog, publishedAt: "2025-01-02T00:00:00.000Z", advisories: [],
+  it("rejects a still-fresh superseded catalog on first use", async () => {
+    const old = JSON.stringify(signed(catalog));
+    const current = JSON.stringify(signed(supersedingCatalog));
+    await expect(fetchAdvisoryCatalog({
+      ...options(), fetchImpl: feed(current, { download: old }),
+    })).rejects.toThrow("bytes do not match the publication commit");
+    const accepted = await fetchAdvisoryCatalog({ ...options(), fetchImpl: feed(current) });
+    expect(effectiveAdvisories(accepted.catalog)).toEqual([replacement]);
+    await expect(confirmAdvisoryHead(accepted, feed(old, { commit: priorCommit }), maxAgeMs))
+      .rejects.toThrow("publication head changed");
+    await expect(confirmAdvisoryHead(accepted, feed(current), maxAgeMs)).resolves.toBeUndefined();
+  });
+
+  it("rejects older, rewritten, missing, stale empty and oversized evidence", async () => {
+    const get = (body: string, previous?: Awaited<ReturnType<typeof fetchAdvisoryCatalog>>) =>
+      fetchAdvisoryCatalog({ ...options(), previous, fetchImpl: feed(body) });
+    const body = JSON.stringify(signed(catalog));
+    const accepted = await get(body);
+    await expect(get(body, accepted)).resolves.toEqual(accepted);
+    await expect(fetchAdvisoryCatalog({
+      ...options(), fetchImpl: () => new Response(null, { status: 404 }),
+    })).rejects.toThrow("unavailable");
+    const empty = JSON.stringify(signed({ ...catalog, publishedAt: "2024-12-31T00:00:00.000Z", advisories: [] }));
+    await expect(get(empty, accepted)).rejects.toThrow("replayed");
+    await expect(get(JSON.stringify(signed({
+      ...catalog, publishedAt: replacement.publishedAt, advisories: [],
     })), accepted)).rejects.toThrow("rewrote");
-    await expect(get(new Response("x".repeat(maxAdvisoryBytes + 1)))).rejects.toThrow("size limit");
+    await expect(get("x".repeat(maxAdvisoryBytes + 1))).rejects.toThrow("size limit");
+    vi.setSystemTime(new Date("2025-01-06T00:00:00.000Z"));
+    await expect(get(empty)).rejects.toThrow("checkpoint is stale");
+    await expect(get(body, accepted)).rejects.toThrow("checkpoint is stale");
+  });
+
+  it("holds a long-lived fix throughout staged publication, supersession and expiry", async () => {
+    const longLived = { ...advisory, expiresAt: "2025-03-31T00:00:00.000Z" };
+    const longReplacement = { ...replacement, expiresAt: longLived.expiresAt };
+    const old = JSON.stringify(signed({ ...catalog, advisories: [longLived] }));
+    const current = JSON.stringify(signed({ ...supersedingCatalog, advisories: [longLived, longReplacement] }));
+    let published = old;
+    const fetchImpl = (url: string) => {
+      if (url.endsWith(advisoryPublicationBranch)) return head(published, priorCommit, advisoryPublicationBranch);
+      if (url.endsWith(advisoryHoldBranch)) return head(current, publicationCommit, advisoryHoldBranch);
+      return new Response(url.includes(publicationCommit) ? current : published);
+    };
+    const get = (date: string) => readAdvisoryHolds({ ...options(), fetchImpl, now: Date.parse(date) });
+    expect(await get("2025-03-15T00:00:00.000Z")).toEqual(new Set([fixedDigest, replacement.fixedDigest]));
+    published = current;
+    expect(await get("2025-03-15T00:00:00.000Z")).toEqual(new Set([replacement.fixedDigest]));
+    expect(await get(longLived.expiresAt)).toEqual(new Set());
   });
 
   it("validates calendar dates, expiration and supersession with snapshot ranges", () => {

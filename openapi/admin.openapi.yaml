@@ -1431,6 +1431,21 @@ components:
         error: { type: [string, "null"] }
         log: { type: string }
         securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
+        securityUpdateOutcomes:
+          type: object
+          required: [pull, validation, activation]
+          properties:
+            pull: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
+            validation: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
+            activation: { $ref: "#/components/schemas/TexSecurityPhaseStatus" }
+        securityOverride:
+          type: object
+          required: [fromDigest, targetDigest, cves, securityUpdateOperationId]
+          properties:
+            fromDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+            targetDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+            cves: { type: array, items: { type: string } }
+            securityUpdateOperationId: { type: string }
     UpdateRelease:
       { type: object, required: [version, installable], properties: { version: { type: string }, installable: { type: boolean } } }
     UpdatePolicy:
@@ -1751,6 +1766,8 @@ components:
         securityAutoUpdateStatus:
           enum: [unconfigured, disabled, awaiting-trusted-evidence, base-unidentified, no-applicable-advisory, advisory-check-failed, security-update-failed, security-update-applied]
         securityCheckedAt: { type: string, format: date-time }
+    TexSecurityPhaseStatus:
+      enum: [pending, running, succeeded, failed, interrupted]
     TexSecurityUpdate:
       type: object
       required: [operationId, advisoryIds, cves, fromDigest, fixedDigest, catalogDigest]
@@ -1761,6 +1778,7 @@ components:
         fromDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
         fixedDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
         catalogDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+        catalogCommit: { type: string, pattern: "^[a-f0-9]{40}$" }
     TexEnvironmentApply:
       type: object
       additionalProperties: false
@@ -1783,6 +1801,9 @@ components:
         autoUpdate:
           type: boolean
           description: Legacy setting. False selects Manual. True selects Daily and requires the latest selector.
+        overrideSecurityUpdate:
+          type: boolean
+          description: Explicitly allow this owner-requested operation to replace the active signed fix.
         rebuildIfMissing:
           type: boolean
           default: true

@@ -544,6 +544,7 @@
   "technicalInformation": "Teknik bilgiler",
   "normalTexUpdates": "Normal otomatik güncellemeler",
   "normalTexRefreshDisabled": "Elle güncelleme modunda olağan güncelleme denetimi kapalıdır.",
+  "overrideTexSecurityUpdate": "Etkin imzalı güvenlik düzeltmesinin değiştirilmesine izin ver",
   "securityTexUpdates": "Otomatik güvenlik güncellemeleri",
   "texUpdateMonthly": "Aylık",
   "texUpdateManual": "Elle",

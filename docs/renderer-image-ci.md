@@ -98,8 +98,11 @@ the applied selector, Base digest and update reason.
 
 After a fixed Base passes the existing native publication checks and a
 maintainer confirms remediation of each listed CVE on amd64 and arm64, dispatch
-`renderer-security-advisories` on `main` with the reviewed JSON array. Each
-entry has the following fields.
+`renderer-security-advisories` on `main` after merging a PR that updates
+`deploy/advisories/catalog.json`. Dispatch accepts the ID of a committed
+catalog in that directory, with `catalog` as the default. The daily checkpoint
+uses the default catalog, so it must include every published entry. Each entry
+has the following fields.
 
 | Field | Meaning |
 | --- | --- |
@@ -115,25 +118,37 @@ and use a common fixed digest when several advisories affect the same Base.
 For each active fix, CI confirms the public GHCR digest has an amd64/arm64
 index and validates each platform's Base provenance.
 The dedicated workflow signs the catalog with GitHub Artifact Attestations and
-publishes the exact JSON payload and its bundle in one file on the
-`renderer-security-advisories` branch. This workflow runs independently of daily
-publication and keeps existing Base tags.
+binds it to the reviewed `main` commit. Before publishing the exact payload
+and its bundle on the `renderer-security-advisories` branch, the workflow stages
+the signed catalog on `renderer-security-advisory-holds`. Registry maintenance
+shares the publication job's concurrency group. It retains the fixed index
+and its platform manifests through expiry or published supersession, including
+when the index loses its Daily tag. Require PR review on `main` and restrict
+updates and deletion of the publication and hold branches to the publisher.
 
 The hourly refresh (also available in Admin and `n624-latex admin tex refresh`)
 checks the advisory catalog when security updates are enabled, including in
-Manual mode. It pins verification to the project workflow on `main` and rejects
-catalogs older than the last verified publication. For a matching advisory,
-the manager confirms the configured Runtime's Base and pulls the signed fixed
-digest directly. It checks expiry again before switching to the validated local
-Runtime. Failed checks or activation stop that refresh. Before the first
-catalog is published, a missing catalog reports `awaiting-trusted-evidence` and
-the normal schedule can proceed. The normal path skips candidates known to be
-affected by the last verified catalog, even after the corresponding fix offer
-expires.
+Manual mode. It resolves the publication head through GitHub's API, verifies
+the catalog bytes at that immutable commit and checks the signed checkpoint's
+age. Set `IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS` to change the default 72-hour
+limit. The manager rejects checkpoints older than its last accepted one,
+verifies the configured Runtime, live consumers and Base before determining
+applicability, and reconfirms the publication head before activation. Missing
+evidence, an unidentified Base, or failed verification stops the refresh.
+Publish the initial checkpoint and set up a managed Runtime before enabling
+security refresh on a legacy installation.
+
+Once a signed fix is installed, a normal refresh can replace it only with a
+digest that has current signed evidence for all installed CVE requirements.
+An owner can explicitly override the fix in Admin or with
+`n624-latex admin tex apply --override-security-update`. An owner-requested
+rollback also records the override when it switches to an earlier Base.
 
 `n624-latex admin tex status` and Admin show the last check and active fix.
 `n624-latex admin tex operation <id>` includes the advisory IDs, CVEs, previous
-and fixed Base digests, and signed catalog digest for a verified update attempt.
+and fixed Base digests, signed catalog commit and digest, and separate pull,
+validation and activation outcomes. The manager persists the authorization
+before attempting the pull.
 
 ## Base validation
 

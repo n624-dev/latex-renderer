@@ -544,6 +544,7 @@
   "technicalInformation": "기술 정보",
   "normalTexUpdates": "일반 자동 업데이트",
   "normalTexRefreshDisabled": "수동 모드에서는 일반 업데이트 확인이 비활성화됩니다.",
+  "overrideTexSecurityUpdate": "적용 중인 서명된 보안 수정 교체 허용",
   "securityTexUpdates": "자동 보안 업데이트",
   "texUpdateMonthly": "매월",
   "texUpdateManual": "수동",

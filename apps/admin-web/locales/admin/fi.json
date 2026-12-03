@@ -543,6 +543,7 @@
   "technicalInformation": "Tekniset tiedot",
   "normalTexUpdates": "Tavalliset automaattiset päivitykset",
   "normalTexRefreshDisabled": "Tavallisten päivitysten tarkistus on poissa käytöstä manuaalisessa tilassa.",
+  "overrideTexSecurityUpdate": "Salli käytössä olevan allekirjoitetun tietoturvakorjauksen korvaaminen",
   "securityTexUpdates": "Automaattiset tietoturvapäivitykset",
   "texUpdateMonthly": "Kuukausittain",
   "texUpdateManual": "Manuaalinen",

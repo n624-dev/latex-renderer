@@ -6,8 +6,11 @@ import { isDeepStrictEqual } from "node:util";
 const project = "n624-dev/latex-renderer";
 const sourceRef = "refs/heads/main";
 const workflow = ".github/workflows/renderer-security-advisories.yml";
-const feedUrl = `https://raw.githubusercontent.com/${project}/renderer-security-advisories/advisories.json`;
+export const advisoryPublicationBranch = "renderer-security-advisories";
+export const advisoryHoldBranch = "renderer-security-advisory-holds";
+export const advisoryFilename = "advisories.json";
 export const maxAdvisoryBytes = 512 * 1024;
+const commitPattern = /^[a-f0-9]{40}$/;
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const idPattern = /^[A-Z0-9][A-Z0-9-]{0,63}$/;
 const cvePattern = /^CVE-\d{4}-\d{4,}$/;
@@ -42,7 +45,9 @@ export function parseAdvisoryCatalog(contents, now = Date.now()) {
   const catalog = JSON.parse(contents);
   const published = timestamp(catalog?.publishedAt);
   requireValid(
-    catalog?.version === 1 && published <= now &&
+    (catalog?.version === 1 ||
+      (catalog?.version === 2 && matches(commitPattern, catalog.sourceCommit))) &&
+    published <= now &&
     Array.isArray(catalog.advisories) && catalog.advisories.length <= 256,
     "Invalid advisory catalog or publication time",
   );
@@ -101,14 +106,15 @@ export function advisoryAffects(entry, base) {
   if (base.digest === entry.fixedDigest) return false;
   if (entry.affected.digests) return entry.affected.digests.includes(base.digest);
   const { from, through } = entry.affected.snapshotRange;
-  return date(base.snapshotDate) && base.snapshotDate >= from && base.snapshotDate <= through;
+  requireValid(date(base.snapshotDate), "Cannot evaluate a signed advisory without a valid Base snapshot date");
+  return base.snapshotDate >= from && base.snapshotDate <= through;
 }
 
 export function advisoryIsFresh(entry, now = Date.now()) {
   return timestamp(entry.publishedAt) <= now && now < timestamp(entry.expiresAt);
 }
 
-export async function verifyAdvisoryEnvelope(contents, directory, verify) {
+export async function verifyAdvisoryEnvelope(contents, directory, verify, { allowLegacy = false } = {}) {
   requireValid(Buffer.byteLength(contents) <= maxAdvisoryBytes, "Advisory catalog exceeds the size limit");
   const { payload, bundle } = JSON.parse(contents);
   requireValid(
@@ -116,6 +122,8 @@ export async function verifyAdvisoryEnvelope(contents, directory, verify) {
     bundle && typeof bundle === "object" && !Array.isArray(bundle),
     "Invalid signed advisory envelope",
   );
+  const catalog = parseAdvisoryCatalog(payload);
+  requireValid(catalog.version === 2 || allowLegacy, "Advisory catalog is missing its reviewed source commit");
   const stage = await mkdtemp(join(directory, "advisories-"));
   try {
     const artifact = join(stage, "catalog.json");
@@ -125,12 +133,13 @@ export async function verifyAdvisoryEnvelope(contents, directory, verify) {
     await verify([
       "attestation", "verify", artifact, "--bundle", proof,
       "--repo", project, "--source-ref", sourceRef,
+      ...(catalog.version === 2 ? ["--source-digest", catalog.sourceCommit] : []),
       "--cert-identity", `https://github.com/${project}/${workflow}@${sourceRef}`,
       "--predicate-type", "https://slsa.dev/provenance/v1",
       "--deny-self-hosted-runners",
     ], stage);
     return {
-      catalog: parseAdvisoryCatalog(payload),
+      catalog,
       digest: `sha256:${createHash("sha256").update(payload).digest("hex")}`,
     };
   } finally {
@@ -138,12 +147,7 @@ export async function verifyAdvisoryEnvelope(contents, directory, verify) {
   }
 }
 
-export async function fetchAdvisoryCatalog({ fetchImpl, verify, directory, previous }) {
-  const response = await fetchImpl(feedUrl, { redirect: "error", cache: "no-store" });
-  if (response.status === 404 && !previous) {
-    await response.body?.cancel();
-    return null;
-  }
+async function readResponse(response) {
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new Error(`Advisory catalog unavailable (HTTP ${response.status})`);
@@ -155,12 +159,91 @@ export async function fetchAdvisoryCatalog({ fetchImpl, verify, directory, previ
     requireValid(bytes <= maxAdvisoryBytes, "Advisory catalog exceeds the size limit");
     chunks.push(chunk);
   }
-  const verified = await verifyAdvisoryEnvelope(Buffer.concat(chunks), directory, verify);
+  return Buffer.concat(chunks);
+}
+
+async function resolveHead(fetchImpl, branch, allowMissing) {
+  const response = await fetchImpl(`https://api.github.com/repos/${project}/branches/${branch}`, {
+    redirect: "error",
+    cache: "no-store",
+    headers: { Accept: "application/vnd.github+json", "Cache-Control": "no-cache" },
+  });
+  if (response.status === 404 && allowMissing) {
+    await response.body?.cancel();
+    return null;
+  }
+  const head = JSON.parse(await readResponse(response));
+  const commit = head?.commit?.sha;
+  const tree = head?.commit?.commit?.tree?.sha;
+  requireValid(head?.name === branch && matches(commitPattern, commit) &&
+    matches(commitPattern, tree), "Invalid advisory publication head");
+  return { commit, tree };
+}
+
+function gitObjectHash(type, bytes) {
+  return createHash("sha1").update(`${type} ${bytes.length}\0`).update(bytes).digest();
+}
+
+async function readHeadCatalog({ fetchImpl, verify, directory, branch, allowMissing, allowLegacy }) {
+  const head = await resolveHead(fetchImpl, branch, allowMissing);
+  if (!head) return null;
+  const contents = await readResponse(await fetchImpl(
+    `https://raw.githubusercontent.com/${project}/${head.commit}/${advisoryFilename}`,
+    { redirect: "error", cache: "no-store" },
+  ));
+  // The publisher creates a single-file Git tree. Verify the downloaded bytes
+  // against that tree even on the first refresh, before trusting the checkpoint.
+  const tree = Buffer.concat([
+    Buffer.from(`100644 ${advisoryFilename}\0`), gitObjectHash("blob", contents),
+  ]);
+  requireValid(gitObjectHash("tree", tree).toString("hex") === head.tree,
+    "Advisory catalog bytes do not match the publication commit");
+  return { ...await verifyAdvisoryEnvelope(contents, directory, verify, { allowLegacy }), ...head };
+}
+
+function requireFreshCheckpoint(catalog, maxAgeMs, now) {
+  const published = timestamp(catalog.publishedAt);
+  requireValid(published <= now && now - published <= maxAgeMs, "Signed advisory checkpoint is stale");
+}
+
+export async function fetchAdvisoryCatalog({ fetchImpl, verify, directory, previous, maxAgeMs }) {
+  const verified = await readHeadCatalog({
+    fetchImpl, verify, directory, branch: advisoryPublicationBranch,
+  });
+  if (!verified) throw new Error("Advisory publication head is unavailable");
   validateAdvisoryProgress(previous?.catalog, verified.catalog);
   requireValid(
     !previous || previous.catalog.publishedAt !== verified.catalog.publishedAt ||
       previous.digest === verified.digest,
     "The advisory catalog changed without a new publication time",
   );
+  requireFreshCheckpoint(verified.catalog, maxAgeMs, Date.now());
   return verified;
+}
+
+export async function confirmAdvisoryHead(verified, fetchImpl, maxAgeMs) {
+  const current = await resolveHead(fetchImpl, advisoryPublicationBranch);
+  requireValid(current.commit === verified.commit && current.tree === verified.tree,
+    "Advisory publication head changed during refresh");
+  requireFreshCheckpoint(verified.catalog, maxAgeMs, Date.now());
+}
+
+export function advisoryHoldDigests(catalog, now = Date.now()) {
+  return [...new Set(effectiveAdvisories(catalog)
+    .filter((entry) => advisoryIsFresh(entry, now))
+    .map((entry) => entry.fixedDigest))];
+}
+
+export async function readAdvisoryHolds({ fetchImpl, verify, directory, now }) {
+  const read = (branch) => readHeadCatalog({
+    fetchImpl, verify, directory, branch, allowMissing: true, allowLegacy: true,
+  });
+  const published = await read(advisoryPublicationBranch);
+  const staged = await read(advisoryHoldBranch);
+  // Keep published holds until supersession is public, including when a
+  // publish failed after staging its replacement.
+  return new Set([
+    ...advisoryHoldDigests(published?.catalog, now),
+    ...advisoryHoldDigests(staged?.catalog, now),
+  ]);
 }

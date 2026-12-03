@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { runGhcrRetention } from "../deploy/scripts/ghcr-retention.mjs";
+import { advisoryHoldDigests, parseAdvisoryCatalog } from "../deploy/scripts/security-advisories.mjs";
 
 const digest = (id: number) => `sha256:${id.toString(16).padStart(64, "0")}`;
 const manifest = {
@@ -90,6 +91,7 @@ function fixture(
     fetchImpl,
     spawnImpl,
     readManifestImpl,
+    readSecurityHolds: () => Promise.resolve(new Set<string>()),
     sleep,
     log,
   };
@@ -625,6 +627,46 @@ describe("verified GHCR retention", () => {
       deletedUntaggedVersions: 1,
     });
     expect(f.readManifestImpl).toHaveBeenCalledTimes(2);
+  });
+  it("keeps a signed long-lived daily Base and both platform manifests until expiry", async () => {
+    const expiry = "2026-10-28T00:00:00.000Z";
+    const catalog: unknown = parseAdvisoryCatalog(JSON.stringify({
+      version: 2, sourceCommit: "a".repeat(40),
+      publishedAt: "2026-08-01T00:00:00.000Z",
+      advisories: [{
+        id: "LR-LONG-LIVED", cves: ["CVE-2026-12345"],
+        affected: { digests: [digest(7)] }, fixedDigest: digest(2),
+        publishedAt: "2026-08-01T00:00:00.000Z", expiresAt: expiry,
+      }],
+    }));
+    const f = fixture({
+      list: [version(1, ["latest"]), version(2, ["2026-08-01"]), version(3, []), version(4, []), version(5, [])],
+    });
+    f.readManifestImpl.mockImplementation((ref) => Promise.resolve(ref === digest(2) ? {
+      schemaVersion: 2,
+      mediaType: "application/vnd.oci.image.index.v1+json",
+      manifests: [{ digest: digest(3) }, { digest: digest(4) }],
+    } : manifest));
+    const config = {
+      ...f.config,
+      env: { ...f.config.env, GHCR_OWNER: "N624-DEV" },
+      readSecurityHolds: ({ now }: { now: number }) =>
+        Promise.resolve(new Set<string>(advisoryHoldDigests(catalog, now))),
+    };
+    expect(await runGhcrRetention(config)).toMatchObject({ deletedVersions: 1 });
+    expect(f.list.map(({ id }) => id)).toEqual([1, 2, 3, 4]);
+    expect(await runGhcrRetention({ ...config, now: new Date(expiry) }))
+      .toMatchObject({ deletedVersions: 3 });
+    expect(f.list.map(({ id }) => id)).toEqual([1]);
+  });
+
+  it("stops deletion when signed retention holds cannot be verified", async () => {
+    const f = fixture();
+    await expect(runGhcrRetention({
+      ...f.config,
+      readSecurityHolds: () => Promise.reject(new Error("Cannot verify signed advisory retention holds")),
+    })).rejects.toThrow("Cannot verify signed advisory retention holds");
+    expect(deleteCalls(f)).toEqual([]);
   });
   it("preserves untagged index children transitively", async () => {
     const f = fixture({

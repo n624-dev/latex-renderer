@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { readReviewedAdvisories, verifyFixedBases } from "../deploy/ci/publish-renderer-advisories.mjs";
 import {
   basePlatforms,
   nativeBaseDigest,
@@ -120,6 +121,36 @@ function fixture() {
     manifest,
   };
 }
+
+describe("advisory publication", () => {
+  it("reads advisory claims only from the selected regular file at the reviewed commit", () => {
+    const path = "deploy/advisories/catalog.json";
+    const git = vi.fn((command: string) => command === "ls-tree"
+      ? `100644 blob ${"a".repeat(40)}\t${path}` : '[{"id":"LR-REVIEWED"}]');
+    expect(readReviewedAdvisories("catalog", pin.commit, git)).toEqual([{ id: "LR-REVIEWED" }]);
+    expect(git.mock.calls).toEqual([
+      ["ls-tree", pin.commit, "--", path], ["show", `${pin.commit}:${path}`],
+    ]);
+    expect(() => readReviewedAdvisories("../other", pin.commit, git)).toThrow("catalog ID");
+    git.mockReturnValue(`120000 blob ${"a".repeat(40)}\t${path}`);
+    expect(() => readReviewedAdvisories("catalog", pin.commit, git)).toThrow("committed regular file");
+  });
+
+  it("checks both platform manifests before offering a long-lived fix", async () => {
+    const { documents, registry } = fixture();
+    const bytes = publicationIndex(receipts(), pin);
+    const fixedDigest = hash(bytes);
+    documents.set(fixedDigest, bytes);
+    const catalog = { advisories: [{
+      fixedDigest, publishedAt: "2026-10-15T00:00:00.000Z", expiresAt: "2027-01-12T00:00:00.000Z",
+    }] };
+    const now = Date.parse("2026-12-01T00:00:00.000Z");
+    await expect(verifyFixedBases(catalog, registry, now)).resolves.toBeUndefined();
+    expect(registry.config).toHaveBeenCalledTimes(2);
+    documents.delete(receipt("arm64").manifest.digest);
+    await expect(verifyFixedBases(catalog, registry, now)).rejects.toThrow("Published native Base is missing");
+  });
+});
 
 function pinApiFixture() {
   const root = "https://api.github.com/repos/n624-dev/latex-renderer/git/";

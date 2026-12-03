@@ -276,7 +276,7 @@ const cases: Record<string, Case | null> = {
     "/tex-environment/apply",
     "/tex-environment/operations",
     texResult,
-    `--image latest --clear-languages --auto-update off ${reason}`,
+    `--image latest --clear-languages --auto-update off --override-security-update ${reason}`,
   ),
   "tex rollback": operation(
     "/tex-environment/rollback",
@@ -531,7 +531,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       if (path === "tex apply")
         expect(texBodies.splice(0)).toEqual([{
           selector: { mode: "latest", value: null }, languages: [], autoUpdate: false,
-          rebuildIfMissing: true, reason: "Maintenance",
+          overrideSecurityUpdate: true, rebuildIfMissing: true, reason: "Maintenance",
         }]);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(password);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(loginKey);

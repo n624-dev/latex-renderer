@@ -461,6 +461,7 @@ describe("admin route contract", () => {
       selector: { mode: "latest" },
       languages: [],
       autoUpdate: false,
+      overrideSecurityUpdate: true,
       reason: "  refresh runtime  ",
     });
     await conform("POST /tex-environment/apply", await applyTex(), 202);
@@ -471,6 +472,7 @@ describe("admin route contract", () => {
       selector: { mode: "latest" },
       languages: [],
       autoUpdate: false,
+      overrideSecurityUpdate: true,
       rebuildIfMissing: true,
     });
     expect(authenticate).toHaveBeenCalledWith(
@@ -479,7 +481,7 @@ describe("admin route contract", () => {
     );
     expect(audits.at(-1)).toMatchObject({
       action: "tex_environment.apply_requested",
-      metadata: { reason: "refresh runtime" },
+      metadata: { reason: "refresh runtime", overrideSecurityUpdate: true },
     });
 
     const imagePolicyPath = "/tex-environment/update-policy";

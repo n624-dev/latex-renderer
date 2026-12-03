@@ -857,6 +857,7 @@ tex
     humanText("selectZeroOptionalLanguageCollections"),
   )
   .option("--auto-update <on|off>", "use on with latest for Daily, or off for Manual")
+  .option("--override-security-update", "allow replacing the active signed TeX Live fix")
   .option(
     "--rebuild-if-missing <on|off>",
     humanText("rebuildAnUnavailableDatedImageLocally"),
@@ -871,6 +872,7 @@ tex
       allLanguages?: boolean;
       clearLanguages?: boolean;
       autoUpdate?: string;
+      overrideSecurityUpdate?: boolean;
       rebuildIfMissing: string;
       reason: string;
     }) => {
@@ -908,6 +910,7 @@ tex
         ...(o.autoUpdate === undefined ? {} : {
           autoUpdate: parseOnOff(o.autoUpdate, "auto-update"),
         }),
+        ...(o.overrideSecurityUpdate ? { overrideSecurityUpdate: true } : {}),
         rebuildIfMissing: parseOnOff(o.rebuildIfMissing, "rebuild-if-missing"),
         reason: o.reason,
       });

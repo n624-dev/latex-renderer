@@ -544,6 +544,7 @@
   "technicalInformation": "Technische informatie",
   "normalTexUpdates": "Reguliere automatische updates",
   "normalTexRefreshDisabled": "In de handmatige modus is controle op normale updates uitgeschakeld.",
+  "overrideTexSecurityUpdate": "Toestaan dat de actieve ondertekende beveiligingsoplossing wordt vervangen",
   "securityTexUpdates": "Automatische beveiligingsupdates",
   "texUpdateMonthly": "Maandelijks",
   "texUpdateManual": "Handmatig",

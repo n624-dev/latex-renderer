@@ -186,6 +186,10 @@ async function texEnvironment(){
           <input id="tex-rebuild-missing" type="checkbox" checked>
           <span>${esc(adminMessage("buildOnThisServerIfNo"))}</span>
         </label>
+        ${owner && securityUpdate ? `<label class="check">
+          <input id="tex-override-security-update" type="checkbox">
+          <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span>
+        </label>` : ""}
         <p class="notice warning wide">${esc(adminMessage("buildingTheEnvironmentCanTakeTens"))}</p>
       </form>`)+
     section(adminMessage("updatePolicy"), policyForm)+
@@ -247,7 +251,8 @@ async function texEnvironment(){
   requireElement<HTMLButtonElement>(document,'#tex-country-clear').onclick=adminAction(async()=>{await request('/tex-environment/country',{method:'POST',...jsonBody({country:null})});ok.textContent=adminMessage("countryOverrideRemoved");await texEnvironment()});
   requireElement<HTMLButtonElement>(document, "#tex-apply").onclick = () => {
     try {
-      const input = collectTexApply();
+      const override = document.querySelector<HTMLInputElement>("#tex-override-security-update")?.checked;
+      const input = { ...collectTexApply(), ...(override ? { overrideSecurityUpdate: true } : {}) };
       const details: Array<[string, string]> = [
         [adminMessage("version"), texSelectorDisplay(input.selector)],
         [adminMessage("language"), input.languages.join(", ") || adminMessage("none")],
@@ -258,6 +263,7 @@ async function texEnvironment(){
         adminMessage("buildImagesForUnpublishedDates"),
         adminMessage(input.rebuildIfMissing ? "allow" : "doNotAllow"),
       ]);
+      if (override) details.push([adminMessage("overrideTexSecurityUpdate"), adminMessage("allow")]);
       confirmDialog({
         title: adminMessage("changeTexEnvironment"),
         description: adminMessage("buildAndVerifyTheEnvironmentUsing"),

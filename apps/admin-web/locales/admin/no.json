@@ -544,6 +544,7 @@
   "technicalInformation": "Teknisk informasjon",
   "normalTexUpdates": "Vanlige automatiske oppdateringer",
   "normalTexRefreshDisabled": "Søk etter vanlige oppdateringer er deaktivert i manuell modus.",
+  "overrideTexSecurityUpdate": "Tillat å erstatte den aktive signerte sikkerhetsrettelsen",
   "securityTexUpdates": "Automatiske sikkerhetsoppdateringer",
   "texUpdateMonthly": "Månedlig",
   "texUpdateManual": "Manuelt",

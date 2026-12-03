@@ -1,25 +1,27 @@
 name: renderer-security-advisories
 
 on:
+  schedule:
+    - cron: "47 6 * * *"
   workflow_dispatch:
     inputs:
-      advisories:
-        description: "Reviewed JSON advisory array, including previously published entries"
+      catalog_id:
+        description: "Reviewed catalog ID in deploy/advisories/ (without .json)"
         required: true
+        default: catalog
         type: string
 
 permissions:
   contents: read
-
-concurrency:
-  group: renderer-security-advisories
-  cancel-in-progress: false
 
 jobs:
   publish:
     if: github.repository == 'n624-dev/latex-renderer' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    concurrency:
+      group: renderer-base-advisory-retention
+      cancel-in-progress: false
     permissions:
       contents: write
       attestations: write
@@ -31,7 +33,8 @@ jobs:
           node-version: "26.13.0"
       - name: Validate catalog and public fixed Base indexes
         env:
-          ADVISORIES: ${{ inputs.advisories }}
+          ADVISORY_CATALOG_ID: ${{ inputs.catalog_id || 'catalog' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -m 0700 "$RUNNER_TEMP/renderer-advisories"
           node deploy/ci/publish-renderer-advisories.mjs prepare "$RUNNER_TEMP/renderer-advisories"
@@ -43,4 +46,5 @@ jobs:
       - name: Verify and publish catalog and bundle together
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
         run: node deploy/ci/publish-renderer-advisories.mjs publish "$RUNNER_TEMP/renderer-advisories" "$BUNDLE"

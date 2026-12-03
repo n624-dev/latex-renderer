@@ -544,6 +544,7 @@
   "technicalInformation": "Technische Informationen",
   "normalTexUpdates": "Reguläre automatische Updates",
   "normalTexRefreshDisabled": "Im manuellen Modus ist die Suche nach regulären Updates deaktiviert.",
+  "overrideTexSecurityUpdate": "Ersetzen der aktiven signierten Sicherheitskorrektur zulassen",
   "securityTexUpdates": "Automatische Sicherheitsupdates",
   "texUpdateMonthly": "Monatlich",
   "texUpdateManual": "Manuell",
