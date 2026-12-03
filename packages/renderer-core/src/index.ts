@@ -58,6 +58,7 @@ export {
   readRenderJobManifest,
   resourceUri,
   summarizeRenderJob,
+  webArtifactRoute,
   type RenderJobSummary,
 } from "./render-job-metadata.js";
 export { retryRenderJob } from "./retry-render.js";
