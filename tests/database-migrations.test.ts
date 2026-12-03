@@ -186,7 +186,7 @@ describe("migration 042 timestamp cutoff", () => {
   });
 });
 
-it("upgrades schema 042 without changing Source reuse or Job retention", () => {
+it.each([42, 43])("upgrades schema %s without changing Source reuse or Job retention", (previous) => {
   const db = new RendererDatabase(":memory:");
   try {
     seedPreRetentionJob(db.raw);
@@ -203,18 +203,24 @@ it("upgrades schema 042 without changing Source reuse or Job retention", () => {
       id: "project_legacy", ownerUserId: "user_owner", displayName: "Project", timestamp,
     });
     db.raw.exec(migrationSql(42));
+    if (previous === 43) db.raw.exec(migrationSql(43));
     const prior = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
-    expect(prior.at(-1)).toMatchObject({ version: 42 });
+    expect(prior.at(-1)).toMatchObject({ version: previous });
 
     db.migrate();
     const versions = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
-    expect(versions.slice(0, -1)).toEqual(prior);
-    expect(versions.at(-1)).toMatchObject({ version: 43 });
+    expect(versions.slice(0, prior.length)).toEqual(prior);
+    expect(versions.slice(prior.length).map(({ version }) => version))
+      .toEqual(previous === 42 ? [43, 44] : [44]);
     expect(db.raw.prepare("SELECT final_selection_revision FROM projects WHERE id='project_legacy'").get())
       .toEqual({ final_selection_revision: null });
     expect(db.raw.prepare("SELECT project_id FROM project_final_versions").all()).toEqual([]);
     expect(db.raw.prepare("SELECT project_id FROM project_final_version_artifacts").all()).toEqual([]);
     expect(db.jobs.get("job_legacy")?.artifact_retention_hours).toBe(24);
+    expect(db.raw.prepare(`SELECT log_retention_hours,draft_retention_policy_revision
+      FROM jobs WHERE id='job_legacy'`).get()).toEqual({
+      log_retention_hours: null, draft_retention_policy_revision: 0,
+    });
     expect(db.sources.findReady("user_owner", sha256, 1, timestamp, {
       oneOffDownload: true, allowUnknownLegacyOrigin: true,
     })).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 1 });

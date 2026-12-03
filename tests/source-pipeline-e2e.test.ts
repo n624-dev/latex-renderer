@@ -17,7 +17,10 @@ import {
   ProjectDraftOperations,
   type DraftUpdate,
   ProjectOperations,
+  RendererDatabase,
 } from "@latex-renderer/database";
+import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import type { AdminDependencies } from "../apps/admin-api/src/types.js";
 import { defined } from "./helpers/assert-defined.js";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -32,7 +35,7 @@ import {
   documentRequirementsInventoryMaxBytes,
 } from "../deploy/scripts/document-requirements-inventory.mjs";
 import { diagnosticWriter } from "../deploy/scripts/service-diagnostics.mjs";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as docker from "../apps/renderer-worker/src/docker.js";
 import {
   downloadJobArtifacts,
@@ -56,6 +59,51 @@ import {
 } from "../apps/renderer-worker/src/memory-plan.js";
 
 describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined ? "deterministic renderer, NOT TeX" : "real TeX container"})`, () => {
+  it("picks up Admin retention updates and resets for new jobs without restarting admission", async () => {
+    vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "48");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const f = await sourcePipelineFixture();
+    onTestFinished(f.close);
+    const adminDatabase = new RendererDatabase(f.config.databasePath);
+    onTestFinished(() => adminDatabase.close());
+    const system = new AdminSystemService({
+      database: adminDatabase,
+    } as AdminDependencies);
+    const actor = {
+      type: "user",
+      id: "operator",
+      userId: "operator",
+      role: "admin",
+    } as const;
+    const key = "artifact_retention_hours";
+    const source = await f.renders.createSource(
+      { userId: "pipeline_user", scopes: ["mcp:render", "mcp:read"] },
+      [{ path: "main.tex", text: pipelineDocument() }],
+    );
+    const admitJobs = async () => {
+      const upload = await f.client.createTicket(1, "a".repeat(64), randomUUID());
+      const ready = await f.sibling.createSourceJob(
+        source.id,
+        "main.tex",
+        randomUUID(),
+      );
+      return [upload.jobId, ready.jobId];
+    };
+    const before = await admitJobs();
+    system.updateConfig(actor, { key, value: 12, reason: "Shorten result retention" });
+    const after = await admitJobs();
+    system.resetConfig(actor, { key, reason: "Restore host retention" });
+    const reset = await admitJobs();
+
+    const recorded = (ids: string[]) =>
+      ids.map((id) => defined(f.database.jobs.get(id)).artifact_retention_hours);
+    expect(recorded(before)).toEqual([48, 48]);
+    expect(recorded(after)).toEqual([12, 12]);
+    expect(recorded(reset)).toEqual([48, 48]);
+  });
+
   it.skipIf(realPipelineImage !== undefined)(
     "reports Runtime timings and missing samples for the published PDF and each SVG attempt",
     async () => {

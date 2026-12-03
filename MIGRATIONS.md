@@ -310,6 +310,18 @@ after a verified backup and migration preflight. Verify schema 43 after
 startup. Downgrading requires the matching pre-upgrade database and storage
 recovery point.
 
+## Migration 044: Admin retention overrides
+
+Adds nullable Job fields for log retention, Draft generation and byte
+thresholds, and Job history retention. New Draft Jobs record their admission
+policy revision and store their lifetime in the existing artifact retention
+field. Existing Jobs start at revision zero and keep their recorded settings
+or legacy host defaults. An artifact download lease index supports scheduled
+log and preview cleanup.
+
+Deploy the Admin API, renderer and cleanup together after migration. Verify
+schema 44 after startup. Downgrading requires the pre-update recovery point.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

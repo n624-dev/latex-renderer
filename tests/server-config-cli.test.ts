@@ -63,6 +63,17 @@ afterEach(async () => {
 });
 
 describe("shared typed setup settings", () => {
+  it("displays a stored Draft override capped by the default artifact lifetime", () => {
+    const review = initialServerSetupDefaults();
+    expect(setupSettingsView(review, { DRAFT_PREVIEW_RETENTION_HOURS: 72 }, [])).toContainEqual(
+      expect.objectContaining({
+        name: "operator.draftPreviewRetentionHours",
+        override: 72,
+        effective: 24,
+      }),
+    );
+  });
+
   it("validates idle inputs with the runtime defaults and Compact constraints", () => {
     expect(validateServerIdleReview({})).toEqual({
       httpEnabled: true,
@@ -259,10 +270,11 @@ describe("shared typed setup settings", () => {
     const path = join(await directory(), "renderer.sqlite3");
     const database = new DatabaseSync(path);
     database.exec(`CREATE TABLE system_settings(key TEXT, value_json TEXT);
-      INSERT INTO system_settings VALUES ('max_queue_length', '25'), ('max_user_storage_bytes', '512');`);
+      INSERT INTO system_settings VALUES ('max_queue_length', '25'), ('max_user_storage_bytes', '512'), ('draft_preview_keep_generations', '0');`);
     database.close();
     const limits = { maxQueueLength: 100, maxUserStorageBytes: 1024 };
     await expect(readSetupRuntimeOverrides(limits, path)).resolves.toEqual({
+      DRAFT_PREVIEW_KEEP_GENERATIONS: 0,
       MAX_QUEUE_LENGTH: resolveRuntimeSetting("max_queue_length", limits, {
         value_json: "25",
       }).value,

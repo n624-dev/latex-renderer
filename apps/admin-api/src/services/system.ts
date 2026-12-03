@@ -3,9 +3,13 @@ import type { MaintenanceMode } from "@latex-renderer/contracts";
 import { isWorkerHeartbeatFresh } from "../../../../deploy/scripts/worker-health.mjs";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import {
+  draftRetentionPolicyRevisionKey,
+  resolveSettingDefinition,
   runtimeSettingDefinitions,
   runtimeSettingKeys,
   type AuditLogQuery,
+  type RetentionSettingKey,
+  type RuntimeSettingDefinition,
   type RuntimeSettingKey,
   type SettingRow,
 } from "@latex-renderer/database";
@@ -20,27 +24,25 @@ function invalidConfigState(): AppError {
   );
 }
 
-function configValue(value: unknown): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)
-    throw invalidConfigState();
-  return value;
-}
-
 function effectiveConfigEntry(
   key: RuntimeSettingKey,
-  definition: ReturnType<typeof runtimeSettingDefinitions>[RuntimeSettingKey],
+  definition: RuntimeSettingDefinition,
   row?: SettingRow,
 ) {
-  let value: unknown = definition.fallback;
-  if (row !== undefined) {
-    try {
-      value = JSON.parse(row.value_json);
-    } catch {
-      throw invalidConfigState();
-    }
+  try {
+    return resolveSettingDefinition(key, definition, row);
+  } catch {
+    throw invalidConfigState();
   }
-  const source = row ? "database" : definition.environment ? "host" : "default";
-  return { key, value: configValue(value), source, ...definition };
+}
+
+function validateConfigValue(value: number, { minimum, maximum }: RuntimeSettingDefinition) {
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum)
+    throw new AppError(
+      "CONFIG_OUT_OF_RANGE",
+      "Configuration value is outside its safe range",
+      400,
+    );
 }
 
 function requireOwnerToRaiseLimit(
@@ -129,6 +131,40 @@ export class AdminSystemService {
     };
   }
 
+  previewRetention(key: RetentionSettingKey, value?: number) {
+    const definitions = runtimeSettingDefinitions(this.deps);
+    const definition = definitions[key];
+    if (value !== undefined) validateConfigValue(value, definition);
+    const rows = this.deps.database.settings.listMutable([
+      key, "artifact_retention_hours", "project_artifact_retention_hours",
+    ]);
+    const configured = (setting: RetentionSettingKey) =>
+      effectiveConfigEntry(setting, definitions[setting], rows.find((row) => row.key === setting)).value;
+    const currentValue = configured(key);
+    const proposedValue = value ?? definition.fallback;
+    const cappedHours = (artifactKey: "artifact_retention_hours" | "project_artifact_retention_hours") => {
+      const cap = configured(artifactKey);
+      return {
+        current: Math.min(currentValue, cap),
+        proposed: Math.min(proposedValue, cap),
+      };
+    };
+    return {
+      key,
+      currentValue,
+      proposedValue,
+      unit: definition.unit,
+      existingItemsChanged: 0,
+      ...(key === "log_retention_hours" || key === "preview_retention_hours" ? {
+        effectiveHours: {
+          oneOff: cappedHours("artifact_retention_hours"),
+          project: cappedHours("project_artifact_retention_hours"),
+        },
+      } : {}),
+      ...(key === "source_retention_hours" ? { sharedSourceDeadlineMayExtend: true as const } : {}),
+    };
+  }
+
   updateConfig(
     actor: AdminActor,
     input: {
@@ -137,30 +173,26 @@ export class AdminSystemService {
       reason: string;
     },
   ): void {
-    const { minimum, maximum, fallback } = runtimeSettingDefinitions(this.deps)[
-      input.key
-    ];
-    if (input.value < minimum || input.value > maximum)
-      throw new AppError(
-        "CONFIG_OUT_OF_RANGE",
-        "Configuration value is outside its safe range",
-        400,
-      );
+    const definition = runtimeSettingDefinitions(this.deps)[input.key];
+    validateConfigValue(input.value, definition);
     this.deps.database.transaction(() => {
-      const previous = configValue(
-        this.deps.database.settings.value<unknown>(input.key, fallback),
-      );
-      requireOwnerToRaiseLimit(actor, previous, input.value);
+      const previous = effectiveConfigEntry(
+        input.key, definition, this.deps.database.settings.get(input.key),
+      ).value;
+      if (!definition.appliesToNewJobs)
+        requireOwnerToRaiseLimit(actor, previous, input.value);
       this.deps.database.settings.upsert(
         input.key,
         input.value,
         actor.id,
         nowIso(),
       );
+      this.advanceDraftRetentionPolicy(input.key, previous, input.value, actor.id);
       this.auditConfigChange(actor, "system.config_updated", input.key, {
         oldValue: previous,
         newValue: input.value,
         reason: input.reason,
+        ...(definition.appliesToNewJobs && { existingItemsChanged: 0 }),
       });
     });
   }
@@ -172,26 +204,43 @@ export class AdminSystemService {
     const { database } = this.deps;
     const definition = runtimeSettingDefinitions(this.deps)[key];
     return database.transaction(() => {
-      const previous = configValue(
-        database.settings.value<unknown>(key, definition.fallback),
-      );
+      const previous = effectiveConfigEntry(key, definition, database.settings.get(key)).value;
       const entry = effectiveConfigEntry(key, definition);
-      requireOwnerToRaiseLimit(actor, previous, entry.value);
+      if (!definition.appliesToNewJobs) requireOwnerToRaiseLimit(actor, previous, entry.value);
       database.settings.delete(key);
+      this.advanceDraftRetentionPolicy(key, previous, entry.value, actor.id);
       this.auditConfigChange(actor, "system.config.reset", key, {
         oldValue: previous,
         newValue: entry.value,
         reason,
+        ...(definition.appliesToNewJobs && { existingItemsChanged: 0 }),
       });
       return entry;
     });
+  }
+
+  private advanceDraftRetentionPolicy(
+    key: RuntimeSettingKey, previous: number, next: number, actorId: string,
+  ): void {
+    if (previous === next || (
+      key !== "draft_preview_retention_hours" &&
+      key !== "draft_preview_keep_generations" &&
+      key !== "draft_preview_max_retained_bytes_per_project"
+    )) return;
+    const { settings } = this.deps.database;
+    settings.upsert(
+      draftRetentionPolicyRevisionKey,
+      settings.value(draftRetentionPolicyRevisionKey, 0) + 1,
+      actorId,
+      nowIso(),
+    );
   }
 
   private auditConfigChange(
     actor: AdminActor,
     action: "system.config_updated" | "system.config.reset",
     key: RuntimeSettingKey,
-    metadata: { oldValue: number; newValue: number; reason: string },
+    metadata: { oldValue: number; newValue: number; reason: string; existingItemsChanged?: number },
   ): void {
     this.deps.database.audit({
       actorType: actor.type,

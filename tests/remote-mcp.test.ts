@@ -7821,7 +7821,7 @@ describe("Remote MCP HTTP server", () => {
     });
     f.database.raw
       .prepare(`UPDATE jobs SET completed_at=?,artifact_retention_hours=72,
-        auxiliary_retention_hours=1 WHERE id=?`)
+        auxiliary_retention_hours=48,log_retention_hours=1 WHERE id=?`)
       .run(new Date(Date.now() - 2 * 3_600_000).toISOString(), jobId);
     expect((await read({})).result.structuredContent).toMatchObject({
       error: { code: "LOG_EXPIRED" },

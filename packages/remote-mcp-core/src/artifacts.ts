@@ -97,10 +97,15 @@ export class RemoteArtifacts {
       : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
     const auxiliaryExpiry = ordinaryExpiry === null
       ? null
-      : renderArtifactExpiry(this.database, row, this.artifactRetentionHours, true);
+      : {
+          log: renderArtifactExpiry(this.database, row, this.artifactRetentionHours, "log"),
+          preview: renderArtifactExpiry(this.database, row, this.artifactRetentionHours, "preview"),
+        };
     const artifactExpiry = (type: string, path: string) => {
       if (finalPaths.has(path)) return null;
-      return type === "preview" || type === "log" ? auxiliaryExpiry : ordinaryExpiry;
+      return type === "preview" || type === "log"
+        ? auxiliaryExpiry?.[type] ?? null
+        : ordinaryExpiry;
     };
     const available = new Set(job.artifacts.map(({ relativePath }) => relativePath));
     return {

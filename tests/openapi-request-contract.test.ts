@@ -873,7 +873,7 @@ const adminBodies: readonly ContractCase[] = [
   [
     "PATCH /system/config",
     updateSystemConfigRequestSchema,
-    [{ ...config, value: 10 }],
+    [{ ...config, value: 10 }, { ...config, key: "draft_preview_keep_generations", value: 0 }],
     [{ ...config, value: 0 }],
   ],
   [

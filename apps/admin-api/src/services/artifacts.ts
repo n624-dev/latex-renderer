@@ -340,7 +340,7 @@ export function adminArtifactResponse(
             jobId,
             job.completed_at ?? job.updated_at,
           ),
-          preview || name.endsWith("compile.log"),
+          preview ? "preview" : name.endsWith("compile.log") ? "log" : undefined,
         ) &&
         !deps.database.artifacts.finalVersionArtifactPaths(jobId).includes(relativePath))
     )
@@ -477,7 +477,7 @@ export function retentionExpiresAt(
   deps: AdminDependencies,
   job: JobRow,
   terminalAt: string,
-  auxiliary = false,
+  auxiliary?: "preview" | "log",
 ): string {
   return artifactRetentionExpiresAt(
     terminalAt,
@@ -485,6 +485,6 @@ export function retentionExpiresAt(
   );
 }
 
-function isPastRetention(deps: AdminDependencies, job: JobRow, terminalAt: string, auxiliary = false): boolean {
+function isPastRetention(deps: AdminDependencies, job: JobRow, terminalAt: string, auxiliary?: "preview" | "log"): boolean {
   return Date.parse(retentionExpiresAt(deps, job, terminalAt, auxiliary)) <= Date.now();
 }

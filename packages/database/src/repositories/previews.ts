@@ -181,7 +181,7 @@ export class PreviewsRepository {
         job.completed_at ?? job.updated_at,
       ) > artifactAvailabilityCutoff({
         ...policy,
-        retentionHours: artifactHoursForJob(job, policy.retentionHours, true),
+        retentionHours: artifactHoursForJob(job, policy.retentionHours, "preview"),
       }) ||
       !new ArtifactsRepository(this.db).hasPublishedPdf(jobId)
     )

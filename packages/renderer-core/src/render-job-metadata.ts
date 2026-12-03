@@ -137,7 +137,7 @@ export function renderArtifactExpiry(
   database: RendererDatabase,
   job: JobRow,
   retentionHours: number,
-  auxiliary = false,
+  auxiliary?: "preview" | "log",
 ) {
   return artifactRetentionExpiresAt(
     database.outputStages.retentionStart(
