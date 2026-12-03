@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { runtimeSettingKeys, type RuntimeSettingKey } from "../runtime-settings.js";
 
+export const draftRetentionPolicyRevisionKey = "draft_retention_policy_revision";
+
 export interface SettingRow {
   key: string;
   value_json: string;

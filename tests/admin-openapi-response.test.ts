@@ -396,6 +396,8 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   await check("GET", "/system/config", 200);
   const preview = await call("GET", "/system/config/preview?key=source_retention_hours&value=336", owner);
   await conform("GET /system/config/preview", preview, 200);
+  const logPreview = await call("GET", "/system/config/preview?key=log_retention_hours&value=24", owner);
+  await conform("GET /system/config/preview", logPreview, 200);
   await check("PATCH", "/system/config", 200, {
     key: "max_queue_length",
     value: 32,

@@ -96,9 +96,67 @@ describe("scheduled cleanup", () => {
       expect((await f.runProcess({ clock: now + 8 * day })).code).toBe(0);
       expect(db.jobs.get(oneOff)?.status).toBe("deleted");
       expect(db.jobs.get(saved)?.status).toBe("succeeded");
+      const savedOutput = join(f.storageRoot, "jobs", saved, "output");
+      await expect(stat(join(savedOutput, "compile.log"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(join(savedOutput, "result.pdf"), "utf8")).resolves.toBe("x");
       expect((await f.runProcess({ clock: now + 31 * day })).code).toBe(0);
       expect(db.jobs.get(saved)?.status).toBe("deleted");
       expect(db.sources.get(projectSource.id)?.status).toBe("ready");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("removes expired auxiliary files and accounting without touching leased logs or final output", async () => {
+    const { db, now, lastJob, lastSource, storageRoot, runProcess } = await cleanupBacklogFixture(1);
+    const hour = 3_600_000;
+    const time = (hours: number) => new Date(now + hours * hour).toISOString();
+    const { id } = lastJob;
+    try {
+      db.raw.prepare("UPDATE sources SET expires_at=? WHERE id=?").run(time(720), lastSource.id);
+      db.raw.prepare(`UPDATE jobs SET completed_at=?,artifact_retention_hours=720,
+        auxiliary_retention_hours=1,log_retention_hours=1,output_size=4 WHERE id=?`).run(time(0), id);
+      const root = join(storageRoot, "jobs", id);
+      const paths = {
+        pdf: join(root, "output", "result.pdf"),
+        svg: join(root, "outputs", "2", "svg/objects/math-000001.svg"),
+        log: join(root, "outputs", "2", "svg/compile.log"),
+        preview: join(root, "outputs", "3", "previews/page-1.png"),
+      };
+      for (const [type, relativePath, generation] of [
+        ["pdf", "result.pdf", null],
+        ["svg", "svg/objects/math-000001.svg", 2],
+        ["log", "svg/compile.log", 2],
+        ["preview", "previews/page-1.png", 3],
+      ] as const) {
+        await mkdir(dirname(paths[type]), { recursive: true });
+        await writeFile(paths[type], "x");
+        db.artifacts.insert({
+          id: type, job_id: id, type, relative_path: relativePath, storage_generation: generation,
+          size: 1, sha256: "a".repeat(64), created_at: time(0),
+        });
+      }
+      db.artifacts.createLease({ id: "log-download", jobId: id, artifactId: "log", createdAt: time(0.9), expiresAt: time(2) });
+      expect((await runProcess({ clock: now + hour - 1 })).code).toBe(0);
+      await expect(readFile(paths.preview, "utf8")).resolves.toBe("x");
+      const first = await runProcess({ clock: now + hour });
+      expect(first.code).toBe(0);
+      expect(JSON.parse(first.stdout)).toMatchObject({ auxiliaryArtifactsDeleted: 1, artifactsDeleted: 0 });
+      await expect(stat(paths.preview)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(paths.log, "utf8")).resolves.toBe("x");
+      expect(db.jobs.get(id)?.output_size).toBe(3);
+      expect(db.artifacts.listDownloadable(id, { now: now + hour }).map(({ type }) => type)).toEqual(["pdf", "svg"]);
+
+      const second = await runProcess({ clock: now + 2 * hour });
+      expect(second.code).toBe(0);
+      expect(JSON.parse(second.stdout)).toMatchObject({ auxiliaryArtifactsDeleted: 1, artifactsDeleted: 0 });
+      await expect(stat(paths.log)).rejects.toMatchObject({ code: "ENOENT" });
+      for (const path of [paths.pdf, paths.svg])
+        await expect(readFile(path, "utf8")).resolves.toBe("x");
+      expect(db.jobs.get(id)).toMatchObject({ status: "succeeded", output_size: 2 });
+      expect(db.raw.prepare("SELECT type FROM artifacts WHERE job_id=? ORDER BY type").all(id)).toEqual([
+        { type: "pdf" }, { type: "svg" },
+      ]);
     } finally {
       db.close();
     }
@@ -195,10 +253,20 @@ describe("scheduled cleanup", () => {
         db.transitionJob(id, ["queued"], "succeeded", { completed_at: timestamp });
       };
       queue(0);
+      const service = new AdminSystemService({ database: db } as never);
+      const admin = { type: "user", id: "user", userId: "user", role: "owner" } as const;
+      const key = "source_retention_hours";
+      expect(service.previewRetention(key, 360)).toMatchObject({
+        currentValue: 336, proposedValue: 360, existingItemsChanged: 0,
+        sharedSourceDeadlineMayExtend: true,
+      });
+      service.updateConfig(admin, { key, value: 360, reason: "Retain future rerenders longer" });
+      expect(db.sources.get(source.id)?.render_retained_until).toBe(iso(now + 14 * day));
       queue(1);
+      service.resetConfig(admin, { key, reason: "Restore the host duration" });
       expect((await f.runProcess({ clock: now + 2 * day })).code).toBe(0);
       expect(db.jobs.listOwned("user")).toEqual([]);
-      expect(db.sources.get(source.id)?.render_retained_until).toBe(iso(now + 15 * day));
+      expect(db.sources.get(source.id)?.render_retained_until).toBe(iso(now + 16 * day));
       expect(await readFile(source.path, "utf8")).toBe("x");
       queue(2);
       expect(db.sources.getOwnedReady(source.id, "user", iso(now + 16 * day - 1))).toBeDefined();
@@ -1279,6 +1347,61 @@ describe("scheduled cleanup", () => {
       expect(db.jobs.get(other.id)).toBeUndefined();
     } finally {
       db.close();
+    }
+  });
+
+  it("keeps mixed-policy Drafts in separate cleanup rankings after set and reset", async () => {
+    vi.stubEnv("ARTIFACT_RETENTION_HOURS", "24");
+    vi.stubEnv("DRAFT_PREVIEW_RETENTION_HOURS", "1");
+    vi.stubEnv("DRAFT_PREVIEW_KEEP_GENERATIONS", "1");
+    const { db, now, storageRoot, runProcess } = await cleanupBacklogFixture(1);
+    const completedAt = new Date(now - 30_000).toISOString();
+    const admin = { type: "user", id: "user", userId: "user", role: "owner" } as const;
+    const service = new AdminSystemService({ database: db } as never);
+    const key = "draft_preview_retention_hours";
+    try {
+      const project = new ProjectOperations(db).create(admin, "Draft retention revisions");
+      const principal = db.webPrincipals.ensure("user");
+      async function admit(version: number) {
+        const id = `job_${String(version).padStart(32, "a")}`;
+        db.jobs.insertDraftRender({
+          id, userId: "user", serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+          rendererVersion: "test", manifestSha256: "a".repeat(64), entrypoint: "main.tex",
+          engine: "lualatex", timestamp: completedAt, reservedOutputBytes: 1,
+        });
+        db.drafts.attachRender(id, project.id, version, null);
+        db.transitionJob(id, ["queued"], "succeeded", { completed_at: completedAt });
+        const path = join(storageRoot, "jobs", id, "output", "result.pdf");
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, "x");
+        db.artifacts.insert({
+          id, job_id: id, type: "pdf", relative_path: "result.pdf",
+          size: 1, sha256: "a".repeat(64), created_at: completedAt,
+        });
+        return { id, path };
+      }
+      const older = await admit(1);
+      service.updateConfig(admin, { key, value: 24, reason: "Extend Draft retention" });
+      const extended = await admit(2);
+      const afterSet = await runProcess({ clock: now });
+      expect(afterSet.code).toBe(0);
+      expect(JSON.parse(afterSet.stdout)).toMatchObject({ draftPreviewsScheduled: 0 });
+      for (const job of [older, extended]) expect(db.jobs.get(job.id)?.status).toBe("succeeded");
+
+      service.resetConfig(admin, { key, reason: "Restore one hour" });
+      const resetFirst = await admit(3);
+      const resetLatest = await admit(4);
+      const afterReset = await runProcess({ clock: now });
+      expect(afterReset.code).toBe(0);
+      expect(JSON.parse(afterReset.stdout)).toMatchObject({ draftPreviewsScheduled: 1 });
+      await expect(stat(resetFirst.path)).rejects.toMatchObject({ code: "ENOENT" });
+      for (const job of [older, extended, resetLatest]) {
+        expect(db.jobs.get(job.id)?.status).toBe("succeeded");
+        await expect(readFile(job.path, "utf8")).resolves.toBe("x");
+      }
+    } finally {
+      db.close();
+      vi.unstubAllEnvs();
     }
   });
 

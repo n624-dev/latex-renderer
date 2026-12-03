@@ -413,8 +413,7 @@ export function setupSettingsView(
       host,
       override,
       effective: name === "operator.draftPreviewRetentionHours"
-        ? Math.min(override ?? host ?? Infinity, override == null
-          ? values["operator.artifactRetentionHours"] : review.operator?.artifactRetentionHours ?? Infinity)
+        ? Math.min(override ?? host ?? Infinity, values["operator.artifactRetentionHours"])
         : schema.inherits && readPath(review, name) == null
           ? override ?? review.operator?.artifactRetentionHours ?? host
         : override ?? host ?? fallback,

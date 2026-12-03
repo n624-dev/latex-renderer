@@ -50,6 +50,7 @@ const retentionPreview = {
   proposedValue: 336,
   unit: "hours",
   existingItemsChanged: 0,
+  sharedSourceDeadlineMayExtend: true,
 };
 const retentionPreviewRequest =
   "GET /system/config/preview?key=source_retention_hours&value=336";
@@ -559,11 +560,35 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
     expect(preview).toEqual({
       code: 0,
       stderr: "",
-      stdout: "source_retention_hours · 168 → 336 hours\n" +
-        "Existing items changed: 0. Applies to newly admitted jobs.\n",
+      stdout: "source_retention_hours · 168 hours → 336 hours\n" +
+        "Existing items changed: 0. Applies to newly admitted jobs.\n" +
+        "A future one-off render can extend the deadline of an existing shared Source.\n",
     });
     expect(requests.splice(0)).toEqual([retentionPreviewRequest]);
     expect(await readFile(destination, "utf8")).toBe("fixture PDF");
+  });
+});
+
+it("shows localized configured and capped retention durations", async () => {
+  await fixture(async (env) => {
+    const result = await run(
+      ["system", "config", "preview", "log_retention_hours", "48"],
+      { ...env, LC_ALL: "fr_FR.UTF-8" },
+    );
+    expect(result).toEqual({
+      code: 0,
+      stderr: "",
+      stdout: "log_retention_hours · Configuré · 24\u00a0heures → 48\u00a0heures\n" +
+        "Durée effective des tâches ponctuelles · 12\u00a0heures → 12\u00a0heures\n" +
+        "Durée effective des tâches de projet · 24\u00a0heures → 36\u00a0heures\n" +
+        "Éléments existants affectés : 0. S’applique aux nouvelles tâches acceptées.\n",
+    });
+  }, (call, res) => {
+    expect(call).toBe("GET /system/config/preview?key=log_retention_hours&value=48");
+    send(res, {
+      key: "log_retention_hours", currentValue: 24, proposedValue: 48, unit: "hours", existingItemsChanged: 0,
+      effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
+    });
   });
 });
 

@@ -234,6 +234,7 @@ async function fixture(
     key: "source_retention_hours", value: 168, source: "default", fallback: 168,
     minimum: 1, maximum: 876000, unit: "hours", appliesToNewJobs: true,
   };
+  const logSetting = { ...sourceSetting, key: "log_retention_hours", value: 24, fallback: 24 };
   page.on("pageerror", (error) => errors.push(error.message));
   // WebKit routes blob URLs through wildcards. Let the browser resolve them locally.
   await page.route(/^https?:\/\//, async (route) => {
@@ -414,10 +415,15 @@ async function fixture(
     }
     const path = url.pathname.slice("/admin/api/v1".length);
     if (path === "/system/config/preview") {
+      const isLog = url.searchParams.get("key") === logSetting.key;
+      const setting = isLog ? logSetting : sourceSetting;
       await route.fulfill({ json: {
-        currentValue: sourceSetting.value,
-        proposedValue: Number(url.searchParams.get("value") ?? sourceSetting.fallback),
+        currentValue: setting.value,
+        proposedValue: Number(url.searchParams.get("value") ?? setting.fallback),
         existingItemsChanged: 0,
+        ...(isLog ? {
+          effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
+        } : { sharedSourceDeadlineMayExtend: true }),
       } });
       return;
     }
@@ -559,6 +565,7 @@ async function fixture(
           queueSetting,
           storageSetting,
           sourceSetting,
+          logSetting,
           {
             key: "max_user_active_jobs",
             value: 20,
@@ -860,7 +867,7 @@ it("shows effective system limits and resets an override after confirmation", as
   expect(await page.getByText("ホスト設定", { exact: true }).count()).toBe(1);
   expect(
     await page.getByText("組み込みの既定値", { exact: true }).count(),
-  ).toBe(2);
+  ).toBe(3);
   expect(await page.locator("[data-config-reset]").count()).toBe(1);
 
   await queue.locator("[data-config]").click();
@@ -935,6 +942,7 @@ it("previews a prospective retention update and reset in Japanese before saving"
   await dialog.locator('input[name="value"]').fill("336");
   await dialog.locator('button[type="submit"]').click();
   await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  await dialog.getByText("今後の単発レンダリングで、既存の共有ソースの保持期限が延長されることがあります。").waitFor();
   expect(mutations).toEqual([]);
   await dialog.locator('textarea[name="reason"]').fill("保持期間を変更");
   await dialog.locator('button[type="submit"]').click();
@@ -948,6 +956,19 @@ it("previews a prospective retention update and reset in Japanese before saving"
     { key: "source_retention_hours", value: 336, reason: "保持期間を変更" },
     { key: "source_retention_hours", reason: "既定値に戻す" },
   ]);
+  expect(errors).toEqual([]);
+});
+
+it("shows both job types' capped durations and the configured log duration", async () => {
+  const { page, errors, mutations } = await fixture("system");
+  const dialog = page.getByRole("dialog");
+  await page.locator('[data-config="log_retention_hours"]').click();
+  await dialog.locator('input[name="value"]').fill("48");
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.getByText(/^設定値 · 24\s*時間 → 48\s*時間$/).waitFor();
+  await dialog.getByText(/^単発ジョブの実効保持期間 · 12\s*時間 → 12\s*時間$/).waitFor();
+  await dialog.getByText(/^プロジェクトジョブの実効保持期間 · 24\s*時間 → 36\s*時間$/).waitFor();
+  expect(mutations).toEqual([]);
   expect(errors).toEqual([]);
 });
 

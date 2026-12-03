@@ -737,20 +737,45 @@ systemConfig
       print(result);
       return;
     }
-    const { currentValue, proposedValue, existingItemsChanged, unit } = asRecord(result);
+    const {
+      currentValue, proposedValue, existingItemsChanged, unit,
+      effectiveHours, sharedSourceDeadlineMayExtend,
+    } = asRecord(result);
+    const oneOff = asRecord(asRecord(effectiveHours).oneOff);
+    const project = asRecord(asRecord(effectiveHours).project);
     if (
       typeof currentValue !== "number" ||
       typeof proposedValue !== "number" ||
       typeof existingItemsChanged !== "number" ||
-      typeof unit !== "string"
+      typeof unit !== "string" ||
+      (effectiveHours !== undefined &&
+        [oneOff.current, oneOff.proposed, project.current, project.proposed]
+          .some((hours) => typeof hours !== "number"))
     )
       throw new AppError(
         "INVALID_ADMIN_RESPONSE",
         "The Admin API returned an invalid retention preview.",
         502,
       );
-    process.stdout.write(`${key} · ${currentValue} → ${proposedValue} ${unit}\n`);
-    process.stdout.write(humanText("retentionImpact", { count: existingItemsChanged }) + "\n");
+    const displayUnit =
+      unit === "hours" ? "hour" : unit === "days" ? "day" : unit === "bytes" ? "byte" : undefined;
+    const number = new Intl.NumberFormat(terminalDisplayLocale(process.env), displayUnit === undefined ? undefined : {
+      style: "unit", unit: displayUnit, unitDisplay: "long",
+    });
+    const range = (current: number, proposed: number) =>
+      `${number.format(current)} → ${number.format(proposed)}`;
+    const lines = [
+      `${key} · ${effectiveHours ? humanText("retentionConfigured") + " · " : ""}${range(currentValue, proposedValue)}`,
+    ];
+    if (effectiveHours) {
+      lines.push(
+        `${humanText("retentionOneOffEffective")} · ${range(oneOff.current as number, oneOff.proposed as number)}`,
+        `${humanText("retentionProjectEffective")} · ${range(project.current as number, project.proposed as number)}`,
+      );
+    }
+    lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
+    if (sharedSourceDeadlineMayExtend === true) lines.push(humanText("retentionSharedSource"));
+    process.stdout.write(lines.join("\n") + "\n");
   });
 systemConfig
   .command("set")

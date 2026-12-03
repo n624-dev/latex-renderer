@@ -5,6 +5,10 @@ import {
 
 const english = {
   retentionImpact: "Existing items changed: {count}. Applies to newly admitted jobs.",
+  retentionConfigured: "Configured",
+  retentionOneOffEffective: "Effective for one-off Jobs",
+  retentionProjectEffective: "Effective for Project Jobs",
+  retentionSharedSource: "A future one-off render can extend the deadline of an existing shared Source.",
   previewRetentionChange: "Preview a retention change",
   previewRetentionReset: "Omit the value to preview a reset",
   configIntegerRequired: "Enter a non-negative integer.",
@@ -74,6 +78,10 @@ type Catalog = Readonly<Record<Message, string>>;
 const locale = terminalDisplayLocale(process.env);
 const select: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
+    retentionConfigured: "設定値",
+    retentionOneOffEffective: "単発ジョブの実効保持期間",
+    retentionProjectEffective: "プロジェクトジョブの実効保持期間",
+    retentionSharedSource: "今後の単発レンダリングで、既存の共有ソースの保持期限が延長されることがあります。",
     retentionImpact: "既存データへの影響：{count}件。新たに受け付けるJobに適用されます。",
     previewRetentionChange: "保持設定の変更をプレビュー",
     previewRetentionReset: "値を省略すると既定値への変更をプレビュー",
@@ -142,6 +150,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Accessのサービストークンは両方の項目を設定してください。Standaloneでは両方とも未設定にします",
   }),
   "zh-CN": () => ({
+    retentionConfigured: "配置值",
+    retentionOneOffEffective: "单次任务的实际保留时长",
+    retentionProjectEffective: "项目任务的实际保留时长",
+    retentionSharedSource: "未来的单次渲染可能会延长现有共享源文件的保留期限。",
     retentionImpact: "受影响的现有条目：{count}。适用于新接收的任务。",
     previewRetentionChange: "预览保留设置变更",
     previewRetentionReset: "省略该值可预览重置",
@@ -201,6 +213,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access 的服务令牌字段必须两个都填写；Standalone 模式下应都不填",
   }),
   ko: () => ({
+    retentionConfigured: "설정값",
+    retentionOneOffEffective: "일회성 작업의 실제 보존 기간",
+    retentionProjectEffective: "프로젝트 작업의 실제 보존 기간",
+    retentionSharedSource: "이후 일회성 렌더링에서 기존 공유 소스의 보존 기한이 연장될 수 있습니다.",
     retentionImpact: "영향을 받는 기존 항목: {count}개. 새로 접수되는 작업에 적용됩니다.",
     previewRetentionChange: "보존 설정 변경 미리보기",
     previewRetentionReset: "값을 생략하면 기본값 복원을 미리 볼 수 있습니다",
@@ -268,6 +284,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access 서비스 토큰 필드는 둘 다 설정하고 Standalone에서는 둘 다 비워 두세요",
   }),
   es: () => ({
+    retentionConfigured: "Configurado",
+    retentionOneOffEffective: "Efectivo para tareas puntuales",
+    retentionProjectEffective: "Efectivo para tareas de proyecto",
+    retentionSharedSource: "Un renderizado puntual futuro puede ampliar el plazo de una fuente compartida existente.",
     retentionImpact: "Elementos existentes afectados: {count}. Se aplica a las tareas nuevas.",
     previewRetentionChange: "Previsualizar un cambio de retención",
     previewRetentionReset: "Omite el valor para previsualizar el restablecimiento",
@@ -343,6 +363,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configure los dos campos del token de servicio Cloudflare Access, o ninguno en Standalone",
   }),
   pt: () => ({
+    retentionConfigured: "Configurado",
+    retentionOneOffEffective: "Efetivo para tarefas avulsas",
+    retentionProjectEffective: "Efetivo para tarefas de projeto",
+    retentionSharedSource: "Uma renderização avulsa futura pode estender o prazo de uma fonte compartilhada existente.",
     retentionImpact: "Itens existentes afetados: {count}. Aplica-se às novas tarefas aceites.",
     previewRetentionChange: "Pré-visualizar uma alteração de retenção",
     previewRetentionReset: "Omita o valor para pré-visualizar a reposição",
@@ -415,6 +439,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configure ambos os campos do token de serviço Cloudflare Access, ou nenhum no modo Standalone",
   }),
   fr: () => ({
+    retentionConfigured: "Configuré",
+    retentionOneOffEffective: "Durée effective des tâches ponctuelles",
+    retentionProjectEffective: "Durée effective des tâches de projet",
+    retentionSharedSource: "Un futur rendu ponctuel peut prolonger la durée de conservation d’une source partagée existante.",
     retentionImpact: "Éléments existants affectés : {count}. S’applique aux nouvelles tâches acceptées.",
     previewRetentionChange: "Prévisualiser un changement de conservation",
     previewRetentionReset: "Omettre la valeur pour prévisualiser la réinitialisation",
@@ -492,6 +520,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Renseignez les deux champs du jeton de service Cloudflare Access, ou aucun en mode Standalone",
   }),
   de: () => ({
+    retentionConfigured: "Konfiguriert",
+    retentionOneOffEffective: "Gültig für Einzelaufträge",
+    retentionProjectEffective: "Gültig für Projektaufträge",
+    retentionSharedSource: "Ein künftiger Einzelauftrag kann die Aufbewahrungsfrist einer vorhandenen gemeinsam genutzten Quelle verlängern.",
     retentionImpact: "Betroffene vorhandene Einträge: {count}. Gilt für neu angenommene Aufträge.",
     previewRetentionChange: "Aufbewahrungsänderung prüfen",
     previewRetentionReset: "Wert weglassen, um das Zurücksetzen zu prüfen",
@@ -564,6 +596,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Beide Felder des Cloudflare-Access-Diensttokens ausfüllen, bei Standalone beide leer lassen",
   }),
   it: () => ({
+    retentionConfigured: "Configurato",
+    retentionOneOffEffective: "Effettivo per i processi singoli",
+    retentionProjectEffective: "Effettivo per i processi di progetto",
+    retentionSharedSource: "Un futuro rendering singolo può prolungare la scadenza di una sorgente condivisa esistente.",
     retentionImpact: "Elementi esistenti interessati: {count}. Si applica ai nuovi processi accettati.",
     previewRetentionChange: "Mostra l’anteprima della modifica alla conservazione",
     previewRetentionReset: "Ometti il valore per vedere l’anteprima del ripristino",
@@ -637,6 +673,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configurare entrambi i campi del token di servizio Cloudflare Access, o nessuno per Standalone",
   }),
   ru: () => ({
+    retentionConfigured: "Настроено",
+    retentionOneOffEffective: "Действует для разовых заданий",
+    retentionProjectEffective: "Действует для заданий проекта",
+    retentionSharedSource: "Будущий разовый рендеринг может продлить срок хранения существующего общего источника.",
     retentionImpact: "Затронуто существующих записей: {count}. Применяется к новым принятым заданиям.",
     previewRetentionChange: "Просмотр изменения срока хранения",
     previewRetentionReset: "Опустите значение для предварительного просмотра сброса",
@@ -711,6 +751,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Настройте оба поля служебного токена Cloudflare Access или оставьте оба пустыми для Standalone",
   }),
   tr: () => ({
+    retentionConfigured: "Yapılandırılan",
+    retentionOneOffEffective: "Tek seferlik işler için geçerli",
+    retentionProjectEffective: "Proje işleri için geçerli",
+    retentionSharedSource: "Gelecekteki tek seferlik bir iş, mevcut paylaşılan kaynağın saklama süresini uzatabilir.",
     retentionImpact: "Etkilenen mevcut öğe sayısı: {count}. Yeni kabul edilen işler için geçerlidir.",
     previewRetentionChange: "Saklama değişikliğini önizle",
     previewRetentionReset: "Sıfırlamayı önizlemek için değeri boş bırakın",
@@ -782,6 +826,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access hizmet belirteci alanlarının ikisini de yapılandırın; Standalone için ikisini de boş bırakın",
   }),
   pl: () => ({
+    retentionConfigured: "Ustawiono",
+    retentionOneOffEffective: "Obowiązuje dla zadań jednorazowych",
+    retentionProjectEffective: "Obowiązuje dla zadań projektu",
+    retentionSharedSource: "Przyszłe jednorazowe renderowanie może przedłużyć okres przechowywania istniejącego współdzielonego źródła.",
     retentionImpact: "Istniejące elementy objęte zmianą: {count}. Dotyczy nowo przyjętych zadań.",
     previewRetentionChange: "Podejrzyj zmianę retencji",
     previewRetentionReset: "Pomiń wartość, aby podejrzeć przywrócenie ustawienia domyślnego",
@@ -857,6 +905,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ustaw oba pola tokenu usługi Cloudflare Access lub pozostaw oba puste dla Standalone",
   }),
   cs: () => ({
+    retentionConfigured: "Nastavená hodnota",
+    retentionOneOffEffective: "Platí pro jednorázové úlohy",
+    retentionProjectEffective: "Platí pro úlohy projektu",
+    retentionSharedSource: "Budoucí jednorázové vykreslení může prodloužit platnost existujícího sdíleného zdroje.",
     retentionImpact: "Dotčené existující položky: {count}. Platí pro nově přijaté úlohy.",
     previewRetentionChange: "Zobrazit dopad změny doby uchování",
     previewRetentionReset: "Vynecháním hodnoty zobrazíte dopad obnovení výchozího nastavení",
@@ -929,6 +981,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Vyplňte obě pole servisního tokenu Cloudflare Access, pro Standalone nechte obě prázdná",
   }),
   nl: () => ({
+    retentionConfigured: "Ingesteld",
+    retentionOneOffEffective: "Geldt voor eenmalige taken",
+    retentionProjectEffective: "Geldt voor projecttaken",
+    retentionSharedSource: "Een toekomstige eenmalige render kan de bewaartermijn van een bestaande gedeelde bron verlengen.",
     retentionImpact: "Bestaande items die veranderen: {count}. Geldt voor nieuw toegelaten taken.",
     previewRetentionChange: "Een wijziging in bewaartermijn vooraf bekijken",
     previewRetentionReset: "Laat de waarde weg om herstel van de standaardwaarde vooraf te bekijken",
@@ -1002,6 +1058,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Stel beide velden van het Cloudflare Access-servicetoken in, of geen van beide voor Standalone",
   }),
   sv: () => ({
+    retentionConfigured: "Konfigurerat",
+    retentionOneOffEffective: "Gäller för fristående jobb",
+    retentionProjectEffective: "Gäller för projektjobb",
+    retentionSharedSource: "En framtida fristående rendering kan förlänga lagringstiden för en befintlig delad källa.",
     retentionImpact: "Befintliga objekt som påverkas: {count}. Gäller nya jobb som tas emot.",
     previewRetentionChange: "Förhandsvisa en ändring av lagringstiden",
     previewRetentionReset: "Utelämna värdet för att förhandsvisa en återställning",
@@ -1075,6 +1135,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ange båda fälten för Cloudflare Access-tjänsttoken eller inget av dem för Standalone",
   }),
   no: () => ({
+    retentionConfigured: "Konfigurert",
+    retentionOneOffEffective: "Gjelder for enkeltstående jobber",
+    retentionProjectEffective: "Gjelder for prosjektjobber",
+    retentionSharedSource: "En fremtidig enkeltstående gjengivelse kan forlenge fristen for en eksisterende delt kilde.",
     retentionImpact: "Berørte eksisterende elementer: {count}. Gjelder nye jobber som tas imot.",
     previewRetentionChange: "Forhåndsvis en endring i oppbevaringstiden",
     previewRetentionReset: "Utelat verdien for å forhåndsvise en tilbakestilling",
@@ -1149,6 +1213,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Angi begge feltene for Cloudflare Access-tjenestokenet, eller ingen for Standalone",
   }),
   da: () => ({
+    retentionConfigured: "Konfigureret",
+    retentionOneOffEffective: "Gældende for enkeltstående job",
+    retentionProjectEffective: "Gældende for projektjob",
+    retentionSharedSource: "En fremtidig enkeltstående gengivelse kan forlænge fristen for en eksisterende delt kilde.",
     retentionImpact: "Berørte eksisterende elementer: {count}. Gælder for nye job, der modtages.",
     previewRetentionChange: "Se konsekvensen af en ændring af opbevaringstiden",
     previewRetentionReset: "Udelad værdien for at se konsekvensen af en nulstilling",
@@ -1222,6 +1290,10 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Angiv begge felter til Cloudflare Access-tjenestokenet, eller ingen for Standalone",
   }),
   fi: () => ({
+    retentionConfigured: "Määritetty",
+    retentionOneOffEffective: "Voimassa kertatöille",
+    retentionProjectEffective: "Voimassa projektitöille",
+    retentionSharedSource: "Tuleva kertarenderöinti voi pidentää olemassa olevan jaetun lähteen säilytysaikaa.",
     retentionImpact: "Muutos koskee {count} olemassa olevaa kohdetta. Asetus koskee uusia töitä.",
     previewRetentionChange: "Esikatsele säilytysasetuksen muutosta",
     previewRetentionReset: "Jätä arvo pois, jos haluat esikatsella oletusarvon palautusta",

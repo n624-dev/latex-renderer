@@ -1049,14 +1049,21 @@ paths:
     get:
       x-admin-cli: [system config preview]
       summary: Preview an override or reset of a new-Job retention setting
-      description: Requires admin:system:read. Omit value to preview a reset. Existing Jobs and Sources retain their policy.
+      description: >-
+        Requires admin:system:read. Omit value to preview a reset.
+        Saving the change applies the proposed policy to future admissions.
+        A future one-off render that reuses an existing Source may extend its
+        deadline to the later of its current deadline and the new Job's Source deadline.
       parameters:
         - { in: query, name: key, required: true, schema: { $ref: "#/components/schemas/RetentionSettingKey" } }
         - { in: query, name: value, schema: { type: integer, minimum: 0 } }
       responses:
         "200":
-          description: Proposed effective value and count of changed existing items
-          content: { application/json: { schema: { type: object, required: [key, currentValue, proposedValue, unit, existingItemsChanged], properties: { key: { $ref: "#/components/schemas/RetentionSettingKey" }, currentValue: { type: integer }, proposedValue: { type: integer }, unit: { type: string }, existingItemsChanged: { type: integer, const: 0 } } } } }
+          description: Configured values, applicable caps, and immediate count of changed existing items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetentionPreview"
         default: { $ref: "#/components/responses/Error" }
   /system/config/reset:
     post:
@@ -1888,6 +1895,32 @@ components:
       oneOf:
         - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, source_orphan_retention_minutes] }
         - { $ref: "#/components/schemas/RetentionSettingKey" }
+    RetentionPreview:
+      type: object
+      required: [key, currentValue, proposedValue, unit, existingItemsChanged]
+      properties:
+        key: { $ref: "#/components/schemas/RetentionSettingKey" }
+        currentValue: { type: integer, description: Current configured value for new admissions }
+        proposedValue: { type: integer, description: Proposed configured value for new admissions }
+        unit: { type: string }
+        existingItemsChanged: { type: integer, const: 0, description: Existing records changed immediately by the set or reset }
+        effectiveHours:
+          type: object
+          description: Included for log and preview retention. Each duration is capped at that Job type's configured artifact lifetime.
+          required: [oneOff, project]
+          properties:
+            oneOff: { $ref: "#/components/schemas/RetentionHoursChange" }
+            project: { $ref: "#/components/schemas/RetentionHoursChange" }
+        sharedSourceDeadlineMayExtend:
+          type: boolean
+          const: true
+          description: Included for Source retention. A future one-off render can extend an existing shared Source deadline.
+    RetentionHoursChange:
+      type: object
+      required: [current, proposed]
+      properties:
+        current: { type: integer }
+        proposed: { type: integer }
     RetentionSettingKey:
       type: string
       enum: [artifact_retention_hours, source_retention_hours, project_artifact_retention_hours, preview_retention_hours, log_retention_hours, draft_preview_retention_hours, draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project, job_history_retention_days]

@@ -3,6 +3,7 @@ import type { MaintenanceMode } from "@latex-renderer/contracts";
 import { isWorkerHeartbeatFresh } from "../../../../deploy/scripts/worker-health.mjs";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import {
+  draftRetentionPolicyRevisionKey,
   resolveSettingDefinition,
   runtimeSettingDefinitions,
   runtimeSettingKeys,
@@ -131,17 +132,36 @@ export class AdminSystemService {
   }
 
   previewRetention(key: RetentionSettingKey, value?: number) {
-    const definition = runtimeSettingDefinitions(this.deps)[key];
+    const definitions = runtimeSettingDefinitions(this.deps);
+    const definition = definitions[key];
     if (value !== undefined) validateConfigValue(value, definition);
-    const current = effectiveConfigEntry(key, definition, this.deps.database.settings.get(key));
-    // Admission snapshots the policy. Legacy rows use their original host
-    // fallback, and neither set nor reset rewrites any existing row.
+    const rows = this.deps.database.settings.listMutable([
+      key, "artifact_retention_hours", "project_artifact_retention_hours",
+    ]);
+    const configured = (setting: RetentionSettingKey) =>
+      effectiveConfigEntry(setting, definitions[setting], rows.find((row) => row.key === setting)).value;
+    const currentValue = configured(key);
+    const proposedValue = value ?? definition.fallback;
+    const cappedHours = (artifactKey: "artifact_retention_hours" | "project_artifact_retention_hours") => {
+      const cap = configured(artifactKey);
+      return {
+        current: Math.min(currentValue, cap),
+        proposed: Math.min(proposedValue, cap),
+      };
+    };
     return {
       key,
-      currentValue: current.value,
-      proposedValue: value ?? definition.fallback,
+      currentValue,
+      proposedValue,
       unit: definition.unit,
       existingItemsChanged: 0,
+      ...(key === "log_retention_hours" || key === "preview_retention_hours" ? {
+        effectiveHours: {
+          oneOff: cappedHours("artifact_retention_hours"),
+          project: cappedHours("project_artifact_retention_hours"),
+        },
+      } : {}),
+      ...(key === "source_retention_hours" ? { sharedSourceDeadlineMayExtend: true as const } : {}),
     };
   }
 
@@ -167,6 +187,7 @@ export class AdminSystemService {
         actor.id,
         nowIso(),
       );
+      this.advanceDraftRetentionPolicy(input.key, previous, input.value, actor.id);
       this.auditConfigChange(actor, "system.config_updated", input.key, {
         oldValue: previous,
         newValue: input.value,
@@ -187,6 +208,7 @@ export class AdminSystemService {
       const entry = effectiveConfigEntry(key, definition);
       if (!definition.appliesToNewJobs) requireOwnerToRaiseLimit(actor, previous, entry.value);
       database.settings.delete(key);
+      this.advanceDraftRetentionPolicy(key, previous, entry.value, actor.id);
       this.auditConfigChange(actor, "system.config.reset", key, {
         oldValue: previous,
         newValue: entry.value,
@@ -195,6 +217,23 @@ export class AdminSystemService {
       });
       return entry;
     });
+  }
+
+  private advanceDraftRetentionPolicy(
+    key: RuntimeSettingKey, previous: number, next: number, actorId: string,
+  ): void {
+    if (previous === next || (
+      key !== "draft_preview_retention_hours" &&
+      key !== "draft_preview_keep_generations" &&
+      key !== "draft_preview_max_retained_bytes_per_project"
+    )) return;
+    const { settings } = this.deps.database;
+    settings.upsert(
+      draftRetentionPolicyRevisionKey,
+      settings.value(draftRetentionPolicyRevisionKey, 0) + 1,
+      actorId,
+      nowIso(),
+    );
   }
 
   private auditConfigChange(

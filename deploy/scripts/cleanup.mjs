@@ -1,12 +1,15 @@
 #!/usr/bin/env node
+import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
+import { artifactStoragePath } from "../../packages/database/dist/repositories/artifacts.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
-import { artifactAvailabilityParameters } from "../../packages/database/dist/artifact-availability.js";
+import { artifactAvailabilityParameters, auxiliaryArtifactExpirySql } from "../../packages/database/dist/artifact-availability.js";
 import {
+  auxiliaryCleanupEligibleSql,
   cleanupTerminalJobStatuses as terminalStatuses,
   jobCleanupEligibleSql,
   readCleanupBacklog,
@@ -84,8 +87,10 @@ db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
 // Resolve the current schema before any filesystem deletion. An interrupted
 // application migration must not erase outputs while SQL still cannot retire them.
 db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
+  jobs.auxiliary_retention_hours,jobs.log_retention_hours,
   jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
-  jobs.draft_preview_max_retained_bytes_per_project,sources.render_retained_until FROM jobs,sources LIMIT 0`);
+  jobs.draft_preview_max_retained_bytes_per_project,jobs.draft_retention_policy_revision,
+  sources.render_retained_until FROM jobs,sources LIMIT 0`);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );
@@ -214,9 +219,15 @@ const jobCleanupParameters = (timestamp) => ({
   now: timestamp,
 });
 const maxCleanupAttempts = 10;
+// The snapshots also distinguish policies on rows admitted before revisions
+// were recorded, and after a host default changes.
 const eligibleDraftPreviewsSql = `
     WITH terminal_drafts AS (
       SELECT j.id,j.user_id,d.project_id,d.draft_version,j.created_at,
+        j.draft_retention_policy_revision AS policy_revision,
+        CASE WHEN j.draft_preview_keep_generations IS NOT NULL THEN j.artifact_retention_hours END AS admission_hours,
+        j.draft_preview_keep_generations AS admission_generations,
+        j.draft_preview_max_retained_bytes_per_project AS admission_bytes,
         COALESCE(j.completed_at,j.updated_at) AS finished_at,
         j.error_code,p.deleted_at AS project_deleted,
         unixepoch(COALESCE(j.completed_at,j.updated_at),'subsec') +
@@ -233,14 +244,18 @@ const eligibleDraftPreviewsSql = `
         AND j.lease_owner IS NULL
     ), ranked AS (
       SELECT *,
-        ROW_NUMBER() OVER (PARTITION BY project_id,usable_pdf ORDER BY draft_version DESC,created_at DESC,id DESC) AS kind_generation
+        ROW_NUMBER() OVER (
+          PARTITION BY project_id,policy_revision,admission_hours,admission_generations,admission_bytes,usable_pdf
+          ORDER BY draft_version DESC,created_at DESC,id DESC
+        ) AS kind_generation
       FROM terminal_drafts
       WHERE project_deleted IS NULL AND error_code IS NOT 'DRAFT_SUPERSEDED' AND NOT past_deadline
     ), retained AS (
       SELECT *, ROW_NUMBER() OVER retention_order AS generation,
         SUM(bytes) OVER (retention_order ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_bytes
       FROM ranked
-      WINDOW retention_order AS (PARTITION BY project_id ORDER BY
+      WINDOW retention_order AS (
+        PARTITION BY project_id,policy_revision,admission_hours,admission_generations,admission_bytes ORDER BY
         (usable_pdf=1 AND kind_generation=1) DESC,draft_version DESC,created_at DESC,id DESC)
     ), eligible AS (
       SELECT id,user_id,finished_at FROM terminal_drafts
@@ -375,6 +390,46 @@ for await (const record of cleanupCandidates(() =>
       recordFailure("job-failure-record", id, recordError);
     }
     recordFailure("job-delete", id, error);
+  }
+}
+
+const eligibleAuxiliaryArtifacts = `FROM artifacts a JOIN jobs j ON j.id=a.job_id
+  WHERE ${auxiliaryCleanupEligibleSql}`;
+const selectAuxiliaryBatch = db.prepare(
+  `SELECT a.id ${eligibleAuxiliaryArtifacts}
+   ORDER BY ${auxiliaryArtifactExpirySql},a.id LIMIT ?`,
+);
+const selectAuxiliaryArtifact = db.prepare(
+  `SELECT a.id,a.job_id,a.relative_path,a.storage_generation,a.size
+   ${eligibleAuxiliaryArtifacts} AND a.id=?`,
+);
+const deleteAuxiliaryLeases = db.prepare(
+  "DELETE FROM artifact_download_leases WHERE artifact_id=? AND expires_at<=?",
+);
+const deleteAuxiliaryArtifact = db.prepare("DELETE FROM artifacts WHERE id=?");
+const releaseAuxiliaryBytes = db.prepare(
+  "UPDATE jobs SET output_size=MAX(output_size-?,0) WHERE id=?",
+);
+let auxiliaryArtifactsDeleted = 0;
+for await (const { id } of cleanupCandidates(() =>
+  selectAuxiliaryBatch.all(jobCleanupParameters(now), cleanupBatchSize),
+)) {
+  try {
+    // Fence lease acquisition and publication until the immutable file and its
+    // accounting are retired. A missing file is safe to retry after a crash.
+    db.exec("BEGIN IMMEDIATE");
+    const artifact = selectAuxiliaryArtifact.get(jobCleanupParameters(now), id);
+    if (artifact) {
+      deleteAuxiliaryLeases.run(id, now);
+      rmSync(artifactStoragePath(storageRoot, artifact), { force: true });
+      deleteAuxiliaryArtifact.run(id);
+      releaseAuxiliaryBytes.run(artifact.size, artifact.job_id);
+    }
+    db.exec("COMMIT");
+    if (artifact) auxiliaryArtifactsDeleted += 1;
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    recordFailure("auxiliary-artifact-delete", id, error);
   }
 }
 
@@ -560,11 +615,20 @@ try {
 }
 let cleanupBacklog = null;
 let jobCleanupFollowUp = false;
+let auxiliaryCleanupFollowUp = false;
 let sourceCleanupFollowUp = false;
 try {
   cleanupBacklog = readCleanupBacklog(db, artifactHours);
 } catch (error) {
-  recordFailure("cleanup-backlog", "jobs-and-sources", error);
+  recordFailure("cleanup-backlog", "artifacts-and-sources", error);
+}
+if (auxiliaryArtifactsDeleted > 0) {
+  try {
+    auxiliaryCleanupFollowUp = selectAuxiliaryBatch
+      .get(jobCleanupParameters(new Date().toISOString()), 1) !== undefined;
+  } catch (error) {
+    recordFailure("auxiliary-artifact-follow-up", "auxiliary-backlog", error);
+  }
 }
 // Check for a follow-up only after a Job leaves the claimable backlog.
 if (jobCleanupMadeProgress) {
@@ -612,8 +676,10 @@ console.log(
     budgetStopped,
     cleanupBacklog,
     jobCleanupFollowUp,
+    auxiliaryCleanupFollowUp,
     sourceCleanupFollowUp,
     artifactsDeleted,
+    auxiliaryArtifactsDeleted,
     deletedProjectsScrubbed,
     draftPreviewsScheduled,
     sourcesDeleted,
@@ -635,7 +701,7 @@ console.log(
 );
 db.close();
 if (
-  ((jobCleanupFollowUp || sourceCleanupFollowUp) &&
+  ((jobCleanupFollowUp || auxiliaryCleanupFollowUp || sourceCleanupFollowUp) &&
     process.argv.includes("--schedule-cleanup-follow-up")) ||
   (sourceCleanupFollowUp &&
     process.argv.includes("--schedule-source-follow-up"))

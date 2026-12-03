@@ -63,6 +63,17 @@ afterEach(async () => {
 });
 
 describe("shared typed setup settings", () => {
+  it("displays a stored Draft override capped by the default artifact lifetime", () => {
+    const review = initialServerSetupDefaults();
+    expect(setupSettingsView(review, { DRAFT_PREVIEW_RETENTION_HOURS: 72 }, [])).toContainEqual(
+      expect.objectContaining({
+        name: "operator.draftPreviewRetentionHours",
+        override: 72,
+        effective: 24,
+      }),
+    );
+  });
+
   it("validates idle inputs with the runtime defaults and Compact constraints", () => {
     expect(validateServerIdleReview({})).toEqual({
       httpEnabled: true,

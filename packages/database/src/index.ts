@@ -22,6 +22,7 @@ export {
   jobTicketCredential,
 } from "./job-credentials.js";
 export * from "./runtime-settings.js";
+export { draftRetentionPolicyRevisionKey } from "./repositories/settings.js";
 export {
   assertMinimumFreeStorage,
   assertRenderAdmission,

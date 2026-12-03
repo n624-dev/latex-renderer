@@ -271,6 +271,13 @@ available through their existing operations.
 Deploy the API and scheduled cleanup together after the backup, restore test
 and migration preflight. Restore the pre-migration backup for downgrade.
 
+## Migration 043: Draft retention policy revisions
+
+Draft Jobs record the policy revision used at admission. Existing jobs start
+at revision zero and are ranked using their recorded settings. The migration
+also indexes artifact download leases for scheduled log and preview cleanup.
+Deploy the Admin API, renderer, and cleanup together after migration.
+
 ## Migration 042: Admin retention overrides
 
 Migration 042 adds nullable Job fields for log retention, Draft generation

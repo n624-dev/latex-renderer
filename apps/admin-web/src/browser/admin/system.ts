@@ -219,6 +219,11 @@ export function createSystem(view: AdminView) {
         currentValue: number;
         proposedValue: number;
         existingItemsChanged: number;
+        effectiveHours?: {
+          oneOff: { current: number; proposed: number };
+          project: { current: number; proposed: number };
+        };
+        sharedSourceDeadlineMayExtend?: true;
       };
     }
     function confirmRetention(
@@ -228,11 +233,19 @@ export function createSystem(view: AdminView) {
     ) {
       const reset = value === undefined;
       const title = reset ? t("returnToHostDefault") : t("saveSettings");
+      const range = (current: number, proposed: number) =>
+        `${config.format(current)} → ${config.format(proposed)}`;
+      const { effectiveHours } = impact;
+      const configured = range(impact.currentValue, impact.proposedValue);
       confirmDialog({
         title,
         description: config.label,
-        summary: `<p>${esc(config.format(impact.currentValue))} → ${esc(config.format(impact.proposedValue))}</p>
-          <p>${esc(t("retentionImpact", { count: impact.existingItemsChanged }))}</p>`,
+        summary: `<p>${esc(effectiveHours ? t("retentionConfigured") + " · " + configured : configured)}</p>
+          ${effectiveHours ? `
+            <p>${esc(t("retentionOneOffEffective") + " · " + range(effectiveHours.oneOff.current, effectiveHours.oneOff.proposed))}</p>
+            <p>${esc(t("retentionProjectEffective") + " · " + range(effectiveHours.project.current, effectiveHours.project.proposed))}</p>` : ""}
+          <p>${esc(t("retentionImpact", { count: impact.existingItemsChanged }))}</p>
+          ${impact.sharedSourceDeadlineMayExtend ? `<p>${esc(t("retentionSharedSource"))}</p>` : ""}`,
         reason: true,
         submitLabel: title,
         successMessage: t(reset ? "settingReset" : "settingsUpdated"),

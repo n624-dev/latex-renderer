@@ -480,6 +480,10 @@ export const english = {
   draftPreviewSizeLimit: "Draft preview size limit per Project",
   jobHistoryRetention: "Job history retention",
   retentionImpact: "Existing items changed: {count}. Applies to newly admitted jobs.",
+  retentionConfigured: "Configured",
+  retentionOneOffEffective: "Effective for one-off Jobs",
+  retentionProjectEffective: "Effective for Project Jobs",
+  retentionSharedSource: "A future one-off render can extend the deadline of an existing shared Source.",
   retentionForUnusedInputFiles: "Retention for unused input files",
   retentionImmediateDeletion:
     "Confirming saves these limits and immediately deletes eligible local backups. Deletion is permanent.",

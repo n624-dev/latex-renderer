@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { userJobSql } from "../user-visible.js";
 import { readySourceSql } from "../source-lifecycle.js";
 import { jobCredentialId } from "../job-credentials.js";
-import { SettingsRepository } from "./settings.js";
+import { draftRetentionPolicyRevisionKey, SettingsRepository } from "./settings.js";
 import {
   resolveSettingDefinition,
   retentionSettingDefinitions,
@@ -628,8 +628,9 @@ export class JobsRepository {
       .prepare(
         `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,
        created_at,updated_at,queued_at,entrypoint,engine,reserved_output_bytes,
-       artifact_retention_hours,draft_preview_keep_generations,draft_preview_max_retained_bytes_per_project)
-       VALUES (?,?,?,?,'queued',?,0,?,?,?,?,?,?,?,?,?,?)`,
+       artifact_retention_hours,draft_preview_keep_generations,draft_preview_max_retained_bytes_per_project,
+       draft_retention_policy_revision)
+       VALUES (?,?,?,?,'queued',?,0,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         input.id,
@@ -647,6 +648,7 @@ export class JobsRepository {
         value("draft_preview_retention_hours"),
         value("draft_preview_keep_generations"),
         value("draft_preview_max_retained_bytes_per_project"),
+        new SettingsRepository(this.db).value(draftRetentionPolicyRevisionKey, 0),
       );
   }
 
