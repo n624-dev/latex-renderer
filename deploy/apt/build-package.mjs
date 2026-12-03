@@ -123,6 +123,7 @@ try {
     "n624-latex-server.mjs",
     "server-config-cli.mjs",
     "server-settings-inventory.mjs",
+    "image-update-policy.mjs",
     "server-install-files.mjs",
     "server-install-store.mjs",
     "server-install-transaction.mjs",

@@ -1,17 +1,25 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
+import * as policy from "../deploy/scripts/image-update-policy.mjs";
+import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
+import {
+  initialServerSetupDefaults,
+  patchServerSetupReview,
+} from "../packages/server-setup-core/src/index.mjs";
 
 const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
 const declarations = [
-  /const normalUpdateModes = .+;/,
   /const emptyState = [\s\S]*?\n\}\);/,
   ...[
     "loadState",
+    "seedCurrentRuntimeIfNeeded",
+    "rendererImageFromEnv",
     "cloneState",
     "serializeMutation",
     "httpError",
@@ -24,7 +32,6 @@ const declarations = [
     "sameLanguages",
     "sameSelector",
     "currentRuntimeMatches",
-    "effectiveNormalUpdateMode",
     "normalUpdateTarget",
     "securityAutoUpdateStatus",
     "refreshAutomaticUpdates",
@@ -84,6 +91,7 @@ type State = {
 };
 type Manager = {
   refresh(): Promise<void>;
+  seed(): Promise<void>;
   reconcile(): Promise<void>;
   rollback(): Promise<void>;
   setPolicy(input: unknown): Promise<{
@@ -98,7 +106,7 @@ type Manager = {
   readonly quiescing: boolean;
 };
 
-async function managerFixture(initial?: State) {
+async function managerFixture(initial?: State, rendererEnvironment = "") {
   const requests: string[] = [];
   const pulls: string[] = [];
   const log: string[] = [];
@@ -131,6 +139,7 @@ async function managerFixture(initial?: State) {
     const statePath = "state.json";
     const repoRoot = "repo";
     const op = { id: "imgop_fixture" };
+    const persistState = (value = state, renamed) => saveState(value, renamed);
     let state = await loadState();
     let mutationGate = Promise.resolve();
     let quiescing = false;
@@ -144,6 +153,7 @@ async function managerFixture(initial?: State) {
       get quiescing() { return quiescing; },
       setPolicy(input) { return setUpdatePolicy(input); },
       refresh() { return refreshAutomaticUpdates(op); },
+      seed() { return seedCurrentRuntimeIfNeeded(); },
       reconcile() { return reconcileDesired(op); },
       rollback() { return rollback(op); },
     };
@@ -170,12 +180,19 @@ async function managerFixture(initial?: State) {
           headers: { "docker-content-digest": digest },
         });
       },
-      readFile() {
+      ...policy,
+      parseEnv,
+      rendererEnv: "renderer.env",
+      installedLanguageCollections: () => languages,
+      legacyLanguageMigrationRequested: () => false,
+      readFile(path: string) {
+        if (path === "renderer.env")
+          return Promise.resolve(rendererEnvironment);
         if (saved === undefined)
           throw Object.assign(new Error("missing"), { code: "ENOENT" });
-        return saved;
+        return Promise.resolve(saved);
       },
-      persistState(state: State, renamed?: () => void) {
+      saveState(state: State, renamed?: () => void) {
         if (fixture.storageFailure === "before-rename")
           throw new Error("write failed");
         saved = JSON.stringify(state);
@@ -245,7 +262,7 @@ async function managerFixture(initial?: State) {
 }
 
 describe("Image Manager update policy", () => {
-  it("keeps new installations unconfigured and does not fetch an image", async () => {
+  it("keeps an existing installation without a state file unconfigured", async () => {
     const { manager, requests } = await managerFixture();
     expect(manager.updatePolicyView()).toEqual({
       normalAutoUpdateMode: null,
@@ -255,6 +272,66 @@ describe("Image Manager update policy", () => {
     });
     await manager.refresh();
     expect(requests).toEqual([]);
+  });
+
+  it.each([undefined, { desired: { autoUpdate: false } }])(
+    "initializes a fresh installation from the committed setup environment",
+    async (preparationState) => {
+      const review = patchServerSetupReview(
+        initialServerSetupDefaults(runtimeImageId),
+        {
+          deploymentMode: "cloudflare",
+          publicOrigin: "https://renderer.example.test",
+        },
+        "initial",
+      );
+      const contents = serverSetupEnvironmentFile("initial", "", review, 1001);
+      const { manager, saved, published, requests } = await managerFixture(
+        preparationState,
+        contents,
+      );
+      await manager.seed();
+      expect(saved().desired).toMatchObject({
+        normalAutoUpdateMode: "weekly",
+        securityAutoUpdateEnabled: true,
+        languages,
+      });
+      published.add("latest");
+      published.add("weekly-2026-W49");
+      await manager.refresh();
+      expect(requests.at(-1)).toContain("manifests/weekly-2026-W49");
+      await manager.setPolicy({
+        normalAutoUpdateMode: "manual",
+        securityAutoUpdateEnabled: false,
+      });
+      const restarted = await managerFixture(saved(), contents);
+      expect(restarted.manager.updatePolicyView()).toMatchObject({
+        normalAutoUpdateMode: "manual",
+        securityAutoUpdateEnabled: false,
+      });
+    },
+  );
+
+  it("keeps unset and explicit choices on upgrade", async () => {
+    const current = { runtimeImageId };
+    const before = await managerFixture({ desired: {}, current });
+    expect(before.manager.updatePolicyView()).toEqual({
+      normalAutoUpdateMode: null,
+      effectiveNormalAutoUpdateMode: "manual",
+      securityAutoUpdateEnabled: null,
+      securityAutoUpdateStatus: "unconfigured",
+    });
+    const explicit = await managerFixture({
+      desired: {
+        normalAutoUpdateMode: "monthly",
+        securityAutoUpdateEnabled: false,
+      },
+      current,
+    });
+    expect(explicit.manager.updatePolicyView()).toMatchObject({
+      normalAutoUpdateMode: "monthly",
+      securityAutoUpdateEnabled: false,
+    });
   });
 
   it.each([

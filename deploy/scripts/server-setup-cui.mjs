@@ -371,7 +371,8 @@ export async function runServerSetupCui(host, io) {
         if (selected === -1 || selected === categories.length + 2)
           return { applied: false };
         if (selected === categories.length + 3) {
-          for (const row of setupEnvironmentInventory(state.review, state.settings))
+          const inventory = setupEnvironmentInventory(state.review, state.settings, { initial });
+          for (const row of inventory)
             io.print(inventoryLine(row));
           continue;
         }

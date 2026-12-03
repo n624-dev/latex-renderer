@@ -1,4 +1,5 @@
 import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
+import { freshImageUpdatePolicy } from "./image-update-policy.mjs";
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
@@ -534,6 +535,9 @@ function previewResult(
     impact: {
       changes: !reviewed.unchanged,
       services: reviewed.units,
+      ...(scope === "initial"
+        ? { imageUpdatePolicy: reviewed.imageUpdatePolicy ?? null }
+        : {}),
       cloudflareExternalSteps: externalSteps,
       ...retention,
       ...(redact ? { credentialsSubmitted: true } : {}),
@@ -671,7 +675,14 @@ async function execute(parsed, context, input, phase) {
       base.overrides,
       base.configuredEnvironment,
     );
-    const inventory = setupEnvironmentInventory(base.current, base);
+    const pendingInventory = scope === "initial" && state.installationPending
+      ? await api?.readPendingInitialSetupInventory?.()
+      : undefined;
+    const inventory = setupEnvironmentInventory(
+      base.current,
+      { ...base, inventory: pendingInventory ?? base.inventory },
+      { initial: scope === "initial" && !state.installationPending },
+    );
     if (action === "list") return { ...settingsResult(settings, scope), inventory };
     const setting = settings.find(
       (item) => item.name === name || item.environment === name,
@@ -817,6 +828,7 @@ async function execute(parsed, context, input, phase) {
               ),
               unchanged: false,
               units: installationSetupUnits(scope, candidate),
+              imageUpdatePolicy: freshImageUpdatePolicy,
             };
     const apply = action === "apply" || (owner && Boolean(values.approval));
     if (!apply) {

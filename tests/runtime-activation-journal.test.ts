@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
+import { imageUpdatePolicyNeedsInitialization } from "../deploy/scripts/image-update-policy.mjs";
 
 const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
 const functions = [
@@ -126,6 +127,7 @@ function fixture() {
     })()`, {
       activationJournalPath, rendererEnv, statePath, operationsRoot, environmentRoot,
       previousState, nextState, op, candidate, inventory, dirname, join, Error,
+      imageUpdatePolicyNeedsInitialization,
       process: { pid: 123, env: {} },
       console: { log() {} },
       open(path: string, flags: string) {

@@ -277,7 +277,9 @@ export async function startServerSetupWeb(host, options = {}) {
           review,
           reuseTls: canReuseWizardTls(state),
           fields: wizardSettings(state),
-          inventory: setupEnvironmentInventory(review, state.settings),
+          inventory: setupEnvironmentInventory(review, state.settings, {
+            initial: scope === "initial-prepared-host",
+          }),
           ...(backupRetention ? { backupRetention: true } : {}),
         });
       } else if (url.pathname === "/api/backup-retention") {

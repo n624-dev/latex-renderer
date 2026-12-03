@@ -6,6 +6,12 @@ import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { registryClient } from "./ghcr-base-publication.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
+import {
+  effectiveNormalUpdateMode,
+  imageUpdatePolicyNeedsInitialization,
+  installedImageUpdatePolicy,
+  normalUpdateModes,
+} from "./image-update-policy.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -24,6 +30,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { parseEnv } from "node:util";
 import {
   rendererRuntimeFingerprint,
   runtimeIdentity,
@@ -83,7 +90,6 @@ const maxOperationLogBytes = boundedIntegerEnvironment(
 const ghcrPath = imageRepository.replace(/^ghcr\.io\//, "");
 const [ghcrOwner, ...ghcrNameParts] = ghcrPath.split("/");
 const ghcrName = ghcrNameParts.join("/");
-const normalUpdateModes = ["daily", "weekly", "monthly", "manual"];
 if (!["127.0.0.1", "::1"].includes(host))
   throw new Error("IMAGE_MANAGER_HOST must be a loopback address");
 if (!imageRepository.startsWith("ghcr.io/") || !ghcrOwner || !ghcrName)
@@ -146,24 +152,30 @@ if (!interruptedActivation) {
 }
 
 async function loadState() {
+  let stored = null;
   try {
-    const parsed = JSON.parse(await readFile(statePath, "utf8"));
-    const desired = { ...emptyState().desired, ...(parsed.desired ?? {}) };
-    // v1.2.x could require a separately published derived Runtime and stored
-    // this opt-in fallback.  Derived Runtimes are now always local, so do not
-    // expose or persist the obsolete setting after loading old state.
-    delete desired.runtimeBuildIfMissing;
-    return {
-      ...emptyState(),
-      ...parsed,
-      desired,
-    };
+    stored = JSON.parse(await readFile(statePath, "utf8"));
+    if (!stored || typeof stored !== "object" || Array.isArray(stored))
+      throw new Error("Invalid Image Manager state");
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
-    const initial = emptyState();
-    await persistState(initial);
-    return initial;
   }
+  const initial = emptyState();
+  const desired = { ...initial.desired, ...stored?.desired };
+  // v1.2.x stored this opt-in fallback. Derived Runtimes are always local now.
+  delete desired.runtimeBuildIfMissing;
+  const loaded = { ...initial, ...stored, desired };
+  let setupPolicy = null;
+  if (imageUpdatePolicyNeedsInitialization(stored)) {
+    const environment = await readFile(rendererEnv, "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return "";
+    });
+    setupPolicy = installedImageUpdatePolicy(parseEnv(environment));
+    if (setupPolicy) Object.assign(desired, setupPolicy);
+  }
+  if (!stored || setupPolicy) await persistState(loaded);
+  return loaded;
 }
 
 function cloneState(value = state) {
@@ -860,13 +872,14 @@ async function legacyLanguageMigrationRequested() {
 
 async function seedCurrentRuntimeIfNeeded() {
   if (state.current) return;
-  let configured;
+  let contents;
   try {
-    configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
+    contents = await readFile(rendererEnv, "utf8");
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
     return;
   }
+  const configured = rendererImageFromEnv(contents);
   if (!configured) return;
 
   try {
@@ -897,7 +910,11 @@ async function seedCurrentRuntimeIfNeeded() {
       appliedAt: null,
       legacy: true,
     };
-    if (migrateLanguages && (state.desired.languages?.length ?? 0) === 0) {
+    const initialPolicy = installedImageUpdatePolicy(parseEnv(contents));
+    if (
+      (migrateLanguages || initialPolicy) &&
+      (state.desired.languages?.length ?? 0) === 0
+    ) {
       state.desired.languages = [...languages];
     }
     await persistState();
@@ -1756,18 +1773,6 @@ async function reconcileDesired(op) {
     updateReason: "reconcile",
     rebuildIfMissing: selector.mode === "date",
   });
-}
-
-function effectiveNormalUpdateMode(desired) {
-  if (normalUpdateModes.includes(desired.normalAutoUpdateMode))
-    return desired.normalAutoUpdateMode;
-  if (
-    desired.normalAutoUpdateMode == null &&
-    desired.autoUpdate === true &&
-    desired.selector?.mode === "latest"
-  )
-    return "daily";
-  return "manual";
 }
 
 function securityAutoUpdateStatus(desired) {

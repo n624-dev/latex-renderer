@@ -16,6 +16,7 @@ import {
   setupSettingsDiff,
 } from "../packages/server-setup-core/src/index.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
+import { installationSetupUnits } from "../deploy/scripts/server-setup-units.mjs";
 
 const before = [
   "# operator annotation",
@@ -71,16 +72,30 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
     expect(after).toContain("TICKET_SIGNING_KID=v7\n");
   });
   it("limits fixed initialization defaults to a fresh installation", () => {
+    const review = importServerSetupReview(before);
     const after = serverSetupEnvironmentFile(
       "initial",
       before,
-      importServerSetupReview(before),
+      review,
       1001,
     );
     expect(after).toContain("TICKET_SIGNING_KID=v1\n");
     expect(after).toContain("API_KEY_PEPPER_ID=v1\n");
     expect(after).toContain("DOCKER_HOST=unix:///run/user/1001/docker.sock\n");
     expect(after).not.toContain("PRIVATE_FIXTURE_TOKEN");
+    expect(parseEnv(after)).toMatchObject({
+      IMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE: "weekly",
+      IMAGE_MANAGER_INITIAL_SECURITY_AUTO_UPDATE_ENABLED: "true",
+    });
+    expect(installationSetupUnits("initial", review)).toContain("latex-renderer-image-refresh.timer");
+    expect(installationSetupUnits("ingress", review)).not.toContain("latex-renderer-image-refresh.timer");
+    expect(serverSetupEnvironmentFile("ingress", before, review, 1001))
+      .not.toContain("IMAGE_MANAGER_INITIAL_");
+    const olderPendingEnvironment = after.replace(/^IMAGE_MANAGER_INITIAL_.*\n/gm, "");
+    expect(serverSetupEnvironmentFile("initial", "", review, 1001, olderPendingEnvironment))
+      .toBe(olderPendingEnvironment);
+    expect(serverSetupEnvironmentFile("ingress", after, review, 1001))
+      .toContain("IMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE=weekly\n");
   });
   it.each([
     before + "ARTIFACT_RETENTION_HOURS=1\n",
@@ -102,6 +117,37 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
 });
 
 describe("effective setup environment inventory", () => {
+  it("shows the same defaults for setup while distinguishing an existing unset policy", () => {
+    const review = importServerSetupReview(before);
+    const rows = (initial: boolean) =>
+      setupEnvironmentInventory(review, {}, { initial }).filter((row) =>
+        ["normalAutoUpdateMode", "securityAutoUpdateEnabled"].includes(row.environment),
+      );
+    expect(rows(true)).toMatchObject([
+      { environment: "normalAutoUpdateMode", default: "weekly", effective: "weekly", source: "initial setup" },
+      { environment: "securityAutoUpdateEnabled", default: true, effective: true, source: "initial setup" },
+    ]);
+    expect(rows(false)).toMatchObject([
+      { environment: "normalAutoUpdateMode", default: "weekly", effective: "manual", source: "unset" },
+      { environment: "securityAutoUpdateEnabled", default: true, effective: null, source: "unset" },
+    ]);
+  });
+
+  it("reports saved policy and legacy Latest behavior independently of the fresh defaults", () => {
+    const policies = (desired: Record<string, unknown>) =>
+      supplementalInventory({}, { imageUpdateState: { desired } }).filter((row) =>
+        ["normalAutoUpdateMode", "securityAutoUpdateEnabled"].includes(row.environment),
+      );
+    expect(policies({ autoUpdate: true, selector: { mode: "latest" } })).toMatchObject([
+      { effective: "daily", default: "weekly", source: "legacy autoUpdate" },
+      { effective: null, default: true, source: "unset" },
+    ]);
+    expect(policies({ normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false })).toMatchObject([
+      { effective: "monthly", default: "weekly", source: "image-manager/state.json" },
+      { effective: false, default: true, source: "image-manager/state.json" },
+    ]);
+  });
+
   it("covers the four managed deployment templates and never serializes credentials or unknown values", () => {
     const inventory = setupEnvironmentInventory(
       importServerSetupReview(before),

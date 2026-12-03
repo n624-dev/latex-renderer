@@ -14,7 +14,7 @@ import type { SetupBackupRetention } from "../../deploy/scripts/server-setup-bac
 import { runServerSetupCui } from "../../deploy/scripts/server-setup-cui.mjs";
 import { createIngressSetupWizard } from "../../deploy/scripts/server-setup-initial-host.mjs";
 import { createExistingSetupWizardHost } from "../../deploy/scripts/server-setup-operations.mjs";
-import { setupTexts } from "../../deploy/scripts/setup-messages.mjs";
+import { setupTexts, terminalSetupText } from "../../deploy/scripts/setup-messages.mjs";
 import {
   importServerSetupReview,
   initialServerSetupDefaults,
@@ -783,6 +783,33 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
   });
   expect(apply).not.toHaveBeenCalled();
   expect(f.errors).toEqual([]);
+});
+
+it("shows the fresh image policy in the Web and CUI settings inventories", async () => {
+  const host: ServerSetupSessionHost = {
+    scope: "initial-prepared-host",
+    current: model,
+    preview: vi.fn(),
+    apply: vi.fn(),
+  };
+  const { page } = await fixture(false, host);
+  const inventory = page.getByText("環境設定の実効値", { exact: true });
+  await inventory.click();
+  const rows = inventory.locator("..").getByRole("listitem");
+  expect(await rows.filter({ hasText: "normalAutoUpdateMode" }).textContent())
+    .toContain("image-manager/state.json) · weekly · initial setup");
+  expect(await rows.filter({ hasText: "securityAutoUpdateEnabled" }).textContent())
+    .toContain(` · ${setupTexts("ja").enabled} · initial setup`);
+
+  const lines: string[] = [];
+  await expect(runServerSetupCui(host, {
+    print: (line) => lines.push(line),
+    ask: answerPrompts([() => menu(lines, terminalSetupText("environmentInventory")), ""]),
+  })).resolves.toEqual({ applied: false });
+  expect(lines).toEqual(expect.arrayContaining([
+    expect.stringContaining("normalAutoUpdateMode (image-manager/state.json) · weekly · initial setup"),
+    expect.stringContaining("securityAutoUpdateEnabled (image-manager/state.json) · true · initial setup"),
+  ]));
 });
 
 it("configures Cloudflare and conditional provider details from the initial form", async () => {

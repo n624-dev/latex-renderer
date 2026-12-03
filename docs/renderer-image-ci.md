@@ -63,9 +63,18 @@ keeps its saved value. The existing Image Manager bearer credential is required.
 | `normalAutoUpdateMode` | `daily` follows `latest`. `weekly` and `monthly` follow the current UTC ISO week or UTC month tag, respectively. `manual` disables normal refresh. |
 | `securityAutoUpdateEnabled` | `true` authorizes security updates independently of normal refresh and the saved image selector. `false` withholds that authorization. |
 
-Both fields start unset. Legacy `autoUpdate: true` with a `latest` selector
-continues to follow `latest` until a normal mode is explicitly set. Existing
-apply requests can continue to change the saved selector and language set.
+New server installations start with `normalAutoUpdateMode: weekly` and
+`securityAutoUpdateEnabled: true`. Web, CUI and non-interactive setup all
+record these choices when they commit the first installation and enable the
+image refresh timer. The setup settings inventory shows the defaults and the
+current effective policy.
+
+Upgrades preserve both settings, including unset values. On an existing
+installation with the normal mode unset, legacy `autoUpdate: true` with a
+`latest` selector continues to follow `latest`. Other legacy settings
+leave normal refresh disabled. An unset security setting keeps security
+authorization unconfigured. Apply requests can change the saved selector
+and language set.
 Once a normal mode is explicitly set, change it through the policy endpoint.
 To run a fixed image, apply its selector and set normal updates to `manual`.
 Rollback pauses normal following and preserves the security setting.

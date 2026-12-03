@@ -646,3 +646,10 @@ export async function setupInstallationResumeCandidate() {
     ? importServerSetupReview(journal.after.environment)
     : null;
 }
+
+export async function readPendingInitialSetupInventory() {
+  const journal = await installationJournal.journal();
+  if (journal?.kind !== "initial") return undefined;
+  const { gid } = createAuthenticationChangeHost();
+  return readSettingsInventory(journal.after.environment, gid);
+}
