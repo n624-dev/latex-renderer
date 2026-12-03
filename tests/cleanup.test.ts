@@ -527,6 +527,39 @@ describe("scheduled cleanup", () => {
     },
   );
 
+  it.runIf(process.platform === "linux")(
+    "does not claim any Jobs when backup lease scanning fails",
+    async () => {
+      const f = await cleanupBacklogFixture(1);
+      const invalidLease = join(f.coordination, "lease-00000000-0000-0000-0000-000000000001");
+      try {
+        await mkdir(invalidLease);
+        const report = await f.run() as { itemFailures: { stage: string; id: string; error: string }[] };
+        expect(report).toMatchObject({
+          result: "partial",
+          jobsProcessed: 0,
+          artifactsDeleted: 0,
+        });
+        expect(report.itemFailures).toContainEqual({
+          stage: "job-backup-protection",
+          id: "bounded-batch",
+          error: "Unexpected backup Source lease entry",
+        });
+        expect(f.db.jobs.get(f.lastJob.id)).toMatchObject({
+          status: "succeeded",
+          deletion_attempts: 0,
+        });
+        expect(await readFile(f.lastJob.path, "utf8")).toBe("x");
+
+        await rm(invalidLease, { recursive: true });
+        expect(await f.run()).toMatchObject({ jobsProcessed: 1, artifactsDeleted: 1 });
+        expect(f.db.jobs.get(f.lastJob.id)?.status).toBe("deleted");
+      } finally {
+        f.db.close();
+      }
+    },
+  );
+
   it("finishes the current batch when the budget expires and resumes on the next run", async () => {
     const f = await cleanupBacklogFixture();
     try {
@@ -656,10 +689,13 @@ describe("scheduled cleanup", () => {
         );
         try {
           expect(await run(f.now, 0)).toMatchObject({
+            jobsProcessed: 0,
+            jobCleanupFollowUp: false,
             sourcesProcessed: 0,
             sourceCleanupFollowUp: false,
-            cleanupBacklog: { count: 331, oldestPendingSeconds: 172_800 },
+            cleanupBacklog: { count: 436, oldestPendingSeconds: 172_800 },
           });
+          expect(await readFile(f.lastJob.path, "utf8")).toBe("x");
           expect(await readFile(f.lastSource.path, "utf8")).toBe("x");
         } finally {
           await guard.release();
@@ -667,6 +703,8 @@ describe("scheduled cleanup", () => {
 
         const first = await run(f.now, 75);
         expect(first).toMatchObject({
+          jobsProcessed: 105,
+          artifactsDeleted: 105,
           sourcesProcessed: 200,
           sourcesDeleted: 200,
           sourceCleanupFollowUp: true,

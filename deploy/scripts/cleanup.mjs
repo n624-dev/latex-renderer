@@ -288,12 +288,10 @@ try {
   recordFailure("draft-preview-gc", "draft-jobs", error);
 }
 const coordination = process.env.BACKUP_SOURCE_COORDINATION_DIR;
-// Only a Job that has been final could be in a backup snapshot. Recheck that
-// history in the claim so a concurrent mark and unmark cannot race a backup.
-const unprotectedJobSql = `${jobCleanupEligibleSql} AND (j.was_project_final=0 OR
-  (:protectedIds IS NOT NULL AND j.id NOT IN (SELECT value FROM json_each(:protectedIds))))`;
+const unprotectedJobSql = `${jobCleanupEligibleSql}
+  AND j.id NOT IN (SELECT value FROM json_each(:protectedIds))`;
 const unprotectedJobParameters = (timestamp, ids) => ({
-  ...jobCleanupParameters(timestamp), protectedIds: ids === null ? null : JSON.stringify(ids),
+  ...jobCleanupParameters(timestamp), protectedIds: JSON.stringify(ids),
 });
 const selectJobBatch = db.prepare(
   `WITH eligible AS (
@@ -318,10 +316,10 @@ const claimJob = db.prepare(
 async function selectJobs() {
   const select = (ids) => selectJobBatch.all(unprotectedJobParameters(now, ids), cleanupBatchSize);
   try {
-    return await withBackupJobProtection(coordination, select);
+    return (await withBackupJobProtection(coordination, select)) ?? [];
   } catch (error) {
     recordFailure("job-backup-protection", "bounded-batch", error);
-    return select(null);
+    return [];
   }
 }
 let jobsProcessed = 0;
@@ -332,7 +330,7 @@ for await (const record of cleanupCandidates(selectJobs)) {
   const id = String(record.id);
   try {
     const claim = (ids) => claimJob.get(unprotectedJobParameters(now, ids), id);
-    if (!(claim(null) ?? await withBackupJobProtection(coordination, claim))) continue;
+    if (!(await withBackupJobProtection(coordination, claim))) continue;
   } catch (error) {
     recordFailure("job-claim", id, error);
     continue;

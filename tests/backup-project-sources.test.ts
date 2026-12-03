@@ -11,6 +11,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  rmdirSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -720,7 +721,14 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
               ({ relativePath }) => relativePath === removed,
             );
             if (!artifact) throw new Error("Missing test artifact in manifest");
-            rmSync(join(work, artifact.storagePath));
+            const artifactPath = join(work, artifact.storagePath);
+            rmSync(artifactPath);
+            for (
+              let directory = dirname(artifactPath);
+              directory !== work && readdirSync(directory).length === 0;
+              directory = dirname(directory)
+            )
+              rmdirSync(directory);
             manifest.projectFinalArtifacts =
               manifest.projectFinalArtifacts.filter(
                 ({ relativePath }) => relativePath !== removed,
@@ -2148,6 +2156,7 @@ setTimeout(() => process.exit(1), 15_000);
       "absolute",
       "duplicate",
       "unexpected-file",
+      "unexpected-directory",
     ])("rejects %s archive entries before extraction", (kind) => {
       const fixture = backupFixture();
       expect(runBackup(fixture).status).toBe(0);
@@ -2166,8 +2175,11 @@ setTimeout(() => process.exit(1), 15_000);
       } else if (kind === "hardlink") {
         rmSync(source);
         linkSync(join(work, "renderer.sqlite3"), source);
-      } else if (kind === "unexpected-file")
+      } else if (kind === "unexpected-file") {
         writeFileSync(join(work, "extra-secret"), "excluded");
+      } else if (kind === "unexpected-directory") {
+        mkdirSync(join(work, "jobs", `job_${"a".repeat(32)}`, "outputs", "1", "svg", "objects"), { recursive: true });
+      }
       const transform =
         kind === "traversal"
           ? ["--transform=s,^manifest.json$,../escaped-backup-manifest.json,"]

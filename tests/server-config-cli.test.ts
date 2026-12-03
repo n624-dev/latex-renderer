@@ -272,8 +272,9 @@ describe("shared typed setup settings", () => {
     database.exec(`CREATE TABLE system_settings(key TEXT, value_json TEXT);
       INSERT INTO system_settings VALUES ('max_queue_length', '25'), ('max_user_storage_bytes', '512'), ('draft_preview_keep_generations', '0');`);
     database.close();
-    const limits = { maxQueueLength: 100, maxUserStorageBytes: 1024 };
-    await expect(readSetupRuntimeOverrides(limits, path)).resolves.toEqual({
+    const review = initialServerSetupDefaults();
+    const { limits } = review.runtime;
+    await expect(readSetupRuntimeOverrides(review, path)).resolves.toEqual({
       DRAFT_PREVIEW_KEEP_GENERATIONS: 0,
       MAX_QUEUE_LENGTH: resolveRuntimeSetting("max_queue_length", limits, {
         value_json: "25",
@@ -295,6 +296,27 @@ describe("shared typed setup settings", () => {
     );
     expect(source).not.toContain("/dist/");
   });
+
+  it.each([[72, 72], [48, 48], [null, 24]])(
+    "resolves stored Draft retention with a host cap of %s hours",
+    async (artifactRetentionHours, expected) => {
+      const path = join(await directory(), "renderer.sqlite3");
+      const database = new DatabaseSync(path);
+      database.exec(`CREATE TABLE system_settings(key TEXT, value_json TEXT);
+        INSERT INTO system_settings VALUES ('draft_preview_retention_hours', '72');`);
+      database.close();
+
+      const review = {
+        ...initialServerSetupDefaults(),
+        operator: { artifactRetentionHours },
+      };
+      const overrides = await readSetupRuntimeOverrides(review, path);
+      expect(overrides).toEqual({ DRAFT_PREVIEW_RETENTION_HOURS: expected });
+      expect(setupSettingsView(review, overrides)).toContainEqual(
+        expect.objectContaining({ name: "operator.draftPreviewRetentionHours", effective: expected }),
+      );
+    },
+  );
 
   it.each([
     ["password", "success", 32],

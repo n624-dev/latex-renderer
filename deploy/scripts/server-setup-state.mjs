@@ -56,10 +56,13 @@ export function readSetupDatabase(path, read) {
 }
 
 export async function readSetupRuntimeOverrides(
-  limits,
+  { runtime: { limits }, operator },
   path = setupDatabasePath,
 ) {
-  const definitions = runtimeSettingDefinitions(limits, {});
+  const cap = operator?.artifactRetentionHours;
+  const definitions = runtimeSettingDefinitions(limits, {
+    ARTIFACT_RETENTION_HOURS: cap == null ? undefined : String(cap),
+  });
   const overrideKeys = runtimeSettingKeys.filter(
     (key) => definitions[key].environment !== null,
   );

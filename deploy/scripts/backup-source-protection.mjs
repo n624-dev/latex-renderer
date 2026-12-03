@@ -75,7 +75,7 @@ export function claimUnprotectedSources(directory, claim) {
 }
 
 export function withBackupJobProtection(directory, use) {
-  return withBackupProtection(directory, (ids) => use(ids === null ? null : [...ids].filter((id) => jobId.test(id))), true);
+  return withBackupProtection(directory, (ids) => ids === null ? undefined : use([...ids].filter((id) => jobId.test(id))), true);
 }
 
 export function withBackupSourceProtection(directory, use, removeStale = false) {

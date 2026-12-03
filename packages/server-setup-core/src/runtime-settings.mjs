@@ -31,7 +31,7 @@ export function retentionSettingDefinitions(environment) {
     const minimum = field.minimum;
     const maximum = draftAge ? Math.min(legacy, field.maximum) : field.maximum;
     const configured = boundedIntegerEnvironment(
-      environment, field.environment, inherited ?? legacy, minimum, Number.MAX_SAFE_INTEGER,
+      environment, field.environment, Math.min(inherited ?? legacy, field.maximum), minimum, field.maximum,
     );
     return [key, {
       unit: field.unit,

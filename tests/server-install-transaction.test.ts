@@ -1959,7 +1959,7 @@ describe("durable prepared-host installation", () => {
       );
       const current = model();
       const overrides = () =>
-        readSetupRuntimeOverrides(current.runtime.limits, path);
+        readSetupRuntimeOverrides(current, path);
       const envelope = await reviewInstallation(f.store, f.host, current, {
         readOnly: true,
       });

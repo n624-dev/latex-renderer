@@ -2,8 +2,9 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 export { openStorageFile as openBackupFile } from "../../packages/database/src/storage-file.ts";
 
-const finalOutputDirectory = /^jobs\/(?:job_[a-f0-9]{32}\/(?:outputs\/|(?:output|outputs\/[1-9][0-9]*)\/(?:svg\/(?:objects\/)?)?)?)?$/;
 const finalOutputPath = /^jobs\/job_[a-f0-9]{32}\/(?:output|outputs\/[1-9][0-9]*)\/(?:result\.pdf|svg\/(?:manifest\.json|objects\/(?:math|tikz)-[0-9]{6}\.svg))$/;
+const backupFilePath = /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/;
+const maxArchiveEntries = 1_000_000;
 
 export const availableUnbackedArtifactSql = `a.storage_available=1 AND NOT EXISTS (
   SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id
@@ -94,10 +95,22 @@ export function projectSourceStorageKey(source) {
 
 function expectedBackupEntries(manifest) {
   const files = new Map([["manifest.json", null]]);
+  const directories = new Set();
   const add = (path, size) => {
-    if (typeof path !== "string" || files.has(path) || !Number.isSafeInteger(size) || size < 0)
+    if (typeof path !== "string" ||
+        (!backupFilePath.test(path) && !finalOutputPath.test(path)) ||
+        files.has(path) || !Number.isSafeInteger(size) || size < 0)
       throw new Error("Backup manifest file entries are invalid");
     files.set(path, size);
+    // A directory entry is optional, but it must be an ancestor of a
+    // recorded file. Siblings with many SVGs share the same directory budget.
+    for (let end = path.lastIndexOf("/"); end !== -1; end = path.lastIndexOf("/", end - 1)) {
+      const directory = path.slice(0, end + 1);
+      if (directories.has(directory)) break;
+      directories.add(directory);
+    }
+    if (files.size + directories.size > maxArchiveEntries)
+      throw new Error("Backup archive exceeds its entry limit");
   };
   add("renderer.sqlite3", manifest.database?.size);
   if (manifest.format === 2) {
@@ -110,12 +123,11 @@ function expectedBackupEntries(manifest) {
   if (!Array.isArray(artifacts))
     throw new Error("Project final artifact manifest is invalid");
   for (const artifact of artifacts) add(artifact?.storagePath, artifact?.size);
-  return files;
+  return { files, directories };
 }
 
 export async function validateBackupArchive(path, manifest) {
-  const expected = expectedBackupEntries(manifest);
-  const directories = new Set();
+  const { files, directories } = expectedBackupEntries(manifest);
   // GNU tar escapes control characters in names. Parse each verbose line once
   // and match its member type, exact path and size against the backup boundary.
   const listing = spawn(
@@ -152,29 +164,15 @@ export async function validateBackupArchive(path, manifest) {
             );
           const [, type, bytes, entry] = fields;
           const size = Number(bytes);
-          const directory =
-            finalOutputDirectory.test(entry) ||
-            /^project-sources\/(?:source_[a-f0-9]{32}\/)?$/.test(entry);
-          const regular =
-            finalOutputPath.test(entry) ||
-            /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/.test(
-              entry,
-            );
+          if (type === "d" && size === 0 && directories.delete(entry))
+            continue;
           if (
-            type === "d" &&
-            directory &&
-            size === 0 &&
-            !directories.has(entry)
-          )
-            directories.add(entry);
-          else if (
             type === "-" &&
-            regular &&
             Number.isSafeInteger(size) &&
-            expected.has(entry) &&
-            (expected.get(entry) === null || expected.get(entry) === size)
+            files.has(entry) &&
+            (files.get(entry) === null || files.get(entry) === size)
           )
-            expected.delete(entry);
+            files.delete(entry);
           else
             throw new Error(
               "Backup archive contains an unsafe or duplicate entry",
@@ -182,7 +180,7 @@ export async function validateBackupArchive(path, manifest) {
         }
       })(),
     ]);
-    if (expected.size)
+    if (files.size)
       throw new Error("Backup archive is missing files listed in its manifest");
   } finally {
     lines.close();

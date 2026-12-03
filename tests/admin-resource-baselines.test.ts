@@ -3,6 +3,7 @@ import { ApiKeyService } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import { retentionSettingDefinitions } from "../packages/server-setup-core/src/runtime-settings.mjs";
 import type {
   AdminActor,
   AdminDependencies,
@@ -236,6 +237,19 @@ describe("POST /system/config/reset", () => {
     expect(database.settings.value("maintenance_mode", null)).toBe("normal");
     expect(database.auditLogs.list()).toEqual([]);
   });
+});
+
+it.each([
+  ["artifact_retention_hours", "RENDER_ARTIFACT_RETENTION_HOURS", 876000],
+  ["draft_preview_keep_generations", "DRAFT_PREVIEW_KEEP_GENERATIONS", 1000],
+  ["job_history_retention_days", "JOB_HISTORY_RETENTION_DAYS", 36500],
+] as const)("enforces the declared maximum for %s from the host environment", (key, environment, maximum) => {
+  expect(retentionSettingDefinitions({ [environment]: String(maximum) })[key]).toMatchObject({
+    fallback: maximum,
+    maximum,
+  });
+  expect(() => retentionSettingDefinitions({ [environment]: String(maximum + 1) }))
+    .toThrow(`${environment} must be an integer`);
 });
 
 it("previews and audits Admin retention changes and resets within host limits", async () => {
