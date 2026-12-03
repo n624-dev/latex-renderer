@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Browser, Locator } from "playwright";
-import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import {
   ApiKeyService,
   BrowserAuthenticationService,
@@ -29,7 +29,7 @@ import {
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createRendererApp } from "../../apps/renderer-api/src/app.js";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import { browserSettings, launchTestBrowser } from "../helpers/browser-engine.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
 
 const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
@@ -57,6 +57,7 @@ async function fixture(
   const tls = ingressTlsFixture();
   const database = new RendererDatabase(":memory:");
   const server = createServer({ key: tls.key, cert: tls.certificate });
+  const contentDispositions = new Map<string, string>();
   onTestFinished(async () => {
     try {
       server.closeAllConnections();
@@ -153,6 +154,8 @@ async function fixture(
         ...headers,
         "Set-Cookie": response.headers.getSetCookie(),
       });
+      if (method === "GET" && headers["content-disposition"] !== undefined)
+        contentDispositions.set(url.href, headers["content-disposition"]);
       if (response.body)
         await pipeline(
           Readable.fromWeb(
@@ -192,12 +195,13 @@ async function fixture(
         headers: { Origin: origin },
       }),
     });
-    const page = await newTestPage(testBrowser, {
+    const context = await testBrowser.newContext({
+      hasTouch: browserSettings().hasTouch,
       locale,
       ignoreHTTPSErrors: true,
     });
-    onTestFinished(() => page.close());
-    await page.context().addCookies([
+    onTestFinished(() => context.close());
+    await context.addCookies([
       {
         name: SESSION_COOKIE,
         value: session.token,
@@ -214,7 +218,7 @@ async function fixture(
         sameSite: "Strict",
       },
     ]);
-    return page;
+    return context.newPage();
   }
 
   async function source(files: readonly (typeof tex)[]) {
@@ -274,7 +278,7 @@ async function fixture(
     return `/app/jobs/${id}/`;
   }
 
-  return { database, origin, openPage, source, failedJob };
+  return { database, origin, openPage, source, failedJob, contentDispositions };
 }
 
 async function downloaded(link: Locator, filename: string, bytes: Buffer) {
@@ -282,22 +286,30 @@ async function downloaded(link: Locator, filename: string, bytes: Buffer) {
     link.page().waitForEvent("download"),
     link.click(),
   ]);
-  // Chromium normalizes its suggested filename. The response header is tested separately.
-  expect(download.suggestedFilename().normalize()).toBe(filename.normalize());
+  // Linux WebKit's bundled libsoup replaces spaces in suggested filenames.
+  const expectedFilename =
+    browserSettings().engine === "webkit" && process.platform === "linux"
+      ? filename.replaceAll(" ", "_")
+      : filename;
+  expect(download.suggestedFilename().normalize()).toBe(expectedFilename.normalize());
   expect(await readFile(await download.path())).toEqual(bytes);
   await download.delete();
+  return download.url();
 }
 
 it("downloads the original ZIP and nested files from a failed one-off result and Source detail", async () => {
-  const { database, origin, openPage, source, failedJob } = await fixture();
+  const { database, origin, openPage, source, failedJob, contentDispositions } =
+    await fixture();
   const page = await openPage(userId);
   const chapter = {
     path: "章/日本語 e\u0301+#%.tex",
     bytes: Buffer.from([0x82, 0xa0, 0x0d, 0x0a]),
+    disposition: `attachment; filename="____e____.tex"; filename*=UTF-8''%E6%97%A5%E6%9C%AC%E8%AA%9E%20e%CC%81%2B%23%25.tex`,
   };
   const image = {
     path: "章/figure.png",
     bytes: Buffer.from([0x89, 0x50, 0x00, 0xff]),
+    disposition: `attachment; filename="figure.png"; filename*=UTF-8''figure.png`,
   };
   const input = await source([tex, chapter, image]);
   const jobPath = failedJob(input);
@@ -318,11 +330,18 @@ it("downloads the original ZIP and nested files from a failed one-off result and
   const details = await page.request.get(origin + input.apiPath);
   expect(details.status()).toBe(200);
   await expect(details.json()).resolves.toMatchObject({ expiresAt: retainedUntil });
-  await downloaded(zip, `${input.id}.zip`, input.zip);
-  await downloaded(
+  const zipName = `${input.id}.zip`;
+  const zipUrl = await downloaded(zip, zipName, input.zip);
+  expect(contentDispositions.get(zipUrl)).toBe(
+    `attachment; filename="${zipName}"; filename*=UTF-8''${zipName}`,
+  );
+  const texUrl = await downloaded(
     page.getByRole("link", { name: "Download main.tex" }),
     "main.tex",
     tex.bytes,
+  );
+  expect(contentDispositions.get(texUrl)).toBe(
+    `attachment; filename="main.tex"; filename*=UTF-8''main.tex`,
   );
   await page.getByRole("link", { name: "Source details" }).click();
   await page.waitForURL(origin + input.path);
@@ -330,15 +349,15 @@ it("downloads the original ZIP and nested files from a failed one-off result and
     origin + input.apiPath + "/file?path=" + encodeURIComponent(chapter.path),
   );
   expect(head.status()).toBe(200);
-  expect(head.headers()["content-disposition"]).toContain(
-    "filename*=UTF-8''" + encodeURIComponent(chapter.path.split("/")[1] ?? ""),
-  );
-  for (const file of [chapter, image])
-    await downloaded(
+  expect(head.headers()["content-disposition"]).toBe(chapter.disposition);
+  for (const file of [chapter, image]) {
+    const url = await downloaded(
       page.getByRole("link", { name: `Download ${file.path}` }),
-      file.path.split("/")[1] ?? "",
+      file.path.slice(file.path.lastIndexOf("/") + 1),
       file.bytes,
     );
+    expect(contentDispositions.get(url)).toBe(file.disposition);
+  }
   expect(database.sources.get(input.id)).toEqual(initial);
   expect(
     database.raw.prepare("SELECT COUNT(*) AS count FROM projects").get(),
@@ -576,27 +595,38 @@ it.each(["projects", "render-tickets"])(
 it.each(["cross-site", "same-site"])(
   "rejects native download navigation from a %s external origin",
   async (site) => {
-    const { origin, openPage, source } = await fixture();
+    const { database, origin, openPage, source } = await fixture();
     const page = await openPage(userId);
+    const context = page.context();
+    const externalPage = await context.newPage();
     const input = await source([tex]);
+    const createLease = vi.spyOn(database.sources, "createLease");
+    onTestFinished(() => {
+      createLease.mockRestore();
+    });
     const external =
       site === "cross-site" ? "https://external.test/" : "https://127.0.0.1/";
     for (const suffix of ["/archive", "/file?path=main.tex"]) {
       const downloadUrl = origin + input.apiPath + suffix;
-      await page.route(
+      await externalPage.route(
         external,
         (route) =>
           route.fulfill({
             contentType: "text/html",
-            body: `<a href="${downloadUrl}">Open link</a>`,
+            body: `<a href="${downloadUrl}" target="_blank" rel="noopener">Open link</a>`,
           }),
         { times: 1 },
       );
-      await page.goto(external);
+      await externalPage.goto(external);
+      // A fresh tab avoids WebKit's provisional target collision when the
+      // cross-site navigation also changes the opener policy.
       const [response] = await Promise.all([
-        page.waitForResponse(downloadUrl),
-        page.getByRole("link", { name: "Open link" }).click(),
+        context.waitForEvent("response", {
+          predicate: (response) => response.url() === downloadUrl,
+        }),
+        externalPage.getByRole("link", { name: "Open link" }).click(),
       ]);
+      expect(response.request().isNavigationRequest()).toBe(true);
       expect(await response.request().headerValue("sec-fetch-site")).toBe(site);
       expect(await response.request().headerValue("cookie")).toContain(
         `${SESSION_COOKIE}=`,
@@ -606,6 +636,7 @@ it.each(["cross-site", "same-site"])(
       expect(await response.json()).toMatchObject({
         error: { code: "CROSS_SITE_REJECTED" },
       });
+      expect(createLease).not.toHaveBeenCalled();
     }
     await page.goto(origin + input.path);
     await downloaded(
