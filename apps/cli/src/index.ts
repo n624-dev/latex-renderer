@@ -554,6 +554,21 @@ sources
 const projects = program
   .command("projects")
   .description(humanText("manageSavedProjectsSharedWithWeb"));
+async function projectFinalVersion(command: string, projectId: string, update?: Parameters<RendererClient["projectFinalVersion"]>[1]) {
+  const result = await (await configuredClient()).projectFinalVersion(projectId, update);
+  emitSuccess(`projects.${command}`, result, () => process.stdout.write(`${JSON.stringify(result, null, 2)}\n`));
+}
+projects.command("final").description("Show the Project's final version")
+  .argument("<project-id>")
+  .action((id: string) => projectFinalVersion("final", id));
+projects.command("mark-final").description("Keep an exact saved revision Job's outputs without expiry")
+  .argument("<project-id>").argument("<revision-id>").argument("<job-id>")
+  .option("--expected-selection-revision <token>", "require the selection revision returned by projects final")
+  .action((id: string, revisionId: string, jobId: string, options: { expectedSelectionRevision?: string }) =>
+    projectFinalVersion("mark-final", id, { expectedSelectionRevision: options.expectedSelectionRevision ?? null, target: { revisionId, jobId } }));
+projects.command("unmark-final").description("Restore the marked Job's original expiry, which may already have passed")
+  .argument("<project-id>").argument("<selection-revision>")
+  .action((id: string, expectedSelectionRevision: string) => projectFinalVersion("unmark-final", id, { expectedSelectionRevision, target: null }));
 projects
   .command("list")
   .option("--cursor <cursor>")

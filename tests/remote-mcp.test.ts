@@ -48,6 +48,7 @@ import {
 import {
   ProjectDraftOperations,
   ProjectDocumentState,
+  ProjectOperations,
   RendererDatabase,
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
@@ -1899,6 +1900,24 @@ describe("Remote MCP HTTP server", () => {
       details: { retryable: false },
     });
     expect(f.database.previews.get(jobId, 1)).toBeUndefined();
+
+    await new ProjectOperations(f.database).updateFinalVersion(
+      { id: identity.userId, userId: identity.userId, type: "user" },
+      projectId,
+      { expectedSelectionRevision: null, target: { revisionId, jobId } },
+      f.storage,
+    );
+    vi.setSystemTime(new Date(pdfExpiresAt));
+    expect(f.renders.jobArtifacts(identity, jobId, false)).toMatchObject({
+      retentionExpiresAt: null,
+      artifacts: [{ relativePath: "result.pdf", availability: "available", expiresAt: null }],
+      unavailableArtifacts: [{
+        relativePath: "previews/page-1.png",
+        availability: "expired",
+        expiresAt: previewExpiresAt,
+        deliveryModes: [],
+      }],
+    });
   });
 
   it("labels Project revision Jobs according to Remote MCP detail access", async () => {

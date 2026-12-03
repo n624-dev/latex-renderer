@@ -24,14 +24,16 @@ import {
 } from "../../packages/server-setup-core/src/backup-preflight.mjs";
 import {
   assertBackupDatabase,
+  availableUnbackedArtifactSql,
   openBackupFile,
+  projectFinalArtifactRows,
   projectSourceRows,
   projectSourceStorageKey,
   readBackupApplicationIdentity,
   validateBackupArchive,
 } from "./backup-boundary.mjs";
 import { runPostBackupRetention } from "./backup-retention.mjs";
-import { protectBackupSources } from "./backup-source-protection.mjs";
+import { protectBackupFiles } from "./backup-source-protection.mjs";
 import {
   closeBackupStaging,
   encryptedCandidate,
@@ -90,7 +92,7 @@ async function createBackup(createOnly) {
   const snapshot = join(work, "renderer.sqlite3");
 
   try {
-    const protection = await protectBackupSources(
+    const protection = await protectBackupFiles(
       process.env.BACKUP_SOURCE_COORDINATION_DIR,
       async () => {
         // Coordination can wait behind cleanup. Re-read the budget just
@@ -99,17 +101,17 @@ async function createBackup(createOnly) {
         await createSnapshot(snapshot, temporary);
         const copy = new DatabaseSync(snapshot, { readOnly: true });
         try {
-          return projectSourceRows(copy);
+          return { sources: projectSourceRows(copy), artifacts: projectFinalArtifactRows(copy) };
         } finally {
           copy.close();
         }
       },
+      ({ sources, artifacts }) => [...sources.map(({ id }) => id), ...artifacts.map(({ jobId }) => jobId)],
     );
+    const { sources, artifacts } = protection.files;
     let projectBoundary;
     let schemaVersion;
-    let snapshotStat;
     try {
-      snapshotStat = await stat(snapshot);
       // Node 24.15.0 / SQLite 3.51.3 returned "ok" for a CHECK violation on a
       // read-only database in our fixture. Only the private copy is writable.
       const snapshotDatabase = new DatabaseSync(snapshot);
@@ -118,11 +120,12 @@ async function createBackup(createOnly) {
         schemaVersion = snapshotDatabase
           .prepare("SELECT MAX(version) AS version FROM schema_migrations")
           .get()?.version;
+        if (schemaVersion >= 43) reconcileSnapshotOutputs(snapshotDatabase);
         const revisions = projectRevisionRows(snapshotDatabase);
-        const snapshotBytes = BigInt(snapshotStat.size);
+        const snapshotBytes = BigInt((await stat(snapshot)).size);
         const remaining = estimateArchiveBytes(
           snapshotBytes,
-          protection.sources,
+          [...sources, ...artifacts],
           revisions.length,
         );
         // The capacity probe already reflects the space used by the snapshot.
@@ -132,11 +135,16 @@ async function createBackup(createOnly) {
           remaining,
         );
         projectBoundary = await copyProjectSources(
-          protection.sources,
+          sources,
           revisions,
           work,
           storageRoot,
         );
+        for (const { storagePath, size, sha256: hash } of artifacts) {
+          const destinationPath = join(work, storagePath);
+          await mkdir(dirname(destinationPath), { recursive: true, mode: 0o700 });
+          await copyVerifiedRegularFile(storagePath, destinationPath, size, hash, storageRoot, "Project final artifact");
+        }
       } finally {
         snapshotDatabase.close();
       }
@@ -144,6 +152,7 @@ async function createBackup(createOnly) {
       await protection.release();
     }
 
+    const snapshotStat = await stat(snapshot);
     const digest = await sha256(snapshot);
     const manifest = {
       format: 2,
@@ -153,7 +162,8 @@ async function createBackup(createOnly) {
         size: snapshotStat.size,
         sha256: digest,
       },
-      artifactsIncluded: false,
+      artifactsIncluded: artifacts.length > 0,
+      projectFinalArtifacts: artifacts,
       application: readBackupApplicationIdentity(
         await readFile(".latex-renderer-release.json", "utf8").then(
           JSON.parse,
@@ -180,9 +190,10 @@ async function createBackup(createOnly) {
     const tarPath = join(work, `latex-renderer-${stamp}.tar`);
     const entries = ["renderer.sqlite3", "manifest.json"];
     if (projectBoundary.sources.length > 0) entries.push("project-sources");
+    if (artifacts.length > 0) entries.push("jobs");
     await run("tar", ["-C", work, "-cf", tarPath, ...entries]);
     // Do not publish a backup that the shared restore boundary cannot inspect.
-    await validateBackupArchive(tarPath);
+    await validateBackupArchive(tarPath, manifest);
     const output = join(destination, `${basename(tarPath)}.age`);
     const pending = await openBackupStaging(destination);
     try {
@@ -220,12 +231,34 @@ async function createBackup(createOnly) {
         file: output,
         projectSourceCount: projectBoundary.sources.length,
         projectRevisionCount: projectBoundary.revisions.length,
+        projectFinalArtifactCount: artifacts.length,
       }),
     );
     if (!createOnly) await retainBackups(null);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+
+function reconcileSnapshotOutputs(database) {
+  database.exec(`
+    BEGIN;
+    -- Preview files and work directories are omitted. Release their row
+    -- identities and request slots so retained PDFs can generate fresh pages.
+    DELETE FROM artifact_download_leases
+      WHERE artifact_id IN (SELECT id FROM artifacts WHERE type='preview');
+    DELETE FROM artifacts WHERE type='preview';
+    DELETE FROM job_preview_requests;
+
+    UPDATE artifacts AS a SET storage_available=0
+      WHERE ${availableUnbackedArtifactSql};
+    UPDATE jobs AS j SET output_size=(
+      SELECT COALESCE(SUM(a.size),0) FROM artifacts a
+      WHERE a.job_id=j.id AND a.storage_available=1
+    )
+    WHERE j.status IN ('succeeded','failed','timeout','canceled','rejected','expired','deleting');
+    COMMIT;
+  `);
 }
 
 function projectRevisionRows(database) {
@@ -244,7 +277,7 @@ function estimateLiveBackupBytes() {
   const database = new DatabaseSync(databasePath, { readOnly: true });
   try {
     database.exec("PRAGMA busy_timeout=30000; BEGIN");
-    const sources = projectSourceRows(database);
+    const files = [...projectSourceRows(database), ...projectFinalArtifactRows(database)];
     const revisions = projectRevisionRows(database);
     // Account for committed pages in the WAL, but omit pages VACUUM INTO discards.
     const pageCount = BigInt(
@@ -256,25 +289,25 @@ function estimateLiveBackupBytes() {
     const databaseBytes =
       (pageCount - freePages) *
       BigInt(database.prepare("PRAGMA page_size").get().page_size);
-    return estimateArchiveBytes(databaseBytes, sources, revisions.length);
+    return estimateArchiveBytes(databaseBytes, files, revisions.length);
   } finally {
     database.close();
   }
 }
 
-function estimateArchiveBytes(databaseBytes, sources, revisionCount) {
+function estimateArchiveBytes(databaseBytes, files, revisionCount) {
   let dataBytes = databaseBytes;
-  for (const source of sources) {
+  for (const file of files) {
     // Invalid metadata is handled by the existing snapshot validation.
-    if (Number.isSafeInteger(source.size) && source.size >= 0)
-      dataBytes += BigInt(source.size);
+    if (Number.isSafeInteger(file.size) && file.size >= 0)
+      dataBytes += BigInt(file.size);
   }
 
   // Allow for the manifest, tar framing, and allocation of Source files
   // and directories. The staging tree and plaintext tar coexist.
   const metadataBytes =
     64n * 1024n +
-    BigInt(sources.length) * 16n * 1024n +
+    BigInt(files.length) * 16n * 1024n +
     BigInt(revisionCount) * 512n;
   const tarBytes = dataBytes + metadataBytes;
   return {
@@ -419,6 +452,7 @@ async function copyVerifiedRegularFile(
   expectedSize,
   expectedSha256,
   storageRoot,
+  label = "Project Source",
 ) {
   let source;
   let destinationHandle;
@@ -426,14 +460,14 @@ async function copyVerifiedRegularFile(
     source = await openBackupFile(storageRoot, storageKey);
     const sourceStat = await source.stat();
     if (!sourceStat.isFile() || sourceStat.nlink !== 1)
-      throw new Error("Project Source must be a single-link regular file");
+      throw new Error(`${label} must be a single-link regular file`);
     if (sourceStat.size !== expectedSize)
       throw new Error(
-        "Project Source size does not match the database snapshot",
+        `${label} size does not match the database snapshot`,
       );
     destinationHandle = await open(destinationPath, "wx", 0o600);
     const hash = createHash("sha256");
-    const buffer = Buffer.allocUnsafe(1024 * 1024);
+    const buffer = Buffer.allocUnsafe(Math.min(expectedSize, 1024 * 1024));
     let readPosition = 0;
     while (readPosition < expectedSize) {
       const { bytesRead } = await source.read(
@@ -443,7 +477,7 @@ async function copyVerifiedRegularFile(
         readPosition,
       );
       if (bytesRead === 0)
-        throw new Error("Project Source was truncated during backup");
+        throw new Error(`${label} was truncated during backup`);
       hash.update(buffer.subarray(0, bytesRead));
       let written = 0;
       while (written < bytesRead) {
@@ -454,7 +488,7 @@ async function copyVerifiedRegularFile(
           readPosition + written,
         );
         if (result.bytesWritten === 0)
-          throw new Error("Project Source backup write made no progress");
+          throw new Error(`${label} backup write made no progress`);
         written += result.bytesWritten;
       }
       readPosition += bytesRead;
@@ -470,11 +504,11 @@ async function copyVerifiedRegularFile(
       after.nlink !== 1
     )
       throw new Error(
-        "Project Source content does not match the database snapshot",
+      `${label} content does not match the database snapshot`,
       );
   } catch (error) {
     throw new Error(
-      `Could not back up Project Source ${storageKey}: ${error}`,
+      `Could not back up ${label} ${storageKey}: ${error}`,
       {
         cause: error,
       },
@@ -486,7 +520,7 @@ async function copyVerifiedRegularFile(
   const copiedStat = await stat(destinationPath);
   if (copiedStat.size !== expectedSize)
     throw new Error(
-      `Project Source changed while the backup was being created: ${storageKey}`,
+      `${label} changed while the backup was being created: ${storageKey}`,
     );
 }
 

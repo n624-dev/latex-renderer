@@ -50,6 +50,7 @@ import {
   createServiceAccountSchema,
   createUserSchema,
   pdfInspectionInputSchema,
+  projectFinalVersionUpdateSchema,
   projectDraftOpenRequestSchema,
   projectIdSchema,
   projectRevisionIdSchema,
@@ -280,6 +281,13 @@ const inspection = tools.request_render_quality_report.inputSchema
 const previewPages = tools.get_render_preview_pages.inputSchema.omit({
   jobId: true,
 });
+const finalVersionUpdates = [
+  [
+    { expectedSelectionRevision: null, target: { revisionId, jobId } },
+    { expectedSelectionRevision: `final_${"a".repeat(32)}`, target: null },
+  ],
+  [{ target: null }, { expectedSelectionRevision: null, target: { jobId } }],
+] as const;
 const gatewayBodies: readonly ContractCase[] = [
   [
     "POST /api/v1/projects",
@@ -292,6 +300,11 @@ const gatewayBodies: readonly ContractCase[] = [
     projectNameRequestSchema,
     [{ displayName: "Draft" }],
     [{ displayName: "" }],
+  ],
+  [
+    `PATCH ${projectPath}/final-version`,
+    projectFinalVersionUpdateSchema,
+    ...finalVersionUpdates,
   ],
   [
     `PATCH ${projectPath}/document-state/conditions`,
@@ -1017,6 +1030,11 @@ describe("Browser App OpenAPI request contracts", () => {
       "PATCH /projects/{id}",
       appProjectNameRequestSchema,
       [{ displayName: "Renamed" }],
+    ],
+    [
+      "PATCH /projects/{id}/final-version",
+      projectFinalVersionUpdateSchema,
+      ...finalVersionUpdates,
     ],
     [
       "PATCH /projects/{id}/document-state/conditions",

@@ -15,6 +15,7 @@ import {
 import {
   ProjectDraftOperations,
   ProjectDocumentState,
+  ProjectOperations,
   ProjectStorage,
   type JobRow,
   type OwnedJobListRow,
@@ -24,6 +25,7 @@ import {
   createProjectDraftUpdateRequestSchema,
   projectDraftOpenRequestSchema,
   projectDocumentConditionsSchema,
+  projectFinalVersionUpdateSchema,
   projectIdSchema as projectId,
   projectRevisionChangeSchema,
   projectRevisionIdSchema,
@@ -386,6 +388,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       ),
     );
   });
+  const finalVersions = new ProjectOperations(deps.database);
+  router.get("/projects/:id/final-version", async (c) => c.json(finalVersions.finalVersion(
+    await requireAppActor(deps, c), parse(projectId, c.req.param("id")),
+  )));
+  router.patch("/projects/:id/final-version", async (c) => c.json(await finalVersions.updateFinalVersion(
+    await requireAppActor(deps, c), parse(projectId, c.req.param("id")),
+    parse(projectFinalVersionUpdateSchema, await readJson(c)), deps.storageRoot, deps.artifactRetentionHours,
+  )));
   router.get("/projects/:id/storage-usage", async (c) => {
     const actor = await requireAppActor(deps, c);
     return c.json(

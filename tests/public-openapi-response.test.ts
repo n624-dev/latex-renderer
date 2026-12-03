@@ -302,6 +302,8 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   })) as { id: string };
   const projectPath = `/api/v1/projects/${project.id}`;
   await check("GET", "/api/v1/projects", 200);
+  await check("GET", projectPath + "/final-version", 200);
+  await check("PATCH", projectPath + "/final-version", 200, { expectedSelectionRevision: null, target: null });
   await check("PATCH", projectPath, 200, { displayName: "Renamed project" });
   const { id: revisionId } = (await check(
     "POST",

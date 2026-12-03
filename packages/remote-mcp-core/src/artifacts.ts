@@ -91,11 +91,17 @@ export class RemoteArtifacts {
       this.publicOrigin,
       now,
     );
-    const auxiliaryExpiry = job.retentionExpiresAt === null
+    const finalPaths = new Set(this.database.artifacts.finalVersionArtifactPaths(row.id));
+    const ordinaryExpiry = finalPaths.size === 0
+      ? job.retentionExpiresAt
+      : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
+    const auxiliaryExpiry = ordinaryExpiry === null
       ? null
       : renderArtifactExpiry(this.database, row, this.artifactRetentionHours, true);
-    const artifactExpiry = (type: string) =>
-      type === "preview" || type === "log" ? auxiliaryExpiry : job.retentionExpiresAt;
+    const artifactExpiry = (type: string, path: string) => {
+      if (finalPaths.has(path)) return null;
+      return type === "preview" || type === "log" ? auxiliaryExpiry : ordinaryExpiry;
+    };
     const available = new Set(job.artifacts.map(({ relativePath }) => relativePath));
     return {
       ...job,
@@ -105,7 +111,7 @@ export class RemoteArtifacts {
         return {
           ...artifact,
           availability: "available" as const,
-          expiresAt: artifactExpiry(artifact.type),
+          expiresAt: artifactExpiry(artifact.type, artifact.relativePath),
           inlineMaxBytes: this.maxInlineArtifactBytes,
           deliveryModes: [
             ...(path !== null && artifact.size <= this.maxInlineArtifactBytes
@@ -127,7 +133,7 @@ export class RemoteArtifacts {
         .listRecorded(job.id)
         .filter(({ relative_path }) => !available.has(relative_path))
         .map(({ type, relative_path, size, sha256 }) => {
-          const expiresAt = artifactExpiry(type);
+          const expiresAt = artifactExpiry(type, relative_path);
           const availability =
             job.status === "deleting" || job.status === "deleted"
               ? "deleted"
@@ -510,7 +516,8 @@ export class RemoteArtifacts {
     const pdfPublished =
       this.database.outputStages.checkpoint(jobId)?.pdf_status === "succeeded";
     const expiresAt =
-      pdf || pdfPublished || job.completed_at !== null
+      !this.database.artifacts.isFinalJob(jobId) &&
+        (pdf || pdfPublished || job.completed_at !== null)
         ? renderArtifactExpiry(this.database, job, this.artifactRetentionHours)
         : null;
     const unavailable = { expiresAt, inlineMaxBytes: null, deliveryModes: [] };

@@ -93,6 +93,8 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/projects/{projectId}/document-state`                | 文書条件、採用版、指定した保存版の変更履歴を取得 |
 | `PATCH`                    | `/api/v1/projects/{projectId}/document-state/conditions`     | 指定版の文書条件を更新 |
 | `POST`                     | `/api/v1/projects/{projectId}/document-state/adoption`       | 採用版を設定または解除 |
+| `GET`                      | `/api/v1/projects/{projectId}/final-version`                 | 所有するProjectの最終版と保持される成果物を取得 |
+| `PATCH`                    | `/api/v1/projects/{projectId}/final-version`                 | 最終版のJobを指定・変更・解除。解除したJobには元の期限を適用 |
 | `GET` / `POST`             | `/api/v1/projects/{projectId}/pdf-reviews`                   | Project の PDF 確認記録を一覧表示または追加 |
 | `GET`                      | `/api/v1/projects/{projectId}/storage-usage`                 | Project の保存量、所有者が参照できる Source の保持元、アカウント上限を取得 |
 | `POST`                     | `/api/v1/projects/{projectId}/revision-protection`           | 保存版の明示的な保護を設定または解除 |

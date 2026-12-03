@@ -1,11 +1,13 @@
 #!/usr/bin/env node
+import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
-import { artifactAvailabilityCutoff, artifactAvailabilityParameters } from "../../packages/database/dist/artifact-availability.js";
+import { artifactAvailabilityCutoff, artifactAvailabilityParameters, finalOutputCandidateSql, ordinaryArtifactAvailableSql } from "../../packages/database/dist/artifact-availability.js";
+import { artifactStoragePath } from "../../packages/database/dist/repositories/artifacts.js";
 import {
   cleanupTerminalJobStatuses as terminalStatuses,
   jobCleanupEligibleSql,
@@ -16,7 +18,7 @@ import {
 import { sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
-import { claimUnprotectedSources } from "./backup-source-protection.mjs";
+import { claimUnprotectedSources, withBackupJobProtection } from "./backup-source-protection.mjs";
 import { syncDirectory, syncRemovedAncestors } from "./durable-storage.mjs";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import {
@@ -84,7 +86,8 @@ db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
 // Resolve the current schema before any filesystem deletion. An interrupted
 // application migration must not erase outputs while SQL still cannot retire them.
 db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
-  sources.render_retained_until FROM jobs,sources LIMIT 0`);
+  jobs.was_project_final,sources.render_retained_until,project_final_versions.job_id
+  FROM jobs,sources,project_final_versions LIMIT 0`);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );
@@ -266,11 +269,19 @@ try {
 } catch (error) {
   recordFailure("draft-preview-gc", "draft-jobs", error);
 }
+const coordination = process.env.BACKUP_SOURCE_COORDINATION_DIR;
+// Only a Job that has been final could be in a backup snapshot. Recheck that
+// history in the claim so a concurrent mark and unmark cannot race a backup.
+const unprotectedJobSql = `${jobCleanupEligibleSql} AND (j.was_project_final=0 OR
+  (:protectedIds IS NOT NULL AND j.id NOT IN (SELECT value FROM json_each(:protectedIds))))`;
+const unprotectedJobParameters = (timestamp, ids) => ({
+  ...jobCleanupParameters(timestamp), protectedIds: ids === null ? null : JSON.stringify(ids),
+});
 const selectJobBatch = db.prepare(
   `WITH eligible AS (
      SELECT j.id, j.user_id, j.deletion_status='deleting' AS interrupted,
        COALESCE(j.deletion_next_attempt_at,j.completed_at,j.updated_at) AS ready_at
-     FROM jobs j WHERE ${jobCleanupEligibleSql}
+     FROM jobs j WHERE ${unprotectedJobSql}
    ), ranked AS (
      SELECT id, ready_at, ROW_NUMBER() OVER (
        PARTITION BY user_id ORDER BY interrupted DESC,ready_at,id
@@ -279,29 +290,32 @@ const selectJobBatch = db.prepare(
    )
    SELECT id FROM ranked ORDER BY owner_position,ready_at,id LIMIT ?`,
 );
+const claimJob = db.prepare(
+  `UPDATE jobs AS j SET
+     render_status=COALESCE(render_status,CASE WHEN status IN (${terminalStatuses}) THEN status END),
+     status='deleting',deletion_status='deleting',deletion_attempts=deletion_attempts+1,
+     deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=:now
+   WHERE id=? AND ${unprotectedJobSql} RETURNING id`,
+);
+async function selectJobs() {
+  const select = (ids) => selectJobBatch.all(unprotectedJobParameters(now, ids), cleanupBatchSize);
+  try {
+    return await withBackupJobProtection(coordination, select);
+  } catch (error) {
+    recordFailure("job-backup-protection", "bounded-batch", error);
+    return select(null);
+  }
+}
 let jobsProcessed = 0;
 let artifactsDeleted = 0;
 let jobCleanupMadeProgress = false;
-for await (const record of cleanupCandidates(() =>
-  selectJobBatch.all(jobCleanupParameters(now), cleanupBatchSize),
-)) {
+for await (const record of cleanupCandidates(selectJobs)) {
   jobsProcessed += 1;
   const id = String(record.id);
   try {
-    db.exec("BEGIN IMMEDIATE");
-    const changed = db
-      .prepare(
-        `UPDATE jobs AS j SET
-          render_status=COALESCE(render_status,CASE WHEN status IN (${terminalStatuses}) THEN status END),
-          status='deleting',deletion_status='deleting',deletion_attempts=deletion_attempts+1,
-          deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=:now
-        WHERE id=? AND ${jobCleanupEligibleSql}`,
-      )
-      .run(jobCleanupParameters(now), id);
-    db.exec("COMMIT");
-    if (changed.changes !== 1) continue;
+    const claim = (ids) => claimJob.get(unprotectedJobParameters(now, ids), id);
+    if (!(claim(null) ?? await withBackupJobProtection(coordination, claim))) continue;
   } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
     recordFailure("job-claim", id, error);
     continue;
   }
@@ -370,6 +384,32 @@ for await (const record of cleanupCandidates(() =>
       recordFailure("job-failure-record", id, recordError);
     }
     recordFailure("job-delete", id, error);
+  }
+}
+
+// Reclaim expired auxiliary files even when the Job's deliverables are kept.
+const expiredFinalAuxiliary = `FROM project_final_versions f JOIN jobs j ON j.id=f.job_id
+  JOIN artifacts a ON a.job_id=j.id WHERE NOT ${finalOutputCandidateSql}
+  AND NOT (${ordinaryArtifactAvailableSql})
+  AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=j.id AND l.expires_at>:now)
+  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
+const findExpiredFinalAuxiliary = db.prepare(`SELECT a.id ${expiredFinalAuxiliary} LIMIT ?`);
+const readExpiredFinalAuxiliary = db.prepare(`SELECT a.* ${expiredFinalAuxiliary} AND a.id=?`);
+const auxiliaryPolicy = jobCleanupParameters(now);
+for (const { id } of findExpiredFinalAuxiliary.all(auxiliaryPolicy, cleanupBatchSize)) {
+  if (performance.now() >= cleanupDeadline) break;
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const file = readExpiredFinalAuxiliary.get(auxiliaryPolicy, id);
+    if (file) {
+      rmSync(artifactStoragePath(storageRoot, file), { force: true });
+      db.prepare("DELETE FROM artifacts WHERE id=?").run(id);
+      db.prepare("UPDATE jobs SET output_size=MAX(0,COALESCE(output_size,0)-?) WHERE id=?").run(file.size, file.job_id);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    recordFailure("final-auxiliary-delete", id, error);
   }
 }
 
@@ -568,9 +608,9 @@ if (jobCleanupMadeProgress) {
   try {
     const checkedAt = new Date();
     jobCleanupFollowUp =
-      db
-        .prepare(`SELECT 1 FROM jobs j WHERE ${jobCleanupEligibleSql} LIMIT 1`)
-        .get(jobCleanupParameters(checkedAt.toISOString())) !== undefined ||
+      (await withBackupJobProtection(coordination, (ids) => db
+        .prepare(`SELECT 1 FROM jobs j WHERE ${unprotectedJobSql} LIMIT 1`)
+        .get(unprotectedJobParameters(checkedAt.toISOString(), ids)))) !== undefined ||
       (draftPreviewsScheduled === cleanupBatchSize &&
         db
           .prepare(`${eligibleDraftPreviewsSql} LIMIT 1`)

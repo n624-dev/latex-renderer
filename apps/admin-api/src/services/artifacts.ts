@@ -79,14 +79,15 @@ export function adminArtifactsArchiveResponse(
       job === undefined ||
       job.deletion_status !== "retained" ||
       ["deleting", "deleted", "expired"].includes(job.status) ||
-      isPastRetention(
-        deps,
-        job,
-        deps.database.outputStages.retentionStart(
-          jobId,
-          job.completed_at ?? job.updated_at,
-        ),
-      )
+      (!deps.database.artifacts.isFinalJob(jobId) &&
+        isPastRetention(
+          deps,
+          job,
+          deps.database.outputStages.retentionStart(
+            jobId,
+            job.completed_at ?? job.updated_at,
+          ),
+        ))
     )
       throw new AppError(
         "ARTIFACT_NOT_AVAILABLE",
@@ -332,15 +333,16 @@ export function adminArtifactResponse(
       job === undefined ||
       job.deletion_status !== "retained" ||
       ["deleting", "deleted", "expired"].includes(job.status) ||
-      isPastRetention(
-        deps,
-        job,
-        deps.database.outputStages.retentionStart(
-          jobId,
-          job.completed_at ?? job.updated_at,
-        ),
-        preview || name.endsWith("compile.log"),
-      )
+      (isPastRetention(
+          deps,
+          job,
+          deps.database.outputStages.retentionStart(
+            jobId,
+            job.completed_at ?? job.updated_at,
+          ),
+          preview || name.endsWith("compile.log"),
+        ) &&
+        !deps.database.artifacts.finalVersionArtifactPaths(jobId).includes(relativePath))
     )
       throw new AppError(
         "ARTIFACT_NOT_AVAILABLE",

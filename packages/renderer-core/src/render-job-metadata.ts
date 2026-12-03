@@ -99,7 +99,8 @@ export function summarizeRenderJob(
     startedAt: row.started_at,
     finishedAt: row.completed_at,
     retentionExpiresAt:
-      pdfPublished || artifacts.length > 0 || row.completed_at !== null
+      !database.artifacts.isFinalJob(row.id) &&
+        (pdfPublished || artifacts.length > 0 || row.completed_at !== null)
         ? renderArtifactExpiry(database, row, retentionHours)
         : null,
     exitCode: row.exit_code,

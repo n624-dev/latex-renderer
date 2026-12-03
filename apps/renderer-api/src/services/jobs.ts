@@ -45,7 +45,7 @@ export class RendererJobsService {
       updatedAt: row.updated_at,
       errorCode: row.error_code,
       errorMessage: row.error_message,
-      retentionExpiresAt: retentionExpiresAt(
+      retentionExpiresAt: this.deps.database.artifacts.isFinalJob(id) ? null : retentionExpiresAt(
         stages?.pdf.status === "succeeded" &&
           !["deleting", "deleted"].includes(row.status)
           ? "succeeded"

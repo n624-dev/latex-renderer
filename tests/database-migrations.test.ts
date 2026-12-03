@@ -186,6 +186,47 @@ describe("migration 042 timestamp cutoff", () => {
   });
 });
 
+it("upgrades schema 042 without changing Source reuse or Job retention", () => {
+  const db = new RendererDatabase(":memory:");
+  try {
+    seedPreRetentionJob(db.raw);
+    db.raw.exec(migrationSql(41));
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const expiresAt = "2026-01-02T00:00:00.000Z";
+    const sha256 = "a".repeat(64);
+    db.raw.prepare(
+      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+       VALUES ('source_legacy','user_owner',1,?,'sources/source_legacy/source.zip','ready',?,?,?)`,
+    ).run(sha256, timestamp, timestamp, expiresAt);
+    db.raw.prepare("UPDATE schema_migrations SET applied_at=? WHERE version=40").run(timestamp);
+    db.projects.insert({
+      id: "project_legacy", ownerUserId: "user_owner", displayName: "Project", timestamp,
+    });
+    db.raw.exec(migrationSql(42));
+    const prior = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
+    expect(prior.at(-1)).toMatchObject({ version: 42 });
+
+    db.migrate();
+    const versions = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
+    expect(versions.slice(0, -1)).toEqual(prior);
+    expect(versions.at(-1)).toMatchObject({ version: 43 });
+    expect(db.raw.prepare("SELECT final_selection_revision FROM projects WHERE id='project_legacy'").get())
+      .toEqual({ final_selection_revision: null });
+    expect(db.raw.prepare("SELECT project_id FROM project_final_versions").all()).toEqual([]);
+    expect(db.raw.prepare("SELECT project_id FROM project_final_version_artifacts").all()).toEqual([]);
+    expect(db.jobs.get("job_legacy")?.artifact_retention_hours).toBe(24);
+    expect(db.sources.findReady("user_owner", sha256, 1, timestamp, {
+      oneOffDownload: true, allowUnknownLegacyOrigin: true,
+    })).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 1 });
+    const expiry = Date.parse(expiresAt);
+    expect(db.artifacts.listDownloadable("job_legacy", { now: expiry - 1 })).toHaveLength(1);
+    expect(db.artifacts.listDownloadable("job_legacy", { now: expiry })).toEqual([]);
+    expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
 describe("database migration 002", () => {
   it("preserves legacy users and dependent rows through the runtime migration", () => {
     const { path, db: legacy } = legacyDatabase();

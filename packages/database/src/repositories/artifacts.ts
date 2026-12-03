@@ -51,6 +51,19 @@ export function artifactStoragePath(
 export class ArtifactsRepository {
   constructor(private readonly db: DatabaseSync) {}
 
+  isFinalJob(jobId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM project_final_versions WHERE job_id=?").get(jobId) !== undefined;
+  }
+
+  finalVersionArtifactPaths(jobId: string): string[] {
+    const rows = this.db.prepare(
+      `SELECT a.relative_path FROM project_final_versions f
+       JOIN project_final_version_artifacts a ON a.project_id=f.project_id
+       WHERE f.job_id=?`,
+    ).all(jobId) as { relative_path: string }[];
+    return rows.map(({ relative_path }) => relative_path);
+  }
+
   referencedGenerations(jobId: string): number[] {
     return (
       this.db
@@ -235,7 +248,8 @@ export class ArtifactsRepository {
       .prepare(
         `INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at,storage_generation)
       VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(job_id,relative_path) DO UPDATE SET
-      type=excluded.type,size=excluded.size,sha256=excluded.sha256,created_at=excluded.created_at,storage_generation=excluded.storage_generation`,
+      type=excluded.type,size=excluded.size,sha256=excluded.sha256,created_at=excluded.created_at,
+      storage_generation=excluded.storage_generation,storage_available=1`,
       )
       .run(
         input.id,
