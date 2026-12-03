@@ -49,6 +49,7 @@ export { requestRenderPreviewPages } from "./render-preview-pages.js";
 export type {
   RemoteRenderDiagnostic,
   RemoteRenderDiagnostics,
+  RenderLogReadOptions,
 } from "./render-diagnostics.js";
 export {
   artifactMimeType,

@@ -1271,15 +1271,24 @@ describe("scheduled cleanup", () => {
         db.drafts.attachRender(jobId, projectId, version, null);
         db.raw
           .prepare(
-            `UPDATE jobs SET status=?,completed_at=?,lease_owner=?,error_code=? WHERE id=?`,
+            `UPDATE jobs SET status=?,completed_at=?,lease_owner=?,error_code=?,lease_generation=? WHERE id=?`,
           )
           .run(
             status,
             time,
             options.worker ?? null,
             options.superseded ? "DRAFT_SUPERSEDED" : null,
+            status === "succeeded" ? 1 : 0,
             jobId,
           );
+        if (status === "succeeded")
+          db.jobs.recordStageObservation({
+            jobId,
+            stage: "pdf",
+            generation: 1,
+            rendererMs: 1,
+            workCacheUsed: false,
+          });
         const output = join(storageRoot, "jobs", jobId, "output");
         await mkdir(output, { recursive: true });
         const file = status === "succeeded" ? "result.pdf" : "compile.log";

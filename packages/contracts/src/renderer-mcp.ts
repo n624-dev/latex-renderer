@@ -349,6 +349,7 @@ export const localMcpOperationAvailabilityPreference = "operation-availability";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
 export const localMcpManifestStageDatesPreference = "render-manifest-stage-dates";
+export const localMcpDiagnosticsLogDigestPreference = "diagnostics-log-digest";
 export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
 export const localMcpPdfComparisonDatesPreference = "compare-pdf-execution-dates";
 export const localMcpDocumentRequirementsPreference = "document-requirements-evidence";

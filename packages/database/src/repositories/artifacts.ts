@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import {
   ARTIFACT_AVAILABLE_SQL,
+  ARTIFACT_CURRENT_GENERATION_SQL,
   artifactAvailabilityParameters,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
@@ -113,6 +114,16 @@ export class ArtifactsRepository {
           "SELECT 1 FROM artifacts WHERE job_id=? AND type='pdf' AND relative_path='result.pdf' LIMIT 1",
         )
         .get(jobId) !== undefined
+    );
+  }
+
+  hasPublishedLog(jobId: string, relativePath: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM artifacts a WHERE a.job_id=? AND a.relative_path=? AND a.type='log' AND ${ARTIFACT_CURRENT_GENERATION_SQL}`,
+        )
+        .get(jobId, relativePath) !== undefined
     );
   }
 

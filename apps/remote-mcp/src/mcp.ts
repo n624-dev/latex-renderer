@@ -434,15 +434,14 @@ export function createRemoteMcpHandler(
       server.registerTool(
         "read_render_log",
         definitions.read_render_log,
-        ({ jobId: id, stage, startByte, startLine, sha256 }) =>
+        ({ jobId: id, stage, ...range }, { mcpReq: { signal } }) =>
           execute("read_render_log", identity, renders, 20, async () => ({
             log: await renders.readRenderLog(
               identity,
               id,
               stage,
-              startByte,
-              startLine,
-              sha256,
+              range,
+              signal,
             ),
           })),
       );

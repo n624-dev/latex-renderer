@@ -33,7 +33,7 @@ export interface RendererStageOptions {
   page?: number;
   deferFirstPreview?: boolean;
   outputs?: readonly ("pdf" | "svg")[];
-  workSeed?: string;
+  reuseInputChecks?: boolean;
   inspectionScript?: string;
   inspectionArguments?: readonly string[];
 }
@@ -164,7 +164,7 @@ export function rendererRunArguments(
   )
     throw new Error("Invalid preview page");
   if (
-    stage?.workSeed !== undefined &&
+    stage?.reuseInputChecks &&
     (stage.mode !== "pdf" || !stage.deferFirstPreview)
   )
     throw new Error("Work cache requires a Draft PDF stage");
@@ -268,9 +268,7 @@ export function rendererRunArguments(
     ...(stage?.mode === "pdf" && stage.deferFirstPreview
       ? ["--env", "LATEX_FIRST_PREVIEW=deferred"]
       : []),
-    ...(stage?.workSeed === undefined
-      ? []
-      : ["--mount", `type=bind,src=${stage.workSeed},dst=/work/seed,readonly`]),
+    ...(stage?.reuseInputChecks ? ["--env", "LATEX_REUSE_INPUT_CHECKS=1"] : []),
     ...(stage?.mode === "preview"
       ? ["--env", `LATEX_PREVIEW_PAGE=${stage.page ?? 0}`]
       : []),

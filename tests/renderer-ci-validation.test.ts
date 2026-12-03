@@ -11,6 +11,80 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+describe.skipIf(process.platform === "win32")("authoring reproducibility smoke test", () => {
+  it.each([
+    {
+      fault: "",
+      diagnostic: "cold_runs=2 warm_runs=1 content=match structure=match raster=match",
+    },
+    {
+      fault: "cache-miss",
+      diagnostic: "The warm run did not report reusing the input media checks.",
+    },
+    {
+      fault: "raster-difference",
+      diagnostic: "The repeated run did not match the cold run for raster.",
+    },
+  ])("checks fresh runs and input media cache reuse ($fault)", ({ fault, diagnostic }) => {
+    const root = mkdtempSync(join(tmpdir(), "renderer-reproducibility-"));
+    try {
+      const scripts = join(root, "deploy/scripts");
+      mkdirSync(scripts, { recursive: true });
+      const script = join(scripts, "smoke-test-renderer-reproducibility.sh");
+      cpSync("deploy/scripts/smoke-test-renderer-reproducibility.sh", script);
+      writeFileSync(join(root, "docker"), "#!/bin/sh\nprintf '%s\\n' sha256:fixture\n", {
+        mode: 0o700,
+      });
+      writeFileSync(join(scripts, "smoke-container.sh"), `
+run_smoke_container() (
+  set -eu
+  output=$2
+  trial=\${output##*/}
+  shift 2
+  reuse=0
+  for arg do
+    case "$arg" in
+      LATEX_REUSE_INPUT_CHECKS=1) reuse=1 ;;
+      *dst=/work/seed,*) exit 91 ;;
+    esac
+  done
+  case "$trial" in
+    warm) [ "$reuse" = 1 ] || exit 92 ;;
+    *) [ "$reuse" = 0 ] || exit 93 ;;
+  esac
+  printf 'RENDERER_RESOURCE\\truntime\\t/opt/texlive/2026/texmf-dist/tex/latex/base/article.cls\\tlatex\\t1\\n'
+  printf 'RENDERER_RESOURCES_END truncated=0\\n'
+  printf 1 > "$output/.input-checks"
+  printf 'latexmk finished\\n' > "$output/compile.log"
+  if [ "$reuse" = 1 ] && [ "$TEST_FAULT" != cache-miss ]; then
+    printf 'renderer: work cache used (input media checks)\\n' >> "$output/compile.log"
+  fi
+  for evidence in versions content structure raster; do
+    printf '%s\\n' "$evidence" > "$output/$evidence"
+  done
+  if [ "$trial" = repeated ] && [ "$TEST_FAULT" = raster-difference ]; then
+    printf 'different raster\\n' > "$output/raster"
+  fi
+)
+`);
+
+      const result = spawnSync("sh", [script, "sha256:fixture"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${root}:${process.env.PATH}`,
+          TMPDIR: root,
+          TEST_FAULT: fault,
+        },
+      });
+      expect(result.status, result.stderr).toBe(fault ? 1 : 0);
+      expect(fault ? result.stderr : result.stdout).toContain(diagnostic);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.skipIf(process.platform === "win32")("Biber smoke PDF assertions", () => {
   it.each([
     { engine: "", missing: "" },

@@ -5,12 +5,14 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rm,
   symlink,
   unlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -25,7 +27,9 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 async function fixture() {
-  const root = await mkdtemp(join(process.cwd(), ".retention-fixture-"));
+  const root = await mkdtemp(
+    join(await realpath(tmpdir()), "release-retention-"),
+  );
   roots.push(root);
   await chmod(root, 0o700);
   const releasesRoot = join(root, "releases"),

@@ -1,6 +1,6 @@
 import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Browser } from "playwright";
@@ -18,6 +18,9 @@ import {
   newTestPage,
 } from "../helpers/browser-engine.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
+import { DRAFT_WORK_CACHE_VERSION } from "@latex-renderer/database";
+import { assertion, createAppApiFixture, mutation } from "../helpers/app-api.js";
+import { defined } from "../helpers/assert-defined.js";
 
 const origin = "http://127.0.0.1:43128";
 const projectId = `project_${"a".repeat(32)}`;
@@ -917,6 +920,103 @@ describe("Project editor failure recovery", () => {
     },
   );
 
+  it("rebuilds on reload without displaying a legacy warm preview", async () => {
+    const api = createAppApiFixture({}, origin);
+    let editor: Awaited<ReturnType<typeof editorRecoveryFixture>> | undefined;
+    try {
+      const post = (path: string, value: unknown) =>
+        api.app.request(path, {
+          method: "POST",
+          headers: mutation("user"),
+          body: JSON.stringify(value),
+        });
+      const projects = "/app/api/v1/projects";
+      const project = await post(projects, { displayName: "Cache upgrade" });
+      expect(project.ok).toBe(true);
+      const { id } = (await project.json()) as { id: string };
+      const base = projects + "/" + id + "/draft";
+      expect((await post(base, {})).ok).toBe(true);
+      const previewRequest = (version?: number) =>
+        version === undefined
+          ? api.app.request(base + "/preview", { headers: assertion("user") })
+          : post(base + "/preview", { version });
+      const ticket = await previewRequest(1);
+      expect(ticket.status).toBe(202);
+      const { jobId: legacyJob } = (await ticket.json()) as { jobId: string };
+      const time = new Date().toISOString();
+      const claim = defined(
+        api.database.worker.claimNext(
+          "fixture-worker",
+          time,
+          new Date(Date.now() + 60_000).toISOString(),
+        ),
+      );
+      expect(claim.id).toBe(legacyJob);
+      api.database.raw
+        .prepare(
+          "UPDATE jobs SET status='succeeded',lease_owner=NULL,completed_at=? WHERE id=?",
+        )
+        .run(time, legacyJob);
+      api.database.artifacts.insert({
+        id: "legacy-preview",
+        job_id: legacyJob,
+        type: "pdf",
+        relative_path: "result.pdf",
+        storage_generation: claim.lease_generation,
+        size: 1,
+        sha256: "a".repeat(64),
+        created_at: time,
+      });
+      api.database.jobs.recordStageObservation({
+        jobId: legacyJob,
+        stage: "pdf",
+        generation: claim.lease_generation,
+        rendererMs: 1,
+        workCacheUsed: true,
+        draftWorkCacheVersion: DRAFT_WORK_CACHE_VERSION,
+      });
+      const f = await editorRecoveryFixture({
+        autoCompile: true,
+        previewRequest,
+      });
+      editor = f;
+      const canvas = f.page.locator("#editor-canvas");
+      await expect
+        .poll(() => canvas.getAttribute("aria-label"))
+        .toBe("PNG 1 / 1");
+      expect(f.state.previewPosts).toBe(0);
+
+      // Simulate reopening after an upgrade with a retained legacy warm result.
+      api.database.raw
+        .prepare(
+          "UPDATE job_stage_observations SET container_sample_json=json_remove(container_sample_json, '$.draftWorkCacheVersion') WHERE job_id=? AND stage='pdf'",
+        )
+        .run(legacyJob);
+      const legacyRequests: string[] = [];
+      f.page.on("request", (request) => {
+        if (request.url().includes("/jobs/" + legacyJob + "/"))
+          legacyRequests.push(request.url());
+      });
+      await f.page.reload();
+      await expect.poll(() => f.state.previewPosts, { timeout: 7000 }).toBe(1);
+      expect(legacyRequests).toEqual([]);
+      expect(await canvas.isVisible()).toBe(false);
+      await expect
+        .poll(async () => {
+          const activity: unknown = await (await previewRequest()).json();
+          return activity;
+        })
+        .toMatchObject({
+          latest: { version: 1, status: "queued" },
+          successful: null,
+        });
+    } finally {
+      await editor?.page.close();
+      api.database.close();
+      await rm(api.root, { recursive: true, force: true });
+    }
+  });
+
   it("offers an unsaved edit after reload only for the same user and Project", async () => {
     const f = await editorRecoveryFixture({ pausedClock: true });
     const prompt = f.page.locator("#editor-recovery-dialog");
@@ -1452,12 +1552,14 @@ async function editorRecoveryFixture({
   loadPdf,
   locale = "ja",
   pausedClock = false,
+  previewRequest,
 }: {
   autoCompile?: boolean;
   extraFiles?: Record<string, string>;
   loadPdf?: (requestNumber: number) => Buffer | Promise<Buffer | undefined>;
   locale?: DisplayLocale;
   pausedClock?: boolean;
+  previewRequest?: (version?: number) => Promise<Response> | Response;
 } = {}) {
   if (!browser) throw new Error("Test browser did not start");
   const appPath = new URL("../../apps/admin-web/dist/app.js", import.meta.url)
@@ -1579,10 +1681,20 @@ async function editorRecoveryFixture({
         });
       }
       if (path === draftPath + "/preview") {
-        if (request.method() === "POST") {
-          state.previewPosts++;
-          return error(503, "Preview unavailable");
+        const post = request.method() === "POST";
+        if (post) state.previewPosts++;
+        if (previewRequest) {
+          const input = post
+            ? (request.postDataJSON() as { version: number })
+            : undefined;
+          const response = await previewRequest(input?.version);
+          return route.fulfill({
+            status: response.status,
+            contentType: "application/json",
+            body: await response.text(),
+          });
         }
+        if (post) return error(503, "Preview unavailable");
         return json({
           latest: null,
           successful: loadPdf

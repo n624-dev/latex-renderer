@@ -10,6 +10,7 @@ import {
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
+  localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpPdfComparisonDatesPreference,
   localMcpDocumentRequirementsPreference,
@@ -446,6 +447,9 @@ export class RendererClient {
           ...(prefer ? { Prefer: prefer } : {}),
           ...(operation === "get_renderer_capabilities"
             ? { Prefer: localMcpOperationAvailabilityPreference }
+            : {}),
+          ...(operation === "get_render_diagnostics"
+            ? { Prefer: localMcpDiagnosticsLogDigestPreference }
             : {}),
           ...(operation === "check_document_requirements" ||
           operation === "probe_document_requirements"
