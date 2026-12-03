@@ -15,7 +15,7 @@ interface TexRuntime {
   baseDigest?: string | null;
 }
 
-const cadenceLabels = {
+export const cadenceLabels = {
   daily: "retentionDaily",
   weekly: "retentionWeekly",
   monthly: "texUpdateMonthly",
