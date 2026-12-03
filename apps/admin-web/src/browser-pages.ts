@@ -18,6 +18,7 @@ export const adminBrowserPages = Object.values(adminPageRoutes);
 export const appBrowserPages = [
   "render",
   "history",
+  "source",
   "projects",
   "environment",
   "editor",

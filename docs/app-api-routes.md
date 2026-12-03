@@ -56,6 +56,9 @@ POST /app/api/v1/projects/:id/revisions/:revisionId/render
 GET /app/api/v1/projects/:id/revisions/:revisionId/source.zip
 POST /app/api/v1/render-tickets
 POST /app/api/v1/source-tickets
+GET /app/api/v1/sources/:id
+GET /app/api/v1/sources/:id/archive
+GET /app/api/v1/sources/:id/file
 ```
 
 The revision bundle requires `pdfSha256`. Pass `manifestSha256` and/or
@@ -72,3 +75,9 @@ visible original. `POST /app/api/v1/jobs/:id/retry` rechecks eligibility and
 applies queue and storage limits before creating a new Job. Use the
 `Idempotency-Key` from the original request to recover the same Job after an
 interrupted response.
+
+Job detail includes `sourceId` when the signed-in user owns the Source.
+Source detail gives the download status and paths for eligible ready Sources.
+An owned Source can be downloadable without a Job. A ready Source retained by
+references has no fixed expiry in this response. Archive and file downloads
+recheck ownership and availability when each transfer starts.

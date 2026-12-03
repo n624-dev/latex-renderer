@@ -863,6 +863,69 @@ async function followJob(
   }
 }
 
+const sourceUnavailableMessages = {
+  expired: "sourceDownloadExpired",
+  deleted: "sourceDownloadDeleted",
+  not_eligible: "sourceDownloadNotEligible",
+  not_ready: "filesAreNotReadyYetWait",
+  unavailable: "sourceDownloadUnavailable",
+} as const satisfies Record<string, AppMessage>;
+
+function loadSourceDownloads(
+  fetcher: Fetcher,
+  panel: HTMLElement,
+  sourceId: string | null,
+  resultPage = false,
+) {
+  const validId = sourceId !== null && /^source_[a-f0-9]{32}$/.test(sourceId);
+  const heading = resultPage
+    ? `<h2>${escape(appMessage("sourceDownloads"))}</h2>`
+    : "";
+  const show = (message: AppMessage, actions = "") => {
+    panel.innerHTML = `${heading}<p role="status">${escape(appMessage(message))}</p>${actions}`;
+  };
+  if (!validId) {
+    show("sourceDownloadNotEligible");
+    return;
+  }
+  const base = `/app/api/v1/sources/${sourceId}`;
+  const detail = resultPage
+    ? `<a href="/app/sources/${sourceId}/">${escape(appMessage("sourceDetails"))}</a>`
+    : "";
+  show("loading");
+  void json(fetcher, base)
+    .then((value) => {
+      const source = value as {
+        availability: "ready" | keyof typeof sourceUnavailableMessages;
+        expiresAt: string | null;
+        paths: string[];
+      };
+      if (source.availability !== "ready") {
+        show(sourceUnavailableMessages[source.availability], detail);
+        return;
+      }
+      const retention =
+        source.expiresAt === null
+          ? appMessage("sourceDownloadRetained")
+          : appMessage("sourceDownloadExpiresAt", {
+              date: new Date(source.expiresAt).toLocaleString(appLanguage()),
+            });
+      const files = source.paths.map(
+        (path) =>
+          `<a href="${base}/file?path=${encodeURIComponent(path)}">${escape(appMessage("downloadSourceFile", { path }))}</a>`,
+      );
+      const failed =
+        !resultPage && new URLSearchParams(location.search).get("download") === "failed";
+      panel.innerHTML = `${heading}
+        ${failed ? `<p role="alert">${escape(appMessage("sourceDownloadUnavailable"))}</p>` : ""}
+        <p>${escape(retention)}</p>
+        <div class="actions"><a class="button secondary" href="${base}/archive">${escape(appMessage("downloadSourceZip"))}</a>
+        ${files.length === 1 ? files[0] : ""}${detail}</div>
+        ${files.length > 1 ? `<ul>${files.map((link) => `<li>${link}</li>`).join("")}</ul>` : ""}`;
+    })
+    .catch(() => show("sourceDownloadUnavailable"));
+}
+
 async function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
   let cursor: string | null = null;
   const render = (items: Array<Record<string, unknown>>, hasMore: boolean) => {
@@ -1213,6 +1276,9 @@ function installRender(
         detail.textContent = jobDetails;
         actions.append(detail);
         container.after(actions);
+        const downloads = document.createElement("section");
+        actions.after(downloads);
+        loadSourceDownloads(fetcher, downloads, source, true);
         history.replaceState(null, "", detailPath);
         if (
           !(await followJob(
@@ -1269,6 +1335,7 @@ function installJob(
       status: string;
       canRetry?: boolean;
       retryOfJobId?: string | null;
+      sourceId?: string | null;
     };
   panel.className = "stack";
   feedback.setAttribute("role", "status");
@@ -1338,6 +1405,9 @@ function installJob(
   void (async () => {
     try {
       const meta = await readMeta();
+      const downloads = document.createElement("section");
+      panel.after(downloads);
+      loadSourceDownloads(fetcher, downloads, meta.sourceId ?? null, true);
       if (meta.retryOfJobId && /^job_[a-f0-9]{32}$/.test(meta.retryOfJobId)) {
         const provenance = document.createElement("p");
         const original = document.createElement("a");
@@ -1790,6 +1860,15 @@ export function installApp(
           );
         if (!config.jobActions) throw new Error("Missing job action messages");
         installJob(fetcher, config.jobActions);
+      }
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "source") &&
+        page === "source"
+      ) {
+        const panel = document.querySelector<HTMLElement>("#app-source-detail"),
+          id = /^\/app\/sources\/(source_[a-f0-9]{32})\/$/.exec(location.pathname)?.[1];
+        if (panel && id) loadSourceDownloads(fetcher, panel, id);
       }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||

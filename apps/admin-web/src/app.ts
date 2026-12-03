@@ -41,6 +41,7 @@ import {
   appProjectEditorPage,
   appProjectsPage,
   appRenderPage,
+  appSourcePage,
   downloadsPage,
   homePage,
   loginPage,
@@ -461,6 +462,11 @@ export function createWebApp(
     c.redirect(`/app/jobs/${encodeURIComponent(c.req.param("id"))}/`, 308),
   );
   app.get("/app/jobs/:id/", (c) => c.html(appJobPage(pageLocale(c))));
+  app.get("/app/sources/:id", (c) => c.redirect(`${c.req.path}/`, 308));
+  app.get("/app/sources/:id/", (c) => {
+    if (!/^source_[a-f0-9]{32}$/.test(c.req.param("id"))) return c.notFound();
+    return c.html(appSourcePage(pageLocale(c)));
+  });
   app.get("/app/environment", (c) => c.redirect("/app/environment/", 308));
   app.get("/app/environment/", (c) =>
     c.html(appEnvironmentPage(pageLocale(c))),

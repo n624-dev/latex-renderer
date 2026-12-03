@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
   displayLocales,
@@ -9,8 +9,10 @@ import {
   RendererDrafts,
   RendererEnvironment,
   RendererSourceStore,
+  describeSourceDownload,
   downloadProjectSource,
   inlineArtifactLimit,
+  sourceDownloadResponse,
 } from "@latex-renderer/renderer-core";
 import {
   ProjectDraftOperations,
@@ -165,8 +167,12 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const original = job.retry_of_job_id
       ? deps.database.jobs.getVisible(job.retry_of_job_id)
       : undefined;
+    const source = job.source_id
+      ? deps.database.sources.getOwned(job.source_id, actor.userId, undefined, true)
+      : undefined;
     return c.json({
       ...jobSummary(deps, job),
+      sourceId: source?.id ?? null,
       canRetry: jobs.canRetryOwnedJob(job),
       retryOfJobId: original?.user_id === actor.userId ? original.id : null,
       pdfPageCount:
@@ -252,6 +258,40 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     jobs.delete(actor, id);
     return c.body(null, 204);
   });
+
+  router.get("/sources/:id", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const id = parse(sourceId, c.req.param("id"));
+    return c.json(
+      describeSourceDownload(deps.database, id, actor, sourceLimits),
+    );
+  });
+  async function downloadSource(c: Context, kind: "archive" | "file") {
+    const id = parse(sourceId, c.req.param("id"));
+    try {
+      return await sourceDownloadResponse(
+        {
+          database: deps.database,
+          storageRoot: deps.storageRoot,
+          limits: sourceLimits,
+          authorize: () => requireAppActor(deps, c),
+          sourceId: id,
+        },
+        c.req.raw,
+        kind,
+      );
+    } catch (error) {
+      // Keep the native download and let Source detail explain a stale link.
+      if (
+        error instanceof AppError &&
+        c.req.header("Sec-Fetch-Mode") === "navigate"
+      )
+        return c.redirect(`/app/sources/${id}/?download=failed`, 303);
+      throw error;
+    }
+  }
+  router.get("/sources/:id/archive", (c) => downloadSource(c, "archive"));
+  router.get("/sources/:id/file", (c) => downloadSource(c, "file"));
 
   router.post("/source-tickets", async (c) => {
     const actor = await requireAppActor(deps, c),

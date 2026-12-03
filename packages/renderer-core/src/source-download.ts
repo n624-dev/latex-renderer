@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import { addAbortSignal, type Readable } from "node:stream";
+import { addAbortSignal, Readable } from "node:stream";
 import {
   ARTIFACT_DOWNLOAD_LEASE_MS,
   protectDownloadLeases,
   type RendererDatabase,
+  type SourceRow,
 } from "@latex-renderer/database";
 import { AppError, newId, type ResourceLimits } from "@latex-renderer/shared";
 import {
@@ -19,15 +20,119 @@ interface SourceDownloadOwner {
   serviceAccountId?: string;
 }
 
-export async function openSourceDownload(input: {
+function oneOffSourceStatus(source: SourceRow) {
+  if (source.one_off_download !== 1) return "not_eligible";
+  if (source.status === "deleted" || source.status === "deleting")
+    return "deleted";
+  if (source.status === "expired") return "expired";
+  return source.status === "ready" ? "ready" : "not_ready";
+}
+
+function hasSourceArchive(source: SourceRow) {
+  const legacyKey = `jobs/job_${source.id.slice("source_".length)}/input/source.zip`;
+  return (
+    /^source_[a-f0-9]{32}$/.test(source.id) &&
+    source.size > 0 &&
+    (source.storage_key === `sources/${source.id}/source.zip` ||
+      source.storage_key === legacyKey)
+  );
+}
+
+export function describeSourceDownload(
+  database: RendererDatabase,
+  sourceId: string,
+  owner: SourceDownloadOwner,
+  limits: ResourceLimits,
+) {
+  const { sources } = database;
+  const source = sources.getOwned(
+    sourceId,
+    owner.userId,
+    owner.serviceAccountId,
+    true,
+  );
+  if (!source)
+    throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+  let availability: ReturnType<typeof oneOffSourceStatus> | "unavailable" =
+    oneOffSourceStatus(source);
+  if (availability === "ready") {
+    if (
+      !sources.getOwnedReady(
+        sourceId,
+        owner.userId,
+        new Date().toISOString(),
+        owner.serviceAccountId,
+      )
+    )
+      availability = "expired";
+    else if (!hasSourceArchive(source) || source.size > limits.maxUploadBytes)
+      availability = "unavailable";
+  }
+  return {
+    availability,
+    expiresAt:
+      availability === "ready" && !sources.isRetained(sourceId)
+        ? source.expires_at
+        : null,
+    paths: availability === "ready" ? sources.paths(source) : [],
+  };
+}
+
+interface SourceDownloadInput {
   database: RendererDatabase;
   storageRoot: string;
   limits: ResourceLimits;
-  authorize: () => SourceDownloadOwner;
+  authorize: () => SourceDownloadOwner | Promise<SourceDownloadOwner>;
   sourceId: string;
   target: { kind: "archive" } | { kind: "file"; path: string };
   signal: AbortSignal;
-}): Promise<{
+}
+
+export async function sourceDownloadResponse(
+  input: Omit<SourceDownloadInput, "target" | "signal">,
+  request: Request,
+  kind: "archive" | "file",
+): Promise<Response> {
+  const paths = new URL(request.url).searchParams.getAll("path");
+  if (kind === "file" && (paths.length !== 1 || !paths[0]))
+    throw new AppError(
+      "INVALID_SOURCE_PATH",
+      "One Source file path is required",
+      400,
+    );
+  const { stream, filename, size, sha256 } = await openSourceDownload({
+    ...input,
+    target: kind === "archive" ? { kind } : { kind, path: paths[0] ?? "" },
+    signal: request.signal,
+  });
+  const encoded = encodeURIComponent(filename).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  const fallback = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const body = Readable.toWeb(stream, {
+    strategy: {
+      highWaterMark: stream.readableHighWaterMark,
+      size: (chunk: Buffer) => chunk.byteLength,
+    },
+  }) as ReadableStream<Uint8Array>;
+  // The router dispatches HEAD through GET but does not consume the stream.
+  if (request.method === "HEAD") await body.cancel();
+  return new Response(request.method === "HEAD" ? null : body, {
+    headers: {
+      "Content-Type":
+        kind === "archive" ? "application/zip" : "application/octet-stream",
+      "Content-Length": String(size),
+      "X-Source-Download-Size": String(size),
+      "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+      "Content-Digest": `sha-256=:${Buffer.from(sha256, "hex").toString("base64")}:`,
+      ETag: `"${sha256}"`,
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+export async function openSourceDownload(input: SourceDownloadInput): Promise<{
   stream: Readable;
   filename: string;
   size: number;
@@ -50,32 +155,33 @@ export async function openSourceDownload(input: {
       "Source download protection was lost",
       503,
     );
-  const authorizeSource = () => {
-    const owner = input.authorize();
+  const requireReadySource = (owner: SourceDownloadOwner) => {
     const source = sources.getOwned(
       sourceId,
       owner.userId,
       owner.serviceAccountId,
       true,
     );
-    if (source?.one_off_download !== 1)
+    const status = source ? oneOffSourceStatus(source) : "not_eligible";
+    if (!source || status === "not_eligible")
       throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
-    if (source.status === "deleted" || source.status === "deleting")
+    if (status === "deleted")
       throw new AppError(
         "SOURCE_DELETED",
         "Source has been deleted or is being deleted",
         410,
       );
-    if (source.status === "expired")
+    if (status === "expired")
       throw new AppError("SOURCE_EXPIRED", "Source has expired", 410);
-    if (source.status !== "ready")
+    if (status !== "ready")
       throw new AppError("SOURCE_NOT_READY", "Source is not ready", 409);
-    return { owner, source };
+    return source;
   };
   const leaseId = newId("download");
+  const owner = await input.authorize();
   const { source, path } = database.transaction(() => {
     signal.throwIfAborted();
-    const { owner, source } = authorizeSource();
+    const source = requireReadySource(owner);
     const now = Date.now();
     const timestamp = new Date(now).toISOString();
     if (
@@ -127,14 +233,7 @@ export async function openSourceDownload(input: {
     }
   };
   try {
-    const legacyKey = `jobs/job_${source.id.slice("source_".length)}/input/source.zip`;
-    if (
-      !/^source_[a-f0-9]{32}$/.test(source.id) ||
-      source.size <= 0 ||
-      (source.storage_key !== `sources/${source.id}/source.zip` &&
-        source.storage_key !== legacyKey)
-    )
-      throw unavailable();
+    if (!hasSourceArchive(source)) throw unavailable();
     file = await openVerifiedDownload(
       join(storageRoot, source.storage_key),
       source,
@@ -176,8 +275,8 @@ export async function openSourceDownload(input: {
     });
     handedOff = true;
     try {
+      const current = requireReadySource(await input.authorize());
       signal.throwIfAborted();
-      const current = authorizeSource().source;
       if (
         current.sha256 !== source.sha256 ||
         current.storage_key !== source.storage_key ||

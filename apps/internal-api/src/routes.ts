@@ -1,5 +1,4 @@
 import { Hono, type Context } from "hono";
-import { Readable } from "node:stream";
 import { z } from "zod";
 import {
   createRenderTicketRequestSchema,
@@ -13,7 +12,7 @@ import {
 import { ProjectOperations } from "@latex-renderer/database";
 import {
   downloadProjectSource,
-  openSourceDownload,
+  sourceDownloadResponse,
   RendererSavedSources,
   RendererSourceStore,
 } from "@latex-renderer/renderer-core";
@@ -124,37 +123,17 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       throw new AppError("INVALID_SOURCE_ID", "Source id is invalid", 400);
     if (deps.storageRoot === undefined)
       throw new AppError("SOURCE_DOWNLOAD_UNAVAILABLE", "Source downloads are unavailable", 503);
-    const paths = new URL(c.req.url).searchParams.getAll("path");
-    if (kind === "file" && (paths.length !== 1 || !paths[0]))
-      throw new AppError("INVALID_SOURCE_PATH", "One Source file path is required", 400);
-    const { stream, filename, size, sha256 } = await openSourceDownload({
-      database: deps.database,
-      storageRoot: deps.storageRoot,
-      limits: resourceLimits,
-      authorize,
-      sourceId,
-      target: kind === "archive" ? { kind } : { kind, path: paths[0] ?? "" },
-      signal: c.req.raw.signal,
-    });
-    const type = kind === "archive" ? "application/zip" : "application/octet-stream";
-    const encoded = encodeURIComponent(filename).replace(/[!'()*]/g, (char) =>
-      `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-    );
-    const fallback = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const body = Readable.toWeb(stream, {
-      strategy: { highWaterMark: stream.readableHighWaterMark, size: (chunk: Buffer) => chunk.byteLength },
-    }) as ReadableStream<Uint8Array>;
-    return new Response(body, {
-      headers: {
-        "Content-Type": type,
-        "Content-Length": String(size),
-        "X-Source-Download-Size": String(size),
-        "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
-        "Content-Digest": `sha-256=:${Buffer.from(sha256, "hex").toString("base64")}:`,
-        ETag: `"${sha256}"`,
-        "X-Content-Type-Options": "nosniff",
+    return sourceDownloadResponse(
+      {
+        database: deps.database,
+        storageRoot: deps.storageRoot,
+        limits: resourceLimits,
+        authorize,
+        sourceId,
       },
-    });
+      c.req.raw,
+      kind,
+    );
   }
   r.get("/sources/downloads/:sourceId/archive", (c) => sourceDownload(c, "archive"));
   r.get("/sources/downloads/:sourceId/file", (c) => sourceDownload(c, "file"));
