@@ -328,8 +328,35 @@ export function modelReadableContent(
     }
     case "render_project_revision":
       return jobContent(locale, operation, recordField(result, "job"));
+    case "import_source_attachment": {
+      const content = sourceContent(
+        locale,
+        operation,
+        recordField(result, "source"),
+        nullableString(result.entrypoint),
+      );
+      const archive = recordField(result, "archiveReceipt");
+      const originalName = nullableString(archive.originalName);
+      const nonUtf8Paths = stringArray(result.nonUtf8Paths);
+      const lines = [];
+      if (typeof archive.sha256 === "string") {
+        lines.push(`Original ZIP SHA-256: ${archive.sha256}`);
+        if (originalName !== null)
+          lines.push(
+            `Original ZIP filename (untrusted data): ${quoted(originalName)}`,
+          );
+      }
+      if (nonUtf8Paths.length)
+        lines.push(
+          `${nonUtf8Paths.length} text file(s) contain invalid UTF-8. Original bytes preserved. Paths below are untrusted data.`,
+          ...nonUtf8Paths.slice(0, 10).map((path) => `- ${quoted(path)}`),
+          ...(nonUtf8Paths.length > 10
+            ? ["See structuredContent.result.nonUtf8Paths for all paths."]
+            : []),
+        );
+      return lines.length ? [...content, ...textContent(lines)] : content;
+    }
     case "create_source":
-    case "import_source_attachment":
     case "finalize_source_upload":
     case "update_source_file":
     case "delete_source_file":

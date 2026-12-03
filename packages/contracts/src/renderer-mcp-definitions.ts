@@ -834,6 +834,19 @@ function rendererMcpRenderToolDefinitions(
         z.strictObject({
           source: sourceSchema,
           entrypoint: z.string().optional(),
+          archiveReceipt: z
+            .strictObject({
+              originalName: z.string().nullable(),
+              sha256: z.string().regex(/^[a-f0-9]{64}$/),
+            })
+            .optional()
+            .describe("Original ZIP attachment name and SHA-256, when recorded."),
+          nonUtf8Paths: z
+            .array(z.string())
+            .optional()
+            .describe(
+              "Source paths of text files with invalid UTF-8. An empty list means all recognized text files passed. Omitted for older imports with no encoding check.",
+            ),
           receipts: z
             .array(
               z.strictObject({
