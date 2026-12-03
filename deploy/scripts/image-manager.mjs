@@ -4,6 +4,8 @@ import { withContainerEngine } from "./on-demand-engine.mjs";
 import { collectDocumentRequirementsInventory } from "./document-requirements-inventory.mjs";
 import { startHttpService, createHttpActivity } from "./http-idle-server.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
+import { registryClient } from "./ghcr-base-publication.mjs";
+import { currentPeriodTags } from "./ghcr-period-tags.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -81,9 +83,10 @@ const maxOperationLogBytes = boundedIntegerEnvironment(
 const ghcrPath = imageRepository.replace(/^ghcr\.io\//, "");
 const [ghcrOwner, ...ghcrNameParts] = ghcrPath.split("/");
 const ghcrName = ghcrNameParts.join("/");
+const normalUpdateModes = ["daily", "weekly", "monthly", "manual"];
 if (!["127.0.0.1", "::1"].includes(host))
   throw new Error("IMAGE_MANAGER_HOST must be a loopback address");
-if (!ghcrOwner || !ghcrName)
+if (!imageRepository.startsWith("ghcr.io/") || !ghcrOwner || !ghcrName)
   throw new Error("TEXLIVE_IMAGE_REPOSITORY must point to ghcr.io/owner/name");
 
 await mkdir(stateRoot, { recursive: true, mode: 0o750 });
@@ -119,6 +122,8 @@ const emptyState = () => ({
     selector: { mode: "latest", value: null },
     languages: [],
     autoUpdate: false,
+    normalAutoUpdateMode: null,
+    securityAutoUpdateEnabled: null,
     countryOverride: null,
   },
   current: null,
@@ -165,12 +170,17 @@ function cloneState(value = state) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function persistState(value = state) {
+async function persistState(value = state, onRename) {
   value.updatedAt = new Date().toISOString();
-  await writeAtomic(statePath, `${JSON.stringify(value, null, 2)}\n`, 0o640);
+  await writeAtomic(
+    statePath,
+    `${JSON.stringify(value, null, 2)}\n`,
+    0o640,
+    onRename,
+  );
 }
 
-async function writeAtomic(path, content, mode = 0o640) {
+async function writeAtomic(path, content, mode = 0o640, onRename) {
   const tmp = `${path}.part-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   try {
     const handle = await open(tmp, "wx", mode);
@@ -182,6 +192,7 @@ async function writeAtomic(path, content, mode = 0o640) {
       await handle.close();
     }
     await rename(tmp, path);
+    onRename?.();
     await syncParent(path);
   } catch (error) {
     await rm(tmp, { force: true }).catch(() => {});
@@ -653,6 +664,10 @@ function validIsoWeek(value) {
   return week >= 1 && week <= 53;
 }
 
+function validMonth(value) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value ?? "");
+}
+
 function validateSelector(value) {
   if (!value || typeof value !== "object")
     throw httpError(400, "INVALID_SELECTOR", "selector is required");
@@ -661,6 +676,7 @@ function validateSelector(value) {
   if (mode === "latest") return { mode, value: null };
   if (mode === "date" && validDate(raw)) return { mode, value: raw };
   if (mode === "weekly" && validIsoWeek(raw)) return { mode, value: raw };
+  if (mode === "monthly" && validMonth(raw)) return { mode, value: raw };
   if (mode === "digest" && /^sha256:[a-f0-9]{64}$/.test(raw ?? ""))
     return { mode, value: raw };
   throw httpError(400, "INVALID_SELECTOR", "Invalid image selector");
@@ -669,8 +685,8 @@ function validateSelector(value) {
 function selectorReference(selector) {
   if (selector.mode === "latest") return `${imageRepository}:latest`;
   if (selector.mode === "date") return `${imageRepository}:${selector.value}`;
-  if (selector.mode === "weekly")
-    return `${imageRepository}:weekly-${selector.value}`;
+  if (selector.mode === "weekly" || selector.mode === "monthly")
+    return `${imageRepository}:${selector.mode}-${selector.value}`;
   return `${imageRepository}@${selector.value}`;
 }
 
@@ -762,9 +778,14 @@ async function inspectBase(ref) {
       "Selected image is not a validated renderer-free language-neutral latex-renderer TeX Live base",
     );
   }
+  const digestReference = ref.startsWith(`${imageRepository}@`);
   const matchingDigest = Array.isArray(info.RepoDigests)
-    ? info.RepoDigests.find((item) => item.startsWith(`${imageRepository}@`))
+    ? info.RepoDigests.find((item) =>
+        digestReference ? item === ref : item.startsWith(`${imageRepository}@`),
+      )
     : undefined;
+  if (digestReference && !matchingDigest)
+    throw new Error("Pulled Base does not match the requested registry digest");
   const digest = matchingDigest?.split("@")[1] ?? info.Id;
   // A tag is only a discovery selector. Carry the registry's
   // digest-qualified reference into every subsequent build so a later tag
@@ -1413,14 +1434,20 @@ async function activateAndPersistState(
   }
 }
 
-async function applyRuntime(op, input, resolvedBase = null) {
-  const selector = validateSelector(input.selector);
-  const languages = validateLanguages(input.languages ?? []);
-  const autoUpdate = Boolean(input.autoUpdate);
-  const rebuildIfMissing = input.rebuildIfMissing !== false;
+async function applyRuntime(
+  op,
+  {
+    selector,
+    languages,
+    desired = state.desired,
+    updateReason = "manual",
+    rebuildIfMissing = false,
+  },
+  resolvedBase = null,
+) {
   await appendLog(
     op,
-    `Applying ${JSON.stringify({ selector, languages, autoUpdate })}\n`,
+    `Applying ${JSON.stringify({ selector, languages, updateReason })}\n`,
   );
   const base =
     resolvedBase ?? (await pullOrRebuildBase(op, selector, rebuildIfMissing));
@@ -1431,14 +1458,10 @@ async function applyRuntime(op, input, resolvedBase = null) {
   const nextState = {
     ...previousState,
     previous: previousState.current,
-    desired: {
-      ...previousState.desired,
-      selector,
-      languages,
-      autoUpdate,
-    },
+    desired,
     current: {
       selector,
+      updateReason,
       baseRef: base.ref,
       baseDigest: base.digest,
       baseImageId: base.imageId,
@@ -1514,13 +1537,15 @@ async function rollback(op) {
 
   const nextState = {
     ...previousState,
-    current: nextCurrent,
+    current: { ...nextCurrent, updateReason: "rollback" },
     previous: current,
     desired: {
       ...previousState.desired,
       ...(nextCurrent.selector ? { selector: nextCurrent.selector } : {}),
       languages: nextCurrent.languages ?? [],
       autoUpdate: false,
+      normalAutoUpdateMode:
+        previousState.desired.normalAutoUpdateMode == null ? null : "manual",
     },
   };
   await activateAndPersistState(
@@ -1662,17 +1687,51 @@ function sameSelector(a, b) {
   return a?.mode === b?.mode && (a?.value ?? null) === (b?.value ?? null);
 }
 
+async function currentRuntimeMatches(languages) {
+  return (
+    Boolean(state.current?.runtimeImageId) &&
+    state.current?.legacy !== true &&
+    sameLanguages(languages, state.current?.languages) &&
+    state.current?.rendererRuntimeFingerprint ===
+      (await rendererRuntimeFingerprint(join(repoRoot, "renderer")))
+  );
+}
+
 async function reconcileDesired(op) {
   const selector = validateSelector(state.desired.selector);
   const languages = validateLanguages(state.desired.languages ?? []);
-  const autoUpdate = Boolean(state.desired.autoUpdate);
-  const currentMatches =
-    state.current?.legacy !== true &&
-    sameSelector(selector, state.current?.selector) &&
-    sameLanguages(languages, state.current?.languages) &&
-    state.current?.rendererRuntimeFingerprint ===
-      (await rendererRuntimeFingerprint(join(repoRoot, "renderer")));
+  const current = state.current;
+  const runtimeMatches = await currentRuntimeMatches(languages);
 
+  // Application deployment can rebuild the local Runtime without selecting
+  // a new Base or undoing a prior automatic selection.
+  if (state.desired.normalAutoUpdateMode != null && current?.baseImageId) {
+    if (runtimeMatches) {
+      await appendLog(
+        op,
+        "The active TeX Runtime already matches the renderer and languages.\n",
+      );
+      return;
+    }
+    const base = await inspectBase(current.baseImageId);
+    await applyRuntime(
+      op,
+      {
+        selector: current.selector,
+        languages,
+        updateReason: current.updateReason ?? "reconcile",
+      },
+      {
+        ...base,
+        ref: current.baseRef ?? base.ref,
+        digest: current.baseDigest ?? base.digest,
+      },
+    );
+    return;
+  }
+
+  const currentMatches =
+    runtimeMatches && sameSelector(selector, current?.selector);
   if (selector.mode === "latest") {
     const latest = await pullOrRebuildBase(op, selector, false);
     if (currentMatches && state.current?.baseImageId === latest.imageId) {
@@ -1681,12 +1740,7 @@ async function reconcileDesired(op) {
     }
     await applyRuntime(
       op,
-      {
-        selector,
-        languages,
-        autoUpdate,
-        rebuildIfMissing: false,
-      },
+      { selector, languages, updateReason: "reconcile" },
       latest,
     );
     return;
@@ -1699,43 +1753,191 @@ async function reconcileDesired(op) {
   await applyRuntime(op, {
     selector,
     languages,
-    autoUpdate,
+    updateReason: "reconcile",
     rebuildIfMissing: selector.mode === "date",
   });
 }
 
-async function refreshLatest(op) {
-  if (!state.desired.autoUpdate || state.desired.selector?.mode !== "latest") {
-    await appendLog(op, "Automatic latest following is disabled.\n");
+function effectiveNormalUpdateMode(desired) {
+  if (normalUpdateModes.includes(desired.normalAutoUpdateMode))
+    return desired.normalAutoUpdateMode;
+  if (
+    desired.normalAutoUpdateMode == null &&
+    desired.autoUpdate === true &&
+    desired.selector?.mode === "latest"
+  )
+    return "daily";
+  return "manual";
+}
+
+function securityAutoUpdateStatus(desired) {
+  if (desired.securityAutoUpdateEnabled === true)
+    return "awaiting-trusted-evidence";
+  if (desired.securityAutoUpdateEnabled === false) return "disabled";
+  return "unconfigured";
+}
+
+function normalUpdateTarget(mode, date) {
+  if (mode === "daily")
+    return { tag: "latest", selector: { mode: "latest", value: null } };
+  if (mode === "manual") return null;
+  const [weekly, monthly] = currentPeriodTags(date);
+  const tag = mode === "weekly" ? weekly : monthly;
+  return { tag, selector: { mode, value: tag.slice(mode.length + 1) } };
+}
+
+async function refreshAutomaticUpdates(op) {
+  const { desired, current } = state;
+  // A tag conveys no evidence that a fix applies to the running Base.
+  await appendLog(
+    op,
+    `Security automatic update: ${securityAutoUpdateStatus(desired)}.\n`,
+  );
+  const target = normalUpdateTarget(
+    effectiveNormalUpdateMode(desired),
+    new Date(),
+  );
+  if (!target) {
+    await appendLog(op, "Normal automatic updates are disabled.\n");
     return;
   }
-  const latest = await pullOrRebuildBase(
-    op,
-    { mode: "latest", value: null },
-    false,
-  );
-  const runtimeDrift =
-    state.current?.selector?.mode !== "latest" ||
-    !sameLanguages(state.desired.languages, state.current?.languages) ||
-    state.current?.rendererRuntimeFingerprint !==
-      (await rendererRuntimeFingerprint(join(repoRoot, "renderer")));
-  if (state.current?.baseImageId === latest.imageId && !runtimeDrift) {
+  const registry = registryClient({
+    repository: imageRepository,
+    fetchImpl: async (url, init) => {
+      const response = await fetchWithTimeout(url, {
+        ...init,
+        signal: undefined,
+      });
+      assertPublicRegistryResponse(response);
+      return response;
+    },
+  });
+  const candidate = await registry.manifest(target.tag);
+  if (!candidate) {
+    await appendLog(op, `No published Base is available for ${target.tag}.\n`);
+    return;
+  }
+  const languages = validateLanguages(desired.languages ?? []);
+  if (
+    current?.baseDigest === candidate.digest &&
+    await currentRuntimeMatches(languages)
+  ) {
     await appendLog(
       op,
-      "Already using the latest validated base with the desired language set.\n",
+      `Already using the Base for ${target.tag} with the desired Runtime.\n`,
     );
     return;
   }
+  const ref = selectorReference({ mode: "digest", value: candidate.digest });
+  await dockerLogged(op, ["pull", ref]);
   await applyRuntime(
     op,
-    {
-      selector: { mode: "latest", value: null },
-      languages: state.desired.languages,
-      autoUpdate: true,
-      rebuildIfMissing: false,
-    },
-    latest,
+    { selector: target.selector, languages, updateReason: "normal" },
+    await inspectBase(ref),
   );
+}
+
+function legacyAutoUpdateFlag(mode, selector) {
+  return mode === "daily" && selector?.mode === "latest";
+}
+
+async function setUpdatePolicy(input) {
+  const keys = Object.keys(input ?? {});
+  if (
+    !keys.length ||
+    keys.some((key) =>
+      !["normalAutoUpdateMode", "securityAutoUpdateEnabled"].includes(key),
+    )
+  ) {
+    throw httpError(
+      400,
+      "INVALID_UPDATE_POLICY",
+      "Specify normalAutoUpdateMode, securityAutoUpdateEnabled, or both",
+    );
+  }
+  const { normalAutoUpdateMode, securityAutoUpdateEnabled } = input;
+  if (
+    Object.hasOwn(input, "normalAutoUpdateMode") &&
+    !normalUpdateModes.includes(normalAutoUpdateMode)
+  ) {
+    throw httpError(
+      400,
+      "INVALID_NORMAL_UPDATE_MODE",
+      "normalAutoUpdateMode must be daily, weekly, monthly or manual",
+    );
+  }
+  if (
+    Object.hasOwn(input, "securityAutoUpdateEnabled") &&
+    typeof securityAutoUpdateEnabled !== "boolean"
+  ) {
+    throw httpError(
+      400,
+      "INVALID_SECURITY_UPDATE_SETTING",
+      "securityAutoUpdateEnabled must be a boolean",
+    );
+  }
+
+  return serializeMutation(async () => {
+    if (quiescing)
+      throw httpError(
+        503,
+        "IMAGE_MANAGER_QUIESCING",
+        "Image Manager is quiescing for deployment",
+      );
+    if (activeOperationId)
+      throw httpError(
+        409,
+        "IMAGE_OPERATION_ACTIVE",
+        "Update policy cannot change while an image operation is running",
+      );
+    const next = {
+      ...state,
+      desired: {
+        ...state.desired,
+        ...input,
+        autoUpdate:
+          normalAutoUpdateMode === undefined
+            ? state.desired.autoUpdate
+            : legacyAutoUpdateFlag(normalAutoUpdateMode, state.desired.selector),
+      },
+    };
+    let renamed = false;
+    try {
+      await persistState(next, () => {
+        renamed = true;
+      });
+    } catch (error) {
+      if (renamed) {
+        state = next;
+        quiescing = true;
+      }
+      const failure = renamed
+        ? httpError(
+            503,
+            "IMAGE_UPDATE_POLICY_RECOVERY_REQUIRED",
+            "Update policy durability is unconfirmed. Restart the Image Manager and verify the policy before retrying",
+          )
+        : httpError(
+            503,
+            "IMAGE_UPDATE_POLICY_WRITE_FAILED",
+            "Image Manager could not save the update policy",
+          );
+      failure.cause = error;
+      throw failure;
+    }
+    state = next;
+    return updatePolicyView();
+  });
+}
+
+function updatePolicyView() {
+  const { desired } = state;
+  return {
+    normalAutoUpdateMode: desired.normalAutoUpdateMode ?? null,
+    effectiveNormalAutoUpdateMode: effectiveNormalUpdateMode(desired),
+    securityAutoUpdateEnabled: desired.securityAutoUpdateEnabled ?? null,
+    securityAutoUpdateStatus: securityAutoUpdateStatus(desired),
+  };
 }
 
 async function setCountryOverride(country) {
@@ -1830,6 +2032,11 @@ async function listImages() {
     weekly: tags
       .filter((tag) => /^weekly-/.test(tag) && validIsoWeek(tag.slice(7)))
       .map((tag) => tag.slice(7))
+      .sort()
+      .reverse(),
+    monthly: tags
+      .filter((tag) => tag.startsWith("monthly-") && validMonth(tag.slice(8)))
+      .map((tag) => tag.slice(8))
       .sort()
       .reverse(),
   };
@@ -2001,7 +2208,12 @@ const server = createServer(
       );
 
       if (req.method === "GET" && url.pathname === "/v1/state") {
-        return send(res, 200, { ...state, activeOperationId, quiescing });
+        return send(res, 200, {
+          ...state,
+          updatePolicy: updatePolicyView(),
+          activeOperationId,
+          quiescing,
+        });
       }
       if (req.method === "GET" && url.pathname === "/v1/images") {
         return send(res, 200, await listImages());
@@ -2053,6 +2265,10 @@ const server = createServer(
         });
       }
 
+      if (req.method === "POST" && url.pathname === "/v1/update-policy") {
+        return send(res, 200, await setUpdatePolicy(await readJson(req)));
+      }
+
       if (req.method === "POST" && url.pathname === "/v1/apply") {
         const body = await readJson(req);
         const selector = validateSelector(body.selector);
@@ -2066,7 +2282,23 @@ const server = createServer(
           );
         }
         const operation = await startOperation("apply", async (op) => {
-          await applyRuntime(op, { ...body, selector, languages, autoUpdate });
+          await applyRuntime(op, {
+            selector,
+            languages,
+            rebuildIfMissing: body.rebuildIfMissing !== false,
+            desired: {
+              ...state.desired,
+              selector,
+              languages,
+              autoUpdate:
+                state.desired.normalAutoUpdateMode == null
+                  ? autoUpdate
+                  : legacyAutoUpdateFlag(
+                      state.desired.normalAutoUpdateMode,
+                      selector,
+                    ),
+            },
+          });
         });
         return send(res, 202, operation);
       }
@@ -2089,7 +2321,11 @@ const server = createServer(
         return send(res, 202, await startOperation("cleanup", cleanup));
       }
       if (req.method === "POST" && url.pathname === "/v1/refresh") {
-        return send(res, 202, await startOperation("refresh", refreshLatest));
+        return send(
+          res,
+          202,
+          await startOperation("refresh", refreshAutomaticUpdates),
+        );
       }
 
       throw httpError(404, "NOT_FOUND", "Route not found");

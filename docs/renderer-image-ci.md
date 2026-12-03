@@ -52,6 +52,39 @@ transfer, receipt verification, failed-run cleanup and migration boundaries.
 Signed ARM host update/recovery acceptance is a separate mandatory release gate;
 passing the app's native unit tests alone does not certify an ARM deployment.
 
+## Server image update policy
+
+The Image Manager's authenticated loopback API accepts
+`POST /v1/update-policy` with either or both of these fields. An omitted field
+keeps its saved value. The existing Image Manager bearer credential is required.
+
+| Field | Explicit values |
+| --- | --- |
+| `normalAutoUpdateMode` | `daily` follows `latest`. `weekly` and `monthly` follow the current UTC ISO week or UTC month tag, respectively. `manual` disables normal refresh. |
+| `securityAutoUpdateEnabled` | `true` authorizes security updates independently of normal refresh and the saved image selector. `false` withholds that authorization. |
+
+Both fields start unset. Legacy `autoUpdate: true` with a `latest` selector
+continues to follow `latest` until a normal mode is explicitly set. Existing
+apply requests can continue to change the saved selector and language set.
+Once a normal mode is explicitly set, change it through the policy endpoint.
+To run a fixed image, apply its selector and set normal updates to `manual`.
+Rollback pauses normal following and preserves the security setting.
+
+The existing refresh timer retries missing Weekly and Monthly tags until
+publication. A refresh resolves the selected tag to a registry digest before
+pulling and skips activation when that digest and the local Runtime are current.
+An explicit normal mode keeps the active Base during application reconciliation.
+`GET /v1/state` reports the saved policy and its effective normal refresh mode.
+`desired.selector` records the saved manual selection, while `current` records
+the applied selector, Base digest and update reason.
+
+Security opt-in reports `awaiting-trusted-evidence`. Security activation
+requires a trusted source that binds a verified fix to the affected running
+Base and provides evidence that later candidates preserve the fix. That source
+and its verification are pending. The application updater has its own policy.
+
+## Base validation
+
 Both `renderer-image` and `renderer-image-daily` use
 `deploy/scripts/ci-validate-texlive-base.sh`:
 

@@ -56,6 +56,7 @@ export function basePlatforms(
 ): Record<Architecture, Descriptor>;
 export function registryClient(options?: {
   fetchImpl?: typeof fetch;
+  repository?: string;
   actor?: string;
   token?: string;
 }): Registry;

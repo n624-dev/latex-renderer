@@ -5,6 +5,20 @@ import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("delegates refresh to the manager without reading or resubmitting policy", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", (url: URL, init: RequestInit) => {
+    requests.push(`${init.method ?? "GET"} ${url.pathname}`);
+    return Promise.resolve(Response.json({ id: "imgop_refresh" }));
+  });
+  const client = new ImageManagerClient(
+    "http://127.0.0.1:3110",
+    "fixture-token".repeat(3),
+  );
+  await expect(client.refresh()).resolves.toEqual({ id: "imgop_refresh" });
+  expect(requests).toEqual(["POST /v1/refresh"]);
+});
+
 it.each([
   "deploy/scripts/reconcile-managed-runtime.mjs",
   "deploy/scripts/run-image-refresh.mjs",

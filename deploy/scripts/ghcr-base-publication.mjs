@@ -17,7 +17,6 @@ import { isMainModule } from "./is-main-module.mjs";
 
 export const baseRepository = "ghcr.io/n624-dev/latex-renderer-texlive";
 const pinRepository = "n624-dev/latex-renderer";
-const imagePath = baseRepository.slice("ghcr.io/".length);
 const imageTypes = [
   "application/vnd.oci.image.manifest.v1+json",
   "application/vnd.docker.distribution.manifest.v2+json",
@@ -86,9 +85,11 @@ export function basePlatforms(manifest) {
 // means absent; auth, rate limiting and network failures must stop publication.
 export function registryClient({
   fetchImpl = globalThis.fetch,
+  repository = baseRepository,
   actor,
   token,
 } = {}) {
+  const imagePath = repository.slice("ghcr.io/".length);
   let bearer;
   async function authorization() {
     if (bearer) return bearer;

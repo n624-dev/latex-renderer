@@ -47,37 +47,10 @@ async function request(method, path, body) {
   return value;
 }
 
-function normalizedLanguages(value) {
-  return Array.isArray(value)
-    ? value.filter((item) => typeof item === "string").sort()
-    : [];
-}
-
-const state = await request("GET", "/v1/state");
-const desired = state?.desired ?? {};
-const current = state?.current ?? null;
 let operation;
 
 try {
-  if (desired.autoUpdate === true && desired.selector?.mode === "latest") {
-    const desiredLanguages = normalizedLanguages(desired.languages);
-    const currentLanguages = normalizedLanguages(current?.languages);
-    const runtimeDrift =
-      current?.selector?.mode !== "latest" ||
-      desiredLanguages.length !== currentLanguages.length ||
-      desiredLanguages.some((language, index) => language !== currentLanguages[index]);
-
-    operation = runtimeDrift
-      ? await request("POST", "/v1/apply", {
-          selector: { mode: "latest", value: null },
-          languages: desiredLanguages,
-          autoUpdate: true,
-          rebuildIfMissing: false,
-        })
-      : await request("POST", "/v1/refresh", {});
-  } else {
-    operation = await request("POST", "/v1/refresh", {});
-  }
+  operation = await request("POST", "/v1/refresh", {});
 } catch (error) {
   // The timer will retry. A concurrent application/Image Manager mutation is
   // expected during deployment; do not leave a failed systemd unit for it.
