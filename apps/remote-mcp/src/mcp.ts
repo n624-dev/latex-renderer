@@ -160,6 +160,20 @@ export function createRemoteMcpHandler(
         );
       }
       server.registerTool(
+        "get_source_attachment_status",
+        definitions.get_source_attachment_status,
+        ({ idempotencyKey }) =>
+          execute(
+            "get_source_attachment_status",
+            identity,
+            renders,
+            30,
+            () => Promise.resolve(
+              renders.sourceAttachmentStatus(identity, idempotencyKey),
+            ),
+          ),
+      );
+      server.registerTool(
         "create_source",
         definitions.create_source,
         ({ files }) =>

@@ -360,6 +360,7 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     get_authoring_guide: [{ topic: "remote" }],
     list_authoring_profiles: [{}],
     get_profile: [{}],
+    get_source_attachment_status: [{ idempotencyKey }],
     import_source_attachment: [
       attachment,
       {
@@ -1836,6 +1837,50 @@ describe("public gateway wire", () => {
       expect(
         (await fixture.call(tool.name, args)).result.structuredContent.error,
       ).toEqual({ code: "invalid_operation" });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("preserves attachment expiry guidance and protects the recovered Source reference", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const fixture = catalogFixture(store);
+      const [request] = catalogInputs(fixture.seal).import_source_attachment;
+      if (!request) throw new Error("Missing attachment request");
+      const { idempotencyKey } = request;
+      fixture.forward.mockResolvedValueOnce({
+        result: {
+          isError: true,
+          structuredContent: {
+            error: { code: "ATTACHMENT_EXPIRED", message: "private-host-url" },
+          },
+        },
+      });
+      const expired = await fixture.call("import_source_attachment", request);
+      expect(expired.result.structuredContent.error).toEqual({ code: "ATTACHMENT_EXPIRED" });
+      expect(expired.result.content[0]?.text).toContain("get_source_attachment_status");
+      expect(JSON.stringify(expired)).not.toContain("private-host-url");
+
+      const sourceId = `source_${"a".repeat(32)}`;
+      fixture.forward.mockResolvedValueOnce({
+        result: {
+          structuredContent: {
+            success: true,
+            result: { status: "accepted", source: { id: sourceId, status: "ready" } },
+          },
+        },
+      });
+      const recovered = await fixture.call("get_source_attachment_status", { idempotencyKey });
+      expect(fixture.forward.mock.lastCall?.[0].operation).toEqual({
+        method: "tools/call",
+        name: "get_source_attachment_status",
+        arguments: { idempotencyKey },
+      });
+      expect(recovered.result.structuredContent.result?.status).toBe("accepted");
+      const sourceRef = returnedReference(recovered, "source");
+      expect(fixture.open(sourceRef)).toBe(sourceId);
+      expect(recovered.result.content.map(({ text }) => text).join("\n")).toContain(sourceRef);
     } finally {
       store.close();
     }

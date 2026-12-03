@@ -33,6 +33,12 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 
 保存した最終版を `render_project_revision` で描画し、成功時も同じJobで `get_render_diagnostics` を確認します。`get_render_artifacts` のPDFの `pageCount` を使い、`get_render_preview` で必要な物理ページを取得して全ページを確認します。保存したTeX ZIPと確認済みのPDFを取得するときは、`get_project_revision_downloads` に `projectId`、`revisionId`、確認した `jobId` を指定します。PDFのSHA-256と取得期限を結果で確認できます。
 
+### 添付の取り込み結果を確認する
+
+`import_source_attachment` の応答が失われた場合やホストのURLが失効した場合は、元の `idempotencyKey` を指定して `get_source_attachment_status` を呼び出します。添付を送らなくても、保存済みのSourceとファイルの配置・ハッシュ情報を確認できます。取り込み時と同じアカウントと `mcp:render` 権限が必要です。
+
+受付結果は24時間保持されます。直近の要求で `unknown` が返った場合は、同じファイルを再添付し、元のキー、配置先、エントリーポイントで再試行します。再試行ではファイルの内容を照合します。`unavailable` は、取り込みが受け付けられた後にSourceが利用できなくなったことを示します。取り込み直す場合は新しいキーを使います。
+
 ### ChatGPTに添付したPDFを検査する
 
 接続先が添付取り込みに対応している場合は、ChatGPTにPDFを添付して「LaTeX RendererでこのPDFを検査して」と依頼できます。`request_attached_pdf_inspection` が添付PDFを受け付け、`get_attached_pdf_inspection` が用紙寸法、フォント、文字抽出、しおり、PDF構造の検査結果を返します。ページ番号と範囲を指定すると、数式や図を拡大できます。

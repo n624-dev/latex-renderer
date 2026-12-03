@@ -126,7 +126,10 @@ function toolFailure(
   error: unknown,
 ) {
   const safe = safeError(error),
-    message = attachmentErrorMessages.get(safe.code),
+    message =
+      operation === "import_source_attachment" && safe.code === "ATTACHMENT_EXPIRED"
+        ? "sourceAttachmentExpired"
+        : attachmentErrorMessages.get(safe.code),
     details = error instanceof AppError ? error.details : undefined,
     quota = localizedStorageQuotaDetails(error, identity.locale),
     structuredError = {

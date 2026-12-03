@@ -31,6 +31,12 @@ Before editing, read `get_project_document_state` when available. Pass the obser
 
 Render the final saved version with `render_project_revision`. Read `get_render_diagnostics` even on success. Use the PDF's `pageCount` from `get_render_artifacts` and retrieve the needed physical pages with `get_render_preview`. To deliver the PDF you checked with the saved TeX ZIP, pass `projectId`, `revisionId`, and the reviewed `jobId` to `get_project_revision_downloads` and compare the PDF SHA-256 with the artifact you inspected.
 
+### Recover an attachment import
+
+If the reply to `import_source_attachment` is lost or the host URL expires, call `get_source_attachment_status` with the original `idempotencyKey`. The lookup needs no attachment and returns the accepted Source and any placement receipts while the Source is available. It uses the same account and `mcp:render` permission as the import.
+
+The receipt is available for 24 hours after acceptance. If the lookup returns `unknown` for a recent request, attach the same files again and retry with the original key, paths, and entrypoint. The import checks the bytes before replaying an accepted result. If the status is `unavailable`, the import was accepted and its Source is no longer available. Use a new key for an intentional new import.
+
 ### Inspect a PDF attached in ChatGPT {#chatgptに添付したpdfを検査する}
 
 When attachment import is enabled on the connected server, attach a PDF and ask LaTeX Renderer to inspect it. The report covers page dimensions, fonts, extracted text, bookmarks, and PDF structure. Ask for a close-up by page number and region to inspect a formula or figure.

@@ -248,6 +248,69 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("recovers a lost attachment reply by key after the host URL expires", async () => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+    const { app, database, oauth } = await createFixture();
+    const token = issueAccessToken(oauth, "user_test", "mcp:render");
+    const readOnly = issueAccessToken(oauth, "user_test", "mcp:read");
+    database.users.insertInvitation({
+      id: "other-owner",
+      displayName: "Other owner",
+      role: "user",
+      createdBy: "test",
+      timestamp: new Date().toISOString(),
+    });
+    const other = issueAccessToken(oauth, "other-owner", "mcp:render");
+    const archive = await testZip([{ path: "章/main.tex", bytes: Buffer.from("Hello") }]);
+    const download = vi.spyOn(attachmentDownload, "downloadAttachment")
+      .mockImplementationOnce((_url, _origins, path) => writeFile(path, archive))
+      .mockRejectedValue(new AppError("ATTACHMENT_EXPIRED", "Host rejected URL", 409));
+    const idempotencyKey = "attachment-lost-reply-001";
+    const file = {
+      file_id: "file-test",
+      download_url: "https://files.example.test/source?temporary=secret",
+    };
+    const submit = (id: number) => callTool(app, token, id, "import_source_attachment", {
+      idempotencyKey, file,
+    });
+    const lookup = (access: string, id: number) =>
+      callTool(app, access, id, "get_source_attachment_status", { idempotencyKey });
+    expect(structuredResult(await lookup(token, 1))).toEqual({ status: "unknown" });
+    await submit(2);
+    const [source] = database.sources.list();
+    if (!source) throw new Error("The import did not publish its Source");
+
+    const expired = await submit(3);
+    expect(expired.result.structuredContent).toMatchObject({
+      success: false,
+      error: { code: "ATTACHMENT_EXPIRED", status: 409 },
+    });
+    expect(contentText(expired)).toContain("get_source_attachment_status");
+    expect(contentText(expired)).toContain("original idempotencyKey");
+    expect(contentText(expired)).toContain("attach the same files again");
+
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "");
+    const recovered = await lookup(token, 4);
+    expect(structuredResult(recovered)).toMatchObject({
+      status: "accepted",
+      source: {
+        id: source.id,
+        sha256: digest(archive),
+        paths: ["章/main.tex"],
+        expiresAt: source.expires_at,
+      },
+    });
+    expect(contentText(recovered)).toContain(source.id);
+    expect(JSON.stringify([expired, recovered])).not.toContain("temporary=secret");
+    expect(structuredResult(await lookup(other, 5))).toEqual({ status: "unknown" });
+    expect((await lookup(readOnly, 6)).result.structuredContent).toMatchObject({
+      success: false,
+      error: { code: "INSUFFICIENT_SCOPE", status: 403 },
+    });
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(database.sources.list()).toEqual([source]);
+  });
+
   it("receives an attached PDF once, verifies its digest, and restricts its report to its owner", async () => {
     vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
     const file = {
@@ -1369,6 +1432,7 @@ describe("Remote MCP HTTP server", () => {
         "delete_project_file",
         "render_project_revision",
         "get_profile",
+        "get_source_attachment_status",
         "create_source",
         "begin_source_upload",
         "upload_source_chunk",

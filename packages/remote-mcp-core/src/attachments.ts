@@ -77,6 +77,8 @@ export type SourceAttachmentInput = {
   entrypoint?: string | undefined;
 };
 
+const sourceAttachmentOperation = "remote_mcp.import_source_attachment";
+
 function looseZipError() {
   return new AppError(
     "SOURCE_ATTACHMENT_ZIP",
@@ -147,6 +149,34 @@ export class RemoteAttachments {
     return { origin: attachmentOriginForVerification(downloadUrl) };
   }
 
+  sourceAttachmentStatus(identity: RemoteMcpIdentity, idempotencyKey: string) {
+    requireScope(identity.scopes, "mcp:render");
+    const timestamp = nowIso();
+    const receipt = this.database.security.idempotency(
+      "oauth",
+      identity.userId,
+      sourceAttachmentOperation,
+      sha256Hex(idempotencyKey),
+      timestamp,
+    );
+    if (!receipt) return { status: "unknown" as const };
+    const source = receipt.resource_id &&
+      this.database.sources.getOwnedReady(
+        receipt.resource_id,
+        identity.userId,
+        timestamp,
+      );
+    if (!source) return { status: "unavailable" as const };
+    const placement = receipt.response_json
+      ? (JSON.parse(receipt.response_json) as LooseAttachmentPlacement)
+      : undefined;
+    return {
+      status: "accepted" as const,
+      source: summarizeSource(this.database, source, null),
+      ...placement,
+    };
+  }
+
   async importSourceAttachment(
     identity: RemoteMcpIdentity,
     input: SourceAttachmentInput,
@@ -211,7 +241,7 @@ export class RemoteAttachments {
         ...loose,
       });
       const request = operationRequest(
-        "remote_mcp.import_source_attachment",
+        sourceAttachmentOperation,
         idempotencyKey,
         { sha256, ...loose },
       );
@@ -309,6 +339,16 @@ export class RemoteAttachments {
       // Another completion may have published the result and removed the chunks.
       const replay = replayStaged();
       if (replay) return replay;
+      if (
+        !readStaged &&
+        error instanceof AppError &&
+        error.code === "ATTACHMENT_EXPIRED"
+      )
+        throw new AppError(
+          error.code,
+          rendererMcpEnglishMessages.sourceAttachmentExpired,
+          error.status,
+        );
       throw error;
     } finally {
       try {

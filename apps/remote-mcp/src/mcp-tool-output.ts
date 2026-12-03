@@ -329,10 +329,20 @@ export function modelReadableContent(
     case "render_project_revision":
       return jobContent(locale, operation, recordField(result, "job"));
     case "create_source":
+    case "get_source_attachment_status":
     case "import_source_attachment":
     case "finalize_source_upload":
     case "update_source_file":
     case "delete_source_file":
+      if (operation === "get_source_attachment_status" && result.status !== "accepted")
+        return textContent([
+          mcpText(
+            locale,
+            result.status === "unavailable"
+              ? "sourceAttachmentStatusUnavailable"
+              : "sourceAttachmentStatusUnknown",
+          ),
+        ]);
       return sourceContent(
         locale,
         operation,

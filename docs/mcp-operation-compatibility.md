@@ -36,6 +36,7 @@
 | `update_source_file`                | ファイルの追加・更新から新しいSourceを作成  |     ×     |       ○        |    ○    | Remote系 `mcp:render`                                                                    |
 | `delete_source_file`                | ファイルを除いた新しいSourceを作成          |     ×     |       ○        |    ○    | Remote系 `mcp:render`                                                                    |
 | `import_source_attachment`          | チャット添付をSourceに取り込み              |     ×     |       ○        |    ○    | Remote系 `mcp:render`。接続先の添付設定が必要。公開MCPのカタログには設定にかかわらず掲載 |
+| `get_source_attachment_status`      | 元のキーで添付の取り込み結果を確認          |     ×     |       ○        |    ○    | Remote系 `mcp:render`。ホストの添付URLが失効していても確認可能                             |
 | `verify_attachment_delivery_origin` | 添付の配布元を確認                          |     ×     |       ○        |    ×    | 直接Remote `mcp:read`。直接Remoteの指定済み検証アカウントのみ                            |
 
 ## Project・保存版・共有下書き

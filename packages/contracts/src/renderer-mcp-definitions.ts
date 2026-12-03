@@ -230,6 +230,19 @@ const sourceSchema = z
     revisionOf: sourceId.nullable(),
   })
   .strict();
+const sourceAttachmentResult = z.strictObject({
+  source: sourceSchema,
+  entrypoint: z.string().optional(),
+  receipts: z
+    .array(
+      z.strictObject({
+        originalName: z.string().nullable(),
+        path: z.string(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+    )
+    .optional(),
+});
 const sourceUploadSchema = z
   .object({
     uploadId: sourceId,
@@ -825,25 +838,32 @@ function rendererMcpRenderToolDefinitions(
       ),
       outputSchema: operationOutput(
         "import_source_attachment",
-        z.strictObject({
-          source: sourceSchema,
-          entrypoint: z.string().optional(),
-          receipts: z
-            .array(
-              z.strictObject({
-                originalName: z.string().nullable(),
-                path: z.string(),
-                sha256: z.string().regex(/^[a-f0-9]{64}$/),
-              }),
-            )
-            .optional(),
-        }),
+        sourceAttachmentResult,
       ),
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: true,
+      },
+    },
+    get_source_attachment_status: {
+      _meta: oauthToolMeta("get_source_attachment_status"),
+      title: translate("getSourceAttachmentStatus"),
+      description: translate("getSourceAttachmentStatusDescription"),
+      inputSchema: z.strictObject({ idempotencyKey: idempotencyKey.unwrap() }),
+      outputSchema: operationOutput(
+        "get_source_attachment_status",
+        z.union([
+          sourceAttachmentResult.extend({ status: z.literal("accepted") }),
+          z.strictObject({ status: z.enum(["unknown", "unavailable"]) }),
+        ]),
+      ),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
       },
     },
     create_source: {

@@ -276,6 +276,10 @@ export class RemoteRenderService {
     return this.attachments.verifyAttachmentOrigin(identity, downloadUrl);
   }
 
+  sourceAttachmentStatus(identity: RemoteMcpIdentity, idempotencyKey: string) {
+    return this.attachments.sourceAttachmentStatus(identity, idempotencyKey);
+  }
+
   importSourceAttachment(
     identity: RemoteMcpIdentity,
     input: SourceAttachmentInput,

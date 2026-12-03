@@ -19,6 +19,7 @@ import {
   staleExportDescriptor,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
+import { rendererMcpEnglishMessages } from "@latex-renderer/contracts/renderer-mcp-messages";
 import { z } from "zod";
 import type {
   ConnectionAuthorization,
@@ -155,6 +156,20 @@ export function createPublicMcp(options: {
                 options.transport(authorization.transportId)?.endpoint.kind === "https"
               )
                 return failure("renderer_maintenance");
+              if (
+                !native &&
+                name === "import_source_attachment" &&
+                code === "ATTACHMENT_EXPIRED"
+              )
+                return {
+                  ...failure(code),
+                  content: [
+                    {
+                      type: "text",
+                      text: rendererMcpEnglishMessages.sourceAttachmentExpired,
+                    },
+                  ],
+                };
               const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
                 body.error,
               );
@@ -245,6 +260,28 @@ export function createPublicMcp(options: {
                 text: "See the structured result from the selected LaTeX Renderer.",
               },
             ];
+            if (
+              name === "get_source_attachment_status" &&
+              isRecord(structuredContent.result)
+            ) {
+              const { status, source } = structuredContent.result;
+              if (status === "unknown" || status === "unavailable")
+                content.push({
+                  type: "text",
+                  text: status === "unknown"
+                    ? rendererMcpEnglishMessages.sourceAttachmentStatusUnknown
+                    : rendererMcpEnglishMessages.sourceAttachmentStatusUnavailable,
+                });
+              else if (
+                status === "accepted" &&
+                isRecord(source) &&
+                typeof source.id === "string"
+              )
+                content.push({
+                  type: "text",
+                  text: `Attachment import accepted. Source ID: ${JSON.stringify(source.id.slice(0, 256))}`,
+                });
+            }
             if (revisionDetails.length)
               content.push({ type: "text", text: revisionDetails.join("\n") });
             if (artifactDetails.length)

@@ -94,7 +94,16 @@ export const rendererMcpEnglishMessages = {
   humanWebResult: "Human Web result",
   importSourceAttachment: "Import ChatGPT attachments as a LaTeX Source",
   importSourceAttachmentDescription:
-    "Import one attached ZIP using file or several loose files using files. Loose files use their original names as paths unless you supply paths in the same order. Specify the .tex entrypoint when there is more than one .tex file. Pass the Source ID and selected entrypoint to create_render. If a link expires, attach the same files again and retry with the same idempotency key.",
+    "Import one attached ZIP using file or several loose files using files. Loose files use their original names as paths unless you supply paths in the same order. Specify the .tex entrypoint when there is more than one .tex file. Pass the Source ID and selected entrypoint to create_render. If the reply is lost or a URL expires, call get_source_attachment_status with the original idempotencyKey.",
+  getSourceAttachmentStatus: "Get attachment import status",
+  getSourceAttachmentStatusDescription:
+    "Recover an accepted import_source_attachment result using the original idempotencyKey alone, even if the host URL has expired. Results are recorded for 24 hours.",
+  sourceAttachmentExpired:
+    "The host attachment URL has expired or is no longer authorized. Call get_source_attachment_status with the original idempotencyKey. If the status is unknown for a recent request, attach the same files again and retry with the same key, paths, and entrypoint.",
+  sourceAttachmentStatusUnknown:
+    "No accepted attachment import is recorded for this key. If this request was recent, attach the same files again and retry with the original key, paths, and entrypoint.",
+  sourceAttachmentStatusUnavailable:
+    "The attachment import was accepted, but its Source is no longer available. Use a new key if you intend to import the files again.",
   jobIdValue: "Job ID: {value}",
   latexRendererRemoteMcpGuide: "LaTeX Renderer Remote MCP guide",
   listOwnerScopedSavedProjectsShared:

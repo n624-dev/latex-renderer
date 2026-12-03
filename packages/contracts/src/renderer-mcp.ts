@@ -228,6 +228,10 @@ export const rendererMcpToolPolicies = {
     scope: "mcp:read",
     replay: "read",
   },
+  get_source_attachment_status: {
+    scope: "mcp:render",
+    replay: "read",
+  },
   get_source_upload_status: {
     scope: "mcp:render",
     replay: "read",
