@@ -315,6 +315,7 @@ it.each([
               json: {
                 id,
                 status: "succeeded",
+                ingressMigration: { status: "migrated", mode: "custom-tls" },
                 outcome: {
                   application: "succeeded",
                   updater: "succeeded",
@@ -349,6 +350,9 @@ it.each([
       await card
         .getByText(catalog.completedSuccessfully, { exact: true })
         .waitFor();
+      expect(await card.locator(".update-ingress-result").textContent()).toBe(
+        `Nginx · ${catalog.completedSuccessfully}`,
+      );
       if (hasId) {
         await page
           .locator("#success")

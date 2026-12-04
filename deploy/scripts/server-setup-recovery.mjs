@@ -4,6 +4,7 @@ import { lstat } from "node:fs/promises";
 import { URL } from "node:url";
 import { createInitialServerSetupHost } from "./server-setup-initial-host.mjs";
 import { prepareServerSetupMutationLock } from "./server-setup-prepare.mjs";
+import { recoverManagedIngress } from "./managed-ingress-update.mjs";
 
 // Recovery shares the SAME RemainAfterExit dependency as historical auth
 // recovery. It must finish before consumers and never starts them recursively
@@ -26,6 +27,12 @@ async function main() {
     if (journal)
       await (await createInitialServerSetupHost("auto")).recover(false, true);
     return;
+  }
+  try {
+    if (await recoverManagedIngress())
+      console.log("Restored managed Nginx configuration after an interrupted update.");
+  } catch (error) {
+    console.error(`Managed Nginx update recovery failed: ${error.message}`);
   }
   if (journal) {
     const host = await createInitialServerSetupHost("auto");

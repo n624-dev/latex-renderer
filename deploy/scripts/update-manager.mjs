@@ -415,10 +415,12 @@ async function runPrivileged(operation, request) {
   });
   child.stdin.on("error", () => {}); // A refused sudo/helper request is reported by close.
   child.stdin.end(`${JSON.stringify(request)}\n`);
-  const { code, stderr, logError } = await waitPrivilegedProcess(
+  const { code, stdout, stderr, logError } = await waitPrivilegedProcess(
     child,
     (value) => appendLog(operation, value),
   );
+  const ingress = parseIngressMigration(stdout);
+  if (ingress) operation.ingressMigration = ingress;
   if (code !== 0) {
     const detail = redact(stderr.trim());
     throw new Error(
@@ -426,6 +428,13 @@ async function runPrivileged(operation, request) {
     );
   }
   if (logError) throw logError;
+}
+
+function parseIngressMigration(output) {
+  const match =
+    /^Managed Nginx ingress update: (?:migrated \((custom-tls|lan-https)\)|failed)$/m.exec(output);
+  if (!match) return null;
+  return match[1] ? { status: "migrated", mode: match[1] } : { status: "failed" };
 }
 
 function operationView(operation) {
@@ -438,6 +447,9 @@ function operationView(operation) {
     finishedAt: operation.finishedAt ?? null,
     error: operation.error ?? null,
     expectedUpdater: operation.expectedUpdater ?? null,
+    ...(operation.ingressMigration && {
+      ingressMigration: operation.ingressMigration,
+    }),
   };
 }
 
@@ -577,8 +589,11 @@ async function operationWithLog(id, includeLog = true) {
       if (error?.code !== "ENOENT") throw error;
     }
   }
+  // A predecessor controller may have recorded the deployment output before
+  // it understood the structured migration result.
+  const ingressMigration = operation.ingressMigration ?? parseIngressMigration(log);
   return {
-    ...operationView(operation),
+    ...operationView({ ...operation, ingressMigration }),
     log,
     outcome:
       id === managerState.current.lastOperationId

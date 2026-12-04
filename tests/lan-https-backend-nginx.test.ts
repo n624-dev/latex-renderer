@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -10,6 +10,10 @@ import {
   renderLanHttpsBackendNginx,
   renderServerIngressNginx,
 } from "../packages/server-setup-core/src/index.mjs";
+import { wrapManagedIngressNginx } from "../packages/server-setup-core/src/ingress-nginx.mjs";
+import { migrateManagedIngress } from "../deploy/scripts/managed-ingress-update.mjs";
+import { reloadNginxWorkers } from "../deploy/scripts/migrate-managed-ingress.mjs";
+import { predecessorLanIngress } from "./fixtures/managed-ingress.js";
 const provider = {
   format: 1,
   provider: "akebi-local-acme",
@@ -89,20 +93,32 @@ describe("loopback backend behind LAN TLS bridge", () => {
       upstream.listen(0, "127.0.0.1");
       await once(upstream, "listening");
       const upstreamPort = (upstream.address() as { port: number }).port;
+      const gateway = createServer((r, w) => {
+        w.setHeader("content-type", "application/json");
+        w.end(
+          JSON.stringify({ ...r.headers, "x-fixture-upstream": "gateway" }),
+        );
+      });
+      gateway.listen(0, "127.0.0.1");
+      await once(gateway, "listening");
+      const gatewayPort = (gateway.address() as { port: number }).port;
       const temporary = createServer();
       temporary.listen(0, "127.0.0.1");
       await once(temporary, "listening");
       const port = (temporary.address() as { port: number }).port;
       await new Promise<void>((resolve) => temporary.close(() => resolve()));
       let child: ReturnType<typeof spawn> | undefined;
-      const get = (headers: Record<string, string>) =>
+      const get = (
+        headers: Record<string, string>,
+        route = "/api/v1/lan-fixture",
+      ) =>
         new Promise<{ status: number; headers: Record<string, string> }>(
           (resolve, reject) => {
             const call = request(
               {
                 host: "127.0.0.1",
                 port,
-                path: "/api/v1/lan-fixture",
+                path: route,
                 agent: false,
                 timeout: 2000,
                 headers: { Host: "192-168-1-50.lan.example.test", ...headers },
@@ -140,17 +156,29 @@ describe("loopback backend behind LAN TLS bridge", () => {
           },
         );
       try {
-        const generated = renderLanHttpsBackendNginx(review, provider)
-          .replace("listen 127.0.0.1:3180;", `listen 127.0.0.1:${port};`)
-          .replace(
-            /http:\/\/127\.0\.0\.1:310[0-5]/g,
-            `http://127.0.0.1:${upstreamPort}`,
-          );
         const path = join(root, "nginx.conf");
-        writeFileSync(
-          path,
-          `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; fastcgi_temp_path ${root}/fastcgi; uwsgi_temp_path ${root}/uwsgi; scgi_temp_path ${root}/scgi; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${generated} }`,
+        const managed = join(root, "managed.conf");
+        const original = predecessorLanIngress(
+          new URL(review.publicOrigin).hostname,
+          review.allowedNetworks,
         );
+        writeFileSync(managed, original, { mode: 0o640 });
+        const localize = (from: string, to = path) => {
+          const contents = readFileSync(from, "utf8");
+          const server = contents
+            .slice(contents.indexOf("# Generated standalone ingress;"), -2)
+            .replace("listen 127.0.0.1:3180;", `listen 127.0.0.1:${port};`)
+            .replace(
+              /http:\/\/127\.0\.0\.1:310([0-5])/g,
+              (_, service: string) =>
+                `http://127.0.0.1:${service === "5" ? gatewayPort : upstreamPort}`,
+            );
+          writeFileSync(
+            to,
+            `daemon off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; fastcgi_temp_path ${root}/fastcgi; uwsgi_temp_path ${root}/uwsgi; scgi_temp_path ${root}/scgi; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${server} }`,
+          );
+        };
+        localize(managed);
         const nginxArgs = ["-e", "stderr", "-p", root, "-c", path];
         const check = spawnSync("nginx", ["-t", ...nginxArgs], {
           encoding: "utf8",
@@ -173,6 +201,62 @@ describe("loopback backend behind LAN TLS bridge", () => {
           await delay(25);
         }
         expect(ready).toBe(true);
+        const environmentRoute = "/api/v1/environment";
+        const peer = { "X-Latex-Renderer-Lan-Peer": "192.168.1.42" };
+        expect(
+          (await get(peer, environmentRoute)).headers["x-fixture-upstream"],
+        ).toBeUndefined();
+        expect(
+          await migrateManagedIngress({
+            path: managed,
+            validate(staged: string) {
+              const validation = join(root, "validation.conf");
+              localize(staged, validation);
+              const checked = spawnSync(
+                "nginx",
+                ["-t", ...nginxArgs.slice(0, -1), validation],
+                {
+                  encoding: "utf8",
+                  timeout: 5000,
+                },
+              );
+              expect(checked.status, checked.stderr).toBe(0);
+            },
+            async reload() {
+              localize(managed);
+              await reloadNginxWorkers(String(child?.pid), () => {
+                child?.kill("SIGHUP");
+              });
+            },
+            async verify() {
+              await expect
+                .poll(
+                  async () =>
+                    (await get(peer, environmentRoute)).headers[
+                      "x-fixture-upstream"
+                    ],
+                )
+                .toBe("gateway");
+            },
+          }),
+        ).toBe("lan-https");
+        expect(readFileSync(managed, "utf8")).toBe(
+          wrapManagedIngressNginx(renderLanHttpsBackendNginx(review, provider)),
+        );
+        const statuses = [];
+        for (let attempt = 0; attempt < 25; attempt++)
+          statuses.push((await get(peer, environmentRoute)).status);
+        expect(statuses).toContain(429);
+        const independent = await get(
+          {
+            "X-Latex-Renderer-Lan-Peer": "192.168.1.43",
+          },
+          environmentRoute,
+        );
+        expect(independent.status).toBe(200);
+        expect(independent.headers["x-latex-renderer-client-ip"]).toBe(
+          "192.168.1.43",
+        );
         const result = await get({
           "X-Latex-Renderer-Lan-Peer": "192.168.1.42",
           "X-Forwarded-For": "8.8.8.8",
@@ -203,6 +287,7 @@ describe("loopback backend behind LAN TLS bridge", () => {
           await exited;
         }
         await new Promise<void>((resolve) => upstream.close(() => resolve()));
+        await new Promise<void>((resolve) => gateway.close(() => resolve()));
         rmSync(root, { recursive: true, force: true });
       }
     },

@@ -46,6 +46,10 @@ import {
 } from "./standalone-fixture.mjs";
 import { activateStandaloneHttps } from "./standalone-https.mjs";
 import {
+  installPredecessorManagedIngress,
+  verifyManagedIngressUpgrade,
+} from "./managed-ingress-fixture.mjs";
+import {
   applyWithInstalledController,
   installedController,
   verifyControllerIdentity,
@@ -324,6 +328,10 @@ try {
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
   await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
+  const managedIngress =
+    variant === "predecessor"
+      ? await installPredecessorManagedIngress(baseline.source, run)
+      : null;
   const baselineRoot = predecessor
     ? await realpath("/opt/latex-renderer/current")
     : null;
@@ -414,6 +422,7 @@ try {
         run,
         baselineSource: baseline.source,
         pinnedBaseline: variant === "predecessor",
+        managedIngress,
       })
     : null;
   // This disposable host drives activation synchronously. Prevent the signed
@@ -609,20 +618,33 @@ try {
   const apply = async (release, source, pins) => {
     const databaseBefore = readRecoveryDatabase(undefined, fixture?.job.id);
     if (predecessor) {
-      await applyWithPredecessorProxy(predecessorHost.proxy, () =>
-        applyWithInstalledController({
+      let operation;
+      await applyWithPredecessorProxy(predecessorHost.proxy, async () => {
+        operation = await applyWithInstalledController({
           slots,
           run,
           from: { ...previousRelease, tag: `v${previousRelease.version}` },
           release: { ...release, ...pins },
-        }),
-      );
+        });
+      });
+      const versions = {
+        predecessorVersion: baseline.version,
+        releaseVersion: release.version,
+      };
       await verifyPredecessorProxyRoutes(
         predecessorHost.proxy,
         await readStandaloneProxy(source),
-        { predecessorVersion: baseline.version, releaseVersion: release.version },
+        versions,
       );
       await verifyRetainedProxyContent();
+      if (managedIngress && source === candidate) {
+        const call = await installedController();
+        await verifyManagedIngressUpgrade(
+          managedIngress,
+          await call(`/v1/operations/${operation.id}`),
+          versions,
+        );
+      }
     } else {
       await deploy(source, release, false, candidateDeployer);
     }

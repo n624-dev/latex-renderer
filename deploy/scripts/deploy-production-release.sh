@@ -634,6 +634,13 @@ if [ -f "$source_root/deploy/systemd/latex-renderer-backup-control.socket" ]; th
   systemctl enable --now latex-renderer-backup-control.socket
 fi
 
+if [ "$deployment_mode" = standalone ]; then
+  deployment_checkpoint managed-nginx-ingress
+  LATEX_RENDERER_PARENT_MUTATION_LOCK="$parent_mutation_lock" NODE_USE_SYSTEM_CA=1 \
+    /usr/local/bin/node "$source_root/deploy/scripts/migrate-managed-ingress.mjs" ||
+    echo "Managed Nginx ingress update: failed"
+fi
+
 deployment_finished=true
 # The old controller must finish persisting its operation before it is stopped.
 # This separate service retries a busy shared mutation lock at most three times.

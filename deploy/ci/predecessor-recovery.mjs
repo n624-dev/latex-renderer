@@ -17,6 +17,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
+import {
+  managedIngressBackup,
+  managedIngressPath,
+} from "../scripts/managed-ingress-update.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import {
   ciHostname,
@@ -369,6 +373,7 @@ export async function capturePredecessorHost({
   run,
   baselineSource,
   pinnedBaseline = false,
+  managedIngress = null,
   paths = hostClient,
   managerRoot = imageManagerRoot,
   environmentPath = settingsPath,
@@ -423,6 +428,7 @@ export async function capturePredecessorHost({
     imageManager,
     client: await installedClientIdentity(paths),
     proxy,
+    managedIngress,
     systemd,
     activeUnits,
   };
@@ -440,6 +446,10 @@ export async function restorePredecessorHost({
   syncImageManagerState(run, host.snapshot, managerRoot);
   syncSystemdConfig(run, host.systemd, systemdPath);
   await writeFile(proxyPath, host.proxy);
+  if (host.managedIngress) {
+    await writeFile(managedIngressPath, host.managedIngress);
+    await rm(managedIngressBackup(managedIngressPath), { force: true });
+  }
 }
 
 export async function verifyPredecessorHost({
@@ -456,6 +466,8 @@ export async function verifyPredecessorHost({
     host.proxy,
     "Restored ingress differs from the predecessor",
   );
+  if (host.managedIngress)
+    assert.equal(await readFile(managedIngressPath, "utf8"), host.managedIngress);
   const systemdChanges = syncSystemdConfig(run, host.systemd, systemdPath, [
     "--dry-run",
     "--itemize-changes",

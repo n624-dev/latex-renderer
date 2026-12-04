@@ -137,9 +137,17 @@ function renderUpdateOperation(operation: UpdateOperation | null,reconnecting=fa
     details.open=updateLogView.open;summary.textContent=adminMessage("detailedLog");identifier.className='muted';identifier.textContent=(adminMessage("operationId")+" ")+(operation.id||'');
     details.addEventListener('toggle',()=>{if(updateLogView.id===operation.id)updateLogView.open=details.open});
     pre.addEventListener('scroll',()=>{if(updateLogView.id===operation.id)updateLogView.scrollTop=pre.scrollTop});
-    pre.className='update-log';details.append(summary,identifier,pre);card.append(strong,details);target.append(card);
+    const ingress = document.createElement("p");
+    ingress.className = "update-ingress-result";
+    pre.className='update-log';details.append(summary,identifier,pre);card.append(strong,ingress,details);target.append(card);
   }
   requireElement<HTMLElement>(card,'strong').textContent=status;
+  const ingress = requireElement<HTMLElement>(card, ".update-ingress-result");
+  const migration = operation.ingressMigration;
+  ingress.hidden = !migration;
+  ingress.textContent = migration
+    ? `Nginx · ${adminMessage(migration.status === "migrated" ? "completedSuccessfully" : "failed")}`
+    : "";
   const pre=requireElement<HTMLPreElement>(card,'pre'),text=operation.log||adminMessage("noLogEntriesYet");
   if(pre.textContent!==text){const scrollTop=updateLogView.scrollTop;pre.textContent=text;pre.scrollTop=scrollTop}
 }

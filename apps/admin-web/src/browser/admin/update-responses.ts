@@ -41,6 +41,7 @@ export interface UpdateOperation {
   } | null;
   log?: string;
   error?: string | null;
+  ingressMigration?: { status: "failed" } | { status: "migrated"; mode: "custom-tls" | "lan-https" };
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -157,6 +158,12 @@ export function isUpdateOperation(value: unknown): value is UpdateOperation {
         optional(outcome.updater, isString),
     ) &&
     optional(value.log, isString) &&
+    optional(value.ingressMigration, (migration) =>
+      record(migration) &&
+      (migration.status === "failed" ||
+        (migration.status === "migrated" &&
+          (migration.mode === "custom-tls" || migration.mode === "lan-https"))),
+    ) &&
     nullable(value.error, isString)
   );
 }

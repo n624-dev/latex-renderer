@@ -294,7 +294,7 @@ export async function applyWithInstalledController({
   release,
 }) {
   const before = await slots.state();
-  await withReleaseFixture(release, run, async (fixture) => {
+  return withReleaseFixture(release, run, async (fixture) => {
     const call = await installedController();
     verifyControllerIdentity(
       await waitForInstalledController(call),
@@ -335,5 +335,6 @@ export async function applyWithInstalledController({
     );
     for (const key of ["tag", "version", "commit"])
       assert.equal(installed[key], release[key]);
+    return operation;
   });
 }
