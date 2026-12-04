@@ -30,14 +30,18 @@ import {
 import {
   capturePredecessorHost,
   expectedSchema,
-  extractPredecessorRecovery,
   readPredecessorFixture,
   readRecoveryDatabase,
   restorePredecessor,
   seedPredecessorSettings,
   verifyPredecessorFixture,
+  verifyUpdateRecoveryPoint,
 } from "./predecessor-recovery.mjs";
-import { ciProxyPath, readStandaloneProxy } from "./standalone-fixture.mjs";
+import {
+  applyWithPredecessorProxy,
+  ciProxyPath,
+  readStandaloneProxy,
+} from "./standalone-fixture.mjs";
 import { activateStandaloneHttps } from "./standalone-https.mjs";
 import {
   applyWithInstalledController,
@@ -286,8 +290,7 @@ try {
     if (
       manifest.tag !== transitionTag ||
       manifest.version !== intermediate.version ||
-      manifest.commit !== intermediate.commit ||
-      manifest.buildReceiptTransitionVersion !== intermediate.version
+      manifest.commit !== intermediate.commit
     )
       throw new Error(
         "Signed transition release identity does not match its published tag",
@@ -537,100 +540,35 @@ try {
     pathToFileURL(join(candidate, "deploy/scripts/update-recovery.mjs"))
   );
   const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
-  const verifyRecoveryPoint = async (release, databaseBefore) => {
+  let firstRecovery;
+  const checkRecovery = async (release, databaseBefore) => {
     if ((await readFile(sentinel, "utf8")) !== data)
       throw new Error("Storage was not preserved");
-    const points = await recovery.points();
-    const point = points[0];
-    if (
-      !point?.storageIncluded ||
-      point.release.version !== release.version ||
-      point.release.commit !== release.commit
-    )
-      throw new Error(
-        "Candidate update did not preserve a complete baseline recovery point",
-      );
-    if (
-      point.sqliteUserVersion !== databaseBefore.sqliteUserVersion ||
-      point.applicationSchemaVersion !==
-        databaseBefore.applicationSchemaVersion ||
-      point.schema !== point.sqliteUserVersion
-    )
-      throw new Error(
-        "Recovery summary does not identify the baseline application database version",
-      );
-    const recoveredTar = execFileSync(
-      "age",
-      [
-        "-d",
-        "-i",
-        "/etc/latex-renderer/secrets/backup-age-identity",
-        join(recovery.root, "points", point.id, "recovery.tar.age"),
-      ],
-      { maxBuffer: 16 * 1024 * 1024 },
-    );
-    const recoveredSentinel = execFileSync(
-      "tar",
-      ["-xOf", "-", "./storage/update-e2e-sentinel"],
-      { input: recoveredTar, encoding: "utf8" },
-    );
-    const recoveredManifest = JSON.parse(
-      execFileSync("tar", ["-xOf", "-", "./manifest.json"], {
-        input: recoveredTar,
-        encoding: "utf8",
-      }),
-    );
-    if (
-      recoveredManifest.sqliteUserVersion !== point.sqliteUserVersion ||
-      recoveredManifest.applicationSchemaVersion !==
-        point.applicationSchemaVersion ||
-      recoveredManifest.schema !== point.schema
-    )
-      throw new Error(
-        "Encrypted recovery manifest and summary database versions differ",
-      );
-    if (recoveredSentinel !== data)
-      throw new Error(
-        "Decrypted recovery point did not preserve baseline storage",
-      );
-    return extractPredecessorRecovery(
-      root,
-      point,
-      recoveredTar,
-      run,
-      databaseBefore,
-    );
-  };
-  let recovered;
-  const checkAndKeepRecovery = async (release, databaseBefore) => {
-    const extracted = await verifyRecoveryPoint(release, databaseBefore);
+    const options = { root, recovery, release, databaseBefore, data, run };
+    const { recovered, retained } = await verifyUpdateRecoveryPoint(options);
     if (fixture && release === baseline) {
       await verifyPredecessorFixture(
         fixture,
         fixture.schema,
-        join(extracted, "renderer.sqlite3"),
+        join(recovered, "renderer.sqlite3"),
       );
-      recovered = extracted;
-    } else {
-      await rm(extracted, { recursive: true, force: true });
+      firstRecovery = { ...options, retained };
     }
+    await rm(recovered, { recursive: true, force: true });
   };
   let previousRelease = baseline;
   const candidateRelease = { version: tag.slice(1), tag, commit };
   const apply = async (release, source, pins) => {
+    const databaseBefore = readRecoveryDatabase(undefined, fixture?.job.id);
     if (predecessor) {
-      await writeFile(ciProxyPath, await readStandaloneProxy(source));
-      run("/usr/sbin/nginx", ["-t"]);
-      run("/usr/bin/systemctl", ["reload", "nginx"]);
-    }
-    const databaseBefore = readRecoveryDatabase();
-    if (predecessor) {
-      await applyWithInstalledController({
-        slots,
-        run,
-        from: { ...previousRelease, tag: `v${previousRelease.version}` },
-        release: { ...release, ...pins },
-      });
+      await applyWithPredecessorProxy(predecessorHost.proxy, () =>
+        applyWithInstalledController({
+          slots,
+          run,
+          from: { ...previousRelease, tag: `v${previousRelease.version}` },
+          release: { ...release, ...pins },
+        }),
+      );
     } else {
       await deploy(source, release, false, candidateDeployer);
     }
@@ -649,7 +587,7 @@ try {
       },
     );
     await verifyCompactController();
-    await checkAndKeepRecovery(baseline, databaseBefore);
+    await checkRecovery(baseline, databaseBefore);
     if (fixture)
       await verifyPredecessorFixture(
         fixture,
@@ -752,7 +690,7 @@ try {
     !active.previous
   )
     throw new Error("Independent Updater cutover did not finish");
-  await checkAndKeepRecovery(previousRelease, databaseBefore);
+  await checkRecovery(previousRelease, databaseBefore);
   if (fixture) {
     verifyControllerIdentity(
       await waitForInstalledController(await installedController()),
@@ -1240,7 +1178,10 @@ try {
       }),
     );
   }
-  if (fixture)
+  if (fixture) {
+    if (!firstRecovery)
+      throw new Error("Missing first recovery point identity");
+    const { recovered } = await verifyUpdateRecoveryPoint(firstRecovery);
     await restorePredecessor({
       run,
       root,
@@ -1254,6 +1195,7 @@ try {
       sentinel,
       data,
     });
+  }
   console.log(
     JSON.stringify({
       node24To26Migration: true,

@@ -9,6 +9,8 @@ import {
   validStableVersion,
 } from "../scripts/release-version.mjs";
 
+const receiptCutover = [1, 7, 3].join(".");
+
 export function updateBaselineTag(variant, architecture, predecessorTag) {
   // Numeric pieces keep release promotion from rewriting historical identities.
   const tags = {
@@ -57,6 +59,16 @@ export async function readUpdateBuildPolicy(source) {
     ];
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
+    if (
+      compareReleaseVersions(
+        manifest.version.split("-rc.")[0],
+        receiptCutover,
+      ) >= 0
+    )
+      throw new Error(
+        `Signed release v${manifest.version} lacks the transition build policy: missing ${policyPath}`,
+        { cause: error },
+      );
     throw new Error(
       `Signed release v${manifest.version} is missing ${policyPath}`,
       { cause: error },
@@ -65,8 +77,6 @@ export async function readUpdateBuildPolicy(source) {
 }
 
 export function updateTransitionTag(variant, baselineTag, manifest, policy) {
-  // Preserve the historical cutover even if the artifact omits its policy marker.
-  const receiptCutover = [1, 7, 3].join(".");
   const version = validReleaseVersion(manifest.version);
   const baselineVersion = baselineTag.slice(1);
   if (
@@ -78,8 +88,16 @@ export function updateTransitionTag(variant, baselineTag, manifest, policy) {
   const transition = policy?.buildReceiptTransitionVersion;
   const order = compareReleaseVersions(
     version.split("-rc.")[0],
-    transition ?? receiptCutover,
+    receiptCutover,
   );
+  if (
+    order >= 0 &&
+    (transition === undefined ||
+      manifest.buildReceiptTransitionVersion === undefined)
+  )
+    throw new Error(
+      `Signed release v${version} lacks the transition build policy. Both the signed manifest and deploy/release-policy.json must declare buildReceiptTransitionVersion=${receiptCutover}.`,
+    );
   if (
     manifest.schemaVersion !== 1 ||
     policy?.schemaVersion !== 1 ||
@@ -88,7 +106,6 @@ export function updateTransitionTag(variant, baselineTag, manifest, policy) {
     manifest.buildReceiptTransitionVersion !== transition ||
     (transition !== undefined &&
       (transition !== receiptCutover || order < 0)) ||
-    (order >= 0 && transition === undefined) ||
     policy.minimumApplicationVersion !== undefined
   )
     throw new Error(

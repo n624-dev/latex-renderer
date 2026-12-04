@@ -1,6 +1,6 @@
 import { createServer, request } from "node:https";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, afterEach, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import {
   updateTransitionTag,
 } from "../deploy/ci/update-baseline.mjs";
 import { baselineFailureIdentity } from "../deploy/ci/baseline-transport-diagnostics.mjs";
+import { applyWithPredecessorProxy } from "../deploy/ci/standalone-fixture.mjs";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
 const baseline = {
@@ -130,7 +131,7 @@ it.each([
   },
 );
 
-it.each(["1.7.3", "1.7.3-rc.1"])(
+it.each(["1.7.3", "1.7.3-rc.1", "1.7.4-rc.1"])(
   "requires the transition marker in both signed files for v%s",
   (version) => {
     for (const [manifest, policy] of [
@@ -140,7 +141,9 @@ it.each(["1.7.3", "1.7.3-rc.1"])(
     ] as const)
       expect(() =>
         updateTransitionTag("predecessor", "v1.7.2", manifest, policy),
-      ).toThrow("must declare buildReceiptTransitionVersion=1.7.3");
+      ).toThrow(
+        /lacks the transition build policy.*must declare buildReceiptTransitionVersion=1.7.3/,
+      );
   },
 );
 
@@ -152,10 +155,48 @@ it("fails closed with the signed policy path when the transition asset omits it"
       JSON.stringify({ ...receiptPolicy, version: "1.7.3" }),
     );
     await expect(readUpdateBuildPolicy(source)).rejects.toThrow(
-      "Signed release v1.7.3 is missing deploy/release-policy.json",
+      "Signed release v1.7.3 lacks the transition build policy: missing deploy/release-policy.json",
     );
   } finally {
     await rm(source, { recursive: true, force: true });
+  }
+});
+
+it("keeps the original external proxy in place during both installed applies", async () => {
+  const root = await mkdtemp(join(tmpdir(), "predecessor-proxy-"));
+  try {
+    const path = join(root, "nginx.conf");
+    const predecessorProxy =
+      "location ^~ /api/ { proxy_pass http://127.0.0.1:3100; }\n";
+    const candidateProxy =
+      predecessorProxy +
+      "location = /api/v1/environment { proxy_pass http://127.0.0.1:3105; }\n";
+    const apply = vi.fn(async () => {
+      expect(await readFile(path, "utf8")).toBe(predecessorProxy);
+    });
+    await writeFile(path, predecessorProxy);
+    await applyWithPredecessorProxy(predecessorProxy, apply, path);
+    await applyWithPredecessorProxy(predecessorProxy, apply, path);
+    expect(apply).toHaveBeenCalledTimes(2);
+    await writeFile(path, candidateProxy);
+    await expect(
+      applyWithPredecessorProxy(predecessorProxy, apply, path),
+    ).rejects.toThrow(
+      "External proxy must use the predecessor configuration before apply",
+    );
+    expect(apply).toHaveBeenCalledTimes(2);
+    await writeFile(path, predecessorProxy);
+    await expect(
+      applyWithPredecessorProxy(
+        predecessorProxy,
+        () => writeFile(path, candidateProxy),
+        path,
+      ),
+    ).rejects.toThrow(
+      "Apply changed the predecessor external proxy configuration",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 

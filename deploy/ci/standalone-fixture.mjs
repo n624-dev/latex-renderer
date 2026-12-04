@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -40,6 +41,26 @@ export async function readStandaloneProxy(source) {
       join(source, "deploy/reverse-proxy/nginx.conf.example"),
       "utf8",
     ),
+  );
+}
+
+export async function applyWithPredecessorProxy(
+  proxy,
+  apply,
+  proxyPath = ciProxyPath,
+) {
+  // The external proxy stays on the configuration installed on the predecessor
+  // across both hops. No operator migration is documented for this upgrade.
+  assert.equal(
+    await readFile(proxyPath, "utf8"),
+    proxy,
+    "External proxy must use the predecessor configuration before apply",
+  );
+  await apply();
+  assert.equal(
+    await readFile(proxyPath, "utf8"),
+    proxy,
+    "Apply changed the predecessor external proxy configuration",
   );
 }
 

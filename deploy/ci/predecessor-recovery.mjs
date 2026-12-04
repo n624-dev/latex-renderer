@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   lstat,
@@ -14,7 +15,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { parseEnv } from "node:util";
+import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import { ciProxyPath, readStandaloneProxy } from "./standalone-fixture.mjs";
@@ -23,7 +24,7 @@ const current = "/opt/latex-renderer/current";
 const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const settingsPath = "/etc/latex-renderer/renderer.env";
 const imageManagerRoot = "/var/lib/latex-renderer/image-manager";
-const systemdRoot = "/etc/systemd/system";
+const systemdRoot = "/etc/systemd";
 const hostClient = {
   launcher: "/usr/local/bin/n624-latex",
   render: "/usr/local/lib/n624-latex/latex-render.cjs",
@@ -56,6 +57,7 @@ export async function seedPredecessorSettings() {
 function readDatabase(path, read) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
+    db.exec("BEGIN");
     return read(db);
   } finally {
     db.close();
@@ -94,16 +96,32 @@ function sqliteSchema(db) {
     .all();
 }
 
-export function readRecoveryDatabase(path = databasePath) {
-  return readDatabase(path, (db) => ({
-    sqliteUserVersion: db.prepare("PRAGMA user_version").get().user_version,
-    applicationSchemaVersion: db
-      .prepare(
-        "SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations",
-      )
-      .get().version,
-    sqliteSchema: sqliteSchema(db),
-  }));
+/** @param {string} [path] @param {string} [jobId] */
+export function readRecoveryDatabase(path = databasePath, jobId) {
+  return readDatabase(path, (db) => {
+    const migrations = db
+      .prepare("SELECT * FROM schema_migrations ORDER BY version")
+      .all();
+    const records =
+      jobId === undefined
+        ? undefined
+        : {
+            owners: db
+              .prepare(
+                "SELECT * FROM users WHERE role='owner' AND status='active' ORDER BY id",
+              )
+              .all(),
+            job: db.prepare("SELECT * FROM jobs WHERE id=?").get(jobId),
+          };
+    return {
+      sqliteUserVersion: db.prepare("PRAGMA user_version").get().user_version,
+      applicationSchemaVersion: migrations.at(-1)?.version ?? 0,
+      sqliteSchema: sqliteSchema(db),
+      migrations,
+      jobId,
+      records,
+    };
+  });
 }
 
 export function readPredecessorFixture(schema, path = databasePath) {
@@ -251,7 +269,7 @@ function syncImageManagerState(run, source, destination) {
   ]);
 }
 
-function syncUnitSet(run, source, destination, options = []) {
+function syncSystemdConfig(run, source, destination, options = []) {
   return run(
     "/usr/bin/rsync",
     [
@@ -260,18 +278,57 @@ function syncUnitSet(run, source, destination, options = []) {
       "--checksum",
       "--delete",
       "--prune-empty-dirs",
-      "--include=/latex-renderer-*.d/***",
-      "--include=/latex-renderer-*",
-      "--include=/*.wants/",
-      "--include=/*.requires/",
-      "--include=/*.upholds/",
-      "--include=/*/latex-renderer-*",
+      "--include=/journald@latex-renderer-*.conf",
+      "--include=/system/",
+      "--include=/system/latex-renderer-*.d/***",
+      "--include=/system/latex-renderer-*",
+      "--include=/system/*.wants/",
+      "--include=/system/*.requires/",
+      "--include=/system/*.upholds/",
+      "--include=/system/*/latex-renderer-*",
       "--exclude=*",
       ...options,
       `${source}/`,
       `${destination}/`,
     ],
     { encoding: "utf8", stdio: "pipe" },
+  );
+}
+
+const systemctlOutput = { encoding: "utf8", stdio: "pipe" };
+
+function activeRendererUnits(run) {
+  return run(
+    "/usr/bin/systemctl",
+    [
+      "list-units",
+      "--state=active",
+      "--plain",
+      "--no-legend",
+      "--no-pager",
+      "latex-renderer-*",
+    ],
+    systemctlOutput,
+  )
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/, 1)[0])
+    .filter((unit) => unit.startsWith("latex-renderer-"))
+    .sort();
+}
+
+export function restorePredecessorUnits(host, run) {
+  const inactive = () => {
+    const active = new Set(activeRendererUnits(run));
+    return host.activeUnits.filter((unit) => !active.has(unit));
+  };
+  const stopped = inactive();
+  if (!stopped.length) return;
+  run("/usr/bin/systemctl", ["start", ...stopped]);
+  const stillStopped = inactive();
+  assert.equal(
+    stillStopped.length,
+    0,
+    `Predecessor units are inactive: ${stillStopped.join(", ")}`,
   );
 }
 
@@ -283,7 +340,7 @@ export async function capturePredecessorHost({
   managerRoot = imageManagerRoot,
   environmentPath = settingsPath,
   proxyPath = ciProxyPath,
-  unitRoot = systemdRoot,
+  systemdPath = systemdRoot,
 }) {
   const proxy = await readStandaloneProxy(baselineSource);
   assert.equal(
@@ -303,18 +360,30 @@ export async function capturePredecessorHost({
     await imageManagerIdentity(snapshot, savedEnvironment),
     imageManager,
   );
-  const units = join(root, "predecessor-systemd");
-  await mkdir(units, { mode: 0o700 });
-  // Preserve deployed definitions (including generated drop-ins) and the
-  // enablement links as they were with the predecessor installed.
-  syncUnitSet(run, unitRoot, units);
+  const systemd = join(root, "predecessor-systemd");
+  await mkdir(systemd, { mode: 0o700 });
+  // Preserve deployed definitions, generated drop-ins, enablement links and
+  // the namespaced journal configuration from the installed predecessor.
+  syncSystemdConfig(run, systemdPath, systemd);
+  // Accepted connections and transient cutover jobs cannot be replayed.
+  const activeUnits = activeRendererUnits(run).filter(
+    (unit) =>
+      !/^latex-renderer-(?:status|backup-control)@/.test(unit) &&
+      run(
+        "/usr/bin/systemctl",
+        ["show", "--property=Transient", "--value", unit],
+        systemctlOutput,
+      ).trim() === "no",
+  );
+  assert(activeUnits.length, "No active predecessor systemd units to restore");
   return {
     snapshot,
     savedEnvironment,
     imageManager,
     client: await installedClientIdentity(paths),
     proxy,
-    units,
+    systemd,
+    activeUnits,
   };
 }
 
@@ -324,11 +393,11 @@ export async function restorePredecessorHost({
   host,
   managerRoot = imageManagerRoot,
   proxyPath = ciProxyPath,
-  unitRoot = systemdRoot,
+  systemdPath = systemdRoot,
 }) {
   run("/bin/sh", [join(baselineRoot, "deploy/scripts/install-n624-latex.sh")]);
   syncImageManagerState(run, host.snapshot, managerRoot);
-  syncUnitSet(run, host.units, unitRoot);
+  syncSystemdConfig(run, host.systemd, systemdPath);
   await writeFile(proxyPath, host.proxy);
 }
 
@@ -339,21 +408,21 @@ export async function verifyPredecessorHost({
   managerRoot = imageManagerRoot,
   environmentPath = settingsPath,
   proxyPath = ciProxyPath,
-  unitRoot = systemdRoot,
+  systemdPath = systemdRoot,
 }) {
   assert.equal(
     await readFile(proxyPath, "utf8"),
     host.proxy,
     "Restored ingress differs from the predecessor",
   );
-  const unitChanges = syncUnitSet(run, host.units, unitRoot, [
+  const systemdChanges = syncSystemdConfig(run, host.systemd, systemdPath, [
     "--dry-run",
     "--itemize-changes",
   ]);
   assert.equal(
-    unitChanges,
+    systemdChanges,
     "",
-    "Installed systemd units or enablement links differ from the predecessor",
+    "Installed systemd units, enablement links or journal configuration differ from the predecessor",
   );
   assert.deepEqual(
     await installedClientIdentity(paths),
@@ -379,6 +448,7 @@ export async function verifyRecoveryContents(root, point) {
   for (const key of [
     "id",
     "release",
+    "schema",
     "sqliteUserVersion",
     "applicationSchemaVersion",
     "storageIncluded",
@@ -555,6 +625,7 @@ export async function restorePredecessor({
   } finally {
     await lock.release();
   }
+  systemctl("try-restart", "systemd-journald@latex-renderer-*.service");
   // Complete boot recovery before activation writes its pending journal and
   // starts the controller. Its required recovery units were stopped above.
   systemctl(
@@ -596,7 +667,7 @@ export async function restorePredecessor({
     "latex-renderer-worker.service",
     "latex-renderer-standalone-gateway.service",
   );
-  systemctl("start", "latex-renderer-status.socket");
+  restorePredecessorUnits(host, run);
   await verifyPredecessorHost({ host, run });
   run("/usr/sbin/nginx", ["-t"]);
   systemctl("start", "nginx");
@@ -653,6 +724,100 @@ export async function extractPredecessorRecovery(
     },
   );
   await verifyRecoveryContents(recovered, point);
-  verifyPredecessorSchema(databaseBefore, join(recovered, "renderer.sqlite3"));
+  const snapshot = readRecoveryDatabase(
+    join(recovered, "renderer.sqlite3"),
+    databaseBefore.jobId,
+  );
+  assert.deepEqual(
+    snapshot.sqliteSchema,
+    databaseBefore.sqliteSchema,
+    "SQLite schema definitions differ from the predecessor",
+  );
+  assert(
+    isDeepStrictEqual(snapshot.migrations, databaseBefore.migrations),
+    "Recovery migration ledger differs from the pre-apply database",
+  );
+  assert(
+    isDeepStrictEqual(snapshot.records, databaseBefore.records),
+    "Recovery owner or seeded Job differs from the pre-apply database",
+  );
   return recovered;
+}
+
+/**
+ * @typedef {import("../scripts/update-recovery.mjs").RecoveryStore} RecoveryStore
+ * @param {{
+ *   root: string,
+ *   recovery: RecoveryStore,
+ *   release: { version: string, commit: string },
+ *   databaseBefore: ReturnType<typeof readRecoveryDatabase>,
+ *   data: string,
+ *   run: typeof execFileSync,
+ *   retained?: { id: string, sha256: string },
+ *   identity?: string,
+ * }} options
+ */
+export async function verifyUpdateRecoveryPoint({
+  root,
+  recovery,
+  release,
+  databaseBefore,
+  data,
+  run,
+  retained,
+  identity = "/etc/latex-renderer/secrets/backup-age-identity",
+}) {
+  // points() validates the stored ciphertext against the summary digest.
+  /** @type {Awaited<ReturnType<RecoveryStore["create"]>>[]} */
+  const points = await recovery.points();
+  const point = retained
+    ? points.find(({ id }) => id === retained.id)
+    : points[0];
+  if (retained) {
+    assert(point, `First recovery point ${retained.id} is no longer retained`);
+    assert.equal(
+      point.archive.sha256,
+      retained.sha256,
+      `First recovery point ${retained.id} ciphertext changed`,
+    );
+  }
+  assert(
+    point?.storageIncluded &&
+      point.release.version === release.version &&
+      point.release.commit === release.commit,
+    "Candidate update did not preserve a complete baseline recovery point",
+  );
+  assert(
+    point.sqliteUserVersion === databaseBefore.sqliteUserVersion &&
+      point.applicationSchemaVersion ===
+        databaseBefore.applicationSchemaVersion &&
+      point.schema === point.sqliteUserVersion,
+    "Recovery summary does not identify the baseline application database version",
+  );
+  const recoveredTar = execFileSync(
+    "age",
+    [
+      "-d",
+      "-i",
+      identity,
+      join(recovery.root, "points", point.id, "recovery.tar.age"),
+    ],
+    { maxBuffer: 16 * 1024 * 1024 },
+  );
+  const recovered = await extractPredecessorRecovery(
+    root,
+    point,
+    recoveredTar,
+    run,
+    databaseBefore,
+  );
+  assert.equal(
+    await readFile(join(recovered, "storage/update-e2e-sentinel"), "utf8"),
+    data,
+    "Decrypted recovery point did not preserve baseline storage",
+  );
+  return {
+    recovered,
+    retained: { id: point.id, sha256: point.archive.sha256 },
+  };
 }
