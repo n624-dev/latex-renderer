@@ -775,10 +775,18 @@ checkpoint authorization.
 Only entries valid when accepted can add warnings or withdraw affected scope.
 An established warning survives entry expiry until a verified replacement or
 valid withdrawal clears it. On a host that records a Base index, the Image
-Manager saves the selected native identity with the Runtime so it can still
-match platform-specific advisories after Base cleanup. If it cannot determine
-applicability, it records a warning and retries while the configured Runtime
-continues rendering.
+Manager saves the verified native manifest and config digests with the Runtime.
+It retains that Base identity and its signed CVE requirements when the Runtime
+ages out of the current and rollback records, so pinned previews can still match
+platform-specific advisories after Base cleanup.
+
+A replacement Base needs fresh signed coverage for the source Base's stored
+CVEs and its applicable or unresolved advisories. An affected-only entry keeps
+its scope in force until a signed supersession remediates or explicitly
+withdraws it. If the manager cannot determine applicability or verify coverage,
+it keeps the configured Runtime, records a warning, and retries. Deferred
+previews keep the pinned Runtime, log the reason, and check again on subsequent
+requests.
 
 The worker account and its rootless Docker daemon are trusted to build and run
 Runtimes. Rendering already uses that daemon, so if the account or daemon is
@@ -788,8 +796,8 @@ unreliable. A manager-owned builder is planned in [issue #553](https://github.co
 With security updates enabled, a new Runtime activation requires a current
 verified checkpoint or an explicit, audited override. If a deployment rebuild
 is blocked, the configured Runtime continues rendering and the Image Manager
-records the reason. Deferred previews keep their pinned Runtime when the
-checkpoint has been revoked or when a relevant advisory cannot be evaluated.
+records the reason. Rebuilding the same immutable Base preserves its stored
+coverage and still requires verified build provenance for an installed fix.
 
 Image operations normally complete or fail through their retained operation
 record. A five-minute watchdog checks for an operation that has remained running
@@ -944,6 +952,8 @@ The second request must return `401` with a `WWW-Authenticate` link to the prote
 For a trusted MCPB release, set `MCPB_SIGNING_CERT_FILE` and `MCPB_SIGNING_KEY_FILE` to a code-signing certificate and its private key while running the client build. Builds without both variables use an ephemeral self-signed certificate so CI and local clean-install tests still verify cryptographic integrity, but Claude Desktop may show an untrusted-publisher warning.
 
 ## Rollback
+
+Managed upgrades and rollbacks start from released versions.
 
 ### Application rollback to v1.7.2
 

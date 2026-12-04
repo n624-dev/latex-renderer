@@ -7,15 +7,12 @@ import {
   type RuntimeBuildProof,
 } from "../../../deploy/scripts/runtime-image-identity.mjs";
 import {
+  type Advisory,
   type AdvisoryCheckpoint,
+  type BaseIdentity,
   affectedImageWarning,
-  advisoryPolicy,
-  applicableAdvisories,
-  advisoryIsFresh,
-  effectiveAdvisories,
-  evaluateAdvisories,
+  decideReplacement,
   hasFreshAdvisoryCheckpoint,
-  matchesAdvisoryBase,
 } from "../../../deploy/scripts/security-advisories.mjs";
 import type { WorkerConfig } from "./config.js";
 import { runDocker } from "./docker.js";
@@ -27,8 +24,7 @@ type Image = {
   RepoDigests?: string[];
   Config?: { Labels?: Record<string, string> };
 };
-type Runtime = {
-  runtimeImageId: string;
+type BaseRecord = {
   baseImageId: string;
   baseRef?: string;
   baseDigest: string;
@@ -36,11 +32,14 @@ type Runtime = {
   baseRepoDigests?: string[];
   baseNativeDigests?: string[];
   snapshotDate?: string;
+  securityUpdate?: { cves: string[] };
 };
+type Runtime = BaseRecord & { runtimeImageId: string };
 type AdvisoryState = {
   current?: Runtime | null;
   previous?: Runtime | null;
   securityCatalog?: AdvisoryCheckpoint;
+  retiredBases?: Record<string, Record<string, BaseRecord>>;
 };
 
 async function inspect(reference: string): Promise<Image> {
@@ -102,7 +101,32 @@ async function readAdvisoryState(path: string): Promise<AdvisoryState> {
   return JSON.parse(await readFile(path, "utf8")) as AdvisoryState;
 }
 
-function warnAffected(runtimeImageId: string, entries: ReturnType<typeof applicableAdvisories>) {
+function recordedBase(record: BaseRecord) {
+  return {
+    ref: record.baseRef, imageId: record.baseImageId, digest: record.baseDigest,
+    digests: record.baseRepoDigests, nativeDigests: record.baseNativeDigests,
+    snapshotDate: record.snapshotDate, securityUpdate: record.securityUpdate,
+  };
+}
+
+function originalBase(state: AdvisoryState, original: Awaited<ReturnType<typeof runtimeBase>>): BaseIdentity {
+  const active = [state.current, state.previous].filter((row): row is Runtime => row?.baseImageId === original.baseId);
+  const retired = Object.values(state.retiredBases?.[original.baseId] ?? {});
+  const records = [...active, ...retired];
+  const saved = active.find((row) => row.runtimeImageId === original.id) ??
+    records.find((row) => row.baseNativeDigests?.length === 2) ?? records[0];
+  return {
+    ref: saved?.baseRef, imageId: original.baseId, digest: saved?.baseDigest,
+    digests: [...new Set([...original.digests, ...records.flatMap((row) => [
+      row.baseDigest, ...(row.baseRepoDigests ?? []),
+    ])])],
+    nativeDigests: saved?.baseNativeDigests,
+    snapshotDate: original.snapshotDate ?? saved?.snapshotDate,
+    securityUpdate: { cves: [...new Set(records.flatMap((row) => row.securityUpdate?.cves ?? []))] },
+  };
+}
+
+function warnAffected(runtimeImageId: string, entries: Advisory[]) {
   const warning = affectedImageWarning(entries);
   if (warning) console.warn(JSON.stringify({
     event: "renderer.running_affected_image", runtimeImageId, ...warning,
@@ -114,13 +138,10 @@ export async function warnIfRunningAffectedImage(config: WorkerConfig): Promise<
   try {
     const state = await readAdvisoryState(config.imageManagerStatePath);
     const runtime = [state.current, state.previous].find((row) => row?.runtimeImageId === config.image);
-    if (runtime) warnAffected(config.image, applicableAdvisories(advisoryPolicy(state.securityCatalog), {
-      imageId: runtime.baseImageId,
-      digest: runtime.baseDigest,
-      digests: runtime.baseRepoDigests,
-      nativeDigests: runtime.baseNativeDigests,
-      snapshotDate: runtime.snapshotDate,
-    }, true));
+    if (runtime) {
+      const decision = decideReplacement(recordedBase(runtime), null, state.securityCatalog);
+      warnAffected(config.image, decision.warnings.source.affected);
+    }
   } catch (error) {
     console.warn(JSON.stringify({
       event: "renderer.advisory_state_unavailable",
@@ -136,35 +157,21 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
   const path = config.imageManagerStatePath;
   if (!path) return { image: pinned };
   let originalId = pinned;
-  let applicable: ReturnType<typeof applicableAdvisories> = [];
+  let applicable: Advisory[] = [];
   try {
-    const initial = await readAdvisoryState(path);
-    const hasAdvisories = Boolean(initial.securityCatalog?.catalog.advisories.length);
-    const original = hasAdvisories ? await runtimeBase(pinned, true) : null;
-    const state = original
-      ? await readAdvisoryState(path).catch(() => ({ ...initial, securityCatalog: undefined }))
-      : initial;
+    const state = await readAdvisoryState(path);
     const checkpoint = state.securityCatalog;
-    const catalog = advisoryPolicy(checkpoint ?? initial.securityCatalog);
-    const fresh = hasFreshAdvisoryCheckpoint(checkpoint);
-    if (!fresh) console.warn(JSON.stringify({
+    if (!hasFreshAdvisoryCheckpoint(checkpoint)) console.warn(JSON.stringify({
       event: "preview.advisory_checkpoint_unavailable",
       message: "No confirmed fresh signed advisory checkpoint for the pinned Runtime",
       runtimeImageId: pinned,
     }));
-    if (!original || !catalog?.advisories.length) return { image: pinned };
+    if (!checkpoint?.catalog.advisories.length) return { image: pinned };
+    const original = await runtimeBase(pinned, true);
     originalId = original.id;
-    const recorded = [state.current, state.previous].find(
-      (row) => row?.runtimeImageId === original.id && row.baseImageId === original.baseId,
-    );
-    const { affected, unresolved } = evaluateAdvisories(catalog, {
-      ref: recorded?.baseRef,
-      imageId: original.baseId,
-      digest: recorded?.baseDigest,
-      digests: [...original.digests, ...(recorded?.baseRepoDigests ?? [])],
-      nativeDigests: recorded?.baseNativeDigests,
-      snapshotDate: original.snapshotDate ?? recorded?.snapshotDate,
-    });
+    const source = originalBase(state, original);
+    const observation = decideReplacement(source, null, checkpoint);
+    const { affected, unresolved } = observation.warnings.source;
     applicable = affected;
     if (unresolved.length) console.warn(JSON.stringify({
       event: "preview.advisory_applicability_unresolved",
@@ -174,41 +181,32 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
       cves: [...new Set(unresolved.flatMap((entry) => entry.cves))],
     }));
     const current = state.current;
-    if (fresh && !unresolved.length && applicable.length && applicable.every((entry) => entry.fixedDigest) &&
-        current?.runtimeImageId === config.image &&
-        current.runtimeImageId !== original.id && hasTrustedRuntimeBuildProof(current, {
-          imageId: current.baseImageId, digest: current.baseDigest,
-        })) {
-      const replacement = await runtimeBase(current.runtimeImageId);
-      const base = {
-        ...replacement, ref: current.baseRef, imageId: replacement.baseId, digest: current.baseDigest,
-        nativeDigests: current.baseNativeDigests,
-      };
-      const replacementScope = evaluateAdvisories(catalog, base);
-      if (replacement.id === current.runtimeImageId && replacement.baseId === current.baseImageId &&
-          replacement.digests.includes(current.baseDigest) &&
-          !replacementScope.affected.length && !replacementScope.unresolved.length) {
+    if (affected.length && !unresolved.length && current?.runtimeImageId === config.image &&
+        current.runtimeImageId !== original.id) {
+      const mode = { requireCheckpoint: true, preview: true };
+      const candidate = recordedBase(current);
+      if (hasTrustedRuntimeBuildProof(current, candidate)) {
+        const replacement = await runtimeBase(current.runtimeImageId);
         const latest = await readAdvisoryState(path);
-        const coverage = effectiveAdvisories(catalog).filter((entry) =>
-          matchesAdvisoryBase(entry.fixedDigest, base, catalog.platformDigests) && advisoryIsFresh(entry),
-        );
-        if (hasFreshAdvisoryCheckpoint(latest.securityCatalog) &&
+        if (replacement.id === current.runtimeImageId && replacement.baseId === current.baseImageId &&
+            replacement.digests.includes(current.baseDigest) &&
             JSON.stringify(latest.securityCatalog) === JSON.stringify(checkpoint) &&
-            latest.current?.runtimeImageId === current.runtimeImageId &&
-            latest.current.baseDigest === current.baseDigest &&
-            latest.current.baseImageId === current.baseImageId &&
-            hasTrustedRuntimeBuildProof(latest.current, {
-              imageId: replacement.baseId, digest: current.baseDigest,
-            }) &&
-            applicable.every((entry) => entry.cves.every((cve) =>
-              coverage.some((fix) => fix.cves.includes(cve)),
-            ))) return {
-          image: replacement.id,
-          usePinned() {
-            warnAffected(original.id, applicable);
-            return original.id;
-          },
-        };
+            JSON.stringify(latest.current) === JSON.stringify(current)) {
+          const decision = decideReplacement(originalBase(latest, original), {
+            ...candidate, snapshotDate: replacement.snapshotDate ?? current.snapshotDate,
+          }, latest.securityCatalog, mode);
+          if (decision.allowed) return {
+            image: replacement.id,
+            usePinned() {
+              warnAffected(original.id, applicable);
+              return original.id;
+            },
+          };
+          console.warn(JSON.stringify({
+            event: "preview.runtime_replacement_deferred", runtimeImageId: original.id,
+            message: decision.reason, missingCoverage: decision.missingCoverage,
+          }));
+        }
       }
     }
   } catch (error) {

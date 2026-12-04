@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
-import { admitAdvisoryEntries, affectedImageWarning, advisoryIsFresh, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, effectiveAdvisories, evaluateAdvisories, hasFreshAdvisoryCheckpoint, matchesAdvisoryBase, needsNativeBaseIdentity } from "../deploy/scripts/security-advisories.mjs";
+import { admitAdvisoryEntries, affectedImageWarning, advisoryIsFresh, advisoryPolicy, decideReplacement, bindAdvisoryPlatforms, effectiveAdvisories, hasFreshAdvisoryCheckpoint, needsNativeBaseIdentity } from "../deploy/scripts/security-advisories.mjs";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
 import { hasTrustedRuntimeBuildProof, snapshotDateFromRepository, type RuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
 import { activationJournalRecord, restoreActivationJournalRecord } from "../deploy/scripts/manager-demand.mjs";
@@ -48,15 +48,19 @@ const declarations = [
     "selectInitialBase",
     "securityAutoUpdateStatus",
     "verifyCurrentSecurityBase",
-    "signedFixEntries",
     "recordedBase",
-    "targetAdvisories",
+    "retainRetiredBases",
+    "replacementCheckpoint",
+    "replacementMode",
+    "securityIdentity",
+    "recordSecurityDecision",
+    "keepCurrentRuntime",
     "runningAffectedImage",
     "unresolvedAdvisoryApplicability",
-    "setUnresolvedAdvisoryApplicability",
     "auditAffectedRuntime",
     "auditTargetFix",
-    "gateTarget",
+    "gateReplacement",
+    "confirmReplacement",
     "confirmCheckpoint",
     "revokeCheckpoint",
     "refreshAdvisoryCheckpoint",
@@ -66,9 +70,8 @@ const declarations = [
     "recoverPendingActivation",
     "recoverInterruptedOperation",
     "securityEvidence",
-    "rememberCurrentFix",
-    "confirmSecurityActivation",
-    "applySignedFix",
+    "prepareReplacementSource",
+    "selectSignedReplacement",
     "scheduleAffectedRuntimeRetry",
     "nextSecurityRetry",
     "refreshSecurityUpdate",
@@ -217,7 +220,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
   const log: string[] = [];
   const validated: string[] = [];
   const audit: unknown[] = [];
-  let configuredRuntime = parseEnv(rendererEnvironment).RENDERER_IMAGE;
+  let configuredRuntime = parseEnv(rendererEnvironment).RENDERER_IMAGE ?? initial?.current?.runtimeImageId;
   const published = new Set<string>();
   let saved = initial === undefined ? undefined : JSON.stringify(initial);
   const fixture = {
@@ -323,16 +326,18 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
         return fixture.active ? "imgop_active" : null;
       },
       registryClient,
+      nativeBaseIdentities: () => Promise.resolve(null),
+      process,
       periodPinStore: () => ({ read: (tag: string) => fixture.recordedPeriodDigest.get(tag) ??
         `sha256:${createHash("sha256").update(fixture.registryManifests.get(tag) ?? manifest).digest("hex")}` }),
       currentPeriodTags,
       baseRepository,
       imageRepository,
-      affectedImageWarning, advisoryPolicy, matchesAdvisoryBase,
+      affectedImageWarning, advisoryPolicy, createHash,
       admitAdvisoryEntries: (...args: Parameters<typeof admitAdvisoryEntries>) =>
         admitAdvisoryEntries(args[0], args[1], args[2] ?? Clock.now()),
-      applicableAdvisories: (...args: Parameters<typeof applicableAdvisories>) =>
-        applicableAdvisories(args[0], args[1], args[2], Clock.now()),
+      decideReplacement: (...args: Parameters<typeof decideReplacement>) =>
+        decideReplacement(args[0], args[1], args[2], args[3], Clock.now()),
       bindAdvisoryPlatforms: (...args: Parameters<typeof bindAdvisoryPlatforms>) =>
         bindAdvisoryPlatforms(args[0], args[1], args[2], args[3], args[4], Clock.now()),
       advisoryIsFresh: (entry: Advisory) => advisoryIsFresh(entry, Date.parse(fixture.day)),
@@ -340,12 +345,8 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       coldRestore: false,
       bootstrapInitialRuntime: false,
       readdir: () => [],
-      resolveNativeBaseIdentity(
-        base: Parameters<typeof needsNativeBaseIdentity>[0],
-        catalog?: Parameters<typeof evaluateAdvisories>[0],
-      ) {
-        if (base.imageId && needsNativeBaseIdentity(base) &&
-            (!catalog || evaluateAdvisories(catalog, base, Clock.now()).unresolved.some((entry) => entry.affected.digests)))
+      resolveNativeBaseIdentity(base: Parameters<typeof needsNativeBaseIdentity>[0]) {
+        if (base.imageId && needsNativeBaseIdentity(base))
           base.nativeDigests = [`sha256:${"b".repeat(64)}`, base.imageId];
       },
       withPrivilegedDocker: (task: (env: NodeJS.ProcessEnv) => Promise<void>) => task({}),
@@ -355,8 +356,6 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
       effectiveAdvisories: (catalog: Parameters<typeof effectiveAdvisories>[0]) =>
         effectiveAdvisories(catalog, Clock.now()),
-      evaluateAdvisories: (...args: Parameters<typeof evaluateAdvisories>) =>
-        evaluateAdvisories(args[0], args[1], Clock.now()),
       hasFreshAdvisoryCheckpoint: (checkpoint: Parameters<typeof hasFreshAdvisoryCheckpoint>[0]) =>
         hasFreshAdvisoryCheckpoint(checkpoint, Date.parse(fixture.day)),
       snapshotDateFromRepository,
@@ -687,7 +686,7 @@ describe("Image Manager update policy", () => {
         );
         expect(requests).toEqual(tag ? ["/token", `/v2/${imagePath}/manifests/${tag}`] : []);
         expect(manager.updatePolicyView()).toMatchObject({
-          securityAutoUpdateStatus: enabled ? (tag ? "awaiting-trusted-evidence" : "no-applicable-advisory") : "disabled",
+          securityAutoUpdateStatus: enabled ? "no-applicable-advisory" : "disabled",
         });
         expect(fixture.advisoryChecks).toBe(enabled ? 1 : 0);
         expect(pulls).toEqual(tag ? [digestRef] : []);
@@ -812,6 +811,7 @@ describe("Image Manager update policy", () => {
         languages,
       },
       current: {
+        runtimeImageId,
         selector: { mode: "weekly", value: "2026-W49" },
         baseDigest: digest,
         baseRef: digestRef,
@@ -863,7 +863,7 @@ describe("Image Manager update policy", () => {
         baseRef: digestRef, runtimeImageId, languages,
       },
     });
-    fixture.repoDigests = [digestRef];
+    fixture.repoDigests = [digestRef, differentRef];
     await manager.rollback();
     const state = saved();
     expect(state.desired).toMatchObject({
@@ -1166,7 +1166,7 @@ describe("signed security Base updates", () => {
     fixture.pullFailure = true;
     for (const hours of [1, 2, 4, 4]) {
       await expect(manager.refresh(true)).rejects.toThrow("Registry pull failed");
-      expect(saved().current).toEqual(active);
+      expect(saved().current).toMatchObject(active);
       const warning = { message: "Running an affected image", advisoryIds: [advisory.id], cves: advisory.cves };
       expect(manager.runningAffectedImage()).toEqual(warning);
       expect(fixture.audit.at(-1)).toMatchObject({ runningAffectedImage: warning });
@@ -1191,7 +1191,7 @@ describe("signed security Base updates", () => {
     await expect(manager.refresh()).rejects.toThrow("previous Runtime was restored");
     fixture.activationFailure = false;
     await manager.recover();
-    expect(saved().current).toEqual(active);
+    expect(saved().current).toMatchObject(active);
     expect(saved().lastApplyError).toContain("previous Runtime was restored");
     expect(fixture.audit.at(-1)).toMatchObject({
       status: "failed",
@@ -1227,7 +1227,8 @@ describe("signed security Base updates", () => {
     const target = { ...active, baseDigest: digest, baseRef: digestRef };
     const { manager, fixture, saved } = await managerFixture({
       desired: { normalAutoUpdateMode: "manual" },
-      current: active, previous: target, securityCatalog: verification(),
+      current: active, previous: target,
+      securityCatalog: { ...verification(), confirmedUntil: Date.parse("2026-12-04") },
     }, `RENDERER_IMAGE=${runtimeImageId}\n`);
     fixture.allowApply = true;
     if (path === "apply") await manager.apply({ selector: { mode: "digest", value: digest }, languages });
@@ -1289,7 +1290,7 @@ describe("signed security Base updates", () => {
     fixture.registryManifests.set(tag, oldManifest);
     published.add(tag);
     await manager.refresh();
-    expect(pulls).toEqual([]);
+    expect(pulls).toEqual([differentRef]);
     expect(validated).toEqual([]);
     expect(manager.state.current?.baseDigest).toBe(digest);
     expect(log.join("")).toContain("lacks signed evidence for the installed CVEs");
@@ -1346,13 +1347,13 @@ describe("signed security Base updates", () => {
     fixture.registryManifests.set("latest", nextManifest);
     fixture.published.add("latest");
     await manager.refresh();
-    expect(pulls).toEqual([digestRef]);
+    expect(pulls).toEqual([digestRef, nextRef]);
     expect(saved().current).toMatchObject({ baseDigest: digest, securityUpdate: { cves: advisory.cves } });
 
     const coverage = { ...advisory, id: "LR-TEST-2", fixedDigest: nextDigest };
     fixture.advisoryResult = verification([advisory, coverage]);
     await manager.refresh();
-    expect(pulls).toEqual([digestRef, nextRef]);
+    expect(pulls).toEqual([digestRef, nextRef, nextRef]);
     expect(saved().current).toMatchObject({
       baseDigest: nextDigest, updateReason: "normal",
       securityUpdate: { cves: advisory.cves, advisoryIds: [coverage.id] },
@@ -1378,7 +1379,7 @@ describe("signed security Base updates", () => {
       initial.published.add("latest");
       if (path === "already active") initial.fixture.registryManifests.set("latest", oldManifest);
       await initial.manager.refresh();
-      expect(initial.pulls).toEqual(path === "already active" ? [] : [digestRef]);
+      expect(initial.pulls).toEqual([path === "already active" ? differentRef : digestRef]);
       expect(initial.saved().current).toMatchObject({
         baseDigest: digest,
         securityUpdate: {
@@ -1392,7 +1393,7 @@ describe("signed security Base updates", () => {
       restarted.fixture.registryManifests.set("latest", oldManifest);
       restarted.published.add("latest");
       await restarted.manager.refresh();
-      expect(restarted.pulls).toEqual([]);
+      expect(restarted.pulls).toEqual([differentRef]);
       expect(restarted.saved().current?.baseDigest).toBe(digest);
     },
   );
@@ -1404,7 +1405,7 @@ describe("signed security Base updates", () => {
       fixture.useActivationJournal = true;
       fixture.changeDuringEnvPreparation = change;
       await expect(manager.refresh()).rejects.toThrow(change === "head" ? "publication head changed" : "has expired");
-      expect(saved().current).toEqual(active);
+      expect(saved().current).toMatchObject(active);
       expect(fixture.envSwitches).toEqual([]);
       expect(fixture.journal).toBeUndefined();
       expect(fixture.audit.at(-1)).toMatchObject({
@@ -1437,6 +1438,22 @@ describe("signed security Base updates", () => {
         securityUpdateOperationId: fixed?.securityUpdate?.operationId,
       },
     });
+  });
+
+  it("retains requirements learned after the same-Base rollback Runtime was built", async () => {
+    const installed = await setup();
+    await installed.manager.refresh();
+    const state = installed.saved();
+    const runtime = state.current;
+    if (!runtime?.securityUpdate) throw new Error("Missing installed fix");
+    const cves = [...advisory.cves, "CVE-2026-98765"];
+    const { manager, saved } = await managerFixture({
+      ...state,
+      current: { ...runtime, securityUpdate: { ...runtime.securityUpdate, cves } },
+      previous: runtime,
+    });
+    await manager.rollback();
+    expect(saved().current?.securityUpdate).toMatchObject({ cves });
   });
 
   it("preserves the fix on manual reapply and audits an explicit owner override", async () => {
@@ -1474,7 +1491,7 @@ describe("signed security Base updates", () => {
     expect(fixture.audit.at(-1)).toMatchObject({ securityUpdate, securityUpdateOutcomes: {
       pull: "failed", validation: "pending", activation: "pending",
     } });
-    expect(manager.state.current).toEqual(active);
+    expect(manager.state.current).toMatchObject(active);
     expect(requests).toEqual([]);
   });
 
@@ -1484,7 +1501,7 @@ describe("signed security Base updates", () => {
     ["activation", "Could not activate the Runtime", "security-update-failed"],
     ["expiry during build", "Applicable signed advisory has expired", "security-update-failed"],
     ["active runtime", "Running Runtime does not match", "advisory-check-failed"],
-    ["digest", "Pulled Base does not match", "security-update-failed"],
+    ["digest", "Pulled Base does not match the requested registry digest", "security-update-failed"],
     ["runtime", "Runtime validation failed", "security-update-failed"],
   ] as const)("keeps the active Base and stops refresh on %s failure", async (kind, message, status) => {
     const { manager, fixture, requests, pulls } = await setup();
@@ -1496,7 +1513,7 @@ describe("signed security Base updates", () => {
     if (kind === "head during build") fixture.changeHeadDuringValidation = true;
     if (kind === "activation") fixture.activationFailure = true;
     await expect(manager.refresh()).rejects.toThrow(message);
-    expect(manager.state.current).toEqual(active);
+    expect(manager.state.current).toMatchObject(active);
     expect(requests).toEqual([]);
     expect(pulls).toEqual(status === "security-update-failed" ? [digestRef] : []);
     expect(manager.updatePolicyView()).toMatchObject({ securityAutoUpdateStatus: status });

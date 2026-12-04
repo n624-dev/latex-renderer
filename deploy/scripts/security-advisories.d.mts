@@ -17,13 +17,15 @@ export type AdvisoryCatalog = {
   publishedAt: string;
   platformDigests?: Record<string, string[]>;
 } & ({ version: 1 } | { version: 2; sourceCommit: string });
-type BaseIdentity = {
+export type BaseIdentity = {
   ref?: string | undefined;
   digest?: string | undefined;
   digests?: string[] | undefined;
   nativeDigests?: string[] | undefined;
   imageId?: string | undefined;
   snapshotDate?: string | null | undefined;
+  legacy?: boolean | undefined;
+  securityUpdate?: { cves: string[] } | undefined;
 };
 export type AdvisoryCheckpoint = {
   catalog: AdvisoryCatalog;
@@ -89,6 +91,34 @@ export function evaluateAdvisories(
   now?: number,
 ): { affected: Advisory[]; unresolved: Advisory[] };
 export function needsNativeBaseIdentity(base: BaseIdentity): boolean;
+export function decideReplacement(
+  source: BaseIdentity | null,
+  candidate: BaseIdentity | null,
+  checkpoint: AdvisoryCheckpoint | undefined,
+  mode?: { requireCheckpoint?: boolean; reconcileLegacy?: boolean; preview?: boolean; override?: boolean; candidateCanProveFix?: boolean },
+  now?: number,
+): {
+  allowed: boolean;
+  requiredCoverage: string[];
+  coverage: Advisory[];
+  missingCoverage: string[];
+  sameBase: boolean;
+  unresolved: Advisory[];
+  warnings: {
+    source: AdvisoryObservation;
+    candidate: AdvisoryObservation;
+    affectedOnly: Advisory[];
+    checkpointUnavailable: boolean;
+  };
+  reason: string | null;
+};
+type AdvisoryObservation = {
+  affected: Advisory[];
+  unresolved: Advisory[];
+  fixes: Advisory[];
+  identified: boolean;
+  nativeIdentityComplete: boolean;
+};
 export function affectedImageWarning(entries: Advisory[]): {
   message: string;
   advisoryIds: string[];

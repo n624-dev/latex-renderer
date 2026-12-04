@@ -87,6 +87,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
     "revoked checkpoint after new head download fails", "unresolved snapshot range",
     "unresolved range alongside digest match", "verified recorded snapshot date",
     "verified replacement for a locally built Base",
+    "verified replacement using a retired Base identity", "replacement lacks a pinned signed CVE",
   ] as const)(
     "checks the document's pinned Runtime before starting conversion with %s evidence",
     async (kind) => {
@@ -100,6 +101,8 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           kind === "cleaned index ID without replacement";
         const pinnedBase = cleanedIndex ? affectedIndex : digest("2");
         const locallyBuilt = kind === "verified replacement for a locally built Base";
+        const retiredBase = kind === "verified replacement using a retired Base identity";
+        const storedCve = kind === "replacement lacks a pinned signed CVE";
         const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
         f.config.image = current;
         f.config.imageManagerStatePath = join(f.root, "image-manager-state.json");
@@ -126,7 +129,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const affectedOnly = { id, cves, affected, publishedAt, expiresAt };
         const advisories = kind === "affected-only with separate signed fix"
           ? [affectedOnly, { ...advisory, id: "LR-SEPARATE-FIX", affected: { digests: [digest("8")] } }]
-          : locallyBuilt ? [advisory, { ...affectedOnly, id: "LR-UNRELATED", affected: { digests: [digest("8")] } }]
+          : locallyBuilt || retiredBase ? [advisory, { ...affectedOnly, id: "LR-UNRELATED", affected: { digests: [digest("8")] } }]
           : kind === "unresolved snapshot range" ? [rangeAdvisory]
           : kind === "unresolved range alongside digest match" || kind === "verified recorded snapshot date"
             ? [advisory, rangeAdvisory] : [advisory];
@@ -140,12 +143,20 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
               runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
             } }),
           },
-          ...(kind === "verified recorded snapshot date" || kind === "unaffected" || locallyBuilt ? { previous: {
-            runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: locallyBuilt ? pinnedBase : pinnedDigest,
-            baseRef: locallyBuilt ? pinnedBase : `${repo}@${pinnedDigest}`,
-            baseNativeDigests: locallyBuilt ? [pinnedBase] : [digest("c"), pinnedBase],
-            snapshotDate: "2026-10-31",
-          } } : {}),
+          ...(retiredBase ? {
+            retiredBases: { [pinnedBase]: { [pinnedDigest]: {
+              baseImageId: pinnedBase, baseDigest: pinnedDigest, baseRef: `${repo}@${pinnedDigest}`,
+              baseNativeDigests: [digest("c"), pinnedBase], snapshotDate: "2026-10-31",
+            } } },
+          } : {
+            previous: {
+              runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: locallyBuilt ? pinnedBase : pinnedDigest,
+              baseRef: locallyBuilt ? pinnedBase : `${repo}@${pinnedDigest}`,
+              baseNativeDigests: locallyBuilt ? [pinnedBase] : [digest("c"), pinnedBase],
+              ...(kind === "verified recorded snapshot date" ? { snapshotDate: "2026-10-31" } : {}),
+              ...(storedCve ? { securityUpdate: { cves: ["CVE-2026-88888"] } } : {}),
+            },
+          }),
           securityCatalog: {
             ...(kind === "unconfirmed checkpoint" ? {} : {
               confirmedUntil: kind === "revoked checkpoint after new head download fails" ? null
@@ -182,7 +193,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const fallback = kind === "replacement conversion failure";
         const lost = kind === "replacement loses lease";
         const replaced = fallback || lost || kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
-          kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date" || locallyBuilt;
+          kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date" || locallyBuilt || retiredBase;
         const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
           const reference = args.at(-1) ?? "";
           if ((cleanedIndex || kind === "verified replacement after Base cleanup") && reference === pinnedBase)
@@ -234,6 +245,8 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         if (fallback) {
           expect(f.spawn).toHaveBeenCalledTimes(2);
           expect(warning).toHaveBeenCalledWith(expect.stringContaining(advisory.id));
+        } else if (storedCve) {
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("lacks signed evidence for the required CVEs"));
         } else if (replaced || kind === "unaffected") expect(warning).not.toHaveBeenCalled();
         else if (kind === "unresolved snapshot range" || kind === "unresolved range alongside digest match") {
           expect(warning).toHaveBeenCalledWith(expect.stringContaining(rangeAdvisory.id));

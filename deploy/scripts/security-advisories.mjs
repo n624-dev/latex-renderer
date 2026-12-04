@@ -188,7 +188,7 @@ export function applicableAdvisories(catalog, base, knownOnly = false, now = Dat
 }
 
 export function needsNativeBaseIdentity(base) {
-  if (!matches(digestPattern, base.imageId) || base.nativeDigests?.length === 2) return false;
+  if (!matches(digestPattern, base.imageId) || uniqueStrings(base.nativeDigests, digestPattern, 2, 2)) return false;
   // A registry image ID may be an index, a native manifest, or a config.
   // Locally built Bases have a config ID and no registry manifest.
   return !(base.ref === base.imageId && base.nativeDigests?.[0] === base.imageId);
@@ -214,6 +214,81 @@ export function evaluateAdvisories(catalog, base, now = Date.now()) {
     }
   }
   return { affected, unresolved };
+}
+
+// Only the manager's verified native pair (or an inspected local build with
+// no registry manifest) closes a negative platform match. Docker IDs and
+// signed bindings alone can establish positive matches but may miss aliases.
+export function decideReplacement(source, candidate, checkpoint, mode = {}, now = Date.now()) {
+  const catalog = advisoryPolicy(checkpoint);
+  const fresh = hasFreshAdvisoryCheckpoint(checkpoint, now);
+  const bindings = catalog?.platformDigests;
+  const observe = (base) => {
+    const { affected, unresolved } = base ? evaluateAdvisories(catalog, base, now) : { affected: [], unresolved: [] };
+    const identified = matches(digestPattern, base?.imageId) && matches(digestPattern, base?.digest);
+    const nativeIdentityComplete = identified && !needsNativeBaseIdentity(base);
+    const fixes = [];
+    const possibleFixes = [];
+    if (base) {
+      for (const entry of catalog?.advisories ?? []) {
+        if (!entry.fixedDigest) continue;
+        if (matchesAdvisoryBase(entry.fixedDigest, base, bindings)) fixes.push(entry);
+        if (!nativeIdentityComplete && !affected.includes(entry)) possibleFixes.push(entry);
+      }
+    }
+    // A positive affected match already accounts for that record's CVEs.
+    const unknown = [...new Set([...unresolved, ...possibleFixes])];
+    return {
+      affected, unresolved: unknown, fixes,
+      identified, nativeIdentityComplete,
+    };
+  };
+  const from = observe(source);
+  const to = candidate === source ? from : observe(candidate);
+  const sameBase = Boolean(from.identified && to.identified &&
+    source.imageId === candidate.imageId && source.digest === candidate.digest);
+  const requiredCoverage = [...new Set([
+    ...(source?.securityUpdate?.cves ?? []),
+    ...[...from.fixes, ...from.affected, ...from.unresolved].flatMap((entry) => entry.cves),
+  ])];
+  const coverage = fresh ? effectiveAdvisories(catalog, now).filter((entry) =>
+    to.fixes.includes(entry) && advisoryIsFresh(entry, now)) : [];
+  const covered = new Set(coverage.flatMap((entry) => entry.cves));
+  const missingCoverage = requiredCoverage.filter((cve) => !covered.has(cve));
+  const affectedOnly = [...from.affected, ...from.unresolved].filter((entry) => !entry.fixedDigest);
+  const reasons = [];
+  if (candidate) {
+    if (to.affected.length)
+      reasons.push(`Target Base is affected by signed advisories (${to.affected.map((entry) => entry.id).join(", ")})`);
+    if (to.unresolved.length)
+      reasons.push(`Cannot evaluate signed advisories for the target Base (${to.unresolved.map((entry) => entry.id).join(", ")})`);
+    if (!to.nativeIdentityComplete && (to.fixes.length || (sameBase && requiredCoverage.length)))
+      reasons.push("Local Base image does not match signed fix evidence because its native manifest and config could not be verified");
+    if (from.unresolved.length && !(mode.reconcileLegacy && source.legacy))
+      reasons.push(`Cannot verify advisory applicability and signed CVE requirements for the source Base (${from.unresolved.map((entry) => entry.id).join(", ")})`);
+    if (affectedOnly.length)
+      reasons.push(`A signed advisory for the configured Runtime has no verified fixed Base yet (${affectedOnly.map((entry) => entry.id).join(", ")})`);
+    if (mode.requireCheckpoint && !fresh) reasons.push("No current verified signed advisory checkpoint");
+    // Rebuilding the identical immutable Base preserves its stored evidence.
+    // The caller still verifies the derived Runtime's build provenance.
+    if (missingCoverage.length && !sameBase) {
+      reasons.push("Candidate lacks signed evidence for the required CVEs");
+      if (to.fixes.some((entry) => now >= timestamp(entry.expiresAt) &&
+          entry.cves.some((cve) => missingCoverage.includes(cve))))
+        reasons.push("Applicable signed advisory has expired");
+    }
+    if (mode.candidateCanProveFix === false && requiredCoverage.length)
+      reasons.push("Candidate Runtime has no verified build provenance for its signed fix");
+    if (mode.preview && !from.affected.length)
+      reasons.push("No applicable advisory requires preview substitution");
+  }
+  return {
+    allowed: reasons.length === 0 || mode.override === true,
+    requiredCoverage, coverage, missingCoverage, sameBase,
+    unresolved: [...new Set([...from.unresolved, ...to.unresolved])],
+    warnings: { source: from, candidate: to, affectedOnly, checkpointUnavailable: !fresh },
+    reason: reasons.join(". ") || null,
+  };
 }
 
 export function affectedImageWarning(entries) {

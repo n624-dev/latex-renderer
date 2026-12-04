@@ -815,7 +815,7 @@ it.each([false, true])("reconciles a legacy Runtime only with full signed covera
   await f.service(async (request) => {
     const withheld = await operation(request, "refresh", { scheduled: true });
     expect(withheld.error).toContain(latestAffected ? "Target Base is affected by signed advisories"
-      : "Reconciliation candidate lacks signed evidence for the required CVEs");
+      : "no verified fixed Base yet");
     expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${legacy}\n`);
     expect((await f.state()).pendingReconciliation).toBeDefined();
     const retryAt = (await f.state()).securityRetry?.retryAt;
@@ -843,6 +843,64 @@ it.each([false, true])("reconciles a legacy Runtime only with full signed covera
   expect((await f.state()).pendingReconciliation).toBeUndefined();
   expect((await f.state()).securityRetry).toBeUndefined();
   expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
+});
+
+it("retries an affected-only legacy scope and deterministically selects among two qualified fixes after supersession", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${legacy}
+`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
+    current: { runtimeImageId: legacy, legacy: true, baseImageId: null, baseDigest: null },
+  }));
+  expect(f.restoreRuntime("--cold", "--defer-rebuild", "--reconcile-legacy").status).toBe(0);
+  await publishAvailableFix(f, true);
+  const path = join(f.root, "publication.json");
+  const signed = JSON.parse(await readFile(path, "utf8")) as { commit: string; catalog: AdvisoryCatalog };
+  const snapshotRange = { from: "2026-11-01", through: "2026-11-30" };
+  const notice = {
+    id: "LR-LEGACY-RANGE", cves: f.entry.cves, affected: { snapshotRange },
+    publishedAt: f.entry.publishedAt, expiresAt: f.entry.expiresAt,
+  };
+  signed.catalog.advisories.push(notice);
+  await writeFile(path, JSON.stringify(signed));
+
+  await f.service(async (request) => {
+    const withheld = await operation(request, "refresh");
+    expect(withheld.status).toBe("failed");
+    expect(withheld.error).toContain("no verified fixed Base yet");
+    expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${legacy}
+`);
+    expect(await f.state()).toMatchObject({ securityRetry: { retryAt: expect.any(String) as string } });
+
+    const imagePath = join(f.root, "images.json");
+    const images = JSON.parse(await readFile(imagePath, "utf8")) as {
+      bases: { Id: string; RepoDigests: string[] }[]; manifests: Record<string, string>;
+    };
+    const fixed = images.bases.find(({ Id }) => Id === knownBase);
+    if (!fixed) throw new Error("Missing fixed Base");
+    const alternative = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: knownBase } });
+    const alternativeDigest = hash(alternative);
+    fixed.RepoDigests.push(`${project}@${alternativeDigest}`);
+    images.manifests[alternativeDigest] = alternative;
+    await writeFile(imagePath, JSON.stringify(images));
+
+    const publishedAt = new Date(Date.parse(notice.publishedAt) + 1000).toISOString();
+    signed.catalog.advisories.push({
+      ...notice, id: "LR-LEGACY-RANGE-WITHDRAWN", publishedAt, affected: f.entry.affected,
+      fixedDigest: alternativeDigest, supersedes: [notice.id], withdrawsAffectedScope: [notice.id],
+    });
+    await writeFile(path, JSON.stringify({
+      commit: "e".repeat(40),
+      catalog: { ...signed.catalog, publishedAt },
+    }));
+    const updated = await operation(request, "refresh");
+    expect(updated.status, updated.log).toBe("succeeded");
+    expect((await f.state()).current).toMatchObject({
+      runtimeImageId: built, baseDigest: [digest, alternativeDigest].sort()[0],
+      securityUpdate: { cves: notice.cves },
+    });
+  });
 });
 
 it("admits only current advisory evidence and preserves an admitted warning until a valid withdrawal", async () => {
@@ -1029,8 +1087,12 @@ it("carries unresolved applicability and schedules a retry when an override chan
     const refresh = await operation(request, "refresh");
     expect(refresh.log).toContain("Cannot verify advisory applicability");
   });
-  const retry = (await f.state()).securityRetry;
+  const saved = await f.state();
+  const retry = saved.securityRetry;
   expect(retry).toBeDefined();
+  if (!saved.securityCheck) throw new Error("Missing prior applicability check");
+  saved.securityCheck.status = "no-applicable-advisory";
+  await writeFile(f.statePath, JSON.stringify(saved));
   await f.service(async (request) => {
     const applied = await operation(request, "apply", { selector, languages: nextLanguages, overrideSecurityUpdate: true });
     expect(applied.status, applied.log).toBe("succeeded");
@@ -1038,13 +1100,40 @@ it("carries unresolved applicability and schedules a retry when an override chan
     expect(await conform("GET /tex-environment/state", await request("/v1/state"), 200)).toMatchObject({
       current: { runtimeImageId: target, baseDigest: digest, languages: nextLanguages },
       unresolvedAdvisoryApplicability: { advisoryIds: [id], cves, retryAt: expect.any(String) as string },
+      updatePolicy: { securityAutoUpdateStatus: "base-unidentified", lastSecurityCheckStatus: "base-unidentified" },
     });
   });
   expect(await f.state()).toMatchObject({
+    securityCheck: { status: "base-unidentified", runtimeImageId: target },
     unresolvedAdvisoryApplicability: { runtimeImageId: target },
     securityRetry: retry,
   });
   expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${target}\n`);
+});
+
+it("retains the verified identity and signed requirements when a Base leaves the rollback slot", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${seeded}
+`);
+  const priorNative = [nativeDigest, knownBase];
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { selector, normalAutoUpdateMode: "manual", languages },
+    current: { ...current, runtimeImageId: seeded, baseImageId: oldBase, baseDigest: affectedDigest,
+      baseRef: `${project}@${affectedDigest}` },
+    previous: { ...current, baseNativeDigests: priorNative, securityUpdate: { cves: f.entry.cves } },
+  }));
+  await f.service(async (request) => {
+    const applied = await operation(request, "apply", {
+      selector: { mode: "digest", value: affectedDigest }, languages,
+    });
+    expect(applied.status, applied.log).toBe("succeeded");
+  });
+  expect(await f.state()).toMatchObject({
+    previous: { runtimeImageId: seeded },
+    retiredBases: { [knownBase]: { [digest]: {
+      baseRef: current.baseRef, baseNativeDigests: priorNative, securityUpdate: { cves: f.entry.cves },
+    } } },
+  });
 });
 
 it.each([true, false])("retries platform-specific applicability and retains the native Base after pruning (affected: %s)", async (affected) => {
@@ -1073,6 +1162,7 @@ it.each([true, false])("retries platform-specific applicability and retains the 
   }));
   const removed = join(f.root, "registry-metadata-removed");
   await writeFile(removed, "");
+  await rm(join(f.root, "base.tar"));
   await f.service(async (request) => {
     const unresolved = await operation(request, "refresh", { scheduled: true });
     expect(unresolved.log).toContain("Cannot verify advisory applicability");
@@ -1083,7 +1173,10 @@ it.each([true, false])("retries platform-specific applicability and retains the 
     expect(retry?.baseDigest).toBe(digest);
     if (!retry) throw new Error("Missing applicability retry");
     if (affected) await writeFile(join(f.root, "native-image-inspect"), "");
-    else await rm(removed);
+    else {
+      await f.exportBase();
+      await rm(removed);
+    }
     await writeFile(join(f.root, "epoch-ms"), String(Date.parse(retry.retryAt) + 1000));
     const resolved = await operation(request, "refresh", { scheduled: true });
     expect(resolved.status, resolved.log).toBe("succeeded");
@@ -1235,6 +1328,7 @@ async function installOldFixedRuntime(f: Awaited<ReturnType<typeof fixture>>) {
   await writeFile(f.envPath, env.replace(image("0"), oldFixed));
   await rm(join(f.root, "built-runtime"));
   await rm(join(f.root, "builds"));
+  await rm(join(f.root, "registry.log"), { force: true });
   return { saved, proof };
 }
 
@@ -1329,6 +1423,62 @@ it("fences a normal successor when CI signs the active Base after an ordinary Ru
   await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+it.each(["refresh", "apply", "rollback"] as const)(
+  "resolves a native manifest before %s so a recompressed signed fix cannot lose its CVE",
+  async (verb) => {
+    const f = await fixture("native-manifest");
+    const candidateBytes = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: oldBase } });
+    const candidate = hash(candidateBytes);
+    const imagesPath = join(f.root, "images.json");
+    const images = JSON.parse(await readFile(imagesPath, "utf8")) as {
+      bases: { Id: string; RepoDigests: string[] }[]; manifests: Record<string, string>;
+    };
+    const ordinary = images.bases.find(({ Id }) => Id === oldBase);
+    if (!ordinary) throw new Error("Missing ordinary Base");
+    ordinary.RepoDigests = [`${project}@${candidate}`];
+    Object.assign(images.manifests, { latest: candidateBytes, [candidate]: candidateBytes });
+    await writeFile(imagesPath, JSON.stringify(images));
+    const recompressedIndex = image("a"), recompressedManifest = image("c");
+    const publication = {
+      commit: "d".repeat(40), catalog: {
+        version: 2, sourceCommit: "c".repeat(40), publishedAt: f.entry.publishedAt,
+        advisories: [{
+          ...f.entry, fixedDigest: recompressedIndex,
+          affected: { snapshotRange: { from: "2026-10-01", through: "2026-10-31" } },
+        }],
+        platformDigests: { [recompressedIndex]: [recompressedManifest, knownBase] },
+      },
+    };
+    await writeFile(join(f.root, "publication.json"), JSON.stringify(publication));
+    await writeFile(f.envPath, `RENDERER_IMAGE=${built}
+`);
+    await writeFile(f.statePath, JSON.stringify({
+      desired: { selector, normalAutoUpdateMode: "daily", securityAutoUpdateEnabled: true, languages },
+      current: { ...current, baseImageId: f.fixedBaseId },
+      previous: { ...current, runtimeImageId: seeded, baseImageId: oldBase,
+        baseDigest: candidate, baseRef: `${project}@${candidate}` },
+      ...(verb === "refresh" ? {} : { securityCatalog: {
+        ...publication, digest: image("d"), confirmedUntil: Date.now() + 60_000,
+      } }),
+    }));
+    await f.service(async (request) => {
+      const result = await operation(request, verb, verb === "apply"
+        ? { languages, selector: { mode: "digest", value: candidate } } : {});
+      expect(result.status, result.log).toBe(verb === "refresh" ? "succeeded" : "failed");
+      expect(result.log).toContain("lacks signed evidence for the required CVEs");
+    });
+    expect(await f.state()).toMatchObject({
+      current: {
+        runtimeImageId: built, baseNativeDigests: [f.fixedBaseId, knownBase],
+        securityUpdate: { cves: f.entry.cves },
+      },
+      securityRetry: { retryAt: expect.any(String) as string },
+    });
+    expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}
+`);
+  },
+);
+
 it.each(["overlay2", "containerd"] as const)("rebuilds an installed fix on %s after GHCR removes its manifests", async (store) => {
   const f = await fixture(store);
   const { saved, proof } = await installOldFixedRuntime(f);
@@ -1413,6 +1563,9 @@ it("defers a deployment rebuild until consumers start and deployment releases th
       await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
 
       await rm(join(f.root, "stall-base-export"));
+      const retryAt = (await f.state()).securityRetry?.retryAt;
+      if (!retryAt) throw new Error("Missing deferred reconciliation retry");
+      await writeFile(join(f.root, "epoch-ms"), String(Date.parse(retryAt)));
       const retried = await operation(request, "refresh", { scheduled: true });
       expect(retried.status, retried.log).toBe("succeeded");
     });
@@ -1450,6 +1603,46 @@ it("recovers an affected unpublished Runtime by its Base when latest cannot be p
     pendingInitialRuntime: { baseDigest: digest, runtimeImageId: built },
   });
   expect(f.restoreRuntime("--confirm-initial-image", built).status).toBe(0);
+});
+
+it("keeps a prepared Runtime when the offered recovery loses an installed signed CVE", async () => {
+  const f = await fixture();
+  await publishAvailableFix(f);
+  const path = join(f.root, "publication.json");
+  const signed = JSON.parse(await readFile(path, "utf8")) as { commit: string; catalog: AdvisoryCatalog };
+  const [first] = signed.catalog.advisories;
+  if (!first) throw new Error("Missing initial signed fix");
+  first.affected = { snapshotRange: { from: "2026-10-01", through: "2026-10-31" } };
+  await writeFile(path, JSON.stringify(signed));
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  expect(prepared.stdout.trim()).toBe(built);
+  expect(await f.state()).toMatchObject({
+    pendingInitialRuntime: { runtimeImageId: built, securityUpdate: { cves: f.entry.cves } },
+  });
+
+  signed.catalog.publishedAt = new Date(Date.parse(signed.catalog.publishedAt) + 1000).toISOString();
+  const imagesPath = join(f.root, "images.json");
+  const images = JSON.parse(await readFile(imagesPath, "utf8")) as {
+    bases: { RepoDigests: string[] }[]; manifests: Record<string, string>;
+  };
+  const target = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: oldBase } });
+  const targetDigest = hash(target);
+  const ordinary = images.bases.find(({ RepoDigests }) => RepoDigests.includes(`${project}@${affectedDigest}`));
+  if (!ordinary) throw new Error("Missing recovery candidate");
+  ordinary.RepoDigests = [`${project}@${targetDigest}`];
+  images.manifests[targetDigest] = target;
+  await writeFile(imagesPath, JSON.stringify(images));
+  signed.catalog.advisories.push({
+    ...f.entry, id: "LR-PREPARED-AFFECTED", cves: ["CVE-2026-67890"],
+    publishedAt: signed.catalog.publishedAt, affected: { digests: [digest] }, fixedDigest: targetDigest,
+  });
+  await writeFile(path, JSON.stringify({ ...signed, commit: "e".repeat(40) }));
+
+  const denied = f.run("--prepare-initial-runtime", built);
+  expect(denied.status).not.toBe(0);
+  expect(denied.stderr).toContain("Candidate lacks signed evidence for the required CVEs");
+  expect(await f.state()).toMatchObject({ pendingInitialRuntime: { runtimeImageId: built } });
 });
 
 it("isolates privileged Docker clients and does not issue or credit proof for an ordinary build", async () => {
