@@ -298,6 +298,7 @@ it("authenticates archived bytes for a deleted pre-cutover Base and names unbind
   const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
   const entry = { ...advisory, affected: { digests: [digest] } };
   const reviewed = { ...catalog, advisories: [entry] };
+  const now = Date.parse(reviewed.publishedAt);
   const absent = vi.fn(() => Promise.resolve(null));
   const fetchImpl = vi.fn(() => Promise.resolve(new Response(null, { status: 404 })));
   const readGit = vi.fn((verb: string) => {
@@ -309,15 +310,15 @@ it("authenticates archived bytes for a deleted pre-cutover Base and names unbind
     fetchImpl,
     readHistorical: (id) => readHistoricalBaseManifest(id, sourceCommit, readGit),
   });
-  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false, historical))
+  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false, historical, now))
     .resolves.toEqual({ [digest]: [affectedDigest] });
   expect(absent).not.toHaveBeenCalled();
   expect(readGit).toHaveBeenCalledWith("show", `${sourceCommit}:deploy/advisories/manifests/${digest.slice(7)}.json`);
 
-  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false))
+  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false, undefined, now))
     .rejects.toThrow(`Cannot bind Base ${digest} for advisory ${entry.id}`);
   const changed = baseBindingArchive({ fetchImpl, readHistorical: () => JSON.stringify([bytes + " "]) });
-  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false, changed))
+  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false, changed, now))
     .rejects.toThrow("Invalid archived Base manifest");
 
   const readReviewed = vi.fn(() => [entry]);

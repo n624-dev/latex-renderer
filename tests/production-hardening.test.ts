@@ -344,22 +344,20 @@ describe("production hardening", () => {
   it("defers rebuilding the configured Runtime for both updater and direct deployments", () => {
     const deploy = read("deploy/scripts/deploy-production-release.sh"),
       managerReady = "http_control ready latex-renderer-image-manager.service",
-      reconcile = "reconcile-managed-runtime.mjs",
       consumers = "http_control restart latex-renderer-api.service";
     expect(deploy).not.toContain(
       'docker build --tag latex-renderer:texlive-2026 "$source_root/renderer"',
     );
     const ready = deploy.indexOf(managerReady);
     expect(ready).toBeGreaterThanOrEqual(0);
-    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --cold --defer-rebuild';
-    const lock = deploy.indexOf("flock --exclusive --nonblock --conflict-exit-code 75 9");
-    expect(lock).toBeGreaterThan(deploy.indexOf('if [ -z "$parent_mutation_lock" ]; then', deploy.indexOf('runtime_mode=$(')));
-    expect(deploy.indexOf(restore)).toBeGreaterThan(lock);
+    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@"';
+    const lock = deploy.indexOf("\n  acquire_direct_mutation_lock\n");
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(deploy.indexOf("quiesce-image-manager.sh"));
+    expect(deploy.indexOf('set -- --cold --defer-rebuild')).toBeGreaterThan(lock);
+    expect(deploy.indexOf('set -- --cold --bootstrap-initial-runtime')).toBeLessThan(deploy.indexOf(restore));
     expect(deploy.indexOf(restore)).toBeLessThan(ready);
-    const sync = deploy.slice(ready, deploy.indexOf(consumers, ready));
-    expect(sync).toContain('if [ "$bootstrap_runtime" = true ]; then');
-    expect(sync).toContain(reconcile);
-    expect(deploy).not.toContain("--keep-current-on-security-block");
+    expect(deploy).not.toContain("reconcile-managed-runtime.mjs");
     expect(deploy.indexOf("latex-renderer-image-refresh.timer", deploy.indexOf(consumers, ready)))
       .toBeGreaterThan(deploy.indexOf("http_control restart latex-renderer-worker.service", ready));
     expect(deploy).toContain("${UPDATE_MANAGER_STATE_ROOT:-}");

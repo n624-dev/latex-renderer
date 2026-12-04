@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
-import { affectedImageWarning, advisoryIsFresh, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, effectiveAdvisories, evaluateAdvisories, hasFreshAdvisoryCheckpoint, matchesAdvisoryBase } from "../deploy/scripts/security-advisories.mjs";
+import { admitAdvisoryEntries, affectedImageWarning, advisoryIsFresh, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, effectiveAdvisories, evaluateAdvisories, hasFreshAdvisoryCheckpoint, matchesAdvisoryBase } from "../deploy/scripts/security-advisories.mjs";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
 import { hasTrustedRuntimeBuildProof, snapshotDateFromRepository, type RuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
 import { activationJournalRecord, restoreActivationJournalRecord } from "../deploy/scripts/manager-demand.mjs";
@@ -324,17 +324,27 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       currentPeriodTags,
       baseRepository,
       imageRepository,
-      affectedImageWarning, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, matchesAdvisoryBase,
+      affectedImageWarning, advisoryPolicy, matchesAdvisoryBase,
+      admitAdvisoryEntries: (...args: Parameters<typeof admitAdvisoryEntries>) =>
+        admitAdvisoryEntries(args[0], args[1], args[2] ?? Clock.now()),
+      applicableAdvisories: (...args: Parameters<typeof applicableAdvisories>) =>
+        applicableAdvisories(args[0], args[1], args[2], Clock.now()),
+      bindAdvisoryPlatforms: (...args: Parameters<typeof bindAdvisoryPlatforms>) =>
+        bindAdvisoryPlatforms(args[0], args[1], args[2], args[3], args[4], Clock.now()),
       advisoryIsFresh: (entry: Advisory) => advisoryIsFresh(entry, Date.parse(fixture.day)),
       startupRebuild: false,
       coldRestore: false,
+      bootstrapInitialRuntime: false,
+      resolveNativeBaseIdentity() {},
       withPrivilegedDocker: (task: (env: NodeJS.ProcessEnv) => Promise<void>) => task({}),
       verifyFixBase() {},
       activationJournalRecord, restoreActivationJournalRecord, hasTrustedRuntimeBuildProof,
       serializeManagerRecord: JSON.stringify,
       emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
-      effectiveAdvisories,
-      evaluateAdvisories,
+      effectiveAdvisories: (catalog: Parameters<typeof effectiveAdvisories>[0]) =>
+        effectiveAdvisories(catalog, Clock.now()),
+      evaluateAdvisories: (...args: Parameters<typeof evaluateAdvisories>) =>
+        evaluateAdvisories(args[0], args[1], Clock.now()),
       hasFreshAdvisoryCheckpoint: (checkpoint: Parameters<typeof hasFreshAdvisoryCheckpoint>[0]) =>
         hasFreshAdvisoryCheckpoint(checkpoint, Date.parse(fixture.day)),
       snapshotDateFromRepository,
@@ -1309,7 +1319,8 @@ describe("signed security Base updates", () => {
     fixture.advisoryResult = verification([{
       ...advisory, affected: { snapshotRange: { from: "2026-12-01", through: "2026-12-04" } },
     }]);
-    await expect(manager.refresh()).rejects.toThrow("without a valid Base snapshot date");
+    await manager.refresh();
+    expect(manager.updatePolicyView()).toMatchObject({ securityAutoUpdateStatus: "base-unidentified" });
     expect(requests).toEqual([]);
     expect(pulls).toEqual([]);
   });
@@ -1457,7 +1468,6 @@ describe("signed security Base updates", () => {
 
   it.each([
     ["signature", "Signature verification failed", "advisory-check-failed"],
-    ["expired", "Applicable signed advisory has expired", "advisory-check-failed"],
     ["head during build", "Advisory publication head changed", "security-update-failed"],
     ["activation", "Could not activate the Runtime", "security-update-failed"],
     ["expiry during build", "Applicable signed advisory has expired", "security-update-failed"],
@@ -1467,7 +1477,6 @@ describe("signed security Base updates", () => {
   ] as const)("keeps the active Base and stops refresh on %s failure", async (kind, message, status) => {
     const { manager, fixture, requests, pulls } = await setup();
     if (kind === "signature") fixture.advisoryResult = new Error(message);
-    if (kind === "expired") fixture.day = advisory.expiresAt;
     if (kind === "expiry during build") fixture.expireDuringValidation = true;
     if (kind === "active runtime") fixture.wrongRunningRuntime = true;
     if (kind === "digest") fixture.repoDigests = [differentRef];

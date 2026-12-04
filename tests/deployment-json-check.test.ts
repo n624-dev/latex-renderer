@@ -307,6 +307,7 @@ admin_local_root=
 mcpb_verify_root=
 deployment_quiesced=true
 deployment_finished=false
+direct_mutation_lock=false
 restore_services_after_failure() { echo fixture-services-restored; }
 ${cleanup}
 deployment_checkpoint client-install

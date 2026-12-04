@@ -447,12 +447,15 @@ ${deployment.slice(start, end)}
   expect(direct.status, direct.stderr).toBe(0);
   expect(direct.stdout).toContain("Preserving the configured TeX Runtime");
 
-  const mutationLock = join(root, "mutation.lock");
-  await writeFile(mutationLock, "");
   const runtimePreparation = deployment.slice(start, end)
-    .replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath))
-    .replaceAll("/run/latex-renderer/mutation.lock", JSON.stringify(mutationLock));
-  for (const parentLock of ["", "application-update"]) {
+    .replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath));
+  const unconfigured = join(root, "unconfigured.env");
+  await writeFile(unconfigured, `RENDERER_IMAGE=sha256:${"0".repeat(64)}\n`);
+  for (const [directLock, environment, flags] of [
+    ["false", envPath, ["--defer-rebuild"]],
+    ["true", envPath, ["--defer-rebuild", "--reconcile-legacy"]],
+    ["true", unconfigured, ["--bootstrap-initial-runtime"]],
+  ] as const) {
     const deploymentRestore = spawnSync("sh", ["-s"], {
       input: `set -eu
 sh() {
@@ -468,11 +471,12 @@ sh() {
 ${runtimePreparation}
 `,
       env: { ...process.env, source_root: forward, runtime_mode: "classic", runtime_restore: "gated",
-        parent_mutation_lock: parentLock, environment_file: envPath },
+        parent_mutation_lock: directLock === "true" ? "" : "application-update",
+        direct_mutation_lock: directLock, environment_file: environment },
       encoding: "utf8",
     });
     expect(deploymentRestore.status, deploymentRestore.stderr).toBe(0);
-    expect(deploymentRestore.stdout.trim().split("\n")).toEqual(["1", "--cold", "--defer-rebuild"]);
+    expect(deploymentRestore.stdout.trim().split("\n")).toEqual(["1", "--cold", ...flags]);
   }
 
   const compatibility = await readFile(join(managerDropIn, "state-compatibility.conf"), "utf8");

@@ -104,7 +104,9 @@ describe("post-review TeX environment regressions", () => {
     expect(manager).toContain('selector.mode === "latest"');
     expect(manager).toContain('rebuildIfMissing: selector.mode === "date"');
     expect(manager).toContain('url.pathname === "/v1/reconcile"');
-    expect(deploy).toContain("reconcile-managed-runtime.mjs");
+    expect(deploy).toContain("--bootstrap-initial-runtime");
+    expect(deploy).toContain("--reconcile-legacy");
+    expect(manager).toContain("await reconcileConfiguredRuntime(op, overrideSecurityUpdate)");
   });
 
   it("quiesces image mutations before production deploy changes the release or state", () => {

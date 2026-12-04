@@ -33,6 +33,7 @@ type Runtime = {
   baseDigest: string;
   runtimeBuildProof?: RuntimeBuildProof;
   baseRepoDigests?: string[];
+  baseNativeDigests?: string[];
   snapshotDate?: string;
 };
 type AdvisoryState = {
@@ -116,6 +117,7 @@ export async function warnIfRunningAffectedImage(config: WorkerConfig): Promise<
       imageId: runtime.baseImageId,
       digest: runtime.baseDigest,
       digests: runtime.baseRepoDigests,
+      nativeDigests: runtime.baseNativeDigests,
       snapshotDate: runtime.snapshotDate,
     }, true));
   } catch (error) {
@@ -158,6 +160,7 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
       imageId: original.baseId,
       digest: recorded?.baseDigest,
       digests: [...original.digests, ...(recorded?.baseRepoDigests ?? [])],
+      nativeDigests: recorded?.baseNativeDigests,
       snapshotDate: original.snapshotDate ?? recorded?.snapshotDate,
     });
     applicable = affected;
@@ -169,12 +172,16 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
       cves: [...new Set(unresolved.flatMap((entry) => entry.cves))],
     }));
     const current = state.current;
-    if (fresh && !unresolved.length && applicable.length && current?.runtimeImageId === config.image &&
+    if (fresh && !unresolved.length && applicable.length && applicable.every((entry) => entry.fixedDigest) &&
+        current?.runtimeImageId === config.image &&
         current.runtimeImageId !== original.id && hasTrustedRuntimeBuildProof(current, {
           imageId: current.baseImageId, digest: current.baseDigest,
         })) {
       const replacement = await runtimeBase(current.runtimeImageId);
-      const base = { ...replacement, imageId: replacement.baseId };
+      const base = {
+        ...replacement, imageId: replacement.baseId, digest: current.baseDigest,
+        nativeDigests: current.baseNativeDigests,
+      };
       const replacementScope = evaluateAdvisories(catalog, base);
       if (replacement.id === current.runtimeImageId && replacement.baseId === current.baseImageId &&
           replacement.digests.includes(current.baseDigest) &&

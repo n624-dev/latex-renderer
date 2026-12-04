@@ -16,6 +16,7 @@ const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const idPattern = /^[A-Z0-9][A-Z0-9-]{0,63}$/;
 const cvePattern = /^CVE-\d{4}-\d{4,}$/;
 const maxLifetime = 90 * 86_400_000;
+const admittedAdvisories = Symbol("admittedAdvisories");
 
 function requireValid(condition, message) {
   if (!condition) throw new Error(message);
@@ -114,7 +115,7 @@ export function parseAdvisoryCatalog(contents, now = Date.now()) {
     seen.set(entry.id, entry);
   }
   if (catalog.platformDigests) {
-    for (const entry of effectiveAdvisories(catalog)) {
+    for (const entry of effectiveAdvisories(catalog, now)) {
       if (!entry.fixedDigest) continue;
       const fixed = { digest: entry.fixedDigest, digests: catalog.platformDigests[entry.fixedDigest] };
       requireValid(
@@ -138,21 +139,33 @@ export function validateAdvisoryProgress(previous, next) {
   );
 }
 
-export function effectiveAdvisories(catalog) {
-  const entries = catalog?.advisories ?? [];
+export function effectiveAdvisories(catalog, now = Date.now()) {
+  const entries = (catalog?.advisories ?? []).filter((entry) =>
+    catalog[admittedAdvisories]?.includes(entry.id) || advisoryIsFresh(entry, now));
   const superseded = new Set(entries.flatMap((entry) => entry.supersedes ?? []));
   return entries.filter((entry) => !superseded.has(entry.id));
 }
 
 export function advisoryPolicy(checkpoint) {
-  return checkpoint?.platformDigests
-    ? { ...checkpoint.catalog, platformDigests: { ...checkpoint.platformDigests, ...checkpoint.catalog.platformDigests } }
-    : checkpoint?.catalog;
+  if (!checkpoint) return undefined;
+  return {
+    ...checkpoint.catalog,
+    [admittedAdvisories]: checkpoint.admittedAdvisoryIds,
+    platformDigests: { ...checkpoint.platformDigests, ...checkpoint.catalog.platformDigests },
+  };
+}
+
+export function admitAdvisoryEntries(catalog, previousIds, now = Date.now()) {
+  // Keep evidence accepted while valid, including supersession and withdrawal.
+  // An expired entry still cannot authorize installation of its fixed digest.
+  const previous = new Set(previousIds);
+  return catalog.advisories.filter((entry) =>
+    previous.has(entry.id) || advisoryIsFresh(entry, now)).map((entry) => entry.id);
 }
 
 export function matchesAdvisoryBase(digest, base, platformDigests) {
   if (!digest) return false;
-  const digests = [base.digest, ...(base.digests ?? [])];
+  const digests = [base.digest, ...(base.digests ?? []), ...(base.nativeDigests ?? [])];
   return base.imageId === digest || digests.includes(digest) ||
     (platformDigests?.[digest] ?? []).some((identity) =>
       identity === base.imageId || digests.includes(identity));
@@ -167,23 +180,29 @@ export function advisoryAffects(entry, base, platformDigests) {
   return base.snapshotDate >= from && base.snapshotDate <= through;
 }
 
-export function applicableAdvisories(catalog, base, knownOnly = false) {
+export function applicableAdvisories(catalog, base, knownOnly = false, now = Date.now()) {
   if (!base) return [];
-  return effectiveAdvisories(catalog).filter((entry) =>
+  return effectiveAdvisories(catalog, now).filter((entry) =>
     (!knownOnly || entry.affected.digests || date(base.snapshotDate)) &&
     advisoryAffects(entry, base, catalog.platformDigests));
 }
 
-export function evaluateAdvisories(catalog, base) {
+export function needsNativeBaseIdentity(base) {
+  return !base.nativeDigests?.length && matches(digestPattern, base.imageId) &&
+    ((!base.digest && !base.digests?.length) ||
+      base.imageId === base.digest || (base.digests ?? []).includes(base.imageId));
+}
+
+export function evaluateAdvisories(catalog, base, now = Date.now()) {
   const affected = [];
   const unresolved = [];
   const bindings = catalog?.platformDigests;
-  for (const entry of effectiveAdvisories(catalog)) {
+  for (const entry of effectiveAdvisories(catalog, now)) {
     if (matchesAdvisoryBase(entry.fixedDigest, base, bindings)) continue;
     if (entry.affected.digests) {
       if (entry.affected.digests.some((digest) => matchesAdvisoryBase(digest, base, bindings))) {
         affected.push(entry);
-      } else if (!matches(digestPattern, base.imageId) ||
+      } else if (!matches(digestPattern, base.imageId) || needsNativeBaseIdentity(base) ||
           entry.affected.digests.some((digest) => !bindings?.[digest]?.length)) {
         unresolved.push(entry);
       }
@@ -203,11 +222,11 @@ export function affectedImageWarning(entries) {
   return { message: "Running an affected image", advisoryIds, cves };
 }
 
-export async function bindAdvisoryPlatforms(catalog, previous, registry, includeFixes = true, archive) {
+export async function bindAdvisoryPlatforms(catalog, previous, registry, includeFixes = true, archive, now = Date.now()) {
   const bindings = { ...previous, ...catalog.platformDigests };
-  for (const entry of effectiveAdvisories(catalog)) {
+  for (const entry of effectiveAdvisories(catalog, now)) {
     const digests = [...(entry.affected.digests ?? []),
-      ...(includeFixes && entry.fixedDigest && advisoryIsFresh(entry) ? [entry.fixedDigest] : [])];
+      ...(includeFixes && entry.fixedDigest && advisoryIsFresh(entry, now) ? [entry.fixedDigest] : [])];
     for (const digest of digests) {
       if (Object.hasOwn(bindings, digest)) continue;
       try {
@@ -346,7 +365,7 @@ export async function confirmAdvisoryHead(verified, fetchImpl, maxAgeMs) {
 }
 
 export function advisoryHoldDigests(catalog, now = Date.now()) {
-  return [...new Set(effectiveAdvisories(catalog)
+  return [...new Set(effectiveAdvisories(catalog, now)
     .filter((entry) => entry.fixedDigest && advisoryIsFresh(entry, now))
     .map((entry) => entry.fixedDigest))];
 }

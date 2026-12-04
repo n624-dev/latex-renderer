@@ -78,7 +78,8 @@ async function fixture() {
 
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
   it.each([
-    "affected without replacement", "unaffected", "verified replacement", "verified replacement after Base cleanup",
+    "affected without replacement", "affected-only with separate signed fix", "unaffected",
+    "verified replacement", "verified replacement after Base cleanup",
     "cleaned index ID with verified replacement", "cleaned index ID without replacement",
     "replacement conversion failure", "replacement loses lease",
     "missing build proof", "legacy build proof", "proof changed during inspection",
@@ -119,7 +120,11 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           affected: { snapshotRange: { from: "2026-11-01", through: "2026-11-30" } },
           fixedDigest: digest("a"),
         };
-        const advisories = kind === "unresolved snapshot range" ? [rangeAdvisory]
+        const { id, cves, affected, publishedAt, expiresAt } = advisory;
+        const affectedOnly = { id, cves, affected, publishedAt, expiresAt };
+        const advisories = kind === "affected-only with separate signed fix"
+          ? [affectedOnly, { ...advisory, id: "LR-SEPARATE-FIX", affected: { digests: [digest("8")] } }]
+          : kind === "unresolved snapshot range" ? [rangeAdvisory]
           : kind === "unresolved range alongside digest match" || kind === "verified recorded snapshot date"
             ? [advisory, rangeAdvisory] : [advisory];
         const statePath = f.config.imageManagerStatePath;
@@ -247,6 +252,8 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         id: "LR-RENDER", cves: ["CVE-2026-12345"],
         affected: { digests: ["sha256:" + "a".repeat(64)] },
         fixedDigest: "sha256:" + "b".repeat(64),
+        publishedAt: new Date(Date.now() - 60_000).toISOString(),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
       };
       await fs.writeFile(path, JSON.stringify({
         current: { runtimeImageId: f.config.image, baseDigest: affected.affected.digests[0] },

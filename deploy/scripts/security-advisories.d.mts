@@ -20,6 +20,7 @@ export type AdvisoryCatalog = {
 type BaseIdentity = {
   digest?: string | undefined;
   digests?: string[] | undefined;
+  nativeDigests?: string[] | undefined;
   imageId?: string | undefined;
   snapshotDate?: string | null | undefined;
 };
@@ -27,6 +28,7 @@ export type AdvisoryCheckpoint = {
   catalog: AdvisoryCatalog;
   confirmedUntil?: number | null;
   platformDigests?: Record<string, string[]>;
+  admittedAdvisoryIds?: string[];
 };
 type VerifiedEnvelope = { catalog: AdvisoryCatalog; digest: string };
 type VerifiedCatalog = VerifiedEnvelope & { commit: string; tree: string };
@@ -48,14 +50,21 @@ export function validateAdvisoryProgress(
 ): void;
 export function effectiveAdvisories(
   catalog?: AdvisoryCatalog | null,
+  now?: number,
 ): Advisory[];
 export function advisoryPolicy(checkpoint?: AdvisoryCheckpoint): AdvisoryCatalog | undefined;
+export function admitAdvisoryEntries(
+  catalog: AdvisoryCatalog,
+  previousIds?: string[],
+  now?: number,
+): string[];
 export function bindAdvisoryPlatforms(
   catalog: AdvisoryCatalog,
   previous: Record<string, string[]> | undefined,
   registry: Pick<Registry, "manifest">,
   includeFixes?: boolean,
   archive?: { read(digest: string): Promise<string[] | null> },
+  now?: number,
 ): Promise<Record<string, string[]>>;
 export function advisoryAffects(
   entry: Advisory,
@@ -71,11 +80,14 @@ export function applicableAdvisories(
   catalog: AdvisoryCatalog | undefined,
   base: BaseIdentity | null,
   knownOnly?: boolean,
+  now?: number,
 ): Advisory[];
 export function evaluateAdvisories(
   catalog: AdvisoryCatalog | undefined,
   base: BaseIdentity,
+  now?: number,
 ): { affected: Advisory[]; unresolved: Advisory[] };
+export function needsNativeBaseIdentity(base: BaseIdentity): boolean;
 export function affectedImageWarning(entries: Advisory[]): {
   message: string;
   advisoryIds: string[];

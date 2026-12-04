@@ -472,14 +472,13 @@ or other transient lookup failure therefore returns an error instead of silently
 starting a multi-gigabyte cold build. Before switching, the new runtime is
 smoke-tested and its package/font inventory is generated.
 
-A Runtime always contains the **currently installed renderer code** over the
+A newly built Runtime contains the **installed renderer code** over the
 selected TeX Live Base, even when zero optional languages are selected. A normal
-application deployment compares the renderer runtime fingerprint, resolves the
-exact local Runtime identity, and either reuses that local cache or rebuilds it
-from the persisted Base before renderer consumers start. The production release command then
-reconciles the saved desired selector through the same Image Manager operation
-used by Web and CLI. It does not build or activate a separate fixed bootstrap
-image.
+application deployment compares the renderer runtime fingerprint and starts
+consumers on the configured Runtime. The scheduled Image Manager refresh
+rebuilds a pending Runtime from its persisted Base after deployment releases
+the mutation lock. Direct deployment also queues reconciliation of a legacy
+Runtime using the saved selector and language settings.
 
 On classic service startup, the Worker starts with the configured Runtime and
 the scheduled image refresh retries pending rebuilds. Signed Base verification
@@ -544,13 +543,13 @@ latex-render-admin tex operation <operation-id>
 ```
 
 Application releases preserve this desired selector, language list, and
-automatic-update setting. The `deploy-production-release.sh` script starts
-renderer consumers with the configured Runtime. If updated renderer files
-require a Runtime rebuild, the Image Manager records it as pending.
-The scheduled image refresh retries the
-rebuild from the saved Base after deployment releases the mutation lock. A
-direct first deployment with the empty Runtime placeholder prepares the
-initial Runtime before running the production render smoke.
+automatic-update setting. For direct deployment, `deploy-production-release.sh`
+takes the shared mutation lock before quiescing services or preparing the host.
+With the empty Runtime
+placeholder, the Image Manager uses the verified installer's defaults of
+Weekly with security updates enabled. It checks the signed advisory checkpoint
+and prepares the initial Runtime under the deployment lock before starting
+consumers.
 Credentials, `/etc/latex-renderer`, Image Manager state, databases, and
 host-specific Worker/Tunnel configuration remain outside Git.
 
@@ -772,6 +771,14 @@ migrates existing manager state and checks that the worker can read it and the
 service accounts cannot modify it or replace its directory entry. Migration
 retains known affected scope and requires a successful refresh to renew
 checkpoint authorization.
+
+Only entries valid when accepted can add warnings or withdraw affected scope.
+An established warning survives entry expiry until a verified replacement or
+valid withdrawal clears it. On a host that records a Base index, the Image
+Manager saves the selected native identity with the Runtime so it can still
+match platform-specific advisories after Base cleanup. If it cannot determine
+applicability, it records a warning and retries while the configured Runtime
+continues rendering.
 
 The worker account and its rootless Docker daemon are trusted to build and run
 Runtimes. Rendering already uses that daemon, so if the account or daemon is
