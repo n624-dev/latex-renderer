@@ -705,10 +705,9 @@ Use this release order:
 1. Merge the reviewed candidate with package version `X.Y.Z-rc.N` and create the
    protected tag. Verify the repository immutable-release setting, then run
    `server-release` with `release_kind=candidate` and no `candidate_tag`.
-2. Independently verify all nine draft files: the eight distribution assets
-   listed below and `SHA256SUMS`. Check every asset against `SHA256SUMS` and
-   verify its attestation. Verify the repository immutable-release setting
-   again, then publish the draft as a
+2. Run `pnpm verify:release-draft vX.Y.Z-rc.N` to independently verify all nine
+   draft files and the repository immutable-release setting. After it reports
+   `PASS`, publish the draft as a
    **prerelease** with Latest disabled. Confirm the API reports
    `immutable=true`, `prerelease=true`, and `draft=false`.
 3. Keep the validation host in **normal** maintenance mode, wait for active
@@ -731,10 +730,21 @@ Use this release order:
    `candidate_tag` after verifying the immutable-release setting. The workflow verifies that the RC is a published immutable
    prerelease, is an ancestor of the stable tag, shares the same version core,
    and has no executable difference other than the exact version replacement.
-6. Independently verify all nine files of the new draft, their checksums and
-   attestations, and the immutable-release setting again, then publish
-   Stable/Latest. The server bundle records `validatedCandidateTag` in
+6. Run `pnpm verify:release-draft vX.Y.Z` to independently verify the new
+   draft and the repository immutable-release setting again. After it reports
+   `PASS`, publish Stable/Latest. The server bundle records `validatedCandidateTag` in
    `.latex-renderer-release.json`.
+
+Use a current, authenticated GitHub CLI with access to the draft and
+attestations and Administration read permission on `n624-dev/latex-renderer`.
+The verifier downloads the draft to a temporary directory, requires the exact
+nine-file set, and checks each distribution file against `SHA256SUMS` and the
+provenance attestation for the release workflow, tag and source commit. It checks
+the repository setting with `gh api repos/n624-dev/latex-renderer/immutable-releases`
+and exits nonzero on any failed check, including when GitHub denies access to the
+setting. The verifier uses read-only GitHub operations and removes the temporary
+downloads. If the draft assets or tag change after verification, run it again
+before publishing.
 
 Both workflow modes upload nine files to a draft first: the server bundle
 (`latex-renderer-server-X.Y.Z.tar.gz`), the client ZIP

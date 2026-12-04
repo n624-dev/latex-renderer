@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { constants } from "node:fs";
+import { access, mkdtemp, open, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseReleaseVersion } from "../scripts/release-version.mjs";
+
+const [archive, tag] = process.argv.slice(2);
+if (!archive || !tag?.startsWith("v") || process.argv.length !== 4)
+  throw new Error("Usage: check-package.mjs PACKAGE.deb vX.Y.Z[-rc.N]");
+const version = parseReleaseVersion(tag.slice(1));
+const candidate = version.prerelease ? tag : undefined;
+const deb = resolve(archive);
+const command = (file, args) =>
+  execFileSync(file, args, { encoding: "utf8" }).trim();
+const [name, debVersion, arch] = command("dpkg-deb", [
+  "--show",
+  "--showformat=${Package} ${Version} ${Architecture}",
+  deb,
+]).split(" ");
+const targets = new Map([
+  ["amd64", { nodeArch: "x64", elfMachine: 62 }],
+  ["arm64", { nodeArch: "arm64", elfMachine: 183 }],
+]);
+const target = targets.get(arch);
+if (
+  name !== "n624-latex" ||
+  !target ||
+  debVersion !== version.value.replace("-rc.", "~rc.")
+)
+  throw new Error(
+    `Unexpected package metadata for ${tag}: ${name} ${debVersion} ${arch}`,
+  );
+
+const work = await mkdtemp(resolve(tmpdir(), "n624-latex-deb-check-"));
+try {
+  command("dpkg-deb", ["--extract", deb, work]);
+  const library = join(work, "usr/lib/n624-latex");
+  const runtime = join(library, "runtime/bin/node");
+  const server = join(library, "server/deploy/scripts");
+  await access(join(work, "usr/bin/n624-latex"), constants.X_OK);
+  await access(runtime, constants.X_OK);
+  // Check the 64-bit little-endian ELF header and e_machine field without
+  // executing the bundled binary on a host of the other architecture.
+  const node = await open(runtime, "r");
+  try {
+    const header = Buffer.alloc(20);
+    const { bytesRead } = await node.read(header);
+    if (
+      bytesRead !== header.length ||
+      header.subarray(0, 6).toString("hex") !== "7f454c460201" ||
+      header.readUInt16LE(18) !== target.elfMachine
+    )
+      throw new Error(`Bundled Node.js is not a Linux ${arch} ELF binary`);
+  } finally {
+    await node.close();
+  }
+  console.log(
+    `PASS ${name} ${debVersion} ${arch} metadata, launcher and bundled Node.js ELF header`,
+  );
+
+  const native =
+    process.platform === "linux" && process.arch === target.nodeArch;
+  if (native) {
+    const pinned = JSON.parse(
+      await readFile(join(library, "server/node-runtime.json"), "utf8"),
+    );
+    if (command(runtime, ["--version"]) !== `v${pinned.version}`)
+      throw new Error("Bundled Node.js version differs from package metadata");
+  }
+  // Supply only the context needed by the extracted, read-only schema handler.
+  const schema = JSON.parse(
+    command(native ? runtime : process.execPath, [
+      "--input-type=module",
+      "--eval",
+      `
+        const { runServerConfigCommand } = await import(process.argv[1]);
+        process.exitCode = await runServerConfigCommand(
+          ["config", "schema"],
+          { authorized: true },
+          { output: (value) => console.log(JSON.stringify(value)) },
+        );
+      `,
+      pathToFileURL(join(server, "server-config-cli.mjs")).href,
+    ]),
+  );
+  if (
+    schema.ok !== true ||
+    !schema.settings?.some(
+      ({ name }) => name === "operator.artifactRetentionHours",
+    )
+  )
+    throw new Error("The packaged server config schema is incomplete");
+  console.log(
+    `PASS Extracted server config schema (${native ? "bundled Node.js" : "host Node.js"})`,
+  );
+
+  const { selectSetupVersion } = await import(
+    pathToFileURL(join(server, "n624-setup-version.mjs")).href
+  );
+  if (selectSetupVersion(debVersion, candidate) !== version.value)
+    throw new Error(
+      `The packaged setup version selector did not select ${tag}`,
+    );
+  console.log(`PASS Extracted setup version selection for ${tag}`);
+  if (!native)
+    console.log(`SKIP Bundled ${arch} Node.js execution on ${process.arch}`);
+  console.log(
+    `SKIP Installed launcher and host preflight. Run server setup${candidate ? ` --candidate ${candidate}` : ""} --plan on a disposable native host with the package installed.`,
+  );
+} finally {
+  await rm(work, { recursive: true, force: true });
+}

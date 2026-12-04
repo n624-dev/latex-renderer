@@ -23,18 +23,36 @@
 
 稼働版と適用候補は **管理 → 更新 → Node.js / Corepack** で確認できます。配備済みの専用コピーは、APT のクライアントパッケージを削除した後も利用できます。ホストで用意した Node.js と Corepack の更新は、そのホストの管理方法に従います。
 
-## リリース候補（RC）の検証手順
+## amd64 / arm64 パッケージのローカルビルドと検証
 
-公開 APT リポジトリには正式版（Stable）のみを登録します。リリース候補（RC）の初期構築をテストする場合は、使い捨ての検証用ホスト上で公開済み RC タグからローカル `.deb` パッケージをビルドして検証します。
-
-1. 検証対象の公開済み RC タグをチェックアウトし、`node client/build-client.mjs` に続けて `node deploy/apt/build-package.mjs amd64 packages-out`（ARM 環境では `arm64`）を実行します。
-2. 生成されたローカルパッケージをインストールし、`--candidate` に RC タグを指定してセットアップを検証します（`v2.3.4-rc.1` / `amd64` の例）：
+公開 APT リポジトリには正式版（Stable）のみを登録します。ローカル検証では対象タグをチェックアウトし、依存関係をインストールした Linux 環境（Node.js 24 以降、`curl`、`tar`、`xz`、`dpkg-deb`）で次を実行します。以下は `v2.3.4-rc.1` の例です。
 
 ```sh
-sudo apt install './packages-out/n624-latex_2.3.4~rc.1_amd64.deb'
-sudo n624-latex server setup --candidate v2.3.4-rc.1 --plan
-sudo n624-latex server setup --candidate v2.3.4-rc.1
+node client/build-client.mjs
+for arch in amd64 arm64; do
+  node deploy/apt/build-package.mjs "$arch" packages-out
+  node deploy/apt/check-package.mjs "packages-out/n624-latex_2.3.4~rc.1_${arch}.deb" v2.3.4-rc.1
+done
 ```
+
+クライアントとサーバー構築用の JavaScript は両アーキテクチャで共通です。ビルド時に対象アーキテクチャの公式 Node.js バイナリをダウンロードし、固定の SHA-256 と照合して同梱します。どちらの `.deb` も同じホスト上でビルドできます。
+
+`check-package.mjs` は `.deb` を展開し、パッケージのバージョンとアーキテクチャ、ランチャーの実行権限、同梱 Node.js の ELF ヘッダー、展開したモジュールでの `server config schema`、および指定タグに対するセットアップのバージョン選択を検証します。同じアーキテクチャではスキーマを同梱 Node.js で実行します。amd64 ホスト上の arm64 パッケージではスキーマをホストの Node.js で実行します。この場合、arm64 バイナリの起動と共有ライブラリの互換性、インストール済みランチャーの動作、arm64 ホストの事前検査は対象外です。
+
+インストール済みランチャーとセットアップ計画は、各 `.deb` を対応するアーキテクチャの、未構築の Debian / Ubuntu systemd 検証ホストにインストールして確認します。`arch` をそのホストのアーキテクチャに設定します。
+
+```sh
+arch=$(dpkg --print-architecture)
+sudo apt install "./packages-out/n624-latex_2.3.4~rc.1_${arch}.deb"
+sudo n624-latex server config schema
+sudo n624-latex server setup --candidate v2.3.4-rc.1 --plan
+```
+
+`--plan` は対象リリースと不足している前提条件を表示し、サーバーの構築を開始せずに終了します。正式版では正式版タグと `.deb` のファイル名を使い、`--candidate` を省略します。CI でも既存の amd64 / arm64 ランナーでネイティブのスキーマと `--plan` を実行します。
+
+## リリース候補（RC）の初期構築テスト
+
+実際の初期構築をテストする場合は、公開済み RC と対応するローカルパッケージを使い、使い捨ての検証用ホストで `sudo n624-latex server setup --candidate v2.3.4-rc.1` を実行します。
 
 - 初期セットアップが途中で中断した場合は、同じパッケージと同じ `--candidate` タグを指定して再開します。ブートストラップ処理は、バージョン番号の完全一致、immutable な GitHub Release、アセットの SHA-256、および Attestation 署名をすべて検証してからアプリケーションを配置します。
 - **稼働中の既存サーバー**を RC 版へアップグレードするテストには、APT パッケージではなく管理画面・Admin CLI の Updater を使用してください。
