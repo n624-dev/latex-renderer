@@ -8,6 +8,7 @@ import {
   legacyArtifactRetentionHours,
   RendererDatabase,
 } from "../../packages/database/dist/index.js";
+import { parseEnvironmentFile } from "../../packages/server-setup-core/src/production-profile.mjs";
 
 const [sourcePath, rendererEnvironmentFile] = process.argv.slice(2);
 if (!sourcePath || !rendererEnvironmentFile)
@@ -15,7 +16,9 @@ if (!sourcePath || !rendererEnvironmentFile)
     "usage: preflight-users-migration.mjs DATABASE_PATH RENDERER_ENV_FILE",
   );
 
-const installed = parseEnv(await readFile(rendererEnvironmentFile, "utf8"));
+const contents = await readFile(rendererEnvironmentFile, "utf8");
+parseEnvironmentFile(contents);
+const installed = parseEnv(contents);
 const retentionHours = legacyArtifactRetentionHours(installed);
 process.env.ARTIFACT_RETENTION_HOURS = String(retentionHours);
 
@@ -23,49 +26,60 @@ const work = await mkdtemp(join(tmpdir(), "latex-users-migration-"));
 const snapshotPath = join(work, "renderer.sqlite3");
 try {
   const source = new DatabaseSync(resolve(sourcePath), { readOnly: true });
-  source.exec("PRAGMA busy_timeout=30000");
-  const beforeUsers = usersSnapshot(source);
-  const beforeCounts = tableCounts(source);
-  source.prepare("VACUUM INTO ?").run(snapshotPath);
-  source.close();
+  try {
+    source.exec("PRAGMA busy_timeout=30000");
+    source.prepare("VACUUM INTO ?").run(snapshotPath);
+  } finally {
+    source.close();
+  }
 
   const migrated = new RendererDatabase(snapshotPath);
-  const needsRetentionBackfill =
-    !beforeCounts.has("schema_migrations") ||
-    migrated.raw
-      .prepare("SELECT 1 FROM schema_migrations WHERE version=41")
-      .get() === undefined;
-  migrated.migrate();
-  const afterUsers = usersSnapshot(migrated.raw);
-  const afterCounts = tableCounts(migrated.raw);
-  if (JSON.stringify(afterUsers) !== JSON.stringify(beforeUsers))
-    throw new Error("Existing user identity, role, or status data changed");
-  for (const [table, count] of beforeCounts) {
-    if (table !== "schema_migrations" && afterCounts.get(table) !== count)
-      throw new Error(`Row count changed for ${table}`);
-  }
-  if (
-    needsRetentionBackfill &&
-    migrated.raw
-      .prepare(
-        "SELECT 1 FROM jobs WHERE artifact_retention_hours IS NOT ? LIMIT 1",
-      )
-      .get(retentionHours)
-  )
-    throw new Error(
-      "Migration 041 did not backfill the installed retention value",
+  let report;
+  try {
+    const db = migrated.raw;
+    const beforeUsers = usersSnapshot(db);
+    const beforeCounts = tableCounts(db);
+    const needsRetentionBackfill =
+      !beforeCounts.has("schema_migrations") ||
+      db.prepare("SELECT 1 FROM schema_migrations WHERE version=41").get() ===
+        undefined;
+    migrated.migrate();
+    const afterUsers = usersSnapshot(db);
+    const afterCounts = tableCounts(db);
+    if (JSON.stringify(afterUsers) !== JSON.stringify(beforeUsers))
+      throw new Error("Existing user identity, role, or status data changed");
+    for (const [table, count] of beforeCounts) {
+      if (table !== "schema_migrations" && afterCounts.get(table) !== count)
+        throw new Error(`Row count changed for ${table}`);
+    }
+    if (
+      needsRetentionBackfill &&
+      db
+        .prepare(
+          "SELECT 1 FROM jobs WHERE artifact_retention_hours IS NOT ? LIMIT 1",
+        )
+        .get(retentionHours)
+    )
+      throw new Error(
+        "Migration 041 did not backfill the installed retention value",
+      );
+    assertSchema(db);
+    assertNullAndUniqueBehavior(db);
+    const targetVersion = Number(
+      db.prepare("SELECT MAX(version) AS version FROM schema_migrations")
+        .get().version,
     );
-  assertSchema(migrated.raw);
-  assertNullAndUniqueBehavior(migrated.raw);
-  const targetVersion = Number(
-    migrated.raw
-      .prepare("SELECT MAX(version) AS version FROM schema_migrations")
-      .get().version,
-  );
-  migrated.close();
-  process.stdout.write(
-    `${JSON.stringify({ event: "migration.preflight_completed", users: beforeUsers.length, tables: beforeCounts.size, targetVersion, legacyArtifactRetentionHours: retentionHours })}\n`,
-  );
+    report = {
+      event: "migration.preflight_completed",
+      users: beforeUsers.length,
+      tables: beforeCounts.size,
+      targetVersion,
+      legacyArtifactRetentionHours: retentionHours,
+    };
+  } finally {
+    migrated.close();
+  }
+  process.stdout.write(`${JSON.stringify(report)}\n`);
 } finally {
   await rm(work, { recursive: true, force: true });
 }

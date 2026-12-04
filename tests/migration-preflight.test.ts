@@ -59,10 +59,18 @@ function fixture(version = 17, rendererEnvironment = "") {
   return { root, path, environmentPath };
 }
 
-function run({ path, environmentPath, root }: ReturnType<typeof fixture>) {
+function run(
+  { path, environmentPath, root }: ReturnType<typeof fixture>,
+  nodeArgs: string[] = [],
+) {
   return spawnSync(
     process.execPath,
-    ["deploy/scripts/preflight-users-migration.mjs", path, environmentPath],
+    [
+      ...nodeArgs,
+      "deploy/scripts/preflight-users-migration.mjs",
+      path,
+      environmentPath,
+    ],
     {
       cwd: process.cwd(),
       encoding: "utf8",
@@ -127,6 +135,47 @@ describe("real migration preflight", () => {
     },
   );
 
+  it("includes a Job committed just before the snapshot in the baseline counts", () => {
+    const f = fixture(32);
+    // Commit at the snapshot boundary without depending on process scheduling.
+    const preload = `
+      import { DatabaseSync } from "node:sqlite";
+      const prepare = DatabaseSync.prototype.prepare;
+      DatabaseSync.prototype.prepare = function (sql) {
+        if (sql === "VACUUM INTO ?") {
+          const writer = new DatabaseSync(process.argv[2]);
+          try {
+            writer.exec(\`INSERT INTO jobs
+              (id,user_id,service_account_id,api_key_id,status,renderer_version,
+               source_size,source_sha256,created_at,updated_at)
+              SELECT 'job_concurrent',user_id,service_account_id,api_key_id,status,
+                     renderer_version,source_size,source_sha256,created_at,updated_at
+              FROM jobs WHERE id='job_preflight'\`);
+          } finally {
+            writer.close();
+          }
+        }
+        return prepare.call(this, sql);
+      };
+    `;
+    const result = run(f, [
+      "--import",
+      `data:text/javascript,${encodeURIComponent(preload)}`,
+    ]);
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("migration.preflight_completed");
+    const source = new DatabaseSync(f.path, { readOnly: true });
+    try {
+      expect(source.prepare("SELECT id FROM jobs ORDER BY id").all()).toEqual([
+        { id: "job_concurrent" },
+        { id: "job_preflight" },
+      ]);
+    } finally {
+      source.close();
+    }
+  });
+
   it("fails when the installed renderer environment file cannot be read", () => {
     const f = fixture();
     rmSync(f.environmentPath);
@@ -136,6 +185,27 @@ describe("real migration preflight", () => {
     expect(result.stderr).toMatch(/ENOENT.*renderer\.env/);
     expect(result.stdout).toBe("");
   });
+
+  it.each([
+    {
+      environment: "ARTIFACT_RETENTION_HOURS\n",
+      error: /renderer\.env line 1 is not a strict KEY=value entry/,
+    },
+    {
+      environment: "ARTIFACT_RETENTION_HOURS=24\nARTIFACT_RETENTION_HOURS=72\n",
+      error: /renderer\.env contains duplicate ARTIFACT_RETENTION_HOURS/,
+    },
+  ])(
+    "rejects malformed renderer.env before opening the database ($error)",
+    ({ environment, error }) => {
+      const f = fixture(32, environment);
+      const result = run({ ...f, path: join(f.root, "missing.sqlite3") });
+      expect(result.error).toBeUndefined();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(error);
+      expect(result.stdout).toBe("");
+    },
+  );
 
   it("rejects broken source references and removes the failed private migration copy", () => {
     const f = fixture();

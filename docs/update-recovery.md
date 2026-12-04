@@ -126,9 +126,41 @@ defers GC. No CI or controller credential gains a deletion or restore verb.
 
 An existing controller from before this feature cannot acquire these points
 automatically when updating to the first new release. For that first transition,
-retain the established manual full-backup procedure, or explicitly upgrade the
-independent Updater to the verified RC first and then apply the application.
-Do not interpret an old controller's ordinary backup as a full recovery point.
+[create and verify the full recovery point manually](#manual-full-recovery-point),
+or explicitly upgrade the independent Updater to the verified RC first and then
+apply the application.
+
+## Manual full recovery point
+
+Before applying the RC, verify the server bundle checksum and attestation as
+specified in the [release procedure](../DEPLOYMENT.md). Extract the verified
+bundle into a private, root-owned directory. Set `rc_dir` to the absolute path
+of that extracted bundle and run both commands as root on the validation host.
+
+```sh
+/usr/local/bin/node "$rc_dir/deploy/scripts/update-recovery-host.mjs" create
+/usr/local/bin/node "$rc_dir/deploy/scripts/update-recovery-host.mjs" status
+```
+
+The `create` command acquires the shared mutation lock, stops application
+writers and mutation timers, and captures the SQLite database and complete
+application storage, including generated artifacts and empty directories, while
+writers are stopped. It decrypts the archive and verifies the files and SQLite
+integrity and foreign keys before publishing it. Record the point ID from
+`update.recovery_verified`. Require both commands to succeed and `status` to
+list that exact ID. The ordinary `n624-latex admin backup create` and `verify`
+commands cover the [Project Source backup](../OPERATIONS.md#backup-and-restore-boundaries).
+
+The manually triggered point uses the same format as an automatic point. Its
+files are `recovery.tar.age` and the root-owned `summary.json` under
+`/var/lib/latex-renderer-update-recovery/points/<point-id>/`. The `status`
+command checks the encrypted archive's size and SHA-256 against
+`summary.json`. For v1.7.2 rollback, confirm `release.version` is `1.7.2`,
+`release.commit` matches its attested commit, and the summary records
+`applicationSchemaVersion: 32` and
+`storageIncluded: true`. Retain both files together in private, root-owned
+storage outside the managed recovery directory before applying the RC. Keep
+the age identity available and back up any required host configuration separately.
 
 ## Failure, inspection and recovery
 
@@ -174,27 +206,41 @@ application storage, the attested v1.7.2 application, and any required host
 configuration from its independent backup.
 
 To recover data, first stop writers under the shared mutation lock, verify the
-selected archive against its root-owned `summary.json`, and decrypt/extract into
-a **new private empty directory**, not the live data tree. Verify the embedded
-manifest hashes and SQLite integrity/foreign keys. Restore DB and complete storage
+selected `recovery.tar.age` size and SHA-256 against `archive.bytes` and
+`archive.sha256` in its root-owned `summary.json`, and decrypt/extract into a
+**new private empty directory**. Verify `renderer.sqlite3` and the complete
+storage tree against the file sizes, SHA-256 hashes, and directory list in the
+embedded `manifest.json`. Run `PRAGMA integrity_check` and
+`PRAGMA foreign_key_check` on the private database. Require `ok` from the first
+check and zero rows from the second. Confirm the highest
+`schema_migrations.version` is 32 for v1.7.2. Restore DB and complete storage
 as one coordinated operation with the attested application release recorded in
-the manifest; reapply that release's service ownership and storage ACL setup.
+the manifest. Reapply that release's service ownership and storage ACL setup.
 Restore any required external configuration from the host's independent backup.
 This intentionally remains an explicit operator procedure: replacing live data
 can lose writes made after the recovery point. Test it on a disposable host first.
-
-For RC validation, record the effective legacy `ARTIFACT_RETENTION_HOURS`
-value, renderer image selection, and backup timer schedule before the update.
-If migration 041 ran, verify it stored that retention value on existing Jobs.
-Confirm the saved image selection, active Runtime, and configured schedule of
-the running `latex-renderer-backup.timer`. Verify the backup and check that
-`latestVerification` in `n624-latex admin backup status` names the tested
-archive and shows its verification time.
 
 Regular age collection may leave no points after a week without updates; this is
 not a permanent backup archive. A pending failed deployment is the exception and
 requires review rather than forced deletion. All temporary plaintext is below
 the managed root, normally removed immediately, and covered by admission.
+
+## RC backup verification
+
+For RC validation, record the effective legacy `ARTIFACT_RETENTION_HOURS`
+value, renderer image selection, and backup timer schedule before the update.
+If migration 041 ran, verify it stored that retention value on existing Jobs.
+Confirm the saved image selection, active Runtime, and configured schedule of
+the running `latex-renderer-backup.timer`.
+
+The verifier selects the newest completed backup. Identify the intended archive
+and wait for any current verification to finish. Record the validation host's
+UTC time immediately before running `n624-latex admin backup verify`. The command
+queues the service asynchronously. Poll `n624-latex admin backup status` until
+`latestVerification.archive` names the intended archive and
+`latestVerification.verifiedAt` is strictly later than the recorded request time.
+If verification fails or never produces a fresh matching receipt, the release
+check fails.
 
 ## リリースコピーの中断と再試行
 

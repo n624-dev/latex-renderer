@@ -664,9 +664,10 @@ Use this release order:
    **prerelease** with Latest disabled. Confirm the API reports
    `immutable=true`, `prerelease=true`, and `draft=false`.
 3. Keep the validation host in **normal** maintenance mode, wait for active
-   jobs to drain, and take the encrypted pre-update backup. Take a manual full
-   backup before applying the RC if the installed Updater cannot create a
-   [full recovery point](docs/update-recovery.md#limits-and-activation).
+   jobs to drain, and take the encrypted pre-update backup. If the installed
+   Updater cannot create a full recovery point, follow the
+   [manual full recovery point procedure](docs/update-recovery.md#manual-full-recovery-point)
+   before applying the RC.
    With `rollbackCompatible=false`, the Updater refuses application-only
    rollback. Returning to v1.7.2 requires the matching
    pre-upgrade schema-32 database and complete application storage, the attested
@@ -683,9 +684,10 @@ Use this release order:
    compare the backfill on existing Jobs with the
    [preflight value](deploy/migrations/README.md).
    Verify the saved renderer image selection and the active Runtime, and that
-   `latex-renderer-backup.timer` is active on the configured schedule. Run
-   `n624-latex admin backup verify` and confirm the tested archive and
-   verification time in `latestVerification` from `n624-latex admin backup status`.
+   `latex-renderer-backup.timer` is active on the configured schedule. Follow the
+   [RC backup verification procedure](docs/update-recovery.md#rc-backup-verification)
+   and require a `latestVerification` receipt for the intended archive with a
+   `verifiedAt` timestamp later than the verification request.
    Check Japanese/English PDF and PNG rendering, client/MCPB downloads, browser
    authentication and Admin UI, public/private route boundaries, TeX state
    restoration, and a follow-up stable update check. Do not create the stable
