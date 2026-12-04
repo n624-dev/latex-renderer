@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
@@ -12,6 +12,9 @@ import { validReleaseVersion } from "./release-version.mjs";
 const repository = "n624-dev/latex-renderer";
 const hostname = "github.com";
 const manifest = "SHA256SUMS";
+// Generous bounds for the current release assets; they only stop runaway downloads.
+const maxAssetBytes = 512 * 1024 * 1024;
+const maxTotalBytes = 2 * 1024 * 1024 * 1024;
 
 function runGh(args, work) {
   const result = spawnSync("gh", args, {
@@ -113,8 +116,9 @@ export async function verifyReleaseDraft(
     JSON.parse(
       run(["api", "--hostname", hostname, `repos/${repository}/${path}`]),
     );
+  let draft;
   const draftIdentity = () => {
-    const draft = JSON.parse(
+    draft = JSON.parse(
       release("view", ["--json", "id,tagName,isDraft,assets"]),
     );
     if (draft.tagName !== tag || draft.isDraft !== true)
@@ -147,6 +151,19 @@ export async function verifyReleaseDraft(
       const identity = draftIdentity();
       report(`PASS Draft ${tag} contains exactly ${expected.length} assets`);
 
+      stage = "Check draft asset sizes";
+      // Refuse oversized drafts before downloading anything to this host.
+      const sizes = new Map(draft.assets.map(({ name, size }) => [name, size]));
+      let total = 0;
+      for (const name of expected) {
+        const size = sizes.get(name);
+        if (!Number.isSafeInteger(size) || size < 0 || size > maxAssetBytes)
+          throw new Error(`Unexpected size for ${name}`);
+        total += size;
+      }
+      if (total > maxTotalBytes)
+        throw new Error("The draft assets exceed the total download limit");
+
       stage = "Download draft assets";
       const downloads = join(work, "downloads");
       await mkdir(downloads);
@@ -158,6 +175,9 @@ export async function verifyReleaseDraft(
         files.map(({ name }) => name),
         expected,
       );
+      for (const name of expected)
+        if ((await stat(join(downloads, name))).size !== sizes.get(name))
+          throw new Error(`Downloaded size differs for ${name}`);
       report(`PASS Downloaded all ${expected.length} assets`);
 
       stage = manifest;

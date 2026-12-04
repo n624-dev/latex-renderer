@@ -54,7 +54,13 @@ function fixture(tag = "v2.3.4-rc.1") {
   const gh = vi.fn((args: string[], work: string): string => {
     const [command, action] = args;
     if (command === "release" && action === "view")
-      return JSON.stringify(draft);
+      return JSON.stringify({
+        ...draft,
+        assets: draft.assets.map((asset) => ({
+          size: Buffer.byteLength(contents.get(asset.name) ?? ""),
+          ...asset,
+        })),
+      });
     if (command === "release" && action === "download") {
       const dir = args.at(-1);
       if (dir !== join(work, "downloads"))
@@ -230,6 +236,18 @@ describe("draft release verification", () => {
       expect(existsSync(work)).toBe(false);
     },
   );
+
+  it("refuses an oversized draft asset before downloading", async () => {
+    const f = fixture();
+    const first = f.draft.assets[0];
+    ok(first);
+    Object.assign(first, { size: 600 * 1024 * 1024 });
+    await expect(f.verify()).resolves.toBe(false);
+    expect(f.report).toHaveBeenCalledWith(
+      `FAIL Check draft asset sizes: Unexpected size for ${first.name}`,
+    );
+    expect(f.gh.mock.calls.some(([args]) => args[1] === "download")).toBe(false);
+  });
 
   it("reports checksum and provenance failures without skipping the other assets", async () => {
     const f = fixture();
