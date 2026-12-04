@@ -4,33 +4,82 @@ import { createServer } from "node:net";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
+import { isAddressInUse } from "./preview-port-conflict.mjs";
 import { stopPreview } from "./stop-preview.mjs";
 
 const host = "127.0.0.1";
-const port = await availablePort();
-const baseUrl = `http://${host}:${port}`;
-let output = "";
+const maxAttempts = 5;
 
-const worker = spawn(
-  "wrangler",
-  ["dev", "--local", "--ip", host, "--port", String(port)],
-  {
-    cwd: new URL(".", import.meta.url),
-    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-    stdio: ["ignore", "pipe", "pipe"],
-  },
-);
-worker.stdout.setEncoding("utf8");
-worker.stderr.setEncoding("utf8");
-for (const stream of [worker.stdout, worker.stderr]) {
-  stream.on("data", (chunk) => {
-    output = `${output}${chunk}`.slice(-12_000);
-  });
+for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  if (await checkPreview(attempt < maxAttempts)) break;
 }
-const exited = new Promise((resolve) => worker.once("exit", resolve));
 
-try {
-  await waitUntilReady();
+async function checkPreview(allowRetry) {
+  const port = await availablePort();
+  const baseUrl = `http://${host}:${port}`;
+  let output = "";
+  let listening = false;
+
+  const worker = spawn(
+    "wrangler",
+    ["dev", "--local", "--ip", host, "--port", String(port)],
+    {
+      cwd: new URL(".", import.meta.url),
+      env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
+    },
+  );
+  // Wait for Wrangler to claim the port before probing it over HTTP.
+  worker.on("message", (message) => {
+    if (typeof message !== "string") return;
+    const ready = JSON.parse(message);
+    if (ready.event === "DEV_SERVER_READY" && ready.port === port) {
+      listening = true;
+    }
+  });
+  for (const stream of [worker.stdout, worker.stderr]) {
+    stream.setEncoding("utf8");
+    stream.on("data", (chunk) => {
+      output = `${output}${chunk}`.slice(-12_000);
+    });
+  }
+  const exited = new Promise((resolve) => worker.once("exit", resolve));
+  const closed = new Promise((resolve) => worker.once("close", resolve));
+
+  try {
+    if (!(await waitUntilReady())) {
+      await closed; // The final diagnostic can arrive after the exit event.
+      if (allowRetry && isAddressInUse(output)) return false;
+      throw new Error(`Wrangler preview exited early:\n${output}`);
+    }
+    await assertPreview(baseUrl);
+    return true;
+  } finally {
+    await stopPreview(worker, exited);
+  }
+
+  async function waitUntilReady() {
+    for (let attempt = 0; ; attempt += 1) {
+      if (worker.exitCode !== null || worker.signalCode !== null) return false;
+      if (attempt === 80) {
+        throw new Error(`Wrangler preview did not become ready:\n${output}`);
+      }
+      if (listening) {
+        try {
+          const response = await globalThis.fetch(`${baseUrl}/`, {
+            redirect: "manual",
+          });
+          if (response.status === 200) return true;
+        } catch {
+          // Wrangler is still starting.
+        }
+      }
+      await delay(250);
+    }
+  }
+}
+
+async function assertPreview(baseUrl) {
   await assertAsset("/", 200, "text/html", "Convert LaTeX to PDF");
   await assertAsset("/ja/", 200, "text/html", "LaTeXをPDFに変換");
   await assertAsset("/docs/", 200, "text/html", "最短でPDFを作る");
@@ -83,8 +132,27 @@ try {
   globalThis.console.log(
     `Local Workers Static Assets preview passed at ${baseUrl}.`,
   );
-} finally {
-  await stopPreview(worker, exited);
+
+  async function assertAsset(path, status, contentType, expectedText) {
+    const response = await globalThis.fetch(`${baseUrl}${path}`, {
+      redirect: "manual",
+    });
+    if (response.status !== status) {
+      throw new Error(
+        `Preview ${path} returned ${response.status}, expected ${status}`,
+      );
+    }
+    assertWorkerMarker(response, path);
+    if (!response.headers.get("content-type")?.startsWith(contentType)) {
+      throw new Error(`Preview ${path} has an unexpected Content-Type`);
+    }
+    if (
+      expectedText !== undefined &&
+      !(await response.text()).includes(expectedText)
+    ) {
+      throw new Error(`Preview ${path} is missing expected content`);
+    }
+  }
 }
 
 async function availablePort() {
@@ -102,45 +170,6 @@ async function availablePort() {
     server.close((error) => (error ? reject(error) : resolve())),
   );
   return address.port;
-}
-
-async function waitUntilReady() {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    if (worker.exitCode !== null) {
-      throw new Error(`Wrangler preview exited early:\n${output}`);
-    }
-    try {
-      const response = await globalThis.fetch(`${baseUrl}/`, {
-        redirect: "manual",
-      });
-      if (response.status === 200) return;
-    } catch {
-      // Wrangler is still starting.
-    }
-    await delay(250);
-  }
-  throw new Error(`Wrangler preview did not become ready:\n${output}`);
-}
-
-async function assertAsset(path, status, contentType, expectedText) {
-  const response = await globalThis.fetch(`${baseUrl}${path}`, {
-    redirect: "manual",
-  });
-  if (response.status !== status) {
-    throw new Error(
-      `Preview ${path} returned ${response.status}, expected ${status}`,
-    );
-  }
-  assertWorkerMarker(response, path);
-  if (!response.headers.get("content-type")?.startsWith(contentType)) {
-    throw new Error(`Preview ${path} has an unexpected Content-Type`);
-  }
-  if (
-    expectedText !== undefined &&
-    !(await response.text()).includes(expectedText)
-  ) {
-    throw new Error(`Preview ${path} is missing expected content`);
-  }
 }
 
 function assertWorkerMarker(response, path) {
