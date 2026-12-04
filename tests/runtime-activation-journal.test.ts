@@ -4,6 +4,8 @@ import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 import { parseEnv } from "node:util";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
+import { baseRepository } from "../deploy/scripts/ghcr-base-publication.mjs";
+import { advisoryPolicy, affectedImageWarning, evaluateAdvisories } from "../deploy/scripts/security-advisories.mjs";
 import {
   activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
 } from "../deploy/scripts/manager-demand.mjs";
@@ -19,6 +21,7 @@ const functions = [
   "recoverInterruptedOperation", "finishOperationFailed", "readInventorySnapshot",
   "writeInventory", "restoreInventory", "verifyRendererConsumers",
   "restoreInterruptedActivation", "restoreActivation", "activateAndPersistState",
+  "recordedBase", "unresolvedAdvisoryApplicability", "setUnresolvedAdvisoryApplicability", "nextSecurityRetry",
   "activateRuntimeState", "activationCommitted",
   "httpError", "setCountryOverride",
 ].map((name) => {
@@ -135,6 +138,9 @@ function fixture() {
     })()`, {
       startupRebuild: false,
       coldRestore: false,
+      bootstrapInitialRuntime: false,
+      imageRepository: baseRepository,
+      baseRepository, advisoryPolicy, affectedImageWarning, evaluateAdvisories,
       emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
       activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
       readManagerRecord: (path: string) => JSON.parse(read(path)) as unknown,

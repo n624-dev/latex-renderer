@@ -30,6 +30,7 @@ type Image = {
 type Runtime = {
   runtimeImageId: string;
   baseImageId: string;
+  baseRef?: string;
   baseDigest: string;
   runtimeBuildProof?: RuntimeBuildProof;
   baseRepoDigests?: string[];
@@ -157,6 +158,7 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
       (row) => row?.runtimeImageId === original.id && row.baseImageId === original.baseId,
     );
     const { affected, unresolved } = evaluateAdvisories(catalog, {
+      ref: recorded?.baseRef,
       imageId: original.baseId,
       digest: recorded?.baseDigest,
       digests: [...original.digests, ...(recorded?.baseRepoDigests ?? [])],
@@ -179,7 +181,7 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
         })) {
       const replacement = await runtimeBase(current.runtimeImageId);
       const base = {
-        ...replacement, imageId: replacement.baseId, digest: current.baseDigest,
+        ...replacement, ref: current.baseRef, imageId: replacement.baseId, digest: current.baseDigest,
         nativeDigests: current.baseNativeDigests,
       };
       const replacementScope = evaluateAdvisories(catalog, base);

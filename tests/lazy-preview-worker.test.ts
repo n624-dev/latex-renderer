@@ -86,6 +86,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
     "missing checkpoint", "unconfirmed checkpoint", "stale checkpoint", "checkpoint changed during inspection",
     "revoked checkpoint after new head download fails", "unresolved snapshot range",
     "unresolved range alongside digest match", "verified recorded snapshot date",
+    "verified replacement for a locally built Base",
   ] as const)(
     "checks the document's pinned Runtime before starting conversion with %s evidence",
     async (kind) => {
@@ -98,6 +99,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const cleanedIndex = kind === "cleaned index ID with verified replacement" ||
           kind === "cleaned index ID without replacement";
         const pinnedBase = cleanedIndex ? affectedIndex : digest("2");
+        const locallyBuilt = kind === "verified replacement for a locally built Base";
         const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
         f.config.image = current;
         f.config.imageManagerStatePath = join(f.root, "image-manager-state.json");
@@ -124,6 +126,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const affectedOnly = { id, cves, affected, publishedAt, expiresAt };
         const advisories = kind === "affected-only with separate signed fix"
           ? [affectedOnly, { ...advisory, id: "LR-SEPARATE-FIX", affected: { digests: [digest("8")] } }]
+          : locallyBuilt ? [advisory, { ...affectedOnly, id: "LR-UNRELATED", affected: { digests: [digest("8")] } }]
           : kind === "unresolved snapshot range" ? [rangeAdvisory]
           : kind === "unresolved range alongside digest match" || kind === "verified recorded snapshot date"
             ? [advisory, rangeAdvisory] : [advisory];
@@ -131,13 +134,16 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const state = {
           current: {
             runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
+            baseNativeDigests: [digest("b"), currentBase],
             ...(kind === "missing build proof" ? {} : { runtimeBuildProof: {
               ...(kind === "legacy build proof" ? {} : { version: 1 }),
               runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
             } }),
           },
-          ...(kind === "verified recorded snapshot date" ? { previous: {
-            runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: pinnedDigest,
+          ...(kind === "verified recorded snapshot date" || kind === "unaffected" || locallyBuilt ? { previous: {
+            runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: locallyBuilt ? pinnedBase : pinnedDigest,
+            baseRef: locallyBuilt ? pinnedBase : `${repo}@${pinnedDigest}`,
+            baseNativeDigests: locallyBuilt ? [pinnedBase] : [digest("c"), pinnedBase],
             snapshotDate: "2026-10-31",
           } } : {}),
           securityCatalog: {
@@ -159,7 +165,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           } },
         });
         const base = (Id: string, registryDigest: string) => ({
-          Id, RepoDigests: [`${repo}@${registryDigest}`],
+          Id, RepoDigests: locallyBuilt && Id === pinnedBase ? [] : [`${repo}@${registryDigest}`],
           Config: { Labels: {
             "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
             ...(Id === currentBase ? {
@@ -176,7 +182,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const fallback = kind === "replacement conversion failure";
         const lost = kind === "replacement loses lease";
         const replaced = fallback || lost || kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
-          kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date";
+          kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date" || locallyBuilt;
         const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
           const reference = args.at(-1) ?? "";
           if ((cleanedIndex || kind === "verified replacement after Base cleanup") && reference === pinnedBase)

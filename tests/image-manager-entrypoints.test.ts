@@ -74,7 +74,7 @@ type DowngradePause = {
 
 type ManagerRequest = (path: string, body?: object) => Promise<Response>;
 
-async function fixture(store: "overlay2" | "containerd" = "overlay2") {
+async function fixture(store: "overlay2" | "containerd" | "native-manifest" = "overlay2") {
   const root = await mkdtemp(join(tmpdir(), "manager-entrypoints-"));
   stateFiles.push(root);
   const stateRoot = join(root, "manager");
@@ -86,7 +86,7 @@ async function fixture(store: "overlay2" | "containerd" = "overlay2") {
   for (const directory of [stateRoot, tmp]) await mkdir(directory);
   const fingerprint = await rendererRuntimeFingerprint(join(repo, "renderer"));
   const pastFingerprint = "f".repeat(64);
-  const fixedBaseId = store === "containerd" ? digest : knownBase;
+  const fixedBaseId = store === "native-manifest" ? nativeDigest ?? "" : store === "containerd" ? digest : knownBase;
   const runtime = (id: string, baseId: string, rendererFingerprint: string) => ({
     Id: id,
     RootFS: { Layers: [baseId, id] },
@@ -129,10 +129,10 @@ async function fixture(store: "overlay2" | "containerd" = "overlay2") {
     });
     expect(exported.status, exported.stderr).toBe(0);
   }
-  if (store === "containerd") await exportBase();
+  if (store !== "overlay2") await exportBase();
   await writeFile(join(root, "images.json"), JSON.stringify({
     bases: [base(fixedBaseId, digest), base(oldBase, affectedDigest)], languages,
-    containerd: store === "containerd",
+    containerd: store !== "overlay2",
     manifests,
     runtimes: [
       runtime(built, fixedBaseId, fingerprint),
@@ -794,7 +794,7 @@ it("defers direct reconciliation of a legacy Runtime and retries with the saved 
   expect((await f.state()).pendingReconciliation).toBeUndefined();
 });
 
-it("reconciles an unidentified legacy Runtime only when a candidate covers every unresolved CVE", async () => {
+it.each([false, true])("reconciles a legacy Runtime only with full signed coverage (latest affected: %s)", async (latestAffected) => {
   const f = await fixture();
   await writeFile(f.envPath, `RENDERER_IMAGE=${legacy}\n`);
   await writeFile(f.statePath, JSON.stringify({
@@ -803,7 +803,7 @@ it("reconciles an unidentified legacy Runtime only when a candidate covers every
   }));
   const deployment = f.restoreRuntime("--cold", "--defer-rebuild", "--reconcile-legacy");
   expect(deployment.status, deployment.stderr).toBe(0);
-  await publishAvailableFix(f);
+  await publishAvailableFix(f, latestAffected);
   const publication = join(f.root, "publication.json");
   const signed = JSON.parse(await readFile(publication, "utf8")) as { commit: string; catalog: AdvisoryCatalog };
   const notice = {
@@ -814,7 +814,8 @@ it("reconciles an unidentified legacy Runtime only when a candidate covers every
   await writeFile(publication, JSON.stringify(signed));
   await f.service(async (request) => {
     const withheld = await operation(request, "refresh", { scheduled: true });
-    expect(withheld.error).toContain("Reconciliation candidate lacks signed evidence for the required CVEs");
+    expect(withheld.error).toContain(latestAffected ? "Target Base is affected by signed advisories"
+      : "Reconciliation candidate lacks signed evidence for the required CVEs");
     expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${legacy}\n`);
     expect((await f.state()).pendingReconciliation).toBeDefined();
     const retryAt = (await f.state()).securityRetry?.retryAt;
@@ -835,7 +836,7 @@ it("reconciles an unidentified legacy Runtime only when a candidate covers every
     const state = await conform("GET /tex-environment/state", await request("/v1/state"), 200);
     expect(state).toMatchObject({
       current: { runtimeImageId: built, securityUpdate: { cves: [...f.entry.cves, ...notice.cves] } },
-      desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true },
+      desired: { selector, normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
     });
     expect(state).not.toHaveProperty("unresolvedAdvisoryApplicability");
   });
@@ -847,6 +848,10 @@ it("reconciles an unidentified legacy Runtime only when a candidate covers every
 it("admits only current advisory evidence and preserves an admitted warning until a valid withdrawal", async () => {
   const f = await fixture();
   await configureColdRuntime(f);
+  const installed = await f.state();
+  await writeFile(f.statePath, JSON.stringify({
+    ...installed, current: { ...installed.current, baseNativeDigests: [image("c"), oldBase] },
+  }));
   const now = Date.now();
   const time = (seconds: number) => new Date(now + seconds * 1000).toISOString();
   const { id, cves, affected } = f.entry;
@@ -934,8 +939,8 @@ it("recovers an established warning from a pre-expiry operation during migration
   expect((await f.state()).securityCatalog?.admittedAdvisoryIds).toEqual([id]);
 });
 
-it("retains a manifest-only applicability warning across an unavailable checkpoint until config verification", async () => {
-  const f = await fixture("containerd");
+it.each(["containerd", "native-manifest"] as const)("retains an applicability warning on %s until config verification", async (store) => {
+  const f = await fixture(store);
   const native = nativeManifests.find(({ descriptor }) => descriptor.platform.architecture === arch);
   if (!native) throw new Error("Missing fixture platform");
   const recompressedManifest = hash(JSON.stringify({ ...JSON.parse(native.bytes) as object, layers: [image("e")] }));
@@ -952,11 +957,11 @@ it("retains a manifest-only applicability warning across an unavailable checkpoi
   await writeFile(publication, JSON.stringify(signed));
   await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
   await writeFile(f.statePath, JSON.stringify({
-    current: { ...current, baseImageId: digest },
+    current: { ...current, baseImageId: store === "native-manifest" ? native.descriptor.digest : digest },
     desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
   }));
   await writeFile(join(f.root, "registry-metadata-removed"), "");
-  await writeFile(join(f.root, "native-image-inspect"), "");
+  if (store === "containerd") await writeFile(join(f.root, "native-image-inspect"), "");
   await rm(join(f.root, "base.tar"));
   const unresolved = { runtimeImageId: built, advisoryIds: [id], cves, retryAt: expect.any(String) as string };
   await f.service(async (request) => {
@@ -967,7 +972,8 @@ it("retains a manifest-only applicability warning across an unavailable checkpoi
       updatePolicy: { lastSecurityCheckStatus: "base-unidentified" },
     });
   });
-  expect((await f.state()).current).toMatchObject({ baseNativeDigests: [native.descriptor.digest] });
+  if (store === "containerd")
+    expect((await f.state()).current).toMatchObject({ baseNativeDigests: [native.descriptor.digest] });
   await writeFile(publication, JSON.stringify({ ...signed, unavailable: true }));
   await f.service(async (request) => {
     const failed = await operation(request, "refresh");
@@ -988,6 +994,57 @@ it("retains a manifest-only applicability warning across an unavailable checkpoi
   });
   expect((await f.state()).current).toMatchObject({ baseNativeDigests: [native.descriptor.digest, native.config] });
   expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
+});
+
+it("carries unresolved applicability and schedules a retry when an override changes languages on the same Base", async () => {
+  const f = await fixture("containerd");
+  const imagesPath = join(f.root, "images.json");
+  const images = JSON.parse(await readFile(imagesPath, "utf8")) as {
+    runtimes: { Id: string; RootFS: { Layers: string[] } }[];
+  };
+  const original = images.runtimes.find((runtime) => runtime.Id === built);
+  if (!original) throw new Error("Missing active Runtime fixture");
+  const target = image("a");
+  images.runtimes.unshift({ ...original, Id: target, RootFS: { Layers: [digest, target] } });
+  await writeFile(imagesPath, JSON.stringify(images));
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    current: { ...current, baseImageId: digest },
+    desired: { selector, languages, normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true },
+  }));
+  await writeFile(join(f.root, "registry-metadata-removed"), "");
+  const publication = join(f.root, "publication.json");
+  const { id, cves, affected, publishedAt, expiresAt } = f.entry;
+  const signed = {
+    commit: "b".repeat(40),
+    catalog: {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt,
+      advisories: [{ id, cves, affected, publishedAt, expiresAt }],
+      platformDigests: { [affectedDigest]: [oldBase] },
+    },
+  };
+  await writeFile(publication, JSON.stringify(signed));
+  const nextLanguages = languages.slice(0, 1);
+  await f.service(async (request) => {
+    const refresh = await operation(request, "refresh");
+    expect(refresh.log).toContain("Cannot verify advisory applicability");
+  });
+  const retry = (await f.state()).securityRetry;
+  expect(retry).toBeDefined();
+  await f.service(async (request) => {
+    const applied = await operation(request, "apply", { selector, languages: nextLanguages, overrideSecurityUpdate: true });
+    expect(applied.status, applied.log).toBe("succeeded");
+    expect(applied).toMatchObject({ securityOverride: { targetRuntimeImageId: target, unresolvedAdvisoryIds: [id] } });
+    expect(await conform("GET /tex-environment/state", await request("/v1/state"), 200)).toMatchObject({
+      current: { runtimeImageId: target, baseDigest: digest, languages: nextLanguages },
+      unresolvedAdvisoryApplicability: { advisoryIds: [id], cves, retryAt: expect.any(String) as string },
+    });
+  });
+  expect(await f.state()).toMatchObject({
+    unresolvedAdvisoryApplicability: { runtimeImageId: target },
+    securityRetry: retry,
+  });
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${target}\n`);
 });
 
 it.each([true, false])("retries platform-specific applicability and retains the native Base after pruning (affected: %s)", async (affected) => {
@@ -1222,6 +1279,56 @@ it("retains newly signed CVE coverage after Base pruning and fences a normal suc
   expect(await readFile(f.envPath, "utf8")).toContain(`RENDERER_IMAGE=${oldFixed}\n`);
 });
 
+it("fences a normal successor when CI signs the active Base after an ordinary Runtime build", async () => {
+  const f = await fixture();
+  const latest = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: oldBase } });
+  const successor = hash(latest);
+  const imagesPath = join(f.root, "images.json");
+  const images = JSON.parse(await readFile(imagesPath, "utf8")) as {
+    manifests: Record<string, string>;
+    bases: { Id: string; RepoDigests: string[] }[];
+  };
+  const nextBase = images.bases.find((base) => base.Id === oldBase);
+  if (!nextBase) throw new Error("Missing successor Base fixture");
+  nextBase.RepoDigests = [`${project}@${successor}`];
+  Object.assign(images.manifests, { latest, [successor]: latest });
+  await writeFile(imagesPath, JSON.stringify(images));
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    current, desired: { selector, normalAutoUpdateMode: "daily", securityAutoUpdateEnabled: true, languages },
+  }));
+  const { id, cves, publishedAt, expiresAt } = f.entry;
+  await writeFile(join(f.root, "publication.json"), JSON.stringify({
+    commit: "b".repeat(40),
+    catalog: {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt,
+      advisories: [{
+        id, cves, publishedAt, expiresAt, fixedDigest: digest,
+        affected: { snapshotRange: { from: "2026-11-01", through: "2026-11-29" } },
+      }],
+      platformDigests: { [digest]: nativeManifests.flatMap(({ config, descriptor }) => [config, descriptor.digest]) },
+    },
+  }));
+  await f.service(async (request) => {
+    const refresh = await operation(request, "refresh");
+    expect(refresh.status, refresh.log).toBe("succeeded");
+    expect(refresh.log).toContain("Keeping the active Base because latest lacks signed evidence for the installed CVEs");
+    const publicState = await conform("GET /tex-environment/state", await request("/v1/state"), 200);
+    expect(publicState).toMatchObject({ current: { runtimeImageId: built } });
+    expect(publicState).not.toHaveProperty("current.securityUpdate");
+  });
+  expect((await f.state()).current).toMatchObject({ securityUpdate: { fixedDigest: digest, cves } });
+  expect((await f.state()).current).not.toHaveProperty("runtimeBuildProof");
+  await writeFile(join(f.root, "unavailable-base"), knownBase);
+  await f.service(async (request) => {
+    const refresh = await operation(request, "refresh");
+    expect(refresh.status, refresh.log).toBe("succeeded");
+    expect(refresh.log).toContain("latest lacks signed evidence");
+  });
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
+  await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it.each(["overlay2", "containerd"] as const)("rebuilds an installed fix on %s after GHCR removes its manifests", async (store) => {
   const f = await fixture(store);
   const { saved, proof } = await installOldFixedRuntime(f);
@@ -1382,7 +1489,8 @@ it("isolates privileged Docker clients and does not issue or credit proof for an
   await f.service(async (request) => {
     const result = await operation(request, "refresh");
     expect(result.status, result.log).toBe("succeeded");
-    expect((await f.state()).current).not.toHaveProperty("securityUpdate");
+    const publicState = await conform("GET /tex-environment/state", await request("/v1/state"), 200);
+    expect(publicState).not.toHaveProperty("current.securityUpdate");
     expect(await readFile(join(f.root, "build-modes"), "utf8")).toBe("default\n");
   });
 });

@@ -189,10 +189,9 @@ export function applicableAdvisories(catalog, base, knownOnly = false, now = Dat
 
 export function needsNativeBaseIdentity(base) {
   if (!matches(digestPattern, base.imageId) || base.nativeDigests?.length === 2) return false;
+  // A registry image ID may be an index, a native manifest, or a config.
   // Locally built Bases have a config ID and no registry manifest.
-  if (base.ref === base.imageId && base.nativeDigests?.[0] === base.imageId) return false;
-  return Boolean(base.nativeDigests?.length) || (!base.digest && !base.digests?.length) ||
-    base.imageId === base.digest || (base.digests ?? []).includes(base.imageId);
+  return !(base.ref === base.imageId && base.nativeDigests?.[0] === base.imageId);
 }
 
 export function evaluateAdvisories(catalog, base, now = Date.now()) {

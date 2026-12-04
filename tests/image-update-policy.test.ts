@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
-import { admitAdvisoryEntries, affectedImageWarning, advisoryIsFresh, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, effectiveAdvisories, evaluateAdvisories, hasFreshAdvisoryCheckpoint, matchesAdvisoryBase } from "../deploy/scripts/security-advisories.mjs";
+import { admitAdvisoryEntries, affectedImageWarning, advisoryIsFresh, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, effectiveAdvisories, evaluateAdvisories, hasFreshAdvisoryCheckpoint, matchesAdvisoryBase, needsNativeBaseIdentity } from "../deploy/scripts/security-advisories.mjs";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
 import { hasTrustedRuntimeBuildProof, snapshotDateFromRepository, type RuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
 import { activationJournalRecord, restoreActivationJournalRecord } from "../deploy/scripts/manager-demand.mjs";
@@ -53,6 +53,7 @@ const declarations = [
     "targetAdvisories",
     "runningAffectedImage",
     "unresolvedAdvisoryApplicability",
+    "setUnresolvedAdvisoryApplicability",
     "auditAffectedRuntime",
     "auditTargetFix",
     "gateTarget",
@@ -69,6 +70,7 @@ const declarations = [
     "confirmSecurityActivation",
     "applySignedFix",
     "scheduleAffectedRuntimeRetry",
+    "nextSecurityRetry",
     "refreshSecurityUpdate",
     "refreshAutomaticUpdates",
     "assertPublicRegistryResponse",
@@ -338,7 +340,14 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       coldRestore: false,
       bootstrapInitialRuntime: false,
       readdir: () => [],
-      resolveNativeBaseIdentity() {},
+      resolveNativeBaseIdentity(
+        base: Parameters<typeof needsNativeBaseIdentity>[0],
+        catalog?: Parameters<typeof evaluateAdvisories>[0],
+      ) {
+        if (base.imageId && needsNativeBaseIdentity(base) &&
+            (!catalog || evaluateAdvisories(catalog, base, Clock.now()).unresolved.some((entry) => entry.affected.digests)))
+          base.nativeDigests = [`sha256:${"b".repeat(64)}`, base.imageId];
+      },
       withPrivilegedDocker: (task: (env: NodeJS.ProcessEnv) => Promise<void>) => task({}),
       verifyFixBase() {},
       activationJournalRecord, restoreActivationJournalRecord, hasTrustedRuntimeBuildProof,

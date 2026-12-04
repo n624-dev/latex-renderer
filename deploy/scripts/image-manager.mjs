@@ -1181,6 +1181,8 @@ async function inspectBase(ref) {
     digest,
     digests: aliases.length ? aliases : undefined,
     ...(matchingDigest ? {} : { nativeDigests: [info.Id] }),
+    os: info.Os,
+    architecture: info.Architecture,
     repository,
     snapshotDate: snapshotDateFromRepository(repository),
   };
@@ -1820,9 +1822,14 @@ async function activateAndPersistState(
   confirmActivation,
 ) {
   nextState.current.activationOperationId = op.id;
-  if (nextState.unresolvedAdvisoryApplicability &&
-      nextState.unresolvedAdvisoryApplicability.runtimeImageId !== imageId) {
-    delete nextState.unresolvedAdvisoryApplicability;
+  const hadUnresolved = Boolean(unresolvedAdvisoryApplicability(previousState));
+  const catalog = imageRepository === baseRepository ? advisoryPolicy(state.securityCatalog) : undefined;
+  const { unresolved } = evaluateAdvisories(catalog, recordedBase(nextState.current));
+  setUnresolvedAdvisoryApplicability(nextState, unresolved);
+  if (unresolved.length && nextState.desired.securityAutoUpdateEnabled === true) {
+    if (!nextState.securityRetry || nextState.securityRetry.baseDigest !== nextState.current.baseDigest)
+      nextState.securityRetry = nextSecurityRetry(nextState);
+  } else if (hadUnresolved) {
     delete nextState.securityRetry;
   }
   if (op.securityUpdate) {
@@ -1992,7 +1999,7 @@ async function applyRuntime(
     op, state.securityCatalog, base, state.current?.baseDigest, securityUpdate,
   );
   const runtime = await acquireRuntime(op, base, languages, Boolean(securityUpdate));
-  if (base.ref.startsWith(`${baseRepository}@`))
+  if (!securityUpdate && base.ref.startsWith(`${baseRepository}@`))
     await resolveNativeBaseIdentity(base);
   const engineCapabilities = await validateRuntime(op, runtime.ref);
   const inventory = await collectInventory(runtime.ref, engineCapabilities);
@@ -2046,8 +2053,10 @@ async function applyRuntime(
         await verifyCurrentSecurityBase(previousState.current);
         await confirmSecurityActivation(requiredCoverage.checkpoint, coverage);
       }
-      await gateTarget(op, { ...base, runtimeImageId: runtime.imageId }, overrideSecurityUpdate,
-        !confirmActivation && !coverage);
+      await gateTarget(op, { ...base, runtimeImageId: runtime.imageId }, overrideSecurityUpdate, {
+        reconfirm: !confirmActivation && !coverage,
+        resolveIdentity: false,
+      });
     },
   );
 }
@@ -2184,7 +2193,10 @@ async function rollback(op, overrideSecurityUpdate) {
     "Runtime rollback",
     async () => {
       await confirmActivation?.();
-      await gateTarget(op, { ...targetIdentity, runtimeImageId: imageId }, overrideSecurityUpdate, !confirmActivation);
+      await gateTarget(op, { ...targetIdentity, runtimeImageId: imageId }, overrideSecurityUpdate, {
+        reconfirm: !confirmActivation,
+        resolveIdentity: false,
+      });
     },
   );
 }
@@ -2369,6 +2381,18 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
       if (!overrideSecurityUpdate) throw error;
       await revokeCheckpoint();
       await appendLog(op, `Initial advisory verification failed: ${error.message}\n`);
+    }
+  }
+
+  if (requiredCoverage && current?.legacy) {
+    const catalog = advisoryPolicy(requiredCoverage.checkpoint);
+    const digests = [...new Set(effectiveAdvisories(catalog).map((entry) => entry.fixedDigest))]
+      .filter((digest) => digest && signedFixEntries(catalog, { digest }, requiredCoverage.cves).length);
+    if (digests.length === 1) {
+      const base = await pullOrRebuildBase(op, { mode: "digest", value: digests[0] }, false);
+      return applyRuntime(op, {
+        selector, languages, updateReason: "reconcile", requiredCoverage,
+      }, base);
     }
   }
 
@@ -2573,6 +2597,19 @@ function unresolvedAdvisoryApplicability(value = state) {
   return warning?.runtimeImageId === value.current?.runtimeImageId ? warning : undefined;
 }
 
+function setUnresolvedAdvisoryApplicability(value, entries) {
+  const warning = affectedImageWarning(entries);
+  if (warning) {
+    value.unresolvedAdvisoryApplicability = {
+      ...warning,
+      message: "Cannot verify advisory applicability for the configured Runtime",
+      runtimeImageId: value.current.runtimeImageId,
+    };
+  } else {
+    delete value.unresolvedAdvisoryApplicability;
+  }
+}
+
 async function auditAffectedRuntime(op) {
   const warning = runningAffectedImage();
   if (!warning || op.runningAffectedImage?.runtimeImageId === state.current.runtimeImageId) return;
@@ -2581,10 +2618,10 @@ async function auditAffectedRuntime(op) {
   await appendLog(op, `WARNING: ${warning.message} (${[...warning.advisoryIds, ...warning.cves].join(", ")}).\n`);
 }
 
-async function gateTarget(op, base, overrideSecurityUpdate, reconfirm = false) {
+async function gateTarget(op, base, overrideSecurityUpdate, { reconfirm = false, resolveIdentity = true } = {}) {
   const checkpoint = state.securityCatalog;
   const catalog = imageRepository === baseRepository ? advisoryPolicy(checkpoint) : undefined;
-  if (catalog) await resolveNativeBaseIdentity(base, catalog);
+  if (catalog && resolveIdentity) await resolveNativeBaseIdentity(base, catalog);
   const securityEnabled = bootstrapInitialRuntime || state.desired.securityAutoUpdateEnabled === true;
   let checkpointRequired = securityEnabled &&
     (imageRepository !== baseRepository || !hasFreshAdvisoryCheckpoint(checkpoint));
@@ -2664,18 +2701,30 @@ async function localNativeManifest(ref, indexDigest, arch, env) {
 async function resolveNativeBaseIdentity(base, catalog = null) {
   if (!needsNativeBaseIdentity(base) ||
       (catalog && !evaluateAdvisories(catalog, base).unresolved.some((entry) => entry.affected.digests))) return;
-  const parent = base.imageId;
+  const parent = base.ref === `${baseRepository}@${base.digest}` ? base.digest : base.imageId;
   const arch = process.arch === "x64" ? "amd64" : process.arch;
   if (!["amd64", "arm64"].includes(arch)) return;
   const ref = `${baseRepository}@${parent}`;
   // The immutable parent and host platform select exactly one native manifest.
   // Registry metadata can still identify it after Docker has pruned the Base.
-  const native = await nativeBaseIdentities(parent, arch, publicBaseRegistry()).catch(() => null);
-  const manifest = native?.manifest ?? base.nativeDigests?.[0] ??
-    await localNativeManifest(ref, parent, arch).catch(() => null);
+  const registry = publicBaseRegistry();
+  const native = await nativeBaseIdentities(parent, arch, registry).catch(() => null);
+  if (native && [parent, native.manifest, native.config].includes(base.imageId)) {
+    base.nativeDigests = [native.manifest, native.config];
+    if (!base.digest) {
+      base.ref = ref;
+      base.digest = parent;
+    }
+    return;
+  }
+  const hostImage = base.os === "linux" && base.architecture === arch;
+  const manifest = base.nativeDigests?.[0] ??
+    (base.imageId === parent
+      ? await localNativeManifest(ref, parent, arch).catch(() => null)
+      : hostImage ? base.imageId : null);
   if (!manifest) return;
   const bindings = (catalog ?? advisoryPolicy(state.securityCatalog))?.platformDigests?.[manifest];
-  let config = native?.config ?? (bindings?.length === 1 ? bindings[0] : null);
+  let config = bindings?.length === 1 ? bindings[0] : null;
   if (!config && !base.localMissing && catalog) {
     // Docker's manifest summary omits the config. Verify the original
     // manifest bytes before using the config digest they name.
@@ -2689,7 +2738,9 @@ async function resolveNativeBaseIdentity(base, catalog = null) {
       config = verified?.config;
     }
   }
-  base.nativeDigests = config ? [manifest, config] : [manifest];
+  if (config) base.nativeDigests = [manifest, config];
+  else if (base.imageId === parent) base.nativeDigests = [manifest];
+  else return;
   if (!base.digest) {
     base.ref = ref;
     base.digest = parent;
@@ -2783,18 +2834,16 @@ async function verifyFixBase(op, base, env) {
 
 async function rememberCurrentFix(op, activeBase) {
   const current = state.current;
-  if (!current) return;
+  if (!current || !state.securityCatalog || imageRepository !== baseRepository) return;
   const base = activeBase ?? recordedBase(current);
-  if (!hasTrustedRuntimeBuildProof(current, base)) return;
-  const securityUpdate = securityEvidence(op, state.securityCatalog, base,
+  if (!base.digest || securityEvidence(op, state.securityCatalog, base,
+      current.baseDigest, current.securityUpdate) === current.securityUpdate) return;
+  const verifiedBase = activeBase ?? await verifyCurrentSecurityBase(current);
+  const securityUpdate = securityEvidence(op, state.securityCatalog, verifiedBase,
     current.baseDigest, current.securityUpdate);
   if (securityUpdate === current.securityUpdate) return;
-  const verifiedBase = activeBase ?? await verifyCurrentSecurityBase(current);
-  if (!hasTrustedRuntimeBuildProof(current, verifiedBase)) return;
-  // The protected build record binds the verified running Runtime to the
-  // exact Base even after Docker removes the Base image.
-  if (!verifiedBase.localMissing)
-    await withPrivilegedDocker((env) => verifyFixBase(op, verifiedBase, env));
+  // Retain the Base's signed CVE requirements even if the Runtime was built
+  // before the fix was signed. Installed coverage still requires build proof.
   op.activeSecurityUpdate = securityUpdate;
   await saveOperation(op);
   const next = {
@@ -2930,15 +2979,19 @@ async function refreshAdvisoryCheckpoint() {
   return checkpoint;
 }
 
-async function scheduleAffectedRuntimeRetry(op) {
-  const baseDigest = state.current.baseDigest;
-  const previous = state.securityRetry;
-  const attempts = previous?.baseDigest === baseDigest ? Math.min(previous.attempts + 1, 3) : 1;
+function nextSecurityRetry(value) {
+  const baseDigest = value.current.baseDigest;
+  const previous = value.securityRetry;
+  const attempts = previous && previous.baseDigest === baseDigest ? Math.min(previous.attempts + 1, 3) : 1;
   const retryAt = new Date(Date.now() + 3_600_000 * 2 ** (attempts - 1)).toISOString();
-  state.securityRetry = { baseDigest, attempts, retryAt };
+  return { baseDigest, attempts, retryAt };
+}
+
+async function scheduleAffectedRuntimeRetry(op) {
+  state.securityRetry = nextSecurityRetry(state);
   await persistState();
   await auditAffectedRuntime(op);
-  await appendLog(op, `Next scheduled security retry is due at ${retryAt}.\n`);
+  await appendLog(op, `Next scheduled security retry is due at ${state.securityRetry.retryAt}.\n`);
 }
 
 async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
@@ -2967,18 +3020,13 @@ async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
     await rememberCurrentFix(op, activeBase);
     const { affected: applicable, unresolved } = evaluateAdvisories(catalog, activeBase);
     await auditAffectedRuntime(op);
+    setUnresolvedAdvisoryApplicability(state, unresolved);
     if (unresolved.length) {
-      state.unresolvedAdvisoryApplicability = {
-        ...affectedImageWarning(unresolved),
-        message: "Cannot verify advisory applicability for the configured Runtime",
-        runtimeImageId: current.runtimeImageId,
-      };
       await report("base-unidentified");
       await appendLog(op, `WARNING: ${state.unresolvedAdvisoryApplicability.message} (${unresolved.map((entry) => entry.id).join(", ")}).\n`);
       if (applyFixes) await scheduleAffectedRuntimeRetry(op);
       return applyFixes && state.pendingReconciliation ? checkpoint : null;
     }
-    delete state.unresolvedAdvisoryApplicability;
     if (!applicable.length) {
       delete state.securityRetry;
       if (!activeBase.imageId || !activeBase.digest) {
@@ -3719,7 +3767,7 @@ if (preparingInitialRuntime) {
       ];
       const fix = securityEvidence(op, checkpoint, base);
       const runtime = await acquireRuntime(op, base, languages, Boolean(fix));
-      if (base.ref?.startsWith(`${baseRepository}@`))
+      if (!fix && base.ref?.startsWith(`${baseRepository}@`))
         await resolveNativeBaseIdentity(base);
       const engineCapabilities = await validateRuntime(op, runtime.ref);
       await confirmSecurityActivation(checkpoint, fixes);
