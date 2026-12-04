@@ -578,19 +578,52 @@ export async function verifyRestoredOwnerLogin(
     signal: globalThis.AbortSignal.timeout(15_000),
   });
   assert.equal(response.status, 200, "Restored owner password login failed");
-  const login = await response.json();
+  const isOwner = (session) =>
+    session?.authenticated === true &&
+    session.authMode === "password" &&
+    session.user?.id === fixture.owner.id &&
+    session.user?.role === "owner";
   assert(
-    login.authenticated === true &&
-      login.authMode === "password" &&
-      login.user?.id === fixture.owner.id &&
-      login.user?.role === "owner",
+    isOwner(await response.json()),
     "Password login did not authenticate the restored owner",
   );
+  const cookies = response.headers
+    .getSetCookie()
+    .filter((cookie) => cookie.startsWith("__Host-latex_renderer_session="));
+  const [session, ...attributes] = (cookies[0] ?? "")
+    .split(";")
+    .map((part) => part.trim());
   assert(
-    response.headers.getSetCookie().some((cookie) =>
-      /^__Host-latex_renderer_session=[^;]+/.test(cookie),
-    ),
-    "Restored owner password login did not issue a session cookie",
+    cookies.length === 1 && /^__Host-latex_renderer_session=\S+$/.test(session),
+    "Restored owner password login did not issue a unique session cookie",
+  );
+  const settings = new Map(
+    attributes.map((attribute) => {
+      const [name, ...value] = attribute.split("=");
+      return [name.trim().toLowerCase(), value.join("=").trim()];
+    }),
+  );
+  assert(settings.has("secure"), "Restored session cookie lacks Secure");
+  assert(settings.has("httponly"), "Restored session cookie lacks HttpOnly");
+  assert(
+    settings.get("path") === "/",
+    "Restored session cookie must have Path=/",
+  );
+  assert(
+    settings.get("samesite")?.toLowerCase() === "lax",
+    "Restored session cookie must have SameSite=Lax",
+  );
+  assert(!settings.has("domain"), "Restored session cookie must be host-only");
+  const replay = await request(`${origin}/auth/session`, {
+    method: "GET",
+    headers: { Cookie: session },
+    redirect: "error",
+    signal: globalThis.AbortSignal.timeout(15_000),
+  });
+  assert.equal(replay.status, 200, "Restored owner session replay failed");
+  assert(
+    isOwner(await replay.json()),
+    "Session replay did not authenticate the restored owner",
   );
 }
 

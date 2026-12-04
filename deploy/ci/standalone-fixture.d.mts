@@ -11,6 +11,11 @@ export function applyWithPredecessorProxy(
 export function verifyPredecessorProxyRoutes(
   predecessorProxy: string,
   releaseProxy: string,
+  versions: { predecessorVersion: string; releaseVersion: string },
+  request?: typeof fetch,
+): Promise<void>;
+export function verifyPredecessorProxyContent(
+  fixture: { token: string; archive: Buffer; filePath: string; file: Buffer },
   request?: typeof fetch,
 ): Promise<void>;
 export function standaloneNginxIdentity(template: string): string;

@@ -562,27 +562,75 @@ it("requires the restored owner's original password to start a session over HTTP
     authMode: "password",
     user: { id: "owner-id", role: "owner" },
   };
+  const cookie = "__Host-latex_renderer_session=fixture";
+  const attributes = ["Secure", "HttpOnly", "Path=/", "SameSite=Lax"];
+  const loggedIn = (suffix = attributes) =>
+    Response.json(session, {
+      headers: { "Set-Cookie": [cookie, ...suffix].join("; ") },
+    });
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
-    .mockResolvedValueOnce(Response.json(session))
-    .mockResolvedValueOnce(
-      Response.json(session, {
-        headers: {
-          "Set-Cookie": "__Host-latex_renderer_session=fixture; Secure; Path=/",
-        },
-      }),
-    );
+    .mockResolvedValueOnce(Response.json(session));
   await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
     "Restored owner password login failed",
   );
   await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
-    "did not issue a session cookie",
+    "did not issue a unique session cookie",
   );
+  for (const missing of attributes) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(
+        loggedIn(attributes.filter((attribute) => attribute !== missing)),
+      );
+    await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+      missing,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+  request
+    .mockClear()
+    .mockResolvedValueOnce(
+      loggedIn(["Secure", "HttpOnly", "Path=/", "SameSite=Strict"]),
+    );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "SameSite=Lax",
+  );
+  request.mockClear().mockResolvedValueOnce(
+    loggedIn(["Secure", "HttpOnly", "Path=/=other", "SameSite=Lax"]),
+  );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "Path=/",
+  );
+  request
+    .mockClear()
+    .mockResolvedValueOnce(loggedIn())
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "Restored owner session replay failed",
+  );
+  request
+    .mockClear()
+    .mockResolvedValueOnce(loggedIn())
+    .mockResolvedValueOnce(
+      Response.json({
+        ...session,
+        user: { ...session.user, id: "other-owner" },
+      }),
+    );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "Session replay did not authenticate the restored owner",
+  );
+  request
+    .mockClear()
+    .mockResolvedValueOnce(loggedIn())
+    .mockResolvedValueOnce(Response.json(session));
   await expect(
     verifyRestoredOwnerLogin(options, request),
   ).resolves.toBeUndefined();
-  expect(request).toHaveBeenLastCalledWith(
+  expect(request).toHaveBeenNthCalledWith(
+    1,
     "https://latex-renderer-ci.test/auth/password/login",
     expect.objectContaining({
       method: "POST",
@@ -595,6 +643,14 @@ it("requires the restored owner's original password to start a session over HTTP
         loginName: "release-e2e",
         password: "original-password",
       }),
+    }),
+  );
+  expect(request).toHaveBeenLastCalledWith(
+    "https://latex-renderer-ci.test/auth/session",
+    expect.objectContaining({
+      method: "GET",
+      headers: { Cookie: cookie },
+      redirect: "error",
     }),
   );
 });

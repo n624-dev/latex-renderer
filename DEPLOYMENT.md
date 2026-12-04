@@ -237,7 +237,23 @@ For standalone, install one example from `deploy/reverse-proxy/`, replace the
 hostname and certificate paths, validate its syntax, and expose no application
 port directly. The proxy must strip incoming `CF-Access-*`, replace the trusted
 client-IP header, enforce TLS/body/connection/rate/time limits, and send only the
-small ticket routes to port 3105.
+Gateway route families to port 3105. The
+[public routing contract](docs/public-routing.md) links to the
+[complete Gateway operation list](openapi/gateway.openapi.yaml). Use the
+specific Gateway locations alongside the Renderer transfer fallback in the
+current reverse proxy examples.
+
+A retained v1.7.2 Nginx configuration sends the moved environment,
+PDF comparison, and Source download routes through the `/api/` fallback to
+Renderer, which forwards them to Gateway. The existing connection and body
+limits still apply, but that fallback lacks the current per-client API request
+rate limit. To restore it in an operator-managed configuration, merge the
+specific Gateway `location` rules from the
+[current Nginx example](deploy/reverse-proxy/nginx.conf.example) into the HTTPS
+server, including their `limit_req` directives. Use the example's
+`latex_renderer_api` zone in the enclosing `http` context and retain the
+`/api/` fallback for Renderer transfers. Preserve host-specific TLS and
+proxy settings, run `nginx -t`, and reload Nginx after validation succeeds.
 
 Bootstrap the first owner using the authentication mode already selected in
 `renderer.env`. Email is optional and never links an identity. Read secrets

@@ -41,6 +41,7 @@ import {
   applyWithPredecessorProxy,
   ciProxyPath,
   readStandaloneProxy,
+  verifyPredecessorProxyContent,
   verifyPredecessorProxyRoutes,
 } from "./standalone-fixture.mjs";
 import { activateStandaloneHttps } from "./standalone-https.mjs";
@@ -560,6 +561,51 @@ try {
   };
   let previousRelease = baseline;
   const candidateRelease = { version: tag.slice(1), tag, commit };
+  const verifyRetainedProxyContent = async () => {
+    const { zipFiles } = await import(
+      pathToFileURL(
+        "/opt/latex-renderer/current/packages/renderer-core/dist/source-archive.js",
+      )
+    );
+    const filePath = "chapters/日本語.tex";
+    const file = Buffer.from(
+      `% update gate ${randomBytes(16).toString("hex")}\r\n日本語\r\n`,
+    );
+    const archive = await zipFiles([{ path: filePath, bytes: file }], {
+      maxArchiveBytes: 4096,
+      maxExtractedBytes: 4096,
+      maxFileBytes: 4096,
+      maxFiles: 1,
+      maxEntries: 1,
+      maxDepth: 4,
+      maxNameLength: 200,
+    });
+    const smokeKey = (...args) =>
+      run(
+        "/usr/local/bin/node",
+        [
+          "/opt/latex-renderer/current/apps/admin-local/dist/index.js",
+          "smoke-key",
+          ...args,
+        ],
+        { env: adminEnv, stdio: "pipe" },
+      ).toString("utf8");
+    const { token, keyId, serviceAccountId } = JSON.parse(
+      smokeKey("create", "--owner-id", fixture.owner.id, "--yes"),
+    );
+    try {
+      await verifyPredecessorProxyContent({ token, archive, filePath, file });
+    } finally {
+      smokeKey(
+        "revoke",
+        "--key-id",
+        keyId,
+        "--service-account",
+        serviceAccountId,
+        "--yes",
+      );
+    }
+  };
   const apply = async (release, source, pins) => {
     const databaseBefore = readRecoveryDatabase(undefined, fixture?.job.id);
     if (predecessor) {
@@ -574,7 +620,9 @@ try {
       await verifyPredecessorProxyRoutes(
         predecessorHost.proxy,
         await readStandaloneProxy(source),
+        { predecessorVersion: baseline.version, releaseVersion: release.version },
       );
+      await verifyRetainedProxyContent();
     } else {
       await deploy(source, release, false, candidateDeployer);
     }

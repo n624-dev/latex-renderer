@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createServer, request } from "node:https";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -14,6 +15,7 @@ import { baselineFailureIdentity } from "../deploy/ci/baseline-transport-diagnos
 import {
   applyWithPredecessorProxy,
   ciHostname,
+  verifyPredecessorProxyContent,
   verifyPredecessorProxyRoutes,
 } from "../deploy/ci/standalone-fixture.mjs";
 import { gatewayRoutes } from "../packages/gateway-core/src/index.js";
@@ -30,31 +32,26 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
     new URL("../deploy/reverse-proxy/nginx.conf.example", import.meta.url),
     "utf8",
   );
-  const environmentOrPdf =
-    /^\/api\/v1\/(?:environment(?:\/|$)|pdf-inspections\/compare$)/;
-  const sourceDownload = /^\/api\/v1\/sources\/downloads\//;
-  const removeLocations = (template: string, matches: RegExp) =>
-    template
-      .split("\n")
-      .filter((line) => {
-        const path = /^\s*location (?:=|\^~) (\/api\/[^\s]+)/.exec(line)?.[1];
-        return path === undefined || !matches.test(path);
-      })
-      .join("\n");
-  const transition = removeLocations(candidate, sourceDownload);
-  const predecessor = removeLocations(transition, environmentOrPdf);
+  const moved =
+    /^\/api\/v1\/(?:environment(?:\/|$)|pdf-inspections\/compare$|sources\/downloads\/)/;
+  const predecessor = candidate
+    .split("\n")
+    .filter((line) => {
+      const path = /^\s*location (?:=|\^~) (\/api\/[^\s]+)/.exec(line)?.[1];
+      return path === undefined || !moved.test(path);
+    })
+    .join("\n");
   const request = vi.fn<typeof fetch>(() =>
     Promise.resolve(
       Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 }),
     ),
   );
-  const operations = (matches: (path: string) => boolean) =>
-    gatewayRoutes
-      .filter(({ path }) => matches(path))
-      .flatMap(({ path, methods }) =>
-        methods.map((method) => `${method} ${path}`),
-      )
-      .sort();
+  const operations = gatewayRoutes
+    .filter(({ path }) => moved.test(path))
+    .flatMap(({ path, methods }) =>
+      methods.map((method) => `${method} ${path}`),
+    )
+    .sort();
   const probed = () =>
     request.mock.calls
       .map(([input, init]) => {
@@ -65,26 +62,163 @@ it("probes all newly routed Gateway operations over HTTPS on each applicable hop
       })
       .sort();
 
-  await verifyPredecessorProxyRoutes(predecessor, transition, request);
-  expect(probed()).toEqual(operations((path) => environmentOrPdf.test(path)));
-  request.mockClear();
-  await verifyPredecessorProxyRoutes(predecessor, candidate, request);
-  expect(probed()).toEqual(
-    operations(
-      (path) => environmentOrPdf.test(path) || sourceDownload.test(path),
-    ),
+  const versions = {
+    predecessorVersion: "1.7.2",
+    releaseVersion: "1.7.4-rc.1",
+  };
+  for (const releaseVersion of [
+    "1.7.3-rc.1",
+    "1.7.3",
+    versions.releaseVersion,
+  ]) {
+    await verifyPredecessorProxyRoutes(
+      predecessor,
+      candidate.replaceAll(
+        "proxy_pass http://127.0.0.1:3105;",
+        "proxy_pass  http://127.0.0.1:3105;",
+      ),
+      { ...versions, releaseVersion },
+      request,
+    );
+    expect(probed()).toEqual(operations);
+    request.mockClear();
+  }
+  await verifyPredecessorProxyRoutes(
+    candidate,
+    candidate,
+    { ...versions, predecessorVersion: "1.7.3" },
+    request,
   );
-  request.mockClear();
-  await verifyPredecessorProxyRoutes(predecessor, predecessor, request);
+  expect(request).not.toHaveBeenCalled();
+
+  for (const template of [
+    predecessor,
+    candidate.replace(
+      /^\s*location \^~ \/api\/v1\/sources\/downloads\/ .*$/m,
+      "",
+    ),
+  ]) {
+    await expect(
+      verifyPredecessorProxyRoutes(predecessor, template, versions, request),
+    ).rejects.toThrow("Gateway locations differ from the expected operations");
+  }
   expect(request).not.toHaveBeenCalled();
 
   request.mockResolvedValueOnce(
     Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 }),
   );
   await expect(
-    verifyPredecessorProxyRoutes(predecessor, candidate, request),
+    verifyPredecessorProxyRoutes(predecessor, candidate, versions, request),
   ).rejects.toThrow(/Predecessor proxy (GET|POST) \/api\/v1\//);
 });
+
+it.each(["valid", "JSON", "bytes", "digest"] as const)(
+  "checks authenticated JSON and Source downloads over HTTPS (%s)",
+  async (variant) => {
+    const token = "fixture-key";
+    const archive = Buffer.from([80, 75, 0, 255]);
+    const file = Buffer.from("日本語\r\n");
+    const filePath = "chapters/日本語.tex";
+    const id = `source_${"a".repeat(32)}`;
+    const download = (bytes: Buffer, type: string, name: string) => {
+      const digest = createHash("sha256").update(bytes).digest();
+      const headers = {
+        "Content-Type": type,
+        "Content-Length": String(bytes.length),
+        "X-Source-Download-Size": String(bytes.length),
+        "Content-Disposition": `attachment; filename="${name.replace(/[^a-zA-Z0-9._-]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        "Content-Digest":
+          variant === "digest"
+            ? "invalid"
+            : `sha-256=:${digest.toString("base64")}:`,
+        ETag: `"${digest.toString("hex")}"`,
+        "Cache-Control": "no-store",
+      };
+      const body = variant === "bytes" ? Buffer.alloc(bytes.length) : bytes;
+      return new Response(Uint8Array.from(body), { headers });
+    };
+    const fetchFixture = vi
+      .fn<typeof fetch>()
+      .mockImplementation((input, init) => {
+        if (typeof input !== "string") throw new Error("Expected a URL string");
+        const url = new URL(input);
+        const origin = `https://${ciHostname}`;
+        const [method, path] = [
+          init?.method ?? "GET",
+          url.pathname + url.search,
+        ];
+        expect(url.origin).toBe(origin);
+        expect(init?.redirect).toBe("error");
+        expect(init?.signal).toBeInstanceOf(AbortSignal);
+        expect(new Headers(init?.headers).get("Authorization")).toBe(
+          `Bearer ${method === "PUT" ? "upload-ticket" : token}`,
+        );
+        switch (`${method} ${path}`) {
+          case "GET /api/v1/environment":
+            return Promise.resolve(
+              Response.json(
+                variant === "JSON"
+                  ? {}
+                  : {
+                      capabilities: {
+                        contractVersion: 2,
+                        serverVersion: "1.7.3",
+                      },
+                    },
+              ),
+            );
+          case "POST /api/v1/environment/packages/check":
+            expect(init?.body).toBe(JSON.stringify({ names: ["amsmath"] }));
+            return Promise.resolve(
+              Response.json({
+                packages: [{ name: "amsmath", available: true }],
+              }),
+            );
+          case "POST /api/v1/source-tickets":
+            return Promise.resolve(
+              Response.json(
+                {
+                  sourceId: id,
+                  uploadRequired: true,
+                  uploadTicket: "upload-ticket",
+                  uploadUrl: `${origin}/api/v1/sources/${id}/content`,
+                },
+                { status: 201 },
+              ),
+            );
+          case `PUT /api/v1/sources/${id}/content`:
+            expect(init?.body).toEqual(archive);
+            return Promise.resolve(new Response(null, { status: 204 }));
+          case `GET /api/v1/sources/downloads/${id}/archive`:
+            return Promise.resolve(
+              download(archive, "application/zip", `${id}.zip`),
+            );
+          case `GET /api/v1/sources/downloads/${id}/file?path=${encodeURIComponent(filePath)}`:
+            return Promise.resolve(
+              download(file, "application/octet-stream", "日本語.tex"),
+            );
+          default:
+            throw new Error(`Unexpected probe ${method} ${path}`);
+        }
+      });
+    const check = verifyPredecessorProxyContent(
+      { token, archive, filePath, file },
+      fetchFixture,
+    );
+    if (variant === "valid") {
+      await expect(check).resolves.toBeUndefined();
+      expect(fetchFixture).toHaveBeenCalledTimes(6);
+    } else {
+      await expect(check).rejects.toThrow(
+        {
+          JSON: /Invalid Gateway capabilities/,
+          bytes: /bytes differ/,
+          digest: /Content-Digest/,
+        }[variant],
+      );
+    }
+  },
+);
 const options = {
   variant: "legacy",
   architecture: "x64",

@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import {
@@ -134,6 +134,106 @@ describe("renderer route contract", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it.each([
+    ["ECONNREFUSED", 502, "GATEWAY_ERROR"],
+    ["UND_ERR_CONNECT_TIMEOUT", 504, "GATEWAY_TIMEOUT"],
+    ["UND_ERR_HEADERS_TIMEOUT", 504, "GATEWAY_TIMEOUT"],
+    ["ETIMEDOUT", 504, "GATEWAY_TIMEOUT"],
+  ])(
+    "maps Gateway transport failure %s to %i",
+    async (code, status, errorCode) => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockRejectedValue(
+            new TypeError("fetch failed", {
+              cause: Object.assign(new Error(), { code }),
+            }),
+          ),
+      );
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const app = createRendererApp({} as never, true);
+      const response = await app.request("/api/v1/environment");
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({
+        error: { code: errorCode },
+      });
+    },
+  );
+
+  it("bounds stalled Gateway headers and forwards client cancellation while waiting", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>((_request, init) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error("Missing upstream signal");
+        return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("Request aborted")), {
+            once: true,
+          });
+        });
+      }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+    const app = createRendererApp({} as never, true);
+    const pending = app.request("/api/v1/environment");
+    await vi.advanceTimersByTimeAsync(30_000);
+    const timeout = await pending;
+    expect(timeout.status).toBe(504);
+    expect(await timeout.json()).toMatchObject({
+      error: { code: "GATEWAY_TIMEOUT" },
+    });
+
+    const client = new AbortController();
+    const canceled = app.request("/api/v1/environment", {
+      signal: client.signal,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    client.abort();
+    const response = await canceled;
+    expect(response.status).toBe(500);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears the Gateway header deadline for streamed downloads and retains client cancellation", async () => {
+    vi.useFakeTimers();
+    const { readable, writable } = new TransformStream<Uint8Array>();
+    const forward = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(readable));
+    vi.stubGlobal("fetch", forward);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+    const client = new AbortController();
+    const app = createRendererApp({} as never, true);
+    const response = await app.request(
+      `/api/v1/sources/downloads/source_${"a".repeat(32)}/archive`,
+      { signal: client.signal },
+    );
+    const signal = forward.mock.lastCall?.[1]?.signal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(signal?.aborted).toBe(false);
+    const writer = writable.getWriter();
+    const read = response.arrayBuffer();
+    const bytes = Uint8Array.of(0, 1, 255);
+    await writer.write(bytes);
+    await writer.close();
+    expect(new Uint8Array(await read)).toEqual(bytes);
+    client.abort();
+    expect(signal?.aborted).toBe(true);
   });
 
   it("maps Gateway OpenAPI operations to the mounted Internal API in both directions", () => {
