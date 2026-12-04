@@ -62,19 +62,22 @@ echo 'Scanning octopus merges introduced by the pull request.'
 octopus_index="$work_dir/octopus-index"
 while read -r octopus; do
   [[ -n "$octopus" ]] || continue
+  # Paths whose content in the merge differs from the base. Raw NUL-separated
+  # output keeps every filename literal; no path is passed as a pathspec.
+  declare -A differs_from_base=()
+  while IFS= read -r -d '' header && IFS= read -r -d '' path; do
+    differs_from_base["$path"]=1
+  done < <(git diff-tree -z -r --no-renames "$base_sha" "$octopus")
   GIT_INDEX_FILE="$octopus_index" git read-tree "${octopus}^1"
-  while IFS= read -r -d '' path; do
-    merged=$(git rev-parse -q --verify "${octopus}:${path}" 2>/dev/null || true)
-    on_base=$(git rev-parse -q --verify "${base_sha}:${path}" 2>/dev/null || true)
-    [[ "$merged" != "$on_base" ]] || continue
-    if [[ -n "$merged" ]]; then
-      mode=$(git ls-tree -z "$octopus" -- "$path" | cut -d' ' -f1)
-      printf '%s %s\t%s\0' "$mode" "$merged" "$path" \
-        | GIT_INDEX_FILE="$octopus_index" git update-index -z --index-info
-    else
-      GIT_INDEX_FILE="$octopus_index" git update-index --force-remove -- "$path"
-    fi
-  done < <(git diff -z --name-only --no-renames "${octopus}^1" "$octopus")
+  # Take the merge's entry for each path it changed relative to its first
+  # parent, unless that content already matches the base. Mode 0 removes it.
+  while IFS= read -r -d '' header && IFS= read -r -d '' path; do
+    [[ -n "${differs_from_base[$path]+set}" ]] || continue
+    read -r _ new_mode _ new_object _ <<<"${header#:}"
+    printf '%s %s\t%s\0' "$new_mode" "$new_object" "$path"
+  done < <(git diff-tree -z -r --no-renames "${octopus}^1" "$octopus") \
+    | GIT_INDEX_FILE="$octopus_index" git update-index -z --index-info
+  unset differs_from_base
   tree=$(GIT_INDEX_FILE="$octopus_index" git write-tree)
   added=$(git -c user.name=scan -c user.email=scan@invalid \
     commit-tree "$tree" -p "${octopus}^1" -m "Octopus merge $octopus without base content")

@@ -124,7 +124,8 @@ describe("public supply-chain controls", () => {
     );
     // Octopus merges are scanned without content that already matches the base.
     expect(script).toContain('git rev-list --min-parents=3 "${base_sha}..${head_sha}"');
-    expect(script).toContain('[[ "$merged" != "$on_base" ]] || continue');
+    expect(script).toContain('git diff-tree -z -r --no-renames "$base_sha" "$octopus"');
+    expect(script).toContain('git update-index -z --index-info');
     expect(script).toContain('--log-opts="-p --max-count=1 ${added}"');
     expect(script).toContain(
       '--log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}"',
