@@ -44,6 +44,8 @@ export async function openStorageFile(root: string, key: string) {
   }
 }
 
+export class StorageFileMismatchError extends Error {}
+
 export async function verifyStorageFile(
   root: string,
   key: string,
@@ -54,10 +56,8 @@ export async function verifyStorageFile(
   const handle = await openStorageFile(root, key);
   try {
     const before = await handle.stat();
-    if (before.size !== expected.size)
-      throw new Error(`${label} file size is invalid`);
     const hash = createHash("sha256");
-    if (before.size > 0) {
+    if (before.size === expected.size && before.size > 0) {
       const contents = handle.createReadStream({
         autoClose: false,
         start: 0,
@@ -70,13 +70,16 @@ export async function verifyStorageFile(
     }
     const after = await handle.stat();
     if (
-      hash.digest("hex") !== expected.sha256 ||
       after.size !== before.size ||
       after.mtimeMs !== before.mtimeMs ||
       after.ctimeMs !== before.ctimeMs ||
       after.nlink !== 1
     )
       throw new Error(`${label} file is invalid: ${key}`);
+    if (before.size !== expected.size)
+      throw new StorageFileMismatchError(`${label} file size is invalid`);
+    if (hash.digest("hex") !== expected.sha256)
+      throw new StorageFileMismatchError(`${label} file is invalid: ${key}`);
   } finally {
     await handle.close();
   }

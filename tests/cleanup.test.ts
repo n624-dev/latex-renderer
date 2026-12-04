@@ -391,16 +391,117 @@ describe("scheduled cleanup", () => {
       await expect(stat(explicit.path)).rejects.toMatchObject({ code: "ENOENT" });
       expect((await stat(corrupt.path)).size).toBe(archive.length);
       expect(await run({ clock: deadline - 1 })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
-      expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 5 });
-      for (const source of [interrupted, retry, missing, corrupt, failed]) {
+      expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 2 });
+      for (const source of [missing, corrupt]) {
         expect(db.sources.get(source.id)).toMatchObject({ status: "deleted", deletion_origin: "automatic" });
         await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+      for (const source of [interrupted, retry, failed]) {
+        expect(db.sources.get(source.id)).toMatchObject({ status: "ready", deletion_status: "retained" });
+        await expect(readFile(source.path)).resolves.toEqual(archive);
       }
       expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       db.close();
     }
   });
+
+  it.each(["EIO", "EACCES", "EPERM", "ETIMEDOUT", null])(
+    "retries a transient Source verification failure (%s) and restores the archive on success",
+    async (code) => {
+      const { db, now, addSource, run } = await cleanupBacklogFixture(1);
+      const minute = 60_000;
+      const at = (time: number) => new Date(time).toISOString();
+      const deadline = now + 24 * 60 * minute;
+      try {
+        const source = await addSource(1, at(deadline));
+        db.raw.prepare(`UPDATE sources SET status='deleting',deletion_status='deleting',
+          deletion_origin='automatic',uploaded_at=?,sha256=? WHERE id=?`)
+          .run(at(now), createHash("sha256").update("x").digest("hex"), source.id);
+        expect(await run({ clock: now, sourceVerificationFailure: { id: source.id, code } })).toMatchObject({
+          result: "partial",
+          itemFailures: [{ stage: "source-archive-verification", id: source.id, error: "Injected Source verification failure" }],
+        });
+        expect(await run({ clock: now + 5 * minute - 1 })).toMatchObject({ sourcesDeleted: 0 });
+        expect(db.sources.get(source.id)).toMatchObject({
+          status: "deleting", deletion_status: "deleting", deletion_origin: "automatic",
+          deletion_next_attempt_at: at(now + 5 * minute),
+        });
+        expect(await run({ clock: now + 5 * minute })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
+        expect(db.sources.getOwnedReady(source.id, "user", at(now + 5 * minute))).toMatchObject({
+          deletion_status: "retained", deletion_origin: null, deletion_attempts: 0,
+          deletion_error: null, deletion_next_attempt_at: null,
+        });
+        await expect(readFile(source.path, "utf8")).resolves.toBe("x");
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  it("backs off Source verification near the deadline and preserves the archive through deadline errors", async () => {
+    const { db, now, addSource, run } = await cleanupBacklogFixture(1);
+    const minute = 60_000;
+    const at = (minutes: number) => new Date(now + minutes * minute).toISOString();
+    const deadline = 35;
+    try {
+      const source = await addSource(1, at(deadline));
+      db.raw.prepare(`UPDATE sources SET status='expired',deletion_status='retry',
+        deletion_origin='automatic',uploaded_at=?,sha256=? WHERE id=?`)
+        .run(at(0), createHash("sha256").update("x").digest("hex"), source.id);
+      const sourceVerificationFailure = { id: source.id, code: "EBUSY" };
+      for (const [checked, retry] of [[0, 5], [5, 15], [15, 30], [30, deadline], [deadline, 45]] as const) {
+        expect(await run({ clock: now + checked * minute, sourceVerificationFailure })).toMatchObject({
+          sourcesDeleted: checked === 0 ? 1 : 0, itemFailureCount: 1,
+        });
+        expect(db.sources.get(source.id)).toMatchObject({
+          status: "expired", deletion_status: "retry", deletion_attempts: 0,
+          deletion_next_attempt_at: at(retry),
+        });
+        await expect(readFile(source.path, "utf8")).resolves.toBe("x");
+      }
+      expect(await run({ clock: now + 45 * minute })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
+      expect(db.sources.get(source.id)).toMatchObject({ status: "ready", deletion_status: "retained" });
+      await expect(readFile(source.path, "utf8")).resolves.toBe("x");
+    } finally {
+      db.close();
+    }
+  });
+
+  it.each(["missing", "size", "digest"])(
+    "rechecks a confirmed %s archive at the deadline before deleting it",
+    async (invalid) => {
+      const { db, now, addSource, run } = await cleanupBacklogFixture(1);
+      const deadline = now + 3_600_000;
+      const expiresAt = new Date(deadline).toISOString();
+      try {
+        const repaired = await addSource(1, expiresAt);
+        const stillInvalid = await addSource(2, expiresAt);
+        for (const source of [repaired, stillInvalid]) {
+          db.raw.prepare(`UPDATE sources SET status='deleting',deletion_status='deleting',
+            deletion_origin='automatic',uploaded_at=?,sha256=? WHERE id=?`)
+            .run(new Date(now).toISOString(), createHash("sha256").update("x").digest("hex"), source.id);
+          if (invalid === "missing") await rm(source.path);
+          else await writeFile(source.path, invalid === "size" ? "xx" : "y");
+        }
+        expect(await run({ clock: now })).toMatchObject({ sourcesDeleted: 1, itemFailureCount: 2 });
+        for (const source of [repaired, stillInvalid]) {
+          expect(db.sources.get(source.id)).toMatchObject({
+            status: "expired", deletion_status: "retry", deletion_next_attempt_at: expiresAt,
+          });
+        }
+        await writeFile(repaired.path, "x");
+        expect(await run({ clock: deadline - 1 })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
+        expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 1, itemFailureCount: 0 });
+        expect(db.sources.get(repaired.id)).toMatchObject({ status: "ready", deletion_status: "retained" });
+        expect(db.sources.get(stillInvalid.id)).toMatchObject({ status: "deleted", deletion_status: "deleted" });
+        await expect(readFile(repaired.path, "utf8")).resolves.toBe("x");
+        await expect(stat(stillInvalid.path)).rejects.toMatchObject({ code: "ENOENT" });
+      } finally {
+        db.close();
+      }
+    },
+  );
 
   it("gates automatic claims and retries even when archive reconciliation cannot update the row", async () => {
     const { db, now, addSource, run } = await cleanupBacklogFixture(1);
@@ -2361,7 +2462,7 @@ describe("scheduled cleanup", () => {
     }
   });
 
-  it("continues Source cleanup after an unsafe permanent item error", async () => {
+  it("continues Source cleanup after an unsafe explicit deletion request", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-renderer-source-retry-"));
     roots.push(root);
     const databasePath = join(root, "renderer.sqlite3"),
@@ -2395,6 +2496,7 @@ describe("scheduled cleanup", () => {
         )
         .run(timestamp, id);
     }
+    expect(db.sources.markDeleting(failedId, timestamp)).toBe(1);
     db.close();
     const validPath = join(storageRoot, "sources", deletedId, "source.zip");
     await mkdir(join(validPath, ".."), { recursive: true });
@@ -2904,6 +3006,7 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
     args = [],
     draftRetentionHours,
     jobRemovalFailures = 0,
+    sourceVerificationFailure,
   }: {
     expireDuring?: "jobs" | "sources";
     clock?: number;
@@ -2911,6 +3014,7 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
     args?: string[];
     draftRetentionHours?: string;
     jobRemovalFailures?: number;
+    sourceVerificationFailure?: { id: string; code: string | null };
   } = {}) {
     // Inject filesystem failures, stops or budget expiry without depending on disk speed.
     const preload = `
@@ -2927,6 +3031,16 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
       const parent = join(process.env.STORAGE_ROOT, ${JSON.stringify(stopDuring ?? expireDuring ?? "sources")});
       const jobs = join(process.env.STORAGE_ROOT, "jobs") + sep;
       let jobRemovalFailures = ${jobRemovalFailures};
+      const sourceVerificationFailure = ${JSON.stringify(sourceVerificationFailure ?? null)};
+      const open = fs.open;
+      fs.open = async (path, ...options) => {
+        if (sourceVerificationFailure && path.endsWith(sep + sourceVerificationFailure.id)) {
+          const error = new Error("Injected Source verification failure");
+          if (sourceVerificationFailure.code !== null) error.code = sourceVerificationFailure.code;
+          throw error;
+        }
+        return open(path, ...options);
+      };
       const rm = fs.rm;
       fs.rm = async (path, options) => {
         if (jobRemovalFailures > 0 && path.startsWith(jobs)) {
@@ -2942,7 +3056,7 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
       syncBuiltinESMExports();
     `;
     const nodeArgs =
-      expireDuring || clock !== undefined || stopDuring || jobRemovalFailures > 0
+      expireDuring || clock !== undefined || stopDuring || jobRemovalFailures > 0 || sourceVerificationFailure
         ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`]
         : [];
     try {
