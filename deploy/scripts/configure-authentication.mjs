@@ -35,7 +35,6 @@ import {
 import { runtimeEnvironment } from "./runtime-mode.mjs";
 import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
-import { recoverHostManagedIngress } from "./migrate-managed-ingress.mjs";
 import {
   AuthenticationChangeStore,
   authenticationChangeReview,
@@ -519,7 +518,6 @@ async function main() {
       if (pending)
         throw new Error("Recover the installation transaction first");
       failurePhase = "apply";
-      await recoverHostManagedIngress();
       await (
         setupOperation ? applyServerSetupChange : applyAuthenticationChange
       )(store, host, model);

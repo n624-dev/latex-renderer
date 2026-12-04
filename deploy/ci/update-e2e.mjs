@@ -1299,7 +1299,7 @@ try {
       baselineUpdater,
       slots,
       host: predecessorHost,
-      managedIngress: managedOnly ? migratedIngress : managedIngress,
+      managedIngress,
       publicOrigin: managedOnly ? managedOrigin : undefined,
       fixture,
       passwordFile: password,

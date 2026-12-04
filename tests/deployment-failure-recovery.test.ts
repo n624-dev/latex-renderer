@@ -115,9 +115,10 @@ it.skipIf(process.platform === "win32").each([
   { lan: false, restored: false },
   { lan: true, restored: true },
   { lan: false, restored: true },
+  { lan: false, restored: true, restartFails: true },
 ])(
-  "checks the predecessor before cleanup can start ingress (LAN=$lan, restored=$restored)",
-  async ({ lan, restored }) => {
+  "checks the predecessor before cleanup restarts ingress ($lan, $restored, $restartFails)",
+  async ({ lan, restored, restartFails = false }) => {
     const root = await mkdtemp(join(tmpdir(), "failed-ingress-recovery-"));
     try {
       const driver = await readFile(
@@ -183,6 +184,9 @@ it.skipIf(process.platform === "win32").each([
         lan_check() { :; }
         systemctl() {
           case "$*" in *latex-renderer-ingress.service*) printf '%s\n' "$*" >&2 ;; esac
+          if [ "$1" = restart ] && [ "$2" = latex-renderer-ingress.service ]; then
+            [ ${restartFails} = false ] || return 1
+          fi
         }
         exec 3>&2
         http_control() { printf '%s\n' "$*" >&3; }
@@ -218,11 +222,13 @@ it.skipIf(process.platform === "win32").each([
         expect(result.stderr).toContain(
           lan
             ? "restart latex-renderer-ingress.service latex-renderer-lan-https.service"
-            : "start latex-renderer-ingress.service",
+            : "restart latex-renderer-ingress.service",
         );
         expect(result.stderr).not.toContain(
           "stop latex-renderer-lan-https.service",
         );
+        expect(result.stderr.includes("\nstop latex-renderer-ingress.service\n"))
+          .toBe(restartFails);
       } else {
         expect(result.stderr).toContain("ENOSPC");
         expect(result.stderr).toContain(

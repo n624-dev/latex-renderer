@@ -447,6 +447,9 @@ it("restores predecessor ingress, systemd configuration and active units, client
   };
   const candidateProxy =
     predecessorProxy + "location ^~ /api/v1/environment/ {}\n";
+  const managedPath = join(root, "ingress-nginx.conf");
+  const managedPredecessor = "original dedicated ingress\n";
+  await writeFile(managedPath, "candidate dedicated ingress\n", { mode: 0o640 });
   await writeFile(proxyPath, candidateProxy);
   await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
     "Baseline ingress differs from its verified template",
@@ -496,6 +499,8 @@ it("restores predecessor ingress, systemd configuration and active units, client
     managerRoot,
     proxyPath,
     systemdPath,
+    ingressPath: managedPath,
+    managedIngress: managedPredecessor,
   });
   expect(run).toHaveBeenCalledWith("/bin/sh", [
     join(baselineRoot, "deploy/scripts/install-n624-latex.sh"),
@@ -503,6 +508,8 @@ it("restores predecessor ingress, systemd configuration and active units, client
   expect(await readdir(operationRoot)).toEqual(["predecessor-op.json"]);
   expect(readFileSync(statePath, "utf8")).toBe(JSON.stringify(state));
   expect(await readFile(proxyPath, "utf8")).toBe(predecessorProxy);
+  expect(await readFile(managedPath, "utf8")).toBe(managedPredecessor);
+  expect(statSync(managedPath).mode & 0o777).toBe(0o640);
   expect(await readFile(join(unitRoot, timer), "utf8")).toBe(
     "predecessor timer",
   );
@@ -548,6 +555,12 @@ it("restores predecessor ingress, systemd configuration and active units, client
   await expect(verifyPredecessorHost(options)).rejects.toThrow(
     "Image Manager startup changed the predecessor Runtime",
   );
+});
+
+it("uses the captured pre-update Nginx configuration in the managed rollback row", async () => {
+  const source = await readFile("deploy/ci/update-e2e.mjs", "utf8");
+  const rollback = /await restorePredecessor\(\{([\s\S]*?)\}\);/.exec(source)?.[1];
+  expect(rollback).toMatch(/^\s+managedIngress,$/m);
 });
 
 it("requires the restored owner's original password to start a session over HTTPS", async () => {
@@ -1258,6 +1271,48 @@ it("stops unverified ingress and its bridge while restoring render units after a
   expect(f.enabled.has(ingress)).toBe(true);
   expect(f.enabled.has(bridge)).toBe(true);
 });
+
+it.each([false, true])(
+  "replaces running candidate workers after disk rollback and stops ingress if restart fails (%s)",
+  async (restartFails) => {
+    const f = await quiescedFixture();
+    const ingress = "latex-renderer-ingress.service";
+    const bridge = "latex-renderer-lan-https.service";
+    f.enabled.add(ingress).add(bridge);
+    const path = join(f.root, "ingress.conf");
+    const previous = "predecessor config";
+    const candidate = "unverified migration config";
+    let running = candidate;
+    const run = (verb: string, unit: string) => {
+      if (verb === "restart" && unit === ingress) {
+        if (restartFails) throw new Error("Nginx restart failed");
+        running = readFileSync(path, "utf8");
+      }
+      f.options.run(verb, unit);
+    };
+    await expect(
+      withQuiescedRecovery({
+        ...f.options,
+        run,
+        assertIngressRestored: () => assertManagedIngressRestored(path),
+      }, async () => {
+        await writeFile(path + ".update-pending",
+          `${ingressDigest(previous)}\n${ingressDigest(candidate)}\n`,
+          { mode: 0o600 },
+        );
+        await writeFile(path, previous, { mode: 0o640 });
+        f.enabled.add(ingress).add(bridge);
+        throw new Error("Candidate HTTPS probe failed");
+      }),
+    ).rejects.toThrow(
+      restartFails ? "Recovery could not restore units" : "Candidate HTTPS probe failed",
+    );
+    expect(f.enabled.has(ingress)).toBe(!restartFails);
+    expect(f.enabled.has(bridge)).toBe(!restartFails);
+    if (!restartFails) expect(running).toBe(previous);
+    for (const unit of f.original) expect(f.enabled.has(unit)).toBe(true);
+  },
+);
 
 it("does not report a completed deployment as failed solely because post-update GC fails", async () => {
   const f = await quiescedFixture();

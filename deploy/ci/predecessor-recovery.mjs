@@ -17,7 +17,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
-import { managedIngressPath } from "../scripts/managed-ingress-update.mjs";
+import { writeAtomic } from "../scripts/durable-storage.mjs";
+import {
+  managedIngressPath,
+  readManagedIngressFile,
+} from "../scripts/managed-ingress-state.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import {
   ciHostname,
@@ -436,11 +440,17 @@ export async function restorePredecessorHost({
   managerRoot = imageManagerRoot,
   proxyPath = ciProxyPath,
   systemdPath = systemdRoot,
+  managedIngress = /** @type {string | null} */ (null),
+  ingressPath = managedIngressPath,
 }) {
   run("/bin/sh", [join(baselineRoot, "deploy/scripts/install-n624-latex.sh")]);
   syncImageManagerState(run, host.snapshot, managerRoot);
   syncSystemdConfig(run, host.systemd, systemdPath);
   await writeFile(proxyPath, host.proxy);
+  if (managedIngress !== null) {
+    const { info } = await readManagedIngressFile(ingressPath, 0o640);
+    await writeAtomic(ingressPath, managedIngress, 0o640, undefined, info);
+  }
 }
 
 export async function verifyPredecessorHost({
@@ -727,7 +737,14 @@ export async function restorePredecessor({
     const link = join(root, "restored-current");
     await symlink(baselineRoot, link);
     await rename(link, current);
-    await restorePredecessorHost({ run, baselineRoot, host });
+    await restorePredecessorHost({
+      run,
+      baselineRoot,
+      host,
+      managedIngress: publicOrigin ? managedIngress : null,
+    });
+    if (managedIngress !== null)
+      assert.equal(await readFile(managedIngressPath, "utf8"), managedIngress);
     systemctl("daemon-reload");
     await slots.nominate(
       await slots.stage(baseline.source, baselineUpdater.envelope),
@@ -777,6 +794,8 @@ export async function restorePredecessor({
     "latex-renderer-worker.service",
     "latex-renderer-standalone-gateway.service",
   );
+  if (managedIngress !== null)
+    assert.equal(await readFile(managedIngressPath, "utf8"), managedIngress);
   restorePredecessorUnits(host, run);
   await verifyPredecessorHost({ host, run });
   if (publicOrigin) {

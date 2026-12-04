@@ -9,6 +9,7 @@ export function withQuiescedRecovery<T>(
       pid?: number,
     ) => Promise<{ pid: number; start: string; boot: string }>;
     preflight?: () => Promise<void> | void;
+    assertIngressRestored?: () => Promise<void>;
   },
   action: (point: RecoveryPoint) => Promise<T>,
 ): Promise<T>;

@@ -54,6 +54,7 @@ export interface InstallationHost {
     before: InstallationFiles,
     after: InstallationFiles,
   ): boolean | Promise<boolean>;
+  handoffIngressMigration?(this: void, before: InstallationFiles): Promise<void>;
   units(
     this: void,
     candidate: ServerSetupReview,

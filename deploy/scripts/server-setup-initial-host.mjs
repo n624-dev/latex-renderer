@@ -75,8 +75,10 @@ import {
   installationUnitActive,
 } from "./server-install-transaction.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
-import { managedIngressPending } from "./managed-ingress-update.mjs";
-import { recoverHostManagedIngress } from "./migrate-managed-ingress.mjs";
+import {
+  handoffManagedIngress,
+  recoverManagedIngress,
+} from "./managed-ingress-update.mjs";
 import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
@@ -1185,6 +1187,8 @@ export async function createInitialServerSetupHost(
       return checked;
     },
     unchanged: installationSettingsUnchanged,
+    handoffIngressMigration: (before) =>
+      handoffManagedIngress(nginxPath, before.nginx),
     units: (candidate, before, after) =>
       installationSetupUnits(
         kind,
@@ -1562,17 +1566,12 @@ export async function createInitialServerSetupHost(
       );
     },
   };
-  async function locked(operation, { beforeStart = false, lockHeld = false } = {}) {
-    const lock = lockHeld ? null : await acquireMutationLock();
+  async function locked(operation) {
+    const lock = await acquireMutationLock();
     try {
-      const recoveredMigration = await recoverHostManagedIngress({ beforeStart });
-      if (beforeStart && recoveredMigration) {
-        queueSetupRecoveryActivation();
-        return { recovered: true, pendingHealth: true };
-      }
-      return await operation(recoveredMigration);
+      return await operation();
     } finally {
-      await lock?.release();
+      await lock.release();
     }
   }
   async function inspect(candidate, credentials) {
@@ -1621,6 +1620,10 @@ export async function createInitialServerSetupHost(
   }
   const applyConfirmed = (candidate, credentials, confirm) =>
     locked(async () => {
+      // Review from the predecessor snapshot. The setup transaction takes over
+      // after its journal is durable, even if the old HTTPS endpoint is down.
+      if (kind === "ingress")
+        await recoverManagedIngress({ path: nginxPath, gid });
       const reviewed = await inspect(candidate, credentials);
       await confirm(reviewed);
       if (!reviewed.unchanged)
@@ -1708,12 +1711,10 @@ export async function createInitialServerSetupHost(
             ),
         }),
     applyConfirmed,
-    recover: async (beforeStart = false, activationOnly = false, { lockHeld = false } = {}) => {
+    recover: async (beforeStart = false, activationOnly = false) => {
       try {
-        return await locked(
-          (recoveredMigration) =>
-            recoverInstallation(store, adapter, beforeStart, activationOnly && !recoveredMigration),
-          { beforeStart, lockHeld },
+        return await locked(() =>
+          recoverInstallation(store, adapter, beforeStart, activationOnly),
         );
       } catch (error) {
         // Reactivating a failed boot guard during initial apply must not acquire
@@ -1722,7 +1723,6 @@ export async function createInitialServerSetupHost(
         if (
           beforeStart &&
           error.code === "MUTATION_LOCK_BUSY" &&
-          !(await managedIngressPending()) &&
           (await installationReadyForConsumerStart(store, adapter))
         ) {
           const journal = await store.journal();

@@ -131,15 +131,21 @@ restore_lan_services() {
     return 1
   fi
   if [ -f /etc/latex-renderer/lan-https-client.json ]; then
-    /usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs client check \
-      --config /etc/latex-renderer/lan-https-client.json || return 1
-    systemctl restart latex-renderer-ingress.service latex-renderer-lan-https.service || return 1
+    if ! /usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs client check \
+      --config /etc/latex-renderer/lan-https-client.json ||
+      ! systemctl restart latex-renderer-ingress.service latex-renderer-lan-https.service; then
+      systemctl stop latex-renderer-lan-https.service latex-renderer-ingress.service || true
+      return 1
+    fi
     systemctl start latex-renderer-lan-renew.timer || return 1
     systemctl is-active --quiet latex-renderer-ingress.service || return 1
     systemctl is-active --quiet latex-renderer-lan-https.service || return 1
     systemctl is-active --quiet latex-renderer-lan-renew.timer || return 1
   elif [ "${ingress_was_active:-false}" = true ]; then
-    systemctl start latex-renderer-ingress.service || return 1
+    if ! systemctl restart latex-renderer-ingress.service; then
+      systemctl stop latex-renderer-ingress.service || true
+      return 1
+    fi
     systemctl is-active --quiet latex-renderer-ingress.service || return 1
   fi
   if [ "$lan_authority_active" = true ]; then

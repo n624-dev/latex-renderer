@@ -1,11 +1,15 @@
 import { rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
+import { isMainModule } from "./is-main-module.mjs";
+import { acquireMutationLock } from "./mutation-lock.mjs";
 import { planManagedIngressMigration } from "./managed-ingress-layout.mjs";
 import {
+  assertManagedIngressRestored,
   ingressDigest,
   managedIngressBackup,
   managedIngressJournalPath,
+  managedIngressPath,
   managedIngressPending,
   readManagedIngressFile,
   readManagedIngressJournal,
@@ -22,31 +26,30 @@ async function forgetPending(path) {
   await syncDirectory(dirname(path));
 }
 
-// A durable journal precedes publication. Recovery replaces only the bytes
-// published by that transaction, preserving any subsequent operator changes.
-/** @param {{path: string, gid: number, activate?: () => Promise<void>}} options */
+// A pending journal permits only predecessor bytes at Nginx startup. Live
+// verification commits the candidate. Rollback restores the predecessor and
+// foreground recovery restarts and verifies it before clearing the journal.
+// A durable setup repair journal can also take over from that predecessor.
+/** @param {{path: string, gid?: number, activate?: () => Promise<void>}} options */
 export async function recoverManagedIngress({ path, gid, activate }) {
   const record = await readManagedIngressJournal(path);
   if (!record) return false;
   const { previous, candidate } = record;
   const current = await readManagedIngressFile(path, 0o640, gid);
-  const backup = await readManagedIngressFile(
-    managedIngressBackup(path),
-    0o640,
-    gid,
-  );
-  if (ingressDigest(backup.contents) !== previous)
-    throw new Error("Invalid managed Nginx update backup or journal");
   const actual = ingressDigest(current.contents);
-  if (actual === candidate)
+  if (actual !== previous) {
+    if (actual !== candidate)
+      throw new Error("Managed Nginx config changed after the update began");
+    const backup = await readManagedIngressFile(
+      managedIngressBackup(path),
+      0o640,
+      current.info.gid,
+    );
+    if (ingressDigest(backup.contents) !== previous)
+      throw new Error("Invalid managed Nginx update backup or journal");
     await writeAtomic(path, backup.contents, 0o640, undefined, backup.info);
-  else if (actual !== previous)
-    throw new Error("Managed Nginx config changed after the update began");
-  // Confirm the bytes on disk before allowing any consumer to start.
-  const restored = await readManagedIngressFile(path, 0o640, gid);
-  if (ingressDigest(restored.contents) !== previous)
-    throw new Error("Managed Nginx config changed during restoration");
-  // The boot guard runs before the listener. Finish after the guard exits.
+    await assertManagedIngressRestored(path);
+  }
   if (activate) {
     await activate();
     const activated = await readManagedIngressFile(path, 0o640, gid);
@@ -58,7 +61,40 @@ export async function recoverManagedIngress({ path, gid, activate }) {
   return true;
 }
 
-// Callers reconcile setup and migration journals under the host mutation lock.
+// Called from ExecStartPre. A foreground restart already holds the lock and
+// has confirmed the predecessor. Interrupted publication needs the lock to
+// restore bytes, and fails this listener's startup if the lock is busy.
+export async function restoreManagedIngressBeforeStart(
+  path = managedIngressPath,
+  acquire = acquireMutationLock,
+) {
+  try {
+    await assertManagedIngressRestored(path);
+  } catch {
+    const lock = await acquire();
+    try {
+      await recoverManagedIngress({ path });
+    } finally {
+      await lock.release();
+    }
+  }
+}
+
+// The caller holds the mutation lock and has saved the setup repair journal.
+export async function handoffManagedIngress(path, predecessor) {
+  const record = await readManagedIngressJournal(path);
+  if (!record) return;
+  if (
+    typeof predecessor !== "string" ||
+    ingressDigest(predecessor) !== record.previous
+  )
+    throw new Error("Setup repair does not start from the Nginx predecessor");
+  await assertManagedIngressRestored(path);
+  await rm(`${path}.update-candidate`, { force: true });
+  await forgetPending(path);
+}
+
+// The host mutation lock serializes publication with setup and startup recovery.
 export async function migrateManagedIngress({
   path,
   gid,
@@ -133,5 +169,16 @@ export async function migrateManagedIngress({
     throw error;
   } finally {
     await rm(candidatePath, { force: true }).catch(() => {});
+  }
+}
+
+if (isMainModule(import.meta.url)) {
+  try {
+    await restoreManagedIngressBeforeStart();
+  } catch (error) {
+    console.error(
+      `Cannot restore managed ingress before startup: ${error.message}`,
+    );
+    process.exitCode = 1;
   }
 }

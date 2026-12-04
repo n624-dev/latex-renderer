@@ -111,9 +111,12 @@ hosts without trusted setup state. The Renderer forwarding shim keeps the
 affected Gateway routes working through older configurations while the merge is
 pending.
 
-After an interrupted migration, recovery restores the saved bytes and keeps
-its journal until the listener serves health traffic. An update whose listener
-recovery fails retains its application recovery point for operator review.
+After an interrupted migration, the Nginx startup check restores the saved
+bytes before allowing the listener to start. Foreground recovery restarts
+Nginx and checks HTTPS before clearing the migration journal. An approved
+ingress repair can take over once its own journal is durable, including when
+the predecessor certificate has expired. An update whose listener recovery
+fails retains its application recovery point for operator review.
 
 ## Diagnose or generate configuration for a separately managed Nginx
 

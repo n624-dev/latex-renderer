@@ -46,7 +46,7 @@ export async function reloadNginxWorkers(master, signal) {
   throw new Error("Managed Nginx workers did not reload");
 }
 
-export function managedIngressGroup() {
+function managedIngressGroup() {
   const gid = Number(
     run("/usr/bin/getent", ["group", "latex-renderer"]).split(":")[2],
   );
@@ -91,11 +91,6 @@ const reload = () =>
 const ingressActive = () =>
   systemctl("show", "-p", "ActiveState", "--value") === "active";
 
-async function restoreNginx() {
-  if (ingressActive()) await reload();
-  else systemctl("start");
-}
-
 async function verifyRestoredListener(ingress) {
   if (ingress.tlsProvider === "automatic")
     run("/usr/bin/systemctl", ["start", "latex-renderer-lan-https.service"]);
@@ -111,56 +106,65 @@ async function verifyRestoredListener(ingress) {
   }
 }
 
-// Called under the host mutation lock. The boot guard can restore the bytes
-// before consumers start, but only foreground recovery can verify and commit.
-export async function recoverHostManagedIngress({ beforeStart = false } = {}) {
-  if (!(await managedIngressPending())) return false;
-  const gid = managedIngressGroup();
-  return recoverManagedIngress({
-    path: managedIngressPath,
-    gid,
-    activate: beforeStart
-      ? undefined
-      : async () => {
-          await restoreNginx();
-          const ingress = await setupIngress(installationStore(gid));
-          if (ingress?.mode !== "standalone")
-            throw new Error(
-              "Managed Nginx recovery requires the trusted ingress review",
-            );
-          await verifyRestoredListener(ingress);
-        },
-  });
+const bridge = "latex-renderer-lan-https.service";
+
+async function recoverIngress(operation) {
+  try {
+    return await operation();
+  } catch (error) {
+    if (await managedIngressPending().catch(() => true)) {
+      // The master may still have candidate workers even after disk rollback.
+      // Also cancel automatic service restarts if recovery could not start it.
+      try {
+        run("/usr/bin/systemctl", ["stop", bridge, unit]);
+      } catch (stopError) {
+        throw new AggregateError(
+          [error, stopError],
+          "Could not stop managed ingress",
+          { cause: stopError },
+        );
+      }
+    }
+    throw error;
+  }
 }
 
-async function main() {
-  const [verb, ...extra] = process.argv.slice(2);
-  if (
-    process.geteuid() !== 0 ||
-    extra.length ||
-    ![undefined, "--recover"].includes(verb)
-  )
-    throw new Error("Root deployment required");
-  const lock =
-    process.env.LATEX_RENDERER_PARENT_MUTATION_LOCK === "application-update"
-      ? null
-      : await acquireMutationLock();
+async function activatePredecessor(ingress) {
+  if (ingress?.mode !== "standalone")
+    throw new Error(
+      "Managed Nginx recovery requires the trusted ingress review",
+    );
+  systemctl("restart");
+  await verifyRestoredListener(ingress);
+}
+
+async function runMigration(recoveryOnly) {
+  const parentLock =
+    process.env.LATEX_RENDERER_PARENT_MUTATION_LOCK === "application-update";
+  // Systemd may need to recover an authentication or setup transaction before
+  // starting consumers. Wait for its guard before taking the foreground lock.
+  // The application update already started its consumers before migration.
+  if (!parentLock && (await managedIngressPending()))
+    run("/usr/bin/systemctl", [
+      "start",
+      "latex-renderer-authentication-recovery.service",
+    ]);
+  const lock = parentLock ? null : await acquireMutationLock();
   try {
     const gid = managedIngressGroup();
     const store = installationStore(gid);
-    if (await store.journal()) {
-      const { createInitialServerSetupHost } =
-        await import("./server-setup-initial-host.mjs");
-      const host = await createInitialServerSetupHost("auto");
-      await host.recover(false, false, { lockHeld: true });
-      if (await store.journal())
-        throw new Error(
-          "Server setup recovery must finish before ingress migration",
-        );
-    } else {
-      await recoverHostManagedIngress();
-    }
-    if (!verb) await migrate(store, gid);
+    if (await store.journal())
+      throw new Error(
+        "Server setup recovery must finish before ingress migration",
+      );
+    await recoverIngress(async () => {
+      await recoverManagedIngress({
+        path: managedIngressPath,
+        gid,
+        activate: async () => activatePredecessor(await setupIngress(store)),
+      });
+      if (!recoveryOnly) await migrate(store, gid);
+    });
   } finally {
     await lock?.release();
   }
@@ -187,10 +191,7 @@ async function migrate(store, gid) {
     },
     reload,
     verify: () => verify(ingress, true),
-    restore: async () => {
-      await restoreNginx();
-      await verifyRestoredListener(ingress);
-    },
+    restore: () => activatePredecessor(ingress),
   });
   if (result.status === "migrated") {
     console.log(`Managed Nginx ingress update: migrated (${result.mode})`);
@@ -206,13 +207,19 @@ async function migrate(store, gid) {
   }
 }
 
-// The setup adapter imports recovery from this module. Complete module
-// evaluation before main loads that adapter.
-if (isMainModule(import.meta.url))
-  main().catch((error) => {
+if (isMainModule(import.meta.url)) {
+  const [verb, ...extra] = process.argv.slice(2);
+  if (
+    process.geteuid() !== 0 ||
+    extra.length ||
+    ![undefined, "--recover"].includes(verb)
+  )
+    throw new Error("Root deployment required");
+  runMigration(verb === "--recover").catch((error) => {
     for (const detail of error instanceof AggregateError
       ? error.errors
       : [error])
       console.error(`Managed Nginx ingress update error: ${detail.message}`);
     process.exitCode = 1;
   });
+}

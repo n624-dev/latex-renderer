@@ -22,8 +22,10 @@ import {
 } from "../deploy/scripts/managed-ingress-state.mjs";
 import {
   managedIngressBackup,
+  managedIngressPending,
   migrateManagedIngress,
   recoverManagedIngress,
+  restoreManagedIngressBeforeStart,
 } from "../deploy/scripts/managed-ingress-update.mjs";
 import { predecessorIngress } from "./fixtures/managed-ingress.js";
 
@@ -199,7 +201,7 @@ describe("managed Nginx route migration", () => {
   });
 
   it.each(["validate", "reload", "verify"])(
-    "restores and reloads the previous file when %s fails",
+    "restores the previous file when %s fails",
     async (stage) => {
       const failure = new Error(`${stage} failed`);
       const validate = vi.fn(async () => {});
@@ -230,6 +232,38 @@ describe("managed Nginx route migration", () => {
       });
     },
   );
+
+  it("keeps a failed startup local to ingress and uses no second lock when foreground recovery restarts it", async () => {
+    const backup = managedIngressBackup(path);
+    const pending = `${path}.update-pending`;
+    await writeFile(pending,
+      `${ingressDigest(predecessorIngress)}\n${ingressDigest(current)}\n`,
+      { mode: 0o600 },
+    );
+    await writeFile(path, current);
+    const release = vi.fn(async () => {});
+    const acquire = vi.fn(() => Promise.resolve({ release }));
+    // Startup cannot restore a missing backup. Keep the journal and fail
+    // before nginx can read the unverified candidate.
+    await expect(restoreManagedIngressBeforeStart(path, acquire)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(release).toHaveBeenCalledOnce();
+    expect(await readFile(path, "utf8")).toBe(current);
+    await writeFile(backup, predecessorIngress, { mode: 0o640 });
+
+    await recoverManagedIngress({
+      path,
+      gid,
+      activate: async () => {
+        expect(await readFile(path, "utf8")).toBe(predecessorIngress);
+        await restoreManagedIngressBeforeStart(path, acquire);
+        expect(acquire).toHaveBeenCalledOnce();
+        await expect(lstat(pending)).resolves.toBeDefined();
+      },
+    });
+    await expect(lstat(pending)).rejects.toMatchObject({ code: "ENOENT" });
+  });
 
   it.each([true, false])(
     "recovers an interrupted migration without replacing newer edits (published=%s)",
@@ -309,7 +343,7 @@ describe("managed Nginx route migration", () => {
   });
 });
 
-it("runs the migration CLI when its setup adapter imports ingress recovery", () => {
+it("runs the migration CLI through its release entrypoint", () => {
   const entry = new URL(
     "../deploy/scripts/migrate-managed-ingress.mjs",
     import.meta.url,
@@ -364,3 +398,121 @@ it("runs the migration CLI when its setup adapter imports ingress recovery", () 
     "Managed Nginx ingress update: manual merge required",
   );
 });
+
+it.each([false, true])(
+  "starts the shared guard before taking the lock and restarts rejected workers (restart fails=%s)",
+  async (restartFails) => {
+    const root = await mkdtemp(join(tmpdir(), "managed-ingress-cli-"));
+    try {
+      const path = join(root, "ingress.conf");
+      await writeFile(path, current, { mode: 0o640 });
+      await writeFile(managedIngressBackup(path), predecessorIngress, { mode: 0o640 });
+      await writeFile(`${path}.update-pending`,
+        `${ingressDigest(predecessorIngress)}\n${ingressDigest(current)}\n`,
+        { mode: 0o600 },
+      );
+      const entry = new URL(
+        "../deploy/scripts/migrate-managed-ingress.mjs",
+        import.meta.url,
+      );
+      const script = `
+        import assert from "node:assert/strict";
+        import { mock } from "node:test";
+        import { fileURLToPath } from "node:url";
+        import { readFileSync } from "node:fs";
+        import * as commands from "node:child_process";
+        const [entry, path, predecessor, restartFails] = process.argv.slice(1);
+        process.argv.splice(1, process.argv.length, fileURLToPath(entry), "--recover");
+        delete process.env.LATEX_RENDERER_PARENT_MUTATION_LOCK;
+        process.geteuid = () => 0;
+        let locked = false;
+        let guardReady = false;
+        let workers = "candidate";
+        const mockHost = (name, namedExports) =>
+          mock.module(new URL(name, entry), { namedExports });
+        const update = await import(new URL("./managed-ingress-update.mjs", entry));
+        mockHost("./managed-ingress-update.mjs", {
+          ...update,
+          managedIngressPending: () => update.managedIngressPending(path),
+          recoverManagedIngress: (options) =>
+            update.recoverManagedIngress({ ...options, path, gid: process.getgid() }),
+        });
+        mockHost("./mutation-lock.mjs", {
+          acquireMutationLock: async () => {
+            assert(guardReady);
+            locked = true;
+            return { release: async () => { locked = false; } };
+          },
+        });
+        mockHost("./server-install-files.mjs", {
+          installationStore: () => ({
+            journal: async () => null,
+            read: async () => "",
+            slot: () => "environment",
+          }),
+        });
+        mockHost("../../packages/server-setup-core/src/deployment-review.mjs", {
+          importServerSetupDeploymentReview: () => ({
+            ingress: { mode: "standalone", tlsProvider: "custom", listenAddress: "127.0.0.1" },
+          }),
+        });
+        mockHost("./server-ingress.mjs", {
+          ingressHttpsJson: async () => {
+            assert.equal(workers, "predecessor");
+            return { status: 200, body: { status: "ok" } };
+          },
+        });
+        mock.module("node:child_process", {
+          namedExports: {
+            ...commands,
+            execFileSync(command, args) {
+              if (command.endsWith("/getent")) return "latex-renderer:x:123:";
+              assert(command.endsWith("/systemctl"));
+              console.log(args.join(" "));
+              switch (args[0]) {
+                case "start":
+                  assert.equal(args[1], "latex-renderer-authentication-recovery.service");
+                  assert(!locked);
+                  guardReady = true;
+                  break;
+                case "restart":
+                  assert(locked);
+                  assert.equal(readFileSync(path, "utf8"), predecessor);
+                  if (restartFails === "true") throw Error("listener restart failed");
+                  workers = "predecessor";
+                  break;
+                case "stop":
+                  workers = "stopped";
+                  break;
+                default:
+                  throw Error("Unexpected service action " + args[0]);
+              }
+              return "";
+            },
+          },
+        });
+        await import(entry);
+      `;
+      const result = spawnSync(process.execPath, [
+        "--experimental-test-module-mocks",
+        "--input-type=module",
+        "-e",
+        script,
+        entry.href,
+        path,
+        predecessorIngress,
+        String(restartFails),
+      ], { encoding: "utf8", timeout: 5000 });
+      expect(result.status, result.stderr).toBe(restartFails ? 1 : 0);
+      expect(result.stdout.trim().split("\n")).toEqual([
+        "start latex-renderer-authentication-recovery.service",
+        "restart latex-renderer-ingress.service",
+        ...(restartFails ? ["stop latex-renderer-lan-https.service latex-renderer-ingress.service"] : []),
+      ]);
+      expect(await readFile(path, "utf8")).toBe(predecessorIngress);
+      expect(await managedIngressPending(path)).toBe(restartFails);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

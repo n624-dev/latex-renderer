@@ -129,21 +129,18 @@ describe("prepared-host deployment wiring regressions", () => {
         "chmod 00750 /var/lib/latex-renderer/backups /var/lib/latex-renderer/audit",
       );
   });
-  it("reconciles ingress journals under the same lock before setup or update publishes", () => {
+  it("restores the migration predecessor under the lock before setup approval", () => {
     const host = read("deploy/scripts/server-setup-initial-host.mjs");
     const setup = host.slice(host.indexOf("async function locked("), host.indexOf("async function inspect(candidate"));
     expect(setup.indexOf("await acquireMutationLock()")).toBeLessThan(
-      setup.indexOf("await recoverHostManagedIngress("),
-    );
-    expect(setup.indexOf("await recoverHostManagedIngress(")).toBeLessThan(
       setup.indexOf("await operation("),
     );
-    const migration = read("deploy/scripts/migrate-managed-ingress.mjs");
-    expect(migration.indexOf("await acquireMutationLock()")).toBeLessThan(
-      migration.indexOf("await store.journal()"),
+    const apply = host.slice(host.indexOf("const applyConfirmed ="));
+    expect(apply.indexOf("locked(async")).toBeLessThan(
+      apply.indexOf("await recoverManagedIngress("),
     );
-    expect(migration.indexOf("await host.recover(")).toBeLessThan(
-      migration.indexOf("await migrate(store, gid)"),
+    expect(apply.indexOf("await recoverManagedIngress(")).toBeLessThan(
+      apply.indexOf("await confirm("),
     );
   });
   it("restores a boot lock before any journal recovery and installs the GC entry", () => {

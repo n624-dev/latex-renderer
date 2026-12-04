@@ -161,6 +161,8 @@ async function finish(store, host, journal) {
   await stop(host, journal.units);
   // Also covers a crash between SQLite commit and the owner's phase update.
   await store.saveJournal({ ...journal, phase: "owner-ready" });
+  if (journal.kind === "ingress")
+    await host.handoffIngressMigration?.(journal.before);
   await store.replace(journal.after);
   await host.validatePublished(journal.after);
   await host.prepareServices?.(journal.after, journal.units);
@@ -246,6 +248,7 @@ export async function recoverInstallation(
         if (await host.active(unit))
           throw new Error("Boot recovery requires stopped services");
     } else if (!restoring) await stop(host, journal.units);
+    await host.handoffIngressMigration?.(journal.before);
     if (!restoring) await store.replace(files);
     if (
       installationSnapshotDigest(await store.snapshotFiles(files)) !==

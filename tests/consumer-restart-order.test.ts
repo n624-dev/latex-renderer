@@ -227,7 +227,7 @@ it.skipIf(process.platform === "win32")("restores only a previously active custo
     `], { encoding: "utf8", timeout: 2000 });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe(prior === "true"
-      ? "start latex-renderer-ingress.service\nis-active --quiet latex-renderer-ingress.service"
+      ? "restart latex-renderer-ingress.service\nis-active --quiet latex-renderer-ingress.service"
       : "");
   }
 });

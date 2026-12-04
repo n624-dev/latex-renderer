@@ -125,23 +125,19 @@ beforeEach(() => {
   fixture.events.length = 0;
 });
 
-it("leaves the lock available to the deployment on a journal-free startup", async () => {
-  fixture.ingressPending.mockResolvedValue(false);
-  await recoverSetupAtBoot();
+it("allows render startup even when the pending migration cannot restore Nginx", async () => {
+  fixture.recoverIngress.mockRejectedValue(
+    Object.assign(new Error("Filesystem full"), { code: "ENOSPC" }),
+  );
+  await expect(recoverSetupAtBoot()).resolves.toBeUndefined();
+  expect(fixture.ingressPending).not.toHaveBeenCalled();
+  expect(fixture.recoverIngress).not.toHaveBeenCalled();
   expect(fixture.acquire).not.toHaveBeenCalled();
   expect(fixture.queueActivation).not.toHaveBeenCalled();
 });
 
-it("fails the boot guard when it cannot restore the predecessor Nginx bytes", async () => {
-  const error = Object.assign(new Error("Filesystem full"), { code: "ENOSPC" });
-  fixture.recoverIngress.mockRejectedValueOnce(error);
-  await expect(recoverSetupAtBoot()).rejects.toBe(error);
-  expect(fixture.recoverIngress).toHaveBeenCalledWith({ beforeStart: true });
-  expect(fixture.events).toEqual(["lock", "unlock"]);
-  expect(fixture.queueActivation).not.toHaveBeenCalled();
-});
-
-it("retries a busy boot lock before restoring ingress and releasing startup", async () => {
+it("retries a busy boot lock before restoring authentication", async () => {
+  fixture.authenticationStatus.mockResolvedValue({ format: 2 });
   fixture.acquire.mockRejectedValueOnce(
     Object.assign(new Error("Mutation running"), { code: "MUTATION_LOCK_BUSY" }),
   );
@@ -149,31 +145,29 @@ it("retries a busy boot lock before restoring ingress and releasing startup", as
   expect(fixture.acquire).toHaveBeenCalledTimes(2);
   expect(fixture.events).toEqual([
     "lock",
-    "restore ingress bytes",
+    "restore authentication",
     "queue finisher",
     "unlock",
   ]);
 });
 
-it("queues one finisher that verifies ingress before authentication under one lock", async () => {
+it("queues and finishes authentication independently of ingress recovery", async () => {
   fixture.authenticationStatus.mockResolvedValue({ format: 2 });
   await recoverSetupAtBoot();
   expect(fixture.events).toEqual([
     "lock",
-    "restore ingress bytes",
     "restore authentication",
     "queue finisher",
     "unlock",
   ]);
   await recoverSetupAtBoot(true);
-  expect(fixture.events.slice(5)).toEqual([
+  expect(fixture.events.slice(4)).toEqual([
     "lock",
-    "restore ingress bytes",
-    "verify restored ingress",
     "verify restored authentication",
     "unlock",
   ]);
   expect(fixture.queueActivation).toHaveBeenCalledTimes(1);
+  expect(fixture.recoverIngress).not.toHaveBeenCalled();
   expect(fixture.recoverAuthentication).toHaveBeenLastCalledWith(
     expect.anything(),
     expect.anything(),
@@ -182,59 +176,7 @@ it("queues one finisher that verifies ingress before authentication under one lo
   );
 });
 
-it("finishes authentication when the confirmed predecessor listener has an expired certificate", async () => {
-  fixture.authenticationStatus.mockResolvedValue({ format: 2 });
-  await recoverSetupAtBoot();
-  fixture.events.length = 0;
-
-  const certificateError = new Error("Certificate expired");
-  fixture.recoverIngress
-    .mockImplementationOnce(() => {
-      fixture.events.push("confirm predecessor bytes");
-      return Promise.resolve(true);
-    })
-    .mockImplementationOnce(() => {
-      fixture.events.push("verify expired listener");
-      return Promise.reject(certificateError);
-    });
-  fixture.recoverAuthentication.mockImplementationOnce(() => {
-    fixture.events.push("clear authentication journal");
-    fixture.authenticationStatus.mockResolvedValue(null);
-    return Promise.resolve();
-  });
-  await expect(recoverSetupAtBoot(true)).rejects.toBe(certificateError);
-  expect(fixture.events).toEqual([
-    "lock",
-    "confirm predecessor bytes",
-    "verify expired listener",
-    "clear authentication journal",
-    "unlock",
-  ]);
-
-  fixture.events.length = 0;
-  await recoverSetupAtBoot(true);
-  expect(fixture.events).toEqual([
-    "lock",
-    "restore ingress bytes",
-    "verify restored ingress",
-    "unlock",
-  ]);
-});
-
-it("retains both activation failures after attempting each one", async () => {
-  fixture.authenticationStatus.mockResolvedValue({ format: 2 });
-  const ingressError = new Error("Certificate expired");
-  const authError = new Error("Authentication unavailable");
-  fixture.recoverIngress
-    .mockResolvedValueOnce(true)
-    .mockRejectedValueOnce(ingressError);
-  fixture.recoverAuthentication.mockRejectedValueOnce(authError);
-  await expect(recoverSetupAtBoot(true)).rejects.toMatchObject({
-    errors: [ingressError, authError],
-  });
-});
-
-it("reconciles ingress under the mutation lock before an existing settings write", async () => {
+it("can write existing settings independently of a pending ingress migration", async () => {
   const current = importServerSetupReview(fixture.environment);
   const candidate = {
     ...current,
@@ -245,16 +187,11 @@ it("reconciles ingress under the mutation lock before an existing settings write
   };
   const apply = () =>
     applySetupOperation("existing", candidate, undefined, () => {}, "/release");
-  const restoreError = new Error("Ingress recovery failed");
-  fixture.recoverIngress.mockRejectedValueOnce(restoreError);
-  await expect(apply()).rejects.toBe(restoreError);
-  expect(fixture.apply).not.toHaveBeenCalled();
-  expect(fixture.events).toEqual(["lock", "unlock"]);
-
+  fixture.recoverIngress.mockRejectedValue(new Error("Ingress recovery failed"));
   await expect(apply()).resolves.toEqual({ unchanged: false });
-  expect(fixture.events.slice(2)).toEqual([
+  expect(fixture.recoverIngress).not.toHaveBeenCalled();
+  expect(fixture.events).toEqual([
     "lock",
-    "verify restored ingress",
     "write settings",
     "unlock",
   ]);

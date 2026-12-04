@@ -69,6 +69,8 @@ import {
   ingressTlsFixture,
   signedIngressTlsFixture,
 } from "./fixtures/server-ingress.js";
+import { ingressDigest } from "../deploy/scripts/managed-ingress-state.mjs";
+import { handoffManagedIngress } from "../deploy/scripts/managed-ingress-update.mjs";
 
 const roots: string[] = [];
 function trustedIngressTlsFixture(options?: { intermediate?: boolean }) {
@@ -1286,8 +1288,13 @@ it("rejects a certificate-only change that fails staged validation with a valid 
   expect(await f.store.journal()).toBeNull();
 });
 
-it("rejects a forward-only renewal missing its intermediate and commits with the full chain", async () => {
+it("repairs expired HTTPS with a pending migration after staging the full replacement chain", async () => {
   const f = await fixture("ingress", true);
+  const nginxSlot = f.store.slot("nginx");
+  const nginx = nginxSlot.path;
+  const migrationJournal = `${nginx}.update-pending`;
+  nginxSlot.mode = 0o640;
+  await chmod(nginx, 0o640);
   const tls = signedIngressTlsFixture({ intermediate: true });
   const trust = getCACertificates("default");
   const server = createServer(
@@ -1317,6 +1324,9 @@ it("rejects a forward-only renewal missing its intermediate and commits with the
       privateKey: tls.key.toString(),
     });
     const before = await f.store.snapshot(candidate);
+    assert(before.nginx);
+    const migration = `${ingressDigest(before.nginx)}\n${ingressDigest("rejected migration")}\n`;
+    await writeFile(migrationJournal, migration, { mode: 0o600 });
     const replacement = {
       certificate: tls.certificate.toString(),
       privateKey: tls.key.toString(),
@@ -1347,7 +1357,18 @@ it("rejects a forward-only renewal missing its intermediate and commits with the
       assert(oldFiles && newFiles);
       return preflightIngressRecovery(oldFiles, newFiles, validate);
     };
+    f.host.handoffIngressMigration = async (files) => {
+      expect(await f.store.journal()).toMatchObject({
+        kind: "ingress",
+        phase: "owner-ready",
+        recoverForward: true,
+        before,
+      });
+      expect(await readFile(migrationJournal, "utf8")).toBe(migration);
+      await handoffManagedIngress(nginx, files.nginx);
+    };
     f.host.validatePublished = async (files) => {
+      await expect(lstat(migrationJournal)).rejects.toMatchObject({ code: "ENOENT" });
       expect(await f.store.snapshot(candidate)).toEqual(after);
       assert(files.certificate && files.privateKey);
       server.setSecureContext({
@@ -1383,9 +1404,12 @@ it("rejects a forward-only renewal missing its intermediate and commits with the
     expect(f.host.stop).not.toHaveBeenCalled();
     expect(await f.store.journal()).toBeNull();
     expect(await f.store.snapshot(candidate)).toEqual(before);
+    expect(await readFile(migrationJournal, "utf8")).toBe(migration);
     validate.mockClear();
     await expect(
-      applyInstallation(f.store, f.host, envelope, { tls: replacement }),
+      applyInstallation(f.store, f.host, envelope, { tls: replacement }, async () => {
+        expect(await readFile(migrationJournal, "utf8")).toBe(migration);
+      }),
     ).resolves.toEqual({ installed: true });
     expect(validate.mock.calls).toEqual([
       [before, false],
@@ -1398,6 +1422,47 @@ it("rejects a forward-only renewal missing its intermediate and commits with the
     setDefaultCACertificates(trust);
     tls.cleanup();
   }
+});
+
+it("recovers an approved repair interrupted before it could retire the migration journal", async () => {
+  const f = await fixture("ingress");
+  const nginxSlot = f.store.slot("nginx");
+  const nginx = nginxSlot.path;
+  const pending = `${nginx}.update-pending`;
+  nginxSlot.mode = 0o640;
+  await chmod(nginx, 0o640);
+  const before = await f.store.snapshot(model());
+  assert(before.nginx);
+  const after = { ...before, nginx: "approved repaired ingress" };
+  await writeFile(
+    pending,
+    `${ingressDigest(before.nginx)}\n${ingressDigest("candidate migration")}\n`,
+    { mode: 0o600 },
+  );
+  await f.store.saveJournal({
+    format: 1,
+    id: "a".repeat(48),
+    kind: "ingress",
+    phase: "owner-ready",
+    recoverForward: true,
+    before,
+    after,
+    units: f.host.units(model()),
+  });
+  f.host.handoffIngressMigration = (files) => handoffManagedIngress(nginx, files.nginx);
+  f.host.queueRecoveryActivation = vi.fn();
+  await expect(recoverInstallation(f.store, f.host, true)).resolves.toMatchObject({
+    recovered: true,
+    pendingHealth: true,
+  });
+  await expect(lstat(pending)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(nginx, "utf8")).toBe(after.nginx);
+  expect(f.host.start).not.toHaveBeenCalled();
+  await expect(recoverInstallation(f.store, f.host, false, true)).resolves.toMatchObject({
+    recovered: true,
+    committed: true,
+  });
+  expect(await f.store.journal()).toBeNull();
 });
 
 it("holds Ingress boot rollback open until the queued activation is operational", async () => {

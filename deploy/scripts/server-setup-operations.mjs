@@ -34,7 +34,6 @@ import {
 } from "../../packages/server-setup-core/src/index.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
-import { recoverHostManagedIngress } from "./migrate-managed-ingress.mjs";
 import { prepareServerSetupMutationLock } from "./server-setup-prepare.mjs";
 import {
   readSetupDatabase,
@@ -253,7 +252,6 @@ export async function applySetupOperation(
       const { host, store } = createAuthenticationChangeHost();
       const reviewed = await reviewExisting(candidate, store);
       await confirm(reviewed);
-      await recoverHostManagedIngress();
       await applyServerSetupChange(store, host, reviewed.binding.envelope);
       return { unchanged: reviewed.unchanged };
     });
@@ -526,7 +524,6 @@ export async function prepareSetupOwner(candidate, request, confirm, release) {
     await confirm(reviewed);
     requireOwnerPreparation(reviewed, request);
     if (!reviewed.unchanged) {
-      await recoverHostManagedIngress();
       await applyOwnerPreparation(store, host, reviewed.plan, async () => {
         if (request.secretOnly) return;
         const { uid, gid } = applicationDatabaseIdentity();
