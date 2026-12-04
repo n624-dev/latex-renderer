@@ -1,18 +1,30 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { open, realpath, type FileHandle } from "node:fs/promises";
 import { resolve } from "node:path";
+
+function validStoragePathPart(part: string) {
+  return part !== "" && part !== "." && part !== ".." && !part.includes("/");
+}
+
+export async function openStorageFile(root: string, key: string) {
+  const parts = key.split("/");
+  const filename = parts.pop() ?? "";
+  if (!validStoragePathPart(filename))
+    throw new Error("Backup file path is invalid");
+  return withStorageDirectory(root, parts, (openFile) => openFile(filename));
+}
 
 // Pin each directory with an fd and open its child without following links.
 // lstat/realpath followed by a pathname open alone would leave a parent-swap
 // race. This requires Linux /proc/self/fd; if unavailable it
 // fails closed instead of falling back to a symlink-following pathname open.
-export async function openStorageFile(root: string, key: string) {
-  const parts = key.split("/");
-  if (
-    resolve(root) !== root ||
-    parts.some((part) => !part || part === "." || part === "..")
-  )
+export async function withStorageDirectory<T>(
+  root: string,
+  parts: readonly string[],
+  use: (openFile: (filename: string) => Promise<FileHandle>) => Promise<T>,
+): Promise<T> {
+  if (resolve(root) !== root || !parts.every(validStoragePathPart))
     throw new Error("Backup file path is invalid");
   const directories = [];
   try {
@@ -22,23 +34,27 @@ export async function openStorageFile(root: string, key: string) {
     directories.push(directory);
     if ((await realpath(`/proc/self/fd/${directory.fd}`)) !== root)
       throw new Error("Backup root must not contain symbolic links");
-    for (const part of parts.slice(0, -1)) {
+    for (const part of parts) {
       directory = await open(`/proc/self/fd/${directory.fd}/${part}`, flags);
       directories.push(directory);
     }
-    const file = await open(
-      `/proc/self/fd/${directory.fd}/${parts[parts.length - 1]}`,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-    try {
-      const info = await file.stat();
-      if (!info.isFile() || info.nlink !== 1)
-        throw new Error("Backup input must be a single-link regular file");
-      return file;
-    } catch (error) {
-      await file.close();
-      throw error;
-    }
+    return await use(async (filename) => {
+      if (!validStoragePathPart(filename))
+        throw new Error("Backup file path is invalid");
+      const file = await open(
+        `/proc/self/fd/${directory.fd}/${filename}`,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      try {
+        const info = await file.stat();
+        if (!info.isFile() || info.nlink !== 1)
+          throw new Error("Backup input must be a single-link regular file");
+        return file;
+      } catch (error) {
+        await file.close();
+        throw error;
+      }
+    });
   } finally {
     for (const directory of directories.reverse()) await directory.close();
   }

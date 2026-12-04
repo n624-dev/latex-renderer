@@ -22,6 +22,7 @@ import {
   backupPreflightFromEnvironment,
   DEFAULT_BACKUP_PREFLIGHT,
 } from "../../packages/server-setup-core/src/backup-preflight.mjs";
+import { withStorageDirectory } from "../../packages/database/src/storage-file.ts";
 import {
   assertBackupDatabase,
   availableUnbackedArtifactSql,
@@ -140,11 +141,7 @@ async function createBackup(createOnly) {
           work,
           storageRoot,
         );
-        for (const { storagePath, size, sha256: hash } of artifacts) {
-          const destinationPath = join(work, storagePath);
-          await mkdir(dirname(destinationPath), { recursive: true, mode: 0o700 });
-          await copyVerifiedRegularFile(storagePath, destinationPath, size, hash, storageRoot, "Project final artifact");
-        }
+        await copyProjectFinalArtifacts(artifacts, work, storageRoot);
       } finally {
         snapshotDatabase.close();
       }
@@ -427,7 +424,7 @@ async function copyProjectSources(sources, revisions, work, storageRoot) {
       destinationPath,
       source.size,
       source.sha256,
-      storageRoot,
+      () => openBackupFile(storageRoot, storageKey),
     );
     copied.push({
       id: source.id,
@@ -446,18 +443,39 @@ async function copyProjectSources(sources, revisions, work, storageRoot) {
   };
 }
 
+async function copyProjectFinalArtifacts(artifacts, work, storageRoot) {
+  // An SVG directory can contain hundreds of files. Pin its directory chain
+  // once and open each file relative to the pinned descriptor.
+  const directories = Map.groupBy(artifacts, ({ storagePath }) => dirname(storagePath));
+  for (const [directory, files] of directories) {
+    await mkdir(join(work, directory), { recursive: true, mode: 0o700 });
+    await withStorageDirectory(storageRoot, directory.split("/"), async (openFile) => {
+      for (const { storagePath, size, sha256: hash } of files) {
+        await copyVerifiedRegularFile(
+          storagePath,
+          join(work, storagePath),
+          size,
+          hash,
+          () => openFile(basename(storagePath)),
+          "Project final artifact",
+        );
+      }
+    });
+  }
+}
+
 async function copyVerifiedRegularFile(
   storageKey,
   destinationPath,
   expectedSize,
   expectedSha256,
-  storageRoot,
+  openSource,
   label = "Project Source",
 ) {
   let source;
   let destinationHandle;
   try {
-    source = await openBackupFile(storageRoot, storageKey);
+    source = await openSource();
     const sourceStat = await source.stat();
     if (!sourceStat.isFile() || sourceStat.nlink !== 1)
       throw new Error(`${label} must be a single-link regular file`);
