@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- #528 adds signed TeX image advisories. Application rollback to v1.7.2 pauses advisory checks, activation safeguards, automatic fixes and retries, and automatic image refresh. The downgrade logs the pause and preserves the configured Runtime. Avoid the legacy **Check for the latest version**, **Apply**, and **TeX rollback** operations, which can replace the Runtime without a signed check. Upgrade to a release with signed-advisory support to recheck the active Runtime and see the result in **TeX environment**.
+
 ## 1.7.2 - 2026-11-27
 
 - Edit LaTeX projects in the browser with automatic compilation, shared drafts, revision history, and an editor available in 18 languages.

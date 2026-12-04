@@ -67,6 +67,10 @@ function execute(command, args, options) {
   if (command.endsWith("systemctl")) {
     const unit = args.at(-1);
     if (args[0] === "is-enabled") throw new Error("Disabled fixture unit");
+    if (args[0] === "is-active" && unit === "latex-renderer-image-refresh.timer") {
+      if (!existsSync(join(root, "image-refresh-timer"))) throw new Error("Inactive fixture timer");
+      return "";
+    }
     if (["start", "restart", "stop"].includes(args[0])) {
       appendFileSync(join(root, "service.log"), `${args[0]} ${unit}\n`);
       if (args[0] === "stop") started.delete(unit);

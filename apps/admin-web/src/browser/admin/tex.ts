@@ -24,13 +24,21 @@ const cadenceLabels = {
 } as const;
 
 const securityStatusLabels = {
+  "paused-for-downgrade": "texSecurityAwaitingEvidence",
   "awaiting-trusted-evidence": "texSecurityAwaitingEvidence",
   "no-applicable-advisory": "texSecurityNoApplicableAdvisory",
   "base-unidentified": "texSecurityBaseUnidentified",
   "security-update-applied": "texSecurityUpdateApplied",
+  affected: "texRunningAffectedImage",
   "advisory-check-failed": "failed",
   "security-update-failed": "failed",
 } as const;
+
+interface TexDowngradePause {
+  releaseId: string;
+  pausedAt: string;
+  reason: string;
+}
 
 interface TexState {
   desired?: {
@@ -47,6 +55,11 @@ interface TexState {
   };
   current?: TexRuntime | null;
   previous?: TexRuntime | null;
+  securityDowngradePause?: TexDowngradePause;
+  lastSecurityDowngradeCheck?: TexDowngradePause & {
+    status: keyof typeof securityStatusLabels;
+    checkedAt: string;
+  };
   runningAffectedImage?: { advisoryIds: string[]; cves: string[]; retryAt: string | null };
   lastApplyError?: string | null;
   activeOperationId?: string | null;
@@ -136,6 +149,13 @@ async function texEnvironment(){
   const lastStatusLabel = lastStatus ? securityStatusLabels[lastStatus] : undefined;
   const checkTime = checkedAt ? `<time datetime="${esc(checkedAt)}">${esc(fmt(checkedAt))}</time>` : "";
   const securityUpdate = state.current?.securityUpdate;
+  const pause = state.securityDowngradePause ?? state.lastSecurityDowngradeCheck;
+  const downgradeCheck = state.securityDowngradePause ? undefined : state.lastSecurityDowngradeCheck;
+  const downgradeNotice = pause ? `<div class="notice wide">
+    <p>${esc(pause.reason)} <code>${esc(pause.releaseId)}</code> · ${esc(fmt(pause.pausedAt))}</p>
+    ${downgradeCheck ? `<p>${esc(adminMessage("lastVerification"))} · ${esc(fmt(downgradeCheck.checkedAt))}
+      · ${esc(adminMessage(securityStatusLabels[downgradeCheck.status]))}</p>` : ""}
+  </div>` : "";
   const affected = state.runningAffectedImage;
   const affectedNotice = affected
     ? `<div class="notice warning" role="alert"><strong>${esc(adminMessage("texRunningAffectedImage"))}</strong>
@@ -167,6 +187,7 @@ async function texEnvironment(){
           ? `<small>${esc(adminMessage("lastVerification"))} — ${esc(adminMessage(lastStatusLabel))} · ${checkTime}</small>`
           : ""}
       </label>
+      ${downgradeNotice}
       ${securityUpdate ? `<p class="wide"><code>${esc([...securityUpdate.advisoryIds, ...securityUpdate.cves].join(", "))}</code></p>` : ""}
       ${owner ? `
         <label class="wide">${esc(adminMessage("reasonForTheChangeSavedIn"))}

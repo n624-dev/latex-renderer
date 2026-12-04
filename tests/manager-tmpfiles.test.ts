@@ -382,7 +382,7 @@ runuser() {
 
   // A crash after switching current leaves both files installed. Run the
   // same manager pre-start command with the forward release selected.
-  const forward = join(root, "forward");
+  const forward = join(root, "releases", "forward");
   const forwardScripts = join(forward, "deploy/scripts");
   await mkdir(forwardScripts, { recursive: true });
   await writeFile(join(forwardScripts, "security-advisories.mjs"), "");
@@ -399,6 +399,28 @@ runuser() {
   const migration = '--configure-runtime-restore /opt/latex-renderer/current';
   expect(deployment.indexOf(migration)).toBeLessThan(prepare);
   expect(prepare).toBeLessThan(deployment.lastIndexOf(migration));
+  const updater = join(root, "updater-slot");
+  const updaterScripts = join(updater, "deploy/scripts");
+  const imagePolicyPath = join(updaterScripts, "image-update-policy.mjs");
+  await mkdir(updaterScripts, { recursive: true });
+  await writeFile(imagePolicyPath, "");
+  await writeFile(join(forwardScripts, "install-manager-tmpfiles.mjs"), "");
+  const beforePrepare = deployment.slice(deployment.indexOf('image_policy_tool="$tools_root'), deployment.indexOf("LATEX_RENDERER_PREPARE_SOURCE="))
+    .replaceAll("/opt/latex-renderer", root).replaceAll("/usr/local/bin/node", "node");
+  const downgrade = spawnSync("sh", ["-s"], {
+    input: `set -eu
+node() { printf '%s\n' "$*"; }
+${beforePrepare}
+`,
+    env: { ...process.env, source_root: legacy, tools_root: updater, release_id: "v1.7.2", environment_file: envPath },
+    encoding: "utf8",
+  });
+  expect(downgrade.status, downgrade.stderr).toBe(0);
+  expect(downgrade.stdout.trim().split("\n")).toEqual([
+    `${imagePolicyPath} --prepare-deployment ${envPath} v1.7.2`,
+    `${join(scripts, "release-assembly.mjs")} --assert-sealed-control-tree ${forward}`,
+    `${join(forwardScripts, "install-manager-tmpfiles.mjs")} --configure-runtime-restore ${legacy}`,
+  ]);
   const start = deployment.indexOf('if [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]');
   const end = deployment.indexOf("\nhttp_control enable latex-renderer-image-manager.service", start);
   expect(start).toBeGreaterThan(0);

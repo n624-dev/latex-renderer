@@ -191,20 +191,22 @@ export async function restoreLegacyImageUpdatePolicy(
   return next;
 }
 
-async function prepareImageUpdateStateForDeployment(stateRoot) {
-  const path = join(stateRoot, "state.json");
+async function prepareImageUpdateStateForDeployment(stateRoot, path, downgradeReleaseId) {
   const owner = await lstat(path).catch((error) => {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  if (!owner) return;
+  if (!owner) {
+    if (downgradeReleaseId) throw new Error("Cannot record the downgrade pause without Image Manager state");
+    return;
+  }
   if (!owner.isFile()) throw new Error("Invalid Image Manager state file");
   const stored = JSON.parse(await readFile(path, "utf8"));
   const normalized = normalizeMonthlyImageSelectors(stored);
   const needsCheckpoint =
     !normalized.normalUpdatePolicyCheckpoint &&
     normalUpdateModes.includes(normalized.desired?.normalAutoUpdateMode);
-  if (normalized === stored && !needsCheckpoint) return;
+  if (normalized === stored && !needsCheckpoint && !downgradeReleaseId) return;
   const journal = await lstat(join(stateRoot, "activation-journal.json")).catch(
     (error) => {
       if (error.code === "ENOENT") return null;
@@ -216,6 +218,16 @@ async function prepareImageUpdateStateForDeployment(stateRoot) {
       "Recover the interrupted TeX activation before changing releases",
     );
   if (needsCheckpoint) recordImageUpdatePolicyCheckpoint(normalized);
+  if (downgradeReleaseId) {
+    normalized.securityDowngradePause = {
+      releaseId: downgradeReleaseId,
+      pausedAt: new Date().toISOString(),
+      reason: "The application downgrade paused signed-advisory protection and automatic TeX image refresh.",
+    };
+    if (normalized.securityCatalog) normalized.securityCatalog.confirmedUntil = null;
+    delete normalized.securityCheck;
+    delete normalized.securityRetry;
+  }
   await writeAtomic(
     path,
     `${JSON.stringify(normalized, null, 2)}\n`,
@@ -223,17 +235,24 @@ async function prepareImageUpdateStateForDeployment(stateRoot) {
     undefined,
     owner,
   );
+  if (downgradeReleaseId) {
+    const { releaseId, pausedAt, reason } = normalized.securityDowngradePause;
+    console.log(`WARNING: ${reason} Target release ${releaseId}, recorded at ${pausedAt}. Avoid Check for the latest version, Apply, and TeX rollback while this release is active.`);
+  }
 }
 
 if (isMainModule(import.meta.url)) {
-  const [command, rendererEnvironment] = process.argv.slice(2);
-  if (command !== "--prepare-deployment" || !rendererEnvironment)
+  const [command, rendererEnvironment, downgradeReleaseId, ...extra] = process.argv.slice(2);
+  if (command !== "--prepare-deployment" || !rendererEnvironment || extra.length ||
+      (downgradeReleaseId !== undefined && !/^[A-Za-z0-9._-]+$/.test(downgradeReleaseId)))
     throw new Error(
-      "usage: image-update-policy.mjs --prepare-deployment RENDERER_ENV",
+      "usage: image-update-policy.mjs --prepare-deployment RENDERER_ENV [DOWNGRADE_RELEASE_ID]",
     );
   const environment = parseEnv(await readFile(rendererEnvironment, "utf8"));
+  const stateRoot = environment.IMAGE_MANAGER_STATE_ROOT ?? "/var/lib/latex-renderer-image-manager";
   await prepareImageUpdateStateForDeployment(
-    environment.IMAGE_MANAGER_STATE_ROOT ??
-      "/var/lib/latex-renderer-image-manager",
+    stateRoot,
+    environment.IMAGE_MANAGER_STATE_FILE ?? join(stateRoot, "state.json"),
+    downgradeReleaseId,
   );
 }

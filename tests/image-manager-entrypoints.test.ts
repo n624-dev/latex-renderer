@@ -62,6 +62,12 @@ type Operation = {
   log?: string;
 };
 
+type DowngradePause = {
+  releaseId: string;
+  pausedAt: string;
+  reason: string;
+};
+
 type ManagerRequest = (path: string, body?: object) => Promise<Response>;
 
 async function fixture(store: "overlay2" | "containerd" = "overlay2") {
@@ -123,7 +129,8 @@ async function fixture(store: "overlay2" | "containerd" = "overlay2") {
   const publish = (affected = false, unavailable = false, pause = false) => writeFile(join(root, "publication.json"), JSON.stringify({
     commit: (affected ? "b" : "a").repeat(40), unavailable, pause,
     catalog: {
-      version: 2, sourceCommit: "c".repeat(40), publishedAt,
+      version: 2, sourceCommit: "c".repeat(40),
+      publishedAt: affected ? new Date(Date.parse(publishedAt) + 1_000).toISOString() : publishedAt,
       advisories: affected ? [entry] : [],
       ...(affected ? { platformDigests: { [affectedDigest]: [oldBase], [image("9")]: [image("a")] } } : {}),
     },
@@ -174,6 +181,7 @@ chown() { :; }`)
     previous?: { runtimeImageId: string };
     securityRetry?: { baseDigest: string; attempts: number; retryAt: string };
     securityCheck?: { status: string };
+    securityDowngradePause?: DowngradePause;
     lastOperationId: string;
     securityCatalog?: { confirmedUntil: number | null; catalog: { advisories: unknown[] } };
   };
@@ -266,6 +274,95 @@ it("recovers the verified identity of an already-seeded managed Runtime on servi
     expect(refreshed.status, refreshed.log).toBe("succeeded");
   });
 });
+
+it.each([
+  { affected: false, enabled: true, status: "no-applicable-advisory" },
+  { affected: true, enabled: true, status: "security-update-failed" },
+  { affected: true, enabled: false, status: "affected" },
+])("rechecks after an application downgrade and records $status", async ({ affected, enabled, status }) => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    version: 1, desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
+    current,
+  }));
+  await f.service(async (request) => {
+    expect((await operation(request, "refresh")).status).toBe("succeeded");
+  });
+  const saved = await f.state();
+  expect(saved.securityCatalog?.confirmedUntil).toBeGreaterThan(Date.now());
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\nIMAGE_MANAGER_STATE_ROOT=${f.stateRoot}\n`);
+  const deploy = spawnSync(process.execPath, [
+    join(repo, "deploy/scripts/image-update-policy.mjs"), "--prepare-deployment", f.envPath, "v1.7.2",
+  ], { encoding: "utf8" });
+  expect(deploy.status, deploy.stderr).toBe(0);
+  const paused = await f.state();
+  const pause = paused.securityDowngradePause;
+  if (!pause) throw new Error("Missing downgrade pause record");
+  expect(pause.releaseId).toBe("v1.7.2");
+  expect(Number.isFinite(Date.parse(pause.pausedAt))).toBe(true);
+  expect(pause.reason).toContain("paused signed-advisory protection and automatic TeX image refresh");
+  expect(paused).toMatchObject({ current, securityCatalog: {
+    ...saved.securityCatalog, confirmedUntil: null,
+  } });
+  expect(paused).not.toHaveProperty("securityCheck");
+  expect(deploy.stdout).toContain(`WARNING: ${pause.reason} Target release ${pause.releaseId}, recorded at ${pause.pausedAt}.`);
+  expect(deploy.stdout).toContain("Avoid Check for the latest version, Apply, and TeX rollback");
+
+  // Exercise re-upgrade with the Runtime selected by a legacy manual operation.
+  const active = affected ? {
+    ...current, runtimeRef: seeded, runtimeImageId: seeded, baseImageId: oldBase,
+    baseDigest: affectedDigest, baseRef: `${project}@${affectedDigest}`,
+  } : current;
+  await f.publish(affected);
+  await writeFile(f.envPath, `RENDERER_IMAGE=${active.runtimeImageId}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    ...paused, current: active,
+    desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: enabled, languages },
+  }));
+  const lock = affected && enabled ? await acquireMutationLockForPath(join(f.root, "mutation.lock")) : null;
+  try {
+    await writeFile(join(f.root, "image-refresh-timer"), "");
+    await f.service(async (request) => {
+      const getState = async () => await request("/v1/state").then((response) => response.json()) as {
+        activeOperationId: string | null;
+        lastApplyError?: string;
+        lastSecurityDowngradeCheck?: DowngradePause & { status: string; checkedAt: string; operationId: string };
+        runningAffectedImage?: { advisoryIds: string[]; retryAt: string | null };
+      };
+      if (lock) {
+        expect(await getState()).toMatchObject({
+          activeOperationId: null, securityDowngradePause: pause,
+          updatePolicy: { securityAutoUpdateStatus: "paused-for-downgrade" },
+        });
+        await lock.release();
+      }
+      await expect.poll(async () => {
+        const state = await getState();
+        return state.activeOperationId === null && Boolean(state.lastSecurityDowngradeCheck);
+      }, { timeout: 7000 }).toBe(true);
+      const rechecked = await getState();
+      expect(rechecked, rechecked.lastApplyError).toMatchObject({
+        lastSecurityDowngradeCheck: { ...pause, status },
+        updatePolicy: { securityAutoUpdateEnabled: enabled, lastSecurityCheckStatus: status },
+      });
+      if (affected) {
+        expect(rechecked.runningAffectedImage?.advisoryIds).toEqual([f.entry.id]);
+        expect(Boolean(rechecked.runningAffectedImage?.retryAt)).toBe(enabled);
+      }
+      expect(rechecked).not.toHaveProperty("securityDowngradePause");
+      const { id } = await f.lastOperation();
+      expect(rechecked.lastSecurityDowngradeCheck?.operationId).toBe(id);
+      expect(Date.parse(rechecked.lastSecurityDowngradeCheck?.checkedAt ?? "")).toBeGreaterThanOrEqual(Date.parse(pause.pausedAt));
+      const log = await request(`/v1/operations/${id}`).then((response) => response.json()) as Operation;
+      expect(log.log).toContain(`Security automatic update: ${status}`);
+    });
+  } finally {
+    await lock?.release();
+  }
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${active.runtimeImageId}\n`);
+  expect(await f.state()).toMatchObject({ current: active, securityCheck: { status, baseDigest: active.baseDigest } });
+}, 15_000);
 
 it("keeps the affected Runtime configured during the production startup rebuild", async () => {
   const f = await fixture();

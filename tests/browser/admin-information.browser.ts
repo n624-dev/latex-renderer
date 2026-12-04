@@ -1680,6 +1680,24 @@ it("warns that rendering continues on an affected image when the update fails", 
   expect(errors).toEqual([]);
 });
 
+it("shows the advisory recheck result after an application downgrade", async () => {
+  const { page, errors } = await fixture("tex");
+  const reason = "The application downgrade paused signed-advisory protection and automatic TeX image refresh.";
+  await page.route(origin + texApi + "/state", (route) => route.fulfill({
+    json: {
+      lastSecurityDowngradeCheck: {
+        reason, releaseId: "v1.7.2", pausedAt: "2026-12-03T11:00:00.000Z",
+        checkedAt: "2026-12-03T12:00:00.000Z", status: "no-applicable-advisory",
+      },
+    },
+  }));
+  await page.locator("#refresh").click();
+  const notice = page.locator("#tex-update-policy-form .notice").filter({ hasText: reason });
+  await expect.poll(() => notice.textContent()).toContain(messages("texSecurityNoApplicableAdvisory"));
+  expect(await notice.textContent()).toContain("v1.7.2");
+  expect(errors).toEqual([]);
+});
+
 it("asks separately before sending a TeX rollback security override", async () => {
   const { page, errors } = await fixture("tex");
   await page.route(origin + texApi + "/state", (route) => route.fulfill({

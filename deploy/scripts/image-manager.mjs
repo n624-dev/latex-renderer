@@ -1513,7 +1513,7 @@ async function retryActivationRecovery() {
   });
 }
 
-async function monitorActivationRecovery() {
+async function monitorRuntimeRecovery() {
   try {
     await retryActivationRecovery();
   } catch (error) {
@@ -1521,9 +1521,24 @@ async function monitorActivationRecovery() {
       event: "image_manager.activation_recovery_required",
       message: error instanceof Error ? error.message : String(error),
     }));
-  } finally {
-    globalThis.setTimeout(() => { void monitorActivationRecovery(); }, 5_000).unref();
   }
+  if (state.securityDowngradePause && !activeOperationId && !quiescing && !activationRecoveryPending) {
+    // Deployment enables the timer after starting the Runtime consumers and
+    // submitting any direct reconciliation. Application Update also holds
+    // the mutation lock until its deployment commits.
+    const refreshEnabled = await runCapture("systemctl", [
+      "is-active", "--quiet", "latex-renderer-image-refresh.timer",
+    ]).then(() => true, () => false);
+    if (refreshEnabled) {
+      try {
+        await startOperation("refresh", resumeSecurityAfterDowngrade);
+      } catch (error) {
+        if (!["MUTATION_LOCK_BUSY", "IMAGE_OPERATION_ACTIVE", "IMAGE_MANAGER_QUIESCING"].includes(error.code))
+          console.error(`Unable to start the TeX security check after application downgrade: ${error.message}`);
+      }
+    }
+  }
+  globalThis.setTimeout(() => { void monitorRuntimeRecovery(); }, 5_000).unref();
 }
 
 async function restoreActivation(snapshot) {
@@ -2513,7 +2528,7 @@ async function refreshAdvisoryCheckpoint() {
   return checkpoint;
 }
 
-async function refreshSecurityUpdate(op) {
+async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
   const { desired } = state;
   let { current } = state;
   const checkedAt = new Date().toISOString();
@@ -2547,6 +2562,10 @@ async function refreshSecurityUpdate(op) {
         await report(state.current.securityUpdate && hasTrustedRuntimeBuildProof(state.current, activeBase)
           ? "security-update-applied" : "no-applicable-advisory");
       }
+      return checkpoint;
+    }
+    if (!applyFixes) {
+      await report("affected");
       return checkpoint;
     }
     const digest = applicable[0].fixedDigest;
@@ -2590,6 +2609,24 @@ async function refreshSecurityUpdate(op) {
   }
 }
 
+async function resumeSecurityAfterDowngrade(op) {
+  const pause = state.securityDowngradePause;
+  if (!pause) return;
+  await appendLog(op, `${pause.reason} Target release ${pause.releaseId}, recorded at ${pause.pausedAt}.\n`);
+  try {
+    await refreshSecurityUpdate(op, { applyFixes: state.desired.securityAutoUpdateEnabled === true });
+  } finally {
+    const { status, checkedAt } = state.securityCheck;
+    const next = {
+      ...state,
+      lastSecurityDowngradeCheck: { ...pause, status, checkedAt, operationId: op.id },
+    };
+    delete next.securityDowngradePause;
+    await persistState(next, () => { state = next; });
+    console.log(`TeX security check after application downgrade completed at ${checkedAt} with result ${status} (${op.id}).`);
+  }
+}
+
 function publicBaseRegistry() {
   return registryClient({
     repository: imageRepository,
@@ -2611,6 +2648,7 @@ async function publishedUpdateCandidate(tag) {
 }
 
 async function refreshAutomaticUpdates(op, scheduled = false) {
+  if (state.securityDowngradePause) return resumeSecurityAfterDowngrade(op);
   const { desired } = state;
   let verified;
   if (desired.securityAutoUpdateEnabled === true) {
@@ -2893,7 +2931,8 @@ function updatePolicyView(value = state) {
     normalAutoUpdateMode: desired.normalAutoUpdateMode ?? null,
     effectiveNormalAutoUpdateMode: effectiveNormalUpdateMode(desired),
     securityAutoUpdateEnabled: desired.securityAutoUpdateEnabled ?? null,
-    securityAutoUpdateStatus: securityAutoUpdateStatus(desired, securityCheck, current, securityCatalog),
+    securityAutoUpdateStatus: value.securityDowngradePause ? "paused-for-downgrade" :
+      securityAutoUpdateStatus(desired, securityCheck, current, securityCatalog),
     ...(securityCheck ? {
       securityCheckedAt: securityCheck.checkedAt,
       lastSecurityCheckStatus: securityCheck.status,
@@ -3424,7 +3463,7 @@ startHttpService(server, {
   activity,
   configuration: idleConfiguration,
   busyUntil: () =>
-    activeOperationId || quiescing || activationRecoveryPending
+    activeOperationId || quiescing || activationRecoveryPending || state.securityDowngradePause
       ? Date.now() + 1000
       : lastOperationCompleted + idleConfiguration.timeoutMs,
   onListening: () => {
@@ -3436,7 +3475,7 @@ startHttpService(server, {
         dockerHost,
       }),
     );
-    void monitorActivationRecovery();
+    void monitorRuntimeRecovery();
   },
 });
 
