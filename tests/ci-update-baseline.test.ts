@@ -4,6 +4,7 @@ import { afterAll, beforeAll, afterEach, expect, it, vi } from "vitest";
 import {
   acquireUpdateBaseline,
   updateBaselineTag,
+  updateTransitionTag,
 } from "../deploy/ci/update-baseline.mjs";
 import { baselineFailureIdentity } from "../deploy/ci/baseline-transport-diagnostics.mjs";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
@@ -30,14 +31,116 @@ it.each([
   ["native-arm64", "arm64", "v1.5.0-rc.1"],
   ["previous-stable", "x64", "v1.5.7"],
   ["compact-origin", "x64", "v1.5.8"],
+  ["predecessor", "x64", "v1.7.2"],
 ])("retains the verified historical baseline for %s", (variant, arch, tag) => {
   expect(updateBaselineTag(variant, arch)).toBe(tag);
+});
+it("pins the predecessor to a configurable stable tag", () => {
+  expect(updateBaselineTag("predecessor", "x64", "v1.7.3")).toBe("v1.7.3");
+  expect(updateBaselineTag("previous-stable", "x64", "v1.7.3")).toBe("v1.5.7");
+  for (const tag of ["latest", "1.7.3", "v1.7.3-rc.1", "v1.7.3\n"])
+    expect(() => updateBaselineTag("predecessor", "x64", tag)).toThrow();
+  expect(() =>
+    updateTransitionTag("predecessor", "v1.7.3", { version: "1.7.3-rc.1" }),
+  ).toThrow("older than the candidate");
+});
+
+it.each([
+  ["predecessor", "v1.7.2", { version: "1.7.3-rc.1" }, null],
+  [
+    "predecessor",
+    "v1.7.2",
+    { version: "1.7.3", buildReceiptTransitionVersion: "1.7.3" },
+    null,
+  ],
+  ...["predecessor", "previous-stable", "compact-origin"].map(
+    (variant) =>
+      [
+        variant,
+        "v1.7.2",
+        {
+          version: "1.7.4-rc.1",
+          minimumApplicationVersion: "1.1.0",
+          buildReceiptTransitionVersion: "1.7.3",
+        },
+        "v1.7.3",
+      ] as const,
+  ),
+  [
+    "predecessor",
+    "v1.7.3",
+    {
+      version: "1.7.4",
+      minimumApplicationVersion: "1.1.0",
+      buildReceiptTransitionVersion: "1.7.3",
+    },
+    null,
+  ],
+] as const)(
+  "selects the transition for %s from %s using the signed manifest",
+  (variant, tag, manifest, transition) => {
+    expect(updateTransitionTag(variant, tag, manifest)).toBe(transition);
+  },
+);
+
+it("verifies both immutable releases before activating the HTTPS fixture", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const transition = { tag: "v1.7.3", stage: "/fixture/transition" };
+  const predecessor = { ...baseline, version: "1.7.2" };
+  const intermediate = { ...baseline, version: "1.7.3" };
+  const download = vi
+    .fn()
+    .mockResolvedValueOnce(predecessor)
+    .mockResolvedValueOnce(intermediate);
+  const activateHttps = vi.fn(() => {
+    expect(download).toHaveBeenCalledTimes(2);
+    return Promise.resolve();
+  });
+  await expect(
+    acquireUpdateBaseline(
+      { ...options, variant: "predecessor", transition },
+      {
+        download,
+        activateHttps,
+      },
+    ),
+  ).resolves.toEqual({
+    baseline: predecessor,
+    baselineTag: "v1.7.2",
+    intermediate,
+  });
+  expect(download).toHaveBeenNthCalledWith(1, "v1.7.2", options.stage, {
+    apiToken: options.apiToken,
+  });
+  expect(download).toHaveBeenNthCalledWith(
+    2,
+    transition.tag,
+    transition.stage,
+    { apiToken: options.apiToken },
+  );
+  expect(activateHttps).toHaveBeenCalledOnce();
+
+  const error = new Error("Transition attestation failed");
+  download.mockResolvedValueOnce(predecessor).mockRejectedValueOnce(error);
+  activateHttps.mockClear();
+  await expect(
+    acquireUpdateBaseline(
+      { ...options, variant: "predecessor", transition },
+      {
+        download,
+        activateHttps,
+        reportFailure: vi.fn().mockResolvedValue(undefined),
+      },
+    ),
+  ).rejects.toBe(error);
+  expect(activateHttps).not.toHaveBeenCalled();
 });
 it.each([
   ["legacy", "arm64"],
   ["native-arm64", "x64"],
   ["previous-stable", "arm64"],
   ["compact-origin", "arm64"],
+  ["predecessor", "arm64"],
   ["__proto__", "x64"],
 ])(
   "rejects unsupported identity before acquisition or activation (%s/%s)",

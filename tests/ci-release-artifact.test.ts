@@ -275,3 +275,30 @@ it("keeps validation manual, source-pinned, short-lived and unable to publish", 
   expect(workflow).toContain("deploy/ci/provision-update-host.mjs");
   expect(workflow).toContain("--validation-only");
 });
+
+it("requires the predecessor host in release CI and allows targeting it in branch validation", async () => {
+  const release = await readFile(
+    ".github/workflows/server-release.yml",
+    "utf8",
+  );
+  const validation = await readFile(
+    ".github/workflows/server-update-validation.yml",
+    "utf8",
+  );
+  expect(release).toMatch(
+    /update-e2e:[\s\S]+- baseline: predecessor\s+architecture: amd64/,
+  );
+  expect(release).toMatch(/upload-draft:\s+needs: \[[^\]]*\bupdate-e2e\b/);
+  expect(validation).toContain("options: [all, previous-stable, predecessor]");
+  expect(
+    validation.split('"baseline":"predecessor","architecture":"amd64"'),
+  ).toHaveLength(3);
+  for (const workflow of [release, validation]) {
+    expect(workflow).toContain(
+      "CI_UPDATE_PREDECESSOR_TAG: ${{ vars.SERVER_UPDATE_PREDECESSOR_TAG }}",
+    );
+    expect(workflow).toContain(
+      'CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG"',
+    );
+  }
+});

@@ -236,6 +236,8 @@ jobs:
             architecture: amd64
           - baseline: compact-origin
             architecture: amd64
+          - baseline: predecessor
+            architecture: amd64
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     permissions:
@@ -275,9 +277,10 @@ jobs:
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
             /usr/local/bin/node deploy/ci/provision-update-host.mjs
-      - name: Upgrade previous RC, validate data/rendering, exercise Updater recovery
+      - name: Upgrade installed server, validate data and rendering, exercise recovery
         env:
           CI_UPDATE_BASELINE: ${{ matrix.baseline }}
+          CI_UPDATE_PREDECESSOR_TAG: ${{ vars.SERVER_UPDATE_PREDECESSOR_TAG }}
           CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.version }}
           RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
@@ -288,6 +291,7 @@ jobs:
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             CI_UPDATE_BASELINE="$CI_UPDATE_BASELINE" \
+            CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" \
             NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/latex-renderer-ci.crt \
             /usr/local/bin/node deploy/ci/update-e2e.mjs \

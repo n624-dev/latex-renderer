@@ -1,0 +1,420 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { parseEnv } from "node:util";
+import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
+import { retryCiMutation } from "./retry-ci-mutation.mjs";
+
+const current = "/opt/latex-renderer/current";
+const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
+const settingsPath = "/etc/latex-renderer/renderer.env";
+const settings = {
+  ARTIFACT_RETENTION_HOURS: "53",
+  MAX_QUEUE_LENGTH: "107",
+};
+
+export async function seedPredecessorSettings() {
+  const lines = (await readFile(settingsPath, "utf8"))
+    .trimEnd()
+    .split("\n")
+    .filter((line) => !Object.hasOwn(settings, line.split("=", 1)[0]));
+  const seeded = [
+    ...lines,
+    ...Object.entries(settings).map(([name, value]) => `${name}=${value}`),
+    "",
+  ].join("\n");
+  await writeFile(settingsPath, seeded);
+}
+
+function readDatabase(path, read) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return read(db);
+  } finally {
+    db.close();
+  }
+}
+
+function owner(db) {
+  return db
+    .prepare(
+      "SELECT id, display_name FROM users WHERE role='owner' AND status='active'",
+    )
+    .get();
+}
+
+function job(db, id) {
+  return db
+    .prepare(
+      "SELECT id, user_id, source_sha256, created_at FROM jobs WHERE id=?",
+    )
+    .get(id);
+}
+
+function retentionHours(db, id) {
+  return db
+    .prepare("SELECT artifact_retention_hours FROM jobs WHERE id=?")
+    .get(id)?.artifact_retention_hours;
+}
+
+export function readPredecessorFixture(schema) {
+  return readDatabase(databasePath, (db) => {
+    // The baseline production smoke renders a real Job and soft-deletes it.
+    // Its recent history row survives cleanup and is included in migration 041.
+    const row = db
+      .prepare(
+        `
+      SELECT j.id FROM jobs j JOIN service_accounts a ON a.id=j.service_account_id
+      WHERE a.purpose='production-smoke' ORDER BY j.created_at DESC, j.id DESC LIMIT 1
+    `,
+      )
+      .get();
+    assert(row, "Baseline production smoke did not leave a Job");
+    const baselineJob = job(db, row.id);
+    const baselineOwner = owner(db);
+    assert.equal(baselineJob.user_id, baselineOwner?.id);
+    return {
+      schema,
+      owner: baselineOwner,
+      job: baselineJob,
+      retention: schema >= 41 ? retentionHours(db, row.id) : undefined,
+    };
+  });
+}
+
+export async function verifyPredecessorFixture(
+  fixture,
+  schema,
+  path = databasePath,
+) {
+  readDatabase(path, (db) => {
+    const versions = db
+      .prepare("SELECT version FROM schema_migrations ORDER BY version")
+      .all();
+    assert.equal(
+      versions.length,
+      schema,
+      "Unexpected application schema version",
+    );
+    assert(
+      versions.every(({ version }, i) => version === i + 1),
+      "Application migration history has a gap",
+    );
+    assert.deepEqual(owner(db), fixture.owner, "Baseline owner changed");
+    assert.deepEqual(
+      job(db, fixture.job.id),
+      fixture.job,
+      "Baseline Job changed",
+    );
+    if (schema >= 41)
+      assert.equal(
+        retentionHours(db, fixture.job.id),
+        fixture.schema < 41
+          ? Number(settings.ARTIFACT_RETENTION_HOURS)
+          : fixture.retention,
+        "Baseline Job did not retain its artifact retention hours",
+      );
+  });
+  if (path === databasePath) {
+    const environment = parseEnv(await readFile(settingsPath, "utf8"));
+    for (const [name, value] of Object.entries(settings))
+      assert.equal(environment[name], value, `Update changed ${name}`);
+  }
+}
+
+export async function expectedSchema(source) {
+  const files = (await readdir(join(source, "deploy/migrations"))).filter(
+    (name) => name.endsWith(".sql"),
+  );
+  return files.length;
+}
+
+// The caller has already checked the root-owned summary, ciphertext digest
+// and age authentication. Verify the private extraction before replacing data.
+export async function verifyRecoveryContents(root, point) {
+  const manifest = JSON.parse(
+    await readFile(join(root, "manifest.json"), "utf8"),
+  );
+  for (const key of [
+    "id",
+    "release",
+    "sqliteUserVersion",
+    "applicationSchemaVersion",
+    "storageIncluded",
+  ])
+    assert.deepEqual(
+      manifest[key],
+      point[key],
+      `Recovery manifest differs from summary: ${key}`,
+    );
+  assert.equal(
+    manifest.files.length,
+    point.files,
+    "Recovery file count changed",
+  );
+  const files = [];
+  const directories = [];
+  for (const entry of await readdir(root, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    const path = join(entry.parentPath, entry.name);
+    const relative = path.slice(root.length + 1);
+    if (entry.isDirectory()) {
+      directories.push(relative);
+    } else {
+      assert(entry.isFile(), "Unexpected entry in recovery archive");
+      if (relative !== "manifest.json") files.push(relative);
+    }
+  }
+  assert.deepEqual(
+    directories.sort(),
+    manifest.directories.map((path) => join("storage", path)).sort(),
+    "Recovery storage directories differ from manifest",
+  );
+  assert.deepEqual(files.sort(), manifest.files.map(({ path }) => path).sort());
+  assert(
+    files.includes("renderer.sqlite3") &&
+      files.every(
+        (path) => path === "renderer.sqlite3" || path.startsWith("storage/"),
+      ),
+    "Unexpected recovery file path",
+  );
+  for (const record of manifest.files) {
+    const bytes = await readFile(join(root, record.path));
+    assert.equal(bytes.length, record.bytes, "Recovery file size changed");
+    assert.equal(
+      createHash("sha256").update(bytes).digest("hex"),
+      record.sha256,
+      "Recovery file digest changed",
+    );
+  }
+  // Use a private writable DB for SQLite's full integrity check.
+  const db = new DatabaseSync(join(root, "renderer.sqlite3"));
+  try {
+    assert.deepEqual(
+      db
+        .prepare("PRAGMA integrity_check")
+        .all()
+        .map((row) => row.integrity_check),
+      ["ok"],
+    );
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    assert.equal(
+      db.prepare("PRAGMA user_version").get().user_version,
+      point.sqliteUserVersion,
+    );
+  } finally {
+    db.close();
+  }
+}
+
+// Called only after all candidate gates on the sealed disposable host. The
+// recovery format contains data, so use the verified baseline release and the
+// separately saved host settings to restart against the restored database.
+export async function restorePredecessor({
+  run,
+  root,
+  recovered,
+  baseline,
+  baselineRoot,
+  baselineUpdater,
+  slots,
+  savedEnvironment,
+  fixture,
+  sentinel,
+  data,
+}) {
+  const manifest = JSON.parse(
+    await readFile(join(baselineRoot, ".latex-renderer-release.json"), "utf8"),
+  );
+  assert.equal(manifest.version, baseline.version);
+  assert.equal(manifest.commit, baseline.commit);
+  assert.equal(await realpath(baselineRoot), baselineRoot);
+  const systemctl = (...args) => run("/usr/bin/systemctl", args);
+  systemctl("stop", "nginx");
+  systemctl(
+    "stop",
+    "latex-renderer-*.timer",
+    "latex-renderer-*.path",
+    "latex-renderer-*.socket",
+  );
+  systemctl("stop", "latex-renderer-*.service");
+  const lock = await retryCiMutation(acquireMutationLock);
+  try {
+    const storage = "/var/lib/latex-renderer/storage";
+    // Evidence that both the post-update contents and extra files disappear.
+    await writeFile(sentinel, "post-update");
+    const extra = join(storage, "update-e2e-post-update");
+    await writeFile(extra, "post-update");
+    run("/usr/bin/rsync", [
+      "-rpog",
+      "--delete",
+      "--checksum",
+      "--chown=latex-renderer:latex-renderer",
+      "--chmod=D2770,F0660",
+      `${join(recovered, "storage")}/`,
+      `${storage}/`,
+    ]);
+    await assert.rejects(lstat(extra), { code: "ENOENT" });
+    assert.equal(
+      await readFile(sentinel, "utf8"),
+      data,
+      "Recovery did not restore storage",
+    );
+    const databaseStage = await mkdtemp("/var/lib/latex-renderer/ci-restore-");
+    try {
+      const restoredDatabase = join(databaseStage, "renderer.sqlite3");
+      run("/usr/bin/install", [
+        "-o",
+        "latex-renderer",
+        "-g",
+        "latex-renderer",
+        "-m",
+        "0660",
+        join(recovered, "renderer.sqlite3"),
+        restoredDatabase,
+      ]);
+      for (const suffix of ["-wal", "-shm", "-journal"])
+        await rm(databasePath + suffix, { force: true });
+      await rename(restoredDatabase, databasePath);
+    } finally {
+      await rm(databaseStage, { recursive: true, force: true });
+    }
+    await writeFile(settingsPath, savedEnvironment);
+    await verifyPredecessorFixture(fixture, fixture.schema);
+    run("/bin/sh", [
+      join(baselineRoot, "deploy/scripts/configure-renderer-storage-acl.sh"),
+      storage,
+      settingsPath,
+    ]);
+    run("/usr/bin/install", [
+      "-o",
+      "root",
+      "-g",
+      "root",
+      "-m",
+      "0755",
+      "/usr/local/bin/latex-renderer-ci-node24",
+      "/usr/local/bin/.latex-renderer-ci-node.next",
+    ]);
+    await rename(
+      "/usr/local/bin/.latex-renderer-ci-node.next",
+      "/usr/local/bin/node",
+    );
+    const link = join(root, "restored-current");
+    await symlink(baselineRoot, link);
+    await rename(link, current);
+    const units = join(baselineRoot, "deploy/systemd");
+    for (const name of await readdir(units))
+      if (/^latex-renderer-.*\.(?:service|socket|timer)$/.test(name))
+        run("/usr/bin/install", [
+          "-o",
+          "root",
+          "-g",
+          "root",
+          "-m",
+          "0644",
+          join(units, name),
+          "/etc/systemd/system/",
+        ]);
+    systemctl("daemon-reload");
+    run("/usr/local/bin/node", [
+      join(baselineRoot, "deploy/scripts/http-services.mjs"),
+      "prepare",
+      baselineRoot,
+    ]);
+    await slots.nominate(
+      await slots.stage(baseline.source, baselineUpdater.envelope),
+    );
+  } finally {
+    await lock.release();
+  }
+  // Complete boot recovery before activation writes its pending journal and
+  // starts the controller. Its required recovery units were stopped above.
+  systemctl(
+    "start",
+    "latex-renderer-updater-recovery.service",
+    "latex-renderer-authentication-recovery.service",
+  );
+  run("/usr/local/bin/node", [
+    "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
+    "activate",
+  ]);
+  const restored = await slots.state();
+  const { envelope } = await slots.verify(restored.current);
+  assert.equal(envelope.version, baseline.version);
+  assert.equal(envelope.commit, baseline.commit);
+  assert.equal(restored.pending, null);
+  const http = (action, ...units) =>
+    run("/usr/local/bin/node", [
+      join(current, "deploy/scripts/http-services.mjs"),
+      action,
+      ...units,
+    ]);
+  http("start", "latex-renderer-image-manager.service");
+  http("ready", "latex-renderer-image-manager.service");
+  http(
+    "start",
+    ...[
+      "api",
+      "internal-api",
+      "admin-api",
+      "web",
+      "remote-mcp",
+      "worker",
+      "standalone-gateway",
+    ].map((name) => `latex-renderer-${name}.service`),
+  );
+  http(
+    "ready",
+    "latex-renderer-worker.service",
+    "latex-renderer-standalone-gateway.service",
+  );
+  systemctl("start", "latex-renderer-status.socket");
+  systemctl("start", "nginx");
+  run("/bin/sh", [join(current, "deploy/scripts/smoke-test-production.sh")]);
+  assert.equal(await realpath(current), baselineRoot);
+  await verifyPredecessorFixture(fixture, fixture.schema);
+  console.log(
+    JSON.stringify({
+      event: "ci.predecessor_restore.passed",
+      version: baseline.version,
+      commit: baseline.commit,
+      schema: fixture.schema,
+    }),
+  );
+}
+
+export async function extractPredecessorRecovery(
+  root,
+  point,
+  recoveredTar,
+  run,
+) {
+  const recovered = join(root, "predecessor-recovery");
+  await mkdir(recovered, { mode: 0o700 });
+  run(
+    "/usr/bin/tar",
+    ["--no-same-owner", "--no-same-permissions", "-xf", "-", "-C", recovered],
+    {
+      input: recoveredTar,
+      stdio: ["pipe", "inherit", "inherit"],
+    },
+  );
+  await verifyRecoveryContents(recovered, point);
+  return recovered;
+}

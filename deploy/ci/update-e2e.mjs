@@ -9,17 +9,31 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rename,
   rm,
   writeFile,
 } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   verifyCiReleaseArtifact,
   verifyCiValidationArtifact,
 } from "../scripts/ci-release-artifact.mjs";
-import { acquireUpdateBaseline } from "./update-baseline.mjs";
+import {
+  acquireUpdateBaseline,
+  updateBaselineTag,
+  updateTransitionTag,
+  usesInstalledBaselineUpdater,
+} from "./update-baseline.mjs";
+import {
+  expectedSchema,
+  extractPredecessorRecovery,
+  readPredecessorFixture,
+  restorePredecessor,
+  seedPredecessorSettings,
+  verifyPredecessorFixture,
+} from "./predecessor-recovery.mjs";
 import { verifyActivationCommitBarrier } from "./updater-activation-barrier.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import { runCiProcessGroup } from "./process-group.mjs";
@@ -32,6 +46,11 @@ import {
 
 const apiToken = process.env.CI_RELEASE_GITHUB_TOKEN;
 delete process.env.CI_RELEASE_GITHUB_TOKEN;
+const variant = process.env.CI_UPDATE_BASELINE;
+const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
+const predecessor = variant === "predecessor";
+const useInstalledUpdater = usesInstalledBaselineUpdater(variant);
+const environmentPath = "/etc/latex-renderer/renderer.env";
 
 if (
   process.getuid() !== 0 ||
@@ -85,6 +104,23 @@ function mcpbSignatureDigest(bytes) {
   return createHash("sha256")
     .update(bytes.subarray(offset + 4, end))
     .digest("hex");
+}
+function databaseVersions() {
+  const db = new DatabaseSync("/var/lib/latex-renderer/renderer.sqlite3", {
+    readOnly: true,
+  });
+  try {
+    return {
+      sqliteUserVersion: db.prepare("PRAGMA user_version").get().user_version,
+      applicationSchemaVersion: db
+        .prepare(
+          "SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations",
+        )
+        .get().version,
+    };
+  } finally {
+    db.close();
+  }
 }
 let settingsRoot;
 try {
@@ -162,6 +198,16 @@ try {
         source,
         manifest.packageManager,
         identity,
+        undefined,
+        {
+          artifact:
+            source === candidate
+              ? artifact
+              : join(
+                  dirname(source),
+                  `latex-renderer-server-${release.version}.tar.gz`,
+                ),
+        },
       );
       if (source === candidate && deployer === helper)
         await verifyRuntimeAssembly({
@@ -208,10 +254,23 @@ try {
   };
   const oldStage = join(root, "baseline");
   await mkdir(oldStage);
-  const { baseline, baselineTag } = await acquireUpdateBaseline({
-    variant: process.env.CI_UPDATE_BASELINE,
+  const transitionTag = updateTransitionTag(
+    variant,
+    updateBaselineTag(variant, process.arch, predecessorTag),
+    JSON.parse(
+      await readFile(join(candidate, ".latex-renderer-release.json"), "utf8"),
+    ),
+  );
+  const transition = transitionTag
+    ? { tag: transitionTag, stage: join(root, "transition") }
+    : undefined;
+  if (transition) await mkdir(transition.stage);
+  const { baseline, baselineTag, intermediate } = await acquireUpdateBaseline({
+    variant,
     architecture: process.arch,
     stage: oldStage,
+    predecessorTag,
+    transition,
     apiToken,
     run,
   });
@@ -228,40 +287,39 @@ try {
     { mode: 0o644 },
   );
   run("/usr/bin/systemctl", ["daemon-reload"]);
+  if (predecessor) await seedPredecessorSettings();
   await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
-  let candidateDeployer = helper;
-  if (
-    ["installed", "native-arm64", "previous-stable", "compact-origin"].includes(
-      process.env.CI_UPDATE_BASELINE,
-    )
-  ) {
-    const { UpdaterSlots } = await import(
-      pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
-    );
-    const baselineSlots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
-    const baselineState = await baselineSlots.state();
-    const baselineUpdater = await baselineSlots.verify(baselineState.current);
+  const baselineRoot = predecessor
+    ? await realpath("/opt/latex-renderer/current")
+    : null;
+  const { UpdaterSlots, updaterEnvelope } = await import(
+    pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
+  );
+  const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
+  const runningUpdater = async (release) => {
+    const state = await slots.state();
+    const updater = await slots.verify(state.current);
     if (
-      baselineUpdater.envelope.version !== baseline.version ||
-      baselineState.pending
+      updater.envelope.version !== release.version ||
+      updater.envelope.commit !== release.commit ||
+      state.pending
     )
       throw new Error("Installed baseline Updater was not established");
-    if (
-      ["previous-stable", "compact-origin"].includes(
-        process.env.CI_UPDATE_BASELINE,
+    return updater;
+  };
+  const updaterHelper = (updater) =>
+    import(
+      pathToFileURL(
+        join(updater.root, "deploy/scripts/update-manager-helper.mjs"),
       )
-    ) {
-      // Exercise the actual installed Updater and its older prepare-host tools,
-      // rather than importing the candidate helper for both sides of migration.
-      candidateDeployer = await import(
-        pathToFileURL(
-          join(
-            baselineUpdater.root,
-            "deploy/scripts/update-manager-helper.mjs",
-          ),
-        )
-      );
-    }
+    );
+  let candidateDeployer = helper;
+  let baselineUpdater;
+  if (useInstalledUpdater || ["installed", "native-arm64"].includes(variant)) {
+    baselineUpdater = await runningUpdater(baseline);
+    // Exercise the verified installed helper and its own deployment tools.
+    if (useInstalledUpdater)
+      candidateDeployer = await updaterHelper(baselineUpdater);
     const installedBootstrap = await readFile(
       "/opt/latex-renderer/updater/bootstrap-v1/published-release.mjs",
     );
@@ -308,9 +366,16 @@ try {
     sentinel = "/var/lib/latex-renderer/storage/update-e2e-sentinel";
   await writeFile(sentinel, data, { mode: 0o640 });
   run("/usr/bin/chown", ["latex-renderer:latex-renderer", sentinel]);
+  const savedEnvironment = predecessor
+    ? await readFile(environmentPath, "utf8")
+    : null;
   run("/bin/sh", [
     "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
   ]);
+  const fixture = predecessor
+    ? readPredecessorFixture(await expectedSchema(baseline.source))
+    : null;
+  if (fixture) await verifyPredecessorFixture(fixture, fixture.schema);
   // This disposable host drives activation synchronously. Prevent the signed
   // driver's delayed systemd job from racing our positive/negative fixtures.
   // The bootstrap itself remains unchanged and still takes the normal lock.
@@ -326,25 +391,8 @@ try {
     tmpfilesPath,
     `${legacyTmpfiles}\nd /var/lib/latex-renderer/update-manager 0750 root latex-renderer -\nd /var/lib/latex-renderer/update-manager/staging 0750 root latex-renderer -\nd /var/lib/latex-renderer/update-manager/operations 0750 root latex-renderer -\ne /var/lib/latex-renderer/update-manager/staging - - - 1d\ne /var/lib/latex-renderer/update-manager/operations - - - 30d\n`,
   );
-  const baselineDatabase = new DatabaseSync(
-    "/var/lib/latex-renderer/renderer.sqlite3",
-    { readOnly: true },
-  );
-  let baselineDatabaseVersion;
-  try {
-    baselineDatabaseVersion = {
-      sqliteUserVersion: baselineDatabase.prepare("PRAGMA user_version").get()
-        .user_version,
-      applicationSchemaVersion: baselineDatabase
-        .prepare(
-          "SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations",
-        )
-        .get().version,
-    };
-  } finally {
-    baselineDatabase.close();
-  }
-  const compactOrigin = process.env.CI_UPDATE_BASELINE === "compact-origin";
+  let previousDatabaseVersion = databaseVersions();
+  const compactOrigin = variant === "compact-origin";
   let compactControllerPid;
   let compactControllerReady;
   let originalIdleLines = [];
@@ -427,7 +475,10 @@ try {
         throw new Error(
           "Compact baseline must retain both the live controller and listener",
         );
-    compactControllerPid = run(
+    compactControllerPid = readCompactControllerPid();
+  }
+  function readCompactControllerPid() {
+    const pid = run(
       "/usr/bin/systemctl",
       [
         "show",
@@ -437,8 +488,126 @@ try {
       ],
       { encoding: "utf8", stdio: "pipe" },
     ).trim();
-    if (!/^[1-9]\d*$/.test(compactControllerPid))
-      throw new Error("Missing compact baseline controller PID");
+    if (!/^[1-9]\d*$/.test(pid))
+      throw new Error("Missing compact controller PID");
+    return pid;
+  }
+  const verifyCompactController = async () => {
+    if (!compactOrigin) return;
+    if (readCompactControllerPid() !== compactControllerPid)
+      throw new Error(
+        "Host preparation stopped the live self-update controller",
+      );
+    await compactControllerReady();
+  };
+  const { RecoveryStore } = await import(
+    pathToFileURL(join(candidate, "deploy/scripts/update-recovery.mjs"))
+  );
+  const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
+  const verifyRecoveryPoint = async (release, databaseVersion) => {
+    if ((await readFile(sentinel, "utf8")) !== data)
+      throw new Error("Storage was not preserved");
+    const points = await recovery.points();
+    const point = points[0];
+    if (
+      !point?.storageIncluded ||
+      point.release.version !== release.version ||
+      point.release.commit !== release.commit
+    )
+      throw new Error(
+        "Candidate update did not preserve a complete baseline recovery point",
+      );
+    if (
+      point.sqliteUserVersion !== databaseVersion.sqliteUserVersion ||
+      point.applicationSchemaVersion !==
+        databaseVersion.applicationSchemaVersion ||
+      point.schema !== point.sqliteUserVersion
+    )
+      throw new Error(
+        "Recovery summary does not identify the baseline application database version",
+      );
+    const recoveredTar = execFileSync(
+      "age",
+      [
+        "-d",
+        "-i",
+        "/etc/latex-renderer/secrets/backup-age-identity",
+        join(recovery.root, "points", point.id, "recovery.tar.age"),
+      ],
+      { maxBuffer: 16 * 1024 * 1024 },
+    );
+    const recoveredSentinel = execFileSync(
+      "tar",
+      ["-xOf", "-", "./storage/update-e2e-sentinel"],
+      { input: recoveredTar, encoding: "utf8" },
+    );
+    const recoveredManifest = JSON.parse(
+      execFileSync("tar", ["-xOf", "-", "./manifest.json"], {
+        input: recoveredTar,
+        encoding: "utf8",
+      }),
+    );
+    if (
+      recoveredManifest.sqliteUserVersion !== point.sqliteUserVersion ||
+      recoveredManifest.applicationSchemaVersion !==
+        point.applicationSchemaVersion ||
+      recoveredManifest.schema !== point.schema
+    )
+      throw new Error(
+        "Encrypted recovery manifest and summary database versions differ",
+      );
+    if (recoveredSentinel !== data)
+      throw new Error(
+        "Decrypted recovery point did not preserve baseline storage",
+      );
+    return { point, recoveredTar };
+  };
+  let recovered;
+  const savePredecessorRecovery = async (release, databaseVersion) => {
+    const { point, recoveredTar } = await verifyRecoveryPoint(
+      release,
+      databaseVersion,
+    );
+    if (fixture && release === baseline) {
+      recovered = await extractPredecessorRecovery(
+        root,
+        point,
+        recoveredTar,
+        run,
+      );
+      await verifyPredecessorFixture(
+        fixture,
+        fixture.schema,
+        join(recovered, "renderer.sqlite3"),
+      );
+    }
+  };
+  let previousRelease = baseline;
+  if (intermediate) {
+    await deploy(
+      intermediate.source,
+      { ...intermediate, tag: transitionTag },
+      false,
+      candidateDeployer,
+    );
+    await verifyCompactController();
+    await savePredecessorRecovery(baseline, previousDatabaseVersion);
+    if (fixture)
+      await verifyPredecessorFixture(
+        fixture,
+        await expectedSchema(intermediate.source),
+      );
+    run("/usr/local/bin/node", [
+      "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
+      "activate",
+    ]);
+    candidateDeployer = await updaterHelper(await runningUpdater(intermediate));
+    previousRelease = intermediate;
+    previousDatabaseVersion = databaseVersions();
+    if (compactOrigin) {
+      await compactControllerReady();
+      compactControllerPid = readCompactControllerPid();
+    }
   }
   await deploy(
     candidate,
@@ -446,21 +615,7 @@ try {
     false,
     candidateDeployer,
   );
-  if (
-    compactOrigin &&
-    run(
-      "/usr/bin/systemctl",
-      [
-        "show",
-        "--property=MainPID",
-        "--value",
-        "latex-renderer-update-manager.service",
-      ],
-      { encoding: "utf8", stdio: "pipe" },
-    ).trim() !== compactControllerPid
-  )
-    throw new Error("Host preparation stopped the live self-update controller");
-  if (compactOrigin) await compactControllerReady();
+  await verifyCompactController();
   // Imports and resolved source paths cannot expose a silent CLI no-op.
   // Exercise the actual current alias used by configure-host-access and both
   // checked hosting modes, without changing this standalone host's config.
@@ -521,74 +676,41 @@ try {
         "OS tmpfiles pass reverted controller directory ownership/mode",
       );
   }
-  const { UpdaterSlots, updaterEnvelope } = await import(
-    pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
-  );
-  const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
   await verifyActivationCommitBarrier(slots);
   const active = await slots.state(),
     installed = await slots.verify(active.current);
   if (
     active.pending ||
     installed.envelope.version !== tag.slice(1) ||
+    installed.envelope.commit !== commit ||
     !active.previous
   )
     throw new Error("Independent Updater cutover did not finish");
-  if ((await readFile(sentinel, "utf8")) !== data)
-    throw new Error("Storage was not preserved");
-  const { RecoveryStore } = await import(
-    pathToFileURL(join(candidate, "deploy/scripts/update-recovery.mjs"))
-  );
-  const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
-  const points = await recovery.points();
-  const point = points[0];
-  if (!point?.storageIncluded || point.release.version !== baseline.version)
-    throw new Error(
-      "Candidate update did not preserve a complete baseline recovery point",
+  await savePredecessorRecovery(previousRelease, previousDatabaseVersion);
+  if (fixture) {
+    const schema = await expectedSchema(candidate);
+    await verifyPredecessorFixture(fixture, schema);
+    const liveRelease = JSON.parse(
+      await readFile(
+        "/opt/latex-renderer/current/.latex-renderer-release.json",
+        "utf8",
+      ),
     );
-  if (
-    point.sqliteUserVersion !== baselineDatabaseVersion.sqliteUserVersion ||
-    point.applicationSchemaVersion !==
-      baselineDatabaseVersion.applicationSchemaVersion ||
-    point.schema !== point.sqliteUserVersion
-  )
-    throw new Error(
-      "Recovery summary does not identify the baseline application database version",
+    if (liveRelease.tag !== tag || liveRelease.commit !== commit)
+      throw new Error(
+        "Installed application differs from the verified candidate",
+      );
+    console.log(
+      JSON.stringify({
+        event: "ci.predecessor_update.passed",
+        baselineTag,
+        tag,
+        commit,
+        digest,
+        schema,
+      }),
     );
-  const recoveredTar = execFileSync(
-    "age",
-    [
-      "-d",
-      "-i",
-      "/etc/latex-renderer/secrets/backup-age-identity",
-      join(recovery.root, "points", point.id, "recovery.tar.age"),
-    ],
-    { maxBuffer: 16 * 1024 * 1024 },
-  );
-  const recoveredSentinel = execFileSync(
-    "tar",
-    ["-xOf", "-", "./storage/update-e2e-sentinel"],
-    { input: recoveredTar, encoding: "utf8" },
-  );
-  const recoveredManifest = JSON.parse(
-    execFileSync("tar", ["-xOf", "-", "./manifest.json"], {
-      input: recoveredTar,
-      encoding: "utf8",
-    }),
-  );
-  if (
-    recoveredManifest.sqliteUserVersion !== point.sqliteUserVersion ||
-    recoveredManifest.applicationSchemaVersion !==
-      point.applicationSchemaVersion ||
-    recoveredManifest.schema !== point.schema
-  )
-    throw new Error(
-      "Encrypted recovery manifest and summary database versions differ",
-    );
-  if (recoveredSentinel !== data)
-    throw new Error(
-      "Decrypted recovery point did not preserve baseline storage",
-    );
+  }
   const { updaterStatus } = await import(
     pathToFileURL(join(installed.root, "deploy/scripts/updater-status.mjs"))
   );
@@ -629,7 +751,6 @@ try {
       "/opt/latex-renderer/current/deploy/scripts/authentication-change.mjs",
     )
   );
-  const environmentPath = "/etc/latex-renderer/renderer.env";
   const originalReview = importServerSetupReview(
     await readFile(environmentPath, "utf8"),
   );
@@ -1048,6 +1169,20 @@ try {
       }),
     );
   }
+  if (fixture)
+    await restorePredecessor({
+      run,
+      root,
+      recovered,
+      baseline,
+      baselineRoot,
+      baselineUpdater,
+      slots,
+      savedEnvironment,
+      fixture,
+      sentinel,
+      data,
+    });
   console.log(
     JSON.stringify({
       node24To26Migration: true,
@@ -1057,9 +1192,9 @@ try {
       validationOnly: Boolean(validationSourceRef),
       sourceRef: validationSourceRef ?? `refs/tags/${tag}`,
       baselineTag,
-      installedBaselineUpdater: ["previous-stable", "compact-origin"].includes(
-        process.env.CI_UPDATE_BASELINE,
-      ),
+      installedBaselineUpdater: useInstalledUpdater,
+      transitionTag,
+      predecessorRestored: predecessor,
       compactOriginUpdate: compactOrigin,
       baselineBeforeHttps: true,
       architecture: process.arch,

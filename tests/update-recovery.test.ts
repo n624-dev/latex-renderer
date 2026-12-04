@@ -16,6 +16,10 @@ import { DatabaseSync } from "node:sqlite";
 import { writeFileSync, statSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  extractPredecessorRecovery,
+  verifyRecoveryContents,
+} from "../deploy/ci/predecessor-recovery.mjs";
+import {
   RecoveryStore,
   recoveryPolicy,
 } from "../deploy/scripts/update-recovery.mjs";
@@ -88,6 +92,17 @@ it("encrypts and actually decrypt-verifies the DB, complete storage and empty di
     }),
   ).toBe("PDF fixture");
   expect((await lstat(archive)).mode & 0o777).toBe(0o600);
+  const recovered = await extractPredecessorRecovery(
+    f.root,
+    point,
+    tar,
+    execFileSync,
+  );
+  const output = join(recovered, "storage/jobs/result/output.pdf");
+  await writeFile(output, "PDF altered");
+  await expect(verifyRecoveryContents(recovered, point)).rejects.toThrow(
+    "Recovery file digest changed",
+  );
 });
 it("keeps two generations, expires after seven days, and leaves unrelated backups untouched", async () => {
   const f = await fixture();
