@@ -299,7 +299,9 @@ globalThis.fetch = async (url, options) => {
       return new globalThis.Response(null, { status: 404 });
     const ref = pathname.split("/").at(-1);
     const bytes = fixture.manifests?.[ref];
-    if (bytes) return new globalThis.Response(bytes, { headers: { "docker-content-digest": ref } });
+    if (bytes) return new globalThis.Response(bytes, { headers: {
+      "docker-content-digest": `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+    } });
     return new globalThis.Response(null, { status: 404 });
   }
   throw new Error(`Unexpected network request: ${url}`);

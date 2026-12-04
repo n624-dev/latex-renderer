@@ -18,6 +18,7 @@ export type AdvisoryCatalog = {
   platformDigests?: Record<string, string[]>;
 } & ({ version: 1 } | { version: 2; sourceCommit: string });
 type BaseIdentity = {
+  ref?: string | undefined;
   digest?: string | undefined;
   digests?: string[] | undefined;
   nativeDigests?: string[] | undefined;

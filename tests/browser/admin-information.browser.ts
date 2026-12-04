@@ -1663,26 +1663,29 @@ it("shows the signed fix and enables the security check in Manual mode", async (
   expect(errors).toEqual([]);
 });
 
-it("warns that rendering continues on an affected image while a verified fix is unavailable", async () => {
+it.each([true, false])("shows the advisory warning and retry time (confirmed affected: %s)", async (affected) => {
   const { page, errors } = await fixture("tex");
+  const status = affected ? "affected" : "advisory-check-failed";
   await page.route(origin + texApi + "/state", (route) => route.fulfill({
     json: {
       updatePolicy: {
         effectiveNormalAutoUpdateMode: "manual",
         securityAutoUpdateEnabled: true,
-        securityAutoUpdateStatus: "affected",
-        lastSecurityCheckStatus: "affected",
+        securityAutoUpdateStatus: status,
+        lastSecurityCheckStatus: status,
         securityCheckedAt: "2026-12-03T12:00:00.000Z",
       },
-      runningAffectedImage: {
-        message: "Running an affected image",
+      [affected ? "runningAffectedImage" : "unresolvedAdvisoryApplicability"]: {
+        message: affected ? "Running an affected image" : "Cannot verify advisory applicability for the configured Runtime",
         advisoryIds: ["LR-RENDER"], cves: ["CVE-2026-12345"],
         retryAt: "2026-12-03T13:00:00.000Z",
       },
     },
   }));
   await page.locator("#refresh").click();
-  const warning = page.getByRole("alert").filter({ hasText: messages("texRunningAffectedImage") });
+  const warning = page.getByRole("alert").filter({
+    hasText: messages(affected ? "texRunningAffectedImage" : "texSecurityBaseUnidentified"),
+  });
   await expect.poll(() => warning.textContent()).toContain("LR-RENDER, CVE-2026-12345");
   expect(await warning.locator("p").count()).toBe(2);
   expect(errors).toEqual([]);

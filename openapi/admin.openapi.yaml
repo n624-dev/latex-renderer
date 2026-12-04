@@ -720,6 +720,11 @@ paths:
                   activeOperationId: { type: [string, "null"] }
                   updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" }
                   runningAffectedImage: { $ref: "#/components/schemas/TexAffectedImageWarning" }
+                  unresolvedAdvisoryApplicability:
+                    description: Signed advisories whose applicability to the configured Runtime could not be established.
+                    allOf:
+                      - $ref: "#/components/schemas/TexAffectedImageWarning"
+                      - required: [runtimeImageId, retryAt]
                   current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } }
                   securityDowngradePause: { $ref: "#/components/schemas/TexSecurityDowngradePause" }
                   lastSecurityDowngradeCheck: { $ref: "#/components/schemas/TexSecurityDowngradeCheck" }

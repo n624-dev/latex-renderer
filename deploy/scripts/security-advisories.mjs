@@ -188,9 +188,11 @@ export function applicableAdvisories(catalog, base, knownOnly = false, now = Dat
 }
 
 export function needsNativeBaseIdentity(base) {
-  return !base.nativeDigests?.length && matches(digestPattern, base.imageId) &&
-    ((!base.digest && !base.digests?.length) ||
-      base.imageId === base.digest || (base.digests ?? []).includes(base.imageId));
+  if (!matches(digestPattern, base.imageId) || base.nativeDigests?.length === 2) return false;
+  // Locally built Bases have a config ID and no registry manifest.
+  if (base.ref === base.imageId && base.nativeDigests?.[0] === base.imageId) return false;
+  return Boolean(base.nativeDigests?.length) || (!base.digest && !base.digests?.length) ||
+    base.imageId === base.digest || (base.digests ?? []).includes(base.imageId);
 }
 
 export function evaluateAdvisories(catalog, base, now = Date.now()) {

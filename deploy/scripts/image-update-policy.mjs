@@ -37,17 +37,18 @@ export function installedImageUpdatePolicy(environment) {
   };
 }
 
-export function imageUpdatePolicyNeedsInitialization(state) {
+export function imageUpdatePolicyNeedsInitialization(state, placeholder = false) {
   const desired = state?.desired;
   // Older Runtime preparation could write an empty state before setup committed.
   // A running installation or a saved choice takes precedence over setup.
   return (
     !state?.current &&
     !state?.previous &&
-    !state?.lastOperationId &&
+    (placeholder || !state?.lastOperationId) &&
     desired?.normalAutoUpdateMode == null &&
     desired?.securityAutoUpdateEnabled == null &&
-    !desired?.autoUpdate
+    !desired?.autoUpdate &&
+    (desired?.selector == null || (desired.selector.mode === "latest" && desired.selector.value == null))
   );
 }
 

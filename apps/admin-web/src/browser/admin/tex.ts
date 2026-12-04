@@ -61,6 +61,7 @@ interface TexState {
     checkedAt: string;
   };
   runningAffectedImage?: { advisoryIds: string[]; cves: string[]; retryAt: string | null };
+  unresolvedAdvisoryApplicability?: TexState["runningAffectedImage"];
   lastApplyError?: string | null;
   activeOperationId?: string | null;
   lastOperationId?: string | null;
@@ -156,13 +157,15 @@ async function texEnvironment(){
     ${downgradeCheck ? `<p>${esc(adminMessage("lastVerification"))} · ${esc(fmt(downgradeCheck.checkedAt))}
       · ${esc(adminMessage(securityStatusLabels[downgradeCheck.status]))}</p>` : ""}
   </div>` : "";
-  const affected = state.runningAffectedImage;
-  const affectedNotice = affected
-    ? `<div class="notice warning" role="alert"><strong>${esc(adminMessage("texRunningAffectedImage"))}</strong>
-        <p><code>${esc([...affected.advisoryIds, ...affected.cves].join(", "))}</code></p>
-        ${affected.retryAt ? `<p>${esc(adminMessage("texSecurityRetryDue", { time: fmt(affected.retryAt) }))}</p>` : ""}
+  const advisoryNotices = ([
+    [state.runningAffectedImage, "texRunningAffectedImage"],
+    [state.unresolvedAdvisoryApplicability, "texSecurityBaseUnidentified"],
+  ] as const).map(([warning, label]) => warning
+    ? `<div class="notice warning" role="alert"><strong>${esc(adminMessage(label))}</strong>
+        <p><code>${esc([...warning.advisoryIds, ...warning.cves].join(", "))}</code></p>
+        ${warning.retryAt ? `<p>${esc(adminMessage("texSecurityRetryDue", { time: fmt(warning.retryAt) }))}</p>` : ""}
       </div>`
-    : "";
+    : "").join("");
   const securityValue = securityEnabled == null ? "" : String(securityEnabled);
   const owner = me.role === "owner";
   const policyForm = `
@@ -197,7 +200,7 @@ async function texEnvironment(){
       ` : ""}
     </form>`;
   out.innerHTML=("<div class=\"page-heading\"><h1>"+esc(adminMessage("texEnvironment"))+"</h1></div>")+
-    section(adminMessage("currentStatus"),affectedNotice+(state.lastApplyError?("<div class=\"notice warning\"><strong>"+esc(adminMessage("thePreviousTexEnvironmentChangeFailed"))+"</strong><p>")+esc(state.lastApplyError)+'</p></div>':'')+'<div class="grid">'+texRuntimeCard(state.current,adminMessage("currentEnvironment"))+texRuntimeCard(state.previous,adminMessage("previousWorkingEnvironment"))+'</div>'+(images.registryUnavailable?("<p class=\"notice warning\">"+esc(adminMessage("couldNotFetchTheListOf"))+"</p>"):'')+("<details><summary>"+esc(adminMessage("distributionSourceDetails"))+"</summary><code>")+esc(images.repository||'—')+'</code></details>')+
+    section(adminMessage("currentStatus"),advisoryNotices+(state.lastApplyError?("<div class=\"notice warning\"><strong>"+esc(adminMessage("thePreviousTexEnvironmentChangeFailed"))+"</strong><p>")+esc(state.lastApplyError)+'</p></div>':'')+'<div class="grid">'+texRuntimeCard(state.current,adminMessage("currentEnvironment"))+texRuntimeCard(state.previous,adminMessage("previousWorkingEnvironment"))+'</div>'+(images.registryUnavailable?("<p class=\"notice warning\">"+esc(adminMessage("couldNotFetchTheListOf"))+"</p>"):'')+("<details><summary>"+esc(adminMessage("distributionSourceDetails"))+"</summary><code>")+esc(images.repository||'—')+'</code></details>')+
     section(adminMessage("version"), `
       <form id="tex-image-form" class="form-grid">
         <label>${esc(adminMessage("selectionMethod"))}

@@ -24,6 +24,7 @@ const declarations = [
   /const emptyState = [\s\S]*?\n\}\);/,
   ...[
     "loadState",
+    "recoverAdvisoryAdmissions",
     "restoreImageUpdateState",
     "seedCurrentRuntimeIfNeeded",
     "inspectRuntimeImage",
@@ -51,6 +52,7 @@ const declarations = [
     "recordedBase",
     "targetAdvisories",
     "runningAffectedImage",
+    "unresolvedAdvisoryApplicability",
     "auditAffectedRuntime",
     "auditTargetFix",
     "gateTarget",
@@ -335,6 +337,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       startupRebuild: false,
       coldRestore: false,
       bootstrapInitialRuntime: false,
+      readdir: () => [],
       resolveNativeBaseIdentity() {},
       withPrivilegedDocker: (task: (env: NodeJS.ProcessEnv) => Promise<void>) => task({}),
       verifyFixBase() {},

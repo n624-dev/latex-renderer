@@ -50,6 +50,7 @@ import {
   mkdtemp,
   open,
   readFile,
+  readdir,
   rm,
   stat,
   writeFile,
@@ -247,27 +248,50 @@ async function loadState(writable = true) {
   delete desired.runtimeBuildIfMissing;
   const loaded = { ...initial, ...stored, desired };
   let setupPolicy = null;
-  if (imageUpdatePolicyNeedsInitialization(stored)) {
+  if (imageUpdatePolicyNeedsInitialization(stored, bootstrapInitialRuntime)) {
     const environment = await readFile(rendererEnv, "utf8").catch((error) => {
       if (error.code !== "ENOENT") throw error;
       return "";
     });
     const values = parseEnv(environment);
-    setupPolicy = installedImageUpdatePolicy(values);
-    if (!setupPolicy && bootstrapInitialRuntime && values.RENDERER_IMAGE === emptyRuntimeImage)
-      setupPolicy = freshImageUpdatePolicy;
+    const placeholder = bootstrapInitialRuntime && values.RENDERER_IMAGE === emptyRuntimeImage;
+    if (imageUpdatePolicyNeedsInitialization(stored, placeholder))
+      setupPolicy = installedImageUpdatePolicy(values) ?? (placeholder ? freshImageUpdatePolicy : null);
     if (setupPolicy) Object.assign(desired, setupPolicy);
   }
-  // Recover admissions from the last check on hosts upgrading from a manager
-  // that did not record which entries were valid when it accepted a checkpoint.
   const checkpoint = loaded.securityCatalog;
-  const checkedAt = loaded.securityCheck?.checkpointDigest === checkpoint?.digest
-    ? Date.parse(loaded.securityCheck?.checkedAt) : NaN;
-  const migrateAdmissions = checkpoint && !checkpoint.admittedAdvisoryIds && Number.isFinite(checkedAt);
+  const migrateAdmissions = checkpoint && !checkpoint.admittedAdvisoryIds;
   if (migrateAdmissions)
-    checkpoint.admittedAdvisoryIds = admitAdvisoryEntries(checkpoint.catalog, undefined, checkedAt);
+    checkpoint.admittedAdvisoryIds = await recoverAdvisoryAdmissions(loaded);
   if (writable && (!stored || setupPolicy || migrateAdmissions)) await persistState(loaded);
   return loaded;
+}
+
+async function recoverAdvisoryAdmissions({ securityCatalog: checkpoint, securityCheck }) {
+  const checkedAt = securityCheck?.checkpointDigest === checkpoint.digest
+    ? Date.parse(securityCheck.checkedAt) : NaN;
+  const admitted = new Set(admitAdvisoryEntries(
+    checkpoint.catalog, undefined, Number.isFinite(checkedAt) ? checkedAt : Date.now(),
+  ));
+  const pending = new Map(checkpoint.catalog.advisories
+    .filter((entry) => !admitted.has(entry.id)).map((entry) => [entry.id, entry]));
+  if (!pending.size) return [...admitted];
+  // The last check may have revisited the same checkpoint after expiry.
+  // Recover warnings from operation records created while the entry was valid.
+  for (const file of await readdir(operationsRoot)) {
+    if (!/^imgop_\d{13}_[a-z0-9]{1,16}\.json$/.test(file)) continue;
+    const op = await readManagerRecord(join(operationsRoot, file)).catch(() => null);
+    if (op?.id !== file.slice(0, -5) || !Array.isArray(op.runningAffectedImage?.advisoryIds)) continue;
+    for (const id of op.runningAffectedImage.advisoryIds) {
+      const entry = pending.get(id);
+      if (entry && advisoryIsFresh(entry, Date.parse(op.startedAt))) {
+        admitted.add(id);
+        pending.delete(id);
+      }
+    }
+    if (!pending.size) break;
+  }
+  return [...admitted];
 }
 
 async function restoreImageUpdateState(interruptedOperationId) {
@@ -1796,6 +1820,11 @@ async function activateAndPersistState(
   confirmActivation,
 ) {
   nextState.current.activationOperationId = op.id;
+  if (nextState.unresolvedAdvisoryApplicability &&
+      nextState.unresolvedAdvisoryApplicability.runtimeImageId !== imageId) {
+    delete nextState.unresolvedAdvisoryApplicability;
+    delete nextState.securityRetry;
+  }
   if (op.securityUpdate) {
     op.securityActivationTarget = {
       baseDigest: nextState.current.baseDigest ?? null,
@@ -1941,6 +1970,7 @@ async function applyRuntime(
     preservePrevious = startupRebuild,
     overrideSecurityUpdate,
     securityUpdate,
+    requiredCoverage,
     beforeActivation,
     confirmActivation,
   },
@@ -1953,6 +1983,11 @@ async function applyRuntime(
   const base =
     resolvedBase ?? (await pullOrRebuildBase(op, selector, rebuildIfMissing));
   await gateTarget(op, base, overrideSecurityUpdate);
+  const coverage = requiredCoverage && signedFixEntries(
+    advisoryPolicy(requiredCoverage.checkpoint), base, requiredCoverage.cves,
+  );
+  if (coverage && !coverage.length)
+    throw new Error("Reconciliation candidate lacks signed evidence for the required CVEs");
   securityUpdate = securityEvidence(
     op, state.securityCatalog, base, state.current?.baseDigest, securityUpdate,
   );
@@ -1989,6 +2024,14 @@ async function applyRuntime(
     },
   };
   delete nextState.pendingReconciliation;
+  if (coverage) {
+    nextState.securityCheck = {
+      status: "security-update-applied",
+      checkedAt: new Date().toISOString(),
+      baseDigest: base.digest,
+      checkpointDigest: requiredCoverage.checkpoint.digest,
+    };
+  }
   await beforeActivation?.(nextState);
   await activateAndPersistState(
     op,
@@ -1999,7 +2042,12 @@ async function applyRuntime(
     "Runtime apply",
     async () => {
       await confirmActivation?.();
-      await gateTarget(op, { ...base, runtimeImageId: runtime.imageId }, overrideSecurityUpdate, !confirmActivation);
+      if (coverage) {
+        await verifyCurrentSecurityBase(previousState.current);
+        await confirmSecurityActivation(requiredCoverage.checkpoint, coverage);
+      }
+      await gateTarget(op, { ...base, runtimeImageId: runtime.imageId }, overrideSecurityUpdate,
+        !confirmActivation && !coverage);
     },
   );
 }
@@ -2307,7 +2355,7 @@ async function inspectInitialRuntimeBase(image) {
   return { ...(base ?? { imageId: baseId, snapshotDate }), runtimeImageId: image };
 }
 
-async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupRebuild) {
+async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupRebuild, requiredCoverage) {
   const selector = validateSelector(state.desired.selector);
   const current = state.current;
   const languages = validateLanguages((rebuild ? current?.languages : state.desired.languages) ?? []);
@@ -2330,7 +2378,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
     current?.baseImageId &&
     (rebuild || state.desired.normalAutoUpdateMode != null || state.securityCatalog || current.securityUpdate)
   ) {
-    if (runtimeMatches) {
+    if (runtimeMatches && !requiredCoverage) {
       await appendLog(
         op,
         "The active TeX Runtime already matches the renderer and languages.\n",
@@ -2358,11 +2406,13 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
         securityUpdate: current.securityUpdate,
         preservePrevious: rebuild,
         overrideSecurityUpdate,
+        requiredCoverage,
       },
       {
         ...base,
         ref: current.baseRef ?? base.ref,
         digest: current.baseDigest ?? base.digest,
+        nativeDigests: current.baseNativeDigests ?? base.nativeDigests,
       },
     );
     return;
@@ -2374,7 +2424,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
     const { base: latest, fixes } = initialCheckpoint && !overrideSecurityUpdate
       ? await selectInitialBase(op)
       : { base: await pullOrRebuildBase(op, selector, false), fixes: [] };
-    if (currentMatches && state.current?.baseImageId === latest.imageId) {
+    if (currentMatches && !requiredCoverage && state.current?.baseImageId === latest.imageId) {
       await appendLog(op, "Desired latest TeX Runtime is already active.\n");
       return;
     }
@@ -2382,6 +2432,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
       op,
       {
         selector, languages, updateReason: "reconcile", overrideSecurityUpdate,
+        requiredCoverage,
         confirmActivation: fixes.length ? () => confirmSecurityActivation(initialCheckpoint, fixes) : undefined,
       },
       latest,
@@ -2389,7 +2440,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
     return;
   }
 
-  if (currentMatches) {
+  if (currentMatches && !requiredCoverage) {
     await appendLog(op, "Desired pinned TeX Runtime is already active.\n");
     return;
   }
@@ -2398,11 +2449,12 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
     languages,
     updateReason: "reconcile",
     overrideSecurityUpdate,
+    requiredCoverage,
     rebuildIfMissing: selector.mode === "date",
   });
 }
 
-async function reconcileConfiguredRuntime(op, overrideSecurityUpdate, rebuild = startupRebuild) {
+async function reconcileConfiguredRuntime(op, overrideSecurityUpdate, rebuild = startupRebuild, requiredCoverage) {
   const expected = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
   const hasRuntime = /^sha256:[a-f0-9]{64}$/.test(expected) && expected !== emptyRuntimeImage;
   if (hasRuntime) {
@@ -2410,7 +2462,7 @@ async function reconcileConfiguredRuntime(op, overrideSecurityUpdate, rebuild = 
     await persistState();
   }
   try {
-    await reconcileDesired(op, overrideSecurityUpdate, rebuild);
+    await reconcileDesired(op, overrideSecurityUpdate, rebuild, requiredCoverage);
     if (state.pendingReconciliation) {
       delete state.pendingReconciliation;
       await persistState();
@@ -2460,6 +2512,7 @@ async function verifyCurrentSecurityBase(current) {
   if (!activeBase) {
     const { baseId, snapshotDate } = await inspectInstalledRuntime(configured);
     if ((current.baseImageId && current.baseImageId !== baseId) ||
+        (current.securityUpdate && current.securityUpdate.fixedDigest !== current.baseDigest) ||
         (current.snapshotDate && current.snapshotDate !== snapshotDate))
       throw new Error("Managed Base does not match the configured Runtime");
     const bindings = advisoryPolicy(state.securityCatalog)?.platformDigests ?? {};
@@ -2499,6 +2552,7 @@ async function verifyCurrentSecurityBase(current) {
 
 function recordedBase(runtime) {
   return runtime && {
+    ref: runtime.baseRef,
     digest: runtime.baseDigest, imageId: runtime.baseImageId,
     digests: runtime.baseRepoDigests, nativeDigests: runtime.baseNativeDigests,
     snapshotDate: runtime.snapshotDate,
@@ -2512,6 +2566,11 @@ function targetAdvisories(base, knownOnly = false, checkpoint = state.securityCa
 
 function runningAffectedImage(value = state) {
   return affectedImageWarning(targetAdvisories(recordedBase(value.current), true, value.securityCatalog));
+}
+
+function unresolvedAdvisoryApplicability(value = state) {
+  const warning = value.unresolvedAdvisoryApplicability;
+  return warning?.runtimeImageId === value.current?.runtimeImageId ? warning : undefined;
 }
 
 async function auditAffectedRuntime(op) {
@@ -2612,11 +2671,25 @@ async function resolveNativeBaseIdentity(base, catalog = null) {
   // The immutable parent and host platform select exactly one native manifest.
   // Registry metadata can still identify it after Docker has pruned the Base.
   const native = await nativeBaseIdentities(parent, arch, publicBaseRegistry()).catch(() => null);
-  const manifest = native?.manifest ?? await localNativeManifest(ref, parent, arch).catch(() => null);
+  const manifest = native?.manifest ?? base.nativeDigests?.[0] ??
+    await localNativeManifest(ref, parent, arch).catch(() => null);
   if (!manifest) return;
-  base.nativeDigests = native
-    ? [...new Set([manifest, native.config])]
-    : [manifest, ...(catalog?.platformDigests?.[manifest] ?? [])];
+  const bindings = (catalog ?? advisoryPolicy(state.securityCatalog))?.platformDigests?.[manifest];
+  let config = native?.config ?? (bindings?.length === 1 ? bindings[0] : null);
+  if (!config && !base.localMissing && catalog) {
+    // Docker's manifest summary omits the config. Verify the original
+    // manifest bytes before using the config digest they name.
+    const metadata = await withPrivilegedDocker((env) => localBaseMetadata(ref, [manifest], env))
+      .catch(() => null);
+    const bytes = metadata?.get(manifest);
+    if (bytes) {
+      const verified = await nativeBaseIdentities(manifest, arch, {
+        manifest: () => ({ digest: manifest, manifest: JSON.parse(bytes) }),
+      }).catch(() => null);
+      config = verified?.config;
+    }
+  }
+  base.nativeDigests = config ? [manifest, config] : [manifest];
   if (!base.digest) {
     base.ref = ref;
     base.digest = parent;
@@ -2678,7 +2751,10 @@ async function verifyFixBase(op, base, env) {
       if (info.Id === base.digest) {
         const manifest = await localNativeManifest(ref, base.digest, arch, env).catch(() => null);
         if (bound.includes(manifest)) {
-          base.nativeDigests ??= [manifest];
+          const binding = catalog?.platformDigests?.[manifest];
+          const config = legacy?.config ?? (binding?.length === 1 ? binding[0] : null);
+          if (config) base.nativeDigests = [manifest, config];
+          else base.nativeDigests ??= [manifest];
           return;
         }
         const metadata = await localBaseMetadata(ref, [base.digest, ...new Set(bound)], env);
@@ -2707,19 +2783,25 @@ async function verifyFixBase(op, base, env) {
 
 async function rememberCurrentFix(op, activeBase) {
   const current = state.current;
-  if (!current || activeBase?.localMissing) return;
+  if (!current) return;
   const base = activeBase ?? recordedBase(current);
   if (!hasTrustedRuntimeBuildProof(current, base)) return;
   const securityUpdate = securityEvidence(op, state.securityCatalog, base,
     current.baseDigest, current.securityUpdate);
   if (securityUpdate === current.securityUpdate) return;
-  if (!activeBase && (await verifyCurrentSecurityBase(current)).localMissing) return;
-  await withPrivilegedDocker((env) => verifyFixBase(op, base, env));
+  const verifiedBase = activeBase ?? await verifyCurrentSecurityBase(current);
+  if (!hasTrustedRuntimeBuildProof(current, verifiedBase)) return;
+  // The protected build record binds the verified running Runtime to the
+  // exact Base even after Docker removes the Base image.
+  if (!verifiedBase.localMissing)
+    await withPrivilegedDocker((env) => verifyFixBase(op, verifiedBase, env));
   op.activeSecurityUpdate = securityUpdate;
   await saveOperation(op);
   const next = {
     ...state,
-    current: { ...current, baseNativeDigests: base.nativeDigests ?? current.baseNativeDigests, securityUpdate },
+    current: {
+      ...current, baseNativeDigests: verifiedBase.nativeDigests ?? current.baseNativeDigests, securityUpdate,
+    },
   };
   await persistState(next, () => { state = next; });
 }
@@ -2886,11 +2968,17 @@ async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
     const { affected: applicable, unresolved } = evaluateAdvisories(catalog, activeBase);
     await auditAffectedRuntime(op);
     if (unresolved.length) {
+      state.unresolvedAdvisoryApplicability = {
+        ...affectedImageWarning(unresolved),
+        message: "Cannot verify advisory applicability for the configured Runtime",
+        runtimeImageId: current.runtimeImageId,
+      };
       await report("base-unidentified");
-      await appendLog(op, "WARNING: Cannot verify advisory applicability for the configured Runtime.\n");
+      await appendLog(op, `WARNING: ${state.unresolvedAdvisoryApplicability.message} (${unresolved.map((entry) => entry.id).join(", ")}).\n`);
       if (applyFixes) await scheduleAffectedRuntimeRetry(op);
-      return null;
+      return applyFixes && state.pendingReconciliation ? checkpoint : null;
     }
+    delete state.unresolvedAdvisoryApplicability;
     if (!applicable.length) {
       delete state.securityRetry;
       if (!activeBase.imageId || !activeBase.digest) {
@@ -2938,7 +3026,8 @@ async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
   } catch (error) {
     if (!activationCommitted(op.id, op.securityActivationTarget)) {
       await report(failure);
-      if (runningAffectedImage()) await scheduleAffectedRuntimeRetry(op);
+      if (runningAffectedImage() || unresolvedAdvisoryApplicability())
+        await scheduleAffectedRuntimeRetry(op);
     }
     throw error;
   }
@@ -3004,7 +3093,14 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     await rememberCurrentFix(op);
   }
   if (state.pendingReconciliation) {
-    await reconcileConfiguredRuntime(op, false, Boolean(state.current && !state.current.legacy));
+    const unresolved = verified && unresolvedAdvisoryApplicability();
+    const requiredCoverage = unresolved && {
+      checkpoint: verified,
+      cves: [
+        ...unresolved.cves, ...(runningAffectedImage()?.cves ?? []), ...(state.current?.securityUpdate?.cves ?? []),
+      ],
+    };
+    await reconcileConfiguredRuntime(op, false, Boolean(state.current && !state.current.legacy), requiredCoverage);
     return;
   }
   const { current } = state;
@@ -3678,25 +3774,24 @@ const server = createServer(
         delete publicState.securityCatalog;
         delete publicState.securityCheck;
         delete publicState.securityRetry;
+        delete publicState.unresolvedAdvisoryApplicability;
         delete publicState.pendingReconciliation;
         if (stored.current?.securityUpdate && !hasTrustedRuntimeBuildProof(stored.current, recordedBase(stored.current))) {
           publicState.current = { ...stored.current };
           delete publicState.current.securityUpdate;
         }
         const warning = runningAffectedImage(stored);
+        const unresolved = unresolvedAdvisoryApplicability(stored);
+        const retryAt = stored.desired.securityAutoUpdateEnabled === true &&
+          stored.securityRetry?.baseDigest === stored.current?.baseDigest
+          ? stored.securityRetry?.retryAt ?? null : null;
         return send(res, 200, {
           ...publicState,
           lastApplyError: activationRecoveryPending
             ? "Interrupted Runtime activation requires recovery"
             : stored.pendingReconciliation?.message ?? stored.lastApplyError,
-          ...(warning ? {
-            runningAffectedImage: {
-              ...warning,
-              retryAt: stored.desired.securityAutoUpdateEnabled === true &&
-                stored.securityRetry?.baseDigest === stored.current?.baseDigest
-                ? stored.securityRetry?.retryAt ?? null : null,
-            },
-          } : {}),
+          ...(warning ? { runningAffectedImage: { ...warning, retryAt } } : {}),
+          ...(unresolved ? { unresolvedAdvisoryApplicability: { ...unresolved, retryAt } } : {}),
           updatePolicy: updatePolicyView(stored),
           activeOperationId,
           quiescing: quiescing || activationRecoveryPending,
