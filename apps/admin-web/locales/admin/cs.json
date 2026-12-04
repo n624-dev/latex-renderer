@@ -536,6 +536,8 @@
   "switchToThePreviousWorkingEnvironment": "Přepne na předchozí funkční prostředí. Během přepínání je spouštění vykreslování pozastaveno.",
   "system": "Systém",
   "systemStatus": "Stav systému",
+  "reverseProxyOutdated": "konfigurace reverzního proxy je zastaralá",
+  "reverseProxyUpdateGuidance": "Pokud příchozí připojení spravuje instalátor, spusťte znovu sudo n624-latex server setup --web --ingress. Pokud proxy spravujete sami, přidejte pravidla z deploy/reverse-proxy/ podle DEPLOYMENT.md, konfiguraci ověřte a znovu načtěte.",
   "target": "Cíl",
   "target2": "Cíl:",
   "targetFile": "Cílový soubor",

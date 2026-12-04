@@ -123,7 +123,7 @@ const bootstrapControlFiles = [
   "deploy/scripts/image-update-policy.mjs",
   "deploy/scripts/update-recovery.mjs",
   "deploy/scripts/update-recovery-host.mjs",
-  "deploy/scripts/managed-ingress-state.mjs",
+  "deploy/scripts/ingress-was-active.mjs",
   "deploy/scripts/release-assembly.mjs",
   "deploy/scripts/release-archive.mjs",
   "deploy/scripts/release-attestation.mjs",

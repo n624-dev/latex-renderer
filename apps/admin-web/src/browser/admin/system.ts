@@ -3,6 +3,7 @@ import type { WorkerHealth } from "../../../../../deploy/scripts/worker-health.m
 import type { resolveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { createBackups } from "./backups.js";
+import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import { formText, required, requireElement, type AdminView } from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
 
@@ -12,6 +13,7 @@ interface SystemStatus {
   maintenance: MaintenanceMode;
   worker: string;
   writeEnabled: boolean;
+  reverseProxyWarning?: unknown;
   rendering?: Pick<WorkerHealth, "state" | "reason"> | null;
   httpServices?: {
     managed: boolean;
@@ -169,6 +171,7 @@ export function createSystem(view: AdminView) {
       </dl><details><summary>${label("detailedDataJson")}</summary><pre id="system-json"></pre></details>`,
     );
     out.innerHTML =
+      reverseProxyWarning(view, status.reverseProxyWarning) +
       statusSection +
       httpServices +
       panel("settings", settingsTable) +

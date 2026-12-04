@@ -288,13 +288,14 @@ it("requires the predecessor host in release CI and allows targeting it in branc
   expect(release).toMatch(
     /update-e2e:[\s\S]+- baseline: predecessor\s+architecture: amd64/,
   );
+  expect(release).toMatch(/- baseline: managed-predecessor\s+architecture: amd64/);
   expect(release).toMatch(/upload-draft:\s+needs: \[[^\]]*\bupdate-e2e\b/);
   expect(validation).toContain("options: [all, previous-stable, predecessor]");
   expect(release).toContain('["legacy","installed","configured-predecessor"]');
   expect(validation).toContain(
-    "inputs.baseline == 'predecessor' && '[\"predecessor\"]'",
+    "inputs.baseline == 'predecessor' && '[\"predecessor\",\"managed-predecessor\"]'",
   );
-  expect(validation).toContain('"compact-origin","predecessor"{0}');
+  expect(validation).toContain('"compact-origin","predecessor","managed-predecessor"{0}');
   expect(validation).toContain(
     "vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',\"configured-predecessor\"'",
   );

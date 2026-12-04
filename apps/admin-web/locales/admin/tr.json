@@ -536,6 +536,8 @@
   "switchToThePreviousWorkingEnvironment": "Önceki çalışan ortama geçer. Geçiş sırasında yeni işleme başlatılamaz.",
   "system": "Sistem",
   "systemStatus": "Sistem durumu",
+  "reverseProxyOutdated": "ters proxy yapılandırması güncel değil",
+  "reverseProxyUpdateGuidance": "Gelen trafiği kurulum yönetiyorsa sudo n624-latex server setup --web --ingress komutunu yeniden çalıştırın. Proxy’yi siz yönetiyorsanız DEPLOYMENT.md belgesine göre deploy/reverse-proxy/ içindeki rotaları birleştirin, yapılandırmayı doğrulayın ve proxy’yi yeniden yükleyin.",
   "target": "Hedef",
   "target2": "Hedef:",
   "targetFile": "Hedef dosya",

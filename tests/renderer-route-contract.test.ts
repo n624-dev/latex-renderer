@@ -1,7 +1,12 @@
 import { tmpdir } from "node:os";
+import { gatewayForwardingHeader } from "@latex-renderer/shared";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import {
+  createGatewayForwardingLimit,
+  forwardingClientAddress,
+} from "../apps/renderer-api/src/gateway-forwarding-limit.js";
 import {
   gatewayRoute,
   gatewayRoutes,
@@ -54,6 +59,68 @@ describe("renderer route contract", () => {
         (route) => !canonical.includes(route) && !aliases.includes(route),
       ),
     ).toEqual(routeMapOperations("Renderer"));
+  });
+
+  it("limits the shared forwarding burst per trusted client and keeps its response shape", async () => {
+    const upstream = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(null, { status: 204 })),
+    );
+    vi.stubGlobal("fetch", upstream);
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+    const app = createRendererApp({} as never, true);
+    const request = (path: string, address: string) =>
+      app.request(path, {
+        method: "HEAD",
+        headers: { "X-Latex-Renderer-Client-IP": address },
+      }, { incoming: { socket: { remoteAddress: "127.0.0.1" } } });
+    const paths = ["/api/v1/environment", "/api/v1/environment/profiles", "/api/v1/pdf-inspections/compare"] as const;
+    for (let round = 0; round < 7; round++) {
+      for (const path of paths) {
+        const response = await request(path, "192.0.2.15");
+        expect(response.status).toBe(204);
+        expect(response.headers.get(gatewayForwardingHeader)).toBe("1");
+      }
+    }
+    const blocked = await app.request("/api/v1/sources/downloads/source_test/archive", {
+      headers: { "X-Latex-Renderer-Client-IP": "::ffff:192.0.2.15" },
+    }, { incoming: { socket: { remoteAddress: "::1" } } });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get(gatewayForwardingHeader)).toBe("1");
+    await expect(blocked.json()).resolves.toEqual({
+      error: { code: "RATE_LIMITED", message: "Too many requests" },
+    });
+    expect(upstream).toHaveBeenCalledTimes(21);
+    expect((await request(paths[0], "192.0.2.16")).status).toBe(204);
+    expect((await app.request("/health")).headers.has(gatewayForwardingHeader)).toBe(false);
+  });
+
+  it("refills a request every half second without delaying or penalizing rejected requests", () => {
+    let now = 0;
+    const allow = createGatewayForwardingLimit(() => now);
+    for (let count = 0; count < 21; count++) expect(allow("client")).toBe(true);
+    expect(allow("client")).toBe(false);
+    now = 499;
+    expect(allow("client")).toBe(false);
+    now = 500;
+    expect(allow("client")).toBe(true);
+    expect(allow("client")).toBe(false);
+    now = 11_000;
+    for (let count = 0; count < 21; count++) expect(allow("client")).toBe(true);
+    expect(allow("client")).toBe(false);
+  });
+
+  it.each([
+    ["192.0.2.10", "198.51.100.10", "192.0.2.10"],
+    ["127.0.0.1", "198.51.100.10, 198.51.100.11", "127.0.0.1"],
+    ["::ffff:127.0.0.1", "2001:0DB8:0:0::1", "[2001:db8::1]"],
+    ["127.0.0.1", undefined, "127.0.0.1"],
+    [undefined, "198.51.100.10", "unavailable"],
+  ])("keys requests from peer %s with client header %s as %s", (peer, forwarded, address) => {
+    expect(forwardingClientAddress(peer, forwarded)).toBe(address);
   });
 
   it("forwards Gateway routes that v1.7.2 sent to the Renderer only in Standalone", async () => {

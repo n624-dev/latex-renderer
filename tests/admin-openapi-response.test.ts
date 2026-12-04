@@ -8,7 +8,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
-import { AppError } from "@latex-renderer/shared";
+import { AppError, gatewayForwardingHeader, movedGatewayRoutes } from "@latex-renderer/shared";
 import { openApiOperations } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
 
@@ -155,6 +155,22 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   vi.spyOn(updateManager, "apply").mockResolvedValue(operation);
   vi.spyOn(updateManager, "rollback").mockResolvedValue(operation);
 
+  let forwardedPath = "/api/v1/environment/profiles";
+  const proxy = vi.fn<typeof fetch>((input) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.pathname === "/api/v1/environment")
+      return Promise.reject(new Error("fixture offline route"));
+    return Promise.resolve(
+      new Response(null, {
+        status: 401,
+        headers: url.pathname === forwardedPath ? { [gatewayForwardingHeader]: "1" } : {},
+      }),
+    );
+  });
+  vi.stubGlobal("fetch", proxy);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const app = createAdminApp({
     database,
     apiKeys,
@@ -398,7 +414,27 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/sources/source_" + "0".repeat(32),
   );
 
-  await check("GET", "/system/status", 200);
+  await conform("GET /system/status", await call("GET", "/system/status", admin), 403);
+  expect(proxy).not.toHaveBeenCalled();
+  const outdatedStatus = await check("GET", "/system/status", 200);
+  expect(outdatedStatus).toMatchObject({
+    reverseProxyWarning: {
+      code: "REVERSE_PROXY_OUTDATED",
+      message: "reverse proxy configuration is outdated",
+    },
+  });
+  expect(JSON.stringify(outdatedStatus)).toMatch(
+    /server setup --web --ingress.*deploy\/reverse-proxy\//,
+  );
+  expect(proxy.mock.calls.map(([url]) => url)).toEqual(
+    Object.values(movedGatewayRoutes).map((path) => new URL(path, publicOrigin)),
+  );
+  for (const [, init] of proxy.mock.calls)
+    expect(init).toMatchObject({ method: "HEAD", redirect: "error" });
+  forwardedPath = "";
+  await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
+    reverseProxyWarning: null,
+  });
   await check("GET", "/system/config", 200);
   await check("PATCH", "/system/config", 200, {
     key: "max_queue_length",

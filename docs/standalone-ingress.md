@@ -95,28 +95,16 @@ applying. For automation, use `server config preview --scope ingress` and
 
 ## Application updates and older Nginx routes
 
-The application updater migrates the dedicated Nginx configuration only when
-`/etc/latex-renderer/ingress-nginx.conf` matches a known historical setup
-generator byte for byte using the ingress settings in the trusted
-`/etc/latex-renderer/renderer.env`. Both files must be regular, single-link
-files owned by `root:latex-renderer` with mode `0640`. The updater validates
-the candidate, reloads Nginx and probes the configured listener with normal TLS
-identity checks. It saves the previous configuration as
-`/etc/latex-renderer/ingress-nginx.conf.pre-update`.
+Application updates leave the dedicated Nginx configuration in place. When
+older rules still route environment, PDF comparison, or one-off Source download
+requests through the Renderer, it forwards them to the Gateway with a
+per-client limit of 120 requests per minute and a burst of 20.
 
-If the update reports **manual merge required**, review the current standalone
-Nginx route and rate-limit template and merge the changes into your
-configuration. This applies to operator edits, separately managed proxies and
-hosts without trusted setup state. The Renderer forwarding shim keeps the
-affected Gateway routes working through older configurations while the merge is
-pending.
-
-After an interrupted migration, the Nginx startup check restores the saved
-bytes before allowing the listener to start. Foreground recovery restarts
-Nginx and checks HTTPS before clearing the migration journal. An approved
-ingress repair can take over once its own journal is durable, including when
-the predecessor certificate has expired. An update whose listener recovery
-fails retains its application recovery point for operator review.
+Admin status reports **reverse proxy configuration is outdated** while the
+configured HTTPS origin uses this forwarding path. Re-run
+`sudo n624-latex server setup --web --ingress` and apply the reviewed ingress
+settings, or merge the [current Standalone reverse proxy routes](../DEPLOYMENT.md#refresh-older-standalone-reverse-proxy-routes)
+if you own the proxy configuration.
 
 ## Diagnose or generate configuration for a separately managed Nginx
 

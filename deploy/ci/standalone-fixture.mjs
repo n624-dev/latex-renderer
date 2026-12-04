@@ -57,13 +57,12 @@ export async function applyWithPredecessorProxy(
     proxy,
     "External proxy must use the predecessor configuration before apply",
   );
-  const operation = await apply();
+  await apply();
   assert.equal(
     await readFile(proxyPath, "utf8"),
     proxy,
     "Apply changed the predecessor external proxy configuration",
   );
-  return operation;
 }
 
 const sourceId = `source_${"0".repeat(32)}`;

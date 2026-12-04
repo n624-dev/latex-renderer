@@ -35,10 +35,12 @@ import {
   restorePredecessor,
   seedPredecessorSettings,
   verifyPredecessorFixture,
+  verifyRestoredOwnerLogin,
   verifyUpdateRecoveryPoint,
 } from "./predecessor-recovery.mjs";
 import {
   applyWithPredecessorProxy,
+  ciHostname,
   ciProxyPath,
   readStandaloneProxy,
   verifyPredecessorProxyContent,
@@ -48,11 +50,9 @@ import { activateStandaloneHttps } from "./standalone-https.mjs";
 import {
   installPredecessorManagedIngress,
   managedIngressFixtureEnvironment,
-  managedOrigin,
-  supportsManagedIngressMigration,
-  verifyEditedManagedIngress,
-  verifyManagedIngressUpgrade,
-} from "./managed-ingress-fixture.mjs";
+  assertRetainedManagedIngress,
+  verifyRetainedIngressRateLimit,
+} from "./retained-ingress-fixture.mjs";
 import {
   applyWithInstalledController,
   installedController,
@@ -333,17 +333,14 @@ try {
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
   await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
-  // A published hop predating ingress migration can only use the legacy
-  // proxy. Install the v1.7.2 fixture before the first hop that supports it.
-  const installManagedIngress = () => installPredecessorManagedIngress(
-    baseline.source, run, { edited: !managedOnly, environmentPath },
-  );
-  const deferredManagedIngress = managedOnly && intermediate &&
-    !(await supportsManagedIngressMigration(intermediate.source));
-  let managedIngress = variant === "predecessor" || (managedOnly && !deferredManagedIngress)
+  // A published transition driver can stop dedicated ingress without restoring
+  // it for its public checks. Keep the external listener for that historical
+  // hop, then exercise the exact v1.7.2 setup output against the candidate.
+  const installManagedIngress = () =>
+    installPredecessorManagedIngress(baseline.source, run, { environmentPath });
+  let managedIngress = managedOnly && !intermediate
     ? await installManagedIngress()
     : null;
-  let migratedIngress = null;
   const baselineRoot = predecessor
     ? await realpath("/opt/latex-renderer/current")
     : null;
@@ -639,34 +636,33 @@ try {
           candidateManifest.minimumApplicationVersion !== undefined &&
           previousRelease.version === candidateManifest.buildReceiptTransitionVersion,
       });
-      const viaManaged = managedOnly && managedIngress !== null;
-      const operation = viaManaged
-        ? await applyInstalled()
-        : await applyWithPredecessorProxy(predecessorHost.proxy, applyInstalled);
-      const versions = {
-        predecessorVersion: baseline.version,
-        releaseVersion: release.version,
-      };
-      if (!viaManaged) {
-        await verifyPredecessorProxyRoutes(
-          predecessorHost.proxy,
-          await readStandaloneProxy(source),
-          versions,
-        );
-        await verifyRetainedProxyContent();
+      const proxy = managedIngress ?? predecessorHost.proxy;
+      if (managedIngress !== null) {
+        await assertRetainedManagedIngress(managedIngress);
+        await applyInstalled();
+        await assertRetainedManagedIngress(managedIngress);
+        run("/usr/bin/systemctl", ["is-active", "--quiet", "latex-renderer-ingress.service"]);
+      } else {
+        await applyWithPredecessorProxy(proxy, applyInstalled);
       }
-      if (managedIngress && await supportsManagedIngressMigration(source)) {
-        const call = await installedController();
-        const result = await call(`/v1/operations/${operation.id}`);
-        if (managedOnly)
-          migratedIngress = await verifyManagedIngressUpgrade(
-            managedIngress,
-            result,
-            versions,
-            { run, alreadyMigrated: migratedIngress },
-          );
-        else
-          await verifyEditedManagedIngress(managedIngress, result);
+      await verifyPredecessorProxyRoutes(
+        proxy,
+        await readStandaloneProxy(source),
+        { predecessorVersion: baseline.version, releaseVersion: release.version },
+      );
+      await verifyRetainedProxyContent();
+      if (release.version === candidateRelease.version && (managedOnly || variant === "predecessor")) {
+        const cookie = await verifyRestoredOwnerLogin({ passwordFile: password, fixture });
+        const response = await globalThis.fetch(`https://${ciHostname}/admin/api/v1/system/status`, {
+          headers: { Cookie: cookie },
+          redirect: "error",
+          signal: globalThis.AbortSignal.timeout(15_000),
+        });
+        if (response.status !== 200) throw new Error("Unable to read Admin status through the retained proxy");
+        const { reverseProxyWarning } = await response.json();
+        if (reverseProxyWarning?.code !== "REVERSE_PROXY_OUTDATED")
+          throw new Error("Admin status did not warn about the retained v1.7.2 routes");
+        if (managedIngress !== null) verifyRetainedIngressRateLimit(run);
       }
 
     } else {
@@ -713,7 +709,7 @@ try {
       compactControllerPid = readCompactControllerPid();
     }
   }
-  if (deferredManagedIngress) {
+  if (managedOnly && intermediate) {
     managedIngress = await installManagedIngress();
     predecessorHost.savedEnvironment = managedIngressFixtureEnvironment(predecessorHost.savedEnvironment);
     // v1.7.2 had no dedicated listener in its active-unit capture for this
@@ -1285,8 +1281,6 @@ try {
     );
   }
   if (fixture) {
-    if (managedOnly && migratedIngress === null)
-      throw new Error("No upgrade hop migrated the dedicated ingress");
     if (!firstRecovery)
       throw new Error("Missing first recovery point identity");
     const { recovered } = await verifyUpdateRecoveryPoint(firstRecovery);
@@ -1300,7 +1294,6 @@ try {
       slots,
       host: predecessorHost,
       managedIngress,
-      publicOrigin: managedOnly ? managedOrigin : undefined,
       fixture,
       passwordFile: password,
       sentinel,

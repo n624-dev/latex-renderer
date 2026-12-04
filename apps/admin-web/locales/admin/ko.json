@@ -536,6 +536,8 @@
   "switchToThePreviousWorkingEnvironment": "이전 정상 환경으로 전환합니다. 전환 중에는 새 렌더링을 시작할 수 없습니다.",
   "system": "시스템",
   "systemStatus": "시스템 상태",
+  "reverseProxyOutdated": "리버스 프록시 구성이 오래되었습니다",
+  "reverseProxyUpdateGuidance": "설정 도구가 인그레스를 관리하는 경우 sudo n624-latex server setup --web --ingress를 다시 실행하세요. 프록시를 직접 관리하는 경우 DEPLOYMENT.md에 따라 deploy/reverse-proxy/의 경로를 병합하고 구성을 검증한 뒤 프록시를 다시 로드하세요.",
   "target": "대상",
   "target2": "대상:",
   "targetFile": "대상 파일",

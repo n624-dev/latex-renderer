@@ -3,11 +3,11 @@ export const ciCertificate: string;
 export const ciPrivateKey: string;
 export function standaloneEnvironment(template: string): string;
 export function standaloneProxy(template: string): string;
-export function applyWithPredecessorProxy<Result>(
+export function applyWithPredecessorProxy(
   proxy: string,
-  apply: () => Promise<Result>,
+  apply: () => Promise<unknown>,
   proxyPath?: string,
-): Promise<Result>;
+): Promise<void>;
 export function verifyPredecessorProxyRoutes(
   predecessorProxy: string,
   releaseProxy: string,

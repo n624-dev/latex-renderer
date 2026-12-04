@@ -21,7 +21,7 @@ import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-a
 import { signedIngressTlsFixture } from "./fixtures/server-ingress.js";
 const directories: string[] = [];
 
-it.each(["ingress.service", "lan-renew.timer", "lan-renew.service"])(
+it.each(["lan-renew.timer", "lan-renew.service"])(
   "starts %s only after successful setup recovery",
   async (name) => {
     const unit = await readFile(
@@ -169,13 +169,12 @@ it("sets system CA trust on both systemd recovery entry points", async () => {
   );
   expect(boot).toMatch(/^Environment=NODE_USE_SYSTEM_CA=1$/m);
   const run = vi.fn();
-  queueSetupRecoveryActivation(run);
+  queueSetupRecoveryActivation("ingress", run);
   expect(run).toHaveBeenCalledWith(
     "/usr/bin/systemd-run",
     expect.arrayContaining([
       "--setenv=NODE_USE_SYSTEM_CA=1",
-      "/opt/latex-renderer/current/deploy/scripts/server-setup-recovery.mjs",
-      "--finish-activation",
+      "--finish-ingress-activation",
     ]),
     expect.anything(),
   );

@@ -36,9 +36,11 @@ since: "v1.3.6"
 
 ### v1.7.2 から更新する場合の Standalone リバースプロキシ
 
-アプリケーションの Updater は導入済みのプロキシ設定を保持します。更新後の Renderer API は、v1.7.2 のプロキシがポート 3100 に送る環境情報、PDF 比較、単発 Source ダウンロードのリクエストを Standalone Gateway に転送します。
+アプリケーションの Updater は導入済みのプロキシ設定を保持します。更新後の Renderer API は、v1.7.2 のプロキシがポート 3100 に送る環境情報、PDF 比較、単発 Source ダウンロードのリクエストを Standalone Gateway に転送します。転送経路ではクライアントアドレスごとに毎分 120 件、バースト 20 件の制限が適用され、超過時は HTTP `429` が返ります。
 
-Nginx、Caddy、Apache を独自に管理している場合は、更新後のリリースの `deploy/reverse-proxy/` にある設定例から該当するルールを反映し、設定を検証してから再読み込みしてください。`/api/v1/environment`、`/api/v1/environment/*`、`/api/v1/pdf-inspections/compare`、`/api/v1/sources/downloads/*` の転送先は `127.0.0.1:3105` です。ホスト名、TLS 設定、アクセス制御は保持してください。Akebi LAN HTTPS などセットアップが管理するプロキシでは、次回の Ingress 設定の見直し時にサーバーセットアップからルールを再生成できます。
+管理 Web のダッシュボードまたはシステム画面、`n624-latex admin system status`、管理 API のシステム状態に古いリバースプロキシ設定の警告が表示されたら、ルールを更新してください。Akebi LAN HTTPS などセットアップが管理する構成では、`sudo n624-latex server setup --web --ingress` を再実行し、確認した設定を適用してください。
+
+Nginx、Caddy、Apache を独自に管理している場合は、更新後のリリースの `deploy/reverse-proxy/` にある設定例から該当するルールを反映し、設定を検証してから再読み込みしてください。`/api/v1/environment`、`/api/v1/environment/*`、`/api/v1/pdf-inspections/compare`、`/api/v1/sources/downloads/*` の転送先は `127.0.0.1:3105` です。ホスト名、TLS 設定、アクセス制御は保持してください。
 
 ## 通知と自動更新
 

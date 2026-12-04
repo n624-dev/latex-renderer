@@ -129,20 +129,6 @@ describe("prepared-host deployment wiring regressions", () => {
         "chmod 00750 /var/lib/latex-renderer/backups /var/lib/latex-renderer/audit",
       );
   });
-  it("restores the migration predecessor under the lock before setup approval", () => {
-    const host = read("deploy/scripts/server-setup-initial-host.mjs");
-    const setup = host.slice(host.indexOf("async function locked("), host.indexOf("async function inspect(candidate"));
-    expect(setup.indexOf("await acquireMutationLock()")).toBeLessThan(
-      setup.indexOf("await operation("),
-    );
-    const apply = host.slice(host.indexOf("const applyConfirmed ="));
-    expect(apply.indexOf("locked(async")).toBeLessThan(
-      apply.indexOf("await recoverManagedIngress("),
-    );
-    expect(apply.indexOf("await recoverManagedIngress(")).toBeLessThan(
-      apply.indexOf("await confirm("),
-    );
-  });
   it("restores a boot lock before any journal recovery and installs the GC entry", () => {
     const boot = read("deploy/scripts/server-setup-recovery.mjs");
     expect(boot.indexOf("await prepareServerSetupMutationLock()")).toBeLessThan(

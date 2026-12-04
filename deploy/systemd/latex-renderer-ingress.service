@@ -10,8 +10,6 @@ User=latex-renderer
 Group=latex-renderer
 RuntimeDirectory=latex-renderer-ingress
 RuntimeDirectoryMode=0750
-# Recover an interrupted migration here so its journal cannot block render services.
-ExecStartPre=+:/bin/sh -ec 'p=/etc/latex-renderer/ingress-nginx.conf.update-pending; if [ -e "$p" ] || [ -L "$p" ]; then exec /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/managed-ingress-update.mjs; fi'
 ExecStartPre=/usr/sbin/nginx -t -c /etc/latex-renderer/ingress-nginx.conf
 ExecStart=/usr/sbin/nginx -c /etc/latex-renderer/ingress-nginx.conf -g "daemon off;"
 ExecReload=/bin/kill -HUP $MAINPID

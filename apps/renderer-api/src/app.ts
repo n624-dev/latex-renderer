@@ -6,16 +6,27 @@ import { Hono } from "hono";
 import { proxy } from "hono/proxy";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import type { IncomingMessage } from "node:http";
 import {
   AppError,
+  gatewayForwardingHeader,
+  movedGatewayRoutes,
   publicPreviewErrorDetails,
   safeError,
 } from "@latex-renderer/shared";
+import {
+  createGatewayForwardingLimit,
+  forwardingClientAddress,
+} from "./gateway-forwarding-limit.js";
 import { installNoStore } from "./middleware/no-store.js";
 import { createRendererV1Router } from "./routes/index.js";
 import type { RendererApiDependencies } from "./types.js";
 
 export type { RendererApiDependencies } from "./types.js";
+
+type NodeBindings = {
+  incoming?: { socket: Pick<IncomingMessage["socket"], "remoteAddress"> };
+};
 
 const gatewayHeaderTimeoutMs = 30_000;
 
@@ -59,14 +70,23 @@ export function createRendererApp(
   app.use("*", secureHeaders());
   installNoStore(app);
   if (standalone) {
+    const allowRequest = createGatewayForwardingLimit();
     // Older Standalone proxies send these Gateway paths to the Renderer.
-    for (const path of [
-      "/api/v1/environment",
-      "/api/v1/environment/*",
-      "/api/v1/pdf-inspections/compare",
-      "/api/v1/sources/downloads/*",
-    ]) {
-      app.all(path, (c) => {
+    for (const path of Object.keys(movedGatewayRoutes)) {
+      app.all(path, async (c) => {
+        c.header(gatewayForwardingHeader, "1");
+        const env = c.env as NodeBindings | undefined;
+        const client = forwardingClientAddress(
+          env?.incoming?.socket.remoteAddress,
+          c.req.header("X-Latex-Renderer-Client-IP"),
+        );
+        if (!allowRequest(client))
+          return c.json({
+            error: {
+              code: "RATE_LIMITED",
+              message: localizedDiagnostic("Too many requests", c.req.header("Accept-Language")),
+            },
+          }, 429);
         const incoming = new URL(c.req.url);
         const target = new URL("http://127.0.0.1:3105");
         target.pathname = incoming.pathname;
@@ -83,12 +103,14 @@ export function createRendererApp(
           const value = c.req.header(name);
           if (value !== undefined) headers.set(name, value);
         }
-        return proxy(target, {
+        const response = await proxy(target, {
           raw: c.req.raw,
           headers,
           redirect: "manual",
           customFetch: fetchGateway,
         });
+        response.headers.set(gatewayForwardingHeader, "1");
+        return response;
       });
     }
   }

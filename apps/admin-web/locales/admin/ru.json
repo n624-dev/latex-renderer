@@ -536,6 +536,8 @@
   "switchToThePreviousWorkingEnvironment": "Переключает на предыдущую рабочую среду. На время переключения запуск новых заданий приостанавливается.",
   "system": "Система",
   "systemStatus": "Состояние системы",
+  "reverseProxyOutdated": "конфигурация обратного прокси устарела",
+  "reverseProxyUpdateGuidance": "Если входящими подключениями управляет мастер настройки, снова выполните sudo n624-latex server setup --web --ingress. Если вы управляете прокси самостоятельно, добавьте маршруты из deploy/reverse-proxy/ по инструкции в DEPLOYMENT.md, проверьте конфигурацию и перезагрузите её.",
   "target": "Объект",
   "target2": "Объект:",
   "targetFile": "Целевой файл",

@@ -243,17 +243,30 @@ Gateway route families to port 3105. The
 specific Gateway locations alongside the Renderer transfer fallback in the
 current reverse proxy examples.
 
-A retained v1.7.2 Nginx configuration sends the moved environment,
-PDF comparison, and Source download routes through the `/api/` fallback to
-Renderer, which forwards them to Gateway. The existing connection and body
-limits still apply, but that fallback lacks the current per-client API request
-rate limit. To restore it in an operator-managed configuration, merge the
-specific Gateway `location` rules from the
-[current Nginx example](deploy/reverse-proxy/nginx.conf.example) into the HTTPS
-server, including their `limit_req` directives. Use the example's
-`latex_renderer_api` zone in the enclosing `http` context and retain the
-`/api/` fallback for Renderer transfers. Preserve host-specific TLS and
-proxy settings, run `nginx -t`, and reload Nginx after validation succeeds.
+### Refresh older Standalone reverse proxy routes
+
+Application updates preserve the installed reverse proxy configuration. A
+retained v1.7.2 proxy sends environment, PDF comparison, and one-off Source
+download requests to the Renderer, which forwards them to the Standalone
+Gateway. The shim allows 120 requests per minute with a burst of 20 per client
+address across the forwarded routes and returns a JSON `429` when exceeded.
+It uses the Standalone trusted client-IP header from the local proxy when
+available and the connection peer address otherwise.
+
+When the configured HTTPS origin still uses the shim, the Admin Web dashboard
+and System screen, `n624-latex admin system status`, and Admin API
+`GET /admin/api/v1/system/status` report **reverse proxy configuration is outdated**.
+
+- For setup-managed ingress, including Akebi LAN HTTPS, run
+  `sudo n624-latex server setup --web --ingress` and apply the reviewed settings.
+- For an operator-owned proxy, merge the matching
+  [reverse proxy rules](deploy/reverse-proxy/) for `/api/v1/environment`,
+  `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and
+  `/api/v1/sources/downloads/*`. These routes go to `127.0.0.1:3105`.
+  For Nginx, include the specific `location` and `limit_req` directives and
+  the `latex_renderer_api` zone in the enclosing `http` context. Keep the
+  `/api/` fallback for Renderer transfers and preserve host-specific TLS
+  and access controls. Validate the configuration and reload the proxy.
 
 Bootstrap the first owner using the authentication mode already selected in
 `renderer.env`. Email is optional and never links an identity. Read secrets

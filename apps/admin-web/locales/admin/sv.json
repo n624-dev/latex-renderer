@@ -536,6 +536,8 @@
   "switchToThePreviousWorkingEnvironment": "Växlar till föregående fungerande miljö. Nya renderingar kan inte starta under bytet.",
   "system": "System",
   "systemStatus": "Systemstatus",
+  "reverseProxyOutdated": "konfigurationen för den omvända proxyn är föråldrad",
+  "reverseProxyUpdateGuidance": "Kör sudo n624-latex server setup --web --ingress igen om installationen hanterar inkommande trafik. Om du hanterar proxyn själv, lägg till rutterna från deploy/reverse-proxy/ enligt DEPLOYMENT.md, validera konfigurationen och läs in den på nytt.",
   "target": "Mål",
   "target2": "Mål:",
   "targetFile": "Målfil",

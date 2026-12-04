@@ -273,7 +273,8 @@ export function createAuthenticationChangeHost(setupOperation = true) {
           values: runtimeEnvironment(contents),
         });
     },
-    queueRecoveryActivation: queueSetupRecoveryActivation,
+    queueRecoveryActivation: () =>
+      queueSetupRecoveryActivation("authentication"),
     operational: (unit) =>
       httpServiceStatus(unit, { run: systemctl }).operational,
     verifyActivation: (units, contents) => {

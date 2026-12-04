@@ -17,11 +17,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
-import { writeAtomic } from "../scripts/durable-storage.mjs";
-import {
-  managedIngressPath,
-  readManagedIngressFile,
-} from "../scripts/managed-ingress-state.mjs";
+import { assertRetainedManagedIngress } from "./retained-ingress-fixture.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import {
   ciHostname,
@@ -440,17 +436,12 @@ export async function restorePredecessorHost({
   managerRoot = imageManagerRoot,
   proxyPath = ciProxyPath,
   systemdPath = systemdRoot,
-  managedIngress = /** @type {string | null} */ (null),
-  ingressPath = managedIngressPath,
 }) {
   run("/bin/sh", [join(baselineRoot, "deploy/scripts/install-n624-latex.sh")]);
   syncImageManagerState(run, host.snapshot, managerRoot);
   syncSystemdConfig(run, host.systemd, systemdPath);
   await writeFile(proxyPath, host.proxy);
-  if (managedIngress !== null) {
-    const { info } = await readManagedIngressFile(ingressPath, 0o640);
-    await writeAtomic(ingressPath, managedIngress, 0o640, undefined, info);
-  }
+
 }
 
 export async function verifyPredecessorHost({
@@ -574,9 +565,10 @@ export async function verifyRecoveryContents(root, point) {
 }
 
 export async function verifyRestoredOwnerLogin(
-  { passwordFile, fixture, origin = `https://${ciHostname}` },
+  { passwordFile, fixture },
   request = globalThis.fetch,
 ) {
+  const origin = `https://${ciHostname}`;
   const response = await request(`${origin}/auth/password/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: origin },
@@ -635,6 +627,7 @@ export async function verifyRestoredOwnerLogin(
     isOwner(await replay.json()),
     "Session replay did not authenticate the restored owner",
   );
+  return session;
 }
 
 // Called only after all candidate gates on the sealed disposable host. The
@@ -650,7 +643,6 @@ export async function restorePredecessor({
   slots,
   host,
   managedIngress = null,
-  publicOrigin,
   fixture,
   passwordFile,
   sentinel,
@@ -737,14 +729,8 @@ export async function restorePredecessor({
     const link = join(root, "restored-current");
     await symlink(baselineRoot, link);
     await rename(link, current);
-    await restorePredecessorHost({
-      run,
-      baselineRoot,
-      host,
-      managedIngress: publicOrigin ? managedIngress : null,
-    });
-    if (managedIngress !== null)
-      assert.equal(await readFile(managedIngressPath, "utf8"), managedIngress);
+    await restorePredecessorHost({ run, baselineRoot, host });
+    if (managedIngress !== null) await assertRetainedManagedIngress(managedIngress);
     systemctl("daemon-reload");
     await slots.nominate(
       await slots.stage(baseline.source, baselineUpdater.envelope),
@@ -794,22 +780,17 @@ export async function restorePredecessor({
     "latex-renderer-worker.service",
     "latex-renderer-standalone-gateway.service",
   );
-  if (managedIngress !== null)
-    assert.equal(await readFile(managedIngressPath, "utf8"), managedIngress);
   restorePredecessorUnits(host, run);
   await verifyPredecessorHost({ host, run });
-  if (publicOrigin) {
+  if (managedIngress !== null) {
     systemctl("start", "latex-renderer-ingress.service");
+    await assertRetainedManagedIngress(managedIngress);
   } else {
     run("/usr/sbin/nginx", ["-t"]);
     systemctl("start", "nginx");
   }
-  if (managedIngress !== null)
-    assert.equal(await readFile(managedIngressPath, "utf8"), managedIngress);
-  await verifyRestoredOwnerLogin({ passwordFile, fixture, origin: publicOrigin });
   run("/bin/sh", [join(current, "deploy/scripts/smoke-test-production.sh")]);
-  if (managedIngress !== null)
-    assert.equal(await readFile(managedIngressPath, "utf8"), managedIngress);
+  await verifyRestoredOwnerLogin({ passwordFile, fixture });
   assert.equal(await realpath(current), baselineRoot);
   await verifyPredecessorFixture(fixture, fixture.schema);
   verifyPredecessorSchema(fixture);

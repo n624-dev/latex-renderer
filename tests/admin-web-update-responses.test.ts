@@ -79,22 +79,6 @@ describe("Admin Update Manager responses", () => {
     expect(isUpdateOperation({ id: "op-1", status: "unconfirmed" })).toBe(true);
   });
 
-  it("accepts an ingress migration result independently of the application update status", () => {
-    const operation = { id: "op-1", status: "succeeded" };
-    expect(
-      isUpdateOperation({
-        ...operation,
-        ingressMigration: { status: "migrated", mode: "lan-https" },
-      }),
-    ).toBe(true);
-    expect(
-      isUpdateOperation({ ...operation, ingressMigration: { status: "failed" } }),
-    ).toBe(true);
-    expect(
-      isUpdateOperation({ ...operation, ingressMigration: { status: "migrated" } }),
-    ).toBe(false);
-  });
-
   it.each([
     { status: "running" },
     { id: "", status: "running" },

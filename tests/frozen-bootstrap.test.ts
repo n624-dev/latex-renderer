@@ -60,7 +60,7 @@ it("keeps CI download verification identical after its transport boundary", () =
       expect(workflow).toContain(`'["legacy","installed"]'`);
     } else {
       expect(workflow).toContain(
-        `format('["legacy","installed","previous-stable","compact-origin","predecessor"{0}]'`,
+        `format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor"{0}]'`,
       );
       expect(workflow).toContain("default: all");
     }

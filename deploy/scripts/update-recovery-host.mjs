@@ -4,7 +4,6 @@ import {
   httpSocketUnit,
 } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
-import { assertManagedIngressRestored } from "./managed-ingress-state.mjs";
 import { execFileSync } from "node:child_process";
 import { lstat, readFile, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -160,55 +159,17 @@ export async function wasIngressActiveBeforeSnapshot({
   return false;
 }
 
-const managedIngressUnits = [
-  "latex-renderer-lan-https.service",
-  "latex-renderer-ingress.service",
-];
-
-function stopManagedIngress(run, errors) {
-  for (const unit of managedIngressUnits) {
-    try {
-      run("stop", unit);
-    } catch {
-      errors.push(`stop ${unit}`);
-    }
-  }
-}
-
-async function restoreUnits(
-  original,
-  restartIngress,
-  run = systemctl,
-  assertIngressRestored = assertManagedIngressRestored,
-) {
+async function restoreUnits(original, run = systemctl) {
   const errors = [];
-  let ingressSafe = true;
-  try {
-    await assertIngressRestored();
-  } catch {
-    ingressSafe = false;
-    errors.push("managed ingress (predecessor bytes could not be confirmed)");
-    stopManagedIngress(run, errors);
-  }
   // Start applications before timers, and attempt every restoration even when
   // an individual unit fails. Never turn on a previously inactive unit here.
-  const order = (unit) => {
-    if (unit.endsWith(".timer")) return 3;
-    if (unit === managedIngressUnits[0]) return 2;
-    if (unit === managedIngressUnits[1]) return 1;
-    return 0;
-  };
-  for (const unit of [...original].sort((a, b) => order(a) - order(b))) {
-    const ingress = managedIngressUnits.includes(unit);
-    if (!ingressSafe && ingress) continue;
+  for (const unit of [...original].sort(
+    (a, b) => Number(a.endsWith(".timer")) - Number(b.endsWith(".timer")),
+  )) {
     try {
-      run(ingress && restartIngress ? "restart" : "start", unit);
+      run("start", unit);
     } catch {
       errors.push(unit);
-      if (ingress) {
-        ingressSafe = false;
-        stopManagedIngress(run, errors);
-      }
     }
   }
   if (errors.length)
@@ -227,7 +188,6 @@ export async function withQuiescedRecovery(
     run = systemctl,
     owner = ownerIdentity,
     preflight,
-    assertIngressRestored = assertManagedIngressRestored,
   },
   action,
 ) {
@@ -253,7 +213,7 @@ export async function withQuiescedRecovery(
     }
     if (running && JSON.stringify(running) === JSON.stringify(previous.owner))
       throw new Error("RECOVERY_BUSY: previous owner is still running");
-    await restoreUnits(previous.units, true, run, assertIngressRestored);
+    await restoreUnits(previous.units, run);
     if (previous.pointId)
       throw new Error(
         "RECOVERY_REVIEW_REQUIRED: inspect the interrupted deployment before acknowledging its recovery point",
@@ -300,7 +260,7 @@ export async function withQuiescedRecovery(
       );
     throw error;
   } finally {
-    await restoreUnits(original, !completed, run, assertIngressRestored);
+    await restoreUnits(original, run);
     if (completed || !point) {
       await rm(journalPath);
       await store.sync();
@@ -414,7 +374,7 @@ if (isMainModule(import.meta.url)) {
     process.getuid() !== 0 ||
     !(
       (process.argv.length === 3 &&
-        ["create", "gc", "status", "ingress-was-active"].includes(verb)) ||
+        ["create", "gc", "status"].includes(verb)) ||
       (process.argv.length === 4 &&
         verb === "acknowledge" &&
         /^rp-[0-9]{13}-[a-f0-9]{12}$/.test(process.argv[3]))
@@ -423,10 +383,6 @@ if (isMainModule(import.meta.url)) {
     throw new Error(
       "usage (root): update-recovery-host.mjs create|gc|status|acknowledge POINT_ID",
     );
-  if (verb === "ingress-was-active") {
-    console.log(await wasIngressActiveBeforeSnapshot());
-    process.exit(0);
-  }
   let lock;
   let helperLock;
   try {

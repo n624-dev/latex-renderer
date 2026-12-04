@@ -536,6 +536,8 @@
   "switchToThePreviousWorkingEnvironment": "Wechselt zur vorherigen funktionierenden Umgebung. Währenddessen starten keine neuen Renderaufträge.",
   "system": "System",
   "systemStatus": "Systemstatus",
+  "reverseProxyOutdated": "die Reverse-Proxy-Konfiguration ist veraltet",
+  "reverseProxyUpdateGuidance": "Wird der Ingress vom Setup verwaltet, führen Sie sudo n624-latex server setup --web --ingress erneut aus. Bei einem selbst verwalteten Proxy übernehmen Sie die Routen aus deploy/reverse-proxy/ gemäß DEPLOYMENT.md, prüfen die Konfiguration und laden den Proxy neu.",
   "target": "Ziel",
   "target2": "Ziel:",
   "targetFile": "Zieldatei",

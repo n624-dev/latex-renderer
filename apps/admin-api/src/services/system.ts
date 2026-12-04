@@ -2,6 +2,7 @@ import { AppError, nowIso } from "@latex-renderer/shared";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
 import { isWorkerHeartbeatFresh } from "../../../../deploy/scripts/worker-health.mjs";
 import type { AdminActor, AdminDependencies } from "../types.js";
+import { createReverseProxyStatus } from "./reverse-proxy-status.js";
 import {
   runtimeSettingDefinitions,
   runtimeSettingKeys,
@@ -57,7 +58,14 @@ function requireOwnerToRaiseLimit(
 }
 
 export class AdminSystemService {
-  constructor(private readonly deps: AdminDependencies) {}
+  readonly reverseProxyStatus;
+
+  constructor(private readonly deps: AdminDependencies) {
+    this.reverseProxyStatus =
+      deps.deploymentMode === "standalone"
+        ? createReverseProxyStatus(deps.publicOrigin)
+        : () => Promise.resolve(null);
+  }
 
   status() {
     const rendering = this.renderingHealth();

@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Keep the Standalone environment, PDF comparison, and one-off Source download APIs reachable through a retained v1.7.2 reverse proxy. Operators who manage their own proxy can merge the current routes to send these requests directly to the Standalone Gateway.
+- Application updates preserve Standalone reverse proxy rules. The Renderer forwards moved environment, PDF comparison, and one-off Source download requests from retained v1.7.2 proxies, with a per-client limit of 120 requests per minute and a burst of 20.
+- Admin Web, CLI, and API status warn when the reverse proxy still uses Renderer forwarding. Re-run the server setup ingress step for setup-managed configurations, or merge the documented Gateway routes into an operator-owned proxy.
 
 ## 1.7.2 - 2026-11-27
 

@@ -9,7 +9,6 @@ export function withQuiescedRecovery<T>(
       pid?: number,
     ) => Promise<{ pid: number; start: string; boot: string }>;
     preflight?: () => Promise<void> | void;
-    assertIngressRestored?: () => Promise<void>;
   },
   action: (point: RecoveryPoint) => Promise<T>,
 ): Promise<T>;
@@ -20,7 +19,6 @@ export function withHostRecovery<T>(
 export function assertNormalMaintenanceForDeployment(
   databasePath?: string,
 ): Promise<void>;
-
 export function wasIngressActiveBeforeSnapshot(options?: {
   readJournal?: () => Promise<unknown>;
   owner?: (

@@ -11,7 +11,7 @@ if [ "$#" -ne 1 ]; then
 fi
 
 release_id=$1
-# Public checks and ingress recovery also use issuers added to the OS store.
+# Public checks use issuers added to the OS store.
 export NODE_USE_SYSTEM_CA=1
 parent_mutation_lock=${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}
 # Compatibility for the updater release immediately before the explicit marker
@@ -46,11 +46,11 @@ if systemctl is-active --quiet latex-renderer-ingress.service; then
   ingress_was_active=true
 elif [ "$parent_mutation_lock" = application-update ]; then
   # Rollback uses this driver with the older application's source tree.
-  recovery_reader="$source_root/deploy/scripts/update-recovery-host.mjs"
-  if [ ! -f "$source_root/deploy/scripts/migrate-managed-ingress.mjs" ]; then
-    recovery_reader="$tools_root/deploy/scripts/update-recovery-host.mjs"
+  recovery_reader="$source_root/deploy/scripts/ingress-was-active.mjs"
+  if [ ! -f "$recovery_reader" ]; then
+    recovery_reader="$tools_root/deploy/scripts/ingress-was-active.mjs"
   fi
-  ingress_was_active=$(/usr/local/bin/node "$recovery_reader" ingress-was-active)
+  ingress_was_active=$(/usr/local/bin/node "$recovery_reader")
 fi
 lan_authority_active=false
 if systemctl is-active --quiet latex-renderer-lan-authority.service; then
@@ -114,22 +114,10 @@ http_control() {
     /usr/local/bin/node "$source_root/deploy/scripts/http-services.mjs" "$@"
 }
 
-assert_managed_ingress_restored() {
-  ingress_state="$source_root/deploy/scripts/managed-ingress-state.mjs"
-  if [ ! -f "$ingress_state" ]; then
-    ingress_state="$tools_root/deploy/scripts/managed-ingress-state.mjs"
-  fi
-  /usr/local/bin/node "$ingress_state"
-}
-
 # Configuration and private state live outside the release tree. Restart the
 # native bridge against the new signed binary; never re-enroll or replace keys
 # as a side effect of an application update.
 restore_lan_services() {
-  if ! assert_managed_ingress_restored; then
-    systemctl stop latex-renderer-lan-https.service latex-renderer-ingress.service || true
-    return 1
-  fi
   if [ -f /etc/latex-renderer/lan-https-client.json ]; then
     if ! /usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs client check \
       --config /etc/latex-renderer/lan-https-client.json ||
@@ -152,11 +140,6 @@ restore_lan_services() {
     systemctl restart latex-renderer-lan-authority.service || return 1
     systemctl is-active --quiet latex-renderer-lan-authority.service || return 1
   fi
-}
-
-managed_ingress_update() {
-  LATEX_RENDERER_PARENT_MUTATION_LOCK="$parent_mutation_lock" \
-    /usr/local/bin/node "$source_root/deploy/scripts/migrate-managed-ingress.mjs" "$@"
 }
 
 restore_services_after_failure() {
@@ -527,10 +510,6 @@ for timer in latex-renderer-update-refresh.timer latex-renderer-image-refresh.ti
 done
 /opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh
 
-# Recover an interrupted migration before any public checks use the listener.
-if [ "$deployment_mode" = standalone ] && [ -e /etc/latex-renderer/ingress-nginx.conf.update-pending ]; then
-  managed_ingress_update --recover
-fi
 restore_lan_services
 
 if [ "$deployment_mode" = cloudflare ]; then
@@ -676,16 +655,6 @@ fi
 if [ -f "$source_root/deploy/systemd/latex-renderer-backup-control.socket" ]; then
   deployment_checkpoint backup-control
   systemctl enable --now latex-renderer-backup-control.socket
-fi
-
-if [ "$deployment_mode" = standalone ] && [ -f "$source_root/deploy/scripts/migrate-managed-ingress.mjs" ]; then
-  deployment_checkpoint managed-nginx-ingress
-  if ! managed_ingress_update; then
-    echo "Managed Nginx ingress update: failed"
-    # A terminated child may have published bytes without verifying them.
-    # Retain the application recovery point if listener recovery fails.
-    managed_ingress_update --recover
-  fi
 fi
 
 deployment_finished=true

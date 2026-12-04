@@ -16,9 +16,6 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { renderServerIngressNginx } from "../packages/server-setup-core/src/index.mjs";
-import { migrateManagedIngress } from "../deploy/scripts/managed-ingress-update.mjs";
-import { reloadNginxWorkers } from "../deploy/scripts/migrate-managed-ingress.mjs";
-import { predecessorIngress } from "./fixtures/managed-ingress.js";
 import { publicRoutingCases } from "./fixtures/public-routing.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
@@ -181,40 +178,41 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           join(root, "docs", "routing-fixture.html"),
           "static fixture",
         );
-        const localize = (server: string) =>
-          server
-            .replaceAll(
-              "http://unix:/run/latex-renderer-status/status.sock",
-              `http://unix:${statusSocket}`,
-            )
-            .replaceAll(
-              "/etc/latex-renderer/secrets/https-cert.pem",
-              fixture.certificatePath,
-            )
-            .replaceAll(
-              "/etc/latex-renderer/secrets/https-key.pem",
-              fixture.keyPath,
-            )
-            .replaceAll(
-              "/opt/latex-renderer/current/apps/public-web/dist",
-              root,
-            )
-            .replace(
-              /http:\/\/127\.0\.0\.1:(310[0-5])/g,
-              (_, originalPort: string) => {
-                if (originalPort === "3105")
-                  return `http://127.0.0.1:${gatewayPort}`;
-                const address = upstreams.get(originalPort)?.address();
-                if (!address || typeof address === "string")
-                  throw new Error(`Missing fixture upstream ${originalPort}`);
-                return `http://127.0.0.1:${address.port}`;
-              },
-            );
+        let config = renderServerIngressNginx({
+          ...local,
+          publicOrigin: `https://localhost:${port}`,
+        });
+        config = config
+          .replaceAll(
+            "http://unix:/run/latex-renderer-status/status.sock",
+            `http://unix:${statusSocket}`,
+          )
+          .replaceAll(
+            "/etc/latex-renderer/secrets/https-cert.pem",
+            fixture.certificatePath,
+          )
+          .replaceAll(
+            "/etc/latex-renderer/secrets/https-key.pem",
+            fixture.keyPath,
+          )
+          .replaceAll("/opt/latex-renderer/current/apps/public-web/dist", root)
+          .replace(
+            /http:\/\/127\.0\.0\.1:(310[0-5])/g,
+            (_, originalPort: string) => {
+              if (originalPort === "3105")
+                return `http://127.0.0.1:${gatewayPort}`;
+              const address = upstreams.get(originalPort)?.address();
+              if (!address || typeof address === "string")
+                throw new Error(`Missing fixture upstream ${originalPort}`);
+              return `http://127.0.0.1:${address.port}`;
+            },
+          );
         const path = join(root, "nginx.conf");
-        const writeConfig = (server: string, destination = path) =>
+        const writeConfig = (server: string) =>
           writeFileSync(
-            destination,
+            path,
             `daemon off;
+master_process off;
 pid ${root}/pid;
 error_log stderr error;
 events {}
@@ -230,19 +228,7 @@ http {
   ${server}
 }`,
           );
-        const managed = join(root, "managed.conf");
-        const original = predecessorIngress.replaceAll("8443", String(port));
-        writeFileSync(managed, original, { mode: 0o640 });
-        const serverFrom = (file: string) => {
-          const contents = readFileSync(file, "utf8");
-          return localize(
-            contents.slice(
-              contents.indexOf("# Generated standalone ingress;"),
-              -2,
-            ),
-          );
-        };
-        writeConfig(serverFrom(managed));
+        writeConfig(config);
         const nginxArgs = ["-e", "stderr", "-p", root, "-c", path];
         const checked = spawnSync("nginx", ["-t", ...nginxArgs], {
           encoding: "utf8",
@@ -330,56 +316,6 @@ http {
         const health = await get({}, "/api/v1/health");
         expect(health.status).toBe(200);
         expect(JSON.parse(health.body)).toEqual({ status: "ok" });
-        const environmentRoute = "/api/v1/environment";
-        expect(
-          (await get({}, environmentRoute)).headers["x-fixture-upstream"],
-        ).toBe("renderer");
-        const options = {
-          path: managed,
-          gid: process.getgid?.() ?? 0,
-          ingress: { ...local, publicOrigin: `https://localhost:${port}` },
-          validate(staged: string) {
-            const validation = join(root, "validation.conf");
-            writeConfig(serverFrom(staged), validation);
-            const check = spawnSync(
-              "nginx",
-              ["-t", ...nginxArgs.slice(0, -1), validation],
-              {
-                encoding: "utf8",
-                timeout: 5000,
-              },
-            );
-            expect(check.status, check.stderr).toBe(0);
-          },
-          async reload() {
-            writeConfig(serverFrom(managed));
-            await reloadNginxWorkers(String(child?.pid), () => {
-              child?.kill("SIGHUP");
-            });
-          },
-          async verify() {
-            expect((await get({}, "/api/v1/health")).status).toBe(200);
-            expect((await get({}, environmentRoute)).status).toBe(401);
-          },
-          async restore() {
-            await options.reload();
-            expect((await get({}, environmentRoute)).headers["x-fixture-upstream"]).toBe("renderer");
-          },
-        };
-        await expect(
-          migrateManagedIngress({
-            ...options,
-            async verify() {
-              await options.verify();
-              throw new Error("post-reload check failed");
-            },
-          }),
-        ).rejects.toThrow("post-reload check failed");
-        expect(readFileSync(managed, "utf8")).toBe(original);
-        expect(
-          (await get({}, environmentRoute)).headers["x-fixture-upstream"],
-        ).toBe("renderer");
-        expect(await migrateManagedIngress(options)).toEqual({ status: "migrated", mode: "custom-tls" });
         for (const routing of publicRoutingCases) {
           const { method, path, standalone } = routing;
           const response = await get({}, path, method);
@@ -422,19 +358,13 @@ http {
           );
         }
         expect(loginStatuses).toContain(429);
-        const gatewayStatuses = [];
-        for (let attempt = 0; attempt < 25; attempt++)
-          gatewayStatuses.push((await get({}, environmentRoute)).status);
-        expect(gatewayStatuses).toContain(429);
         expect((await get({}, "/admin/api/v1/me")).status).toBe(200);
         expect((await get({ Host: "wrong.test" })).status).toBe(421);
         // The host health adapter uses normal CA trust, not rejectUnauthorized=false.
-        const code = `import {ingressHttpsJson} from ${JSON.stringify(new URL("../deploy/scripts/server-ingress.mjs", import.meta.url).href)};
-          const health = await ingressHttpsJson(process.argv[1], "/api/v1/health", process.argv[2]);
-          if (health.status !== 200 || health.body.status !== "ok") process.exitCode = 1;`;
+        const code = `import {checkIngressHttpsHealth} from ${JSON.stringify(new URL("../deploy/scripts/server-ingress.mjs", import.meta.url).href)};await checkIngressHttpsHealth(process.argv[1]);`;
         const healthy = spawn(
           process.execPath,
-          ["--input-type=module", "-e", code, `https://localhost:${port}`, "127.0.0.1"],
+          ["--input-type=module", "-e", code, `https://localhost:${port}`],
           {
             env: {
               ...process.env,
@@ -444,18 +374,9 @@ http {
           },
         );
         expect((await once(healthy, "exit"))[0]).toBe(0);
-        const wrongAddress = spawn(
-          process.execPath,
-          ["--input-type=module", "-e", code, `https://localhost:${port}`, "127.0.0.2"],
-          {
-            env: { ...process.env, NODE_EXTRA_CA_CERTS: fixture.certificatePath },
-            stdio: "ignore",
-          },
-        );
-        expect((await once(wrongAddress, "exit"))[0]).not.toBe(0);
         const check = spawn(
           process.execPath,
-          ["--input-type=module", "-e", code, `https://wrong.test:${port}`, "127.0.0.1"],
+          ["--input-type=module", "-e", code, `https://127.0.0.1:${port}`],
           {
             env: {
               ...process.env,
@@ -464,7 +385,7 @@ http {
             stdio: "ignore",
           },
         );
-        // Connecting to the right socket still requires the public TLS identity.
+        // This IP-origin intentionally fails the generated DNS Host check.
         expect((await once(check, "exit"))[0]).not.toBe(0);
         // Even a caller's unsafe global Node setting must not bypass health TLS.
         const untrustedEnv: NodeJS.ProcessEnv = {
@@ -474,7 +395,7 @@ http {
         delete untrustedEnv.NODE_EXTRA_CA_CERTS;
         const untrusted = spawn(
           process.execPath,
-          ["--input-type=module", "-e", code, `https://localhost:${port}`, "127.0.0.1"],
+          ["--input-type=module", "-e", code, `https://localhost:${port}`],
           { env: untrustedEnv, stdio: "ignore" },
         );
         expect((await once(untrusted, "exit"))[0]).not.toBe(0);

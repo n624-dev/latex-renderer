@@ -22,11 +22,6 @@ ${server}
 `;
 }
 
-export function renderIngressRequestZones(peer) {
-  return `limit_req_zone ${peer} zone=latex_renderer_login:10m rate=5r/m;
-limit_req_zone ${peer} zone=latex_renderer_api:10m rate=120r/m;`;
-}
-
 export const SERVER_INGRESS_TLS_PATHS = Object.freeze({
   certificate: "/etc/latex-renderer/secrets/https-cert.pem",
   privateKey: "/etc/latex-renderer/secrets/https-key.pem",
@@ -95,7 +90,8 @@ geo ${peer} $latex_renderer_ingress_allowed {
 ${networks.map((network) => `  ${network} 1;`).join("\n")}
 }
 limit_conn_zone ${peer} zone=latex_renderer_connections:10m;
-${renderIngressRequestZones(peer)}
+limit_req_zone ${peer} zone=latex_renderer_login:10m rate=5r/m;
+limit_req_zone ${peer} zone=latex_renderer_api:10m rate=120r/m;
 
 server {
   listen ${listener};

@@ -4,6 +4,7 @@ import { PUBLIC_ORIGIN } from "./version.js";
 export * from "./version.js";
 export * from "./pagination.js";
 export * from "./resource-limits.js";
+export * from "./standalone-proxy.js";
 export {
   ApiKeyReceiptUncertainError,
   readApiKeyReceipt,

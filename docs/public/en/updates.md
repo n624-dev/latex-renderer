@@ -36,9 +36,11 @@ Run `n624-latex admin update status --json` to inspect `toolchain.node`, which r
 
 ### Standalone reverse proxies when upgrading from v1.7.2
 
-The application updater leaves installed proxy rules in place. The upgraded Renderer API on port 3100 forwards the environment, PDF comparison, and one-off Source download requests that v1.7.2 proxies still send there to the Standalone Gateway.
+The application updater leaves installed proxy rules in place. The upgraded Renderer API on port 3100 forwards the environment, PDF comparison, and one-off Source download requests that v1.7.2 proxies still send there to the Standalone Gateway. The forwarding path allows 120 requests per minute with a burst of 20 per client address, then returns HTTP `429`.
 
-If you manage Nginx, Caddy, or Apache yourself, merge the matching rules from the upgraded release's `deploy/reverse-proxy/` example and validate and reload your proxy. The new rules send `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and `/api/v1/sources/downloads/*` directly to `127.0.0.1:3105`. Preserve your hostname, TLS settings, and access controls. For a setup-managed proxy, including Akebi LAN HTTPS, applying reviewed settings through `sudo n624-latex server setup --web --ingress` regenerates the rules.
+If the Admin Web dashboard or System screen, `n624-latex admin system status`, or the Admin API system status reports **reverse proxy configuration is outdated**, refresh the rules. For setup-managed ingress, including Akebi LAN HTTPS, re-run `sudo n624-latex server setup --web --ingress` and apply the reviewed settings.
+
+If you manage Nginx, Caddy, or Apache yourself, merge the matching rules from the upgraded release's `deploy/reverse-proxy/` example and validate and reload your proxy. The new rules send `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and `/api/v1/sources/downloads/*` directly to `127.0.0.1:3105`. Preserve your hostname, TLS settings, and access controls.
 
 ## Notifications and automatic updates {#通知と自動更新}
 

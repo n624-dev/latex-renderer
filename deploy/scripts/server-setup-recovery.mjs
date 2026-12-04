@@ -1,36 +1,20 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { lstat } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
-import { isMainModule } from "./is-main-module.mjs";
+import { URL } from "node:url";
 import { createInitialServerSetupHost } from "./server-setup-initial-host.mjs";
 import { prepareServerSetupMutationLock } from "./server-setup-prepare.mjs";
-import { acquireMutationLock } from "./mutation-lock.mjs";
-import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
-import {
-  authenticationChangeStatus,
-  createAuthenticationChangeHost,
-} from "./configure-authentication.mjs";
-import { recoverAuthenticationChange } from "./authentication-change.mjs";
 
-async function retryBusyMutation(operation) {
-  const deadline = globalThis.performance.now() + 10_000;
-  for (;;) {
-    try {
-      return await operation();
-    } catch (error) {
-      if (
-        error.code !== "MUTATION_LOCK_BUSY" ||
-        globalThis.performance.now() >= deadline
-      )
-        throw error;
-      await delay(250);
-    }
-  }
-}
-
-// Restore durable state before consumers start, then verify activation from a
-// separate service ordered after this guard.
-export async function recoverSetupAtBoot(finishActivation = false) {
+// Recovery shares the SAME RemainAfterExit dependency as historical auth
+// recovery. It must finish before consumers and never starts them recursively
+// from inside their systemd Requires/After chain.
+async function main() {
+  const finishIngress = process.argv[2] === "--finish-ingress-activation";
+  if (
+    process.geteuid?.() !== 0 ||
+    process.argv.length !== (finishIngress ? 3 : 2)
+  )
+    throw new Error("Privileged boot recovery only");
   await prepareServerSetupMutationLock();
   const journal = await lstat(
     "/etc/latex-renderer/installation-transaction/journal.json",
@@ -38,50 +22,35 @@ export async function recoverSetupAtBoot(finishActivation = false) {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  const beforeStart = !finishActivation;
-  if (journal) {
-    const result = await retryBusyMutation(async () => {
-      const host = await createInitialServerSetupHost("auto");
-      return host.recover(beforeStart, finishActivation);
-    });
-    // An unprovisioned database cannot start consumers until setup resumes.
-    if (result.awaitingCredentials)
-      throw new Error("Initial credentials required");
+  if (finishIngress) {
+    if (journal)
+      await (await createInitialServerSetupHost("auto")).recover(false, true);
     return;
   }
-  // A deployment can already own the lock while starting consumers.
-  if (!(await authenticationChangeStatus())) return;
-  const lock = await retryBusyMutation(acquireMutationLock);
-  try {
-    const authentication = await authenticationChangeStatus();
-    if (!authentication) return;
-    const { store, host } = createAuthenticationChangeHost(
-      authentication.format === 2,
+  if (journal) {
+    const host = await createInitialServerSetupHost("auto");
+    const result = await host.recover(true);
+    // An unprovisioned database cannot start consumers. Keep Requires failed
+    // until the operator resubmits credentials through the selected frontend.
+    if (result.awaitingCredentials)
+      throw new Error("Initial credentials required");
+  } else
+    execFileSync(
+      process.execPath,
+      [
+        new URL("./configure-authentication.mjs", import.meta.url).pathname,
+        "--recover-before-start",
+      ],
+      {
+        timeout: 55_000,
+        stdio: "ignore",
+        env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" },
+      },
     );
-    host.queueRecoveryActivation = queueSetupRecoveryActivation;
-    await recoverAuthenticationChange(store, host, beforeStart, finishActivation);
-  } finally {
-    await lock.release();
-  }
 }
-
-async function main() {
-  const [action, ...extra] = process.argv.slice(2);
-  if (
-    process.geteuid?.() !== 0 ||
-    extra.length ||
-    ![undefined, "--finish-activation", "--finish-ingress-activation"].includes(
-      action,
-    )
-  )
-    throw new Error("Privileged boot recovery only");
-  await recoverSetupAtBoot(action !== undefined);
-}
-
-if (isMainModule(import.meta.url))
-  main().catch(() => {
-    process.stderr.write(
-      "Setup boot recovery failed. Inspect private recovery state.\n",
-    );
-    process.exitCode = 1;
-  });
+main().catch(() => {
+  process.stderr.write(
+    "Setup boot recovery failed; consumers must remain stopped. Inspect private recovery state.\n",
+  );
+  process.exitCode = 1;
+});

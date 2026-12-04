@@ -610,6 +610,8 @@ export const english = {
     "Switch to the previous working environment. New renders cannot start during the switch.",
   system: "System",
   systemStatus: "System status",
+  reverseProxyOutdated: "reverse proxy configuration is outdated",
+  reverseProxyUpdateGuidance: "For setup-managed ingress, re-run sudo n624-latex server setup --web --ingress. For an operator-owned proxy, merge the routes from deploy/reverse-proxy/ as documented in DEPLOYMENT.md, then validate and reload the proxy.",
   target: "Target",
   target2: "Target:",
   targetFile: "Target file",
