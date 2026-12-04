@@ -57,4 +57,6 @@ Rolling the application back to v1.7.2 pauses signed TeX advisory checks, activa
 
 To restore protection, upgrade to a release that supports signed advisories. Open **Administration → TeX environment** to see the recheck result. The Image Manager checks the active Runtime against the current signed checkpoint. If it cannot safely replace an affected Runtime, rendering continues, a warning appears, and automatic security updates retry if enabled.
 
+The worker account and its rootless Docker daemon are trusted to build and run TeX Runtimes. Rendering uses that daemon, so a compromise of the account or daemon also makes the signed-fix evidence the Image Manager recorded from it unreliable. A manager-owned builder is planned in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
+
 See [Migration and special recovery procedures](/en/docs/reference/#旧版からの移行と特殊復旧) and the [updater specification and retention policy](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

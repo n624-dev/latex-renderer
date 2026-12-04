@@ -466,6 +466,8 @@ async function prepareInitialApplication(
     console.log(
       "Preparing and validating the first TeX Runtime. This can take several minutes.",
     );
+  const proxyEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    /^(?:HTTPS?|FTP|ALL|NO)_PROXY$|^(?:https?|ftp|all|no)_proxy$/.test(key)));
   const image = run(
     node,
     [
@@ -473,6 +475,7 @@ async function prepareInitialApplication(
       "--prepare-initial-runtime",
     ],
     {
+      env: { ...environment, ...proxyEnvironment },
       stdio: ["ignore", "pipe", announce ? "inherit" : "ignore"],
       encoding: "utf8",
     },

@@ -412,10 +412,22 @@ user's selected collections separately from `effectiveLanguageCollections`,
 which may also contain dependencies pulled by TeX Live (for example CJK
 dependencies of a selected language).
 
-On hosts where TeX Live downloads require a proxy, create
-`/etc/latex-renderer/docker-build-proxies.json` as a root-owned file with mode
-`0600`. Copy the required values from the host's existing Docker client proxy
-settings into this file. The Image Manager reads it for each Runtime build.
+During setup or upgrade, the Image Manager initializes
+`/etc/latex-renderer/docker-build-proxies.json` as a root-owned `0600` file if
+the path is absent. For each proxy setting, it checks the Image Manager's
+worker Docker client configuration (`$DOCKER_CONFIG/config.json`, normally
+`/var/lib/latex-renderer-image-manager/docker-config/config.json`), the worker's
+`~/.docker/config.json`, then proxy environment variables in `renderer.env` and
+inherited by the manager or setup command. The environment fallback accepts
+`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `FTP_PROXY`, and `ALL_PROXY` in uppercase
+or lowercase. The startup log records the migrated setting names and sources.
+
+Migration copies proxy endpoints and `noProxy` lists. It skips credentials,
+including URLs with user information, paths, query strings, or fragments, and
+all unrelated Docker client settings. The file starts with an empty `proxies`
+object if no proxy settings were configured. Edit this file as root to change
+build proxies or configure an authenticated proxy. The Image Manager preserves
+an existing file and reads it for each Runtime build.
 
 ```json
 {
@@ -431,9 +443,10 @@ settings into this file. The Image Manager reads it for each Runtime build.
 
 The build client accepts `httpProxy`, `httpsProxy`, `noProxy`, `ftpProxy`, and
 `allProxy` under `default` or under the worker daemon's exact endpoint
-(`unix:///run/user/<worker-uid>/docker.sock`). Docker injects the selected
-values as build arguments. The worker's existing Docker configuration still
-applies to its pulls, and the managed Base uses anonymous registry access.
+(`unix:///run/user/<worker-uid>/docker.sock`). An exact daemon entry takes
+precedence over `default`. Docker injects the selected values as build
+arguments. The worker's existing Docker configuration still applies to its
+pulls, and the managed Base uses anonymous registry access.
 [Docker CLI proxy configuration](https://docs.docker.com/engine/cli/proxy/#build-with-a-proxy-configuration)
 
 An explicit apply is transactional: its requested selector, language set, and
@@ -752,6 +765,11 @@ migrates existing manager state and checks that the worker can read it and the
 service accounts cannot modify it or replace its directory entry. Migration
 retains known affected scope and requires a successful refresh to renew
 checkpoint authorization.
+
+The worker account and its rootless Docker daemon are trusted to build and run
+Runtimes. Rendering already uses that daemon, so if the account or daemon is
+compromised, the signed-fix evidence the Image Manager recorded from it is
+unreliable. A manager-owned builder is planned in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
 With security updates enabled, a new Runtime activation requires a current
 verified checkpoint or an explicit, audited override. If a deployment rebuild

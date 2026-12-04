@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -160,8 +160,8 @@ async function fixture(store: "overlay2" | "containerd" = "overlay2") {
   await publish();
   const tokenPath = join(root, "token");
   await writeFile(tokenPath, token);
-  const env = {
-    ...process.env,
+  const env: NodeJS.ProcessEnv = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:https?|ftp|all|no)_proxy$/i.test(key))),
     IMAGE_MANAGER_TEST_HOST: root,
     NODE_OPTIONS: `--import=${preload}`,
     TMPDIR: tmp,
@@ -973,12 +973,13 @@ it("builds an ordinary Runtime with only root-managed Docker proxy settings", as
   const proxy = "http://tex-proxy.example:3128";
   const defaults = { httpProxy: "http://default-proxy.example:3128", noProxy: "localhost" };
   const configPath = join(f.root, "docker-build-proxies.json");
-  await writeFile(configPath, JSON.stringify({
+  const operatorConfig = JSON.stringify({
     proxies: { default: defaults, [daemon]: { httpsProxy: proxy, ignored: "unlisted" } },
     credsStore: "unused",
     auths: { "ghcr.io": { auth: "unused" } },
     cliPluginsExtraDirs: ["/unused"],
-  }), { mode: 0o600 });
+  });
+  await writeFile(configPath, operatorConfig, { mode: 0o600 });
   await writeFile(join(f.root, "required-build-proxy"), proxy);
   await chmod(configPath, 0o666);
   const untrusted = f.run("--prepare-initial-runtime");
@@ -989,6 +990,8 @@ it("builds an ordinary Runtime with only root-managed Docker proxy settings", as
   await chmod(configPath, 0o600);
   const prepared = f.run("--prepare-initial-runtime");
   expect(prepared.status, prepared.stderr).toBe(0);
+  expect(await readFile(configPath, "utf8")).toBe(operatorConfig);
+  expect(prepared.stderr).not.toContain("proxy migration");
   const build = (await readFile(join(f.root, "privileged-docker.log"), "utf8")).trim().split("\n")
     .map((line) => JSON.parse(line) as {
       command: string; config: string; clientConfig: object; clientConfigMode: number;
@@ -1000,6 +1003,90 @@ it("builds an ordinary Runtime with only root-managed Docker proxy settings", as
   await expect(readFile(join(build.config, "config.json"))).rejects.toMatchObject({ code: "ENOENT" });
   const pullConfigs = (await readFile(join(f.root, "worker-pull-config"), "utf8")).trim().split("\n");
   expect(new Set(pullConfigs)).toEqual(new Set([`DOCKER_CONFIG=${f.workerConfig}`]));
+});
+
+it("migrates allowlisted worker Docker proxies before the first setup build", async () => {
+  const f = await fixture();
+  const daemon = `unix:///run/user/${process.getuid?.() || 1}/docker.sock`;
+  const proxy = "http://tex-proxy.example:3128";
+  const credential = "credential-fixture";
+  const homeConfig = join(f.root, ".docker", "config.json");
+  const managerConfig = join(f.workerConfig, "config.json");
+  await mkdir(join(f.root, ".docker"));
+  await mkdir(f.workerConfig);
+  await writeFile(homeConfig, JSON.stringify({
+    proxies: { default: {
+      httpProxy: "http://legacy-proxy.example:3128",
+      noProxy: "localhost, .example, 10.0.0.0/8, ::1, [::1]:443",
+      allProxy: "socks5h://[::1]:1080",
+    } },
+  }));
+  const legacyConfig = JSON.stringify({
+    auths: { "ghcr.io": { auth: credential } },
+    credsStore: "worker-helper",
+    credHelpers: { "ghcr.io": "worker-helper" },
+    cliPluginsExtraDirs: ["/unused"],
+    proxies: {
+      default: {
+        httpProxy: "proxy.example:3128",
+        httpsProxy: `http://user:${credential}@proxy.example:3128`,
+        ftpProxy: `http://proxy.example:3128/?token=${credential}`,
+        extra: credential,
+      },
+      [daemon]: { httpsProxy: proxy, noProxy: ["localhost"], ftpProxy: "ftp://proxy.example:21" },
+      "unix:///other.sock": { httpsProxy: "http://unrelated.example:3128" },
+    },
+  });
+  await writeFile(managerConfig, legacyConfig);
+  await writeFile(join(f.root, "required-build-proxy"), proxy);
+  const result = f.run("--prepare-initial-runtime");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.trim()).toBe(built);
+  expect(result.stderr).toContain("httpsProxy (" + daemon + ", Image Manager Docker config)");
+  expect(result.stderr).toContain("noProxy (default, worker home Docker config)");
+  expect(result.stderr).toContain("skipped invalid or credentialed httpsProxy");
+  expect(result.stderr).toContain("skipped invalid or credentialed noProxy");
+  expect(result.stderr).not.toContain(credential);
+  const configPath = join(f.root, "docker-build-proxies.json");
+  expect((await stat(configPath)).mode & 0o777).toBe(0o600);
+  const migrated = await readFile(configPath, "utf8");
+  expect(JSON.parse(migrated)).toEqual({ proxies: {
+    default: {
+      httpProxy: "proxy.example:3128",
+      noProxy: "localhost, .example, 10.0.0.0/8, ::1, [::1]:443",
+      allProxy: "socks5h://[::1]:1080",
+    },
+    [daemon]: { httpsProxy: proxy, ftpProxy: "ftp://proxy.example:21" },
+  } });
+  expect(await readFile(managerConfig, "utf8")).toBe(legacyConfig);
+  await writeFile(managerConfig, JSON.stringify({ proxies: { default: { httpsProxy: "https://new.example" } } }));
+  const repeated = f.run("--prepare-initial-runtime");
+  expect(repeated.status, repeated.stderr).toBe(0);
+  expect(repeated.stderr).not.toContain("Initialized /etc/latex-renderer/docker-build-proxies.json");
+  expect(await readFile(configPath, "utf8")).toBe(migrated);
+});
+
+it("recovers Runtime builds during upgrade with the deployment proxy environment", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  const proxy = "http://upgrade-proxy.example:3128";
+  await writeFile(f.envPath, `RENDERER_IMAGE=${seeded}\nhttps_proxy="${proxy}"\n`);
+  f.env.NO_PROXY = "localhost";
+  f.env.ALL_PROXY = "http://proxy.example:65536";
+  await writeFile(join(f.root, "required-build-proxy"), proxy);
+  const restored = f.restoreRuntime("--cold");
+  expect(restored.status, restored.stderr).toBe(0);
+  expect(restored.stderr).toContain("httpsProxy (default, renderer.env)");
+  expect(restored.stderr).toContain("noProxy (default, process environment)");
+  expect(JSON.parse(await readFile(join(f.root, "docker-build-proxies.json"), "utf8")))
+    .toEqual({ proxies: { default: { httpsProxy: proxy, noProxy: "localhost" } } });
+  // A host upgrading without a verified checkpoint defers the build to refresh.
+  expect((await f.state()).pendingReconciliation).toBeDefined();
+  await f.service(async (request) => {
+    const refreshed = await operation(request, "refresh");
+    expect(refreshed.status, refreshed.log).toBe("succeeded");
+  });
+  expect(await readFile(join(f.root, "builds"), "utf8")).toBe(`${rebuilt}\n`);
 });
 
 it("builds a signed fix despite an identically labelled, unrecorded Runtime in Docker", async () => {

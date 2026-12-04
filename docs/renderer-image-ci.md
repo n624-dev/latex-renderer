@@ -200,6 +200,12 @@ and target Base digests, signed catalog commit and digest, and activation
 target and outcome. Signed refresh also records pull and validation outcomes.
 The manager records authorization before attempting a signed fix pull.
 
+Runtime builds and rendering both use the worker account's rootless Docker
+daemon. The Image Manager trusts the account and daemon when it records evidence
+that a locally built Runtime uses the signed fix. If either is compromised,
+that evidence is unreliable because the same daemon also runs the Runtime. A
+manager-owned builder is planned in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
+
 ## Base validation
 
 Both `renderer-image` and `renderer-image-daily` use

@@ -41,6 +41,7 @@ import {
   chmod,
   chown,
   cp,
+  link,
   lstat,
   mkdir,
   mkdtemp,
@@ -53,6 +54,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { URL } from "node:url";
 import { parseEnv } from "node:util";
 import {
   rendererRuntimeFingerprint,
@@ -108,6 +110,15 @@ const stateRoot =
   "/var/lib/latex-renderer-image-manager";
 const workerDockerConfig =
   process.env.DOCKER_CONFIG ?? join(stateRoot, "docker-config");
+const dockerBuildProxyPath = "/etc/latex-renderer/docker-build-proxies.json";
+const dockerBuildProxyKeys = {
+  httpProxy: "HTTP_PROXY",
+  httpsProxy: "HTTPS_PROXY",
+  noProxy: "NO_PROXY",
+  ftpProxy: "FTP_PROXY",
+  allProxy: "ALL_PROXY",
+};
+const maxDockerConfigBytes = 64 * 1024;
 const environmentRoot =
   process.env.RENDERER_ENVIRONMENT_ROOT ??
   "/var/lib/latex-renderer/environment";
@@ -174,6 +185,7 @@ if (!workerHome?.startsWith("/"))
   throw new Error("Could not resolve renderer worker home");
 const runtimeDir = `/run/user/${workerUid}`;
 const dockerHost = `unix://${runtimeDir}/docker.sock`;
+if (process.geteuid?.() === 0) await migrateDockerBuildProxies();
 const statePath = process.env.IMAGE_MANAGER_STATE_FILE ?? join(stateRoot, "state.json");
 const operationsRoot = join(stateRoot, "operations");
 const activationJournalPath = join(stateRoot, "activation-journal.json");
@@ -324,8 +336,112 @@ async function withPrivilegedDocker(task) {
   }
 }
 
+function validMigratedBuildProxy(key, value) {
+  if (typeof value !== "string" || !value || value.length > 4096 || /[^ -~]/.test(value))
+    return false;
+  if (key === "noProxy") {
+    // Host patterns, IPv4/IPv6, optional ports, and CIDR ranges.
+    return value.split(",").every((entry) =>
+      /^(?:[\w.*-]+|\[[\da-f:.]+\]|[\da-f:.]+)(?::\d{1,5}|\/\d{1,3})?$/i.test(entry.trim()));
+  }
+  // Copy proxy endpoints only. User info, paths, queries and fragments can carry credentials.
+  const endpoint = /^(?:(?:https?|ftp|socks(?:4a?|5h?)?):\/\/)?([\w.-]+|\[[\da-f:.]+\])(?::(\d{1,5}))?\/?$/i.exec(value);
+  if (!endpoint) return false;
+  const [, hostname, port] = endpoint;
+  return URL.canParse(`http://${hostname}${port ? `:${port}` : ""}`);
+}
+
+async function readWorkerDockerProxies(path, source) {
+  try {
+    const info = await stat(path).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (!info) return;
+    if (!info.isFile() || info.size > maxDockerConfigBytes)
+      throw new Error("Docker client config must be a bounded regular file");
+    // Read as the worker even if its config path changes after the stat.
+    const contents = await runCapture("/usr/bin/head", ["-c", String(maxDockerConfigBytes + 1), "--", path], {
+      uid: workerUid, gid: workerGid, env: {}, timeoutMs: 3_000, maxOutputBytes: maxDockerConfigBytes,
+    });
+    return JSON.parse(contents).proxies;
+  } catch {
+    console.warn(`Docker build proxy migration skipped unreadable or invalid ${source}`);
+  }
+}
+
+async function migrateDockerBuildProxies() {
+  const existing = await lstat(dockerBuildProxyPath).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (existing) return;
+
+  const managerConfig = join(workerDockerConfig, "config.json");
+  const homeConfig = join(workerHome, ".docker", "config.json");
+  const paths = [["Image Manager Docker config", managerConfig]];
+  if (managerConfig !== homeConfig)
+    paths.push(["worker home Docker config", homeConfig]);
+  const sources = [];
+  for (const [source, path] of paths)
+    sources.push([source, await readWorkerDockerProxies(path, source)]);
+  const deployment = parseEnv(await readFile(rendererEnv, "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  }));
+  const proxies = {};
+  const migrated = [];
+  for (const scope of ["default", dockerHost]) {
+    const clientSettings = sources.flatMap(([source, config]) => {
+      const settings = config?.[scope];
+      return settings && typeof settings === "object" && !Array.isArray(settings) ? [[source, settings]] : [];
+    });
+    // An exact daemon scope replaces Docker's default, even when it is empty.
+    if (scope !== "default" && !clientSettings.length) continue;
+    const settings = {};
+    for (const [key, variable] of Object.entries(dockerBuildProxyKeys)) {
+      const candidates = [
+        ...clientSettings.map(([source, config]) => [source, config[key]]),
+        ["renderer.env", deployment[variable] ?? deployment[variable.toLowerCase()]],
+        ["process environment", process.env[variable] ?? process.env[variable.toLowerCase()]],
+      ];
+      for (const [source, value] of candidates) {
+        if (value === undefined || value === "") continue;
+        if (!validMigratedBuildProxy(key, value)) {
+          console.warn(`Docker build proxy migration skipped invalid or credentialed ${key} (${scope}, ${source})`);
+          continue;
+        }
+        settings[key] = value;
+        migrated.push(`${key} (${scope}, ${source})`);
+        break;
+      }
+    }
+    if (clientSettings.length || Object.keys(settings).length) proxies[scope] = settings;
+  }
+
+  const parent = dirname(dockerBuildProxyPath);
+  const directory = await lstat(parent);
+  if (!directory.isDirectory() || directory.uid !== 0 || (directory.mode & 0o022))
+    throw new Error("Docker build proxy migration requires a root-owned configuration directory");
+  const stage = await mkdtemp(join(parent, "docker-build-proxies-"));
+  try {
+    const path = join(stage, "config.json");
+    await writeFile(path, `${JSON.stringify({ proxies }, null, 2)}\n`, { mode: 0o600, flag: "wx", flush: true });
+    try {
+      await link(path, dockerBuildProxyPath);
+    } catch (error) {
+      if (error.code === "EEXIST") return;
+      throw error;
+    }
+    await syncDirectory(parent);
+    console.error(`Initialized ${dockerBuildProxyPath}: ${migrated.join(", ") || "no eligible proxy settings"}`);
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
 async function configureDockerBuildProxies(directory) {
-  const file = await open("/etc/latex-renderer/docker-build-proxies.json",
+  const file = await open(dockerBuildProxyPath,
     fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK).catch((error) => {
     if (error.code !== "ENOENT") throw error;
     return null;
@@ -334,7 +450,7 @@ async function configureDockerBuildProxies(directory) {
   let config;
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.uid !== 0 || (info.mode & 0o022) || info.size > 64 * 1024)
+    if (!info.isFile() || info.uid !== 0 || (info.mode & 0o022) || info.size > maxDockerConfigBytes)
       throw new Error("Docker build proxy configuration must be a root-owned regular file without group or other write access");
     const contents = await file.readFile("utf8");
     try {
@@ -352,7 +468,7 @@ async function configureDockerBuildProxies(directory) {
     if (!settings || typeof settings !== "object" || Array.isArray(settings))
       throw new Error(`Docker build proxy settings for ${scope} must be an object`);
     proxies[scope] = {};
-    for (const key of ["httpProxy", "httpsProxy", "ftpProxy", "noProxy", "allProxy"]) {
+    for (const key of Object.keys(dockerBuildProxyKeys)) {
       if (!Object.hasOwn(settings, key)) continue;
       const value = settings[key];
       if (typeof value !== "string")

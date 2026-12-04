@@ -47,14 +47,36 @@ function inspect(args) {
 }
 
 const realReadFile = filePromises.readFile;
+const proxyDirectory = "/etc/latex-renderer";
+const proxyFile = join(proxyDirectory, "docker-build-proxies.json");
+const proxyStage = join(proxyDirectory, "docker-build-proxies-");
+const mapProxyPath = (path) => path === proxyDirectory || path === proxyFile ||
+    (typeof path === "string" && path.startsWith(proxyStage))
+  ? join(root, path.slice(proxyDirectory.length)) : path;
 const realOpen = filePromises.open;
 filePromises.open = async (path, ...args) => {
-  if (path !== "/etc/latex-renderer/docker-build-proxies.json") return realOpen(path, ...args);
-  const handle = await realOpen(join(root, "docker-build-proxies.json"), ...args);
+  const handle = await realOpen(mapProxyPath(path), ...args);
+  if (path !== proxyFile) return handle;
   const realStat = handle.stat.bind(handle);
   handle.stat = async () => Object.assign(await realStat(), { uid: 0 });
   return handle;
 };
+const realLstat = filePromises.lstat;
+filePromises.lstat = async (path, ...args) => {
+  const info = await realLstat(mapProxyPath(path), ...args);
+  return path === proxyDirectory ? Object.assign(info, { uid: 0 }) : info;
+};
+const realMkdtemp = filePromises.mkdtemp;
+filePromises.mkdtemp = async (path, ...args) => {
+  const stage = await realMkdtemp(mapProxyPath(path), ...args);
+  return path === proxyStage ? join(proxyDirectory, stage.slice(root.length)) : stage;
+};
+const realWriteFile = filePromises.writeFile;
+filePromises.writeFile = (path, ...args) => realWriteFile(mapProxyPath(path), ...args);
+const realLink = filePromises.link;
+filePromises.link = (source, target) => realLink(mapProxyPath(source), mapProxyPath(target));
+const realRm = filePromises.rm;
+filePromises.rm = (path, ...args) => realRm(mapProxyPath(path), ...args);
 const realChown = filePromises.chown;
 filePromises.chown = (path, uid, gid) => realChown(path, uid === 0 ? process.getuid() : uid, gid);
 filePromises.readFile = (path, ...args) => path === "/proc/4200/environ"
@@ -205,6 +227,11 @@ function execute(command, args, options) {
 childProcess.execFileSync = execute;
 const realSpawn = childProcess.spawn;
 childProcess.spawn = (command, args, options) => {
+  if (command === "/usr/bin/head") {
+    const { uid, gid, ...readOptions } = options;
+    if (uid !== workerUid || gid !== workerGid) throw new Error("Expected worker identity for proxy migration");
+    return realSpawn(command, args, readOptions);
+  }
   if (command === "/usr/bin/flock")
     return realSpawn(command, args.map((arg) =>
       arg === "/run/latex-renderer/mutation.lock" ? join(root, "mutation.lock") : arg), options);

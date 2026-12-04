@@ -58,4 +58,6 @@ since: "v1.3.6"
 
 保護を再開するには、署名付き勧告に対応した版に更新し、**管理 → TeX環境** で再確認の結果を見てください。Image Manager は現在の署名付きチェックポイントに照らして使用中の Runtime を再確認します。勧告の対象となる Runtime を安全に置き換えられない場合も変換を続け、警告を表示します。セキュリティの自動更新が有効なら再試行します。
 
+TeX Runtime のビルドと実行では、ワーカーアカウントと、そのアカウントで動作する rootless Docker デーモンを信頼します。変換も同じデーモンで実行されるため、アカウントまたはデーモンが侵害されると、Image Manager がそのデーモンから取得して記録した署名付き修正の証拠も信頼できなくなります。Image Manager が所有するビルダーは [issue #553](https://github.com/n624-dev/latex-renderer/issues/553) で計画しています。
+
 関連資料：[旧版からの移行と特殊復旧](/docs/reference/#旧版からの移行と特殊復旧) · [Updater の実装仕様と保持ポリシー](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)
