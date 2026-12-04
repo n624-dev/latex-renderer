@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -100,19 +99,12 @@ describe("public supply-chain controls", () => {
     );
     expect(scan).not.toContain("bash deploy/ci/scan-pr-leaks.sh");
 
-    expect(scan).toContain("PR_NUMBER: ${{ github.event.pull_request.number }}");
-    expect(scan).toContain("PR_REPOSITORY: ${{ github.repository }}");
-    expect(scan).toContain(
-      'elif [[ "$PR_REPOSITORY" == n624-dev/latex-renderer && "$PR_NUMBER" == 551 ]]; then',
+    // The scanner always comes from the base revision; there is no PR exception.
+    expect(scan).not.toContain("PR_NUMBER");
+    expect(scan).not.toContain("elif");
+    expect(scan).toMatch(
+      /if \[\[ -z "\$\(git ls-tree "\$PR_BASE_SHA" -- "\$scanner"\)" \]\]; then\n\s+echo .*pull request base is missing.*\n\s+exit 1/,
     );
-    const digest = createHash("sha256")
-      .update(readFileSync("deploy/ci/scan-pr-leaks.sh"))
-      .digest("hex");
-    expect(scan).toContain(`printf '%s  %s\\n' ${digest} \\\n`);
-    expect(scan).toContain(
-      '"$controls_dir/scan-pr-leaks.sh" | sha256sum --strict --check -',
-    );
-    expect(scan).toMatch(/else\n\s+echo .*pull request base is missing.*\n\s+exit 1/);
   });
 
   it("scans both PR patches with the pinned Gitleaks and isolated policy files", () => {
@@ -125,12 +117,23 @@ describe("public supply-chain controls", () => {
       '--gitleaks-ignore-path "$controls_dir/.gitleaksignore" --verbose --redact=100 "$repository"',
     );
     expect(script).toContain(
-      '--log-opts="-p --diff-merges=1 ${base_sha}..${head_sha}"',
+      '--log-opts="-p --no-merges ${base_sha}..${head_sha}"',
     );
+    expect(script).toContain(
+      '--log-opts="-p --diff-merges=remerge --merges ${base_sha}..${head_sha}"',
+    );
+    // Octopus merges are scanned without content that already matches the base.
+    expect(script).toContain('git rev-list --min-parents=3 "${base_sha}..${head_sha}"');
+    expect(script).toContain('git diff-tree -z -r --no-renames "$base_sha" "$octopus"');
+    expect(script).toContain('git update-index -z --index-info');
+    expect(script).toContain('--log-opts="-p --max-count=1 ${added}"');
     expect(script).toContain(
       '--log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}"',
     );
-    expect(script).not.toMatch(/--(?:first-parent|no-merges)\b/);
+    // Merge patches would replay base content merged into the PR branch.
+    // Every non-merge commit is still traversed through all merge parents.
+    expect(script).not.toMatch(/--first-parent\b/);
+    expect(script.match(/--no-merges\b/g)).toHaveLength(1);
   });
 
   it("bounds the Windows toolchain to tested stable patches and records a reproducible Debian inventory", () => {
