@@ -143,6 +143,12 @@ it.skipIf(realPipelineImage !== undefined)(
     ).toBeUndefined();
     expect(await f.client.projectFinalVersion(projectId)).toEqual(current);
     const { jobTicket } = await f.client.renewJobTicket(jobId);
+    await expect(
+      f.client.action(jobId, jobTicket, "delete"),
+    ).rejects.toMatchObject({
+      code: "FINAL_VERSION_PROTECTED",
+      status: 409,
+    });
     const copy = join(f.root, "final.pdf");
     await f.client.download(
       `${f.rendererOrigin}/api/v1/jobs/${jobId}/artifacts/result.pdf`,

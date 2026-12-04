@@ -869,12 +869,9 @@ export class AdminJobsService {
   delete(actor: AppActor, id: string): void {
     this.deps.database.transaction(() => {
       this.get(id);
-      if (this.deps.database.artifacts.isFinalJob(id))
-        throw new AppError(
-          "FINAL_VERSION_PROTECTED",
-          "Clear the Project's final version before deleting this Job",
-          409,
-        );
+      const protection = this.deps.database.jobs.deletionProtection(id);
+      if (protection)
+        throw new AppError(protection.code, protection.message, 409);
       if (this.deps.database.jobs.markDeleting(id, nowIso()) !== 1)
         throw new AppError(
           "JOB_STATE_CONFLICT",
@@ -892,11 +889,17 @@ export class AdminJobsService {
     });
   }
 
-  bulkDelete(actor: AppActor, ids: string[]): string[] {
+  bulkDelete(actor: AppActor, ids: string[]) {
     const accepted: string[] = [];
+    const rejected: { id: string; code: string; message: string }[] = [];
     this.deps.database.transaction(() => {
-      for (const id of ids) {
+      for (const id of new Set(ids)) {
         if (this.deps.database.jobs.getVisible(id) === undefined) continue;
+        const protection = this.deps.database.jobs.deletionProtection(id);
+        if (protection) {
+          rejected.push({ id, ...protection });
+          continue;
+        }
         if (this.deps.database.jobs.markDeleting(id, nowIso()) === 1) {
           accepted.push(id);
           this.deps.database.audit({
@@ -910,7 +913,7 @@ export class AdminJobsService {
         }
       }
     });
-    return accepted;
+    return { accepted, rejected };
   }
 
   async retrySvg(

@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import { artifactStoragePath } from "../../packages/database/dist/repositories/artifacts.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
-import { artifactAvailabilityParameters, artifactExpirySql } from "../../packages/database/dist/artifact-availability.js";
+import { artifactAvailabilityParameters, artifactExpirySql, jobIsFinalSql } from "../../packages/database/dist/artifact-availability.js";
 import {
   auxiliaryCleanupEligibleSql,
   cleanupTerminalJobStatuses as terminalStatuses,
@@ -243,7 +243,7 @@ const eligibleDraftPreviewsSql = `
           COALESCE((SELECT SUM(w.bytes) FROM draft_work_cache w WHERE w.job_id=j.id),0) AS bytes
       FROM job_draft_inputs d JOIN jobs j ON j.id=d.job_id JOIN projects p ON p.id=d.project_id
       WHERE j.status IN (${terminalStatuses}) AND j.deletion_status='retained'
-        AND j.lease_owner IS NULL
+        AND j.lease_owner IS NULL AND NOT ${jobIsFinalSql}
     ), ranked AS (
       SELECT *,
         ROW_NUMBER() OVER (

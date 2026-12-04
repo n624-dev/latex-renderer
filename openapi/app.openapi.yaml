@@ -63,6 +63,7 @@ paths:
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "204": { $ref: "#/components/responses/Deleted" }
+        "409": { $ref: "#/components/responses/Error", description: "The Job cannot be deleted in its current state, or is selected as a Project final version (FINAL_VERSION_PROTECTED)" }
         default: { $ref: "#/components/responses/Error" }
     get:
       responses:

@@ -1758,6 +1758,10 @@ describe("scheduled cleanup", () => {
         time: old,
         worker: "worker-running",
       });
+      const final = await add(8, "succeeded", { time: old });
+      db.raw
+        .prepare("INSERT INTO project_final_versions VALUES (?,?,?)")
+        .run(projectId, final, recent);
       db.artifacts.createLease({
         id: "transfer",
         jobId: transfer,
@@ -1785,6 +1789,10 @@ describe("scheduled cleanup", () => {
         );
       const first = await cleanup();
       expect(first.stdout).toContain('"draftPreviewsScheduled":2');
+      expect(db.jobs.get(final)).toMatchObject({
+        status: "succeeded",
+        deletion_status: "retained",
+      });
       for (const id of [older, superseded]) {
         expect(db.jobs.get(id)).toBeUndefined();
         await expect(stat(join(storageRoot, "jobs", id))).rejects.toMatchObject(

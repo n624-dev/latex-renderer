@@ -4558,6 +4558,45 @@ describe("Remote MCP HTTP server", () => {
     ]);
   });
 
+  it("rejects deleting a Job selected as a Project's final version", async () => {
+    const f = await createFixture();
+    const missingId = `job_${"0".repeat(32)}`;
+    expect(() =>
+      f.renders.delete({ userId: "user_test", scopes: ["mcp"] }, missingId),
+    ).toThrow(expect.objectContaining({ code: "JOB_NOT_FOUND" }));
+
+    const { identity, projectId, revisionId, token } = await draftProject(
+      f,
+      "\\documentclass{article}\\begin{document}Final output\\end{document}",
+    );
+    const { id: jobId } = await f.renders.renderProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+    );
+    await mkdir(join(f.storage, "jobs", jobId, "output"), { recursive: true });
+    await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(new Date().toISOString(), jobId);
+    await new ProjectOperations(f.database).updateFinalVersion(
+      { userId: identity.userId, type: "user", id: identity.userId },
+      projectId,
+      { expectedSelectionRevision: null, target: { revisionId, jobId } },
+      f.storage,
+    );
+
+    const response = await callTool(f.app, token, 1, "delete_render", { jobId });
+    expect(response).toHaveProperty(
+      "result.structuredContent.error.code",
+      "FINAL_VERSION_PROTECTED",
+    );
+    expect(f.database.jobs.get(jobId)).toMatchObject({
+      status: "succeeded",
+      deletion_status: "retained",
+    });
+  });
+
   it.each(["2025-06-18", "2025-03-26"])(
     "completes every Remote MCP workflow from content only with protocol %s",
     async (protocolVersion) => {

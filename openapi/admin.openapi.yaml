@@ -443,14 +443,23 @@ paths:
             schema: { $ref: "#/components/schemas/BulkDeleteJobsRequest" }
       responses:
         "202":
-          description: Accepted job IDs
+          description: Accepted job IDs and per-job rejections for jobs selected as Project final versions. Other ineligible IDs are omitted.
           content:
             application/json:
               schema:
                 type: object
-                required: [accepted]
+                required: [accepted, rejected]
                 properties:
                   accepted: { type: array, items: { type: string } }
+                  rejected:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, code, message]
+                      properties:
+                        id: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+                        code: { type: string, enum: [FINAL_VERSION_PROTECTED] }
+                        message: { type: string, description: Localized rejection message }
         "400": { $ref: "#/components/responses/Error", description: "Invalid request body" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}:
@@ -483,7 +492,7 @@ paths:
       responses:
         "202": { description: Deletion requested }
         "404": { $ref: "#/components/responses/Error", description: "Job not found" }
-        "409": { $ref: "#/components/responses/Error", description: "Job cannot be deleted in its current state" }
+        "409": { $ref: "#/components/responses/Error", description: "The Job cannot be deleted in its current state, or is selected as a Project final version (FINAL_VERSION_PROTECTED)" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/cancel:
     post:
