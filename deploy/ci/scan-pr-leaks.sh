@@ -53,6 +53,11 @@ echo 'Scanning all non-merge commits introduced by the pull request.'
 echo 'Scanning merge resolutions introduced by the pull request.'
 "${scan[@]}" --log-opts="-p --diff-merges=remerge --merges ${base_sha}..${head_sha}" || status=$?
 
+# Git skips remerge diffs for octopus merges. Scan each octopus merge against
+# its first parent instead, so content added while recording it is covered.
+echo 'Scanning octopus merges introduced by the pull request.'
+"${scan[@]}" --log-opts="-p --diff-merges=1 --min-parents=3 ${base_sha}..${head_sha}" || status=$?
+
 # --diff-merges=1 emits the test merge's patch against its first parent, the base.
 echo 'Scanning the combined squash diff against the pull request base.'
 "${scan[@]}" --log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}" || status=$?
