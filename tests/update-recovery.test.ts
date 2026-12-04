@@ -28,6 +28,7 @@ import {
   verifyPredecessorHost,
   verifyPredecessorSchema,
   verifyRecoveryContents,
+  verifyRestoredOwnerLogin,
   verifyUpdateRecoveryPoint,
 } from "../deploy/ci/predecessor-recovery.mjs";
 import {
@@ -128,6 +129,8 @@ it("rejects a decrypted recovery copy with the predecessor ledger and a candidat
       INSERT INTO schema_migrations VALUES (1);
       CREATE TABLE users(id TEXT PRIMARY KEY, display_name TEXT, role TEXT, status TEXT);
       INSERT INTO users VALUES ('owner-id', 'Owner', 'owner', 'active');
+      CREATE TABLE local_credentials(user_id TEXT PRIMARY KEY REFERENCES users(id), login_name TEXT, password_hash TEXT, password_updated_at TEXT);
+      INSERT INTO local_credentials VALUES ('owner-id', 'release-e2e', 'password-hash', '2026-12-04');
       CREATE TABLE service_accounts(id TEXT PRIMARY KEY, purpose TEXT);
       INSERT INTO service_accounts VALUES ('smoke', 'production-smoke');
       CREATE TABLE jobs(id TEXT PRIMARY KEY, user_id TEXT, source_sha256 TEXT, created_at TEXT, service_account_id TEXT);
@@ -246,7 +249,7 @@ async function recoveryCheckOptions(f: Awaited<ReturnType<typeof fixture>>) {
   };
 }
 
-it("checks the second hop against its pre-apply schema, migration ledger, owner and seeded Job", async () => {
+it("checks each hop against its pre-apply schema, migration ledger, owner, credential and seeded Job", async () => {
   const f = await fixture();
   using db = new DatabaseSync(f.database);
   db.exec(`
@@ -254,9 +257,14 @@ it("checks the second hop against its pre-apply schema, migration ledger, owner 
     INSERT INTO schema_migrations VALUES (1, 'predecessor');
     CREATE TABLE users(id TEXT PRIMARY KEY, display_name TEXT, role TEXT, status TEXT);
     INSERT INTO users VALUES ('owner-id', 'Owner', 'owner', 'active');
-    CREATE TABLE jobs(id TEXT PRIMARY KEY, user_id TEXT, source_sha256 TEXT, created_at TEXT);
-    INSERT INTO jobs VALUES ('job-id', 'owner-id', 'source-digest', '2026-12-04');
+    CREATE TABLE local_credentials(user_id TEXT PRIMARY KEY REFERENCES users(id), login_name TEXT, password_hash TEXT, password_updated_at TEXT);
+    INSERT INTO local_credentials VALUES ('owner-id', 'release-e2e', 'password-hash', '2026-12-04');
+    CREATE TABLE service_accounts(id TEXT PRIMARY KEY, purpose TEXT);
+    INSERT INTO service_accounts VALUES ('smoke', 'production-smoke');
+    CREATE TABLE jobs(id TEXT PRIMARY KEY, user_id TEXT, source_sha256 TEXT, created_at TEXT, service_account_id TEXT);
+    INSERT INTO jobs VALUES ('job-id', 'owner-id', 'source-digest', '2026-12-04', 'smoke');
   `);
+  const seeded = readPredecessorFixture(1, f.database);
   const options = await recoveryCheckOptions(f);
   const first = {
     ...options,
@@ -265,6 +273,16 @@ it("checks the second hop against its pre-apply schema, migration ledger, owner 
   };
   await f.store.create(f);
   await expect(verifyUpdateRecoveryPoint(first)).resolves.toBeDefined();
+  db.exec("DELETE FROM local_credentials");
+  const missingCredential = await f.store.create({ ...f, now: now + 1 });
+  await expect(verifyUpdateRecoveryPoint(first)).rejects.toThrow(
+    "Recovery seeded owner local credential differs",
+  );
+  await expect(verifyPredecessorFixture(seeded, 1, f.database)).rejects.toThrow(
+    "Baseline owner local credential changed",
+  );
+  await f.store.discard(missingCredential.id);
+  db.exec("INSERT INTO local_credentials VALUES ('owner-id', 'release-e2e', 'password-hash', '2026-12-04')");
 
   db.exec(
     "ALTER TABLE jobs ADD COLUMN transition_only TEXT; INSERT INTO schema_migrations VALUES (2, 'transition')",
@@ -287,9 +305,14 @@ it("checks the second hop against its pre-apply schema, migration ledger, owner 
       "Recovery migration ledger differs",
     ],
     [
-      "DELETE FROM users",
-      "INSERT INTO users VALUES ('owner-id', 'Owner', 'owner', 'active')",
+      "UPDATE users SET status='inactive'",
+      "UPDATE users SET status='active'",
       "Recovery owner or seeded Job differs",
+    ],
+    [
+      "UPDATE local_credentials SET password_hash='wrong'",
+      "UPDATE local_credentials SET password_hash='password-hash'",
+      "Recovery seeded owner local credential differs",
     ],
     [
       "UPDATE jobs SET source_sha256='wrong'",
@@ -410,6 +433,7 @@ it("restores predecessor ingress, systemd configuration and active units, client
     root,
     run,
     baselineSource: baselineRoot,
+    pinnedBaseline: true,
     paths,
     managerRoot,
     environmentPath,
@@ -423,6 +447,13 @@ it("restores predecessor ingress, systemd configuration and active units, client
     "Baseline ingress differs from its verified template",
   );
   await writeFile(proxyPath, predecessorProxy);
+  for (const requiredUnit of [socket, timer]) {
+    active.delete(requiredUnit);
+    await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
+      `Required baseline units are inactive: ${requiredUnit}`,
+    );
+    active.add(requiredUnit);
+  }
   const host = await capturePredecessorHost(hostOptions);
   expect(host.activeUnits).toEqual([socket, pathUnit, timer, service]);
   const options = { ...hostOptions, host };
@@ -500,12 +531,71 @@ it("restores predecessor ingress, systemd configuration and active units, client
     timer,
   ]);
   await expect(verifyPredecessorHost(options)).resolves.toBeUndefined();
+  active.delete(socket);
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    `Predecessor units are inactive: ${socket}`,
+  );
+  active.add(socket);
 
   // Startup can rewrite renderer.env to match leftover candidate state.
   await writeFile(statePath, JSON.stringify(candidateState));
   await writeFile(environmentPath, `RENDERER_IMAGE=${candidateRuntime}\n`);
   await expect(verifyPredecessorHost(options)).rejects.toThrow(
     "Image Manager startup changed the predecessor Runtime",
+  );
+});
+
+it("requires the restored owner's original password to start a session over HTTPS", async () => {
+  const root = await mkdtemp(join(tmpdir(), "predecessor-login-"));
+  roots.push(root);
+  const passwordFile = join(root, "password");
+  await writeFile(passwordFile, "original-password\n");
+  const options = {
+    passwordFile,
+    fixture: {
+      owner: { id: "owner-id" },
+      credential: { login_name: "release-e2e" },
+    },
+  };
+  const session = {
+    authenticated: true,
+    authMode: "password",
+    user: { id: "owner-id", role: "owner" },
+  };
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(Response.json(session))
+    .mockResolvedValueOnce(
+      Response.json(session, {
+        headers: {
+          "Set-Cookie": "__Host-latex_renderer_session=fixture; Secure; Path=/",
+        },
+      }),
+    );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "Restored owner password login failed",
+  );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "did not issue a session cookie",
+  );
+  await expect(
+    verifyRestoredOwnerLogin(options, request),
+  ).resolves.toBeUndefined();
+  expect(request).toHaveBeenLastCalledWith(
+    "https://latex-renderer-ci.test/auth/password/login",
+    expect.objectContaining({
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://latex-renderer-ci.test",
+      },
+      redirect: "error",
+      body: JSON.stringify({
+        loginName: "release-e2e",
+        password: "original-password",
+      }),
+    }),
   );
 });
 it("keeps two generations, expires after seven days, and leaves unrelated backups untouched", async () => {

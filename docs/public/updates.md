@@ -34,6 +34,12 @@ since: "v1.3.6"
 
 `n624-latex admin update status --json` の `toolchain.node` で、稼働中のUpdaterが使用しているNode.jsのバージョンと対応範囲を確認できます。インストール済みのCorepackのバージョンは `toolchain.corepack` に表示されます。取得できない場合は `null` です。
 
+### v1.7.2 から更新する場合の Standalone リバースプロキシ
+
+アプリケーションの Updater は導入済みのプロキシ設定を保持します。更新後の Renderer API は、v1.7.2 のプロキシがポート 3100 に送る環境情報、PDF 比較、単発 Source ダウンロードのリクエストを Standalone Gateway に転送します。
+
+Nginx、Caddy、Apache を独自に管理している場合は、更新後のリリースの `deploy/reverse-proxy/` にある設定例から該当するルールを反映し、設定を検証してから再読み込みしてください。`/api/v1/environment`、`/api/v1/environment/*`、`/api/v1/pdf-inspections/compare`、`/api/v1/sources/downloads/*` の転送先は `127.0.0.1:3105` です。ホスト名、TLS 設定、アクセス制御は保持してください。Akebi LAN HTTPS などセットアップが管理するプロキシでは、次回の Ingress 設定の見直し時にサーバーセットアップからルールを再生成できます。
+
 ## 通知と自動更新
 
 **更新ポリシー**から、既定の**確認・通知のみ**か、**検証後に自動適用**を選べます。

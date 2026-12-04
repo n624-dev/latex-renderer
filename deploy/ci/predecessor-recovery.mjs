@@ -18,13 +18,21 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
-import { ciProxyPath, readStandaloneProxy } from "./standalone-fixture.mjs";
+import {
+  ciHostname,
+  ciProxyPath,
+  readStandaloneProxy,
+} from "./standalone-fixture.mjs";
 
 const current = "/opt/latex-renderer/current";
 const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const settingsPath = "/etc/latex-renderer/renderer.env";
 const imageManagerRoot = "/var/lib/latex-renderer/image-manager";
 const systemdRoot = "/etc/systemd";
+const requiredPredecessorUnits = [
+  "latex-renderer-backup-control.socket",
+  "latex-renderer-update-refresh.timer",
+];
 const hostClient = {
   launcher: "/usr/local/bin/n624-latex",
   render: "/usr/local/lib/n624-latex/latex-render.cjs",
@@ -80,6 +88,12 @@ function job(db, id) {
     .get(id);
 }
 
+function ownerCredential(db, ownerId) {
+  return db
+    .prepare("SELECT * FROM local_credentials WHERE user_id=?")
+    .get(ownerId);
+}
+
 function retentionHours(db, id) {
   return db
     .prepare("SELECT artifact_retention_hours FROM jobs WHERE id=?")
@@ -102,17 +116,19 @@ export function readRecoveryDatabase(path = databasePath, jobId) {
     const migrations = db
       .prepare("SELECT * FROM schema_migrations ORDER BY version")
       .all();
-    const records =
-      jobId === undefined
-        ? undefined
-        : {
-            owners: db
-              .prepare(
-                "SELECT * FROM users WHERE role='owner' AND status='active' ORDER BY id",
-              )
-              .all(),
-            job: db.prepare("SELECT * FROM jobs WHERE id=?").get(jobId),
-          };
+    let records;
+    let credential;
+    if (jobId !== undefined) {
+      records = {
+        owners: db
+          .prepare(
+            "SELECT * FROM users WHERE role='owner' AND status='active' ORDER BY id",
+          )
+          .all(),
+        job: db.prepare("SELECT * FROM jobs WHERE id=?").get(jobId),
+      };
+      if (records.job) credential = ownerCredential(db, records.job.user_id);
+    }
     return {
       sqliteUserVersion: db.prepare("PRAGMA user_version").get().user_version,
       applicationSchemaVersion: migrations.at(-1)?.version ?? 0,
@@ -120,6 +136,7 @@ export function readRecoveryDatabase(path = databasePath, jobId) {
       migrations,
       jobId,
       records,
+      credential,
     };
   });
 }
@@ -140,10 +157,13 @@ export function readPredecessorFixture(schema, path = databasePath) {
     const baselineJob = job(db, row.id);
     const baselineOwner = owner(db);
     assert.equal(baselineJob.user_id, baselineOwner?.id);
+    const credential = ownerCredential(db, baselineOwner.id);
+    assert(credential, "Baseline owner lacks a local credential");
     return {
       schema,
       sqliteSchema: sqliteSchema(db),
       owner: baselineOwner,
+      credential,
       job: baselineJob,
       retention: schema >= 41 ? retentionHours(db, row.id) : undefined,
     };
@@ -179,6 +199,13 @@ export async function verifyPredecessorFixture(
       "Application migration history has a gap",
     );
     assert.deepEqual(owner(db), fixture.owner, "Baseline owner changed");
+    assert(
+      isDeepStrictEqual(
+        ownerCredential(db, fixture.owner.id),
+        fixture.credential,
+      ),
+      "Baseline owner local credential changed",
+    );
     assert.deepEqual(
       job(db, fixture.job.id),
       fixture.job,
@@ -316,26 +343,32 @@ function activeRendererUnits(run) {
     .sort();
 }
 
+function missingUnits(expected, active) {
+  const activeSet = new Set(active);
+  return expected.filter((unit) => !activeSet.has(unit));
+}
+
+function verifyPredecessorUnits(host, run) {
+  const stopped = missingUnits(host.activeUnits, activeRendererUnits(run));
+  assert.equal(
+    stopped.length,
+    0,
+    `Predecessor units are inactive: ${stopped.join(", ")}`,
+  );
+}
+
 export function restorePredecessorUnits(host, run) {
-  const inactive = () => {
-    const active = new Set(activeRendererUnits(run));
-    return host.activeUnits.filter((unit) => !active.has(unit));
-  };
-  const stopped = inactive();
+  const stopped = missingUnits(host.activeUnits, activeRendererUnits(run));
   if (!stopped.length) return;
   run("/usr/bin/systemctl", ["start", ...stopped]);
-  const stillStopped = inactive();
-  assert.equal(
-    stillStopped.length,
-    0,
-    `Predecessor units are inactive: ${stillStopped.join(", ")}`,
-  );
+  verifyPredecessorUnits(host, run);
 }
 
 export async function capturePredecessorHost({
   root,
   run,
   baselineSource,
+  pinnedBaseline = false,
   paths = hostClient,
   managerRoot = imageManagerRoot,
   environmentPath = settingsPath,
@@ -348,6 +381,25 @@ export async function capturePredecessorHost({
     proxy,
     "Baseline ingress differs from its verified template",
   );
+  // Accepted connections and transient cutover jobs cannot be replayed.
+  const activeUnits = activeRendererUnits(run).filter(
+    (unit) =>
+      !/^latex-renderer-(?:status|backup-control)@/.test(unit) &&
+      run(
+        "/usr/bin/systemctl",
+        ["show", "--property=Transient", "--value", unit],
+        systemctlOutput,
+      ).trim() === "no",
+  );
+  if (pinnedBaseline) {
+    const missing = missingUnits(requiredPredecessorUnits, activeUnits);
+    assert.equal(
+      missing.length,
+      0,
+      `Required baseline units are inactive: ${missing.join(", ")}`,
+    );
+  }
+  assert(activeUnits.length, "No active predecessor systemd units to restore");
   const snapshot = join(root, "predecessor-image-manager");
   await mkdir(snapshot, { mode: 0o700 });
   const savedEnvironment = await readFile(environmentPath, "utf8");
@@ -365,17 +417,6 @@ export async function capturePredecessorHost({
   // Preserve deployed definitions, generated drop-ins, enablement links and
   // the namespaced journal configuration from the installed predecessor.
   syncSystemdConfig(run, systemdPath, systemd);
-  // Accepted connections and transient cutover jobs cannot be replayed.
-  const activeUnits = activeRendererUnits(run).filter(
-    (unit) =>
-      !/^latex-renderer-(?:status|backup-control)@/.test(unit) &&
-      run(
-        "/usr/bin/systemctl",
-        ["show", "--property=Transient", "--value", unit],
-        systemctlOutput,
-      ).trim() === "no",
-  );
-  assert(activeUnits.length, "No active predecessor systemd units to restore");
   return {
     snapshot,
     savedEnvironment,
@@ -437,6 +478,7 @@ export async function verifyPredecessorHost({
     host.imageManager,
     "Image Manager startup changed the predecessor Runtime or policy",
   );
+  verifyPredecessorUnits(host, run);
 }
 
 // The caller has already checked the root-owned summary, ciphertext digest
@@ -520,6 +562,38 @@ export async function verifyRecoveryContents(root, point) {
   }
 }
 
+export async function verifyRestoredOwnerLogin(
+  { passwordFile, fixture },
+  request = globalThis.fetch,
+) {
+  const origin = `https://${ciHostname}`;
+  const response = await request(`${origin}/auth/password/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: origin },
+    body: JSON.stringify({
+      loginName: fixture.credential.login_name,
+      password: (await readFile(passwordFile, "utf8")).trim(),
+    }),
+    redirect: "error",
+    signal: globalThis.AbortSignal.timeout(15_000),
+  });
+  assert.equal(response.status, 200, "Restored owner password login failed");
+  const login = await response.json();
+  assert(
+    login.authenticated === true &&
+      login.authMode === "password" &&
+      login.user?.id === fixture.owner.id &&
+      login.user?.role === "owner",
+    "Password login did not authenticate the restored owner",
+  );
+  assert(
+    response.headers.getSetCookie().some((cookie) =>
+      /^__Host-latex_renderer_session=[^;]+/.test(cookie),
+    ),
+    "Restored owner password login did not issue a session cookie",
+  );
+}
+
 // Called only after all candidate gates on the sealed disposable host. The
 // recovery format contains data, so use the verified baseline release and the
 // separately saved host settings to restart against the restored database.
@@ -533,6 +607,7 @@ export async function restorePredecessor({
   slots,
   host,
   fixture,
+  passwordFile,
   sentinel,
   data,
 }) {
@@ -672,6 +747,7 @@ export async function restorePredecessor({
   run("/usr/sbin/nginx", ["-t"]);
   systemctl("start", "nginx");
   run("/bin/sh", [join(current, "deploy/scripts/smoke-test-production.sh")]);
+  await verifyRestoredOwnerLogin({ passwordFile, fixture });
   assert.equal(await realpath(current), baselineRoot);
   await verifyPredecessorFixture(fixture, fixture.schema);
   verifyPredecessorSchema(fixture);
@@ -740,6 +816,10 @@ export async function extractPredecessorRecovery(
   assert(
     isDeepStrictEqual(snapshot.records, databaseBefore.records),
     "Recovery owner or seeded Job differs from the pre-apply database",
+  );
+  assert(
+    isDeepStrictEqual(snapshot.credential, databaseBefore.credential),
+    "Recovery seeded owner local credential differs from the pre-apply database",
   );
   return recovered;
 }

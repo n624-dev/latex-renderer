@@ -8,4 +8,9 @@ export function applyWithPredecessorProxy(
   apply: () => Promise<unknown>,
   proxyPath?: string,
 ): Promise<void>;
+export function verifyPredecessorProxyRoutes(
+  predecessorProxy: string,
+  releaseProxy: string,
+  request?: typeof fetch,
+): Promise<void>;
 export function standaloneNginxIdentity(template: string): string;

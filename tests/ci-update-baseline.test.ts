@@ -11,7 +11,12 @@ import {
   updateTransitionTag,
 } from "../deploy/ci/update-baseline.mjs";
 import { baselineFailureIdentity } from "../deploy/ci/baseline-transport-diagnostics.mjs";
-import { applyWithPredecessorProxy } from "../deploy/ci/standalone-fixture.mjs";
+import {
+  applyWithPredecessorProxy,
+  ciHostname,
+  verifyPredecessorProxyRoutes,
+} from "../deploy/ci/standalone-fixture.mjs";
+import { gatewayRoutes } from "../packages/gateway-core/src/index.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
 const baseline = {
@@ -19,6 +24,67 @@ const baseline = {
   version: "1.3.4-rc.5",
   commit: "a".repeat(40),
 };
+
+it("probes all newly routed Gateway operations over HTTPS on each applicable hop", async () => {
+  const candidate = await readFile(
+    new URL("../deploy/reverse-proxy/nginx.conf.example", import.meta.url),
+    "utf8",
+  );
+  const environmentOrPdf =
+    /^\/api\/v1\/(?:environment(?:\/|$)|pdf-inspections\/compare$)/;
+  const sourceDownload = /^\/api\/v1\/sources\/downloads\//;
+  const removeLocations = (template: string, matches: RegExp) =>
+    template
+      .split("\n")
+      .filter((line) => {
+        const path = /^\s*location (?:=|\^~) (\/api\/[^\s]+)/.exec(line)?.[1];
+        return path === undefined || !matches.test(path);
+      })
+      .join("\n");
+  const transition = removeLocations(candidate, sourceDownload);
+  const predecessor = removeLocations(transition, environmentOrPdf);
+  const request = vi.fn<typeof fetch>(() =>
+    Promise.resolve(
+      Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 }),
+    ),
+  );
+  const operations = (matches: (path: string) => boolean) =>
+    gatewayRoutes
+      .filter(({ path }) => matches(path))
+      .flatMap(({ path, methods }) =>
+        methods.map((method) => `${method} ${path}`),
+      )
+      .sort();
+  const probed = () =>
+    request.mock.calls
+      .map(([input, init]) => {
+        if (typeof input !== "string") throw new Error("Expected a URL string");
+        const { origin, pathname } = new URL(input);
+        expect(origin).toBe(`https://${ciHostname}`);
+        return `${init?.method} ${pathname.replace(/source_[a-f0-9]{32}/, "{sourceId}")}`;
+      })
+      .sort();
+
+  await verifyPredecessorProxyRoutes(predecessor, transition, request);
+  expect(probed()).toEqual(operations((path) => environmentOrPdf.test(path)));
+  request.mockClear();
+  await verifyPredecessorProxyRoutes(predecessor, candidate, request);
+  expect(probed()).toEqual(
+    operations(
+      (path) => environmentOrPdf.test(path) || sourceDownload.test(path),
+    ),
+  );
+  request.mockClear();
+  await verifyPredecessorProxyRoutes(predecessor, predecessor, request);
+  expect(request).not.toHaveBeenCalled();
+
+  request.mockResolvedValueOnce(
+    Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 }),
+  );
+  await expect(
+    verifyPredecessorProxyRoutes(predecessor, candidate, request),
+  ).rejects.toThrow(/Predecessor proxy (GET|POST) \/api\/v1\//);
+});
 const options = {
   variant: "legacy",
   architecture: "x64",

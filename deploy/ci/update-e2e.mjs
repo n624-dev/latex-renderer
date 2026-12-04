@@ -41,6 +41,7 @@ import {
   applyWithPredecessorProxy,
   ciProxyPath,
   readStandaloneProxy,
+  verifyPredecessorProxyRoutes,
 } from "./standalone-fixture.mjs";
 import { activateStandaloneHttps } from "./standalone-https.mjs";
 import {
@@ -411,6 +412,7 @@ try {
         root,
         run,
         baselineSource: baseline.source,
+        pinnedBaseline: variant === "predecessor",
       })
     : null;
   // This disposable host drives activation synchronously. Prevent the signed
@@ -568,6 +570,10 @@ try {
           from: { ...previousRelease, tag: `v${previousRelease.version}` },
           release: { ...release, ...pins },
         }),
+      );
+      await verifyPredecessorProxyRoutes(
+        predecessorHost.proxy,
+        await readStandaloneProxy(source),
       );
     } else {
       await deploy(source, release, false, candidateDeployer);
@@ -1192,6 +1198,7 @@ try {
       slots,
       host: predecessorHost,
       fixture,
+      passwordFile: password,
       sentinel,
       data,
     });

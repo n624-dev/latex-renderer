@@ -49,8 +49,7 @@ export async function applyWithPredecessorProxy(
   apply,
   proxyPath = ciProxyPath,
 ) {
-  // The external proxy stays on the configuration installed on the predecessor
-  // across both hops. No operator migration is documented for this upgrade.
+  // Exercise the operator who retains the installed configuration across both hops.
   assert.equal(
     await readFile(proxyPath, "utf8"),
     proxy,
@@ -62,6 +61,67 @@ export async function applyWithPredecessorProxy(
     proxy,
     "Apply changed the predecessor external proxy configuration",
   );
+}
+
+const sourceId = `source_${"0".repeat(32)}`;
+const gatewayRouteProbes = [
+  ["GET", "/api/v1/environment"],
+  ["GET", "/api/v1/environment/profiles"],
+  ["POST", "/api/v1/environment/fonts/check"],
+  ["GET", "/api/v1/environment/fonts/search"],
+  ["POST", "/api/v1/environment/packages/check"],
+  ["GET", "/api/v1/environment/packages/search"],
+  ["POST", "/api/v1/environment/requirements/check"],
+  ["POST", "/api/v1/environment/requirements/probe"],
+  ["POST", "/api/v1/pdf-inspections/compare"],
+  ["GET", `/api/v1/sources/downloads/${sourceId}/archive`],
+  ["GET", `/api/v1/sources/downloads/${sourceId}/file?path=main.tex`],
+];
+
+function gatewayLocations(proxy) {
+  return Array.from(
+    proxy.matchAll(
+      /^\s*location (=|\^~) (\/api\/[^\s]+) \{[^{}]*proxy_pass http:\/\/127\.0\.0\.1:3105;/gm,
+    ),
+    ([, modifier, path]) => ({
+      key: `${modifier} ${path}`,
+      matches: (urlPath) =>
+        modifier === "=" ? urlPath === path : urlPath.startsWith(path),
+    }),
+  );
+}
+
+export async function verifyPredecessorProxyRoutes(
+  predecessorProxy,
+  releaseProxy,
+  request = globalThis.fetch,
+) {
+  const before = gatewayLocations(predecessorProxy);
+  const after = gatewayLocations(releaseProxy);
+  for (const location of after) {
+    if (before.some(({ key }) => key === location.key)) continue;
+    const probes = gatewayRouteProbes.filter(([, route]) => {
+      const path = route.split("?", 1)[0];
+      return (
+        location.matches(path) && !before.some(({ matches }) => matches(path))
+      );
+    });
+    assert(probes.length, `Missing predecessor HTTPS probe for ${location.key}`);
+    for (const [method, path] of probes) {
+      // A registered Gateway route rejects a missing key before validation or mutation.
+      const response = await request(`https://${ciHostname}${path}`, {
+        method,
+        redirect: "error",
+        signal: globalThis.AbortSignal.timeout(15_000),
+      });
+      assert.equal(response.status, 401, `Predecessor proxy ${method} ${path}`);
+      assert.equal(
+        (await response.json())?.error?.code,
+        "UNAUTHORIZED",
+        `Predecessor proxy ${method} ${path}`,
+      );
+    }
+  }
 }
 
 // The production dedicated ingress runs as the prepared API identity. The

@@ -3,6 +3,7 @@ import {
   localizedStorageQuotaDetails,
 } from "@latex-renderer/shared/diagnostic-locale";
 import { Hono } from "hono";
+import { proxy } from "hono/proxy";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
@@ -12,10 +13,42 @@ import type { RendererApiDependencies } from "./types.js";
 
 export type { RendererApiDependencies } from "./types.js";
 
-export function createRendererApp(deps: RendererApiDependencies): Hono {
+export function createRendererApp(
+  deps: RendererApiDependencies,
+  standalone = false,
+): Hono {
   const app = new Hono();
   app.use("*", secureHeaders());
   installNoStore(app);
+  if (standalone) {
+    // Older Standalone proxies send these Gateway paths to the Renderer.
+    for (const path of [
+      "/api/v1/environment",
+      "/api/v1/environment/*",
+      "/api/v1/pdf-inspections/compare",
+      "/api/v1/sources/downloads/*",
+    ]) {
+      app.all(path, (c) => {
+        const incoming = new URL(c.req.url);
+        const target = new URL("http://127.0.0.1:3105");
+        target.pathname = incoming.pathname;
+        target.search = incoming.search;
+        const headers = new Headers();
+        for (const name of [
+          "Authorization",
+          "Content-Type",
+          "Content-Length",
+          "Accept-Language",
+          "Idempotency-Key",
+          "Prefer",
+        ]) {
+          const value = c.req.header(name);
+          if (value !== undefined) headers.set(name, value);
+        }
+        return proxy(target, { raw: c.req.raw, headers, redirect: "manual" });
+      });
+    }
+  }
   app.route("/api/v1", createRendererV1Router(deps));
   app.route("/v1", createRendererV1Router(deps));
   app.get("/health", (c) => c.json({ status: "ok" }));

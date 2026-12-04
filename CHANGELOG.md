@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the Standalone environment, PDF comparison, and one-off Source download APIs reachable through a retained v1.7.2 reverse proxy. Operators who manage their own proxy can merge the current routes to send these requests directly to the Standalone Gateway.
+
 ## 1.7.2 - 2026-11-27
 
 - Edit LaTeX projects in the browser with automatic compilation, shared drafts, revision history, and an editor available in 18 languages.

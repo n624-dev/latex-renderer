@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import {
@@ -53,6 +53,87 @@ describe("renderer route contract", () => {
         (route) => !canonical.includes(route) && !aliases.includes(route),
       ),
     ).toEqual(routeMapOperations("Renderer"));
+  });
+
+  it("forwards Gateway routes that v1.7.2 sent to the Renderer only in Standalone", async () => {
+    const forward = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 }),
+      ),
+    );
+    vi.stubGlobal("fetch", forward);
+    try {
+      const standalone = createRendererApp({} as never, true);
+      const cloudflare = createRendererApp({} as never);
+      const routes = gatewayRoutes.filter(({ path }) =>
+        /^\/api\/v1\/(?:environment(?:\/|$)|pdf-inspections\/compare$|sources\/downloads\/)/.test(
+          path,
+        ),
+      );
+      for (const { path, methods } of routes) {
+        const url = path.replace("{sourceId}", `source_${"a".repeat(32)}`);
+        for (const method of methods) {
+          expect((await standalone.request(url, { method })).status).toBe(401);
+          const [upstream] = forward.mock.lastCall ?? [];
+          expect(upstream).toMatchObject({
+            url: `http://127.0.0.1:3105${url}`,
+            method,
+            redirect: "manual",
+          });
+          expect((await cloudflare.request(url, { method })).status).toBe(404);
+        }
+      }
+
+      const file = `/api/v1/sources/downloads/source_${"a".repeat(32)}/file?path=chapters%2Fmain.tex`;
+      const bytes = Uint8Array.of(0, 1, 255);
+      forward.mockResolvedValueOnce(
+        new Response(bytes, {
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-Accel-Buffering": "no",
+          },
+        }),
+      );
+      const download = await standalone.request(file, {
+        headers: {
+          Authorization: "Bearer fixture-key",
+          Cookie: "unused=session",
+        },
+      });
+      const [fileRequest] = forward.mock.lastCall ?? [];
+      expect(fileRequest).toBeInstanceOf(Request);
+      expect((fileRequest as Request).url).toBe(`http://127.0.0.1:3105${file}`);
+      expect((fileRequest as Request).headers.get("Authorization")).toBe(
+        "Bearer fixture-key",
+      );
+      expect((fileRequest as Request).headers.has("Cookie")).toBe(false);
+      expect(download.headers.get("X-Accel-Buffering")).toBe("no");
+      expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
+
+      const body = JSON.stringify({ packages: ["amsmath"] });
+      await standalone.request("/api/v1/environment/packages/check", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(body.length),
+        },
+        body,
+      });
+      const [check] = forward.mock.lastCall ?? [];
+      expect((check as Request).headers.get("Content-Length")).toBe(
+        String(body.length),
+      );
+      expect(await (check as Request).text()).toBe(body);
+
+      forward.mockClear();
+      expect((await standalone.request("/health")).status).toBe(200);
+      expect(
+        (await standalone.request("/api/v1/environment-other")).status,
+      ).toBe(404);
+      expect(forward).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("maps Gateway OpenAPI operations to the mounted Internal API in both directions", () => {

@@ -34,6 +34,12 @@ Check these three things before starting.
 
 Run `n624-latex admin update status --json` to inspect `toolchain.node`, which reports the Node.js version used by the running updater and the supported major versions. `toolchain.corepack` reports the installed Corepack version when available.
 
+### Standalone reverse proxies when upgrading from v1.7.2
+
+The application updater leaves installed proxy rules in place. The upgraded Renderer API on port 3100 forwards the environment, PDF comparison, and one-off Source download requests that v1.7.2 proxies still send there to the Standalone Gateway.
+
+If you manage Nginx, Caddy, or Apache yourself, merge the matching rules from the upgraded release's `deploy/reverse-proxy/` example and validate and reload your proxy. The new rules send `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and `/api/v1/sources/downloads/*` directly to `127.0.0.1:3105`. Preserve your hostname, TLS settings, and access controls. For a setup-managed proxy, including Akebi LAN HTTPS, applying reviewed settings through `sudo n624-latex server setup --web --ingress` regenerates the rules.
+
 ## Notifications and automatic updates {#通知と自動更新}
 
 Under **Update policy**, choose between checking and notifying only (the default) and automatically applying verified updates.
