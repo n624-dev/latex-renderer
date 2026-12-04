@@ -122,9 +122,10 @@ describe("public supply-chain controls", () => {
     expect(script).toContain(
       '--log-opts="-p --diff-merges=remerge --merges ${base_sha}..${head_sha}"',
     );
-    expect(script).toContain(
-      '--log-opts="-p --diff-merges=1 --min-parents=3 ${base_sha}..${head_sha}"',
-    );
+    // Octopus merges are scanned without content that already matches the base.
+    expect(script).toContain('git rev-list --min-parents=3 "${base_sha}..${head_sha}"');
+    expect(script).toContain('[[ "$merged" != "$on_base" ]] || continue');
+    expect(script).toContain('--log-opts="-p --max-count=1 ${added}"');
     expect(script).toContain(
       '--log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}"',
     );

@@ -53,10 +53,33 @@ echo 'Scanning all non-merge commits introduced by the pull request.'
 echo 'Scanning merge resolutions introduced by the pull request.'
 "${scan[@]}" --log-opts="-p --diff-merges=remerge --merges ${base_sha}..${head_sha}" || status=$?
 
-# Git skips remerge diffs for octopus merges. Scan each octopus merge against
-# its first parent instead, so content added while recording it is covered.
+# Git skips remerge diffs for octopus merges. For each octopus merge, scan the
+# change from its first parent to its own tree, leaving out files whose
+# content already matches the pull request base. Content the merge adds,
+# including edits recorded while merging, is scanned. Base content brought in
+# by another parent is not replayed.
 echo 'Scanning octopus merges introduced by the pull request.'
-"${scan[@]}" --log-opts="-p --diff-merges=1 --min-parents=3 ${base_sha}..${head_sha}" || status=$?
+octopus_index="$work_dir/octopus-index"
+while read -r octopus; do
+  [[ -n "$octopus" ]] || continue
+  GIT_INDEX_FILE="$octopus_index" git read-tree "${octopus}^1"
+  while IFS= read -r -d '' path; do
+    merged=$(git rev-parse -q --verify "${octopus}:${path}" 2>/dev/null || true)
+    on_base=$(git rev-parse -q --verify "${base_sha}:${path}" 2>/dev/null || true)
+    [[ "$merged" != "$on_base" ]] || continue
+    if [[ -n "$merged" ]]; then
+      mode=$(git ls-tree -z "$octopus" -- "$path" | cut -d' ' -f1)
+      printf '%s %s\t%s\0' "$mode" "$merged" "$path" \
+        | GIT_INDEX_FILE="$octopus_index" git update-index -z --index-info
+    else
+      GIT_INDEX_FILE="$octopus_index" git update-index --force-remove -- "$path"
+    fi
+  done < <(git diff -z --name-only --no-renames "${octopus}^1" "$octopus")
+  tree=$(GIT_INDEX_FILE="$octopus_index" git write-tree)
+  added=$(git -c user.name=scan -c user.email=scan@invalid \
+    commit-tree "$tree" -p "${octopus}^1" -m "Octopus merge $octopus without base content")
+  "${scan[@]}" --log-opts="-p --max-count=1 ${added}" || status=$?
+done < <(git rev-list --min-parents=3 "${base_sha}..${head_sha}")
 
 # --diff-merges=1 emits the test merge's patch against its first parent, the base.
 echo 'Scanning the combined squash diff against the pull request base.'
