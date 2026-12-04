@@ -336,7 +336,7 @@ describe("managed TeX Live image pipeline", () => {
     expect(restore).toContain("state.current.legacy !== true");
     expect(restore).toContain("Configured TeX Runtime is unavailable locally");
     expect(restore).toContain("restore_runtime --restore-runtime");
-    expect(manager).toContain("await reconcileDesired(op, overrideSecurityUpdate)");
+    expect(manager).toContain("await reconcileConfiguredRuntime(op, overrideSecurityUpdate)");
     expect(manager).toContain("await inspectRuntimeCandidate(localRef, expected)");
     expect(restore).toContain(
       "tmp_root=${TMPDIR:-/var/lib/latex-renderer-image-manager/tmp}",

@@ -132,6 +132,20 @@ describe("verified GHCR retention", () => {
     }
   });
 
+  it("backfills historical Base candidates before the first delete and stops on an archive failure", async () => {
+    const f = fixture();
+    const backfillBaseArchive = vi.fn((candidate: string) => {
+      expect(candidate).toBe(digest(2));
+      expect(deleteCalls(f)).toEqual([]);
+      return Promise.resolve();
+    });
+    backfillBaseArchive.mockRejectedValueOnce(new Error("archive write failed"));
+    await expect(runGhcrRetention({ ...f.config, backfillBaseArchive })).rejects.toThrow("archive write failed");
+    expect(deleteCalls(f)).toEqual([]);
+    await expect(runGhcrRetention({ ...f.config, backfillBaseArchive })).resolves.toMatchObject({ deletedVersions: 1 });
+    expect(backfillBaseArchive).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     "ECONNRESET",
     "ETIMEDOUT",

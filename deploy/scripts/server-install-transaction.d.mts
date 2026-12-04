@@ -20,7 +20,7 @@ export interface InstallationStore {
   snapshot(candidate: ServerSetupReview): Promise<InstallationFiles>;
   snapshotFiles(entries: InstallationFiles): Promise<InstallationFiles>;
   assertCompatible(journal: InstallationJournal): Promise<void>;
-  replace(entries: InstallationFiles): Promise<void>;
+  replace(entries: InstallationFiles, beforeRename?: (name: string) => void | Promise<void>): Promise<void>;
   saveJournal(value: InstallationJournal): Promise<void>;
   clear(): Promise<void>;
 }
@@ -94,6 +94,7 @@ export interface InstallationHost {
     candidate: ServerSetupReview,
     credentials: unknown,
   ): unknown | Promise<unknown>;
+  confirmInitialRuntime?(files: InstallationFiles): void | Promise<void>;
   validatePublished(
     this: void,
     files: InstallationFiles,

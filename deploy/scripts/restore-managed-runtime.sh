@@ -86,19 +86,31 @@ restore_runtime() {
     "$repo_root/deploy/scripts/image-manager.mjs" "$@"
 }
 
+configured_runtime() {
+  /usr/local/bin/node --input-type=module - "$renderer_env" <<'NODE'
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+const image = parseEnv(readFileSync(process.argv[2], 'utf8')).RENDERER_IMAGE;
+if (!/^sha256:[a-f0-9]{64}$/.test(image ?? ''))
+  throw new Error('Configured Runtime must be one immutable image ID');
+console.log(image);
+NODE
+}
+
 # Initial setup checks the selected image before publishing any inventory.
 if [ "$#" -ne 0 ]; then
-  if [ "$#" -ne 2 ] || [ "$1" != "--check-initial-image" ] ||
+  if [ "$#" -ne 2 ] || { [ "$1" != "--check-initial-image" ] && [ "$1" != "--confirm-initial-image" ]; } ||
      [ "${#2}" -ne 71 ] || ! printf '%s\n' "$2" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
     echo "Initial Runtime must be one immutable image ID" >&2
     exit 64
   fi
   runtime_image=$2
+  if [ "$1" = "--confirm-initial-image" ]; then
+    restore_runtime --confirm-initial-runtime "$runtime_image"
+    exit 0
+  fi
   rootless_docker image inspect "$runtime_image" >/dev/null
   collect_runtime_inventory
-  if [ -f "$state_file" ]; then
-    restore_runtime --confirm-initial-runtime "$runtime_image"
-  fi
   exit 0
 fi
 
@@ -113,22 +125,22 @@ NODE
 )
 if [ "$managed" = managed ]; then
   prepare_root_directory "$environment_root"
-  rebuilt=$(restore_runtime --restore-runtime ${override:+"$override"})
+  restore_status=0
+  rebuilt=$(restore_runtime --restore-runtime ${override:+"$override"}) || restore_status=$?
+  # Another mutation owns the state and inventory. Leave its files alone.
+  if [ "$restore_status" -eq 75 ]; then
+    configured=$(configured_runtime)
+    rootless_docker image inspect "$configured" >/dev/null
+    exit 0
+  fi
+  [ "$restore_status" -eq 0 ] || exit "$restore_status"
   if [ -n "$rebuilt" ]; then
     echo "Restored managed TeX runtime: $rebuilt"
     exit 0
   fi
 fi
 
-runtime_image=$(/usr/local/bin/node --input-type=module - "$renderer_env" <<'NODE'
-import { readFileSync } from 'node:fs';
-import { parseEnv } from 'node:util';
-const image = parseEnv(readFileSync(process.argv[2], 'utf8')).RENDERER_IMAGE;
-if (!/^sha256:[a-f0-9]{64}$/.test(image ?? ''))
-  throw new Error('Configured Runtime must be one immutable image ID');
-console.log(image);
-NODE
-)
+runtime_image=$(configured_runtime)
 # Ordinary deployment can start the manager before selecting its first Runtime.
 [ "$runtime_image" != sha256:0000000000000000000000000000000000000000000000000000000000000000 ] || exit 0
 

@@ -334,12 +334,12 @@ export function serverSetupEnvironmentFile(
     );
   return result;
 }
-function command(path, args, timeout = 60_000) {
+function command(path, args, timeout = 60_000, env = childEnvironment) {
   return execFileSync(path, args, {
     encoding: "utf8",
     timeout,
     maxBuffer: 64 * 1024,
-    env: childEnvironment,
+    env,
     stdio: ["ignore", "pipe", "ignore"],
   });
 }
@@ -792,16 +792,18 @@ async function runOwner(release, input) {
   );
 }
 
-function preflightInitialRuntime(release, image) {
-  // Collect a scratch inventory before journaling or provisioning the Owner.
+function preflightInitialRuntime(release, image, confirm = false) {
+  // Collect a scratch inventory during preflight and gate the publication
+  // separately, immediately before the first renderer.env write.
   command(
     "/bin/sh",
     [
       `${release}/deploy/scripts/restore-managed-runtime.sh`,
-      "--check-initial-image",
+      confirm ? "--confirm-initial-image" : "--check-initial-image",
       image,
     ],
     5 * 60_000,
+    { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
   );
 }
 /** Fresh application setup on prepared infrastructure. No OS installer, user
@@ -1005,6 +1007,7 @@ export async function createInitialServerSetupHost(
             throw new Error("Rootless Docker is not prepared");
           if (kind === "initial" && after) {
             preflightInitialRuntime(release, review.runtime.rendererImage);
+            preflightInitialRuntime(release, review.runtime.rendererImage, true);
             return;
           }
           const inspected = command("/usr/sbin/runuser", [
@@ -1235,8 +1238,21 @@ export async function createInitialServerSetupHost(
         kind === "initial" &&
         beforeStart &&
         runtimeMode(values) === "compact"
-      )
-        await verifyInitialRuntime(files.environment);
+      ) {
+        try {
+          await verifyInitialRuntime(files.environment);
+        } catch {
+          // Forward recovery can publish renderer.env for the first time during
+          // this boot. Compact startup has no Image Manager ExecStartPre.
+          await withScopedContainerEngine(() => command(
+            "/bin/sh",
+            [`${release}/deploy/scripts/restore-managed-runtime.sh`],
+            5 * 60_000,
+            { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
+          ), values);
+          await verifyInitialRuntime(files.environment);
+        }
+      }
     },
     activateEngine: async (files, units) => {
       const values = runtimeEnvironment(files.environment);
@@ -1249,6 +1265,7 @@ export async function createInitialServerSetupHost(
           "/bin/sh",
           [`${release}/deploy/scripts/restore-managed-runtime.sh`],
           5 * 60_000,
+          { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
         );
         await verifyInitialRuntime(files.environment);
       }
@@ -1459,6 +1476,16 @@ export async function createInitialServerSetupHost(
           before.lanConfig === null ? before.lanInvitation : null;
       }
       return result;
+    },
+    async confirmInitialRuntime(files) {
+      const { runtime } = importServerSetupReview(files.environment);
+      await withScopedContainerEngine(
+        () => {
+          command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
+          preflightInitialRuntime(release, runtime.rendererImage, true);
+        },
+        runtimeEnvironment(files.environment),
+      );
     },
     async validatePublished(files, beforeStart = false) {
       const review = importServerSetupReview(files.environment);

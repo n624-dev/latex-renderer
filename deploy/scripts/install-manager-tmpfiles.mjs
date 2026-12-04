@@ -2,9 +2,10 @@ import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, chown, lstat, mkdtemp, open, readFile, realpath, rename, rm } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { chmod, chown, lstat, mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { URL } from "node:url";
+import { parseEnv } from "node:util";
 
 // Keep the historical filename: installing a second policy leaves conflicting
 // legacy ownership/age rules active on upgrades from old hosts.
@@ -30,13 +31,14 @@ async function verifyManagerParent(path, uid) {
   if (dirname(path) !== path) await verifyManagerParent(dirname(path), uid);
 }
 
-async function verifyManagerState(path, uid, gid) {
+async function verifyManagerState(path, uid, gid, normalize) {
   for (const file of ["state.json", "activation-journal.json"]) {
     const entry = join(path, file);
     const info = await lstat(entry).catch(absent);
     if (!info) continue;
     if (!info.isFile() || info.uid !== uid || info.mode & 0o022 || info.nlink !== 1)
       throw new Error(`Unsafe Image Manager state: ${entry}`);
+    if (!normalize) continue;
     if (info.gid !== gid) await chown(entry, uid, gid);
     if ((info.mode & 0o7777) !== 0o640) await chmod(entry, 0o640);
   }
@@ -54,78 +56,138 @@ async function revokeMigratedCheckpoint(path, uid, gid) {
   await writeAtomic(statePath, `${JSON.stringify(state, null, 2)}\n`, 0o640, undefined, { uid, gid });
 }
 
-function verifyServiceAccess(path) {
-  for (const user of ["latex-render-worker", "latex-renderer", "latex-renderer-update", "latex-renderer-backup", "latex-renderer-web"]) {
-    execFileSync("/usr/sbin/runuser", ["-u", user, "--", "/bin/sh", "-ec", `
-      test ! -w "$1"
-      test ! -w "$2"
-      test ! -w "$2/state.json"
-      if [ "$3" = latex-render-worker ]; then
-        test -x "$2" && { test ! -e "$2/state.json" || test -r "$2/state.json"; }
-      fi
-    `, "verify-image-manager-access", dirname(path), path, user], { timeout: 5_000 });
-  }
+const readyMarker = ".legacy-state-ready";
+const compatibilityUnit = "latex-renderer-image-state-compatibility.service";
+
+export function validateManagerStateOverrides(environment, path = managerDirectory, previous = oldManagerDirectory) {
+  const root = environment.IMAGE_MANAGER_STATE_ROOT ?? path;
+  const file = environment.IMAGE_MANAGER_STATE_FILE;
+  if (![path, previous].includes(root) ||
+      (file !== undefined && ![join(path, "state.json"), join(previous, "state.json")].includes(file)))
+    throw new Error("Image Manager state overrides must use the protected store or its legacy compatibility path");
 }
 
-async function moveManagerDirectory(previous, path) {
-  try {
-    await rename(previous, path);
-  } catch (error) {
-    if (error.code !== "EXDEV") throw error;
-    // Some hosts mount the shared application data separately. Keep the old
-    // state until a complete copy is published durably on the destination.
-    const stage = await mkdtemp(join(dirname(path), ".image-manager-"));
-    try {
-      const copy = join(stage, "state");
-      execFileSync("/usr/bin/cp", ["-a", "--", previous, copy], { timeout: 120_000 });
-      execFileSync("/usr/bin/sync", ["-f", copy], { timeout: 120_000 });
-      await rename(copy, path);
-      await syncDirectory(dirname(path));
-      await rm(previous, { recursive: true });
-    } finally {
-      await rm(stage, { recursive: true, force: true });
-    }
-  }
-  await syncDirectory(dirname(path));
-  await syncDirectory(dirname(previous));
+async function installCompatibilityUnit() {
+  const units = "/etc/systemd/system";
+  const dependency = join(units, "latex-renderer-image-manager.service.d");
+  await mkdir(dependency, { recursive: true, mode: 0o755 });
+  await writeAtomic(join(units, compatibilityUnit),
+    await readFile(new URL(`../systemd/${compatibilityUnit}`, import.meta.url)), 0o644);
+  await writeAtomic(join(dependency, "state-compatibility.conf"),
+    `[Unit]\nRequires=${compatibilityUnit}\nAfter=${compatibilityUnit}\n`, 0o644);
+  execFileSync("systemctl", ["enable", compatibilityUnit], { timeout: 30_000 });
+  await syncDirectory(join(units, "sysinit.target.wants"));
+  await syncDirectory(units);
 }
 
-export async function migrateManagerDirectory(path, previous, uid, gid, verifyParent = verifyManagerParent) {
+function activateCompatibilityMount() {
+  execFileSync("systemctl", ["start", compatibilityUnit], { timeout: 30_000 });
+}
+
+function copyManagerDirectory(previous, stage) {
+  // Always copy. This also works when the source is across devices or is itself
+  // a mount point. The old path remains usable until the alias is activated.
+  execFileSync("/usr/bin/cp", ["-a", "--", `${previous}/.`, stage], { timeout: 120_000 });
+}
+
+async function stateVersion(path, configured) {
+  const file = join(path, "state.json");
+  const info = await lstat(file).catch(absent);
+  if (!info) return { matches: false, modified: -1 };
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  const recorded = Date.parse(saved.updatedAt);
+  return {
+    matches: Boolean(configured && saved.current?.runtimeImageId === configured),
+    modified: Number.isFinite(recorded) ? recorded : info.mtimeMs,
+  };
+}
+
+async function verifySource(path, uid, gid, normalize = false) {
+  const info = await lstat(path);
+  if (!info.isDirectory() || info.uid !== uid || info.mode & 0o022)
+    throw new Error(`Unsafe Image Manager directory: ${path}`);
+  for (const name of ["operations", "tmp"]) {
+    const child = await lstat(join(path, name)).catch(absent);
+    if (child && (!child.isDirectory() || child.uid !== uid || child.mode & 0o022))
+      throw new Error(`Unsafe Image Manager directory: ${join(path, name)}`);
+  }
+  await verifyManagerState(path, uid, gid, normalize);
+}
+
+export async function migrateManagerDirectory(path, previous, uid, gid, {
+  environment = {},
+  verifyParent = verifyManagerParent,
+  prepareAlias = installCompatibilityUnit,
+  activateAlias = activateCompatibilityMount,
+  copyDirectory = copyManagerDirectory,
+} = {}) {
+  validateManagerStateOverrides(environment, path, previous);
   await verifyParent(dirname(path), uid);
-  if (!await lstat(path).catch(absent)) {
-    const parent = dirname(previous);
-    const info = await lstat(parent).catch(absent);
-    if (info) {
-      if (!info.isDirectory() || info.uid !== uid || await realpath(parent) !== parent)
-        throw new Error(`Unsafe legacy Image Manager parent: ${parent}`);
-      // Pin root-owned entries before looking at the legacy directory. The
-      // service group can still write its own entries in the shared parent.
-      const mode = info.mode & 0o7777;
-      await chmod(parent, mode | 0o1000);
-      try {
-        const legacy = await lstat(previous).catch(absent);
-        if (legacy) {
-          if (!legacy.isDirectory() || legacy.uid !== uid || legacy.gid !== gid || legacy.mode & 0o022)
-            throw new Error("Unsafe legacy Image Manager directory");
-          for (const dir of ["operations", "tmp"]) {
-            const child = join(previous, dir);
-            const entry = await lstat(child).catch(absent);
-            if (entry && (!entry.isDirectory() || entry.uid !== uid || entry.mode & 0o022))
-              throw new Error(`Unsafe legacy Image Manager directory: ${child}`);
-          }
-          await verifyManagerState(previous, uid, gid);
-          await revokeMigratedCheckpoint(previous, uid, gid);
-          await moveManagerDirectory(previous, path);
+  const parent = dirname(previous);
+  const parentInfo = await lstat(parent);
+  if (!parentInfo.isDirectory() || parentInfo.uid !== uid || await realpath(parent) !== parent)
+    throw new Error(`Unsafe legacy Image Manager parent: ${parent}`);
+
+  // Pin the legacy entry during cutover. Once installed, the bind mount
+  // itself prevents replacement. Preserve shared app permissions for files
+  // such as SQLite sidecars written by multiple service accounts.
+  const parentMode = parentInfo.mode & 0o7777;
+  await chmod(parent, parentMode | 0o1000);
+  try {
+    const target = await lstat(path).catch(absent);
+    if (target) await verifySource(path, uid, gid);
+    const ready = Boolean(target && await lstat(join(path, readyMarker)).catch(absent));
+    const legacy = await lstat(previous).catch(absent);
+    if (legacy && !ready) await verifySource(previous, uid, gid);
+    if (!legacy) {
+      await mkdir(previous, { mode: 0o750 });
+      await chown(previous, uid, gid);
+      await syncDirectory(parent);
+    }
+    await prepareAlias();
+
+    if (!ready) {
+      let useLegacy = Boolean(legacy && !target);
+      if (legacy && target) {
+        // Recover hosts previously interrupted by the old, unmarked migration.
+        // Prefer the state that identifies renderer.env, then the latest write.
+        const old = await stateVersion(previous, environment.RENDERER_IMAGE);
+        const current = await stateVersion(path, environment.RENDERER_IMAGE);
+        useLegacy = old.matches !== current.matches ? old.matches : old.modified > current.modified;
+      }
+      if (useLegacy || !target) {
+        const stage = join(dirname(path), `.${basename(path)}-migration`);
+        await rm(stage, { recursive: true, force: true });
+        await mkdir(stage, { mode: 0o750 });
+        try {
+          if (useLegacy) await copyDirectory(previous, stage);
+          await chown(stage, uid, gid);
+          await chmod(stage, 0o2750);
+          await verifySource(stage, uid, gid, true);
+          await revokeMigratedCheckpoint(stage, uid, gid);
+          await writeAtomic(join(stage, readyMarker), "", 0o600);
+          execFileSync("/usr/bin/sync", ["-f", stage], { timeout: 120_000 });
+          if (target) await rm(path, { recursive: true });
+          // Publishing the ready marker and its complete store is one rename.
+          // Before this point a retry copies the live legacy store again.
+          await rename(stage, path);
+          await syncDirectory(dirname(path));
+        } finally {
+          await rm(stage, { recursive: true, force: true });
         }
-      } finally {
-        await chmod(parent, mode);
+      } else {
+        await verifySource(path, uid, gid, true);
+        await writeAtomic(join(path, readyMarker), "", 0o600);
       }
     }
-  } else {
-    const info = await lstat(path);
-    if (!info.isDirectory() || info.uid !== uid || info.gid !== gid || info.mode & 0o022)
-      throw new Error("Unsafe Image Manager state directory");
-    await verifyManagerState(path, uid, gid);
+    await activateAlias(path, previous);
+    const old = await stat(previous);
+    const current = await stat(path);
+    if (old.dev !== current.dev || old.ino !== current.ino)
+      throw new Error("Image Manager compatibility mount does not share the protected store");
+    await verifyManagerState(path, uid, gid, true);
+  } finally {
+    await chmod(parent, parentMode);
   }
 }
 
@@ -188,10 +250,11 @@ if (isMainModule(import.meta.url)) {
     encoding: "utf8", timeout: 5_000,
   }).split(":")[2]);
   if (!Number.isInteger(gid) || gid <= 0) throw new Error("Invalid Image Manager group");
-  await migrateManagerDirectory(managerDirectory, oldManagerDirectory, 0, gid);
+  const environment = parseEnv(await readFile("/etc/latex-renderer/renderer.env", "utf8").catch(absent) ?? "");
+  validateManagerStateOverrides(process.env);
+  await migrateManagerDirectory(managerDirectory, oldManagerDirectory, 0, gid, { environment });
   await installManagerTmpfiles();
   await verifyManagerDirectory(managerDirectory, 0, gid, 0o2750);
   for (const name of ["tmp", "operations"])
     await verifyManagerDirectory(join(managerDirectory, name), 0, gid, 0o750);
-  verifyServiceAccess(managerDirectory);
 }

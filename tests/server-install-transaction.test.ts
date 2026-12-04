@@ -213,6 +213,31 @@ async function fixture(kind: "initial" | "ingress" = "initial", lan = false) {
   };
 }
 
+it.each([false, true])("gates first publication again after owner-ready recovery (boot=%s)", async (beforeStart) => {
+  const f = await fixture();
+  const checkpoint = vi.fn<NonNullable<InstallationHost["confirmInitialRuntime"]>>()
+    .mockRejectedValue(new Error("Signed advisory checkpoint unavailable"));
+  f.host.confirmInitialRuntime = checkpoint;
+  const review = await reviewInstallation(f.store, f.host, model());
+  await expect(applyInstallation(f.store, f.host, review, {})).rejects.toThrow("RECOVERY_REQUIRED");
+  expect(await f.store.journal()).toMatchObject({ phase: "owner-ready" });
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  await expect(recoverInstallation(f.store, f.host, beforeStart)).rejects.toThrow("checkpoint unavailable");
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  checkpoint.mockImplementation(() => {});
+  const recovered = await recoverInstallation(f.store, f.host, beforeStart);
+  expect(recovered.recovered).toBe(true);
+  expect(await f.store.read(f.store.slot("environment"))).not.toBeNull();
+  expect(checkpoint).toHaveBeenCalledTimes(3);
+  if (beforeStart) {
+    const service = await readFile("deploy/systemd/latex-renderer-authentication-recovery.service", "utf8");
+    expect(service).toContain("ReadWritePaths=-/var/lib/latex-renderer-image-manager");
+    checkpoint.mockRejectedValue(new Error("Expired after publication"));
+    await expect(recoverInstallation(f.store, f.host)).resolves.toMatchObject({ committed: true });
+    expect(checkpoint).toHaveBeenCalledTimes(3);
+  }
+});
+
 it("rejects a local image without TeX before journaling, then restores inventory during initial apply and recovery", async () => {
   const f = await fixture();
   const release = join(f.root, "release");

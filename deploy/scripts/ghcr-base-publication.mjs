@@ -379,10 +379,13 @@ export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch
   }
   async function verify(digest, contents) {
     const bytes = JSON.parse(contents);
-    if (!Array.isArray(bytes) || bytes.length !== 3 || bytes.some((item) => typeof item !== "string") ||
+    if (!Array.isArray(bytes) || ![1, 3].includes(bytes.length) || bytes.some((item) => typeof item !== "string") ||
         hash(bytes[0]) !== digest)
-      throw new Error("Invalid archived Base index");
-    basePlatforms(JSON.parse(bytes[0]));
+      throw new Error("Invalid archived Base manifest");
+    const root = JSON.parse(bytes[0]);
+    if (root.schemaVersion !== 2 ||
+        !(bytes.length === 1 ? imageTypes : indexTypes).includes(root.mediaType))
+      throw new Error("Invalid archived Base manifest type");
     const manifests = new Map(bytes.map((item) => {
       const digest = hash(item);
       return [digest, { digest, bytes: item, size: Buffer.byteLength(item), manifest: JSON.parse(item) }];
@@ -394,19 +397,26 @@ export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch
       const contents = await tags.read(name(digest));
       return contents === null ? null : verify(digest, contents);
     },
-    async save(indexBytes, registry) {
-      const digest = hash(indexBytes);
+    async save(manifestBytes, registry) {
+      const digest = hash(manifestBytes);
       const tag = name(digest);
       const existing = await tags.read(tag);
-      if (existing !== null) {
-        await verify(digest, existing);
-        return;
+      let contents = existing;
+      if (contents === null) {
+        const root = JSON.parse(manifestBytes);
+        const platforms = imageTypes.includes(root.mediaType) ? [] : Object.values(basePlatforms(root));
+        const children = await Promise.all(platforms.map((item) => registry.manifest(item.digest)));
+        contents = JSON.stringify([manifestBytes, ...children.map((child) => child?.bytes)]);
+        await verify(digest, contents);
+        contents = await tags.claim(tag, contents);
       }
-      const platforms = Object.values(basePlatforms(JSON.parse(indexBytes)));
-      const children = await Promise.all(platforms.map((item) => registry.manifest(item.digest)));
-      const contents = JSON.stringify([indexBytes, ...children.map((child) => child?.bytes)]);
       await verify(digest, contents);
-      await verify(digest, await tags.claim(tag, contents));
+      // Backfill these even if the parent was archived by an older publisher.
+      for (const child of JSON.parse(contents).slice(1)) {
+        const id = hash(child);
+        const entry = await tags.read(name(id)) ?? await tags.claim(name(id), JSON.stringify([child]));
+        await verify(id, entry);
+      }
     },
   };
 }

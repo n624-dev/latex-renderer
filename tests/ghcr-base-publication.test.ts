@@ -129,30 +129,43 @@ function fixture() {
 describe("advisory publication", () => {
   it("publishes an authenticated binding after the affected daily index and children age out of GHCR", async () => {
     const { registry, documents, manifest } = fixture();
-    const archivedTag = "1".repeat(40);
-    let annotation: { tag: string; message: string } | undefined;
-    let reference: { ref: string; object: { type: string; sha: string } } | undefined;
+    const annotations = new Map<string, { tag: string; message: string }>();
+    const references = new Map<string, { ref: string; object: { type: string; sha: string } }>();
     const fetchImpl: typeof fetch = (url, init) => {
-      const path = new URL(url instanceof Request ? url.url : url).pathname;
-      if (path.endsWith("/git/tags") && typeof init?.body === "string") {
-        annotation = JSON.parse(init.body) as typeof annotation;
-        return Promise.resolve(Response.json({ sha: archivedTag }, { status: 201 }));
+      const path = new URL(url instanceof Request ? url.url : url).pathname.split("/git/")[1] ?? "";
+      if (path === "tags" && typeof init?.body === "string") {
+        const annotation = JSON.parse(init.body) as { tag: string; message: string };
+        const sha = hash(annotation.tag).slice(7, 47);
+        annotations.set(sha, annotation);
+        return Promise.resolve(Response.json({ sha }, { status: 201 }));
       }
-      if (path.endsWith("/git/refs") && typeof init?.body === "string") {
+      if (path === "refs" && typeof init?.body === "string") {
         const { ref, sha } = JSON.parse(init.body) as { ref: string; sha: string };
-        reference = { ref, object: { type: "tag", sha } };
+        const reference = { ref, object: { type: "tag", sha } };
+        references.set(ref, reference);
         return Promise.resolve(Response.json(reference, { status: 201 }));
       }
-      if (path.endsWith(`/git/tags/${archivedTag}`) && annotation)
-        return Promise.resolve(Response.json({ ...annotation, sha: archivedTag, object: { type: "commit", sha: pin.commit } }));
-      if (reference && path.endsWith(`/git/ref/${reference.ref.slice(5)}`))
-        return Promise.resolve(Response.json(reference));
+      if (path.startsWith("tags/")) {
+        const sha = path.slice(5);
+        const annotation = annotations.get(sha);
+        if (annotation)
+          return Promise.resolve(Response.json({ ...annotation, sha, object: { type: "commit", sha: pin.commit } }));
+      }
+      const reference = references.get("refs/" + path.slice(4));
+      if (reference) return Promise.resolve(Response.json(reference));
       return Promise.resolve(new Response(null, { status: 404 }));
     };
     const archive = baseBindingArchive({ token: "fixture", commit: pin.commit, fetchImpl });
     const affected = await publishBase(receipts(), pin, registry, archive);
-    expect(reference?.ref).toBe(`refs/tags/ghcr-base-bindings/${affected.slice(7)}`);
+    expect(references.has(`refs/tags/ghcr-base-bindings/${affected.slice(7)}`)).toBe(true);
+    const child = receipt("amd64");
+    // Simulate an index archived by the previous publication code.
+    references.delete(`refs/tags/ghcr-base-bindings/${child.manifest.digest.slice(7)}`);
+    const indexBytes = documents.get(pin.date);
+    if (!indexBytes) throw new Error("Missing published index");
     documents.clear();
+    await archive.save(indexBytes, registry);
+    expect(await archive.read(child.manifest.digest)).toEqual([child.imageId]);
     const fixedManifests = receipts().map((record) => {
       const imageId = hash(`fixed-${record.architecture}`);
       const contents = JSON.stringify({ schemaVersion: 2, mediaType: imageType, config: { digest: imageId } });
@@ -168,7 +181,7 @@ describe("advisory publication", () => {
     const reviewed = parseAdvisoryCatalog(JSON.stringify({
       version: 2, sourceCommit: pin.commit, publishedAt, advisories: [{
         id: "LR-AGED-OUT", cves: ["CVE-2026-12345"], fixedDigest: fixed,
-        affected: { digests: [affected] }, publishedAt,
+        affected: { digests: [affected, child.manifest.digest].sort() }, publishedAt,
         expiresAt: new Date(now + 60_000).toISOString(),
       }],
     }));
@@ -182,10 +195,13 @@ describe("advisory publication", () => {
       [item.manifest.digest, item.imageId]).sort());
     expect(signedPayload.platformDigests?.[fixed]).toEqual(fixedManifests.flatMap((item) =>
       [item.manifest.digest, item.imageId]).sort());
+    expect(signedPayload.platformDigests?.[child.manifest.digest]).toEqual([child.imageId]);
     expect(manifest).not.toHaveBeenCalledWith(affected);
+    expect(manifest).not.toHaveBeenCalledWith(child.manifest.digest);
+    const annotation = [...annotations.values()].find((value) => value.tag.endsWith(affected.slice(7)));
     if (!annotation) throw new Error("Missing archived metadata");
-    const [index, child, secondChild] = JSON.parse(annotation.message) as [string, string, string];
-    annotation.message = JSON.stringify([index, child + " ", secondChild]);
+    const [index, firstChild, secondChild] = JSON.parse(annotation.message) as [string, string, string];
+    annotation.message = JSON.stringify([index, firstChild + " ", secondChild]);
     await expect(archive.read(affected)).rejects.toThrow("Cannot verify advisory Base platform manifest");
   });
 

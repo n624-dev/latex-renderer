@@ -1,0 +1,18 @@
+[Unit]
+Description=Share protected Image Manager state with older releases
+DefaultDependencies=no
+RequiresMountsFor=/var/lib/latex-renderer/image-manager /var/lib/latex-renderer-image-manager
+After=local-fs.target
+Before=systemd-tmpfiles-setup.service shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/var/lib/latex-renderer-image-manager/.legacy-state-ready
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# A bind works for an existing mount point and for older tmpfiles and service
+# sandboxes that require a real directory at the legacy location.
+ExecStart=/bin/sh -ec 'new=/var/lib/latex-renderer-image-manager; old=/var/lib/latex-renderer/image-manager; test -d "$old" && test ! -L "$old" && test "$(stat -c %%u "$old")" = 0 || exit 1; test "$(stat -c %%d:%%i "$new")" = "$(stat -c %%d:%%i "$old")" || exec /usr/bin/mount --bind "$new" "$old"'
+
+[Install]
+WantedBy=sysinit.target

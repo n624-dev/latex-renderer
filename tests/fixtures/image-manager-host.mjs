@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
 import { PassThrough } from "node:stream";
 import { URL } from "node:url";
 import { runtimeIdentity } from "../../deploy/scripts/runtime-image-identity.mjs";
@@ -15,6 +16,8 @@ if (!root) throw new Error("Image Manager host fixture requires a private fixtur
 const fixture = JSON.parse(readFileSync(join(root, "images.json"), "utf8"));
 const workerUid = process.getuid() || 1;
 const workerGid = process.getgid() || 1;
+const clock = join(root, "epoch-ms");
+if (existsSync(clock)) Date.now = () => Number(readFileSync(clock, "utf8"));
 process.geteuid = () => 0;
 process.setgid = () => {};
 
@@ -26,6 +29,8 @@ function inspect(args) {
   if (base && existsSync(unavailableBase) && base.Id === readFileSync(unavailableBase, "utf8"))
     throw new Error(`Missing fixture Base ${ref}`);
   const runtime = fixture.runtimes.find((image) => image.Id === ref);
+  if (runtime && existsSync(join(root, "unavailable-runtime")))
+    throw new Error(`Missing fixture Runtime ${ref}`);
   let image = base ?? runtime;
   if (!image && ref.endsWith(":latest")) image = fixture.bases[0];
   if (!image && ref.startsWith("latex-renderer:") && existsSync(join(root, "built-runtime")))
@@ -48,6 +53,7 @@ function execute(command, args) {
     return "";
   }
   if (command === "sh" && args[0].endsWith("build-language-runtime.sh")) {
+    if (existsSync(join(root, "fail-build"))) throw new Error("Fixture Runtime build failed");
     const base = fixture.bases.find((item) => item.RepoDigests.includes(args[1]));
     const fingerprint = fixture.runtimes[0].Config.Labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"];
     const runtime = fixture.runtimes.find((item) =>
@@ -83,7 +89,11 @@ function execute(command, args) {
 }
 
 childProcess.execFileSync = execute;
-childProcess.spawn = (command, args) => {
+const realSpawn = childProcess.spawn;
+childProcess.spawn = (command, args, options) => {
+  if (command === "/usr/bin/flock")
+    return realSpawn(command, args.map((arg) =>
+      arg === "/run/latex-renderer/mutation.lock" ? join(root, "mutation.lock") : arg), options);
   const child = new EventEmitter();
   child.stdin = new PassThrough();
   child.stdout = new PassThrough();
@@ -96,10 +106,6 @@ childProcess.spawn = (command, args) => {
     return true;
   };
   globalThis.queueMicrotask(() => {
-    if (command === "/usr/bin/flock") {
-      child.stdout.write("latex-renderer-mutation-lock-ready\n");
-      return;
-    }
     let code = 0;
     try {
       child.stdout.end(execute(command, args));
@@ -120,13 +126,15 @@ const gitHash = (type, bytes) => createHash("sha1").update(`${type} ${bytes.leng
 globalThis.fetch = async (url) => {
   const { hostname, pathname } = new URL(url);
   if (hostname === "api.github.com" || hostname === "raw.githubusercontent.com") {
-    const { commit, catalog, unavailable } = JSON.parse(readFileSync(join(root, "publication.json"), "utf8"));
+    const { commit, catalog, unavailable, pause } = JSON.parse(readFileSync(join(root, "publication.json"), "utf8"));
     const bytes = Buffer.from(JSON.stringify({ payload: JSON.stringify(catalog), bundle: { mock: true } }));
     const tree = gitHash("tree", Buffer.concat([
       Buffer.from("100644 advisories.json\0"), gitHash("blob", bytes),
     ])).toString("hex");
     if (hostname === "api.github.com")
       return globalThis.Response.json({ name: "renderer-security-advisories", commit: { sha: commit, commit: { tree: { sha: tree } } } });
+    if (pause)
+      while (!existsSync(join(root, "resume-checkpoint"))) await delay(20);
     return unavailable ? new globalThis.Response(null, { status: 503 }) : new globalThis.Response(bytes);
   }
   if (hostname === "ghcr.io") {

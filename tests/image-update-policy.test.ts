@@ -25,6 +25,7 @@ const declarations = [
     "loadState",
     "restoreImageUpdateState",
     "seedCurrentRuntimeIfNeeded",
+    "inspectRuntimeImage",
     "inspectInstalledRuntime",
     "verifiedBaseFields",
     "rendererImageFromEnv",
@@ -282,6 +283,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     let mutationGate = Promise.resolve();
     let quiescing = false;
     const startOperation = (_type, work) => work(newOperation());
+    const withImageMutation = (work) => work();
     const refresh = (scheduled) => {
       const op = newOperation();
       state.lastOperationId = op.id;
@@ -316,6 +318,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       affectedImageWarning, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, matchesAdvisoryBase,
       advisoryIsFresh: (entry: Advisory) => advisoryIsFresh(entry, Date.parse(fixture.day)),
       startupRebuild: false,
+      emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
       effectiveAdvisories,
       evaluateAdvisories,
       hasFreshAdvisoryCheckpoint: (checkpoint: Parameters<typeof hasFreshAdvisoryCheckpoint>[0]) =>

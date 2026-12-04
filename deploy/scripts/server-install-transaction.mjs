@@ -157,11 +157,24 @@ async function stop(host, units) {
   for (const unit of units)
     if (await host.active(unit)) throw new Error("Consumer did not stop");
 }
+async function publishInitialInstallation(store, host, journal) {
+  if (journal.kind === "initial" && host.confirmInitialRuntime) {
+    const { environment } = await store.snapshotFiles({ environment: null });
+    if (environment !== journal.after.environment) {
+      await store.replace(journal.after, (name) => {
+        if (name === "environment") return host.confirmInitialRuntime(journal.after);
+      });
+      return;
+    }
+  }
+  await store.replace(journal.after);
+}
+
 async function finish(store, host, journal) {
   await stop(host, journal.units);
   // Also covers a crash between SQLite commit and the owner's phase update.
   await store.saveJournal({ ...journal, phase: "owner-ready" });
-  await store.replace(journal.after);
+  await publishInitialInstallation(store, host, journal);
   await host.validatePublished(journal.after);
   await host.prepareServices?.(journal.after, journal.units);
   await host.activateEngine?.(journal.after, journal.units);
@@ -294,7 +307,7 @@ export async function recoverInstallation(
       for (const unit of journal.units)
         if (await host.active(unit))
           throw new Error("Boot recovery requires stopped services");
-      await store.replace(journal.after);
+      await publishInitialInstallation(store, host, journal);
       await host.validatePublished(journal.after, true);
       await host.prepareServices?.(journal.after, journal.units, true);
       // Keep the journal until an explicit foreground recovery proves health.

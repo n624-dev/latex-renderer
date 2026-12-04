@@ -424,8 +424,14 @@ fi
 runtime_mode=$(/usr/local/bin/node "$source_root/deploy/scripts/runtime-mode.mjs")
 if [ "$runtime_mode" = compact ]; then
   sh "$source_root/deploy/scripts/configure-rootless-docker.sh"
+fi
+if [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]; then
   sh "$source_root/deploy/scripts/wait-rootless-docker.sh"
-  sh "$source_root/deploy/scripts/restore-managed-runtime.sh"
+  if [ "$parent_mutation_lock" = application-update ]; then
+    LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh"
+  else
+    sh "$source_root/deploy/scripts/restore-managed-runtime.sh"
+  fi
 fi
 http_control enable latex-renderer-image-manager.service
 http_control restart latex-renderer-image-manager.service

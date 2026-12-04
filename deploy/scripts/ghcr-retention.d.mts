@@ -16,6 +16,7 @@ export interface RetentionOptions {
   readManifestImpl?: (digest: string) => Promise<unknown>;
   readPeriodPin?: (tag: string) => Promise<string | null>;
   readSecurityHolds?: typeof import("./security-advisories.mjs").readAdvisoryHolds;
+  backfillBaseArchive?: (digest: string) => Promise<void>;
 }
 export function runGhcrRetention(options?: RetentionOptions): Promise<{
   event: string;

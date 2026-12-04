@@ -91,8 +91,8 @@ async function fixture() {
     affected: { digests: [affectedDigest] }, publishedAt,
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
   };
-  const publish = (affected = false, unavailable = false) => writeFile(join(root, "publication.json"), JSON.stringify({
-    commit: (affected ? "b" : "a").repeat(40), unavailable,
+  const publish = (affected = false, unavailable = false, pause = false) => writeFile(join(root, "publication.json"), JSON.stringify({
+    commit: (affected ? "b" : "a").repeat(40), unavailable, pause,
     catalog: {
       version: 2, sourceCommit: "c".repeat(40), publishedAt,
       advisories: affected ? [entry] : [],
@@ -141,6 +141,9 @@ chown() { :; }`)
   });
   const state = async () => JSON.parse(await readFile(statePath, "utf8")) as {
     current: typeof current;
+    pendingReconciliation?: { message: string };
+    previous?: { runtimeImageId: string };
+    securityCheck?: { status: string };
     lastOperationId: string;
     securityCatalog?: { confirmedUntil: number | null; catalog: { advisories: unknown[] } };
   };
@@ -203,7 +206,7 @@ it("carries the Base through first install and runs the default weekly check", a
   expect(await f.state()).toMatchObject({
     current: null, pendingInitialRuntime: { baseImageId: knownBase, baseDigest: digest, runtimeImageId: built },
   });
-  const preflight = f.restoreRuntime("--check-initial-image", built);
+  const preflight = f.restoreRuntime("--confirm-initial-image", built);
   expect(preflight.status, preflight.stderr).toBe(0);
   await writeFile(f.envPath, serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(built), 1000));
   await f.service(async (request) => {
@@ -326,4 +329,170 @@ it("blocks manual activation after a changed head fails download and persists th
     expect(applied.error).toContain("No current verified signed advisory checkpoint");
   });
   expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
+});
+
+it.each(["reconcile", "refresh"])("fetches the signed checkpoint before first publication via %s", async (verb) => {
+  const f = await fixture();
+  const configured = serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(built), 1000)
+    .replace(built, image("0"));
+  await writeFile(f.envPath, configured);
+  await f.publish(false, true);
+  await f.service(async (request) => {
+    const blocked = await operation(request, "reconcile");
+    expect(blocked.error).toContain("HTTP 503");
+    expect(await readFile(f.envPath, "utf8")).toBe(configured);
+    expect((await f.state()).current).toBeNull();
+    await f.publish();
+    const first = await operation(request, verb);
+    expect(first.status, first.log).toBe("succeeded");
+    expect(await readFile(f.envPath, "utf8")).toContain(built);
+  });
+  expect(await f.state()).toMatchObject({
+    desired: { normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true },
+    current: { runtimeImageId: built },
+  });
+  expect(typeof (await f.state()).securityCatalog?.confirmedUntil).toBe("number");
+});
+
+it("gates explicit, mismatched and matching prepared images on first publication", async () => {
+  const affected = await fixture();
+  await affected.publish(true);
+  const explicit = affected.restoreRuntime("--confirm-initial-image", seeded);
+  expect(explicit.status).not.toBe(0);
+  expect(explicit.stderr).toContain(affected.entry.id);
+  const f = await fixture();
+  // Simulate a matching prepared record and a now-unavailable signed head.
+  const accepted = f.restoreRuntime("--confirm-initial-image", built);
+  expect(accepted.status, accepted.stderr).toBe(0);
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  await writeFile(join(f.root, "epoch-ms"), String(Date.now() + 4 * 86_400_000));
+  const expired = f.restoreRuntime("--confirm-initial-image", built);
+  expect(expired.status).not.toBe(0);
+  expect(expired.stderr).toContain("Signed advisory checkpoint is stale");
+  await rm(join(f.root, "epoch-ms"));
+  await f.publish(true, true);
+  for (const target of [built, seeded]) {
+    const result = f.restoreRuntime("--confirm-initial-image", target);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("HTTP 503");
+  }
+});
+
+async function configureColdRuntime(f: Awaited<ReturnType<typeof fixture>>) {
+  await writeFile(f.envPath, `RENDERER_IMAGE=${seeded}
+`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
+    current: { ...current, runtimeImageId: seeded, baseImageId: oldBase, baseDigest: affectedDigest, baseRef: `${project}@${affectedDigest}` },
+    previous: { runtimeImageId: legacy },
+  }));
+}
+
+it("restores inventory and persists a retry after a cold build fails, and fails if the configured image is gone", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await f.service(async (request) => {
+    expect((await operation(request, "refresh")).status).toBe("succeeded");
+  });
+  await writeFile(join(f.root, "fail-build"), "");
+  const result = f.restoreRuntime();
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).toContain("Rebuild will be retried");
+  expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${seeded}
+`);
+  expect((await f.state()).pendingReconciliation?.message).toContain("Keeping the configured Runtime");
+  expect((await f.lastOperation()).status).toBe("failed");
+  await writeFile(join(f.root, "unavailable-runtime"), "");
+  const missing = f.restoreRuntime();
+  expect(missing.status).not.toBe(0);
+  expect(missing.stderr).toContain("Missing fixture Runtime");
+});
+
+it("locks standalone restore before reading state while a refresh revokes the checkpoint", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await f.service(async (request) => {
+    expect((await operation(request, "refresh")).status).toBe("succeeded");
+    await f.publish(true, true, true);
+    const pending = operation(request, "refresh");
+    try {
+      await expect.poll(async () => (await f.state()).securityCatalog?.confirmedUntil).toBeNull();
+      const simultaneous = f.run("--restore-runtime");
+      expect(simultaneous.status, simultaneous.stderr).toBe(75);
+      expect((await f.state()).securityCatalog?.confirmedUntil).toBeNull();
+    } finally {
+      await writeFile(join(f.root, "resume-checkpoint"), "");
+      expect((await pending).status).toBe("failed");
+    }
+  });
+  expect((await f.state()).securityCatalog?.confirmedUntil).toBeNull();
+});
+
+it("reloads a checkpoint revoked by standalone restore before the next manager mutation", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await f.service(async (request) => {
+    expect((await operation(request, "refresh")).status).toBe("succeeded");
+    await f.publish(true, true);
+    const restore = f.run("--restore-runtime");
+    expect(restore.status, restore.stderr).toBe(0);
+    expect((await f.state()).securityCatalog?.confirmedUntil).toBeNull();
+    const changed = await request("/v1/update-policy", { normalAutoUpdateMode: "weekly" });
+    expect(changed.status).toBe(200);
+    expect((await f.state()).securityCatalog?.confirmedUntil).toBeNull();
+  });
+});
+
+it("recovers an installed Base config identity from signed bindings after Base cleanup", async () => {
+  const f = await fixture();
+  await f.publish(true);
+  await writeFile(join(f.root, "unavailable-base"), oldBase);
+  await writeFile(f.envPath, `RENDERER_IMAGE=${seeded}
+`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true, languages },
+    current: { runtimeImageId: seeded, legacy: true, baseImageId: null, baseDigest: null },
+  }));
+  await f.service(async (request) => {
+    const refreshed = await operation(request, "refresh");
+    expect(refreshed.status).toBe("failed");
+    expect(refreshed.log).toContain(f.entry.id);
+    expect(refreshed.log).toContain("Next scheduled security retry");
+  });
+  expect((await f.state()).current).toMatchObject({ runtimeImageId: seeded, baseImageId: oldBase, baseDigest: affectedDigest });
+});
+
+it("checks the saved Weekly schedule when an old Runtime's Base identity remains unresolved", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, `RENDERER_IMAGE=${legacy}
+`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true, languages },
+    current: { runtimeImageId: legacy, legacy: true, baseImageId: null, baseDigest: null },
+  }));
+  await f.service(async (request) => {
+    const refreshed = await operation(request, "refresh");
+    expect(refreshed.status, refreshed.log).toBe("succeeded");
+    expect(refreshed.log).toContain("Cannot verify advisory applicability");
+  });
+  expect(await readFile(join(f.root, "registry.log"), "utf8")).toContain("/manifests/weekly-");
+  expect((await f.state()).securityCheck?.status).toBe("base-unidentified");
+});
+
+it("retries a deferred deployment rebuild after verification even in Manual mode", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  const result = f.restoreRuntime();
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).toContain("No current verified signed advisory checkpoint");
+  expect((await f.state()).pendingReconciliation).toBeDefined();
+  await f.service(async (request) => {
+    const retry = await operation(request, "refresh");
+    expect(retry.status, retry.log).toBe("succeeded");
+  });
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${rebuilt}
+`);
+  expect((await f.state()).pendingReconciliation).toBeUndefined();
+  expect((await f.state()).previous?.runtimeImageId).toBe(legacy);
 });

@@ -114,7 +114,7 @@ export class ServerInstallStore {
       await handle.close();
     }
   }
-  async write(slot, contents) {
+  async write(slot, contents, beforeRename) {
     await this.read(slot); // rejects existing unsafe entries, including symlinks
     if (
       contents !== null &&
@@ -171,7 +171,13 @@ export class ServerInstallStore {
     } finally {
       await handle.close();
     }
-    await rename(temporary, slot.path);
+    try {
+      await beforeRename?.();
+      await rename(temporary, slot.path);
+    } catch (error) {
+      await unlink(temporary).catch(() => {});
+      throw error;
+    }
     await this.sync(dirname(slot.path));
   }
   journalSlot() {
@@ -236,9 +242,9 @@ export class ServerInstallStore {
       result[name] = await this.read(this.slot(name), options);
     return result;
   }
-  async replace(entries) {
+  async replace(entries, beforeRename) {
     for (const [name, contents] of Object.entries(entries))
-      await this.write(this.slot(name), contents);
+      await this.write(this.slot(name), contents, beforeRename && (() => beforeRename(name)));
   }
   async assertCompatible(journal) {
     for (const [name, current] of Object.entries(

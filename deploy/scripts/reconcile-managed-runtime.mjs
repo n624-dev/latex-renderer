@@ -76,12 +76,9 @@ while (Date.now() < deadline) {
     if (typeof current.log === "string" && current.log.trim()) {
       console.error(current.log.trimEnd());
     }
-    if (keepCurrent && current.securityActivationBlocked === true) {
-      const state = await request("/v1/state");
-      if (/^sha256:[a-f0-9]{64}$/.test(state.current?.runtimeImageId ?? "")) {
-        console.error(`WARNING: Keeping the configured Runtime. ${current.error}`);
-        process.exit(0);
-      }
+    if (keepCurrent && current.keptConfiguredRuntime === true) {
+      console.error(`WARNING: Keeping the configured Runtime. ${current.error}`);
+      process.exit(0);
     }
     throw new Error(current.error ?? "TeX Runtime reconciliation failed");
   }

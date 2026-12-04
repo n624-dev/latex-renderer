@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { baseRepository, periodPinStore } from "./ghcr-base-publication.mjs";
+import { baseBindingArchive, baseRepository, periodPinStore, registryClient, releasedAdvisoryDigest } from "./ghcr-base-publication.mjs";
 import {
   currentPeriodTags,
   periodTagExpiry,
@@ -40,6 +40,7 @@ export async function runGhcrRetention({
   readManifestImpl,
   readPeriodPin,
   readSecurityHolds = readAdvisoryHolds,
+  backfillBaseArchive,
 } = {}) {
   const token = env.GITHUB_TOKEN;
   const owner = env.GHCR_OWNER ?? "n624-dev";
@@ -593,6 +594,11 @@ export async function runGhcrRetention({
     deletedUntagged = 0,
     deletedLegacyRuntimes = 0,
     alreadyAbsent = 0;
+  if (!dryRun && projectBase && backfillBaseArchive)
+    for (const { version, kind } of planned) {
+      if (kind !== "legacy-runtime" && version.name !== releasedAdvisoryDigest)
+        await backfillBaseArchive(version.name);
+    }
   if (!dryRun)
     for (const { version, kind } of planned) {
       if ((await deleteVersion(version)) !== "deleted") {
@@ -621,7 +627,16 @@ export async function runGhcrRetention({
 
 if (isMainModule(import.meta.url)) {
   const { read } = periodPinStore({ token: process.env.GITHUB_TOKEN });
-  runGhcrRetention({ readPeriodPin: read }).catch((error) => {
+  const archive = baseBindingArchive({ token: process.env.GITHUB_TOKEN, commit: process.env.GITHUB_SHA });
+  const registry = registryClient();
+  runGhcrRetention({
+    readPeriodPin: read,
+    async backfillBaseArchive(digest) {
+      const manifest = await registry.manifest(digest);
+      if (!manifest) throw new Error(`Cannot archive Base before retention: ${digest}`);
+      await archive.save(manifest.bytes, registry);
+    },
+  }).catch((error) => {
     console.error(
       JSON.stringify({
         event: "retention_failed",

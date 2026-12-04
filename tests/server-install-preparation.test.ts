@@ -7,7 +7,7 @@ const source = readFileSync(
     new URL("../deploy/scripts/server-install-store.mjs", import.meta.url),
     "utf8",
   ),
-  start = source.indexOf("  async write(slot, contents) {"),
+  start = source.indexOf("  async write(slot, contents, beforeRename) {"),
   end = source.indexOf("\n  journalSlot()", start);
 if (start < 0 || end < start)
   throw new Error("Missing installation write method");
