@@ -39,11 +39,16 @@ scan=("$work_dir/gitleaks" git --config "$controls_dir/.gitleaks.toml"
   --gitleaks-ignore-path "$controls_dir/.gitleaksignore" --verbose --redact=100 "$repository")
 status=0
 
-# --diff-merges=1 emits each merge's patch against its first parent.
-# Git still traverses every parent when selecting commits in the range.
+# Scan every non-merge commit reachable from the head but not the base,
+# including commits brought in from other branches. Git traverses every
+# merge parent. Merge patches are excluded here:
+# a merge of the base branch into the PR would otherwise replay content that
+# is already on the base. The squash diff below covers anything a merge
+# itself introduces, such as a conflict resolution.
 echo 'Scanning all commits introduced by the pull request.'
-"${scan[@]}" --log-opts="-p --diff-merges=1 ${base_sha}..${head_sha}" || status=$?
+"${scan[@]}" --log-opts="-p --no-merges ${base_sha}..${head_sha}" || status=$?
 
+# --diff-merges=1 emits the test merge's patch against its first parent, the base.
 echo 'Scanning the combined squash diff against the pull request base.'
 "${scan[@]}" --log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}" || status=$?
 
