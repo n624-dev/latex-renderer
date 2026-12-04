@@ -12,6 +12,12 @@ second Web build, second client package generation, or second Gateway dry-run.
 Developer-facing `pnpm check`, `pnpm build`, `pnpm test:browser`, and standalone
 public Web build/deploy remain self-contained; only CI opts into output reuse.
 
+The `mcpb-gate` required check reports on every pull request and merge queue
+group. An Ubuntu job checks the event diff for MCPB paths. The gate accepts a
+skipped macOS and Windows clean-install matrix only when the path check
+explicitly determines that the matrix is unnecessary. Every push to `main`
+runs both platforms.
+
 The Release and branch update/recovery validation jobs now apply the same rule:
 `pnpm check` performs a fresh recursive build (including client and signed MCPB
 assets), followed by `pnpm verify:mcpb` on those exact files before assembling
