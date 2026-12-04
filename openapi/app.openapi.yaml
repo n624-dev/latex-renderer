@@ -385,6 +385,67 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
         "201": { description: Created, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /sources/{id}:
+    parameters: [{ $ref: "#/components/parameters/sourcePathId" }]
+    get:
+      summary: Check an owned Source's eligibility, retention and file paths
+      responses:
+        "200":
+          description: Source download availability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [availability, expiresAt, paths]
+                properties:
+                  availability: { enum: [ready, expired, deleted, not_eligible, not_ready, unavailable] }
+                  expiresAt: { type: [string, "null"], format: date-time, description: Orphan deadline for a ready unreferenced Source. }
+                  paths: { type: array, items: { type: string }, description: Exact relative file paths for a ready eligible Source. }
+        default: { $ref: "#/components/responses/Error" }
+  /sources/{id}/archive:
+    parameters: [{ $ref: "#/components/parameters/sourcePathId" }]
+    get:
+      summary: Download an owned one-off Source as the original ZIP
+      responses:
+        "200":
+          description: Exact stored Source ZIP
+          headers: &sourceDownloadHeaders
+            X-Source-Download-Size: { required: true, schema: { type: integer, minimum: 0 } }
+            Content-Digest: { required: true, schema: { type: string } }
+            Content-Disposition: { required: true, schema: { type: string } }
+            ETag: { required: true, schema: { type: string } }
+          content: { application/zip: { schema: { type: string, format: binary } } }
+        "303": { $ref: "#/components/responses/SourceDownloadRedirect" }
+        default: { $ref: "#/components/responses/Error" }
+  /sources/{id}/file:
+    parameters:
+      - { $ref: "#/components/parameters/sourcePathId" }
+      - { in: query, name: path, required: true, schema: { type: string, minLength: 1 }, description: URL-encoded relative ZIP path. }
+    get:
+      summary: Download the original bytes of a file in an owned one-off Source
+      responses:
+        "200":
+          description: Original file bytes
+          headers: *sourceDownloadHeaders
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "303": { $ref: "#/components/responses/SourceDownloadRedirect" }
+        default: { $ref: "#/components/responses/Error" }
+  /sources/downloads/{sourceId}/{kind}:
+    parameters:
+      - { in: path, name: sourceId, required: true, schema: { type: string, pattern: "^source_[a-f0-9]{32}$" } }
+      - { in: path, name: kind, required: true, schema: { type: string, enum: [archive, file] } }
+      - { in: query, name: path, schema: { type: string, minLength: 1 }, description: URL-encoded relative ZIP path required for a file download. }
+      - { in: query, name: sha256, required: true, schema: { type: string, pattern: "^[a-f0-9]{64}$" }, description: SHA-256 from the Remote MCP delivery descriptor. }
+    get:
+      summary: Download an owned one-off Source using its Remote MCP delivery descriptor
+      responses:
+        "200":
+          description: Original ZIP or file bytes matching the expected SHA-256
+          headers: *sourceDownloadHeaders
+          content:
+            application/zip: { schema: { type: string, format: binary } }
+            application/octet-stream: { schema: { type: string, format: binary } }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     browserSession: { type: apiKey, in: cookie, name: __Host-latex_renderer_session }
@@ -394,6 +455,7 @@ components:
   parameters:
     jobPathId: { in: path, name: id, required: true, schema: { type: string, pattern: "^job_[a-f0-9]{32}$" } }
     projectPathId: { in: path, name: id, required: true, schema: { type: string, pattern: "^project_[a-f0-9]{32}$" } }
+    sourcePathId: { in: path, name: id, required: true, schema: { type: string, pattern: "^source_[a-f0-9]{32}$" } }
     revisionId: { in: path, name: revisionId, required: true, schema: { $ref: "#/components/schemas/RevisionId" } }
     jobId: { in: path, name: jobId, required: true, schema: { type: string, pattern: "^job_[a-f0-9]{32}$" } }
     name: { in: path, name: name, required: true, schema: { type: string, pattern: '^page-[0-9]{1,3}\.png$' } }
@@ -518,6 +580,10 @@ components:
     Zip:
       description: ZIP stream
       content: { application/zip: { schema: { type: string, format: binary } } }
+    SourceDownloadRedirect:
+      description: Browser navigation to Source detail after a download fails to start.
+      headers:
+        Location: { required: true, schema: { type: string } }
     Artifact:
       description: Complete artifact with integrity metadata
       headers:
@@ -726,7 +792,7 @@ components:
     JobDetail:
       allOf:
         - { $ref: "#/components/schemas/Job" }
-        - { type: object, required: [canRetry, retryOfJobId, pdfPageCount], properties: { canRetry: { type: boolean }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" } } }
+        - { type: object, required: [canRetry, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
     PreviewRecovery:
       type: object
       required: [page, state, errorCode, retryable, retryUrl]

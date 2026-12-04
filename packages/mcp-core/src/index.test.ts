@@ -169,6 +169,7 @@ describe("MCP core", () => {
       "render_project",
       "get_render_status",
       "download_render_artifacts",
+      "download_source",
       "get_project_revision_downloads",
       "cancel_render",
       "delete_render",

@@ -66,6 +66,10 @@ POST /app/api/v1/projects/:id/revisions/:revisionId/render
 GET /app/api/v1/projects/:id/revisions/:revisionId/source.zip
 POST /app/api/v1/render-tickets
 POST /app/api/v1/source-tickets
+GET /app/api/v1/sources/:id
+GET /app/api/v1/sources/:id/archive
+GET /app/api/v1/sources/:id/file
+GET /app/api/v1/sources/downloads/:sourceId/:kind
 ```
 
 The revision bundle accepts GET and requires `pdfSha256`. A HEAD request
@@ -94,3 +98,12 @@ On the Job artifact route, `disposition=inline` applies to PDF files. Other
 artifact types are sent as attachments. Nested paths such as
 `svg/objects/math-000001.svg` accept literal slashes or slashes
 percent-encoded once.
+
+Job detail includes `sourceId` when the signed-in user owns the Source.
+Source detail gives the download status and paths for eligible ready Sources.
+An owned Source can be downloadable without a Job. A ready Source retained by
+references has no fixed expiry in this response. Archive and file downloads
+recheck ownership and availability when each transfer starts. The links on
+Source detail reject browser navigation from other origins via Fetch Metadata.
+Direct Remote MCP's protected fallback requires the Source owner's browser
+sign-in and the SHA-256 from the delivery descriptor.

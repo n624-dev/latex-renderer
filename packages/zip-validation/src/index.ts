@@ -234,15 +234,23 @@ export async function validateAndExtract(
   }
 }
 
+type SourceArchive =
+  | string
+  | { file: FileHandle; size: number; signal: AbortSignal };
+
 /** Read the central directory of an already validated immutable Source. */
 export async function listValidatedSourceFiles(
-  archivePath: string,
+  archive: SourceArchive,
   limits: ZipLimits,
 ): Promise<{ path: string; size: number }[]> {
-  const zip = await openZip(archivePath);
+  const zip =
+    typeof archive === "string"
+      ? await openZip(archive)
+      : await openZipReader(archive.file, archive.size);
   const files: { path: string; size: number }[] = [];
   try {
     for (let count = 0; ; count++) {
+      if (typeof archive !== "string") archive.signal.throwIfAborted();
       const entry = await nextEntry(zip);
       if (entry === null) return files;
       if (count >= limits.maxEntries)
@@ -326,7 +334,7 @@ export async function withValidatedSourceFile<T>(
 
 /** Read an entry from the same open archive descriptor that was hash-verified. */
 export async function openValidatedSourceEntry(
-  archive: string | { file: FileHandle; size: number; signal: AbortSignal },
+  archive: SourceArchive,
   sourcePath: string,
   limits: ZipLimits,
 ): Promise<{ size: number; openStream: () => Promise<Readable>; close: () => void }> {

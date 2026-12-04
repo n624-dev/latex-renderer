@@ -175,6 +175,10 @@
       "description": "Download artifacts to an explicit local directory."
     },
     {
+      "name": "download_source",
+      "description": "Save the original one-off Source ZIP or a selected file locally."
+    },
+    {
       "name": "cancel_render",
       "description": "Cancel an owned Job after user confirmation."
     },
