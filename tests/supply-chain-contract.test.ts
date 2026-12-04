@@ -45,6 +45,8 @@ describe("public supply-chain controls", () => {
         "c97864181501dc212dcd68ecc60829332d4993ef:renderer/Dockerfile.base:generic-api-key:5",
         "c97864181501dc212dcd68ecc60829332d4993ef:renderer/Dockerfile:generic-api-key:5",
         "c97864181501dc212dcd68ecc60829332d4993ef:tests/tex-environment-contract.test.ts:generic-api-key:37",
+        // Reviewed synthetic idempotency key in the squashed #549 commit on main.
+        "32247c391c616f926821818d65ef157e5f325227:tests/remote-mcp.test.ts:generic-api-key:580",
       ].sort(),
     );
     const security = read(".github/workflows/security.yml");
