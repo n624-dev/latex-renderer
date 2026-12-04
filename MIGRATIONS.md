@@ -330,6 +330,10 @@ Source deadline. Migration 045 raises existing render-retention deadlines
 that precede the original expiry. Job cleanup preserves the stored Source
 deadline when the last Job reference disappears.
 
+Supported upgrades start from released versions (schema 32 in v1.7.2).
+The repair of in-flight deletions does not cover development databases that
+ran pre-release schemas.
+
 Migration 045 classifies in-flight deletions. Pending administrator requests
 and requests with a matching audit record retain their explicit override.
 Other claims and retries honor the effective deadline. The upgraded cleanup

@@ -398,9 +398,9 @@ paths:
         "200": { $ref: "#/components/responses/AdminSourceTicket" }
         "201": { $ref: "#/components/responses/AdminSourceTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
-        "404": { $ref: "#/components/responses/Error", description: "Idempotent Source no longer exists" }
+        "404": { $ref: "#/components/responses/Error", description: "Original Source was deleted or no longer exists" }
         "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, or reservation conflict" }
-        "410": { $ref: "#/components/responses/Error", description: "Original Source reservation is no longer usable" }
+        "410": { $ref: "#/components/responses/Error", description: "Original Source expired or its upload reservation is no longer usable" }
         "429": { $ref: "#/components/responses/Error", description: "Storage quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable" }
         default: { $ref: "#/components/responses/Error" }
@@ -1419,7 +1419,7 @@ components:
               - $ref: "#/components/schemas/RenderTicket"
               - $ref: "#/components/schemas/SourceRenderTicket"
     AdminSourceTicket:
-      description: Source reservation with upload credentials when an upload is required
+      description: Source upload reservation with upload credentials, or an existing ready Source
       content:
         application/json:
           schema:
@@ -1428,7 +1428,13 @@ components:
             properties:
               sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
               uploadRequired: { type: boolean }
-              expiresAt: { type: string, format: date-time }
+              expiresAt:
+                type: string
+                format: date-time
+                description: >-
+                  Upload reservation deadline when uploadRequired is true. Otherwise, the
+                  later of the ready Source's original expiry and any render-retention
+                  deadline. Retention references can keep a ready Source available longer.
               uploadTicket: { type: string, minLength: 16 }
               uploadUrl: { type: string, format: uri }
             if: { properties: { uploadRequired: { const: true } } }

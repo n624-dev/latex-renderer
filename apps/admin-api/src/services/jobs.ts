@@ -1117,16 +1117,20 @@ export class AdminJobsService {
     const source = this.deps.database.sources.getOwned(
       sourceId,
       identity.user_id,
+      undefined,
+      true,
     );
-    if (source === undefined)
+    if (source === undefined || source.status === "deleted")
       throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+    const deadline = sourceRetentionDeadline(source);
     if (
-      sourceRetentionDeadline(source) <= nowIso() &&
-      this.deps.database.sources.getOwnedReady(
-        sourceId,
-        identity.user_id,
-        nowIso(),
-      ) === undefined
+      source.status === "expired" ||
+      (deadline <= nowIso() &&
+        this.deps.database.sources.getOwnedReady(
+          sourceId,
+          identity.user_id,
+          nowIso(),
+        ) === undefined)
     )
       throw new AppError(
         "IDEMPOTENT_RESOURCE_GONE",
@@ -1134,9 +1138,7 @@ export class AdminJobsService {
         410,
       );
     if (source.status === "ready")
-      return {
-        sourceId, uploadRequired: false, expiresAt: sourceRetentionDeadline(source),
-      };
+      return { sourceId, uploadRequired: false, expiresAt: deadline };
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",
