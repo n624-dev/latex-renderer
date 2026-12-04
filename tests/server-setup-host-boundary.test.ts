@@ -202,6 +202,29 @@ it.each(["classic", "compact"])("uses a scoped worker Docker helper during %s bo
 });
 
 it.each([
+  ["unsupported", "restore", undefined],
+  ["classic", "unsupported", undefined],
+  ["classic", "replace", "--help"],
+  ["classic", "restore", ""],
+])("rejects invalid recovery requests before preparing a subprocess (%s, %s, %s)", async (mode, action, image) => {
+  expect(() => setupRuntimeRecoveryArgs("/opt/latex-renderer/current", 1000, mode, action, image))
+    .toThrow("Invalid privileged Runtime recovery request");
+  const exec = vi.fn();
+  const withEngine = vi.fn();
+  await expect(recoverSetupRuntime(mode, action, image, { exec, withEngine }))
+    .rejects.toThrow("Invalid privileged Runtime recovery request");
+  expect(exec).not.toHaveBeenCalled();
+  expect(withEngine).not.toHaveBeenCalled();
+});
+
+it("rejects unmanaged release paths and invalid worker UIDs", () => {
+  expect(() => setupRuntimeRecoveryArgs("/opt/latex-renderer/releases/..", 1000, "classic", "restore"))
+    .toThrow("Invalid Runtime recovery release or worker UID");
+  expect(() => setupRuntimeRecoveryArgs("/opt/latex-renderer/current", -1, "classic", "restore"))
+    .toThrow("Invalid Runtime recovery release or worker UID");
+});
+
+it.each([
   ["confirm", "restore-managed-runtime.sh", "--confirm-initial-image"],
   ["replace", "image-manager.mjs", "--prepare-initial-runtime"],
   ["restore", "restore-managed-runtime.sh", "--cold"],

@@ -57,9 +57,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { URL } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { parseEnv } from "node:util";
 import {
   rendererRuntimeFingerprint,
@@ -158,17 +158,21 @@ const [ghcrOwner, ...ghcrNameParts] = ghcrPath.split("/");
 const ghcrName = ghcrNameParts.join("/");
 if (!["127.0.0.1", "::1"].includes(host))
   throw new Error("IMAGE_MANAGER_HOST must be a loopback address");
-if (!imageRepository.startsWith("ghcr.io/") || !ghcrOwner || !ghcrName)
+if (!/^ghcr\.io\/[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:[._/-]+[a-z0-9]+)*$/.test(imageRepository))
   throw new Error("TEXLIVE_IMAGE_REPOSITORY must point to ghcr.io/owner/name");
 
+if (!/^[a-z_][a-z0-9_-]{0,30}\$?$/i.test(workerUser))
+  throw new Error("Invalid renderer worker account name");
+requireAbsolutePath(stateRoot);
+requireAbsolutePath(workerDockerConfig);
 await mkdir(stateRoot, { recursive: true, mode: 0o750 });
 const token = (await readFile(tokenFile, "utf8")).trim();
 if (token.length < 32) throw new Error("Image manager token is too short");
-const workerUid = Number((await runCapture("id", ["-u", workerUser])).trim());
-if (!Number.isInteger(workerUid) || workerUid < 1)
+const workerUid = Number((await runCapture("/usr/bin/id", ["-u", "--", workerUser])).trim());
+if (!Number.isSafeInteger(workerUid) || workerUid < 1 || workerUid >= 2 ** 32 - 1)
   throw new Error("Could not resolve renderer worker uid");
-const workerGid = Number((await runCapture("id", ["-g", workerUser])).trim());
-if (!Number.isInteger(workerGid) || workerGid < 1)
+const workerGid = Number((await runCapture("/usr/bin/id", ["-g", "--", workerUser])).trim());
+if (!Number.isSafeInteger(workerGid) || workerGid < 1 || workerGid >= 2 ** 32 - 1)
   throw new Error("Could not resolve renderer worker gid");
 await mkdir(workerDockerConfig, { recursive: true, mode: 0o700 });
 await chown(workerDockerConfig, workerUid, workerGid);
@@ -183,12 +187,11 @@ if (startupRebuild) {
   await chmod(environmentRoot, 0o750);
   await chown(environmentRoot, 0, workerGid);
 }
-const workerPasswd = (await runCapture("getent", ["passwd", workerUser]))
+const workerPasswd = (await runCapture("/usr/bin/getent", ["--", "passwd", workerUser]))
   .trim()
   .split(":");
 const workerHome = workerPasswd[5];
-if (!workerHome?.startsWith("/"))
-  throw new Error("Could not resolve renderer worker home");
+requireAbsolutePath(workerHome);
 const runtimeDir = `/run/user/${workerUid}`;
 const dockerHost = `unix://${runtimeDir}/docker.sock`;
 if (process.geteuid?.() === 0) await migrateDockerBuildProxies();
@@ -344,6 +347,34 @@ async function serializeMutation(task) {
   }
 }
 
+function requireAbsolutePath(path) {
+  if (typeof path !== "string" || !/^\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/.test(path) ||
+      normalize(path) !== path)
+    throw new Error("Invalid absolute deployment path");
+  return path;
+}
+
+function deploymentScript(name) {
+  return fileURLToPath(new URL(`./${name}`, import.meta.url));
+}
+
+function requireImageReference(reference) {
+  if (typeof reference !== "string" || reference.length > 512 ||
+      (reference.startsWith("sha256:") ? !/^sha256:[a-f0-9]{64}$/.test(reference) :
+        !/^(?:(?:[a-z0-9.-]+(?::[0-9]{1,5})?)\/)?[a-z0-9]+(?:[._/-]+[a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/.test(reference)))
+    throw new Error("Invalid Docker image reference");
+  return reference;
+}
+
+function requireSnapshotRepository(value) {
+  const repositoryUrl = URL.canParse(value) && new URL(value);
+  if (!repositoryUrl || !["http:", "https:"].includes(repositoryUrl.protocol) ||
+      repositoryUrl.username || repositoryUrl.password || repositoryUrl.search || repositoryUrl.hash ||
+      !/^https?:\/\/[A-Za-z0-9._:[\]%-]+(?:\/[A-Za-z0-9._~%-]+)*\/?$/.test(value))
+    throw new Error("Invalid TeX Live snapshot repository");
+  return value;
+}
+
 function safeToken(received) {
   const a = Buffer.from(received ?? "");
   const b = Buffer.from(token);
@@ -396,6 +427,7 @@ function migratedBuildProxyValue(key, value) {
 
 async function readWorkerDockerProxies(path, source) {
   try {
+    requireAbsolutePath(path);
     const info = await stat(path).catch((error) => {
       if (error.code !== "ENOENT") throw error;
       return null;
@@ -534,7 +566,8 @@ function fetchWithTimeout(url, init = {}) {
 async function runLogged(op, command, args, options = {}) {
   await appendLog(op, `$ ${command} ${args.join(" ")}\n`);
   const child = spawn(command, args, {
-    ...options,
+    env: options.env ?? { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" },
+    shell: false,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const consume = async (stream) => {
@@ -562,28 +595,28 @@ function dockerRunuserArgs(args) {
     "-u",
     workerUser,
     "--",
-    "env",
+    "/usr/bin/env",
     `HOME=${workerHome}`,
     `XDG_RUNTIME_DIR=${runtimeDir}`,
     `DOCKER_HOST=${dockerHost}`,
     `DOCKER_CONFIG=${process.env.DOCKER_CONFIG ?? join(workerHome, ".docker")}`,
     // Older root-run builds may have left private metadata in buildx/.
     `BUILDX_CONFIG=${join(workerHome, ".docker", "buildx-worker")}`,
-    "docker",
+    "/usr/bin/docker",
     ...args,
   ];
 }
 
 async function dockerCapture(args, trustedEnv, options = {}) {
   return withContainerEngine(() =>
-    trustedEnv ? runCapture("docker", args, { ...options, env: trustedEnv })
-      : runCapture("runuser", dockerRunuserArgs(args), options),
+    trustedEnv ? runCapture("/usr/bin/docker", args, { ...options, env: trustedEnv })
+      : runCapture("/usr/sbin/runuser", dockerRunuserArgs(args), options),
   );
 }
 
 async function dockerLogged(op, args) {
   return withContainerEngine(() =>
-    runLogged(op, "runuser", dockerRunuserArgs(args)),
+    runLogged(op, "/usr/sbin/runuser", dockerRunuserArgs(args)),
   );
 }
 
@@ -695,7 +728,8 @@ function rendererImageFromEnv(contents) {
   const assignments = contents.match(/^RENDERER_IMAGE=.*$/gm);
   if (assignments && assignments.length > 1)
     throw new Error("Runtime configuration has duplicate image assignments");
-  return assignments?.[0].slice("RENDERER_IMAGE=".length).trim() ?? "";
+  const image = assignments?.[0].slice("RENDERER_IMAGE=".length).trim();
+  return image ? requireImageReference(image) : "";
 }
 
 async function readActivationJournal() {
@@ -747,7 +781,7 @@ async function recoverPendingActivation(journal) {
     // happened, its gate ran before the env rename. Otherwise leave the
     // placeholder in place and let the next attempt verify again.
     if (configured === journal.newImageId) {
-      await dockerCapture(["image", "inspect", configured]);
+      await dockerCapture(["image", "inspect", requireImageReference(configured)]);
       await writeInventory(await collectInventory(configured, intended.engineCapabilities), configured);
       state = { ...journal.nextState, securityCatalog: state.securityCatalog };
       recordSecurityDecision(state);
@@ -762,7 +796,7 @@ async function recoverPendingActivation(journal) {
     return;
   }
 
-  await dockerCapture(["image", "inspect", oldImage]);
+  await dockerCapture(["image", "inspect", requireImageReference(oldImage)]);
   const inventory = await collectInventory(
     oldImage, journal.previousState.current?.engineCapabilities,
   );
@@ -1013,6 +1047,7 @@ function validateSelector(value) {
 }
 
 function selectorReference(selector) {
+  selector = validateSelector(selector);
   if (selector.mode === "latest") return `${imageRepository}:latest`;
   if (selector.mode === "date") return `${imageRepository}:${selector.value}`;
   if (selector.mode === "weekly" || selector.mode === "monthly")
@@ -1021,18 +1056,26 @@ function selectorReference(selector) {
 }
 
 async function resolveSnapshot(requested, op) {
+  if (requested !== "latest" && !validDate(requested))
+    throw new Error("Invalid TeX Live snapshot date");
+  if (process.env.TEXLIVE_ARCHIVE_ROOT)
+    requireSnapshotRepository(process.env.TEXLIVE_ARCHIVE_ROOT);
   const output = await runCapture(
-    "sh",
-    [join(repoRoot, "deploy/scripts/resolve-texlive-snapshot.sh"), requested],
-    { env: process.env },
+    "/bin/sh",
+    [deploymentScript("resolve-texlive-snapshot.sh"), requested],
+    { env: { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" } },
   );
   if (op) await appendLog(op, output);
-  return Object.fromEntries(
+  const snapshot = Object.fromEntries(
     output
       .trim()
       .split(/\r?\n/)
       .map((line) => line.split(/=(.*)/s).slice(0, 2)),
   );
+  requireSnapshotRepository(snapshot.repository);
+  if (!/^[a-f0-9]{128}$/.test(snapshot.installer_sha512 ?? ""))
+    throw new Error("Invalid TeX Live snapshot installer checksum");
+  return snapshot;
 }
 
 async function pullOrRebuildBase(op, selector, rebuildIfMissing) {
@@ -1119,17 +1162,17 @@ async function rebuildDatedBase(op, date) {
   const context = join(work, "renderer");
   try {
     await cp(join(repoRoot, "renderer"), context, { recursive: true });
-    await runLogged(op, "sh", [
-      join(repoRoot, "deploy/scripts/generate-texlive-profile.sh"),
+    await runLogged(op, "/bin/sh", [
+      deploymentScript("generate-texlive-profile.sh"),
       snapshot.repository,
       join(context, "texlive.profile"),
     ]);
-    await runLogged(op, "chmod", ["-R", "a+rX", work]);
+    await runLogged(op, "/usr/bin/chmod", ["-R", "a+rX", work]);
     const tag = `latex-renderer:base-${date}-local`;
     const metadata = join(work, "metadata.json");
     await withPrivilegedDocker(async (env) => {
       await configureDockerBuildProxies(env.DOCKER_CONFIG);
-      await withContainerEngine(() => runLogged(op, "docker", [
+      await withContainerEngine(() => runLogged(op, "/usr/bin/docker", [
         "build",
         "--metadata-file", metadata,
         "--no-cache",
@@ -1160,7 +1203,7 @@ async function installedLanguageCollections(ref) {
     "--rm",
     "--entrypoint",
     "/bin/sh",
-    ref,
+    requireImageReference(ref),
     "-c",
     "tlmgr info --only-installed --data name 2>/dev/null | sed 's/^name: //' | grep '^collection-lang' || true",
   ]);
@@ -1192,7 +1235,7 @@ function verifiedBaseFields(base) {
 
 async function inspectDockerImage(reference, trustedEnv, options) {
   return JSON.parse(await dockerCapture([
-    "image", "inspect", reference, "--format", "{{json .}}",
+    "image", "inspect", requireImageReference(reference), "--format", "{{json .}}",
   ], trustedEnv, options));
 }
 
@@ -1305,13 +1348,13 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
     await configureDockerBuildProxies(trustedEnv.DOCKER_CONFIG);
     await runLogged(
       op,
-      "sh",
+      "/bin/sh",
       [
-        join(repoRoot, "deploy/scripts/build-language-runtime.sh"),
-        buildRef,
-        base.repository,
+        deploymentScript("build-language-runtime.sh"),
+        requireImageReference(buildRef),
+        requireSnapshotRepository(base.repository),
         tag,
-        ...languages,
+        ...validateLanguages(languages),
       ],
       { env: {
         ...trustedEnv,
@@ -1421,12 +1464,12 @@ async function acquireRuntime(op, base, languages, requireBuildProof = false) {
 async function validateRuntime(op, runtimeRef) {
   await withPrivilegedDocker((env) => runLogged(
     op,
-    "sh",
-    [join(repoRoot, "deploy/scripts/smoke-test-renderer-basic.sh"), runtimeRef],
+    "/bin/sh",
+    [deploymentScript("smoke-test-renderer-basic.sh"), requireImageReference(runtimeRef)],
     { env },
   ));
   const info = JSON.parse(
-    await dockerCapture(["image", "inspect", runtimeRef]),
+    await dockerCapture(["image", "inspect", requireImageReference(runtimeRef)]),
   )[0];
   const labels = info?.Config?.Labels ?? {};
   if (labels["jp.n624.latex-renderer.engine-entrypoint"] !== "1") return null;
@@ -1437,9 +1480,9 @@ async function validateRuntime(op, runtimeRef) {
     .includes("collection-langjapanese");
   await withPrivilegedDocker((env) => runLogged(
     op,
-    "sh",
+    "/bin/sh",
     [
-      join(repoRoot, "deploy/scripts/smoke-test-renderer-engines.sh"),
+      deploymentScript("smoke-test-renderer-engines.sh"),
       info.Id,
       japanese ? "japanese" : "standard",
     ],
@@ -1468,7 +1511,7 @@ async function collectInventory(runtimeRef, engineCapabilities = null) {
     "--read-only",
     "--entrypoint",
     "/bin/sh",
-    runtimeRef,
+    requireImageReference(runtimeRef),
     "-c",
     "{ tlmgr info --only-installed --data name 2>/dev/null | sed 's/^name: //' | sed '/^$/d'; find /opt/texlive/2026/texmf-dist/tex -type f \\( -name '*.sty' -o -name '*.cls' -o -name '*.tex' -o -name '*.lua' -o -name '*.bst' \\) -printf '%f\\n' | sed 's/\\.[^.]*$//'; } | LC_ALL=C sort -fu",
   ]);
@@ -1480,14 +1523,14 @@ async function collectInventory(runtimeRef, engineCapabilities = null) {
     "--read-only",
     "--entrypoint",
     "/bin/sh",
-    runtimeRef,
+    requireImageReference(runtimeRef),
     "-c",
     "{ fc-list --format '%{family}\\n'; find /opt/texlive/2026/texmf-dist/fonts -type f \\( -name '*.otf' -o -name '*.ttf' \\) -print0 | xargs -0 -r fc-scan --format '%{family}\\n'; } | tr ',' '\\n' | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -fu",
   ]);
   if (!packages.trim() || !fonts.trim())
     throw new Error("Renderer environment inventory generation failed");
   const documentRequirements = await collectDocumentRequirementsInventory(
-    engineCapabilities?.runtimeImage ?? runtimeRef,
+    requireImageReference(engineCapabilities?.runtimeImage ?? runtimeRef),
     dockerCapture,
   ).catch((error) => {
     console.warn(
@@ -1586,7 +1629,7 @@ const runtimeHttpConsumers = ["internal-api", "admin-api", "remote-mcp"]
 
 async function restartRendererConsumers(firstActivation = false) {
   const gateway = "latex-renderer-standalone-gateway.service";
-  const restoreGateway = await runCapture("systemctl", [
+  const restoreGateway = await runCapture("/usr/bin/systemctl", [
     "is-enabled",
     "--quiet",
     gateway,
@@ -1594,14 +1637,14 @@ async function restartRendererConsumers(firstActivation = false) {
     () => true,
     () => false,
   );
-  await runCapture("systemctl", ["restart", "latex-renderer-worker.service"]);
+  await runCapture("/usr/bin/systemctl", ["restart", "latex-renderer-worker.service"]);
   for (const unit of runtimeHttpConsumers)
     controlService(firstActivation ? "restart" : "try-restart", unit);
   // Requires=Internal API stops this dependent during a restart; try-restart
   // cannot bring back a unit already stopped by that dependency transition.
   if (restoreGateway) {
-    await runCapture("systemctl", ["start", gateway]);
-    await runCapture("systemctl", ["is-active", "--quiet", gateway]);
+    await runCapture("/usr/bin/systemctl", ["start", gateway]);
+    await runCapture("/usr/bin/systemctl", ["is-active", "--quiet", gateway]);
   }
 }
 
@@ -1618,7 +1661,7 @@ async function verifyRendererConsumers(expectedImage) {
         ready = false;
         continue;
       }
-      const pid = (await runCapture("systemctl", [
+      const pid = (await runCapture("/usr/bin/systemctl", [
         "show", "--property=MainPID", "--value", unit,
       ])).trim();
       if (!/^[1-9][0-9]*$/.test(pid)) {
@@ -1655,7 +1698,7 @@ async function restoreInterruptedActivation() {
   if (process.env.NOTIFY_SOCKET !== undefined) {
     const deadline = Date.now() + 60_000;
     for (;;) {
-      const active = (await runCapture("systemctl", [
+      const active = (await runCapture("/usr/bin/systemctl", [
         "show", "--property=ActiveState", "--value",
         "latex-renderer-image-manager.service",
       ])).trim();
@@ -1712,7 +1755,7 @@ async function monitorRuntimeRecovery() {
   if (state.securityDowngradePause && !activeOperationId && !quiescing && !activationRecoveryPending) {
     // Deployment enables the timer after starting the Runtime consumers.
     // A deployment preserving its Runtime holds the mutation lock until it ends.
-    const refreshEnabled = await runCapture("systemctl", [
+    const refreshEnabled = await runCapture("/usr/bin/systemctl", [
       "is-active", "--quiet", "latex-renderer-image-refresh.timer",
     ]).then(() => true, () => false);
     if (refreshEnabled) {
@@ -1815,7 +1858,7 @@ function activationCommitted(operationId, target) {
 async function activateRuntimeState(
   op, previousState, nextState, imageId, inventory, context, confirmActivation,
 ) {
-  await dockerCapture(["image", "inspect", imageId]);
+  await dockerCapture(["image", "inspect", requireImageReference(imageId)]);
   const oldEnv = await readFile(rendererEnv, "utf8");
   if (previousState.current && rendererImageFromEnv(oldEnv) !== previousState.current.runtimeImageId)
     throw new Error("Configured Runtime changed before activation");
@@ -2034,7 +2077,7 @@ async function rollback(op, overrideSecurityUpdate) {
   let inventory;
 
   if (seeded) {
-    await dockerLogged(op, ["image", "inspect", target.runtimeImageId]);
+    await dockerLogged(op, ["image", "inspect", requireImageReference(target.runtimeImageId)]);
     const engineCapabilities = await validateRuntime(op, target.runtimeImageId);
     imageId = target.runtimeImageId;
     inventory = await collectInventory(
@@ -2150,7 +2193,7 @@ async function cleanup(op, automatic = false) {
     ...new Set(
       (await dockerCapture(["image", "ls", "--all", "--no-trunc", "--quiet"]))
         .split(/\r?\n/)
-        .filter(Boolean),
+        .filter((id) => /^sha256:[a-f0-9]{64}$/.test(id)),
     ),
   ];
   let removed = 0;
@@ -2376,7 +2419,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
       await gateReplacement(op, source, base, replacementMode({ overrideSecurityUpdate, rebuildActiveBase: true }));
       if (current.baseRef !== `${baseRepository}@${current.baseDigest}`)
         throw new Error("Active Base is unavailable for a verified Runtime build");
-      await dockerLogged(op, ["pull", current.baseRef]);
+      await dockerLogged(op, ["pull", requireImageReference(current.baseRef)]);
       base = await resolveManagedBase(current.baseImageId, recordedBase(current));
       if (base.localMissing) throw new Error("Managed Base does not match the reconciliation target");
     }
@@ -2665,6 +2708,8 @@ function securityEvidence(op, base, fromDigest, fixes, previous, inherited) {
 }
 
 async function inspectBaseIndex(imageId) {
+  if (!/^sha256:[a-f0-9]{64}$/.test(imageId))
+    throw new Error("Invalid immutable Base image ID");
   const output = await withContainerEngine(() => runCapture("/usr/bin/curl", [
     "--disable", "--silent", "--show-error", "--fail", "--noproxy", "*",
     "--unix-socket", join(runtimeDir, "docker.sock"),
@@ -3346,12 +3391,16 @@ async function languageCatalog() {
   if (languageCache && Date.now() - languageCache.createdAt < 15 * 60_000)
     return languageCache.items;
   const snapshot = await resolveSnapshot("latest");
-  const work = await mkdtemp(join(tmpdir(), "texlive-languages-"));
+  const work = await mkdtemp(join(requireAbsolutePath(tmpdir()), "texlive-languages-"));
   const compressed = join(work, "tlpdb.xz");
   try {
     const catalogUrl = `${snapshot.repository}/tlpkg/texlive.tlpdb.xz`;
     const curlMaxTimeSeconds = Math.max(5, Math.ceil(fetchTimeoutMs / 1000));
-    await runCapture("curl", [
+    await runCapture("/usr/bin/curl", [
+      "--disable",
+      "--proto", "=http,https",
+      "--proto-redir", "=http,https",
+      "--globoff",
       "--fail",
       "--location",
       "--retry",
@@ -3366,6 +3415,7 @@ async function languageCatalog() {
       "--show-error",
       "--output",
       compressed,
+      "--",
       catalogUrl,
     ]);
     const handle = await open(compressed, "r");
@@ -3383,7 +3433,7 @@ async function languageCatalog() {
     } finally {
       await handle.close();
     }
-    const text = await runCapture("xz", ["-dc", compressed]);
+    const text = await runCapture("/usr/bin/xz", ["-dc", "--", compressed]);
     const items = [];
     let current = null;
     for (const line of text.split(/\r?\n/)) {

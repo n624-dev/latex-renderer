@@ -383,7 +383,7 @@ export async function runGhcrRetention({
         signal: globalThis.AbortSignal.timeout(requestTimeoutMs),
       }),
       verify(args) {
-        const result = spawnImpl("gh", args, {
+        const result = spawnImpl("/usr/bin/gh", args, {
           env: { ...env, GH_TOKEN: token },
           encoding: "utf8",
           timeout: requestTimeoutMs,
@@ -513,7 +513,7 @@ export async function runGhcrRetention({
       if (readManifestImpl) manifest = await readManifestImpl(version.name);
       else {
         const result = spawnImpl(
-          "docker",
+          "/usr/bin/docker",
           [
             "buildx",
             "imagetools",

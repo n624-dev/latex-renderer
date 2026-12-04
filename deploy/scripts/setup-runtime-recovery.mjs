@@ -1,9 +1,30 @@
 import { execFileSync } from "node:child_process";
-import { URL } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { isMainModule } from "./is-main-module.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
 
+function validateRecoveryRequest(mode, action, image) {
+  if (!["classic", "compact"].includes(mode) ||
+      (action === "restore" ? image !== undefined :
+        !["confirm", "replace"].includes(action) ||
+        typeof image !== "string" || !/^sha256:[a-f0-9]{64}$/.test(image)))
+    throw new Error("Invalid privileged Runtime recovery request");
+}
+
+/**
+ * @param {string} release
+ * @param {number} workerUid
+ * @param {string} mode
+ * @param {string} action
+ * @param {string} [image]
+ * @returns {string[]}
+ */
 export function setupRuntimeRecoveryArgs(release, workerUid, mode, action, image) {
+  validateRecoveryRequest(mode, action, image);
+  if (typeof release !== "string" ||
+      !/^\/opt\/latex-renderer\/(?:current|releases\/[A-Za-z0-9][A-Za-z0-9._-]*)$/.test(release) ||
+      !Number.isSafeInteger(workerUid) || workerUid < 1 || workerUid >= 2 ** 32 - 1)
+    throw new Error("Invalid Runtime recovery release or worker UID");
   const userManager = `user@${workerUid}.service`;
   return [
     "--pipe", "--wait", "--collect", "--quiet", "--service-type=exec",
@@ -45,6 +66,7 @@ export function setupRuntimeRecoveryArgs(release, workerUid, mode, action, image
 export async function recoverSetupRuntime(mode, action, image, {
   exec = execFileSync, withEngine = withScopedContainerEngine,
 } = {}) {
+  validateRecoveryRequest(mode, action, image);
   // The parent validates the journal's runtime mode. Before renderer.env
   // exists, compact recovery must supply both required activation settings.
   const values = {
@@ -52,6 +74,7 @@ export async function recoverSetupRuntime(mode, action, image, {
     ...(mode === "compact" ? { HTTP_IDLE_ENABLED: "true", WORKER_IDLE_ENABLED: "true" } : {}),
   };
   const run = (command, args) => exec(command, args, {
+    shell: false,
     stdio: ["ignore", "inherit", "inherit"],
     env: {
       PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8", NODE_USE_SYSTEM_CA: "1",
@@ -59,20 +82,18 @@ export async function recoverSetupRuntime(mode, action, image, {
     },
   });
   await withEngine(() => {
-    run("/bin/sh", [new URL("./wait-rootless-docker.sh", import.meta.url).pathname]);
+    run("/bin/sh", [fileURLToPath(new URL("./wait-rootless-docker.sh", import.meta.url))]);
     if (action === "replace")
-      run("/usr/local/bin/node", [new URL("./image-manager.mjs", import.meta.url).pathname, "--prepare-initial-runtime", image]);
+      run("/usr/local/bin/node", [fileURLToPath(new URL("./image-manager.mjs", import.meta.url)), "--prepare-initial-runtime", image]);
     else
-      run("/bin/sh", [new URL("./restore-managed-runtime.sh", import.meta.url).pathname,
+      run("/bin/sh", [fileURLToPath(new URL("./restore-managed-runtime.sh", import.meta.url)),
         ...(action === "restore" ? ["--cold"] : ["--confirm-initial-image", image])]);
   }, values);
 }
 
 if (isMainModule(import.meta.url)) {
   const [mode, action, image, extra] = process.argv.slice(2);
-  if (process.geteuid?.() !== 0 || !["classic", "compact"].includes(mode) || extra !== undefined ||
-      (action === "restore" ? image !== undefined :
-        !["confirm", "replace"].includes(action) || !/^sha256:[a-f0-9]{64}$/.test(image ?? "")))
+  if (process.geteuid?.() !== 0 || extra !== undefined)
     throw new Error("Invalid privileged Runtime recovery request");
   try {
     await recoverSetupRuntime(mode, action, image);

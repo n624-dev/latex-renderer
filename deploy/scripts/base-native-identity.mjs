@@ -142,39 +142,110 @@ export async function resolveBaseIdentity(imageId, saved, platform, {
   return finish(native, imageId === native.config ? "config" : imageId === native.manifest ? "manifest" : "index");
 }
 
-export async function readLocalBaseMetadata(ref, digests, { env, timeoutMs }) {
-  // Containerd-backed Docker exports the original OCI blobs, including on
-  // engines without platform-specific inspect. Stream past layers and only
-  // return the requested, hash-verified metadata. Extract no files.
-  const exported = await runCapture("/bin/bash", [
-    "-o", "pipefail", "-c",
-    `docker image save "$1" | tar --extract --file=- --wildcards --to-command '
-      case " $BASE_METADATA_BLOBS " in
-        *" $TAR_FILENAME "*)
-          [ "$TAR_SIZE" -le 2097152 ] || exit 1
-          printf "%s " "$TAR_FILENAME"
-          base64 -w0 && printf "\\n"
-          ;;
-      esac
-    ' -- "blobs/sha256/*"`,
-    "verify-base", ref,
-  ], {
+// Docker exports OCI blobs as regular tar entries. Read their fixed headers
+// and skip layer bodies without buffering them or extracting anything to disk.
+const tarBlockSize = 512;
+const maxMetadataBytes = 2 * 1024 * 1024;
+
+function tarEntrySize(header, override) {
+  const field = header.subarray(124, 136);
+  const octal = field.toString("latin1").split("\0", 1)[0].trim();
+  let size = /^[0-7]+$/.test(octal) ? Number.parseInt(octal, 8) : NaN;
+  if (override !== undefined) size = /^\d+$/.test(override) ? Number(override) : NaN;
+  else if (field.readUInt32BE(0) === 0x80000000) size = Number(field.readBigUInt64BE(4));
+  if (!Number.isSafeInteger(size) || size > Number.MAX_SAFE_INTEGER - tarBlockSize)
+    throw new Error("Invalid Base archive entry size");
+  return size;
+}
+
+function paxAttributes(bytes) {
+  const attributes = new Map();
+  for (let offset = 0; offset < bytes.length;) {
+    const space = bytes.indexOf(32, offset);
+    if (space === -1) throw new Error("Invalid Base archive PAX header");
+    const length = Number(bytes.toString("latin1", offset, space));
+    const end = offset + length;
+    if (!Number.isSafeInteger(length) || end <= space + 1 || end > bytes.length || bytes[end - 1] !== 10)
+      throw new Error("Invalid Base archive PAX record");
+    const record = bytes.toString("utf8", space + 1, end - 1);
+    const equals = record.indexOf("=");
+    if (equals < 1) throw new Error("Invalid Base archive PAX attribute");
+    attributes.set(record.slice(0, equals), record.slice(equals + 1));
+    offset = end;
+  }
+  return attributes;
+}
+
+export async function readLocalBaseMetadata(imageId, digests, { env, timeoutMs }) {
+  if (typeof imageId !== "string" || !digestPattern.test(imageId) ||
+      !Array.isArray(digests) || !digests.every((digest) => typeof digest === "string" && digestPattern.test(digest)))
+    throw new Error("Invalid immutable Base metadata request");
+  const requested = new Map(digests.map((digest) => [`blobs/sha256/${digest.slice(7)}`, digest]));
+  const metadata = new Map();
+  const header = Buffer.alloc(tarBlockSize);
+  let headerBytes = 0;
+  let remaining = 0;
+  let selected;
+  let pax;
+  let ended = false;
+
+  await runCapture("/usr/bin/docker", ["image", "save", "--", imageId], {
     timeoutMs,
-    // Killing Bash alone leaves both the producer and extractor running.
-    killProcessGroup: true,
-    env: {
-      ...env,
-      TAR_OPTIONS: "",
-      BASE_METADATA_BLOBS: digests.map((digest) => `blobs/sha256/${digest.slice(7)}`).join(" "),
+    env,
+    onStdout(chunk) {
+      let offset = 0;
+      while (offset < chunk.length && !ended) {
+        if (remaining) {
+          const length = Math.min(remaining, chunk.length - offset);
+          if (selected) {
+            selected.written += chunk.copy(selected.bytes, selected.written, offset, offset + length);
+          }
+          remaining -= length;
+          offset += length;
+          if (selected && remaining === 0) {
+            if (selected.pax) pax = paxAttributes(selected.bytes);
+            else {
+              const actual = `sha256:${createHash("sha256").update(selected.bytes).digest("hex")}`;
+              if (actual === selected.digest) metadata.set(actual, selected.bytes);
+            }
+            selected = undefined;
+          }
+          continue;
+        }
+
+        const length = Math.min(tarBlockSize - headerBytes, chunk.length - offset);
+        headerBytes += chunk.copy(header, headerBytes, offset, offset + length);
+        offset += length;
+        if (headerBytes < tarBlockSize) continue;
+        headerBytes = 0;
+        if (header.every((byte) => byte === 0)) {
+          ended = true;
+          continue;
+        }
+
+        const extended = header[156] === 120; // PAX attributes for the next entry
+        const size = tarEntrySize(header, extended ? undefined : pax?.get("size"));
+        remaining = Math.ceil(size / tarBlockSize) * tarBlockSize;
+        if (extended) {
+          if (size > 64 * 1024) throw new Error("Base archive PAX header exceeds the size limit");
+          pax = undefined;
+          if (size) selected = { pax: true, bytes: Buffer.alloc(size), written: 0 };
+          continue;
+        }
+        const prefix = header.toString("latin1", 257, 263) === "ustar\0"
+          ? header.toString("utf8", 345, 500).split("\0", 1)[0] : "";
+        const member = header.toString("utf8", 0, 100).split("\0", 1)[0];
+        const name = pax?.get("path") ?? (prefix ? `${prefix}/${member}` : member);
+        pax = undefined;
+        const digest = requested.get(name);
+        if (digest && (header[156] === 0 || header[156] === 48)) {
+          if (size > maxMetadataBytes) throw new Error("Base metadata blob exceeds the size limit");
+          if (size) selected = { digest, bytes: Buffer.alloc(size), written: 0 };
+          else if (digest === `sha256:${createHash("sha256").digest("hex")}`) metadata.set(digest, Buffer.alloc(0));
+        }
+      }
     },
   });
-  const metadata = new Map();
-  for (const record of exported.trimEnd().split("\n")) {
-    const [path, encoded] = record.split(" ");
-    const bytes = Buffer.from(encoded ?? "", "base64");
-    const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-    if (digests.includes(digest) && path === `blobs/sha256/${digest.slice(7)}`)
-      metadata.set(digest, bytes);
-  }
+  if (!ended) throw new Error("Truncated Base image archive");
   return metadata;
 }

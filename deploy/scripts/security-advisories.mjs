@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { baseDigestIdentities } from "./ghcr-base-publication.mjs";
 
@@ -362,6 +362,8 @@ export async function verifyAdvisoryEnvelope(contents, directory, verify, { allo
   );
   const catalog = parseAdvisoryCatalog(payload);
   requireValid(catalog.version === 2 || allowLegacy, "Advisory catalog is missing its reviewed source commit");
+  requireValid(typeof directory === "string" && directory.startsWith("/") && resolve(directory) === directory,
+    "Advisory verification requires an absolute staging root");
   const stage = await mkdtemp(join(directory, "advisories-"));
   try {
     const artifact = join(stage, "catalog.json");

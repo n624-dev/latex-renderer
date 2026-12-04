@@ -135,7 +135,7 @@ it("uses one policy on initial install and upgrades, before changing current", a
     "deploy/scripts/install-manager-tmpfiles.mjs",
     "utf8",
   );
-  expect(implementation).toContain('["--create", path]');
+  expect(implementation).toContain('"/usr/bin/systemd-tmpfiles", ["--create", "--", path]');
   expect(implementation).toContain(
     "process.getuid() !== 0",
   );
