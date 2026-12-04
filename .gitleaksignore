@@ -5,3 +5,5 @@ c97864181501dc212dcd68ecc60829332d4993ef:tests/tex-environment-contract.test.ts:
 # Exact finding fingerprints only: do not exclude this file or JWT rules.
 882635718292436f705303edc817a510ee0ee2ba:tests/published-release.test.ts:generic-api-key:19
 882635718292436f705303edc817a510ee0ee2ba:tests/published-release.test.ts:jwt:20
+# Synthetic idempotency key in a Remote MCP test; no real credential.
+32247c391c616f926821818d65ef157e5f325227:tests/remote-mcp.test.ts:generic-api-key:580
