@@ -372,71 +372,70 @@ describe("scheduled cleanup", () => {
     }
   });
 
-  it("reconciles premature schema-44 deletion claims and retries against storage", async () => {
-    const { db, now, addSource, run } = await cleanupBacklogFixture(1, 44);
+  it("preserves schema-32 administrator deletions with pruned audits and restores known automatic claims", async () => {
+    const { db, now, addSource, run } = await cleanupBacklogFixture(1, 32);
     const hour = 3_600_000;
     const claimAt = new Date(now).toISOString();
-    const deadline = now + 24 * hour;
-    const expiresAt = new Date(deadline).toISOString();
+    const cleanupAt = new Date(now + hour).toISOString();
+    const expiresAt = new Date(now + 24 * hour).toISOString();
     const archive = sourceLimitZip(1);
     const digest = createHash("sha256").update(archive).digest("hex");
     try {
-      const [interrupted, retry, missing, corrupt, explicit, failed] = await Promise.all([
-        addSource(1, expiresAt),
-        addSource(2, expiresAt),
-        addSource(3, expiresAt),
-        addSource(4, expiresAt),
-        addSource(5, expiresAt),
-        addSource(6, expiresAt),
-      ]);
-      const legacyClaim = db.raw.prepare(
-        `UPDATE sources SET status=?,deletion_status=?,deletion_attempts=1,
-         size=?,sha256=?,uploaded_at=?,updated_at=?,render_retained_until=?
-         WHERE id=?`,
+      const pruned = await addSource(1, expiresAt);
+      const audited = await addSource(2, expiresAt);
+      const pending = await addSource(3, expiresAt);
+      const automatic = await addSource(4, expiresAt);
+      const requestDeletion = db.raw.prepare(
+        `UPDATE sources SET status='deleting',deletion_status='pending',
+         size=?,sha256=?,uploaded_at=?,updated_at=? WHERE id=?`,
       );
-      for (const source of [interrupted, retry, missing, corrupt, explicit, failed]) {
-        const claimed = source === interrupted || source === missing;
-        legacyClaim.run(claimed ? "deleting" : "expired", claimed ? "deleting" : "retry",
-          archive.length, digest, claimAt, claimAt, claimAt, source.id);
-        await writeFile(source.path, source === corrupt ? Buffer.alloc(archive.length) : archive);
+      for (const source of [pruned, audited, pending]) {
+        await writeFile(source.path, archive);
+        db.transaction(() => {
+          requestDeletion.run(archive.length, digest, claimAt, claimAt, source.id);
+          db.audit({
+            actorType: "user", actorId: "user", action: "admin.source.deleted",
+            targetType: "source", targetId: source.id, result: "requested",
+          });
+        });
       }
-      db.raw.prepare("UPDATE sources SET deletion_status='failed',deletion_attempts=10 WHERE id=?")
-        .run(failed.id);
-      await rm(missing.path);
-      db.audit({
-        actorType: "user", actorId: "user", action: "admin.source.deleted",
-        targetType: "source", targetId: explicit.id, result: "requested",
-      });
+      db.raw.prepare(`UPDATE sources SET deletion_status='deleting',deletion_attempts=1
+        WHERE id IN (?,?)`).run(pruned.id, audited.id);
+      expect(db.raw.prepare("DELETE FROM audit_logs WHERE target_id IN (?,?)")
+        .run(pruned.id, pending.id).changes).toBe(2);
+
       db.migrate();
       expect(db.raw.prepare("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get())
         .toEqual({ version: 45 });
-      expect(db.sources.get(interrupted.id)).toMatchObject({
-        status: "expired", deletion_status: "retry", deletion_origin: "automatic",
+      expect(db.sources.get(pruned.id)).toMatchObject({
+        status: "deleting", deletion_status: "deleting", deletion_origin: "unknown",
       });
-      expect(await run({ clock: now + hour })).toMatchObject({ sourcesDeleted: 2, itemFailureCount: 2 });
-      for (const source of [interrupted, retry, failed]) {
-        expect(db.sources.getOwnedReady(source.id, "user", new Date(now + hour).toISOString()))
-          .toMatchObject({
-            expires_at: expiresAt, render_retained_until: expiresAt,
-            deletion_status: "retained", deletion_origin: null, deletion_attempts: 0,
-          });
-        await expect(readFile(source.path)).resolves.toEqual(archive);
-      }
-      for (const source of [missing, corrupt]) {
-        expect(db.sources.get(source.id)).toMatchObject({
-          status: "expired", deletion_status: "retry", deletion_origin: "automatic",
-          deletion_next_attempt_at: expiresAt,
-        });
-      }
-      expect(db.sources.get(explicit.id)).toMatchObject({ status: "deleted", deletion_origin: "explicit" });
-      await expect(stat(explicit.path)).rejects.toMatchObject({ code: "ENOENT" });
-      expect((await stat(corrupt.path)).size).toBe(archive.length);
-      expect(await run({ clock: deadline - 1 })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
-      expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 5, itemFailureCount: 0 });
-      for (const source of [interrupted, retry, missing, corrupt, failed]) {
-        expect(db.sources.get(source.id)).toMatchObject({ status: "deleted", deletion_origin: "automatic" });
+      await writeFile(automatic.path, archive);
+      db.raw.prepare(`UPDATE sources SET status='deleting',deletion_status='deleting',
+        deletion_origin='automatic',size=?,sha256=?,uploaded_at=? WHERE id=?`)
+        .run(archive.length, digest, claimAt, automatic.id);
+
+      // Hold deletion during recovery so an intact archive could expose a mistaken restore.
+      db.raw.prepare("INSERT INTO source_download_leases VALUES ('lease',?,?)").run(pruned.id, cleanupAt);
+      expect(await run({ clock: now })).toMatchObject({ sourcesDeleted: 3, itemFailureCount: 0 });
+      expect(db.sources.getOwnedReady(automatic.id, "user", claimAt)).toMatchObject({
+        status: "ready", deletion_status: "retained", deletion_origin: null,
+      });
+      await expect(readFile(automatic.path)).resolves.toEqual(archive);
+      expect(db.sources.getOwnedReady(pruned.id, "user", claimAt)).toBeUndefined();
+      expect(db.sources.get(pruned.id)).toMatchObject({
+        status: "deleting", deletion_status: "deleting", deletion_origin: "unknown",
+      });
+      await expect(readFile(pruned.path)).resolves.toEqual(archive);
+      for (const source of [audited, pending]) {
+        expect(db.sources.get(source.id)).toMatchObject({ status: "deleted", deletion_origin: "explicit" });
         await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
       }
+
+      expect(await run({ clock: now + hour })).toMatchObject({ sourcesDeleted: 1, itemFailureCount: 0 });
+      expect(db.sources.getOwnedReady(pruned.id, "user", cleanupAt)).toBeUndefined();
+      expect(db.sources.get(pruned.id)).toMatchObject({ status: "deleted", deletion_origin: "unknown" });
+      await expect(stat(pruned.path)).rejects.toMatchObject({ code: "ENOENT" });
       expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       db.close();

@@ -331,15 +331,18 @@ that precede the original expiry. Job cleanup preserves the stored Source
 deadline when the last Job reference disappears.
 
 Supported upgrades start from released versions (schema 32 in v1.7.2).
-The repair of in-flight deletions does not cover development databases that
-ran pre-release schemas.
 
-Migration 045 classifies in-flight deletions. Pending administrator requests
-and requests with a matching audit record retain their explicit override.
-Other claims and retries honor the effective deadline. The upgraded cleanup
-verifies the recorded size and SHA-256 of each archive requeued by the
-migration before making it ready again. A missing or invalid archive stays
-unavailable and is eligible for cleanup at the effective deadline.
+Migration 045 adds `sources.deletion_origin`. Pending administrator requests
+and deletions with a matching audit record are `explicit`. Other legacy claims
+and retries are `unknown` because their audit records may have been pruned.
+Both origins stay unavailable and are eligible for cleanup before the Source
+deadline once references, leases, and any scheduled retry allow deletion, as
+with administrator requests in v1.7.2. Cleanup records new expiry-driven
+claims as `automatic`. Only an `automatic` claim can return to `ready`, and
+only before the effective deadline after cleanup verifies the archive's size
+and SHA-256. A missing or invalid archive stays unavailable and is eligible
+for cleanup at the effective deadline. A `NULL` value means the origin was
+never recorded.
 
 After the backup, restore test and migration preflight, stop the cleanup timer
 and any active cleanup service before deploying the application and cleanup

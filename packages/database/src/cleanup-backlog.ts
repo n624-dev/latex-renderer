@@ -32,22 +32,24 @@ export const auxiliaryCleanupEligibleSql = `
   AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
 
 const retainedSourceSql = `s.deletion_status='retained' AND s.status IN ('ready','expired')`;
+// Keep the legacy deletion timing for claims that may have been requested by an administrator.
+const sourceDeletionOverridesDeadlineSql = `s.deletion_origin IN ('explicit','unknown')`;
 // Older cleanup runs may have scheduled an archive recheck on a retained Source.
 const sourceDeletionRetryAtSql = `CASE WHEN ${retainedSourceSql}
-  AND s.deletion_origin IS NOT 'explicit' THEN NULL ELSE s.deletion_next_attempt_at END`;
+  AND COALESCE(s.deletion_origin,'automatic')='automatic' THEN NULL ELSE s.deletion_next_attempt_at END`;
 
 export const sourceCleanupEligibleSql = `(
   (${retainedSourceSql})
   OR (s.status='deleting' AND s.deletion_status IN ('retained','pending','deleting'))
   OR s.deletion_status IN ('pending','deleting','retry')
-) AND (s.deletion_origin='explicit' OR ${sourceExpirySql("s")}<=:now)
+) AND (${sourceDeletionOverridesDeadlineSql} OR ${sourceExpirySql("s")}<=:now)
   AND COALESCE(${sourceDeletionRetryAtSql},:now)<=:now
   AND ${sourceReferenceCountSql("s")}=0 AND ${noSourceDownloadLeaseSql("s", ":now")}`;
 
 export const sourceCleanupEligibleAtSql = `CASE
+  WHEN ${sourceDeletionOverridesDeadlineSql} THEN COALESCE(s.deletion_next_attempt_at,s.updated_at)
   WHEN s.deletion_status='retained' AND s.status<>'deleting'
     THEN MAX(${sourceExpirySql("s")},COALESCE(${sourceDeletionRetryAtSql},${sourceExpirySql("s")}))
-  WHEN s.deletion_origin='explicit' THEN COALESCE(s.deletion_next_attempt_at,s.updated_at)
   ELSE MAX(${sourceExpirySql("s")},COALESCE(s.deletion_next_attempt_at,s.updated_at))
 END`;
 

@@ -42,7 +42,7 @@ export interface SourceRow {
   upload_lease_expires_at: string | null;
   deletion_status:
     "retained" | "pending" | "deleting" | "retry" | "failed" | "deleted";
-  deletion_origin: "automatic" | "explicit" | null;
+  deletion_origin: "automatic" | "explicit" | "unknown" | null;
   deletion_attempts: number;
   deletion_error: string | null;
   deletion_next_attempt_at: string | null;

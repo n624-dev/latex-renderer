@@ -438,9 +438,8 @@ for await (const { id } of cleanupCandidates(() =>
   }
 }
 
-// Migration 045 can extend the deadline of an already claimed Source.
-// Claims are fenced by the repaired deadline while the archive is verified.
-const prematureSourceDeletionSql = `s.deletion_origin IS NOT 'explicit'
+// Only a recorded automatic claim can be reversed before the deadline.
+const prematureSourceDeletionSql = `s.deletion_origin='automatic'
   AND (s.status='deleting'
     OR (s.status='expired' AND s.deletion_status IN ('pending','deleting','retry')))
   AND ${sourceExpirySql("s")}>:now
@@ -454,7 +453,7 @@ const finishSourceRecovery = db.prepare(
   `UPDATE sources AS s SET
      status=CASE :state WHEN 'valid' THEN 'ready' WHEN 'invalid' THEN 'expired' ELSE status END,
      deletion_status=CASE :state WHEN 'valid' THEN 'retained' WHEN 'invalid' THEN 'retry' ELSE deletion_status END,
-     deletion_origin=CASE :state WHEN 'valid' THEN NULL WHEN 'invalid' THEN 'automatic' ELSE deletion_origin END,
+     deletion_origin=CASE WHEN :state='valid' THEN NULL ELSE deletion_origin END,
      deletion_attempts=CASE WHEN :state='retry' THEN deletion_attempts ELSE 0 END,
      deletion_error=:error,updated_at=:now,
      deletion_next_attempt_at=CASE WHEN :state='invalid' THEN ${sourceExpirySql("s")} ELSE :nextAttempt END
