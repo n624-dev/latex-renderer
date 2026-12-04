@@ -865,7 +865,6 @@ it("blocks cleanup while a response is open, rejects expired starts and releases
   await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
   vi.useRealTimers();
   orphan(f, id);
-  expect(f.database.sources.markDeleting(id, new Date().toISOString())).toBe(1);
   await cleanup();
   const deleted = await request(f, url);
   expect(deleted.status).toBe(410);

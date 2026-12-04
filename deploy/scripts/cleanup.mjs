@@ -445,10 +445,9 @@ const prematureSourceDeletionSql = `s.deletion_origin IS NOT 'explicit'
     OR (s.status='expired' AND s.deletion_status IN ('pending','deleting','retry')))
   AND ${sourceExpirySql("s")}>:now
   AND (s.deletion_next_attempt_at IS NULL OR s.deletion_next_attempt_at<=:now)`;
-const sourceVerificationFields = `s.id,s.storage_key,s.size,s.sha256,s.uploaded_at,s.updated_at,
-  s.deletion_attempts,s.deletion_error,s.deletion_next_attempt_at,${sourceExpirySql("s")} AS deadline`;
 const selectSourceRecoveryBatch = db.prepare(
-  `SELECT ${sourceVerificationFields}
+  `SELECT s.id,s.storage_key,s.size,s.sha256,s.uploaded_at,s.updated_at,
+     s.deletion_attempts,s.deletion_error,s.deletion_next_attempt_at,${sourceExpirySql("s")} AS deadline
    FROM sources s WHERE ${prematureSourceDeletionSql} ORDER BY s.updated_at,s.id LIMIT ?`,
 );
 const finishSourceRecovery = db.prepare(
@@ -505,7 +504,7 @@ const selectSourceBatch = db.prepare(
        ) AS owner_position
      FROM eligible
    )
-   SELECT ${sourceVerificationFields},s.status,s.deletion_status,s.deletion_origin
+   SELECT s.id,s.storage_key,s.deletion_attempts,s.deletion_origin
    FROM ranked JOIN sources s ON s.id=ranked.id
    ORDER BY owner_position,eligible_at,s.id LIMIT :batchSize`,
 );
@@ -518,8 +517,8 @@ const claimSources = db.prepare(
 );
 const claimedSourceSql = `id=:id AND status='deleting' AND deletion_status='deleting'
   AND deletion_attempts=:claimAttempt AND updated_at=:claimedAt`;
-const releaseSourceClaim = db.prepare(
-  `UPDATE sources SET status=:status,deletion_status=:deletionStatus,deletion_origin=:origin,
+const recordSourceDeletionFailure = db.prepare(
+  `UPDATE sources SET status='expired',deletion_status=:deletionStatus,deletion_origin=:origin,
      deletion_attempts=:attempts,deletion_error=:error,deletion_next_attempt_at=:nextAttempt,updated_at=:now
    WHERE ${claimedSourceSql}`,
 );
@@ -532,34 +531,6 @@ for await (const source of cleanupCandidates(claimSourceBatch)) {
   sourcesProcessed += 1;
   const { id, storage_key: storageKey, deletion_attempts: attempts, claimedAt } = source;
   const claim = { id, claimedAt, claimAttempt: attempts + 1 };
-  if (source.deletion_origin !== "explicit") {
-    const { state, error } = await inspectSourceArchive(source);
-    if (state !== "invalid") {
-      const checkedAt = Date.now();
-      const ready = state === "valid" && (source.uploaded_at !== null || source.status === "ready");
-      try {
-        const result = releaseSourceClaim.run({
-          ...claim,
-          status: ready ? "ready" : source.status,
-          deletionStatus: ready ? "retained" : source.deletion_status,
-          origin: ready ? null : source.deletion_origin,
-          attempts: ready ? 0 : attempts,
-          error,
-          now: new Date(checkedAt).toISOString(),
-          nextAttempt: state === "retry"
-            ? sourceVerificationRetryAt(source.deletion_error, source.deletion_next_attempt_at,
-              source.updated_at, checkedAt)
-            // Avoid hashing a verified, expired archive every hourly pass.
-            : new Date(checkedAt + 86_400_000).toISOString(),
-        });
-        if (result.changes === 1) sourceCleanupMadeProgress = true;
-      } catch (failure) {
-        recordFailure("source-release-claim", id, failure);
-      }
-      if (error !== null) recordFailure("source-archive-verification", id, error);
-      continue;
-    }
-  }
   try {
     assertSafeSourceStorageKey(storageKey);
     // Fence ownership and references across removal. The status is visible
@@ -583,8 +554,8 @@ for await (const source of cleanupCandidates(claimSourceBatch)) {
     if (db.isTransaction) db.exec("ROLLBACK");
     try {
       const retry = claim.claimAttempt < maxCleanupAttempts;
-      const result = releaseSourceClaim.run({
-        ...claim, status: "expired", deletionStatus: retry ? "retry" : "failed",
+      const result = recordSourceDeletionFailure.run({
+        ...claim, deletionStatus: retry ? "retry" : "failed",
         origin: source.deletion_origin ?? "automatic", attempts: claim.claimAttempt,
         error: errorMessage(error), nextAttempt: retry ? nextRetry(claim.claimAttempt) : null,
         now: new Date().toISOString(),
@@ -877,7 +848,7 @@ function assertSafeSourceStorageKey(storageKey) {
     throw new Error("Unsafe source storage key");
 }
 
-function sourceVerificationRetryAt(previousError, previousRetryAt, previousCheckAt, checkedAt, deadline = Infinity) {
+function sourceVerificationRetryAt(previousError, previousRetryAt, previousCheckAt, checkedAt, deadline) {
   // Reuse the previous scheduled delay so verification failures do not spend
   // the retry budget for file removal.
   const previousDelay = previousError && previousRetryAt

@@ -263,7 +263,9 @@ describe("renderer transient workspace cleanup", () => {
         },
       });
     const past = new Date(Date.now() - 25 * 3_600_000).toISOString();
-    expect(database.sources.markDeleting(source.id, new Date().toISOString())).toBe(1);
+    database.raw
+      .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+      .run(past, source.id);
     cleanup();
     expect(database.sources.get(source.id)?.status).toBe("deleted");
     await expect(stat(sourcePath)).rejects.toMatchObject({ code: "ENOENT" });

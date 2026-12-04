@@ -444,8 +444,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           fixture,
           `
           UPDATE projects SET deleted_at='2025-01-01';
-          UPDATE sources SET status='deleting',deletion_status='pending',deletion_origin='explicit'
-          WHERE id='${fixture.sourceId}';
+          UPDATE sources SET expires_at='2025-01-01';
         `,
         );
         runCleanup(fixture, coordination);
@@ -516,8 +515,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         updateDatabase(
           fixture,
           `UPDATE projects SET deleted_at='2025-01-01';
-           UPDATE sources SET status='deleting',deletion_status='pending',deletion_origin='explicit'
-           WHERE id IN ('${firstOnly}','${fixture.sourceId}');`,
+           UPDATE sources SET expires_at='2025-01-01';`,
         );
         runCleanup(fixture, coordination);
         expect(existsSync(firstOnlyPath)).toBe(true);
@@ -1903,7 +1901,6 @@ setTimeout(() => process.exit(1), 15_000);
         expect(live.jobs.storageBreakdownForUser(owner, true).sourceBytes).toBe(
           2 * sourceBytes.length,
         );
-        expect(live.sources.markDeleting(historicalSource, new Date().toISOString())).toBe(1);
         expect(runCleanup(fixture, coordination)).toMatchObject({
           result: "success",
           deletedProjectsScrubbed: 1,

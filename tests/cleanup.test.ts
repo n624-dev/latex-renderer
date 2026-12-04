@@ -302,6 +302,47 @@ describe("scheduled cleanup", () => {
     }
   });
 
+  it.each([false, true])(
+    "deletes a valid unreferenced Source after its effective deadline (archive recheck scheduled: %s)",
+    async (scheduledRecheck) => {
+      const { db, now, lastSource: source, run } = await cleanupBacklogFixture(1);
+      const hour = 3_600_000;
+      const deadline = now + hour;
+      const archive = sourceLimitZip(1);
+      try {
+        await writeFile(source.path, archive);
+        db.raw
+          .prepare("UPDATE sources SET size=?,sha256=?,uploaded_at=?,render_retained_until=? WHERE id=?")
+          .run(
+            archive.length,
+            createHash("sha256").update(archive).digest("hex"),
+            new Date(now - 48 * hour).toISOString(),
+            new Date(deadline).toISOString(),
+            source.id,
+          );
+
+        expect(await run({ clock: deadline - 1 })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
+        expect(db.sources.get(source.id)?.status).toBe("ready");
+        await expect(readFile(source.path)).resolves.toEqual(archive);
+
+        if (scheduledRecheck) {
+          db.raw.prepare("UPDATE sources SET updated_at=?,deletion_next_attempt_at=? WHERE id=?")
+            .run(new Date(deadline).toISOString(), new Date(deadline + 24 * hour).toISOString(), source.id);
+        }
+        expect(await run({
+          clock: deadline + 1,
+          sourceVerificationFailure: { id: source.id, code: "EIO" },
+        })).toMatchObject({ sourcesDeleted: 1, itemFailureCount: 0 });
+        expect(db.sources.get(source.id)).toMatchObject({
+          status: "deleted", deletion_status: "deleted", deletion_origin: "automatic",
+        });
+        await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
+      } finally {
+        db.close();
+      }
+    },
+  );
+
   it("keeps the original Source deadline after cleaning its last pre-041 Job", async () => {
     const { db, now, lastJob, lastSource, run } = await cleanupBacklogFixture(1, 40);
     const hour = 3_600_000;
@@ -391,14 +432,10 @@ describe("scheduled cleanup", () => {
       await expect(stat(explicit.path)).rejects.toMatchObject({ code: "ENOENT" });
       expect((await stat(corrupt.path)).size).toBe(archive.length);
       expect(await run({ clock: deadline - 1 })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
-      expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 2 });
-      for (const source of [missing, corrupt]) {
+      expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 5, itemFailureCount: 0 });
+      for (const source of [interrupted, retry, missing, corrupt, failed]) {
         expect(db.sources.get(source.id)).toMatchObject({ status: "deleted", deletion_origin: "automatic" });
         await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
-      }
-      for (const source of [interrupted, retry, failed]) {
-        expect(db.sources.get(source.id)).toMatchObject({ status: "ready", deletion_status: "retained" });
-        await expect(readFile(source.path)).resolves.toEqual(archive);
       }
       expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
@@ -439,7 +476,7 @@ describe("scheduled cleanup", () => {
     },
   );
 
-  it("backs off Source verification near the deadline and preserves the archive through deadline errors", async () => {
+  it("backs off transient Source verification failures until the effective deadline", async () => {
     const { db, now, addSource, run } = await cleanupBacklogFixture(1);
     const minute = 60_000;
     const at = (minutes: number) => new Date(now + minutes * minute).toISOString();
@@ -450,7 +487,7 @@ describe("scheduled cleanup", () => {
         deletion_origin='automatic',uploaded_at=?,sha256=? WHERE id=?`)
         .run(at(0), createHash("sha256").update("x").digest("hex"), source.id);
       const sourceVerificationFailure = { id: source.id, code: "EBUSY" };
-      for (const [checked, retry] of [[0, 5], [5, 15], [15, 30], [30, deadline], [deadline, 45]] as const) {
+      for (const [checked, retry] of [[0, 5], [5, 15], [15, 30], [30, deadline]] as const) {
         expect(await run({ clock: now + checked * minute, sourceVerificationFailure })).toMatchObject({
           sourcesDeleted: checked === 0 ? 1 : 0, itemFailureCount: 1,
         });
@@ -460,16 +497,19 @@ describe("scheduled cleanup", () => {
         });
         await expect(readFile(source.path, "utf8")).resolves.toBe("x");
       }
-      expect(await run({ clock: now + 45 * minute })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
-      expect(db.sources.get(source.id)).toMatchObject({ status: "ready", deletion_status: "retained" });
-      await expect(readFile(source.path, "utf8")).resolves.toBe("x");
+      expect(await run({ clock: now + deadline * minute - 1, sourceVerificationFailure }))
+        .toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
+      expect(await run({ clock: now + deadline * minute, sourceVerificationFailure }))
+        .toMatchObject({ sourcesDeleted: 1, itemFailureCount: 0 });
+      expect(db.sources.get(source.id)).toMatchObject({ status: "deleted", deletion_status: "deleted" });
+      await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       db.close();
     }
   });
 
   it.each(["missing", "size", "digest"])(
-    "rechecks a confirmed %s archive at the deadline before deleting it",
+    "keeps a confirmed %s archive expired until deletion at the deadline",
     async (invalid) => {
       const { db, now, addSource, run } = await cleanupBacklogFixture(1);
       const deadline = now + 3_600_000;
@@ -492,11 +532,11 @@ describe("scheduled cleanup", () => {
         }
         await writeFile(repaired.path, "x");
         expect(await run({ clock: deadline - 1 })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
-        expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 1, itemFailureCount: 0 });
-        expect(db.sources.get(repaired.id)).toMatchObject({ status: "ready", deletion_status: "retained" });
-        expect(db.sources.get(stillInvalid.id)).toMatchObject({ status: "deleted", deletion_status: "deleted" });
-        await expect(readFile(repaired.path, "utf8")).resolves.toBe("x");
-        await expect(stat(stillInvalid.path)).rejects.toMatchObject({ code: "ENOENT" });
+        expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 2, itemFailureCount: 0 });
+        for (const source of [repaired, stillInvalid]) {
+          expect(db.sources.get(source.id)).toMatchObject({ status: "deleted", deletion_status: "deleted" });
+          await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
+        }
       } finally {
         db.close();
       }
@@ -2462,7 +2502,7 @@ describe("scheduled cleanup", () => {
     }
   });
 
-  it("continues Source cleanup after an unsafe explicit deletion request", async () => {
+  it("continues Source cleanup after an unsafe permanent item error", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-renderer-source-retry-"));
     roots.push(root);
     const databasePath = join(root, "renderer.sqlite3"),
@@ -2496,7 +2536,6 @@ describe("scheduled cleanup", () => {
         )
         .run(timestamp, id);
     }
-    expect(db.sources.markDeleting(failedId, timestamp)).toBe(1);
     db.close();
     const validPath = join(storageRoot, "sources", deletedId, "source.zip");
     await mkdir(join(validPath, ".."), { recursive: true });

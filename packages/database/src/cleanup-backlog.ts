@@ -31,17 +31,22 @@ export const auxiliaryCleanupEligibleSql = `
   AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.artifact_id=a.id AND l.expires_at>:now)
   AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
 
+const retainedSourceSql = `s.deletion_status='retained' AND s.status IN ('ready','expired')`;
+// Older cleanup runs may have scheduled an archive recheck on a retained Source.
+const sourceDeletionRetryAtSql = `CASE WHEN ${retainedSourceSql}
+  AND s.deletion_origin IS NOT 'explicit' THEN NULL ELSE s.deletion_next_attempt_at END`;
+
 export const sourceCleanupEligibleSql = `(
-  (s.deletion_status='retained' AND s.status IN ('ready','expired'))
+  (${retainedSourceSql})
   OR (s.status='deleting' AND s.deletion_status IN ('retained','pending','deleting'))
   OR s.deletion_status IN ('pending','deleting','retry')
 ) AND (s.deletion_origin='explicit' OR ${sourceExpirySql("s")}<=:now)
-  AND (s.deletion_next_attempt_at IS NULL OR s.deletion_next_attempt_at<=:now)
+  AND COALESCE(${sourceDeletionRetryAtSql},:now)<=:now
   AND ${sourceReferenceCountSql("s")}=0 AND ${noSourceDownloadLeaseSql("s", ":now")}`;
 
 export const sourceCleanupEligibleAtSql = `CASE
   WHEN s.deletion_status='retained' AND s.status<>'deleting'
-    THEN MAX(${sourceExpirySql("s")},COALESCE(s.deletion_next_attempt_at,${sourceExpirySql("s")}))
+    THEN MAX(${sourceExpirySql("s")},COALESCE(${sourceDeletionRetryAtSql},${sourceExpirySql("s")}))
   WHEN s.deletion_origin='explicit' THEN COALESCE(s.deletion_next_attempt_at,s.updated_at)
   ELSE MAX(${sourceExpirySql("s")},COALESCE(s.deletion_next_attempt_at,s.updated_at))
 END`;
