@@ -39,6 +39,10 @@ Normal CI measures the five `check` phases separately and keeps the `validate`
 required-check name. It does not exchange build artifacts between jobs or use
 Actions caches. See [Actions efficiency](docs/actions-efficiency.md).
 
+The `mcpb-gate` required check runs on every pull request and merge queue group.
+It requires the macOS and Windows clean-install matrix when the diff touches
+MCPB paths. Every push to `main` runs the full matrix.
+
 On a fresh Linux test machine, use `playwright install --with-deps --only-shell chromium`
 to install OS dependencies (requires administrator privileges). Do not run this
 privileged setup on a production host without approval. CI installs the pinned
@@ -51,6 +55,21 @@ can point to a disposable directory so local browser downloads can be removed
 after testing without touching another tool's browser cache.
 
 Open a pull request against `main` and describe the user-visible behavior, security impact, and verification performed. Do not include generated archives or local `.env` files.
+
+## Secret scanning
+
+CI scans the commits introduced by a pull request and the combined diff that a
+squash merge would apply. Entries in `.gitleaksignore` are specific to the commit
+SHA in each finding's fingerprint. Since the squash commit SHA is unknown before
+merge, resolve PR false positives in a way that survives the squash. For example,
+replace a matching synthetic test value in the commit that introduced it, then
+rerun the scans before merging. Never add path or rule exclusions.
+
+Changes to `.github/workflows/**`, `deploy/ci/scan-pr-leaks.sh`, and `.gitleaks*`
+are security-control changes and require explicit review before merging. The PR
+scan takes its scanner and Gitleaks policy from the PR base revision. The
+introducing PR (#551) uses a checksum-pinned scanner because its base predates
+the script. Its Gitleaks configuration and ignore file still come from the base.
 
 ## License
 

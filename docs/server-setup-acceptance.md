@@ -117,7 +117,7 @@ or persistent Actions cache for this matrix.
 | File publication, interruption, ENOSPC and recovery      | Setup transaction tests and `tests/server-setup-host-boundary.test.ts`                                                    | Actual systemd/reboot and isolated ENOSPC procedure above                                                               |
 | Mobile application/Admin/login/setup                     | `tests/browser/` Chromium flows using shipped CSS                                                                         | Representative touch devices; Chromium viewport success is not physical-device acceptance                               |
 | Versioned update and recovery                            | Signed `server-release` workflow's legacy and installed E2E jobs, including real existing-settings cutover/Gateway checks | Exact published artifacts, installed app/Updater identity, authenticated complete outcome and actual post-update render |
-| Interactive clients                                      | MCPB Windows/macOS clean-install CI, client-core regressions                                                              | Actual desktop PDF/browser launch and custom installation/PATH handling                                                 |
+| Interactive clients                                      | `mcpb-gate` required check for MCPB Windows/macOS clean-install CI, client-core regressions                               | Actual desktop PDF/browser launch and custom installation/PATH handling                                                 |
 
 Do not close #51–#54 solely because fixture tests pass. Keep deployment and
 authentication dimensions separate: a successful Cloudflare update does not

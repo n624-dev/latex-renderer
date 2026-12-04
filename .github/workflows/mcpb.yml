@@ -2,64 +2,107 @@ name: mcpb
 
 on:
   pull_request:
-    paths:
-      - "apps/mcp-server/**"
-      - "packages/mcp-core/**"
-      - "packages/log-parser/**"
-      - "packages/client-core/**"
-      - "packages/api-client/**"
-      - "packages/setup-core/**"
-      - "packages/setup-web/**"
-      - "tests/artifact-transaction*"
-      - "tests/fixtures/artifact-transaction-child.mjs"
-      - "tests/client-audit-integration.test.ts"
-      - "tests/client-launcher-endpoints.test.ts"
-      - "tests/windows-setup-layout.test.ts"
-      - "tests/windows-credentials*.test.ts"
-      - "tests/setup-core.test.ts"
-      - "tests/mcpb-openssl.test.ts"
-      - "tests/vite-dependency.test.ts"
-      - "client/unix/**"
-      - "client/windows/**"
-      - "client/mcpb/**"
-      - "client/*mcpb*.mjs"
-      - "client/*mcpb*.d.mts"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/mcpb.yml"
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
-    paths:
-      - "apps/mcp-server/**"
-      - "packages/mcp-core/**"
-      - "packages/log-parser/**"
-      - "packages/client-core/**"
-      - "packages/api-client/**"
-      - "packages/setup-core/**"
-      - "packages/setup-web/**"
-      - "tests/artifact-transaction*"
-      - "tests/fixtures/artifact-transaction-child.mjs"
-      - "tests/client-audit-integration.test.ts"
-      - "tests/client-launcher-endpoints.test.ts"
-      - "tests/windows-setup-layout.test.ts"
-      - "tests/windows-credentials*.test.ts"
-      - "tests/setup-core.test.ts"
-      - "tests/mcpb-openssl.test.ts"
-      - "tests/vite-dependency.test.ts"
-      - "client/unix/**"
-      - "client/windows/**"
-      - "client/mcpb/**"
-      - "client/*mcpb*.mjs"
-      - "client/*mcpb*.d.mts"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/mcpb.yml"
 
 permissions:
   contents: read
 
 jobs:
+  path-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.paths.outputs.required }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name != 'push'
+        with:
+          fetch-depth: 0
+          sparse-checkout: /.github/workflows/mcpb.yml
+          sparse-checkout-cone-mode: false
+      - name: Check MCPB paths
+        id: paths
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Missing or invalid base or head commit SHA"
+              exit 1
+            fi
+            if ! git cat-file -e "$sha^{commit}"; then
+              git fetch --no-tags origin "$sha"
+            fi
+          done
+          # Use the event commits and their merge base, as PR path filters do.
+          required=$(python3 - "$BASE_SHA" "$HEAD_SHA" <<'PY'
+          import os
+          import subprocess
+          import sys
+          from fnmatch import fnmatchcase
+
+          # GitHub path filters let ** span directories and * match within one.
+          patterns = (
+              "apps/mcp-server/**",
+              "packages/mcp-core/**",
+              "packages/log-parser/**",
+              "packages/client-core/**",
+              "packages/api-client/**",
+              "packages/setup-core/**",
+              "packages/setup-web/**",
+              "tests/artifact-transaction*",
+              "tests/fixtures/artifact-transaction-child.mjs",
+              "tests/client-audit-integration.test.ts",
+              "tests/client-launcher-endpoints.test.ts",
+              "tests/windows-setup-layout.test.ts",
+              "tests/windows-credentials*.test.ts",
+              "tests/setup-core.test.ts",
+              "tests/mcpb-openssl.test.ts",
+              "tests/vite-dependency.test.ts",
+              "client/unix/**",
+              "client/windows/**",
+              "client/mcpb/**",
+              "client/*mcpb*.mjs",
+              "client/*mcpb*.d.mts",
+              "package.json",
+              "pnpm-lock.yaml",
+              ".github/workflows/mcpb.yml",
+          )
+
+          def matches(path, pattern):
+              if pattern.endswith("/**"):
+                  return path.startswith(pattern[:-2])
+              parts = path.split("/")
+              globs = pattern.split("/")
+              return len(parts) == len(globs) and all(
+                  fnmatchcase(part, glob) for part, glob in zip(parts, globs)
+              )
+
+          base, head = sys.argv[1:]
+          # Report both names of a rename, and preserve unusual filenames.
+          changed = subprocess.check_output([
+              "git", "diff", "--name-only", "-z", "--no-renames", f"{base}...{head}", "--"
+          ])
+          paths = os.fsdecode(changed).split("\0")
+          required = any(matches(path, pattern) for path in paths for pattern in patterns)
+          print("true" if required else "false")
+          PY
+          )
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   clean-install:
+    needs: path-check
+    if: ${{ !cancelled() && (github.event_name == 'push' || (needs.path-check.result == 'success' && needs.path-check.outputs.required == 'true')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -115,3 +158,32 @@ jobs:
         if: always() && runner.os == 'macOS' && steps.source.outcome == 'success'
         with:
           phase: finish
+
+  mcpb-gate:
+    name: mcpb-gate
+    if: always()
+    needs: [path-check, clean-install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify MCPB results
+        shell: bash
+        env:
+          PATH_RESULT: ${{ needs.path-check.result }}
+          REQUIRED: ${{ needs.path-check.outputs.required }}
+          INSTALL_RESULT: ${{ needs.clean-install.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$PATH_RESULT" == success ]]; then
+            case "$REQUIRED:$INSTALL_RESULT" in
+              true:success|false:success) exit 0 ;;
+              false:skipped)
+                if [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_group ]]; then
+                  exit 0
+                fi
+                ;;
+            esac
+          fi
+          printf '::error::MCPB gate failed (event=%s, path-check=%s, required=%s, clean-install=%s)\n' \
+            "$GITHUB_EVENT_NAME" "$PATH_RESULT" "$REQUIRED" "$INSTALL_RESULT"
+          exit 1
