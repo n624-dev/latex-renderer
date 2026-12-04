@@ -1,8 +1,17 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { downloadPublishedRelease } from "./published-release.mjs";
 import { activateStandaloneHttps } from "./standalone-https.mjs";
 import { reportBaselineTransportFailure } from "./baseline-transport-diagnostics.mjs";
+import {
+  compareReleaseVersions,
+  validReleaseVersion,
+  validStableVersion,
+} from "../scripts/release-version.mjs";
 
-export function updateBaselineTag(variant, architecture) {
+const receiptCutover = [1, 7, 3].join(".");
+
+export function updateBaselineTag(variant, architecture, predecessorTag) {
   // Numeric pieces keep release promotion from rewriting historical identities.
   const tags = {
     legacy: `v${[1, 3, 4].join(".")}-rc.5`,
@@ -10,6 +19,9 @@ export function updateBaselineTag(variant, architecture) {
     "native-arm64": `v${[1, 5, 0].join(".")}-rc.1`,
     "previous-stable": `v${[1, 5, 7].join(".")}`,
     "compact-origin": `v${[1, 5, 8].join(".")}`,
+    predecessor: `v${[1, 7, 2].join(".")}`,
+    "managed-predecessor": `v${[1, 7, 2].join(".")}`,
+    "configured-predecessor": predecessorTag,
   };
   if (!Object.hasOwn(tags, variant))
     throw new Error("Unknown CI update baseline");
@@ -17,25 +29,134 @@ export function updateBaselineTag(variant, architecture) {
     throw new Error(
       "Update baseline does not match the native host architecture",
     );
-  return tags[variant];
+  if (variant !== "configured-predecessor") return tags[variant];
+  if (!predecessorTag?.startsWith("v") || /\s/.test(predecessorTag))
+    throw new Error(
+      "Configured predecessor must be a stable release tag (vX.Y.Z)",
+    );
+  return `v${validStableVersion(predecessorTag.slice(1))}`;
+}
+
+export function isPredecessorBaseline(variant) {
+  return ["predecessor", "managed-predecessor", "configured-predecessor"].includes(variant);
+}
+
+export function usesInstalledBaselineUpdater(variant) {
+  return (
+    isPredecessorBaseline(variant) ||
+    ["previous-stable", "compact-origin"].includes(variant)
+  );
+}
+
+export async function readUpdateBuildPolicy(source) {
+  const manifest = JSON.parse(
+    await readFile(join(source, ".latex-renderer-release.json"), "utf8"),
+  );
+  const policyPath = "deploy/release-policy.json";
+  try {
+    return [
+      manifest,
+      JSON.parse(await readFile(join(source, policyPath), "utf8")),
+    ];
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    if (
+      compareReleaseVersions(
+        manifest.version.split("-rc.")[0],
+        receiptCutover,
+      ) >= 0
+    )
+      throw new Error(
+        `Signed release v${manifest.version} lacks the transition build policy: missing ${policyPath}`,
+        { cause: error },
+      );
+    throw new Error(
+      `Signed release v${manifest.version} is missing ${policyPath}`,
+      { cause: error },
+    );
+  }
+}
+
+export function updateTransitionTag(variant, baselineTag, manifest, policy) {
+  const version = validReleaseVersion(manifest.version);
+  const baselineVersion = baselineTag.slice(1);
+  if (
+    isPredecessorBaseline(variant) &&
+    compareReleaseVersions(baselineVersion, version) >= 0
+  )
+    throw new Error("Predecessor must be older than the candidate");
+
+  const transition = policy?.buildReceiptTransitionVersion;
+  const order = compareReleaseVersions(
+    version.split("-rc.")[0],
+    receiptCutover,
+  );
+  if (
+    order >= 0 &&
+    (transition === undefined ||
+      manifest.buildReceiptTransitionVersion === undefined)
+  )
+    throw new Error(
+      `Signed release v${version} lacks the transition build policy. Both the signed manifest and deploy/release-policy.json must declare buildReceiptTransitionVersion=${receiptCutover}.`,
+    );
+  if (
+    manifest.schemaVersion !== 1 ||
+    policy?.schemaVersion !== 1 ||
+    typeof policy.rollbackCompatible !== "boolean" ||
+    manifest.rollbackCompatible !== policy.rollbackCompatible ||
+    manifest.buildReceiptTransitionVersion !== transition ||
+    (transition !== undefined &&
+      (transition !== receiptCutover || order < 0)) ||
+    policy.minimumApplicationVersion !== undefined
+  )
+    throw new Error(
+      `Release v${version} has inconsistent build policy. For the v${receiptCutover} build receipt transition and later releases, both the signed manifest and deploy/release-policy.json must declare buildReceiptTransitionVersion=${receiptCutover} and agree on the policy fields.`,
+    );
+
+  const receiptRequired = order > 0;
+  const [floor, otherFloor] = receiptRequired
+    ? [manifest.minimumApplicationVersion, manifest.minimumSourceVersion]
+    : [manifest.minimumSourceVersion, manifest.minimumApplicationVersion];
+  if (
+    floor === undefined ||
+    otherFloor !== undefined ||
+    validStableVersion(floor) !==
+      validStableVersion(policy.minimumSourceVersion) ||
+    compareReleaseVersions(floor, version) >= 0
+  )
+    throw new Error(
+      "Release update floor does not match its build format and signed policy. " +
+        `The v${version} manifest must declare only ${receiptRequired ? "minimumApplicationVersion" : "minimumSourceVersion"}, ` +
+        "matching deploy/release-policy.json minimumSourceVersion and older than the candidate.",
+    );
+
+  return receiptRequired &&
+    usesInstalledBaselineUpdater(variant) &&
+    compareReleaseVersions(baselineVersion, transition) < 0
+    ? `v${transition}`
+    : null;
 }
 
 export async function acquireUpdateBaseline(
-  { variant, architecture, stage, apiToken, run },
+  { variant, architecture, stage, predecessorTag, transition, apiToken, run },
   {
     download = downloadPublishedRelease,
     activateHttps = activateStandaloneHttps,
     reportFailure = reportBaselineTransportFailure,
   } = {},
 ) {
-  const baselineTag = updateBaselineTag(variant, architecture);
+  const baselineTag = updateBaselineTag(variant, architecture, predecessorTag);
   if (!apiToken)
     throw new Error("CI baseline download requires its read-only API token");
-  let baseline;
+  let baseline, intermediate;
   try {
     // The real downloader retains immutable identity, checksum, attestation and
     // archive checks. No local fixture DNS entry or HTTPS listener exists yet.
     baseline = await download(baselineTag, stage, { apiToken });
+    if (transition)
+      intermediate = await download(transition.tag, transition.stage, {
+        apiToken,
+      });
   } catch (error) {
     // Diagnostics must never mask the original failure or turn it into a retry.
     try {
@@ -45,7 +166,7 @@ export async function acquireUpdateBaseline(
     }
     throw error;
   }
-  await activateHttps(run);
+  await activateHttps(run, baseline);
   console.log(
     JSON.stringify({
       event: "release.baseline_acquired_before_https",
@@ -54,5 +175,9 @@ export async function acquireUpdateBaseline(
       commit: baseline.commit,
     }),
   );
-  return { baseline, baselineTag };
+  return {
+    baseline,
+    baselineTag,
+    ...(intermediate ? { intermediate } : {}),
+  };
 }

@@ -493,16 +493,40 @@ it("skips Ingress apply before preflight when only reviewed default bytes differ
   expect(await f.store.read(f.store.slot("environment"))).toBe(previous);
 });
 
-it("publishes an Ingress apply whose only setting change clears Draft retention", async () => {
+it.each([
+  {
+    label: "clears Draft retention",
+    setting: "operator.draftPreviewRetentionHours",
+    previousLine: "DRAFT_PREVIEW_RETENTION_HOURS=12\n",
+    value: null,
+    expectedLine: null,
+  },
+  {
+    label: "opts in to loopback proxy trust",
+    setting: "operator.trustLoopbackProxy",
+    previousLine: "STANDALONE_TRUST_LOOPBACK_PROXY=false\n",
+    value: true,
+    expectedLine: "STANDALONE_TRUST_LOOPBACK_PROXY=true\n",
+  },
+  {
+    label: "opts out of loopback proxy trust",
+    setting: "operator.trustLoopbackProxy",
+    previousLine: "STANDALONE_TRUST_LOOPBACK_PROXY=true\n",
+    value: false,
+    expectedLine: "STANDALONE_TRUST_LOOPBACK_PROXY=false\n",
+  },
+])("publishes an Ingress apply whose only change $label", async ({
+  setting, previousLine, value, expectedLine,
+}) => {
   const f = await fixture("ingress");
   const previous =
     serverSetupEnvironmentFile("initial", "", model(), 1001) +
-    "DRAFT_PREVIEW_RETENTION_HOURS=12\n";
+    previousLine;
   await f.store.write(f.store.slot("environment"), previous);
   const current = importServerSetupReview(previous);
   const candidate = patchServerSetupReview(
     current,
-    { "operator.draftPreviewRetentionHours": null },
+    { [setting]: value },
     "ingress",
   );
   const files = await f.store.snapshot(candidate);
@@ -524,7 +548,9 @@ it("publishes an Ingress apply whose only setting change clears Draft retention"
     applyInstallation(f.store, f.host, envelope, {}),
   ).resolves.toEqual({ installed: true });
   expect(await f.store.read(f.store.slot("environment"))).toBe(after);
-  expect(after).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
+  expect(after).not.toContain(previousLine);
+  if (expectedLine !== null) expect(after).toContain(expectedLine);
+  else expect(after).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
   expect(await f.store.journal()).toBeNull();
 });
 

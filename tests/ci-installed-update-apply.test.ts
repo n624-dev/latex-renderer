@@ -1,0 +1,237 @@
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  installedController,
+  pinnedReleaseFixture,
+  requireAppliedOperation,
+  verifyControllerIdentity,
+} from "../deploy/ci/installed-update-apply.mjs";
+import {
+  fixtureFetch,
+  validationVerifierArgs,
+} from "../deploy/ci/update-fixture-transport.mjs";
+
+const roots: string[] = [];
+const release = {
+  version: "1.7.4-rc.1",
+  tag: "v1.7.4-rc.1",
+  commit: "a".repeat(40),
+};
+async function temporaryDirectory() {
+  const root = await mkdtemp(join(tmpdir(), "ci-apply-"));
+  roots.push(root);
+  return root;
+}
+afterEach(async () => {
+  for (const root of roots.splice(0))
+    await rm(root, { recursive: true, force: true });
+});
+
+it("passes system CA trust and the pinned transport to the historical helper", async () => {
+  const source = await readFile(
+    new URL("../deploy/ci/installed-update-apply.mjs", import.meta.url),
+    "utf8",
+  );
+  expect(source).toContain('[controller, "run-.service"].map(');
+  expect(source).toMatch(
+    /Environment=NODE_OPTIONS=--import=\$\{preload\}[^\n]*\n\s*\(historicalHop \? "Environment=NODE_USE_SYSTEM_CA=1\\n" : ""\)/,
+  );
+  const driver = await readFile(
+    new URL("../deploy/ci/update-e2e.mjs", import.meta.url),
+    "utf8",
+  );
+  expect(driver).toContain("historicalHop: source === intermediate?.source");
+});
+
+it.each(["failed", "succeeded"])(
+  "requires the installed controller's persisted apply to finish as %s",
+  async (result) => {
+    const root = await temporaryDirectory();
+    const socketPath = relative(process.cwd(), join(root, "controller.sock"));
+    const tokenPath = join(root, "token");
+    const token = "secret".repeat(8);
+    const id = "updop_source_floor";
+    const journal = join(root, `${id}.json`);
+    const error = `${release.tag} requires at least v1.7.3`;
+    const operation = { id, type: "apply", requestedVersion: release.version };
+    const finished = {
+      ...operation,
+      status: result,
+      finishedAt: new Date().toISOString(),
+      error: result === "failed" ? error : null,
+    };
+    await writeFile(tokenPath, token);
+    const requests: unknown[] = [];
+    let commitChecks = 0;
+    const controller = createServer((req, res) => {
+      req.setEncoding("utf8");
+      let body = "";
+      req.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      req.once("end", () => {
+        requests.push([req.method, req.url, req.headers.authorization, body]);
+        if (req.method === "POST" && req.url === "/v1/apply") {
+          writeFileSync(
+            journal,
+            JSON.stringify({ ...operation, status: "running" }),
+          );
+          res.writeHead(202).end(JSON.stringify({ id, status: "running" }));
+          return;
+        }
+        if (req.method === "GET" && req.url === "/v1/state") {
+          res.end(
+            JSON.stringify({
+              activeOperationId: commitChecks++ === 0 ? id : null,
+              lastError: null,
+            }),
+          );
+          return;
+        }
+        res.writeHead(404).end("{}");
+      });
+    });
+    await once(controller.listen(socketPath), "listening");
+    try {
+      const call = await installedController({ socketPath, tokenPath });
+      const wait = vi.fn(async () =>
+        writeFile(journal, JSON.stringify(finished)),
+      );
+      const applied = requireAppliedOperation({
+        call,
+        release,
+        operationsRoot: root,
+        wait,
+        receiptTransitionFrom: "1.7.3",
+      });
+      if (result === "failed") {
+        await expect(applied).rejects.toThrow(error);
+        await expect(applied).rejects.toThrow(
+          /second hop requires the v1\.7\.3 transition Updater.*minimumApplicationVersion/,
+        );
+        expect(commitChecks).toBe(0);
+      } else {
+        await expect(applied).resolves.toMatchObject({
+          operation: finished,
+          state: { activeOperationId: null, lastError: null },
+        });
+        expect(commitChecks).toBe(2);
+      }
+      expect(requests[0]).toEqual([
+        "POST",
+        "/v1/apply",
+        `Bearer ${token}`,
+        JSON.stringify({ version: release.version }),
+      ]);
+      expect(wait).toHaveBeenCalled();
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        controller.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  },
+);
+
+it("serves only the pinned release metadata, artifact bytes, and Sigstore bundles", async () => {
+  const root = await temporaryDirectory();
+  const artifact = join(root, "artifact.tar.gz");
+  const attestationBundle = join(root, "attestation.jsonl");
+  const bytes = Buffer.from([0, 1, 13, 128, 255]);
+  const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+  const bundle = {
+    mediaType: "application/vnd.dev.sigstore.bundle+json;version=0.3",
+    verificationMaterial: {},
+  };
+  await writeFile(artifact, bytes);
+  await writeFile(attestationBundle, JSON.stringify(bundle));
+  const pin = { ...release, artifact, digest, attestationBundle };
+  const fixture = await pinnedReleaseFixture(pin);
+  const upstream = vi.fn(() =>
+    Promise.resolve(new Response(null, { status: 404 })),
+  );
+  const fetch = fixtureFetch(fixture, artifact, upstream);
+  const repo = "https://api.github.com/repos/n624-dev/latex-renderer";
+  expect(
+    await (await fetch(`${repo}/releases/tags/${release.tag}`)).json(),
+  ).toMatchObject({
+    tag_name: release.tag,
+    immutable: true,
+    draft: false,
+    prerelease: true,
+    assets: [
+      { digest, size: bytes.length, browser_download_url: fixture.assetUrl },
+    ],
+  });
+  expect(
+    await (await fetch(`${repo}/git/ref/tags/${release.tag}`)).json(),
+  ).toEqual({
+    object: { type: "commit", sha: release.commit },
+  });
+  expect(
+    await (
+      await fetch(`${repo}/attestations/${encodeURIComponent(digest)}`)
+    ).json(),
+  ).toEqual({
+    attestations: [{ bundle }],
+  });
+  expect(
+    Buffer.from(await (await fetch(fixture.assetUrl)).arrayBuffer()),
+  ).toEqual(bytes);
+  expect(upstream).not.toHaveBeenCalled();
+  expect((await fetch(`${repo}/releases/tags/v9.0.0`)).status).toBe(404);
+  await expect(
+    pinnedReleaseFixture({ ...pin, digest: `sha256:${"0".repeat(64)}` }),
+  ).rejects.toThrow("differs from CI pin");
+
+  const validation = await pinnedReleaseFixture({
+    ...pin,
+    sourceRef: "refs/heads/update-test",
+  });
+  const stage =
+    "/var/lib/latex-renderer/update-manager/staging/v1.7.4-rc.1-123456";
+  const args = [...fixture.releaseArgs];
+  args[2] = `${stage}/${fixture.name}`;
+  args[4] = `${stage}/release-attestations.jsonl`;
+  expect(validationVerifierArgs("/usr/local/bin/gh", args, fixture)).toBe(args);
+  const adapted = validationVerifierArgs("/usr/local/bin/gh", args, validation);
+  expect(adapted).toContain("refs/heads/update-test");
+  expect(adapted).toContain(
+    "n624-dev/latex-renderer/.github/workflows/server-update-validation.yml",
+  );
+  expect(adapted).toContain("--deny-self-hosted-runners");
+  expect(adapted).toContain(release.commit);
+  const otherCommit = args.map((value) =>
+    value === release.commit ? "0".repeat(40) : value,
+  );
+  expect(
+    validationVerifierArgs("/usr/local/bin/gh", otherCommit, validation),
+  ).toBe(otherCommit);
+});
+
+it("rejects the previous Updater even when the expected application is installed", () => {
+  const slot = "b".repeat(64);
+  const state = {
+    installed: {
+      version: release.version,
+      releaseId: `${release.tag}-${release.commit.slice(0, 12)}`,
+    },
+    updater: {
+      status: "ready",
+      selectedSlotId: slot,
+      running: {
+        slotId: slot,
+        version: release.version,
+        commit: release.commit,
+      },
+    },
+  };
+  expect(() => verifyControllerIdentity(state, release, slot)).not.toThrow();
+  state.updater.running.version = "1.7.3";
+  expect(() => verifyControllerIdentity(state, release, slot)).toThrow();
+});

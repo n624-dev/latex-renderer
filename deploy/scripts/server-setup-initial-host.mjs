@@ -19,6 +19,7 @@ import {
 } from "./http-services.mjs";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { parseCertificateChain } from "../../packages/server-setup-core/src/ingress-tls.mjs";
+import { wrapManagedIngressNginx } from "../../packages/server-setup-core/src/ingress-nginx.mjs";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -571,20 +572,11 @@ function lanConfiguration(ingress) {
 }
 
 function renderIngressConfiguration(ingress) {
-  return `# Managed LaTeX Renderer HTTPS; independent of co-hosted nginx.service.
-# systemd sets the same non-root master/worker identity.
-worker_processes 1;
-pid /run/latex-renderer-ingress/nginx.pid;
-error_log stderr warn;
-events { worker_connections 256; }
-http {
-access_log off;
-include /etc/nginx/mime.types;
-client_body_temp_path /var/lib/latex-renderer/ingress/client;
-proxy_temp_path /var/lib/latex-renderer/ingress/proxy;
-${ingress.tlsProvider === "automatic" ? renderLanHttpsBackendNginx(ingress, ingress.lanHttps.provider) : renderServerIngressNginx(ingress)}
-}
-`;
+  return wrapManagedIngressNginx(
+    ingress.tlsProvider === "automatic"
+      ? renderLanHttpsBackendNginx(ingress, ingress.lanHttps.provider)
+      : renderServerIngressNginx(ingress),
+  );
 }
 
 function validateInstallationLanFiles(files) {

@@ -207,3 +207,25 @@ it.skipIf(process.platform === "win32").each([false, true])(
     expect(result.stdout.trim()).toBe(stuck ? "failed" : "restored");
   },
 );
+
+it.skipIf(process.platform === "win32")("restores only a previously active custom-TLS ingress before public checks", async () => {
+  const source = await readFile("deploy/scripts/deploy-production-release.sh", "utf8");
+  const body = /^restore_lan_services\(\) \{[\s\S]*?^\}/m.exec(source)?.[0];
+  if (!body) throw new Error("Missing ingress restore function");
+  expect(source.indexOf("\nrestore_lan_services\n")).toBeLessThan(
+    source.indexOf("deployment_checkpoint client-archive-verification"),
+  );
+  for (const prior of ["true", "false"]) {
+    const result = spawnSync("/bin/sh", ["-eu", "-c", `
+      ingress_was_active=${prior}
+      lan_authority_active=false
+      systemctl() { printf '%s\n' "$*"; }
+      ${body.replace("[ -f /etc/latex-renderer/lan-https-client.json ]", "false")}
+      restore_lan_services
+    `], { encoding: "utf8", timeout: 2000 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(prior === "true"
+      ? "restart latex-renderer-ingress.service\nis-active --quiet latex-renderer-ingress.service"
+      : "");
+  }
+});

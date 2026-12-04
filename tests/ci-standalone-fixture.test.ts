@@ -7,6 +7,7 @@ import {
   standaloneEnvironment,
   standaloneProxy,
   standaloneNginxIdentity,
+  standaloneSmokeArgs,
 } from "../deploy/ci/standalone-fixture.mjs";
 import {
   parseEnvironmentFile,
@@ -33,7 +34,8 @@ it("rejects the original example but accepts the actual generated CI profile", (
     expect(values.get(key)).toBe(`https://${ciHostname}`);
   expect(values.get("DEPLOYMENT_MODE")).toBe("standalone");
   expect(values.get("AUTH_MODE")).toBe("password");
-  expect(generated).toContain(`NODE_EXTRA_CA_CERTS=${ciCertificate}`);
+  expect(generated).not.toMatch(/^STANDALONE_TRUST_LOOPBACK_PROXY=/m);
+  expect(generated).not.toMatch(/^NODE_(?:EXTRA_CA_CERTS|USE_SYSTEM_CA)=/m);
 });
 it("uses the same host and certificate paths throughout the actual proxy template", () => {
   const proxy = standaloneProxy(
@@ -56,6 +58,17 @@ it("does not suppress unrelated production-profile errors", () => {
   expect(() =>
     standaloneEnvironment(template + "\nPUBLIC_ORIGIN=https://other.test\n"),
   ).toThrow("duplicate");
+});
+it("uses the same scoped Node CA setting for the restored and installed smoke clients", () => {
+  expect(standaloneSmokeArgs).toEqual([
+    "NODE_USE_SYSTEM_CA=1",
+    "/bin/sh",
+    "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
+  ]);
+  expect(readFileSync("deploy/ci/predecessor-recovery.mjs", "utf8"))
+    .toContain('run("/usr/bin/env", standaloneSmokeArgs)');
+  expect(readFileSync("deploy/ci/update-e2e.mjs", "utf8"))
+    .toContain("standaloneSmokeArgs as smokeArgs");
 });
 it("derives certificate identity and hosts entry from the shared fixture hostname", () => {
   const script = readFileSync("deploy/ci/provision-update-host.mjs", "utf8");

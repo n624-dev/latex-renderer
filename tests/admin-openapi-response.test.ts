@@ -8,7 +8,14 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
-import { AppError } from "@latex-renderer/shared";
+import {
+  AppError,
+  gatewayForwardingHeader,
+  movedGatewayOperations,
+  standaloneGatewayHeader,
+  standaloneGatewayMarker,
+  standaloneProbeAuthorization,
+} from "@latex-renderer/shared";
 import { openApiOperations } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
 
@@ -155,6 +162,47 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   vi.spyOn(updateManager, "apply").mockResolvedValue(operation);
   vi.spyOn(updateManager, "rollback").mockResolvedValue(operation);
 
+  const sourceFilePath = `/api/v1/sources/downloads/source_${"0".repeat(32)}/file`;
+  const comparePath = "/api/v1/pdf-inspections/compare";
+  let forwardedPath = sourceFilePath;
+  let failure:
+    | "tls"
+    | "method"
+    | "missing-marker"
+    | "rate-limited"
+    | "rewritten-path"
+    | "rewritten-query"
+    | "rewritten-method"
+    | undefined;
+  const proxy = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.pathname === comparePath && failure === "tls")
+      return Promise.reject(new Error("fixture offline route"));
+    if (url.pathname === comparePath && failure === "method")
+      return Promise.resolve(new Response(null, { status: 405 }));
+    const headers = new Headers();
+    if (url.pathname !== comparePath || failure !== "missing-marker") {
+      const target = url.pathname === sourceFilePath && failure === "rewritten-path"
+        ? sourceFilePath.replace(/file$/, "archive")
+        : url.pathname + (failure === "rewritten-query" ? "" : url.search);
+      const method = failure === "rewritten-method" && url.pathname === comparePath
+        ? "GET"
+        : init?.method ?? "GET";
+      headers.set(standaloneGatewayHeader, await standaloneGatewayMarker(method, target));
+    }
+    if (url.pathname === forwardedPath)
+      headers.set(gatewayForwardingHeader, "1");
+    return Promise.resolve(
+      new Response(null, {
+        status: url.pathname === comparePath && failure === "rate-limited" ? 429 : 401,
+        headers,
+      }),
+    );
+  });
+  vi.stubGlobal("fetch", proxy);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const app = createAdminApp({
     database,
     apiKeys,
@@ -398,7 +446,74 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/sources/source_" + "0".repeat(32),
   );
 
-  await check("GET", "/system/status", 200);
+  await conform("GET /system/status", await call("GET", "/system/status", admin), 403);
+  expect(proxy).not.toHaveBeenCalled();
+  let monotonicTime = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => monotonicTime);
+  onTestFinished(() => clock.mockRestore());
+  const [outdatedStatus, concurrentStatus] = await Promise.all([
+    check("GET", "/system/status", 200),
+    check("GET", "/system/status", 200),
+  ]);
+  expect(concurrentStatus).toEqual(outdatedStatus);
+  expect(outdatedStatus).toMatchObject({
+    reverseProxyWarning: {
+      code: "REVERSE_PROXY_OUTDATED",
+      message: "reverse proxy configuration is outdated",
+    },
+  });
+  expect(JSON.stringify(outdatedStatus)).toMatch(
+    /server setup --web --ingress.*deploy\/reverse-proxy\//,
+  );
+  expect(proxy.mock.calls.map(([url, init]) => [init?.method, url])).toEqual(
+    movedGatewayOperations.map(([method, path]) => [method, new URL(path, publicOrigin)]),
+  );
+  for (const [, init] of proxy.mock.calls) {
+    expect(init).toMatchObject({
+      redirect: "error",
+      credentials: "omit",
+      headers: { Authorization: standaloneProbeAuthorization },
+    });
+  }
+  monotonicTime = 14_999;
+  expect(await check("GET", "/system/status", 200)).toEqual(outdatedStatus);
+  expect(proxy).toHaveBeenCalledTimes(movedGatewayOperations.length);
+
+  const refreshStatus = () => {
+    monotonicTime += 15_000;
+    return check("GET", "/system/status", 200);
+  };
+  forwardedPath = comparePath;
+  await expect(refreshStatus()).resolves.toMatchObject({
+    reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
+  });
+  failure = "tls";
+  forwardedPath = sourceFilePath;
+  await expect(refreshStatus()).resolves.toMatchObject({
+    reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
+  });
+  forwardedPath = "";
+  for (failure of [
+    "tls",
+    "method",
+    "missing-marker",
+    "rate-limited",
+    "rewritten-path",
+    "rewritten-query",
+    "rewritten-method",
+  ] as const)
+    await expect(refreshStatus()).resolves.toMatchObject({
+      reverseProxyWarning: { code: "REVERSE_PROXY_UNKNOWN" },
+    });
+  failure = undefined;
+  await expect(refreshStatus()).resolves.toMatchObject({
+    reverseProxyWarning: null,
+  });
+  failure = "tls";
+  await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
+    reverseProxyWarning: null,
+  });
+  clock.mockRestore();
   await check("GET", "/system/config", 200);
   const preview = await call("GET", "/system/config/preview?key=source_retention_hours&value=336", owner);
   await conform("GET /system/config/preview", preview, 200);

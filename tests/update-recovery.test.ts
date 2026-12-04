@@ -8,19 +8,36 @@ import {
   rm,
   symlink,
   rename,
+  readlink,
 } from "node:fs/promises";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { writeFileSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
+import {
+  capturePredecessorHost,
+  extractPredecessorRecovery,
+  readPredecessorFixture,
+  readRecoveryDatabase,
+  restorePredecessorHost,
+  restorePredecessorUnits,
+  verifyPredecessorFixture,
+  verifyPredecessorHost,
+  verifyPredecessorSchema,
+  verifyRecoveryContents,
+  verifyRestoredOwnerLogin,
+  verifyUpdateRecoveryPoint,
+} from "../deploy/ci/predecessor-recovery.mjs";
 import {
   RecoveryStore,
   recoveryPolicy,
 } from "../deploy/scripts/update-recovery.mjs";
 import {
   assertNormalMaintenanceForDeployment,
+  wasIngressActiveBeforeSnapshot,
   withQuiescedRecovery,
 } from "../deploy/scripts/update-recovery-host.mjs";
 
@@ -66,8 +83,10 @@ async function fixture() {
 }
 
 it("encrypts and actually decrypt-verifies the DB, complete storage and empty directories", async () => {
-  const f = await fixture(),
-    point = await f.store.create(f);
+  const f = await fixture();
+  using db = new DatabaseSync(f.database);
+  db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)");
+  const point = await f.store.create(f);
   expect(point).toMatchObject({ storageIncluded: true, schema: 17, files: 2 });
   expect(await readdir(join(f.store.root, "staging"))).toEqual([]);
   expect(await readdir(join(f.store.root, "points", point.id))).toEqual([
@@ -88,6 +107,559 @@ it("encrypts and actually decrypt-verifies the DB, complete storage and empty di
     }),
   ).toBe("PDF fixture");
   expect((await lstat(archive)).mode & 0o777).toBe(0o600);
+  const recovered = await extractPredecessorRecovery(
+    f.root,
+    point,
+    tar,
+    execFileSync,
+    readRecoveryDatabase(f.database),
+  );
+  const output = join(recovered, "storage/jobs/result/output.pdf");
+  await writeFile(output, "PDF altered");
+  await expect(verifyRecoveryContents(recovered, point)).rejects.toThrow(
+    "Recovery file digest changed",
+  );
+});
+
+it("rejects a decrypted recovery copy with the predecessor ledger and a candidate-only column", async () => {
+  const f = await fixture();
+  const db = new DatabaseSync(f.database);
+  try {
+    db.exec(`
+      CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY);
+      INSERT INTO schema_migrations VALUES (1);
+      CREATE TABLE users(id TEXT PRIMARY KEY, display_name TEXT, role TEXT, status TEXT);
+      INSERT INTO users VALUES ('owner-id', 'Owner', 'owner', 'active');
+      CREATE TABLE local_credentials(user_id TEXT PRIMARY KEY REFERENCES users(id), login_name TEXT, password_hash TEXT, password_updated_at TEXT);
+      INSERT INTO local_credentials VALUES ('owner-id', 'release-e2e', 'password-hash', '2026-12-04');
+      CREATE TABLE service_accounts(id TEXT PRIMARY KEY, purpose TEXT);
+      INSERT INTO service_accounts VALUES ('smoke', 'production-smoke');
+      CREATE TABLE jobs(id TEXT PRIMARY KEY, user_id TEXT, source_sha256 TEXT, created_at TEXT, service_account_id TEXT);
+      INSERT INTO jobs VALUES ('job-id', 'owner-id', 'source-digest', '2026-12-04', 'smoke');
+      CREATE INDEX job_owned ON jobs(user_id);
+    `);
+    const predecessor = readPredecessorFixture(1, f.database);
+    const decrypt = (id: string) =>
+      execFileSync("age", [
+        "-d",
+        "-i",
+        f.identity,
+        join(f.store.root, "points", id, "recovery.tar.age"),
+      ]);
+    const correctPoint = await f.store.create(f);
+    const clean = join(f.root, "clean");
+    await mkdir(clean);
+    const cleanRoot = await extractPredecessorRecovery(
+      clean,
+      correctPoint,
+      decrypt(correctPoint.id),
+      execFileSync,
+      readRecoveryDatabase(f.database, "job-id"),
+    );
+    expect(() =>
+      verifyPredecessorSchema(predecessor, join(cleanRoot, "renderer.sqlite3")),
+    ).not.toThrow();
+
+    db.exec("ALTER TABLE jobs ADD COLUMN candidate_only TEXT");
+    const mixedPoint = await f.store.create({ ...f, now: now + 1 });
+    const mixedRoot = await extractPredecessorRecovery(
+      f.root,
+      mixedPoint,
+      decrypt(mixedPoint.id),
+      execFileSync,
+      readRecoveryDatabase(f.database),
+    );
+    const mixedDatabase = join(mixedRoot, "renderer.sqlite3");
+    expect(mixedPoint.applicationSchemaVersion).toBe(1);
+    await expect(
+      verifyPredecessorFixture(predecessor, 1, mixedDatabase),
+    ).resolves.toBeUndefined();
+    expect(() => verifyPredecessorSchema(predecessor, mixedDatabase)).toThrow(
+      "SQLite schema definitions differ",
+    );
+    expect(() => verifyPredecessorSchema(predecessor, f.database)).toThrow(
+      "SQLite schema definitions differ",
+    );
+  } finally {
+    db.close();
+  }
+});
+
+it("decrypts the original retained ciphertext after the second hop and rejects replacement or pruning", async () => {
+  const f = await fixture();
+  using db = new DatabaseSync(f.database);
+  db.exec(
+    "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES(1)",
+  );
+  const predecessor = { version: "1.7.2", commit: "a".repeat(40) };
+  const transition = { version: "1.7.3", commit: "b".repeat(40) };
+  const options = await recoveryCheckOptions(f);
+  const firstCheck = {
+    ...options,
+    release: predecessor,
+    databaseBefore: readRecoveryDatabase(f.database),
+  };
+  const first = await f.store.create({ ...f, release: predecessor });
+  const { recovered, retained } = await verifyUpdateRecoveryPoint(firstCheck);
+  expect(retained).toEqual({ id: first.id, sha256: first.archive.sha256 });
+  await rm(recovered, { recursive: true });
+  db.exec(
+    "ALTER TABLE owner ADD COLUMN transition_only TEXT; INSERT INTO schema_migrations VALUES(2)",
+  );
+  await f.store.create({ ...f, release: transition, now: now + 1 });
+  const restore = { ...firstCheck, retained };
+  const reopened = await verifyUpdateRecoveryPoint(restore);
+  expect(reopened.retained).toEqual(retained);
+  expect(
+    readRecoveryDatabase(join(reopened.recovered, "renderer.sqlite3")),
+  ).toEqual(firstCheck.databaseBefore);
+
+  const pointPath = join(f.store.root, "points", first.id);
+  const archivePath = join(pointPath, "recovery.tar.age");
+  const tar = execFileSync("age", ["-d", "-i", f.identity, archivePath]);
+  const replacement = execFileSync("age", ["-R", f.recipient], { input: tar });
+  await writeFile(archivePath, replacement);
+  const archive = {
+    bytes: replacement.length,
+    sha256: createHash("sha256").update(replacement).digest("hex"),
+  };
+  await writeFile(
+    join(pointPath, "summary.json"),
+    JSON.stringify({ ...first, archive }),
+  );
+  expect(await f.store.points()).toContainEqual({ ...first, archive });
+  await expect(verifyUpdateRecoveryPoint(restore)).rejects.toThrow(
+    "ciphertext changed",
+  );
+
+  await f.store.discard(first.id);
+  await expect(verifyUpdateRecoveryPoint(restore)).rejects.toThrow(
+    "is no longer retained",
+  );
+});
+
+async function recoveryCheckOptions(f: Awaited<ReturnType<typeof fixture>>) {
+  const data = "pre-apply storage";
+  await writeFile(join(f.storage, "update-e2e-sentinel"), data);
+  return {
+    root: f.root,
+    recovery: f.store,
+    identity: f.identity,
+    run: execFileSync,
+    data,
+  };
+}
+
+it("checks each hop against its pre-apply schema, migration ledger, owner, credential and seeded Job", async () => {
+  const f = await fixture();
+  using db = new DatabaseSync(f.database);
+  db.exec(`
+    CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+    INSERT INTO schema_migrations VALUES (1, 'predecessor');
+    CREATE TABLE users(id TEXT PRIMARY KEY, display_name TEXT, role TEXT, status TEXT);
+    INSERT INTO users VALUES ('owner-id', 'Owner', 'owner', 'active');
+    CREATE TABLE local_credentials(user_id TEXT PRIMARY KEY REFERENCES users(id), login_name TEXT, password_hash TEXT, password_updated_at TEXT);
+    INSERT INTO local_credentials VALUES ('owner-id', 'release-e2e', 'password-hash', '2026-12-04');
+    CREATE TABLE service_accounts(id TEXT PRIMARY KEY, purpose TEXT);
+    INSERT INTO service_accounts VALUES ('smoke', 'production-smoke');
+    CREATE TABLE jobs(id TEXT PRIMARY KEY, user_id TEXT, source_sha256 TEXT, created_at TEXT, service_account_id TEXT);
+    INSERT INTO jobs VALUES ('job-id', 'owner-id', 'source-digest', '2026-12-04', 'smoke');
+  `);
+  const seeded = readPredecessorFixture(1, f.database);
+  const options = await recoveryCheckOptions(f);
+  const first = {
+    ...options,
+    release: f.release,
+    databaseBefore: readRecoveryDatabase(f.database, "job-id"),
+  };
+  await f.store.create(f);
+  await expect(verifyUpdateRecoveryPoint(first)).resolves.toBeDefined();
+  db.exec("DELETE FROM local_credentials");
+  const missingCredential = await f.store.create({ ...f, now: now + 1 });
+  await expect(verifyUpdateRecoveryPoint(first)).rejects.toThrow(
+    "Recovery seeded owner local credential differs",
+  );
+  await expect(verifyPredecessorFixture(seeded, 1, f.database)).rejects.toThrow(
+    "Baseline owner local credential changed",
+  );
+  await f.store.discard(missingCredential.id);
+  db.exec("INSERT INTO local_credentials VALUES ('owner-id', 'release-e2e', 'password-hash', '2026-12-04')");
+
+  db.exec(
+    "ALTER TABLE jobs ADD COLUMN transition_only TEXT; INSERT INTO schema_migrations VALUES (2, 'transition')",
+  );
+  const release = { version: "1.7.3", commit: "b".repeat(40) };
+  const databaseBefore = readRecoveryDatabase(f.database, "job-id");
+  const second = { ...options, release, databaseBefore };
+  await f.store.create({ ...f, release, now: now + 1 });
+  await expect(verifyUpdateRecoveryPoint(second)).resolves.toBeDefined();
+
+  const corruptions = [
+    [
+      "DELETE FROM schema_migrations WHERE version=1",
+      "INSERT INTO schema_migrations VALUES (1, 'predecessor')",
+      "Recovery migration ledger differs",
+    ],
+    [
+      "UPDATE schema_migrations SET applied_at='stale' WHERE version=2",
+      "UPDATE schema_migrations SET applied_at='transition' WHERE version=2",
+      "Recovery migration ledger differs",
+    ],
+    [
+      "UPDATE users SET status='inactive'",
+      "UPDATE users SET status='active'",
+      "Recovery owner or seeded Job differs",
+    ],
+    [
+      "UPDATE local_credentials SET password_hash='wrong'",
+      "UPDATE local_credentials SET password_hash='password-hash'",
+      "Recovery seeded owner local credential differs",
+    ],
+    [
+      "UPDATE jobs SET source_sha256='wrong'",
+      "UPDATE jobs SET source_sha256='source-digest'",
+      "Recovery owner or seeded Job differs",
+    ],
+    [
+      "ALTER TABLE jobs ADD COLUMN candidate_only TEXT",
+      "ALTER TABLE jobs DROP COLUMN candidate_only",
+      "SQLite schema definitions differ",
+    ],
+  ] as const;
+  for (const [change, undo, message] of corruptions) {
+    db.exec(change);
+    const point = await f.store.create({ ...f, release, now: now + 2 });
+    expect(point.applicationSchemaVersion).toBe(
+      databaseBefore.applicationSchemaVersion,
+    );
+    expect(point.sqliteUserVersion).toBe(databaseBefore.sqliteUserVersion);
+    await expect(verifyUpdateRecoveryPoint(second)).rejects.toThrow(message);
+    await f.store.discard(point.id);
+    db.exec(undo);
+  }
+});
+
+it("restores predecessor ingress, systemd configuration and active units, client programs and Image Manager state", async () => {
+  const root = await mkdtemp(join(tmpdir(), "predecessor-host-"));
+  roots.push(root);
+  const paths = {
+    launcher: join(root, "n624-latex"),
+    render: join(root, "latex-render.cjs"),
+    admin: join(root, "latex-render-admin.mjs"),
+  };
+  const managerRoot = join(root, "image-manager");
+  const operationRoot = join(managerRoot, "operations");
+  const environmentPath = join(root, "renderer.env");
+  const statePath = join(managerRoot, "state.json");
+  const baselineRoot = join(root, "verified-predecessor");
+  const template = join(
+    baselineRoot,
+    "deploy/reverse-proxy/nginx.conf.example",
+  );
+  const proxyPath = join(root, "latex-renderer-ci.conf");
+  const systemdPath = join(root, "systemd");
+  const unitRoot = join(systemdPath, "system");
+  const wants = join(unitRoot, "timers.target.wants");
+  const timer = "latex-renderer-update-refresh.timer";
+  const socket = "latex-renderer-backup-control.socket";
+  const pathUnit = "latex-renderer-host-runtime-refresh.path";
+  const service = "latex-renderer-worker.service";
+  const transient = "latex-renderer-updater-cutover-123.timer";
+  const connection = "latex-renderer-status@1.service";
+  const candidateTimer = "latex-renderer-cleanup-follow-up.timer";
+  const journal = join(systemdPath, "journald@latex-renderer-mcp-gateway.conf");
+  const candidateJournal = join(
+    systemdPath,
+    "journald@latex-renderer-lan.conf",
+  );
+  const unrelatedJournal = join(systemdPath, "journald.conf");
+  const predecessorProxy = "server_name latex-renderer-ci.test;\n";
+  const runtime = `sha256:${"a".repeat(64)}`;
+  const candidateRuntime = `sha256:${"b".repeat(64)}`;
+  const state = {
+    version: 1,
+    current: { runtimeImageId: runtime },
+    previous: null,
+    desired: { languages: ["collection-langenglish"] },
+    lastOperationId: "predecessor-op",
+  };
+  await mkdir(operationRoot, { recursive: true });
+  await mkdir(join(baselineRoot, "deploy/reverse-proxy"), { recursive: true });
+  await writeFile(template, "server_name latex.example.com;\n");
+  await writeFile(proxyPath, predecessorProxy);
+  await mkdir(wants, { recursive: true });
+  await writeFile(join(unitRoot, timer), "predecessor timer");
+  await writeFile(journal, "predecessor journal config", { mode: 0o644 });
+  await writeFile(unrelatedJournal, "unrelated journal config");
+  await symlink(`../${timer}`, join(wants, timer));
+  await symlink("../unrelated.timer", join(wants, "unrelated.timer"));
+  await writeFile(environmentPath, `RENDERER_IMAGE=${runtime}\n`);
+  await writeFile(statePath, JSON.stringify(state));
+  await writeFile(join(operationRoot, "predecessor-op.json"), "{}");
+  for (const [name, path] of Object.entries(paths))
+    writeFileSync(path, `predecessor ${name}`);
+  const active = new Set([
+    timer,
+    socket,
+    pathUnit,
+    service,
+    transient,
+    connection,
+  ]);
+  let unitsStart = false;
+  const run = vi.fn(
+    (
+      command: string,
+      args: string[],
+      options?: Parameters<typeof execFileSync>[2],
+    ) => {
+      if (command === "/usr/bin/systemctl") {
+        if (args[0] === "list-units")
+          return [...active]
+            .map((unit) => `${unit} loaded active running description\n`)
+            .join("");
+        if (args[0] === "show")
+          return args.at(-1) === transient ? "yes\n" : "no\n";
+        expect(args[0]).toBe("start");
+        if (unitsStart) for (const unit of args.slice(1)) active.add(unit);
+      } else if (command === "/bin/sh") {
+        for (const [name, path] of Object.entries(paths))
+          writeFileSync(path, `predecessor ${name}`);
+      } else {
+        return execFileSync(command, args, options);
+      }
+    },
+  );
+  const hostOptions = {
+    root,
+    run,
+    baselineSource: baselineRoot,
+    pinnedBaseline: true,
+    paths,
+    managerRoot,
+    environmentPath,
+    proxyPath,
+    systemdPath,
+  };
+  const candidateProxy =
+    predecessorProxy + "location ^~ /api/v1/environment/ {}\n";
+  await writeFile(proxyPath, candidateProxy);
+  await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
+    "Baseline ingress differs from its verified template",
+  );
+  await writeFile(proxyPath, predecessorProxy);
+  for (const requiredUnit of [socket, timer]) {
+    active.delete(requiredUnit);
+    await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
+      `Required baseline units are inactive: ${requiredUnit}`,
+    );
+    active.add(requiredUnit);
+  }
+  const host = await capturePredecessorHost(hostOptions);
+  expect(host.activeUnits).toEqual([socket, pathUnit, timer, service]);
+  const options = { ...hostOptions, host };
+  const candidateState = {
+    ...state,
+    current: { runtimeImageId: candidateRuntime },
+  };
+
+  await writeFile(paths.render, "candidate render");
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "Host-installed client differs",
+  );
+  await writeFile(join(unitRoot, timer), "candidate timer");
+  await rm(join(wants, timer));
+  await writeFile(join(unitRoot, candidateTimer), "candidate-only timer");
+  await symlink(`../${candidateTimer}`, join(wants, candidateTimer));
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "Installed systemd units, enablement links or journal configuration differ",
+  );
+  await writeFile(proxyPath, candidateProxy);
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "Restored ingress differs",
+  );
+  await writeFile(statePath, JSON.stringify(candidateState));
+  await writeFile(join(operationRoot, "candidate-op.json"), "{}");
+  await writeFile(join(managerRoot, "activation-journal.json"), "{}");
+  active.clear();
+  active.add(service);
+  await writeFile(journal, "candidate journal config");
+  await writeFile(candidateJournal, "candidate-only journal config");
+  await restorePredecessorHost({
+    run,
+    baselineRoot,
+    host,
+    managerRoot,
+    proxyPath,
+    systemdPath,
+  });
+  expect(run).toHaveBeenCalledWith("/bin/sh", [
+    join(baselineRoot, "deploy/scripts/install-n624-latex.sh"),
+  ]);
+  expect(await readdir(operationRoot)).toEqual(["predecessor-op.json"]);
+  expect(readFileSync(statePath, "utf8")).toBe(JSON.stringify(state));
+  expect(await readFile(proxyPath, "utf8")).toBe(predecessorProxy);
+  expect(await readFile(join(unitRoot, timer), "utf8")).toBe(
+    "predecessor timer",
+  );
+  await expect(lstat(join(unitRoot, candidateTimer))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  expect((await readdir(wants)).sort()).toEqual([timer, "unrelated.timer"]);
+  expect(await readlink(join(wants, timer))).toBe(`../${timer}`);
+  expect(await readFile(journal, "utf8")).toBe("predecessor journal config");
+  expect(await readFile(unrelatedJournal, "utf8")).toBe(
+    "unrelated journal config",
+  );
+  await expect(lstat(candidateJournal)).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  await writeFile(candidateJournal, "candidate-only journal config");
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "journal configuration differ",
+  );
+  await rm(candidateJournal);
+  expect(() => restorePredecessorUnits(host, run)).toThrow(
+    `Predecessor units are inactive: ${socket}, ${pathUnit}, ${timer}`,
+  );
+  unitsStart = true;
+  run.mockClear();
+  restorePredecessorUnits(host, run);
+  expect(run).toHaveBeenCalledWith("/usr/bin/systemctl", [
+    "start",
+    socket,
+    pathUnit,
+    timer,
+  ]);
+  await expect(verifyPredecessorHost(options)).resolves.toBeUndefined();
+  active.delete(socket);
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    `Predecessor units are inactive: ${socket}`,
+  );
+  active.add(socket);
+
+  // Startup can rewrite renderer.env to match leftover candidate state.
+  await writeFile(statePath, JSON.stringify(candidateState));
+  await writeFile(environmentPath, `RENDERER_IMAGE=${candidateRuntime}\n`);
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "Image Manager startup changed the predecessor Runtime",
+  );
+});
+
+it("uses the captured pre-update Nginx configuration in the managed rollback row", async () => {
+  const source = await readFile("deploy/ci/update-e2e.mjs", "utf8");
+  const rollback = /await restorePredecessor\(\{([\s\S]*?)\}\);/.exec(source)?.[1];
+  expect(rollback).toMatch(/^\s+managedIngress,$/m);
+});
+
+it("requires the restored owner's original password to start a session over HTTPS", async () => {
+  const root = await mkdtemp(join(tmpdir(), "predecessor-login-"));
+  roots.push(root);
+  const passwordFile = join(root, "password");
+  await writeFile(passwordFile, "original-password\n");
+  const options = {
+    passwordFile,
+    fixture: {
+      owner: { id: "owner-id" },
+      credential: { login_name: "release-e2e" },
+    },
+  };
+  const session = {
+    authenticated: true,
+    authMode: "password",
+    user: { id: "owner-id", role: "owner" },
+  };
+  const cookie = "__Host-latex_renderer_session=fixture";
+  const attributes = ["Secure", "HttpOnly", "Path=/", "SameSite=Lax"];
+  const loggedIn = (suffix = attributes) =>
+    Response.json(session, {
+      headers: { "Set-Cookie": [cookie, ...suffix].join("; ") },
+    });
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(Response.json(session));
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "Restored owner password login failed",
+  );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "did not issue a unique session cookie",
+  );
+  for (const missing of attributes) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(
+        loggedIn(attributes.filter((attribute) => attribute !== missing)),
+      );
+    await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+      missing,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+  request
+    .mockClear()
+    .mockResolvedValueOnce(
+      loggedIn(["Secure", "HttpOnly", "Path=/", "SameSite=Strict"]),
+    );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "SameSite=Lax",
+  );
+  request.mockClear().mockResolvedValueOnce(
+    loggedIn(["Secure", "HttpOnly", "Path=/=other", "SameSite=Lax"]),
+  );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "Path=/",
+  );
+  request
+    .mockClear()
+    .mockResolvedValueOnce(loggedIn())
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "Restored owner session replay failed",
+  );
+  request
+    .mockClear()
+    .mockResolvedValueOnce(loggedIn())
+    .mockResolvedValueOnce(
+      Response.json({
+        ...session,
+        user: { ...session.user, id: "other-owner" },
+      }),
+    );
+  await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
+    "Session replay did not authenticate the restored owner",
+  );
+  request
+    .mockClear()
+    .mockResolvedValueOnce(loggedIn())
+    .mockResolvedValueOnce(Response.json(session));
+  await expect(
+    verifyRestoredOwnerLogin(options, request),
+  ).resolves.toBe(cookie.split(";", 1)[0]);
+  expect(request).toHaveBeenNthCalledWith(
+    1,
+    "https://latex-renderer-ci.test/auth/password/login",
+    expect.objectContaining({
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://latex-renderer-ci.test",
+      },
+      redirect: "error",
+      body: JSON.stringify({
+        loginName: "release-e2e",
+        password: "original-password",
+      }),
+    }),
+  );
+  expect(request).toHaveBeenLastCalledWith(
+    "https://latex-renderer-ci.test/auth/session",
+    expect.objectContaining({
+      method: "GET",
+      headers: { Cookie: cookie },
+      redirect: "error",
+    }),
+  );
 });
 it("keeps two generations, expires after seven days, and leaves unrelated backups untouched", async () => {
   const f = await fixture();
@@ -472,6 +1044,20 @@ async function quiescedFixture() {
     },
   };
 }
+it("finds the custom-TLS listener in the live v1.7.2 snapshot journal", async () => {
+  const f = await quiescedFixture();
+  const ingress = "latex-renderer-ingress.service";
+  f.enabled.add(ingress);
+  const readJournal = async (): Promise<unknown> =>
+    JSON.parse(await readFile(join(f.store.root, "operation.json"), "utf8"));
+  await withQuiescedRecovery(f.options, async () => {
+    expect(f.enabled.has(ingress)).toBe(false);
+    await expect(wasIngressActiveBeforeSnapshot({ readJournal, owner: f.options.owner })).resolves.toBe(true);
+    const staleOwner = async (pid: number) => ({ ...await f.options.owner(pid), start: "124" });
+    await expect(wasIngressActiveBeforeSnapshot({ readJournal, owner: staleOwner })).resolves.toBe(false);
+  });
+  await expect(wasIngressActiveBeforeSnapshot({ readJournal })).resolves.toBe(false);
+});
 it("quiesces writers through deployment, restores only original units, and removes the completed journal", async () => {
   const f = await quiescedFixture();
   await withQuiescedRecovery(f.options, () => {

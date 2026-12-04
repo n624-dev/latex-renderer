@@ -62,6 +62,7 @@ type Preview = Pick<
   sessions: string[];
   credentialChanges?: string[];
   generatedConfigChanges?: string[];
+  trustLoopbackProxy?: boolean;
   ownerPreparation:
     | (Pick<SetupOwnerRequest, "method"> & {
         ownerId?: string;
@@ -820,6 +821,17 @@ function installSetup() {
         }
       }
     } else if (value.unchanged) add(summary, "p", t("noChanges"));
+    if (
+      value.trustLoopbackProxy !== undefined &&
+      !value.diff.some(({ name }) => name === "operator.trustLoopbackProxy")
+    ) {
+      const field = fields.get("operator.trustLoopbackProxy");
+      add(
+        summary,
+        "p",
+        `${t(field?.label ?? "STANDALONE_TRUST_LOOPBACK_PROXY")} · ${format(field, value.trustLoopbackProxy)}`,
+      );
+    }
     for (const [heading, changes] of [
       ["credentialChanges", value.credentialChanges],
       ["generatedConfigChanges", value.generatedConfigChanges],

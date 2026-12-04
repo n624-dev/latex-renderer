@@ -5,17 +5,26 @@ import {
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
+import {
+  publicPreviewErrorDetails,
+  safeError,
+} from "@latex-renderer/shared";
+import { installGatewayForwarding } from "./gateway-forwarding.js";
 import { installNoStore } from "./middleware/no-store.js";
 import { createRendererV1Router } from "./routes/index.js";
 import type { RendererApiDependencies } from "./types.js";
 
 export type { RendererApiDependencies } from "./types.js";
 
-export function createRendererApp(deps: RendererApiDependencies): Hono {
+export function createRendererApp(
+  deps: RendererApiDependencies,
+  standalone = false,
+  trustLoopbackProxy = false,
+): Hono {
   const app = new Hono();
   app.use("*", secureHeaders());
   installNoStore(app);
+  if (standalone) installGatewayForwarding(app, trustLoopbackProxy);
   app.route("/api/v1", createRendererV1Router(deps));
   app.route("/v1", createRendererV1Router(deps));
   app.get("/health", (c) => c.json({ status: "ok" }));

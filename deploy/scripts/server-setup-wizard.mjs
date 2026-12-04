@@ -142,7 +142,8 @@ function conditions(name) {
         : []),
     ];
   if (name === "ingress.allowedNetworks") return [standalone, lan];
-  if (name.startsWith("ingress.")) return [standalone];
+  if (name.startsWith("ingress.") || name === "operator.trustLoopbackProxy")
+    return [standalone];
   return [];
 }
 
@@ -223,6 +224,13 @@ export function wizardConfirmation(state, checked) {
     services: wizard?.units ?? [],
     credentialChanges: wizard?.credentialChanges ?? [],
     generatedConfigChanges: wizard?.generatedConfigChanges ?? [],
+    ...(review.deployment.authentication.deployment.mode === "standalone"
+      ? {
+          trustLoopbackProxy:
+            (review.operator?.trustLoopbackProxy ??
+              before?.operator?.trustLoopbackProxy) === true,
+        }
+      : {}),
     ownerPreparation: wizard?.ownerPreparation ?? null,
     requirements: wizard?.requirements ?? null,
     optionalPreparation: wizard?.optionalPreparation ?? null,
