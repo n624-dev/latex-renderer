@@ -48,6 +48,14 @@ Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 - **Převod starší revize.** Klikněte na **Převést znovu** pro použití uloženého dokumentu a enginu. Pokud zde změníte výstupní formát, výsledek se přidá do historie převodů stejné revize.
 - **Sdílení a odstranění.** Webová aplikace, CLI, HTTP API a MCP sdílejí projekty a revize uživatele. Odstranění projektu skryje jeho záznam. Existující vstupy a výstupy se čistí podle doby uchování. Pokud potřebujete okamžité úplné vymazání, obraťte se na správce. Vstupy odkazované aktivními revizemi se započítávají do kvóty uživatele. Viz [Sdílení a uchování](/cs/docs/reference/#保存プロジェクトの共有-保持).
 
+### Finální verze projektu {#project-final-version}
+
+Vlastník projektu může označit dokončenou úlohu konkrétní uložené revize jako finální, pokud její zveřejněné PDF ještě nevypršelo. PDF a zveřejněné výstupy SVG se uchovávají bez omezení, dokud je úloha vybraná. Před smazáním projektu nebo vybrané úlohy výběr zrušte. Zrušení nebo nahrazení výběru obnoví původní lhůtu předchozí úlohy, která už mohla uplynout.
+
+Příkazem [`projects final`](/cs/docs/cli/#project-final-version) zjistíte aktuální hodnotu `selectionRevision`. Při změně výběru ji předejte příkazu `projects mark-final`, při zrušení příkazu [`projects unmark-final`](/cs/docs/cli/#project-final-version). Při označování lze token vynechat pouze tehdy, pokud se výběr ještě nikdy nezměnil.
+
+Vlastník může také použít `GET` a `PATCH` na `/api/v1/projects/{projectId}/final-version` s klíčem API nebo na `/app/api/v1/projects/{id}/final-version` s relací prohlížeče. Klíč API potřebuje oprávnění `render:project:state:read` ke čtení a `render:project:state:write` ke změnám. Při požadavku PATCH z relace prohlížeče aplikace vyžaduje hlavičku `Origin` se stejným původem a token CSRF v hlavičce `X-CSRF-Token`. V požadavku PATCH pošlete načtenou hodnotu jako `expectedSelectionRevision` (`null`, pokud se výběr ještě nikdy nezměnil) a `target` s údaji `revisionId` a `jobId`. Pro zrušení pošlete `target: null`. Po chybě `409 FINAL_VERSION_CHANGED` načtěte výběr znovu.
+
 ### Přístup k úlohám ve sdíleném projektu
 
 Tabulka platí pro běžné úlohy přiřazené k uložené revizi. Vlastník projektu vidí v historii úlohy vytvořené všemi čtyřmi způsoby. V historii MCP a HTTP označuje `detailAccess: "different_connection"` úlohu, jejíž podrobnosti nelze otevřít z aktuálního připojení. Úlohy a projekty jiných uživatelů nejsou dostupné. I u položky označené `available` se kontroluje oprávnění k dané operaci a stav úlohy.

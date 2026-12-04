@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get` og `jobs`** godtar `--cursor` for å hente neste side.
 - **`delete`** skjuler prosjektet i listen. Eksisterende jobber slettes ikke med en gang.
 
+### Sluttversjon av et prosjekt {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Sluttversjon av et prosjekt](/no/docs/projects/#project-final-version)
+
 ## Behandle jobber {#ジョブ操作}
 
 ```sh

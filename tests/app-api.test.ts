@@ -555,6 +555,75 @@ describe("user Web application API", () => {
     ).toBe(400);
   });
 
+  it("reports a localized protection error when the Job is marked final before the deletion transaction", async () => {
+    const { app, database } = setup();
+    const headers = mutation("user");
+    const projectResponse = await app.request("/app/api/v1/projects", {
+      method: "POST",
+      headers,
+      body: '{"displayName":"Final version"}',
+    });
+    const project = (await conform("POST /projects", projectResponse, 201)) as {
+      id: string;
+    };
+    const source = await app.request("/app/api/v1/source-tickets", {
+      method: "POST",
+      headers: { ...headers, "Idempotency-Key": "final-delete-source" },
+      body: JSON.stringify({ size: 123, sha256: "b".repeat(64) }),
+    });
+    expect(source.status).toBe(201);
+    const { sourceId } = (await source.json()) as { sourceId: string };
+    database.raw
+      .prepare(`UPDATE sources SET status='ready',paths_json='["main.tex"]' WHERE id=?`)
+      .run(sourceId);
+    const render = await app.request("/app/api/v1/render-tickets", {
+      method: "POST",
+      headers: { ...headers, "Idempotency-Key": "final-delete-render" },
+      body: JSON.stringify({
+        sourceId,
+        entrypoint: "main.tex",
+        projectId: project.id,
+        displayName: "Original",
+        originalFilename: "main.tex",
+        outputs: ["pdf"],
+      }),
+    });
+    expect(render.status).toBe(201);
+    const { jobId } = (await render.json()) as { jobId: string };
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded' WHERE id=?")
+      .run(jobId);
+
+    const transaction = database.transaction.bind(database);
+    const startingDeletion = vi
+      .spyOn(database, "transaction")
+      .mockImplementationOnce((work) => {
+        transaction(() =>
+          database.raw
+            .prepare(
+              "INSERT INTO project_final_versions(project_id,job_id,marked_at) VALUES (?,?,?)",
+            )
+            .run(project.id, jobId, new Date().toISOString()),
+        );
+        return transaction(work);
+      });
+    onTestFinished(() => {
+      startingDeletion.mockRestore();
+    });
+    const response = await app.request(`/app/api/v1/jobs/${jobId}`, {
+      method: "DELETE",
+      headers: { ...headers, "Accept-Language": "de" },
+    });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: {
+        code: "FINAL_VERSION_PROTECTED",
+        message: "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
+      },
+    });
+    expect(database.jobs.get(jobId)?.status).toBe("succeeded");
+  });
+
   it("shares Sources across output-specific revisions and retains revision identity on rerender", async () => {
     const { app, database } = setup(),
       headers = mutation("user");

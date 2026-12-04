@@ -40,6 +40,8 @@ Transmettez tous les identifiants dans l’en-tête HTTP `Authorization: Bearer 
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Réserver des sources ou réutiliser un ZIP du même utilisateur |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Envoyer et vérifier le ZIP d’entrée |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Télécharger le ZIP d’origine d’une source de rendu ponctuel |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Télécharger les octets d’origine d’un fichier indiqué par `path` |
 | `POST` | `/api/v1/render-tickets` | Créer une tâche à partir de sources, relancer les SVG ou réserver un envoi pour une seule tâche |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Réémettre un `jobTicket` pour une tâche dont la clé est propriétaire |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Envoyer le ZIP directement avec l’ancien parcours à tâche unique |
@@ -60,6 +62,16 @@ Transmettez tous les identifiants dans l’en-tête HTTP `Authorization: Bearer 
 > - **Restrictions de maintenance**
 >   - `reject-new-jobs` permet de consulter, renommer et supprimer des projets, d’enregistrer des révisions et de préparer des sources. Les nouvelles tâches sont refusées.
 >   - `read-only` et `lockdown` refusent les modifications de projets ainsi que les réservations, envois, révisions et références de sources. Les envois déjà réservés vérifient à nouveau le mode avant publication et ne se terminent pas si le mode a changé pour l’interdire.
+
+## Télécharger une source de rendu ponctuel {#単発sourceのダウンロード}
+
+Utilisez une clé API de rendu avec la portée `render:read:own` et l’identifiant obtenu lors de la réservation de la source, dans l’état de la tâche ou dans le résultat de `create_source` (`source.id`) sur une connexion directe à Remote MCP. Une source prête qui vous appartient et qui est éligible à ce téléchargement reste accessible tant qu’elle est conservée, même sans tâche ou après l’échec d’une tâche. Cette possibilité est enregistrée à la création. Récupérez les sources créées par la modification ou l’enregistrement d’un projet via les API de projet.
+
+`create_source` réutilise en priorité une source identique téléchargeable. Si la seule correspondance est une ancienne source d’origine inconnue, l’outil en enregistre une copie téléchargeable si le quota de stockage le permet. Sinon, il retourne l’ancienne source avec le champ facultatif `source.downloadUnavailableReason` à `"legacy_origin"`. L’identifiant reste utilisable pour le rendu, mais les deux routes de téléchargement renvoient `404 SOURCE_NOT_FOUND`.
+
+Pour un fichier, encodez le chemin relatif complet dans le ZIP comme valeur du paramètre d’URL `path`, en respectant l’orthographe et la casse. Les deux routes renvoient une pièce jointe avec un SHA-256 dans `Content-Digest`, un SHA-256 hexadécimal entre guillemets dans `ETag` et `X-Source-Download-Size` en octets. Le ZIP peut être téléversé à nouveau.
+
+`404` indique une source inconnue ou inaccessible, ou un fichier manquant. `409 SOURCE_NOT_READY` indique un téléversement inachevé. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` et `SOURCE_ARCHIVE_UNAVAILABLE` (archive manquante ou échec du contrôle d’intégrité). `429 SOURCE_DOWNLOAD_LIMIT` signifie que le propriétaire ou le service a atteint la limite de téléchargements simultanés. Réessayez après la fin d’un transfert.
 
 ## Créer une tâche {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Envoyez le ZIP à la `uploadUrl` renvoyée (`/api/v1/jobs/{jobId}/source`) avec 
 
 > [!DETAILS] Conservation des sources et Idempotency-Key
 >
-> - **Sources orphelines et références.** Le délai initial est de 1 heure par défaut. La date la plus tardive entre l’expiration initiale et l’éventuelle échéance de conservation liée au rendu s’applique. Les révisions enregistrées, les sources de brouillons et les anciennes tâches sans politique de conservation des sources peuvent prolonger leur réutilisation. L’administrateur peut régler `source_orphan_retention_minutes` entre 5 minutes et 24 heures. Tant qu’une référence est valide, les sources sont conservées et réutilisables au-delà du délai des sources orphelines. Si ce délai est écoulé à la disparition de la dernière référence, les sources deviennent inaccessibles et peuvent être nettoyées. Une référence ne remet pas à l’état prêt des sources partiellement envoyées ou en cours de suppression.
-> - **Signification de `expiresAt`.** Avant l’envoi, indique l’expiration de la réservation incomplète (10 minutes). Une fois les sources prêtes, il indique quand elles expireraient sans référence. Ce principe s’applique au web, à l’API HTTP et à MCP. Dans les métadonnées de téléchargement, `expiresAt` vaut `null` si des références permettent de réutiliser la source ou si celle-ci ne peut pas être téléchargée. Un `sourceRef` MCP dure au plus 15 minutes et ne prolonge pas la conservation des sources.
+> - **Sources orphelines et références.** L’échéance applicable est la plus tardive entre l’expiration initiale (1 heure par défaut, réglable de 5 minutes à 24 heures avec `source_orphan_retention_minutes`) et l’éventuelle échéance de conservation liée au rendu. À l’admission d’une tâche ponctuelle, la durée de conservation de sa source est enregistrée (7 jours par défaut). Une tâche ponctuelle ultérieure peut prolonger l’échéance d’une source partagée. Les révisions enregistrées, les sources de brouillons et les anciennes tâches sans politique de conservation des sources peuvent permettre de réutiliser la source au-delà de cette échéance. Si l’échéance est passée lorsque la dernière référence de ce type disparaît, la source devient inaccessible et peut être supprimée. Une référence ne remet pas à l’état prêt une source en cours de téléversement ou de suppression.
+> - **Signification de `expiresAt`.** Lorsque `uploadRequired` vaut `true`, le ticket indique l’échéance de la réservation de téléversement (10 minutes). Lorsque la source est prête, il indique l’échéance applicable décrite ci-dessus. Les métadonnées de téléchargement de la [page de la source dans l’application web](/fr/docs/web/#source-downloads) utilisent la même échéance. Dans ces métadonnées, `expiresAt` vaut `null` si des références permettent de réutiliser la source ou si celle-ci ne peut pas être téléchargée. Un `sourceRef` MCP est valable au maximum 15 minutes et ne prolonge pas la conservation.
+> - L’origine de la source détermine si elle est téléchargeable comme source ponctuelle. Les anciennes sources dont l’origine ponctuelle a pu être établie sont aussi éligibles. Une ancienne source d’origine inconnue peut encore servir au rendu. Utilisez les routes de téléchargement des projets pour les entrées des révisions.
 > - **Traitement de `Idempotency-Key`.** Lorsqu’un ZIP identique est réutilisé, la clé est enregistrée pendant 24 heures à compter de l’acceptation. Une retransmission ne prolonge pas ce délai. Pendant cette période, un contenu différent renvoie `409`, des sources initiales expirées renvoient `410`, des sources supprimées renvoient `404` et un envoi en cours renvoie `409`. Après 24 heures, la clé peut être réutilisée sans attendre le nettoyage périodique. Cela ne restaure pas les sources initiales.
 
 ### Disponibilité anticipée du PDF et nouvelles tentatives SVG {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Annulée | Créer une tâche si nécessaire |
 | `deleting` / `deleted` / `expired` | Suppression en cours, supprimée ou expirée | Créer une tâche si nécessaire |
 
-**Conservation et protection des téléchargements en cours**
+### Conservation et protection des téléchargements en cours {#render-retention}
+
 Pour les nouvelles tâches, les résultats expirent par défaut après 7 jours pour un rendu ponctuel et 30 jours pour un rendu de révision de projet. Le délai commence à la publication du PDF, à défaut à la fin ou à la dernière mise à jour de la tâche. Après expiration, aucun nouveau téléchargement ne peut commencer, même s’il reste des fichiers à nettoyer. Cette règle s’applique au web, à l’API, au moteur de rendu et à Remote MCP. Les téléchargements, récupérations de ZIP et lectures MCP commencés dans les délais renouvellent leur protection contre la suppression uniquement pendant le transfert des données. Elle est libérée à la fin ou à la déconnexion. Après une interruption anormale, elle expire 5 minutes après son dernier renouvellement. Si le renouvellement échoue, le transfert est interrompu sans réactiver de fichiers expirés.
+
+Chaque nouvelle tâche enregistre ses paramètres de conservation à l’admission. Les modifications concernent les nouvelles tâches. La [version finale d’un projet](/fr/docs/projects/#project-final-version) conserve sans échéance le PDF sélectionné et les sorties SVG publiées. Le retrait ou le remplacement de la sélection rétablit l’échéance initiale de la tâche précédente, qui peut déjà être passée. Voir les [réglages de conservation dans l’administration](/fr/docs/server-setup/#render-retention-controls).
 
 ## Erreurs courantes {#共通エラー}
 

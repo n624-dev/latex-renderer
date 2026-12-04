@@ -70,6 +70,10 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 
 Výstup je JSON. Návratové kódy jsou 0 pro úspěch, 2 pro neplatný vstup nebo schválení, 3 pro ověření či oprávnění, 4 pro selhání a 5 pro nutnou obnovu. Po přerušení zkontrolujte `server config status` a podle potřeby použijte `server config recover`. Před změnou ověřování připravte vlastníka příkazem `server auth prepare-owner`. Tajné údaje předávejte přes standardní vstup nebo soukromé soubory. [První instalace, soukromý vstup a formát JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
+### Uchovávání výstupů a vstupů {#render-retention-controls}
+
+Na stránce [Systém ve správě](/admin/system/) zkontrolujte platná nastavení a náhled dopadu změn, nebo použijte `n624-latex admin system config preview <key> [value]`. Nastavte zvlášť uchovávání jednorázových výstupů, výstupů projektu a jednorázových vstupů. Nové úlohy si hodnoty uloží při přijetí. Také u náhledů konceptů se nastavení ukládá při přijetí. Náhled změn ve správě uvádí nula změněných existujících položek včetně náhledů konceptů a historie úloh. Při úklidu starších položek bez uložené hodnoty se používá výchozí nastavení hostitele. Viz [uchovávání a ochrana probíhajícího stahování](/cs/docs/api/#render-retention).
+
 ### Starší verze a ruční instalace {#旧版-手動配置の場合}
 
 > [!DETAILS] Přímé spuštění server-setup.mjs

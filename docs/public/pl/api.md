@@ -40,6 +40,8 @@ Wszystkie dane dostępowe przesyłaj w nagłówku HTTP `Authorization: Bearer <T
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Rezerwacja zestawu wejściowego lub ponowne użycie ZIP tego samego użytkownika |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Przesłanie i weryfikacja wejściowego ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Pobierz oryginalny ZIP wejścia do jednorazowego renderowania |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Pobierz oryginalne bajty pliku wskazanego przez `path` |
 | `POST` | `/api/v1/render-tickets` | Utworzenie zadania z wejścia, ponowienie SVG lub rezerwacja przesyłania dla pojedynczego zadania |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Ponowne wydanie `jobTicket` dla własnego zadania |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Bezpośrednie przesłanie ZIP w starszej procedurze dla pojedynczego zadania |
@@ -60,6 +62,16 @@ Wszystkie dane dostępowe przesyłaj w nagłówku HTTP `Authorization: Bearer <T
 > - **Ograniczenia konserwacji**
 >   - `reject-new-jobs` zezwala na przeglądanie i usuwanie projektów, zmianę ich nazw, zapisywanie rewizji i przygotowanie wejść. Blokuje nowe zadania.
 >   - `read-only` i `lockdown` blokują zmiany projektów oraz rezerwację, przesyłanie, modyfikacje i odwołania do wejść. Przed udostępnieniem wcześniej zarezerwowanego wejścia tryb jest ponownie sprawdzany. Przesyłanie nie zostanie zakończone, jeśli bieżący tryb na to nie zezwala.
+
+## Pobieranie wejścia do jednorazowego renderowania {#単発sourceのダウンロード}
+
+Użyj klucza API do renderowania z uprawnieniem `render:read:own` i identyfikatora wejścia z rezerwacji, ze stanu zadania albo z wyniku `create_source` (`source.id`) przy bezpośrednim połączeniu Remote MCP. Gotowe wejście należące do Ciebie, które kwalifikuje się do pobrania jako wejście jednorazowe, można pobrać przez cały okres przechowywania, także bez zadania lub po jego niepowodzeniu. Kwalifikacja jest zapisywana przy tworzeniu. Wejścia powstałe przy edycji lub zapisie projektu pobieraj przez API projektów.
+
+`create_source` w pierwszej kolejności używa pasującego wejścia, które można pobrać. Jeśli pasuje tylko starsze wejście o nieznanym pochodzeniu, narzędzie zapisuje kopię do pobrania, o ile pozwala na to limit miejsca właściciela. W przeciwnym razie zwraca starsze wejście z opcjonalnym polem `source.downloadUnavailableReason` ustawionym na `"legacy_origin"`. Identyfikator nadal służy do renderowania, ale obie trasy pobierania zwracają `404 SOURCE_NOT_FOUND`.
+
+Aby pobrać jeden plik, zakoduj pełną ścieżkę względną w ZIP-ie jako wartość parametru URL `path`. Zachowaj oryginalną pisownię, w tym wielkość liter. Obie trasy zwracają załącznik z nagłówkiem `Content-Digest` SHA-256, szesnastkowym SHA-256 w cudzysłowie w nagłówku `ETag` oraz rozmiarem w bajtach w `X-Source-Download-Size`. ZIP można przesłać ponownie.
+
+`404` oznacza nieznane lub niedostępne wejście albo brak pliku. `409 SOURCE_NOT_READY` oznacza, że przesyłanie jeszcze się nie zakończyło. `410` rozróżnia `SOURCE_EXPIRED`, `SOURCE_DELETED` i `SOURCE_ARCHIVE_UNAVAILABLE` (brak archiwum lub nieudana weryfikacja integralności). `429 SOURCE_DOWNLOAD_LIMIT` oznacza osiągnięcie limitu równoczesnych pobrań dla właściciela lub usługi. Spróbuj ponownie po zakończeniu jednego z transferów.
 
 ## Tworzenie zadania {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Prześlij ZIP pod zwrócony adres `uploadUrl` (`/api/v1/jobs/{jobId}/source`) z 
 
 > [!DETAILS] Przechowywanie wejść i Idempotency-Key
 >
-> - **Osierocone wejścia i odwołania.** Pierwotny termin wygaśnięcia wynosi domyślnie 1 godzinę. Obowiązuje późniejszy z pierwotnego terminu wygaśnięcia i ewentualnego terminu przechowywania po renderowaniu. Zapisane rewizje, dane wejściowe szkiców i starsze zadania bez zasad przechowywania wejścia mogą wydłużyć okres ponownego użycia. Administrator może ustawić `source_orphan_retention_minutes` na wartość od 5 minut do 24 godzin. Jeśli istnieje prawidłowe odwołanie, wejście pozostaje dostępne do ponownego użycia po upływie terminu dla osieroconych wejść. Jeśli ten termin już upłynął, utrata ostatniego odwołania powoduje niedostępność wejścia i umożliwia jego usunięcie. Samo odwołanie nie przywraca gotowości wejścia w trakcie przesyłania lub usuwania.
-> - **Znaczenie `expiresAt`.** Przed przesłaniem określa termin wygaśnięcia nieukończonej rezerwacji (10 minut). Po przygotowaniu wskazuje termin wygaśnięcia przy braku odwołań. Zasada jest taka sama dla strony, API HTTP i MCP. W metadanych pobierania `expiresAt` ma wartość `null`, jeśli odwołania pozwalają nadal korzystać ze źródła lub jeśli źródło nie jest dostępne do pobrania. Token `sourceRef` w MCP jest ważny maksymalnie 15 minut i nie przedłuża przechowywania wejścia.
+> - **Osierocone wejścia i odwołania.** Obowiązuje późniejszy z pierwotnego terminu wygaśnięcia (domyślnie po 1 godzinie, ustawienie `source_orphan_retention_minutes` pozwala wybrać od 5 minut do 24 godzin) i ewentualnego terminu przechowywania związanego z renderowaniem. Przy przyjęciu jednorazowego zadania zapisywany jest okres przechowywania wejścia (domyślnie 7 dni). Późniejsze jednorazowe zadanie może wydłużyć termin dla współdzielonego wejścia. Zapisane rewizje, dane wejściowe szkiców i starsze zadania bez zasad przechowywania wejścia mogą pozwolić na ponowne użycie po tym terminie. Jeśli termin upłynął przed zniknięciem ostatniego takiego odwołania, wejście staje się niedostępne i może zostać usunięte. Samo odwołanie nie przywraca gotowości wejścia w trakcie przesyłania lub usuwania.
+> - **Znaczenie `expiresAt`.** Gdy `uploadRequired` ma wartość `true`, bilet wejścia podaje termin wygaśnięcia rezerwacji na przesłanie (10 minut). Dla gotowego wejścia bilet podaje termin opisany powyżej. Metadane pobierania na [stronie wejścia w aplikacji webowej](/pl/docs/web/#source-downloads) korzystają z tego samego terminu. Pole `expiresAt` ma tam wartość `null`, gdy odwołania pozwalają nadal korzystać z wejścia lub nie można go pobrać. `sourceRef` w MCP jest ważny najwyżej 15 minut i nie wydłuża przechowywania.
+> - Możliwość pobrania wejścia zależy od sposobu jego utworzenia. Starsze wejścia o potwierdzonym jednorazowym pochodzeniu też można pobierać. Wejście o nieznanym pochodzeniu może nadal służyć do renderowania. Wejścia rewizji pobieraj przez interfejs projektów.
 > - **Obsługa `Idempotency-Key`.** Przy ponownym użyciu identycznego ZIP klucz jest zapisywany na 24 godziny od przyjęcia. Ponowne wysłanie nie przedłuża tego okresu. W tym czasie inna treść zwraca `409`, wygaśnięcie pierwotnego wejścia `410`, usunięte wejście `404`, a przesyłanie w toku `409`. Po 24 godzinach możesz ponownie użyć klucza bez oczekiwania na okresowe czyszczenie. Nie przywraca to pierwotnego wejścia.
 
 ### Wcześniejszy dostęp do PDF i ponowienia SVG {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Anulowano | W razie potrzeby utwórz nowe zadanie |
 | `deleting` / `deleted` / `expired` | Trwa usuwanie, usunięto lub wygasło | W razie potrzeby utwórz nowe zadanie |
 
-**Przechowywanie i ochrona trwającego pobierania**
+### Przechowywanie i ochrona trwającego pobierania {#render-retention}
+
 Wyniki nowych zadań wygasają domyślnie po 7 dniach dla renderowania jednorazowego i po 30 dniach dla renderowania wersji projektu. Termin liczy się od publikacji PDF, a w razie braku tej informacji od ukończenia lub ostatniej aktualizacji zadania. Po wygaśnięciu nie można rozpocząć pobierania, nawet jeśli pliki czekają jeszcze na usunięcie. Dotyczy to strony, API, renderera i Remote MCP. Pobieranie, odzyskiwanie ZIP i odczyty MCP rozpoczęte w terminie odnawiają ochronę przed usunięciem wyłącznie podczas przesyłania danych. Ochrona kończy się po ukończeniu lub rozłączeniu. Jeśli przesyłanie zostanie nietypowo przerwane, ochrona wygasa 5 minut po ostatnim odnowieniu. Błąd odnowienia przerywa transfer bez przywracania wygasłych plików.
+
+Każde nowe zadanie zapisuje ustawienia przechowywania przy przyjęciu. Zmiany dotyczą nowych zadań. [Wersja końcowa projektu](/pl/docs/projects/#project-final-version) zachowuje wybrany PDF i opublikowane pliki SVG bezterminowo. Usunięcie lub zmiana wyboru przywraca pierwotny termin poprzedniego zadania, który mógł już upłynąć. Zobacz [ustawienia przechowywania w panelu administracyjnym](/pl/docs/server-setup/#render-retention-controls).
 
 ## Typowe błędy {#共通エラー}
 

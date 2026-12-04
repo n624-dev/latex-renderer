@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get` ve `jobs`** sonraki sayfayı almak için `--cursor` kabul eder.
 - **`delete`** projeyi listeden gizler. Mevcut işler hemen silinmez.
 
+### Projenin son sürümü {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Projenin son sürümü](/tr/docs/projects/#project-final-version)
+
 ## İş işlemleri {#ジョブ操作}
 
 ```sh

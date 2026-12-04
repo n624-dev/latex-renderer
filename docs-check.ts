@@ -21,8 +21,19 @@ import {
   validStableVersion,
   compareReleaseVersions,
 } from "./deploy/scripts/release-version.mjs";
+import { selfHostingGuides } from "./deploy/scripts/verify-release-candidate-promotion.mjs";
 
 const repositoryRoot = dirname(fileURLToPath(import.meta.url));
+const japaneseSelfHostingGuide = "docs/public/self-hosting.md";
+const releaseTagUrl =
+  "https://github.com/n624-dev/latex-renderer/releases/tag/v";
+const releaseApiUrlPrefix =
+  "https://api.github.com/repos/$repository/releases/tags/";
+export const selfHostingVersionPaths = [
+  "README.md",
+  "SETUP.md",
+  ...selfHostingGuides,
+];
 
 export function repositoryDocsValidationInput(): DocsValidationInput {
   return {
@@ -39,6 +50,7 @@ export function repositoryDocsValidationInput(): DocsValidationInput {
       "/app/environment/",
       "/app/history/",
       "/app/projects/",
+      "/admin/system/",
       "/openapi/gateway.openapi.yaml",
       "/openapi/renderer.openapi.yaml",
     ],
@@ -72,7 +84,7 @@ export function checkRepositoryDocs(): void {
     stable.version,
     root.version,
     Object.fromEntries(
-      ["README.md", "SETUP.md", "docs/public/self-hosting.md"].map((path) => [
+      selfHostingVersionPaths.map((path) => [
         path,
         readFileSync(join(repositoryRoot, path), "utf8"),
       ]),
@@ -96,34 +108,97 @@ export function validateSelfHostingVersion(
     throw new Error(
       "Self-hosting guide must track the verified Stable release",
     );
-  for (const path of ["README.md", "SETUP.md", "docs/public/self-hosting.md"]) {
+  for (const path of selfHostingVersionPaths) {
     const text = documents[path] ?? "";
     const tags = [
       ...text.matchAll(
-        /https:\/\/github\.com\/n624-dev\/latex-renderer\/releases\/tag\/v([0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)/g,
+        /https:\/\/github\.com\/n624-dev\/latex-renderer\/releases\/tag\/[^\s)<>"'`]+/g,
       ),
-    ].map((match) => match[1]);
+    ].map((match) => match[0]);
     const archives = [
       ...text.matchAll(
         /latex-renderer-server-([0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)\.tar\.gz/g,
       ),
     ].map((match) => match[1]);
+    const guideBody = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+    const guideVersions = [
+      ...guideBody.matchAll(/\bv(\d+\.\d+\.\d+(?:-[\w-]+(?:\.[\w-]+)*)?)/g),
+    ].map((match) => match[1]);
     if (
       tags.length === 0 ||
-      [...tags, ...archives].some((version) => version !== stable) ||
-      (path !== "README.md" && archives.length === 0)
+      tags.some((tag) => tag !== `${releaseTagUrl}${stable}`) ||
+      [...archives, ...guideVersions].some((version) => version !== stable) ||
+      (path !== "README.md" && archives.length === 0) ||
+      (selfHostingGuides.includes(path) && !pinsDownloadBlock(guideBody, stable))
     )
       throw new Error(`Inconsistent pinned self-hosting release: ${path}`);
   }
-  const guide = documents["docs/public/self-hosting.md"] ?? "";
+  const guide = documents[japaneseSelfHostingGuide] ?? "";
   if (
-    !guide.includes(`version=${stable}\n`) ||
     !guide.includes(`## v${stable}をダウンロードして検証`) ||
     guide.includes("上記Stable bundleにはまだ含まれません")
   )
     throw new Error(
       "Self-hosting download or authentication availability is stale",
     );
+}
+
+function pinsDownloadBlock(guide: string, stable: string): boolean {
+  const bashBlocks = guide.matchAll(/^> ```bash\r?\n([\s\S]*?)^> ```\r?$/gm);
+  const downloads = [...bashBlocks].filter(([block]) =>
+    block.includes(releaseApiUrlPrefix),
+  );
+  const block = downloads[0]?.[1];
+  if (downloads.length !== 1 || block === undefined) return false;
+  const shell = block.replace(/^> ?/gm, "").replaceAll("\r\n", "\n");
+  return shell === selfHostingDownloadBlock(stable);
+}
+
+// Every localized guide uses the same download and verification commands.
+function selfHostingDownloadBlock(stable: string): string {
+  return `version=${stable}
+repository=n624-dev/latex-renderer
+asset="latex-renderer-server-$version.tar.gz"
+unset bundle_root
+work_dir=$(mktemp -d) &&
+bash -euo pipefail -s -- "$version" "$repository" "$asset" "$work_dir" <<'BASH' && bundle_root="$work_dir/latex-renderer-server-$version"
+version=$1
+repository=$2
+asset=$3
+work_dir=$4
+release_json="$work_dir/release.json"
+
+curl --proto '=https' --tlsv1.2 --fail --silent --show-error \\
+  "${releaseApiUrlPrefix}v$version" \\
+  --output "$release_json"
+jq -e --arg version "$version" --arg asset "$asset" '
+  .immutable == true and
+  .tag_name == ("v" + $version) and
+  any(.assets[]; .name == $asset and (.digest | test("^sha256:[a-f0-9]{64}$")))
+' "$release_json"
+
+asset_url=$(jq -r --arg asset "$asset" '.assets[] | select(.name == $asset) | .browser_download_url' "$release_json")
+asset_digest=$(jq -r --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest' "$release_json")
+curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \\
+  "$asset_url" --output "$work_dir/$asset"
+printf '%s  %s\\n' "\${asset_digest#sha256:}" "$work_dir/$asset" | sha256sum --check -
+attestation_response="$work_dir/attestations.json"
+attestation_bundle="$work_dir/attestations.jsonl"
+curl --proto '=https' --tlsv1.2 --fail --silent --show-error \\
+  "https://api.github.com/repos/$repository/attestations/$asset_digest" \\
+  --output "$attestation_response"
+jq -ce '.attestations | length > 0' "$attestation_response" >/dev/null
+jq -c '.attestations[].bundle' "$attestation_response" > "$attestation_bundle"
+gh attestation verify "$work_dir/$asset" \\
+  --bundle "$attestation_bundle" \\
+  --repo "$repository" \\
+  --signer-workflow "$repository/.github/workflows/server-release.yml" \\
+  --source-ref "refs/tags/v$version" \\
+  --deny-self-hosted-runners
+
+tar -xzf "$work_dir/$asset" -C "$work_dir"
+BASH
+`;
 }
 
 function openApi(name: string, filename: string) {

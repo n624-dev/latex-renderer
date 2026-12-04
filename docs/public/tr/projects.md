@@ -48,6 +48,14 @@ Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 - **Önceki bir revizyonu dönüştürme.** Kayıtlı belge ve motoru kullanmak için **Yeniden dönüştür** düğmesine basın. Bu sırada çıktı biçimini değiştirirseniz sonuç aynı revizyonun dönüştürme geçmişine eklenir.
 - **Paylaşım ve silme.** Web uygulaması, CLI, HTTP API ve MCP kullanıcının projelerini ve revizyonlarını paylaşır. Proje silindiğinde kaydı gizlenir. Mevcut girdiler ve çıktılar saklama sürelerine göre temizlenir. Hemen ve tamamen silinmeleri gerekiyorsa yöneticiye başvurun. Etkin revizyonların başvurduğu girdiler kullanıcı kotasına dahildir. [Paylaşım ve saklama](/tr/docs/reference/#保存プロジェクトの共有-保持) bölümüne bakın.
 
+### Projenin son sürümü {#project-final-version}
+
+Proje sahibi, belirli bir kayıtlı revizyona ait tamamlanmış bir işi son sürüm olarak işaretleyebilir. Yayımlanmış PDF’nin süresi dolmamış olmalıdır. İş seçili kaldığı sürece PDF ve yayımlanmış SVG çıktıları süresiz saklanır. Projeyi veya seçilen işi silmeden önce seçimi kaldırın. Seçim kaldırıldığında ya da değiştirildiğinde önceki işin ilk son tarihi yeniden geçerli olur. Bu tarih geçmiş olabilir.
+
+Güncel `selectionRevision` değerini [`projects final`](/tr/docs/cli/#project-final-version) ile okuyun. Seçimi değiştirmek için bu değeri `projects mark-final` komutuna, kaldırmak için [`projects unmark-final`](/tr/docs/cli/#project-final-version) komutuna verin. İşaretleme sırasında belirteci yalnızca seçim daha önce hiç değişmemişse atlayabilirsiniz.
+
+Proje sahibi `GET` ve `PATCH` isteklerini API anahtarıyla `/api/v1/projects/{projectId}/final-version` adresine veya tarayıcı oturumuyla `/app/api/v1/projects/{id}/final-version` adresine gönderebilir. API anahtarı, okumak için `render:project:state:read`, değişiklik yapmak için `render:project:state:write` yetkisine sahip olmalıdır. Tarayıcı oturumuyla PATCH gönderildiğinde web uygulaması `Origin` başlığında kendi kökenini ve `X-CSRF-Token` başlığında CSRF belirtecini bekler. PATCH isteğinde okuduğunuz değeri `expectedSelectionRevision` olarak (seçim hiç değişmediyse `null`) ve `revisionId` ile `jobId` alanlarını içeren `target` değerini gönderin. Seçimi kaldırmak için `target: null` kullanın. `409 FINAL_VERSION_CHANGED` sonrasında seçimi yeniden okuyun.
+
 ### Paylaşılan projelerde işlere erişim
 
 Bu tablo, kayıtlı bir revizyona bağlı normal işler için geçerlidir. Proje sahibi, dört erişim yolunun herhangi biriyle oluşturulan işleri geçmişte görebilir. MCP ve HTTP geçmişindeki `detailAccess: "different_connection"`, ilgili işin ayrıntılarının mevcut bağlantı üzerinden açılamadığını gösterir. Başka kullanıcıların işlerine ve projelerine erişilemez. `available` olarak işaretlenen bir kayıt için de işlemin gerektirdiği izin ve işin o işleme uygun bir durumda olması gerekir.

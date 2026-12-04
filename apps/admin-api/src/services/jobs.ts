@@ -869,6 +869,12 @@ export class AdminJobsService {
   delete(actor: AppActor, id: string): void {
     this.deps.database.transaction(() => {
       this.get(id);
+      if (this.deps.database.artifacts.isFinalJob(id))
+        throw new AppError(
+          "FINAL_VERSION_PROTECTED",
+          "Clear the Project's final version before deleting this Job",
+          409,
+        );
       if (this.deps.database.jobs.markDeleting(id, nowIso()) !== 1)
         throw new AppError(
           "JOB_STATE_CONFLICT",

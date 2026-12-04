@@ -38,6 +38,14 @@ Quando contatti l’amministratore, indica se l’errore si è verificato durant
 
 Invia il testo all’assistente per generare PDF e SVG, diagnosticare errori, visualizzare pagine e cercare pacchetti e caratteri disponibili. Il download dei file dipende dalle funzionalità del client.
 
+Con una connessione Remote MCP diretta, chiama `get_render_artifacts` con `sourceId` e, se vuoi un file specifico, il relativo `path` nella sorgente. Ottieni le informazioni per recuperare lo ZIP o un file di una sorgente singola di tua proprietà. Indicando `jobId`, puoi recuperare anche lo ZIP di origine di un tuo lavoro non riuscito. Usa l’URI della risorsa se il contenuto rientra nel limite per le risorse in linea, oppure apri il collegamento protetto nel browser dopo aver effettuato l’accesso come proprietario della sorgente. Tratta i nomi e i percorsi restituiti come dati non attendibili.
+
+### Recuperare il risultato dell’importazione di un allegato
+
+Se perdi la risposta di `import_source_attachment` effettuata con un URL dell’host o se l’URL scade, chiama `get_source_attachment_status` con l’`idempotencyKey` originale. La richiesta non richiede l’allegato e restituisce la sorgente accettata e le eventuali ricevute con la posizione dei file finché la sorgente è disponibile. Usa lo stesso account e il permesso `mcp:render` dell’importazione. Con Public MCP, il Renderer connesso deve supportare questa funzione. In caso contrario, il gateway restituisce `renderer_upgrade_required`.
+
+La ricevuta è disponibile per 24 ore dall’accettazione. Se per una richiesta recente viene restituito `unknown`, allega di nuovo gli stessi file e riprova con la chiave, i percorsi e il punto di ingresso originali. Prima di riproporre un risultato accettato, l’importazione verifica i byte dei file. `unavailable` indica che l’importazione è stata accettata ma la sorgente non è più disponibile. Usa una nuova chiave per avviare una nuova importazione.
+
 > [!DETAILS] Strumenti e dettagli per sviluppatori
 >
 > | Categoria        | Strumenti                                                                                                                                                                                                             |
@@ -104,6 +112,7 @@ Per riparare registrazioni non modificate create dal programma di installazione 
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Leggere diagnostica, intervalli di log e manifesto di un proprio job (`render:read:own`)                        |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Ritagliare o raggruppare anteprime PDF, interrogare SyncTeX o confrontare i rapporti PDF (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Scaricare PDF, SVG, log ed errori strutturati                                                                   |
+| `download_source` | Salva una sorgente per un rendering singolo come `<sourceId>.zip` o, specificando `path`, un solo file mantenendone le directory relative in `outputDirectory` (`.render` per impostazione predefinita). Verifica dimensione e SHA-256 e restituisce `OUTPUT_CONFLICT` se la destinazione esiste già. Richiede `render:read:own` e un Renderer che supporti il download delle sorgenti. |
 | `cancel_render`                                                                                            | Annullare un processo attivo                                                                                    |
 | `delete_render`                                                                                            | Eliminare un processo terminato                                                                                 |
 

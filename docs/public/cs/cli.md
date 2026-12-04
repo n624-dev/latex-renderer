@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get` a `jobs`** přijímají pro další stránku `--cursor`.
 - **`delete`** skryje projekt ze seznamu. Existující úlohy se neodstraní okamžitě.
 
+### Finální verze projektu {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Finální verze projektu](/cs/docs/projects/#project-final-version)
+
 ## Práce s úlohami {#ジョブ操作}
 
 ```sh

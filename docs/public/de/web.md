@@ -49,6 +49,10 @@ Zunächst wird nur die PNG-Vorschau der ersten Seite erzeugt. Weitere Seiten ent
 - Unter **[Projekte](/app/projects/)** finden Sie gespeicherte Dokumente und Revisionen. Zum Umwandeln früherer Quellen öffnen Sie die Revision und klicken auf **Erneut umwandeln**.
 - In der **[Render-Umgebung](/app/environment/)** können Sie nach LaTeX-Paketen und Schriftarten auf dem Server suchen.
 
+## Quelle herunterladen {#source-downloads}
+
+Melden Sie sich als Eigentümer der Quelle an. Öffnen Sie die Quelldetails im Ergebnis eines einmaligen Auftrags oder rufen Sie `/app/sources/<sourceId>/` mit einer bekannten Quellen-ID auf. Die Seite zeigt, ob die Quelle verfügbar ist. Solange sie zum Download berechtigt und noch gespeichert ist, können Sie das Original-ZIP oder eine einzelne Datei herunterladen.
+
 ## Öffentliche und private Informationen {#公開される情報}
 
 - **Seiten mit Anmeldung.** Melden Sie sich bei der Webanwendung (`/app/`) an, um Ihre Dokumente und Umwandlungen im Verlauf oder auf der Ergebnisseite anzusehen. Nur Administrierende und Eigentümer haben Zugriff auf die Verwaltung (`/admin/`). Siehe [Sicherheit von Konten und Dokumenten](/de/docs/security/).

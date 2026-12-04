@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get` y `jobs`** aceptan `--cursor` para recuperar la página siguiente.
 - **`delete`** oculta el proyecto en la lista. Los trabajos existentes no se eliminan de inmediato.
 
+### Versión final de un proyecto {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Versión final de un proyecto](/es/docs/projects/#project-final-version)
+
 ## Operaciones con trabajos {#ジョブ操作}
 
 ```sh

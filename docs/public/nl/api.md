@@ -40,6 +40,8 @@ Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Invoer reserveren of een ZIP van dezelfde gebruiker hergebruiken |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | De invoer-ZIP uploaden en verifiëren |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Download het originele ZIP-bestand van een bron voor een losse renderopdracht |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Download de oorspronkelijke bytes van het bestand dat je met `path` opgeeft |
 | `POST` | `/api/v1/render-tickets` | Een taak maken vanuit invoer, SVG opnieuw proberen of een upload voor één taak reserveren |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Een `jobTicket` opnieuw uitgeven voor een eigen taak |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | De ZIP rechtstreeks uploaden via de oudere werkwijze voor één taak |
@@ -60,6 +62,16 @@ Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`
 > - **Beperkingen tijdens onderhoud**
 >   - `reject-new-jobs` staat het bekijken, hernoemen en verwijderen van projecten, het opslaan van revisies en het voorbereiden van invoer toe. Nieuwe taken worden geweigerd.
 >   - `read-only` en `lockdown` weigeren projectwijzigingen en het reserveren, uploaden, wijzigen of refereren van invoer. Bij een eerder gereserveerde upload wordt de modus vóór publicatie opnieuw gecontroleerd. Staat die het niet meer toe, dan wordt de upload niet voltooid.
+
+## Een bron voor een losse renderopdracht downloaden {#単発sourceのダウンロード}
+
+Gebruik een render-API-sleutel met `render:read:own` en het bron-ID uit de bronreservering, de taakstatus of het resultaat van `create_source` (`source.id`) bij een rechtstreekse Remote MCP-verbinding. Je kunt een beschikbare bron voor een losse renderopdracht downloaden als die van jou is en nog wordt bewaard, ook zonder bijbehorende taak of na een mislukte taak. Bij het aanmaken wordt vastgelegd of de bron kan worden gedownload. Gebruik de project-API’s voor bronnen die ontstaan bij het bewerken of opslaan van een project.
+
+`create_source` hergebruikt bij voorkeur een passende bron die kan worden gedownload. Is de enige overeenkomst een oudere bron van onbekende herkomst, dan wordt een downloadbare kopie opgeslagen als het opslagquotum van de eigenaar dat toelaat. Anders geeft het hulpmiddel de oude bron terug met het optionele veld `source.downloadUnavailableReason` ingesteld op `"legacy_origin"`. Het ID blijft bruikbaar voor renderen, maar beide downloadroutes geven `404 SOURCE_NOT_FOUND` terug.
+
+Codeer voor een enkel bestand het volledige relatieve pad binnen het ZIP-bestand als URL-waarde van de queryparameter `path`. Behoud de precieze spelling en hoofdletters. Beide routes sturen een bijlage terug met een SHA-256-`Content-Digest`, een hexadecimale SHA-256-`ETag` tussen aanhalingstekens en `X-Source-Download-Size` in bytes. Je kunt het ZIP-bestand opnieuw uploaden.
+
+`404` betekent dat de bron onbekend of ontoegankelijk is, of dat het bestand ontbreekt. `409 SOURCE_NOT_READY` betekent dat de upload nog niet is voltooid. `410` maakt onderscheid tussen `SOURCE_EXPIRED`, `SOURCE_DELETED` en `SOURCE_ARCHIVE_UNAVAILABLE` (het archief ontbreekt of de integriteitscontrole is mislukt). `429 SOURCE_DOWNLOAD_LIMIT` geeft aan dat de eigenaar of de dienst het maximumaantal gelijktijdige downloads heeft bereikt. Probeer het opnieuw zodra een overdracht klaar is.
 
 ## Een taak maken {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Verstuur de ZIP naar de geretourneerde `uploadUrl` (`/api/v1/jobs/{jobId}/source
 
 > [!DETAILS] Bewaartermijn van invoer en Idempotency-Key
 >
-> - **Verweesde invoer en verwijzingen.** De oorspronkelijke bewaartermijn is standaard 1 uur. De laatste van de oorspronkelijke vervaltijd en een eventuele bewaartermijn voor renders geldt. Opgeslagen revisies, conceptinvoer en oudere taken zonder bewaarbeleid voor invoer kunnen hergebruik verlengen. De beheerder kan `source_orphan_retention_minutes` instellen van 5 minuten tot 24 uur. Een geldige verwijzing maakt de invoer ook na de termijn voor verweesde invoer beschikbaar voor hergebruik. Is die termijn al verstreken wanneer de laatste verwijzing vervalt, dan wordt de invoer ontoegankelijk en kan deze worden opgeruimd. Een verwijzing maakt een onvolledige upload of invoer die wordt verwijderd niet opnieuw beschikbaar.
-> - **Betekenis van `expiresAt`.** Vóór de upload geeft dit aan wanneer de onvoltooide reservering verloopt (10 minuten). Na voorbereiding geeft het de vervaltijd zonder verwijzingen aan. Dit geldt voor de webapp, HTTP-API en MCP. In de downloadmetadata is `expiresAt` gelijk aan `null` als verwijzingen de bron herbruikbaar houden of als de bron niet kan worden gedownload. Een `sourceRef` van MCP is maximaal 15 minuten geldig en verlengt de bewaartermijn van de invoer niet.
+> - **Verweesde invoer en verwijzingen.** De laatste van de oorspronkelijke vervaltijd (standaard na 1 uur, via `source_orphan_retention_minutes` instelbaar van 5 minuten tot 24 uur) en een eventuele bewaartermijn voor de render geldt. Bij acceptatie van een eenmalige taak wordt de bewaartermijn van de bron vastgelegd (standaard 7 dagen). Een latere eenmalige taak kan de vervaltijd van een gedeelde bron opschuiven. Door opgeslagen revisies, conceptinvoer en oudere taken zonder bewaarbeleid voor invoer kan de bron ook na de vervaltijd beschikbaar blijven voor hergebruik. Is de vervaltijd verstreken wanneer de laatste van deze verwijzingen wegvalt, dan wordt de bron ontoegankelijk en kan deze worden opgeruimd. Een verwijzing maakt een bron die wordt geüpload of verwijderd niet opnieuw beschikbaar.
+> - **Betekenis van `expiresAt`.** Als `uploadRequired` gelijk is aan `true`, geeft het bronticket aan wanneer de uploadreservering verloopt (na 10 minuten). Voor een bron die klaar is, vermeldt het ticket de hierboven beschreven vervaltijd. De downloadmetadata op de [bronpagina in de webapp](/nl/docs/web/#source-downloads) gebruiken dezelfde vervaltijd. Daar is `expiresAt` gelijk aan `null` als verwijzingen hergebruik mogelijk maken of als de bron niet kan worden gedownload. Een MCP-`sourceRef` is maximaal 15 minuten geldig en verlengt de bewaartermijn niet.
+> - Of je een losse bron kunt downloaden, hangt af van hoe deze is aangemaakt. Oudere bronnen komen ook in aanmerking als hun losse oorsprong is vastgesteld. Een oude bron met onbekende oorsprong kan nog wel bruikbaar zijn voor renderen. Haal de invoer van projectrevisies op via de downloadroutes van projecten.
 > - **Verwerking van `Idempotency-Key`.** Bij hergebruik van een identieke ZIP blijft de sleutel 24 uur vanaf acceptatie vastgelegd. Herhaald versturen verlengt dit niet. Binnen die termijn geeft andere inhoud `409`, verlopen oorspronkelijke invoer `410`, verwijderde invoer `404` en een nog lopende upload `409`. Na 24 uur kun je de sleutel weer gebruiken zonder te wachten op de periodieke opschoning. Dit herstelt de oorspronkelijke invoer niet.
 
 ### Vroegtijdig beschikbare PDF en nieuwe SVG-pogingen {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Geannuleerd | Maak zo nodig een nieuwe taak |
 | `deleting` / `deleted` / `expired` | Wordt verwijderd, is verwijderd of is verlopen | Maak zo nodig een nieuwe taak |
 
-**Bewaartermijn en bescherming van lopende downloads**
+### Bewaartermijn en bescherming van lopende downloads {#render-retention}
+
 Resultaten van nieuwe taken verlopen standaard na 7 dagen voor eenmalige renders en na 30 dagen voor renders van projectrevisies. De termijn begint bij publicatie van de PDF of valt terug op het voltooien of de laatste update van de taak. Na het verlopen van de termijn kunnen geen downloads meer beginnen, ook als bestanden nog op opschoning wachten. Dit geldt voor de webapp, API, renderer en Remote MCP. Tijdig gestarte downloads, het ophalen van ZIP's en MCP-leesacties vernieuwen alleen tijdens de overdracht een reservering tegen verwijdering. Deze vervalt bij voltooiing of verbreken van de verbinding. Bij een abnormale onderbreking verloopt de reservering 5 minuten na de laatste vernieuwing. Mislukt de vernieuwing, dan wordt de overdracht gestopt zonder verlopen bestanden opnieuw beschikbaar te maken.
+
+Elke nieuwe opdracht legt de bewaartermijnen vast bij acceptatie. Wijzigingen gelden voor nieuwe opdrachten. De PDF en gepubliceerde SVG-bestanden van een [definitieve projectversie](/nl/docs/projects/#project-final-version) hebben geen vervaldatum. Bij wissen of vervangen van de selectie geldt voor de vorige opdracht weer de oorspronkelijke termijn, die mogelijk al is verstreken. Zie de [bewaarinstellingen in het beheergedeelte](/nl/docs/server-setup/#render-retention-controls).
 
 ## Veelvoorkomende fouten {#共通エラー}
 

@@ -110,6 +110,7 @@
   "previousRuntimeDigest": "Runtime anterior: {digest}",
   "project": "Projeto",
   "projectDetails": "Detalhes do projeto",
+  "projectFinalVersionGuide": "Guia da versão final do projeto",
   "projects": "Projetos",
   "queued": "Na fila",
   "recentConversions": "Conversões recentes",

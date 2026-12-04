@@ -176,20 +176,20 @@ APT 신규 설치는 `systemd`를 실행하는 단일 호스트에서 지원합�
 
 ## tarball 수동 설치와 이전 버전 배포 {#手動配置-旧版向けの構築手順-tarball-導入}
 
-APT 패키지와 `sudo n624-latex server setup`를 쓰는 표준 설치에서는 마법사가 아래의 압축 해제, 호스트 준비, 소유자 등록을 안내하거나 처리합니다. `v1.7.1` 배포본을 수동 설치하거나 공개 경계 및 인증 변경을 검토하려면 아래 절차를 여세요.
+APT 패키지와 `sudo n624-latex server setup`를 쓰는 표준 설치에서는 마법사가 아래의 압축 해제, 호스트 준비, 소유자 등록을 안내하거나 처리합니다. `v1.7.2` 배포본을 수동 설치하거나 공개 경계 및 인증 변경을 검토하려면 아래 절차를 여세요.
 
-> [!DETAILS] v1.7.1 수동 다운로드, 검증, 배포 및 소유자 등록
+> [!DETAILS] v1.7.2 수동 다운로드, 검증, 배포 및 소유자 등록
 >
-> 새 수동 설치에는 정식 릴리스 [v1.7.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.1) 배포 파일 `latex-renderer-server-1.7.1.tar.gz`을 사용합니다. 이 릴리스는 공개 후 태그나 배포 파일을 교체할 수 없습니다. 개발 중인 `main` 브랜치에서 직접 배포하거나 TeX용 `docker build`를 로컬에서 실행하는 것은 일반 운영 지원 범위 밖입니다.
+> 새 수동 설치에는 정식 릴리스 [v1.7.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.2) 배포 파일 `latex-renderer-server-1.7.2.tar.gz`을 사용합니다. 이 릴리스는 공개 후 태그나 배포 파일을 교체할 수 없습니다. 개발 중인 `main` 브랜치에서 직접 배포하거나 TeX용 `docker build`를 로컬에서 실행하는 것은 일반 운영 지원 범위 밖입니다.
 >
-> ### v1.7.1 다운로드 및 검증 {#v1-6-9をダウンロードして検証}
+> ### v1.7.2 다운로드 및 검증 {#v1-6-9をダウンロードして検証}
 >
 > `curl`, `jq`, `tar`, `sha256sum` 및 `gh attestation verify`를 지원하는 GitHub CLI를 준비합니다. 서버용 Node.js와 Corepack은 아래 호스트 준비 단계에서 설치합니다.
 >
 > 일반 사용자로 같은 Bash 세션에서 다음을 실행합니다. GitHub Releases의 SHA-256과 GitHub Actions의 빌드 출처 서명(Attestation)을 모두 검증합니다. 공개 API의 출처 데이터를 `gh`에 넘기므로 GitHub 로그인이나 토큰이 필요하지 않습니다. 중간에 실패하면 `bundle_root`가 설정되지 않으므로 원인을 해결하고 다시 실행하세요.
 >
 > ```bash
-> version=1.7.1
+> version=1.7.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

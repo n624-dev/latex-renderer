@@ -654,13 +654,18 @@ by the exact RC-to-stable version replacement.
 
 Use this release order:
 
-1. Merge the reviewed candidate with package version `X.Y.Z-rc.N` and create the
-   protected tag. Verify the repository immutable-release setting, then run
+1. Add a dated `X.Y.Z-rc.N` section to [CHANGELOG.md](CHANGELOG.md) for the
+   candidate. Summarize the changes included in the first RC and the changes
+   since the previous RC for each subsequent candidate. Keep the planned
+   Stable notes under **Unreleased** until promotion. Merge the reviewed
+   candidate with package version `X.Y.Z-rc.N` and create the protected tag.
+   Verify the repository immutable-release setting, then run
    `server-release` with `release_kind=candidate` and no `candidate_tag`.
 2. Independently verify all nine draft files: the eight distribution assets
    listed below and `SHA256SUMS`. Check every asset against `SHA256SUMS` and
-   verify its attestation. Verify the repository immutable-release setting
-   again, then publish the draft as a
+   verify its attestation. Replace the workflow-generated draft notes with the
+   matching `X.Y.Z-rc.N` changelog section. Verify the repository
+   immutable-release setting again, then publish the draft as a
    **prerelease** with Latest disabled. Confirm the API reports
    `immutable=true`, `prerelease=true`, and `draft=false`.
 3. Keep the validation host in **normal** maintenance mode, wait for active
@@ -692,15 +697,19 @@ Use this release order:
    authentication and Admin UI, public/private route boundaries, TeX state
    restoration, and a follow-up stable update check. Do not create the stable
    tag if any check fails.
-5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z` and updating documentation;
-   do not change executable behavior. Create the protected stable tag and run
+5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z`. Update the Stable pointer in
+   `docs/self-hosting-release.json`, the README and setup pins, and all 18
+   self-hosting guides. Move the release's notes from **Unreleased** into a
+   dated `X.Y.Z` changelog section. Create the protected stable tag and run
    `server-release` with `release_kind=stable` and the tested RC in
-   `candidate_tag` after verifying the immutable-release setting. The workflow verifies that the RC is a published immutable
-   prerelease, is an ancestor of the stable tag, shares the same version core,
-   and has no executable difference other than the exact version replacement.
+   `candidate_tag` after verifying the immutable-release setting. The workflow
+   verifies that the RC is a published immutable prerelease, is an ancestor of
+   the stable tag, shares the same version core, and has no executable difference
+   other than the exact version replacement.
 6. Independently verify all nine files of the new draft, their checksums and
-   attestations, and the immutable-release setting again, then publish
-   Stable/Latest. The server bundle records `validatedCandidateTag` in
+   attestations. Replace the workflow-generated draft notes with the
+   `X.Y.Z` changelog section. Verify the immutable-release setting again,
+   then publish Stable/Latest. The server bundle records `validatedCandidateTag` in
    `.latex-renderer-release.json`.
 
 Both workflow modes upload nine files to a draft first: the server bundle

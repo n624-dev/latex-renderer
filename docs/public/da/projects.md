@@ -48,6 +48,14 @@ Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 - **Konvertér en tidligere revision.** Klik på **Konverter igen** for at bruge det gemte dokument og den gemte motor. Hvis du ændrer outputformatet her, føjes resultatet til samme revisions konverteringshistorik.
 - **Deling og sletning.** Webappen, CLI, HTTP-API'et og MCP deler brugerens projekter og revisioner. Når et projekt slettes, skjules dets post. Eksisterende input og output ryddes efter deres opbevaringstid. Kontakt administratoren, hvis fuldstændig sletning er nødvendig med det samme. Input, som aktive revisioner henviser til, tæller med i brugerens kvote. Se [Deling og opbevaring](/da/docs/reference/#保存プロジェクトの共有-保持).
 
+### Slutversion af et projekt {#project-final-version}
+
+Projektejeren kan markere et afsluttet job fra en bestemt gemt revision som slutversion, hvis det publicerede PDF-dokument stadig er gyldigt. PDF-dokumentet og publicerede SVG-filer bevares uden udløbsdato, så længe jobbet er valgt. Fjern valget, før du sletter projektet eller det valgte job. Hvis valget fjernes eller erstattes, bruger det tidligere job igen sin oprindelige frist, som allerede kan være udløbet.
+
+Læs `selectionRevision` med [`projects final`](/da/docs/cli/#project-final-version). Send værdien til `projects mark-final` for at ændre valget eller til [`projects unmark-final`](/da/docs/cli/#project-final-version) for at fjerne det. Ved markering kan du kun udelade værdien, hvis valget aldrig er blevet ændret.
+
+Ejeren kan også bruge `GET` og `PATCH` på `/api/v1/projects/{projectId}/final-version` med en API-nøgle eller på `/app/api/v1/projects/{id}/final-version` med en browsersession. API-nøglen kræver `render:project:state:read` til læsning og `render:project:state:write` til ændringer. Ved PATCH via en browsersession kræver webappen en `Origin`-header med samme oprindelse og et CSRF-token i headeren `X-CSRF-Token`. Send den læste værdi som `expectedSelectionRevision` i PATCH (`null` hvis valget aldrig er blevet ændret) og et `target` med `revisionId` og `jobId`. Brug `target: null` for at fjerne valget. Læs valget igen efter `409 FINAL_VERSION_CHANGED`.
+
 ### Adgang til job i delte projekter
 
 Tabellen gælder almindelige job, der er knyttet til en gemt revision. Projektejeren kan se job oprettet på alle fire måder i historikken. I historikken for MCP og HTTP angiver `detailAccess: "different_connection"`, at jobbets detaljer ikke kan åbnes via den aktuelle forbindelse. Andre brugeres job og projekter er utilgængelige. En post markeret med `available` kræver stadig den relevante tilladelse, og jobbet skal være i en tilstand, der tillader handlingen.

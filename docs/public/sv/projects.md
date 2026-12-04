@@ -48,6 +48,14 @@ Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 - **Konvertera en tidigare revision.** Klicka på **Konvertera igen** för att använda det sparade dokumentet och dess motor. Om du väljer andra utdataformat här läggs resultatet till i samma revisions konverteringshistorik.
 - **Delning och borttagning.** Webbappen, CLI, HTTP-API:t och MCP delar användarens projekt och revisioner. När du tar bort ett projekt döljs posten. Befintliga in- och utdata rensas enligt lagringstiden. Kontakta administratören om du behöver fullständig omedelbar radering. Underlag som aktiva revisioner hänvisar till räknas mot användarens kvot. Se [Delning och lagring](/sv/docs/reference/#保存プロジェクトの共有-保持).
 
+### Slutversion av ett projekt {#project-final-version}
+
+Projektägaren kan markera ett avslutat jobb från en viss sparad revision som slutversion om den publicerade PDF-filen ännu är giltig. PDF-filen och publicerade SVG-resultat sparas utan tidsgräns så länge jobbet är valt. Ta bort valet innan du raderar projektet eller det valda jobbet. När valet tas bort eller ersätts får det tidigare jobbet tillbaka sin ursprungliga tidsgräns, som redan kan ha passerat.
+
+Läs `selectionRevision` med [`projects final`](/sv/docs/cli/#project-final-version). Skicka värdet till `projects mark-final` för att ändra valet eller till [`projects unmark-final`](/sv/docs/cli/#project-final-version) för att ta bort det. När du markerar ett jobb får du utelämna token bara om valet aldrig har ändrats.
+
+Ägaren kan också använda `GET` och `PATCH` på `/api/v1/projects/{projectId}/final-version` med en API-nyckel eller på `/app/api/v1/projects/{id}/final-version` med en webbläsarsession. API-nyckeln behöver behörigheten `render:project:state:read` för läsning och `render:project:state:write` för ändringar. Vid PATCH via en webbläsarsession kräver webbappen sitt eget ursprung i huvudet `Origin` och CSRF-token i huvudet `X-CSRF-Token`. Skicka det lästa värdet som `expectedSelectionRevision` i PATCH (`null` om valet aldrig har ändrats) och ett `target` med `revisionId` och `jobId`. Skicka `target: null` för att ta bort valet. Läs valet igen efter `409 FINAL_VERSION_CHANGED`.
+
 ### Åtkomst till jobb i delade projekt
 
 Tabellen gäller vanliga jobb som är knutna till en sparad revision. Projektägaren ser jobb som skapats på alla fyra sätten i historiken. I MCP- och HTTP-historiken anger `detailAccess: "different_connection"` att jobbets detaljer inte kan öppnas via den aktuella anslutningen. Andra användares jobb och projekt är inte tillgängliga. Även en post märkt `available` kräver rätt behörighet och att jobbet har en status som tillåter åtgärden.

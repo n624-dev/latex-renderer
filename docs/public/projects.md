@@ -76,6 +76,14 @@ Web アプリ（`/app/`）で変換した文書はプロジェクトに保存さ
 - **過去の改訂を変換する**：**もう一度変換**を押すと、保存した文書とエンジンで再実行します。ここで出力形式を切り替えた場合は、同じ改訂の変換履歴に結果を追加します。
 - **ツール間の共有と削除の扱い**：保存プロジェクトと改訂は、同じユーザーの Web・CLI・HTTP API・MCP で共通です。プロジェクトの削除は一覧から記録を消す操作であり、既存の入力データや成果物はそれぞれの保存期限に従って整理されます（即時完全削除が必要な場合は管理者へ相談してください。また、有効な改訂が参照している入力データもユーザーの保存容量に算入されます。詳細：[保存プロジェクトの共有・保持](/docs/reference/#保存プロジェクトの共有-保持)）。
 
+### Project の最終版 {#project-final-version}
+
+Project の所有者は、保存済みの特定の改訂から実行した終了済み Job を 1 件、最終版に指定できます。公開済み PDF が期限内であることが条件です。選択中は PDF と公開済み SVG が期限なしで保持されます。Project や選択中の Job を削除する前に最終版を解除してください。解除または差し替え後は、以前の Job に元の期限が適用されます。その時点ですでに期限を過ぎている場合もあります。
+
+[`projects final`](/docs/cli/#project-final-version) で現在の `selectionRevision` を確認します。変更には `projects mark-final`、解除には [`projects unmark-final`](/docs/cli/#project-final-version) にそのトークンを渡します。トークンを省略して指定できるのは、最終版の選択を一度も変更していない場合だけです。
+
+所有者は `GET` と `PATCH` を、API キーで `/api/v1/projects/{projectId}/final-version` に送れます（読み取りは `render:project:state:read`、変更は `render:project:state:write`）。ブラウザーセッションでは `/app/api/v1/projects/{id}/final-version` を使い、変更時には同一オリジンを示す `Origin` ヘッダーと CSRF トークンを指定する `X-CSRF-Token` ヘッダーが必要です。PATCH には取得した値を `expectedSelectionRevision` として指定し、一度も選択を変更していない場合は `null` を指定します。`target` は `{ "revisionId": "...", "jobId": "..." }`、解除は `null` です。`409 FINAL_VERSION_CHANGED` の場合は現在の選択を読み直してから再試行します。
+
 ### 共有 Project の Job アクセス
 
 この表の対象は保存版の通常 Job です。Project 所有者の履歴には、4 つの接続方法で作成した Job がすべて表示されます。MCP と HTTP の履歴にある `detailAccess: "different_connection"` は、現在の接続ではその Job の詳細を開けないことを示します。他のユーザーが所有する Job と Project にはアクセスできません。`available` と表示される場合も、操作に必要なスコープと Job の状態が確認されます。

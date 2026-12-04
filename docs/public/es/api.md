@@ -40,6 +40,8 @@ Envía todas las credenciales en la cabecera HTTP `Authorization: Bearer <TOKEN>
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Reservar una entrada o reutilizar un ZIP del mismo usuario |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Subir y verificar el ZIP de entrada |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Descargar el ZIP original de una fuente de un renderizado puntual |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Descargar los bytes originales de un archivo mediante `path` |
 | `POST` | `/api/v1/render-tickets` | Crear un trabajo desde una entrada, reintentar SVG o reservar una carga para un único trabajo |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reemitir un `jobTicket` para un trabajo propio |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Subir el ZIP directamente en el flujo anterior de un solo trabajo |
@@ -60,6 +62,16 @@ Envía todas las credenciales en la cabecera HTTP `Authorization: Bearer <TOKEN>
 > - **Restricciones de mantenimiento**
 >   - `reject-new-jobs` permite ver, renombrar y eliminar proyectos, guardar revisiones y preparar entradas. Se rechazan los trabajos nuevos.
 >   - `read-only` y `lockdown` rechazan cambios en proyectos, así como reservas, cargas, revisiones y referencias de entradas. Las cargas ya reservadas vuelven a comprobar el modo antes de publicarse y no finalizan si el modo ha pasado a prohibirlo.
+
+## Descargar una fuente de un renderizado puntual {#単発sourceのダウンロード}
+
+Usa una clave API de renderizado con el permiso `render:read:own` y el ID de la fuente, que puedes obtener de la reserva, del estado del trabajo o del resultado de `create_source` (`source.id`) en una conexión directa de Remote MCP. Puedes descargar una fuente propia ya preparada para un renderizado puntual mientras se conserve, incluso sin un trabajo asociado o tras un trabajo fallido. La posibilidad de descargarla se registra al crearla. Usa las API de proyectos para las fuentes creadas al editar o guardar un proyecto.
+
+`create_source` da prioridad a las coincidencias que se pueden descargar. Si la única coincidencia es una fuente antigua de origen desconocido, guarda una copia descargable si la cuota de almacenamiento del propietario lo permite. Si la copia superaría la cuota, devuelve la fuente antigua con el campo opcional `source.downloadUnavailableReason` igual a `"legacy_origin"`. El ID sigue sirviendo para renderizar, pero ambas rutas de descarga devuelven `404 SOURCE_NOT_FOUND`.
+
+Para descargar un archivo, codifica para URL la ruta relativa completa dentro del ZIP como valor del parámetro de consulta `path`. Conserva el nombre exacto, incluidas las mayúsculas y minúsculas. Ambas rutas devuelven un adjunto con `Content-Digest` SHA-256, un `ETag` con el SHA-256 hexadecimal entre comillas y `X-Source-Download-Size` en bytes. Puedes volver a subir el ZIP.
+
+`404` indica que la fuente es desconocida o inaccesible, o que falta el archivo. `409 SOURCE_NOT_READY` indica que la subida aún no ha terminado. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` y `SOURCE_ARCHIVE_UNAVAILABLE` (falta el archivo ZIP o no pasó la comprobación de integridad). `429 SOURCE_DOWNLOAD_LIMIT` indica que el propietario o el servicio ha alcanzado el límite de descargas simultáneas. Reintenta cuando termine una transferencia.
 
 ## Crear un trabajo {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Envía el ZIP a la `uploadUrl` devuelta (`/api/v1/jobs/{jobId}/source`) usando e
 
 > [!DETAILS] Conservación de entradas e Idempotency-Key
 >
-> - **Entradas huérfanas y referencias.** El plazo original es de 1 hora por defecto. Se aplica el plazo más tardío entre el original y el de conservación tras renderizar, si existe. Las revisiones guardadas, las entradas de borradores y los trabajos antiguos sin una política de conservación de entradas pueden prolongar su reutilización. El administrador puede ajustar `source_orphan_retention_minutes` entre 5 minutos y 24 horas. Con una referencia válida, la entrada se conserva y puede reutilizarse más allá del plazo de orfandad. Si este ya venció al desaparecer la última referencia, queda inaccesible y puede limpiarse. Una referencia no hace que una entrada a medio cargar o en eliminación vuelva a estar lista.
-> - **Significado de `expiresAt`.** Antes de subir indica la caducidad de la reserva incompleta (10 minutos). Una vez lista, indica cuándo caducaría sin referencias. Se aplica igual a web, API HTTP y MCP. En los metadatos de descarga, `expiresAt` vale `null` si las referencias permiten seguir reutilizando la entrada o si no se puede descargar. Un `sourceRef` de MCP dura hasta 15 minutos y no amplía la conservación de la entrada.
+> - **Entradas huérfanas y referencias.** Se aplica el plazo más tardío entre el original (1 hora por defecto, ajustable entre 5 minutos y 24 horas con `source_orphan_retention_minutes`) y el de conservación asociado al renderizado, si existe. Al aceptar un trabajo puntual, se registra el periodo de conservación de la entrada (7 días por defecto). Un trabajo puntual posterior puede ampliar el plazo de una entrada compartida. Las revisiones guardadas, las entradas de borradores y los trabajos antiguos sin una política de conservación de entradas pueden permitir su reutilización después del vencimiento. Si el plazo ya venció cuando desaparece la última de esas referencias, la entrada queda inaccesible y puede eliminarse. Una referencia no devuelve al estado listo una entrada que se está subiendo o eliminando.
+> - **Significado de `expiresAt`.** Si `uploadRequired` vale `true`, el ticket de entrada indica cuándo vence la reserva de subida (10 minutos). Para una entrada lista, indica el plazo efectivo descrito arriba. Los metadatos de descarga de la [página de la entrada en la aplicación web](/es/docs/web/#source-downloads) usan el mismo plazo. En esos datos, `expiresAt` vale `null` si las referencias permiten seguir reutilizando la entrada o si no se puede descargar. Un `sourceRef` de MCP dura como máximo 15 minutos y no amplía la conservación.
+> - La posibilidad de descargar una fuente puntual depende de cómo se creó. Las fuentes antiguas también se pueden descargar si consta que son de origen puntual. Una fuente antigua de origen desconocido puede seguir sirviendo para renderizar. Descarga las entradas de las revisiones mediante la API de proyectos.
 > - **Tratamiento de `Idempotency-Key`.** Al reutilizar un ZIP idéntico, la clave se registra durante 24 horas desde la aceptación. Retransmitir no amplía el plazo. Dentro del plazo, usar otro contenido devuelve `409`, una entrada original caducada devuelve `410`, una eliminada devuelve `404` y una carga en curso devuelve `409`. Tras 24 horas puedes reutilizar la clave sin esperar a la limpieza periódica. Esto no restaura la entrada original.
 
 ### Disponibilidad anticipada del PDF y reintentos de SVG {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Cancelado | Crear un trabajo nuevo si hace falta |
 | `deleting` / `deleted` / `expired` | En eliminación, eliminado o caducado | Crear otro si hace falta |
 
-**Conservación y protección de descargas en curso**
+### Conservación y protección de descargas en curso {#render-retention}
+
 Los resultados de trabajos nuevos caducan por defecto a los 7 días en renderizados puntuales y a los 30 días en renderizados de revisiones de proyectos. El plazo comienza al publicar el PDF o, si no consta, al finalizar o actualizar el trabajo por última vez. Tras el vencimiento, no se pueden iniciar descargas aunque sigan existiendo archivos pendientes de limpieza. Esto rige para la web, la API, el renderizador y Remote MCP. Las descargas, recuperaciones de ZIP y lecturas MCP iniciadas a tiempo renuevan una reserva contra eliminación solo mientras se transfieren datos. Se libera al terminar o desconectar. Si la transferencia se interrumpe de forma anómala, caduca a los 5 minutos de la última renovación. Si la renovación falla, se cancela la transferencia sin reactivar archivos caducados.
+
+Cada trabajo nuevo guarda la configuración de retención en el momento de su admisión. Los cambios se aplican a los trabajos nuevos. La [versión final de un proyecto](/es/docs/projects/#project-final-version) conserva sin caducidad el PDF seleccionado y las salidas SVG publicadas. Al quitar o sustituir la selección, se restablece el plazo original del trabajo anterior, que puede haber vencido. Consulta los [controles de retención de administración](/es/docs/server-setup/#render-retention-controls).
 
 ## Errores habituales {#共通エラー}
 

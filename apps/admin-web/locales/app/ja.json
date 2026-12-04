@@ -110,6 +110,7 @@
   "previousRuntimeDigest": "前回のRuntime: {digest}",
   "project": "プロジェクト",
   "projectDetails": "プロジェクト詳細",
+  "projectFinalVersionGuide": "プロジェクトの最終版の使い方",
   "projects": "プロジェクト",
   "queued": "待機中",
   "recentConversions": "最近の変換",

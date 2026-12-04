@@ -48,6 +48,14 @@ I documenti convertiti nell’applicazione web (`/app/`) vengono salvati nei pro
 - **Convertire una revisione precedente.** Fai clic su **Converti di nuovo** per usare il documento e il motore salvati. Se cambi il formato di output in questa fase, il risultato viene aggiunto alla cronologia delle conversioni della stessa revisione.
 - **Condivisione ed eliminazione.** Applicazione web, CLI, API HTTP e MCP condividono progetti e revisioni dell’utente. Eliminare un progetto ne nasconde la registrazione. Gli input e gli output esistenti vengono rimossi secondo i tempi di conservazione. Per un’eliminazione completa e immediata contatta l’amministratore. Gli input referenziati da revisioni attive concorrono alla quota dell’utente. Consulta [Condivisione e conservazione](/it/docs/reference/#保存プロジェクトの共有-保持).
 
+### Versione finale di un progetto {#project-final-version}
+
+Il proprietario può contrassegnare come versione finale un lavoro concluso di una specifica revisione salvata, purché il PDF pubblicato non sia scaduto. Il PDF e gli SVG pubblicati restano disponibili senza scadenza finché il lavoro è selezionato. Rimuovi la selezione prima di eliminare il progetto o il lavoro selezionato. Rimuoverla o sostituirla ripristina la scadenza originale del lavoro precedente, che potrebbe essere già passata.
+
+Leggi `selectionRevision` con [`projects final`](/it/docs/cli/#project-final-version). Passa il valore a `projects mark-final` per cambiare la selezione o a [`projects unmark-final`](/it/docs/cli/#project-final-version) per rimuoverla. Puoi omettere il token quando contrassegni un lavoro solo se la selezione non è mai cambiata.
+
+Il proprietario può anche usare `GET` e `PATCH` su `/api/v1/projects/{projectId}/final-version` con una chiave API oppure su `/app/api/v1/projects/{id}/final-version` con una sessione del browser. La chiave API richiede l’ambito `render:project:state:read` per la lettura e `render:project:state:write` per le modifiche. Per i PATCH eseguiti con una sessione del browser, l’app Web richiede la propria origine nell’header `Origin` e il token CSRF nell’header `X-CSRF-Token`. In PATCH invia il valore letto come `expectedSelectionRevision` (`null` se la selezione non è mai cambiata) e un `target` con `revisionId` e `jobId`. Per rimuovere la selezione usa `target: null`. Se ricevi `409 FINAL_VERSION_CHANGED`, rileggi la selezione.
+
 ### Accesso ai processi dei progetti condivisi
 
 La tabella riguarda i processi ordinari associati a una revisione salvata. Il proprietario del progetto vede nella cronologia i processi creati tramite tutte e quattro le modalità di accesso. Nella cronologia di MCP e HTTP, `detailAccess: "different_connection"` indica che i dettagli del processo non sono accessibili dalla connessione corrente. I processi e i progetti di altri utenti non sono accessibili. Anche una voce contrassegnata come `available` richiede il permesso previsto per l’operazione e uno stato del processo compatibile.

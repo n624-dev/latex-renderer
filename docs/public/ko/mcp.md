@@ -38,6 +38,14 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 
 문서 텍스트를 AI에 보내 PDF나 SVG로 변환하고 오류 진단, 페이지 미리 보기, 패키지와 글꼴 검색까지 수행할 수 있습니다. 실제 결과 파일을 받을 수 있는지는 AI 클라이언트가 지원하는 기능에 따라 다릅니다.
 
+Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifacts`를 호출합니다. 소스 기준 상대 경로를 `path`에 지정하면 개별 파일을 선택할 수 있습니다. 이 호출은 본인 소유의 일회성 소스 ZIP이나 파일의 전달 정보를 반환합니다. `jobId`를 지정하면 본인 소유의 실패한 작업에 사용된 소스 ZIP도 받을 수 있습니다. 인라인 크기 제한 이내라면 리소스 URI를 사용하고, 그렇지 않으면 소스 소유자로 브라우저에 로그인해 보호된 링크를 여세요. 반환된 파일 이름과 경로는 신뢰할 수 없는 데이터로 취급하세요.
+
+### 첨부 파일 가져오기 결과 복구
+
+호스트 URL을 사용한 `import_source_attachment`의 응답을 받지 못했거나 URL이 만료되면 처음 사용한 `idempotencyKey`로 `get_source_attachment_status`를 호출하세요. 조회에는 첨부 파일이 필요하지 않으며 소스가 남아 있는 동안 접수된 소스와 파일 배치 내역을 반환합니다. 가져올 때와 동일한 계정과 `mcp:render` 권한이 필요합니다. Public MCP에서는 연결된 Renderer가 조회를 지원해야 합니다. 지원하지 않으면 게이트웨이가 `renderer_upgrade_required`를 반환합니다.
+
+접수 내역은 접수 후 24시간 동안 조회할 수 있습니다. 최근 요청을 조회했을 때 `unknown`이 반환되면 같은 파일을 다시 첨부하고 원래 키, 경로, 진입점으로 재시도하세요. 이미 접수된 결과를 반환하기 전에 파일 바이트를 확인합니다. `unavailable`은 가져오기가 접수되었으나 소스를 더 이상 사용할 수 없다는 뜻입니다. 새로 가져오려면 새 키를 사용하세요.
+
 > [!DETAILS] 도구 목록과 개발자 규격
 >
 > | 분류          | 도구                                                                                                                                                                                                                  |
@@ -104,6 +112,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | 키가 소유한 작업의 진단 정보, 로그 범위, 매니페스트 읽기 (`render:read:own`)                 |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF 미리보기 영역과 모아보기, SyncTeX 위치 조회 또는 검사 보고서 비교 (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | PDF, SVG, 로그 및 구조화된 오류를 로컬로 다운로드                                            |
+| `download_source` | 일회성 렌더링 소스를 `<sourceId>.zip`으로 저장하거나 `path`로 지정한 파일 하나를 저장합니다. `outputDirectory`(기본값 `.render`) 아래에서 상대 디렉터리 구조를 유지합니다. 크기와 SHA-256을 검증하며 대상이 이미 있으면 `OUTPUT_CONFLICT`를 반환합니다. `render:read:own` 권한과 소스 다운로드를 지원하는 Renderer가 필요합니다. |
 | `cancel_render`                                                                                            | 진행 중인 작업 취소                                                                          |
 | `delete_render`                                                                                            | 종료된 작업 삭제                                                                             |
 

@@ -17,10 +17,27 @@ import {
 } from "../apps/admin-web/src/editor/messages.js";
 import japanese from "../apps/admin-web/src/editor/locales/ja.js";
 import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
+import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 
 const parameters = (value: string) => value.match(/\{\w+\}/g)?.sort() ?? [];
 
 describe("display locale", () => {
+  it.each(displayLocales.filter((locale) => locale !== "en"))(
+    "localizes final-version protections and their guide label in %s",
+    (locale) => {
+      for (const message of [
+        "Clear the final version before deleting this Project",
+        "Clear the Project's final version before deleting this Job",
+        "Clear the final version before retrying this Job's SVG stage",
+      ]) {
+        expect(localizedDiagnostic(message, locale)).not.toBe(message);
+      }
+      expect(appCatalog(locale).projectFinalVersionGuide).not.toBe(
+        appCatalog("en").projectFinalVersionGuide,
+      );
+    },
+  );
+
   it("localizes quota diagnostics and interpolates each visible category in all 18 languages", () => {
     const message = "User storage quota is exhausted";
     const error = new AppError("USER_STORAGE_QUOTA", message, 429, {

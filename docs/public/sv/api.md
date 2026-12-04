@@ -40,6 +40,8 @@ Skicka alla åtkomstuppgifter i HTTP-huvudet `Authorization: Bearer <TOKEN>`.
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Reservera underlag eller återanvänd samma användares ZIP |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Ladda upp och verifiera ZIP-underlaget |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Hämta det ursprungliga ZIP-arkivet för en fristående renderings underlag |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Hämta de ursprungliga byten för filen som anges med `path` |
 | `POST` | `/api/v1/render-tickets` | Skapa ett jobb från underlag, försök med SVG igen eller reservera en uppladdning för ett enda jobb |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Utfärda en ny `jobTicket` för ett eget jobb |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Ladda upp ZIP direkt i det äldre flödet för ett jobb |
@@ -60,6 +62,16 @@ Skicka alla åtkomstuppgifter i HTTP-huvudet `Authorization: Bearer <TOKEN>`.
 > - **Begränsningar vid underhåll**
 >   - `reject-new-jobs` tillåter att visa, byta namn på och ta bort projekt, spara revisioner och förbereda underlag. Nya jobb avvisas.
 >   - `read-only` och `lockdown` avvisar projektändringar samt reservationer, uppladdningar, ändringar och referenser till underlag. För redan reserverade uppladdningar kontrolleras läget igen före publicering. Uppladdningen slutförs inte om det nya läget förbjuder det.
+
+## Hämta underlag för en fristående rendering {#単発sourceのダウンロード}
+
+Använd en renderingsnyckel med `render:read:own` och underlagets ID från reservationen, jobbstatusen eller svaret från `create_source` (`source.id`) vid en direktanslutning till Remote MCP. Klara underlag som du äger och som kan hämtas fristående går att hämta så länge de lagras, även utan ett jobb eller efter ett misslyckat jobb. Möjligheten att hämta underlaget registreras när det skapas. Hämta underlag som skapades när ett projekt ändrades eller sparades via projektens API:er.
+
+`create_source` återanvänder i första hand ett matchande underlag som kan hämtas. Om bara ett äldre underlag med okänt ursprung matchar sparas en kopia för hämtning om ägarens lagringskvot tillåter det. Annars returnerar verktyget det äldre underlaget med det valfria fältet `source.downloadUnavailableReason` satt till `"legacy_origin"`. ID:t fungerar fortfarande för rendering, men båda hämtningsvägarna returnerar `404 SOURCE_NOT_FOUND`.
+
+För en enskild fil URL-kodar du hela den relativa sökvägen i ZIP-arkivet som värde för frågeparametern `path`. Behåll exakt stavning och skiftläge. Båda vägarna returnerar en bilaga med SHA-256 i `Content-Digest`, hexadecimal SHA-256 inom citattecken i `ETag` och storleken i byte i `X-Source-Download-Size`. Du kan ladda upp ZIP-arkivet igen.
+
+`404` betyder att underlaget är okänt eller otillgängligt, eller att filen saknas. `409 SOURCE_NOT_READY` betyder att uppladdningen är ofullständig. `410` skiljer mellan `SOURCE_EXPIRED`, `SOURCE_DELETED` och `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet saknas eller klarade inte integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyder att ägaren eller tjänsten har nått gränsen för samtidiga hämtningar. Försök igen när en överföring är klar.
 
 ## Skapa ett jobb {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Skicka arkivet till returnerad `uploadUrl` (`/api/v1/jobs/{jobId}/source`) med `
 
 > [!DETAILS] Lagring av underlag och Idempotency-Key
 >
-> - **Föräldralösa underlag och referenser.** Den ursprungliga tidsgränsen är normalt 1 timme. Den senare av den ursprungliga tidsgränsen och en eventuell lagringsfrist för rendering gäller. Sparade revisioner, utkastunderlag och äldre jobb utan lagringspolicy för underlag kan förlänga möjligheten till återanvändning. Administratören kan ange `source_orphan_retention_minutes` från 5 minuter till 24 timmar. Med en giltig referens kan underlaget sparas och återanvändas även efter tidsgränsen för föräldralösa underlag. Om tiden redan gått ut när den sista referensen försvinner blir underlaget otillgängligt och kan rensas. En referens gör inte en ofullständig uppladdning eller ett underlag under borttagning redo igen.
-> - **Betydelse av `expiresAt`.** Före uppladdning anger det när den oavslutade reservationen går ut (10 minuter). När underlaget är redo anger det när underlaget skulle gå ut utan referenser. Samma regler gäller för webb, HTTP-API och MCP. I metadata för nedladdning är `expiresAt` lika med `null` när referenser gör att underlaget kan återanvändas eller när underlaget inte kan laddas ned. En `sourceRef` i MCP gäller i högst 15 minuter och förlänger inte underlagets lagringstid.
+> - **Föräldralösa underlag och referenser.** Den senare av den ursprungliga tidsgränsen (normalt 1 timme, justerbar från 5 minuter till 24 timmar med `source_orphan_retention_minutes`) och en eventuell lagringsfrist från renderingen gäller. När ett engångsjobb tas emot sparas underlagets lagringstid (normalt 7 dagar). Ett senare engångsjobb kan förlänga tidsgränsen för ett delat underlag. Sparade revisioner, utkastunderlag och äldre jobb utan lagringspolicy för underlag kan göra underlaget tillgängligt för återanvändning även efter tidsgränsen. Om tiden redan gått ut när den sista sådana referensen försvinner blir underlaget otillgängligt och kan rensas. En referens gör inte ett underlag som håller på att laddas upp eller tas bort redo igen.
+> - **Betydelse av `expiresAt`.** När `uploadRequired` är `true` anger underlagsbiljetten när uppladdningsreservationen löper ut (10 minuter). För ett färdigt underlag anger den tidsgränsen som beskrivs ovan. Nedladdningsmetadata på [underlagssidan i webbappen](/sv/docs/web/#source-downloads) använder samma tidsgräns. Där är `expiresAt` lika med `null` om referenser gör att underlaget kan återanvändas eller om det inte går att ladda ned. En MCP-`sourceRef` gäller i högst 15 minuter och förlänger inte lagringstiden.
+> - Hur underlaget skapades avgör om det går att hämta som fristående underlag. Äldre underlag där det går att fastställa att de skapades fristående går också att hämta. Ett äldre underlag med okänt ursprung kan fortfarande gå att rendera. Hämta indata för projektrevisioner via projektets nedladdningsanrop.
 > - **Hantering av `Idempotency-Key`.** Vid återanvändning av ett identiskt ZIP-arkiv registreras nyckeln i 24 timmar från godtagandet. Upprepad sändning förlänger inte tiden. Under perioden ger annat innehåll `409`, utgånget ursprungsunderlag `410`, borttaget underlag `404` och pågående uppladdning `409`. Efter 24 timmar kan nyckeln återanvändas utan att invänta periodisk rensning. Det återställer inte ursprungsunderlaget.
 
 ### Tidig tillgång till PDF och nya SVG-försök {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Avbrutet | Skapa ett nytt jobb vid behov |
 | `deleting` / `deleted` / `expired` | Under borttagning, borttaget eller utgånget | Skapa ett nytt jobb vid behov |
 
-**Lagring och skydd för pågående hämtningar**
+### Lagring och skydd för pågående hämtningar {#render-retention}
+
 Resultat från nya jobb sparas som standard i 7 dagar för engångsrendering och 30 dagar för rendering av projektrevisioner. Tiden räknas från PDF-publiceringen eller från jobbets slut eller senaste uppdatering. Efter utgången går det inte att påbörja en hämtning även om filer väntar på rensning. Det gäller webb, API, renderaren och Remote MCP. Hämtningar, återläsning av ZIP och MCP-läsningar som startats i tid förnyar ett skydd mot radering endast under dataöverföringen. Det släpps vid avslut eller frånkoppling. Vid onormalt avbrott går det ut 5 minuter efter senaste förnyelsen. Om förnyelsen misslyckas avbryts överföringen utan att utgångna filer återaktiveras.
+
+Varje nytt jobb sparar lagringsinställningarna när det tas emot. Ändringar gäller nya jobb. PDF-filen och publicerade SVG-resultat från en [slutversion av ett projekt](/sv/docs/projects/#project-final-version) sparas utan tidsgräns. Om valet tas bort eller ersätts återgår det förra jobbet till sin ursprungliga tidsgräns, som redan kan ha passerat. Se [lagringsinställningar i administrationen](/sv/docs/server-setup/#render-retention-controls).
 
 ## Vanliga fel {#共通エラー}
 
