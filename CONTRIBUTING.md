@@ -39,6 +39,10 @@ Normal CI measures the five `check` phases separately and keeps the `validate`
 required-check name. It does not exchange build artifacts between jobs or use
 Actions caches. See [Actions efficiency](docs/actions-efficiency.md).
 
+The `mcpb-gate` required check runs on every pull request and merge queue group.
+It requires the macOS and Windows clean-install matrix when the diff touches
+MCPB paths. Every push to `main` runs the full matrix.
+
 On a fresh Linux test machine, use `playwright install --with-deps --only-shell chromium`
 to install OS dependencies (requires administrator privileges). Do not run this
 privileged setup on a production host without approval. CI installs the pinned
