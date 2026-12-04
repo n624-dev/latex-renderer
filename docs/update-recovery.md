@@ -234,10 +234,13 @@ Confirm the saved image selection, active Runtime, and configured schedule of
 the running `latex-renderer-backup.timer`.
 
 The verifier selects the newest completed backup. Identify the intended archive
-and wait for any current verification to finish. Record the validation host's
-UTC time immediately before running `n624-latex admin backup verify`. The command
-queues the service asynchronously. Poll `n624-latex admin backup status` until
-`latestVerification.archive` names the intended archive and
+and wait for any current verification to finish. Before the request, save the
+current `latestVerification` from `n624-latex admin backup status`, then record
+the validation host's UTC time with millisecond precision
+(`date -u +%Y-%m-%dT%H:%M:%S.%3NZ`) immediately before running
+`n624-latex admin backup verify`. The command queues the service asynchronously.
+Poll `n624-latex admin backup status` until `latestVerification` differs from
+the saved receipt, `latestVerification.archive` names the intended archive, and
 `latestVerification.verifiedAt` is strictly later than the recorded request time.
 If verification fails or never produces a fresh matching receipt, the release
 check fails.
