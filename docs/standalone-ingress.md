@@ -93,6 +93,19 @@ networks and HTTPS method, then review the changes and affected services before
 applying. For automation, use `server config preview --scope ingress` and
 `server config apply --scope ingress` with `--set` or `--file`.
 
+## Application updates and older Nginx routes
+
+Application updates leave the dedicated Nginx configuration in place. When
+older rules still route environment, PDF comparison, or one-off Source download
+requests through the Renderer, it forwards them to the Gateway with a
+per-client limit of 120 requests per minute and a burst of 20.
+
+Admin status reports **reverse proxy configuration is outdated** while the
+configured HTTPS origin uses this forwarding path. Re-run
+`sudo n624-latex server setup --web --ingress` and apply the reviewed ingress
+settings, or merge the [current Standalone reverse proxy routes](../DEPLOYMENT.md#refresh-older-standalone-reverse-proxy-routes)
+if you own the proxy configuration.
+
 ## Diagnose or generate configuration for a separately managed Nginx
 
 Use Node 24+ and verified release source. These are root-only host commands;

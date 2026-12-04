@@ -1049,15 +1049,19 @@ paths:
         preview, and documentProbe. The counts describe queued work, excluding
         expired requests, exhausted previews, and PDF inspection retries in backoff.
         A ready inspection retry is aged from its retry time. oldestWaitMs is null
-        when the queue has no enqueue timestamp to measure.
+        when the queue has no enqueue timestamp to measure. reverseProxyWarning is
+        REVERSE_PROXY_OUTDATED when the configured Standalone HTTPS origin routes
+        any moved Gateway operation through the Renderer, or REVERSE_PROXY_UNKNOWN
+        when routing could not be verified. It is null when every moved operation
+        is confirmed to reach the Gateway directly or for Cloudflare deployments.
       responses:
         "200":
           description: "Status"
           content: { application/json: { schema: { type: object, required: [writeEnabled, maintenance, worker, rendering,
-             jobs, cleanupBacklog, httpServices], properties: { writeEnabled: { type: boolean }, maintenance: { type: string },
+             jobs, cleanupBacklog, httpServices, reverseProxyWarning], properties: { writeEnabled: { type: boolean }, maintenance: { type: string },
              worker: { type: string }, rendering: { type: object }, jobs: { type: array, items: { type: object, required: [status,
              count], properties: { status: { type: string }, count: { type: integer, minimum: 0 } } } }, cleanupBacklog: { type: object },
-             httpServices: { type: object } } } } }
+             httpServices: { type: object }, reverseProxyWarning: { $ref: "#/components/schemas/ReverseProxyWarning" } } } } }
         default: { $ref: "#/components/responses/Error" }
   /system/config:
     get:
@@ -1456,6 +1460,15 @@ components:
               id: { type: string }
               retryOfJobId: { type: string }
   schemas:
+    ReverseProxyWarning:
+      oneOf:
+        - type: "null"
+        - type: object
+          required: [code, message, guidance]
+          properties:
+            code: { enum: [REVERSE_PROXY_OUTDATED, REVERSE_PROXY_UNKNOWN] }
+            message: { type: string }
+            guidance: { type: string }
     Error:
       type: object
       required: [error]

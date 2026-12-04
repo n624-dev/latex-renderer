@@ -1213,6 +1213,7 @@ it.each([
   "reused TLS",
   "invitation only",
   "generated configuration only",
+  "loopback proxy trust",
   "automatic default",
   "explicit Keyless",
   "stale overrides",
@@ -1230,6 +1231,7 @@ it.each([
       scenario === "generated configuration only" ? ["nginx"] : [];
     const units = unchanged ? [] : ["latex-renderer-ingress.service"];
     const runtime = scenario === "reused TLS" || stale;
+    const trustLoopback = scenario === "loopback proxy trust";
     const text = setupText("en");
 
     function ingressFixture() {
@@ -1274,6 +1276,13 @@ it.each([
       await page
         .getByRole("spinbutton", { name: "待機ジョブ数", exact: true })
         .fill("42");
+    if (trustLoopback) {
+      await page
+        .locator("#limits")
+        .getByText(setupText("ja")("advancedSettings"), { exact: true })
+        .click();
+      await page.locator('[id="setting-operator.trustLoopbackProxy"]').check();
+    }
     if (scenario === "automatic default") {
       await page
         .locator('[id="setting-ingress.tlsProvider"]')
@@ -1299,6 +1308,7 @@ it.each([
       credentialChanges: changes,
       generatedConfigChanges: generated,
       services: units,
+      trustLoopbackProxy: trustLoopback,
     });
     expect(JSON.stringify(review)).not.toContain(invitation);
     expect(review).not.toHaveProperty("envelope");
@@ -1310,6 +1320,7 @@ it.each([
       changes.length > 0,
     );
     expect(summary?.includes(japanese("nginx"))).toBe(generated.length > 0);
+    expect(summary).toContain("STANDALONE_TRUST_LOOPBACK_PROXY");
     const applied = page.waitForResponse((r) => r.url().endsWith("/api/apply"));
     await page.locator("#apply").click();
     expect((await applied).ok()).toBe(!stale);
@@ -1326,6 +1337,9 @@ it.each([
     const answers: Answer[] = [
       ...(runtime
         ? [item(text("runtime")), item(text("queuedJobs")), "42", ""]
+        : []),
+      ...(trustLoopback
+        ? [item(text("runtime")), item("STANDALONE_TRUST_LOOPBACK_PROXY"), "true", ""]
         : []),
       ...(scenario === "automatic default"
         ? [
@@ -1366,6 +1380,10 @@ it.each([
     );
     expect(lines.includes(`  ${text("nginx")}`)).toBe(generated.length > 0);
     expect(lines.includes(`  ${units[0]}`)).toBe(units.length > 0);
+    expect(lines.some((line) =>
+      line.startsWith("STANDALONE_TRUST_LOOPBACK_PROXY ·") &&
+      line.endsWith(text(trustLoopback ? "enabled" : "disabled"))
+    )).toBe(true);
     if (stale) expect(lines).toContain(text("SETTINGS_CHANGED"));
     expect(lines.join("\n")).not.toContain(invitation);
     const expectedCredentials = changes.length

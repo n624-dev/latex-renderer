@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getRequestListener } from "@hono/node-server";
+import { getRequestListener, type HttpBindings } from "@hono/node-server";
 import { createServer } from "node:http";
 import {
   createHttpActivity,
@@ -13,14 +13,18 @@ import {
   gatewayRoute,
   proxyGatewayJson,
 } from "@latex-renderer/gateway-core";
-import { validPortEnvironment } from "@latex-renderer/shared";
+import {
+  standaloneGatewayHeader,
+  standaloneGatewayMarker,
+  validPortEnvironment,
+} from "@latex-renderer/shared";
 
 if (process.env.DEPLOYMENT_MODE !== "standalone")
   throw new Error("Standalone Gateway requires DEPLOYMENT_MODE=standalone");
 const upstream = exactInternalOrigin(
   process.env.INTERNAL_API_URL ?? "http://127.0.0.1:3103",
 );
-const app = new Hono();
+const app = new Hono<{ Bindings: HttpBindings }>();
 app.use("*", secureHeaders());
 app.use("*", async (c, next) => {
   for (const [name, value] of Object.entries(GATEWAY_RESPONSE_HEADERS))
@@ -38,7 +42,7 @@ app.all("*", async (c) => {
     return errorResponse("NOT_FOUND", "Route not found", 404);
   const requestId = randomUUID();
   try {
-    return await proxyGatewayJson({
+    const response = await proxyGatewayJson({
       request: c.req.raw,
       requestId,
       upstreamPath: route.upstreamPath,
@@ -52,6 +56,14 @@ app.all("*", async (c) => {
         return fetch(url, init);
       },
     });
+    response.headers.set(
+      standaloneGatewayHeader,
+      await standaloneGatewayMarker(
+        c.env.incoming.method ?? "",
+        c.env.incoming.url ?? "",
+      ),
+    );
+    return response;
   } catch (error) {
     console.error(
       JSON.stringify({

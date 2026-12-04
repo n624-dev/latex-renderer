@@ -1,9 +1,29 @@
 import { validateServerIngressReview } from "./ingress-review.mjs";
 import { URL } from "node:url";
 import { validateLanHttpsProvider } from "./lan-https.mjs";
-import { renderPublicLocations } from "./public-routing-nginx.mjs";
+import {
+  renderGatewayRateZones,
+  renderPublicLocations,
+} from "./public-routing-nginx.mjs";
 
 export const LAN_HTTPS_BACKEND_PORT = 3180;
+
+export function wrapManagedIngressNginx(server) {
+  return `# Managed LaTeX Renderer HTTPS; independent of co-hosted nginx.service.
+# systemd sets the same non-root master/worker identity.
+worker_processes 1;
+pid /run/latex-renderer-ingress/nginx.pid;
+error_log stderr warn;
+events { worker_connections 256; }
+http {
+access_log off;
+include /etc/nginx/mime.types;
+client_body_temp_path /var/lib/latex-renderer/ingress/client;
+proxy_temp_path /var/lib/latex-renderer/ingress/proxy;
+${server}
+}
+`;
+}
 
 export const SERVER_INGRESS_TLS_PATHS = Object.freeze({
   certificate: "/etc/latex-renderer/secrets/https-cert.pem",
@@ -74,7 +94,7 @@ ${networks.map((network) => `  ${network} 1;`).join("\n")}
 }
 limit_conn_zone ${peer} zone=latex_renderer_connections:10m;
 limit_req_zone ${peer} zone=latex_renderer_login:10m rate=5r/m;
-limit_req_zone ${peer} zone=latex_renderer_api:10m rate=120r/m;
+${renderGatewayRateZones(peer)}
 
 server {
   listen ${listener};

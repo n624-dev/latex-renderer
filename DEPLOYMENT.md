@@ -241,7 +241,57 @@ For standalone, install one example from `deploy/reverse-proxy/`, replace the
 hostname and certificate paths, validate its syntax, and expose no application
 port directly. The proxy must strip incoming `CF-Access-*`, replace the trusted
 client-IP header, enforce TLS/body/connection/rate/time limits, and send only the
-small ticket routes to port 3105.
+Gateway route families to port 3105. The
+[public routing contract](docs/public-routing.md) links to the
+[complete Gateway operation list](openapi/gateway.openapi.yaml). Use the
+specific Gateway locations alongside the Renderer transfer fallback in the
+current reverse proxy examples.
+
+### Refresh older Standalone reverse proxy routes
+
+Application updates preserve the installed reverse proxy configuration. A
+retained v1.7.2 proxy sends environment, PDF comparison, and one-off Source
+download requests to the Renderer, which forwards them to the Standalone
+Gateway. To match the current Nginx Gateway rate, the shim allows 120 requests
+per minute with a burst of 20 per client address across the forwarded routes
+(21 immediate requests for a fresh client). Its JSON `429` includes
+`Retry-After` in whole seconds. Browser environment operations under
+`/app/api/v1` require an authenticated session and enforce input bounds.
+The Nginx App API location and its application handlers have no request quota
+for those operations. The shim's limit applies to the forwarded Gateway routes.
+
+The shim keys requests by the socket peer by default. To opt in to trusting
+the client-IP header from loopback peers, review and enable
+`operator.trustLoopbackProxy` in server setup. Enable it only after verifying
+that every loopback proxy path to the Renderer overwrites
+`X-Latex-Renderer-Client-IP` with the actual client address. The setting is
+stored as `STANDALONE_TRUST_LOOPBACK_PROXY` in
+`/etc/latex-renderer/renderer.env`. For direct edits, use a plain
+`STANDALONE_TRUST_LOOPBACK_PROXY=true` or `STANDALONE_TRUST_LOOPBACK_PROXY=false`
+assignment on its own line and restart `latex-renderer-api.service`.
+
+When the configured HTTPS origin still uses the shim, the Admin Web dashboard
+and System screen, `n624-latex admin system status`, and Admin API
+`GET /admin/api/v1/system/status` report **reverse proxy configuration is outdated**.
+The check sends each moved operation with a reserved, non-authenticating
+authorization value. The Renderer shim and current Nginx configurations give
+these requests a separate rate limit. Admin reuses completed checks for 15
+seconds. It clears the warning once the Gateway confirms the method and request
+target for every operation. A TLS error, timeout, or other inconclusive response
+is reported as unknown.
+
+- For setup-managed ingress, including Akebi LAN HTTPS, run
+  `sudo n624-latex server setup --web --ingress` and apply the reviewed settings.
+- For an operator-owned proxy, merge the matching
+  [reverse proxy rules](deploy/reverse-proxy/) for `/api/v1/environment`,
+  `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and
+  `/api/v1/sources/downloads/*`. These routes go to `127.0.0.1:3105`.
+  For Nginx, replace the old `latex_renderer_api` zone with the example's
+  `latex_renderer_api_client` and `latex_renderer_api_probe` zones in the
+  enclosing `http` context. Copy the example's Gateway `location` and
+  `limit_req` directives. Keep the `/api/` fallback for Renderer transfers
+  and preserve host-specific TLS and access controls. Run `nginx -t` and
+  reload the proxy.
 
 Bootstrap the first owner using the authentication mode already selected in
 `renderer.env`. Email is optional and never links an identity. Read secrets

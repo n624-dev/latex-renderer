@@ -15,6 +15,12 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
+import {
+  movedGatewayOperations,
+  standaloneGatewayHeader,
+  standaloneGatewayMarker,
+  standaloneProbeAuthorization,
+} from "@latex-renderer/shared";
 import { renderServerIngressNginx } from "../packages/server-setup-core/src/index.mjs";
 import { publicRoutingCases } from "./fixtures/public-routing.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
@@ -31,6 +37,10 @@ const nginx = spawnSync("nginx", ["-v"], { timeout: 3000 });
 if (process.env.CI === "true" && nginx.status !== 0)
   throw new Error("CI requires nginx for actual scoped ingress tests");
 const hasNginx = nginx.status === 0;
+const currentTemplate = new URL(
+  "../deploy/reverse-proxy/nginx.conf.example",
+  import.meta.url,
+);
 
 async function availablePort() {
   const server = tcpServer();
@@ -39,6 +49,23 @@ async function availablePort() {
   const port = (server.address() as { port: number }).port;
   await new Promise<void>((resolve) => server.close(() => resolve()));
   return port;
+}
+
+function nginxHttpConfig(root: string, config: string, singleProcess = false) {
+  return `daemon off;
+${singleProcess ? "master_process off;" : ""}
+pid ${root}/pid;
+error_log stderr error;
+events {}
+http {
+  access_log off;
+  client_body_temp_path ${root}/body;
+  proxy_temp_path ${root}/proxy;
+  fastcgi_temp_path ${root}/fastcgi;
+  uwsgi_temp_path ${root}/uwsgi;
+  scgi_temp_path ${root}/scgi;
+  ${config}
+}`;
 }
 
 describe("standalone Nginx configuration and actual HTTPS proxy", () => {
@@ -57,10 +84,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
       "proxy_set_header X-Latex-Renderer-Client-IP $realip_remote_addr;",
     );
     expect(config).toContain("ssl_protocols TLSv1.2 TLSv1.3;");
-    const existing = readFileSync(
-      new URL("../deploy/reverse-proxy/nginx.conf.example", import.meta.url),
-      "utf8",
-    );
+    const existing = readFileSync(currentTemplate, "utf8");
     const routes = (value: string) =>
       value
         .split("\n")
@@ -81,6 +105,127 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
       }),
     ).toThrow(/DNS|safely/);
   });
+  it.skipIf(!hasNginx)(
+    "reloads the v1.7.2 operator template into the current config on the same master",
+    async () => {
+      const fixture = ingressTlsFixture();
+      const root = fixture.root;
+      const configPath = join(root, "nginx.conf");
+      const renderer = httpServer((_req, res) =>
+        res.writeHead(204, { "X-Fixture-Upstream": "renderer" }).end(),
+      );
+      const gateway = httpServer((_req, res) =>
+        res.writeHead(204, { "X-Fixture-Upstream": "gateway" }).end(),
+      );
+      let master: ReturnType<typeof spawn> | undefined;
+      let masterErrors = "";
+      try {
+        for (const upstream of [renderer, gateway]) {
+          upstream.listen(0, "127.0.0.1");
+          await once(upstream, "listening");
+        }
+        const rendererPort = (renderer.address() as { port: number }).port;
+        const gatewayPort = (gateway.address() as { port: number }).port;
+        const httpsPort = await availablePort();
+        const httpPort = await availablePort();
+        const writeTemplate = (template: URL) => {
+          const config = readFileSync(template, "utf8")
+            .replace("listen 443 ssl", `listen 127.0.0.1:${httpsPort} ssl`)
+            .replace("listen 80;", `listen 127.0.0.1:${httpPort};`)
+            .replaceAll("latex.example.com", "localhost")
+            .replace(
+              "/etc/letsencrypt/live/localhost/fullchain.pem",
+              fixture.certificatePath,
+            )
+            .replace(
+              "/etc/letsencrypt/live/localhost/privkey.pem",
+              fixture.keyPath,
+            )
+            .replaceAll(
+              "/run/latex-renderer-status/status.sock",
+              "fixture-status.sock",
+            )
+            .replaceAll("/opt/latex-renderer/current/apps/public-web/dist", root)
+            .replace(
+              /http:\/\/127\.0\.0\.1:310[0-5]/g,
+              (url) => `http://127.0.0.1:${url.endsWith("3105") ? gatewayPort : rendererPort}`,
+            );
+          writeFileSync(configPath, nginxHttpConfig(root, config));
+        };
+        const nginxArgs = ["-e", "stderr", "-p", root, "-c", configPath];
+        const runNginx = (...args: string[]) => {
+          const result = spawnSync("nginx", [...nginxArgs, ...args], {
+            cwd: root,
+            encoding: "utf8",
+            timeout: 5000,
+          });
+          expect(result.error).toBeUndefined();
+          expect(result.status, result.stderr).toBe(0);
+        };
+        const routeUpstream = () =>
+          new Promise<string | string[] | undefined>((resolve, reject) => {
+            const call = request(
+              {
+                hostname: "127.0.0.1",
+                servername: "localhost",
+                port: httpsPort,
+                ca: fixture.certificate,
+                path: "/api/v1/environment",
+                headers: { Host: "localhost" },
+                agent: false,
+                timeout: 1000,
+              },
+              (response) => {
+                response.resume();
+                resolve(response.headers["x-fixture-upstream"]);
+              },
+            );
+            call.on("error", reject);
+            call.on("timeout", () =>
+              call.destroy(new Error("fixture request timeout")),
+            );
+            call.end();
+          });
+
+        // This fixture is deploy/reverse-proxy/nginx.conf.example from v1.7.2.
+        writeTemplate(new URL("./fixtures/nginx-v1.7.2.conf", import.meta.url));
+        runNginx("-t");
+        master = spawn("nginx", nginxArgs, {
+          cwd: root,
+          stdio: ["ignore", "ignore", "pipe"],
+        });
+        master.stderr?.setEncoding("utf8").on("data", (data: string) => {
+          masterErrors += data;
+        });
+        await expect.poll(routeUpstream, { timeout: 5000 }).toBe("renderer");
+        const readPid = () => Number(readFileSync(join(root, "pid"), "utf8"));
+        expect(readPid()).toBe(master.pid);
+
+        writeTemplate(currentTemplate);
+        runNginx("-t");
+        runNginx("-s", "reload");
+        // A successful signal only confirms delivery. The new route proves a
+        // worker from the reloaded configuration is serving requests.
+        await expect
+          .poll(() => {
+            expect(masterErrors).not.toMatch(/\[emerg\]/);
+            return routeUpstream();
+          }, { timeout: 5000 })
+          .toBe("gateway");
+        expect(readPid()).toBe(master.pid);
+      } finally {
+        if (master && master.exitCode === null && master.signalCode === null) {
+          master.kill("SIGTERM");
+          await once(master, "exit");
+        }
+        for (const upstream of [renderer, gateway]) {
+          upstream.closeAllConnections();
+          await new Promise<void>((resolve) => upstream.close(() => resolve()));
+        }
+        fixture.cleanup();
+      }
+    },
+  );
   it.skipIf(!hasNginx)(
     "validates and serves the generated config, rejecting spoofed headers, wrong hosts and unavailable upstreams",
     async () => {
@@ -183,6 +328,8 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           publicOrigin: `https://localhost:${port}`,
         });
         config = config
+          // Keep the burst unchanged and make refill irrelevant to the assertions.
+          .replaceAll("rate=120r/m;", "rate=1r/m;")
           .replaceAll(
             "http://unix:/run/latex-renderer-status/status.sock",
             `http://unix:${statusSocket}`,
@@ -211,22 +358,13 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         const writeConfig = (server: string) =>
           writeFileSync(
             path,
-            `daemon off;
-master_process off;
-pid ${root}/pid;
-error_log stderr error;
-events {}
-http {
-  access_log off;
-  client_body_temp_path ${root}/body;
-  proxy_temp_path ${root}/proxy;
-  fastcgi_temp_path ${root}/fastcgi;
-  uwsgi_temp_path ${root}/uwsgi;
-  scgi_temp_path ${root}/scgi;
-  set_real_ip_from 127.0.0.1;
+            nginxHttpConfig(
+              root,
+              `set_real_ip_from 127.0.0.1;
   real_ip_header X-Forwarded-For;
-  ${server}
-}`,
+  ${server}`,
+              true,
+            ),
           );
         writeConfig(config);
         const nginxArgs = ["-e", "stderr", "-p", root, "-c", path];
@@ -241,6 +379,7 @@ http {
           headers: Record<string, string> = {},
           route = "/api/v1/ingress-fixture",
           method = "GET",
+          localAddress = "127.0.0.1",
         ) =>
           new Promise<{
             status: number;
@@ -255,6 +394,7 @@ http {
                 ca: fixture.certificate,
                 path: route,
                 method,
+                localAddress,
                 headers: { Host: `localhost:${port}`, ...headers },
                 agent: false,
                 timeout: 2000,
@@ -334,6 +474,9 @@ http {
             expect(response.headers["cache-control"], label).toContain(
               "no-store",
             );
+            if (routing.gatewayStatus === 401)
+              expect(response.headers[standaloneGatewayHeader.toLowerCase()], label)
+                .toBe(await standaloneGatewayMarker(method, path));
           } else if (standalone === "static") {
             expect(response.status, label).toBe(200);
             expect(response.body, label).toBe("static fixture");
@@ -351,6 +494,25 @@ http {
               });
           }
         }
+        const probeHeaders = { Authorization: standaloneProbeAuthorization };
+        const probePeer = "127.0.0.2";
+        const gatewayPath = "/api/v1/environment";
+        for (let count = 0; count < 21; count++) {
+          const [method, target] = movedGatewayOperations[count] ?? [
+            "GET",
+            gatewayPath,
+          ];
+          const response = await get(probeHeaders, target, method, probePeer);
+          expect(response.status).toBe(401);
+          expect(response.headers[standaloneGatewayHeader.toLowerCase()]).toBe(
+            await standaloneGatewayMarker(method, target),
+          );
+        }
+        expect((await get(probeHeaders, gatewayPath, "GET", probePeer)).status).toBe(429);
+        for (let count = 0; count < 21; count++)
+          expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(401);
+        expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(429);
+
         const loginStatuses: number[] = [];
         for (let attempt = 0; attempt < 8; attempt++) {
           loginStatuses.push(
@@ -360,39 +522,33 @@ http {
         expect(loginStatuses).toContain(429);
         expect((await get({}, "/admin/api/v1/me")).status).toBe(200);
         expect((await get({ Host: "wrong.test" })).status).toBe(421);
-        // The host health adapter uses normal CA trust, not rejectUnauthorized=false.
+        // Give OpenSSL a fixture trust store with no Node-specific extra CA.
         const code = `import {checkIngressHttpsHealth} from ${JSON.stringify(new URL("../deploy/scripts/server-ingress.mjs", import.meta.url).href)};await checkIngressHttpsHealth(process.argv[1]);`;
+        const trustedEnv: NodeJS.ProcessEnv = {
+          ...process.env,
+          SSL_CERT_FILE: fixture.certificatePath,
+          NODE_USE_SYSTEM_CA: "1",
+        };
+        delete trustedEnv.NODE_EXTRA_CA_CERTS;
         const healthy = spawn(
           process.execPath,
           ["--input-type=module", "-e", code, `https://localhost:${port}`],
-          {
-            env: {
-              ...process.env,
-              NODE_EXTRA_CA_CERTS: fixture.certificatePath,
-            },
-            stdio: "ignore",
-          },
+          { env: trustedEnv, stdio: "ignore" },
         );
         expect((await once(healthy, "exit"))[0]).toBe(0);
         const check = spawn(
           process.execPath,
           ["--input-type=module", "-e", code, `https://127.0.0.1:${port}`],
-          {
-            env: {
-              ...process.env,
-              NODE_EXTRA_CA_CERTS: fixture.certificatePath,
-            },
-            stdio: "ignore",
-          },
+          { env: trustedEnv, stdio: "ignore" },
         );
         // This IP-origin intentionally fails the generated DNS Host check.
         expect((await once(check, "exit"))[0]).not.toBe(0);
         // Even a caller's unsafe global Node setting must not bypass health TLS.
         const untrustedEnv: NodeJS.ProcessEnv = {
-          ...process.env,
+          ...trustedEnv,
+          NODE_USE_SYSTEM_CA: "0",
           NODE_TLS_REJECT_UNAUTHORIZED: "0",
         };
-        delete untrustedEnv.NODE_EXTRA_CA_CERTS;
         const untrusted = spawn(
           process.execPath,
           ["--input-type=module", "-e", code, `https://localhost:${port}`],

@@ -1,4 +1,5 @@
 import type { AdminMessage } from "../../admin-messages.js";
+import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import { workerUnavailableLabel } from "./worker-status.js";
 
 type Data = Readonly<Record<string, unknown>>;
@@ -133,6 +134,7 @@ export function createDashboard(view: DashboardView) {
     const usersCount =
       typeof users.total === "number" ? users.total : users.items.length;
     view.out.innerHTML =
+      reverseProxyWarning(view, status.reverseProxyWarning) +
       `<div class="grid">
 <article class="card"><h2>${esc(t("users"))}</h2><p>${esc(t("itemCount", { count: usersCount }))}</p><a href="/admin/users/">${esc(t("manage"))}</a></article>
 <article class="card"><h2>${esc(t("jobs"))}</h2><p>${esc(t("itemCount", { count: jobsCount }))}</p><p class="muted">${esc(t("runningOrQueuedCount", { count: activeCount }))}</p><a href="/admin/jobs/">${esc(t("review"))}</a></article>

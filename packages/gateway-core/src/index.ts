@@ -172,22 +172,42 @@ export async function proxyGatewayJson(input: {
       return errorResponse("INVALID_QUERY", "Request query is too long", 400);
     upstreamUrl.search = search;
   }
-  let signal = input.request.signal;
-  if (downloadType === undefined) {
-    const timeout = AbortSignal.timeout(10_000);
-    signal = /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/log$/.test(
-      upstreamUrl.pathname,
-    )
-      ? AbortSignal.any([signal, timeout])
-      : timeout;
+  const timeout = downloadType === undefined ? AbortSignal.timeout(10_000) : null;
+  const signal = timeout === null
+    ? input.request.signal
+    : AbortSignal.any([input.request.signal, timeout]);
+  try {
+    const response = await input.fetchUpstream(upstreamUrl, {
+      method: input.request.method,
+      headers,
+      ...(body.byteLength === 0 ? {} : { body }),
+      redirect: "manual",
+      signal,
+    });
+    return await gatewayUpstreamResponse(response, {
+      downloadType,
+      sourceZip,
+      sourceDownload,
+      maxBytes: pdfReviews && input.request.method === "GET"
+        ? MAX_PDF_REVIEWS_RESPONSE_BYTES
+        : MAX_RESPONSE_BYTES,
+    });
+  } catch (error) {
+    if (timeout?.aborted && signal.reason === timeout.reason)
+      return errorResponse("GATEWAY_TIMEOUT", "Gateway request timed out", 504);
+    throw error;
   }
-  const response = await input.fetchUpstream(upstreamUrl, {
-    method: input.request.method,
-    headers,
-    ...(body.byteLength === 0 ? {} : { body }),
-    redirect: "manual",
-    signal,
-  });
+}
+
+async function gatewayUpstreamResponse(
+  response: Response,
+  { downloadType, sourceZip, sourceDownload, maxBytes }: {
+    downloadType: string | undefined;
+    sourceZip: boolean;
+    sourceDownload: boolean;
+    maxBytes: number;
+  },
+): Promise<Response> {
   if (response.status >= 300 && response.status < 400)
     return errorResponse(
       "UPSTREAM_REDIRECT_REJECTED",
@@ -225,12 +245,7 @@ export async function proxyGatewayJson(input: {
     headers.set("X-Content-Type-Options", "nosniff");
     return new Response(response.body, { status: 200, headers });
   }
-  const responseBody = await readLimited(
-    response.body,
-    pdfReviews && input.request.method === "GET"
-      ? MAX_PDF_REVIEWS_RESPONSE_BYTES
-      : MAX_RESPONSE_BYTES,
-  );
+  const responseBody = await readLimited(response.body, maxBytes);
   if (mediaType(response.headers.get("Content-Type")) !== "application/json")
     return errorResponse(
       "UPSTREAM_RESPONSE_INVALID",

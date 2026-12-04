@@ -535,6 +535,13 @@ function previewResult(
     impact: {
       changes: !reviewed.unchanged,
       services: reviewed.units,
+      ...(candidate.deployment.authentication.deployment.mode === "standalone"
+        ? {
+            trustLoopbackProxy:
+              (candidate.operator?.trustLoopbackProxy ??
+                reviewed.current?.operator?.trustLoopbackProxy) === true,
+          }
+        : {}),
       ...(scope === "initial"
         ? { imageUpdatePolicy: reviewed.imageUpdatePolicy ?? null }
         : {}),
