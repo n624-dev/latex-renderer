@@ -648,11 +648,13 @@ by the exact RC-to-stable version replacement.
 
 Use this release order:
 
-1. Merge the reviewed candidate with package version `X.Y.Z-rc.N`, create the
-   protected tag, and run `server-release` with `release_kind=candidate` and no
-   `candidate_tag`.
-2. Independently verify all four draft assets and their attestations, verify the
-   repository immutable-release setting, then publish the draft as a
+1. Merge the reviewed candidate with package version `X.Y.Z-rc.N` and create the
+   protected tag. Verify the repository immutable-release setting, then run
+   `server-release` with `release_kind=candidate` and no `candidate_tag`.
+2. Independently verify all nine draft files: the eight distribution assets
+   listed below and `SHA256SUMS`. Check every asset against `SHA256SUMS` and
+   verify its attestation. Verify the repository immutable-release setting
+   again, then publish the draft as a
    **prerelease** with Latest disabled. Confirm the API reports
    `immutable=true`, `prerelease=true`, and `draft=false`.
 3. Keep the validation host in **normal** maintenance mode, wait for active
@@ -672,15 +674,21 @@ Use this release order:
 5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z` and updating documentation;
    do not change executable behavior. Create the protected stable tag and run
    `server-release` with `release_kind=stable` and the tested RC in
-   `candidate_tag`. The workflow verifies that the RC is a published immutable
+   `candidate_tag` after verifying the immutable-release setting. The workflow verifies that the RC is a published immutable
    prerelease, is an ancestor of the stable tag, shares the same version core,
    and has no executable difference other than the exact version replacement.
-6. Independently verify the new draft and immutable-release setting again, then
-   publish Stable/Latest. The server bundle records `validatedCandidateTag` in
+6. Independently verify all nine files of the new draft, their checksums and
+   attestations, and the immutable-release setting again, then publish
+   Stable/Latest. The server bundle records `validatedCandidateTag` in
    `.latex-renderer-release.json`.
 
-Both workflow modes upload the server bundle, client ZIP, signed MCPB, and
-combined checksums to a draft first. Publication locks the tag and assets. The
+Both workflow modes upload nine files to a draft first: the server bundle
+(`latex-renderer-server-X.Y.Z.tar.gz`), the client ZIP
+(`latex-renderer-client-X.Y.Z.zip`), the signed MCPB
+(`latex-renderer-local-X.Y.Z.mcpb`), the authoring, ChatGPT and Claude plugin
+ZIPs (`latex-renderer-{authoring,chatgpt,claude}-plugin-X.Y.Z.zip`), the
+Windows x64 and arm64 CLI ZIPs (`n624-latex-X.Y.Z-windows-{x64,arm64}.zip`),
+and the combined `SHA256SUMS`. Publication locks the tag and assets. The
 workflow's repository-scoped token cannot read the administrative
 immutable-release setting, so a maintainer verifies that setting before every
 candidate or stable publication. Latest checks and automatic policy deliberately
