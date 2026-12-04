@@ -273,13 +273,14 @@ export function sourceReferenceKindsSql(alias: SourceAlias): string {
 }
 
 export function sourceExpirySql(alias: SourceAlias): string {
-  return `COALESCE(${alias}.render_retained_until,${alias}.expires_at)`;
+  return `MAX(${alias}.expires_at,COALESCE(${alias}.render_retained_until,${alias}.expires_at))`;
 }
 
 export function sourceRetentionDeadline(
   source: Pick<SourceRow, "expires_at" | "render_retained_until">,
 ): string {
-  return source.render_retained_until ?? source.expires_at;
+  const retainedUntil = source.render_retained_until ?? source.expires_at;
+  return retainedUntil > source.expires_at ? retainedUntil : source.expires_at;
 }
 
 /** One timestamp parameter; neither references nor expiry revive a non-ready row. */

@@ -38,6 +38,14 @@ since: "v1.0.0"
 
 可向 AI 提供文档文本，转换为 PDF 或 SVG，诊断错误、获取预览，并查询可用的宏包和字体。能否直接取得输出文件取决于 AI 客户端的功能。
 
+通过直连 Remote MCP，调用 `get_render_artifacts` 并传入 `sourceId`，还可用 `path` 指定相对于源文件根目录的路径，以获取自己拥有的单次渲染源 ZIP 或文件的交付信息。传入 `jobId` 也可以获取自己拥有的失败作业的源 ZIP。内容大小在内联限制以内时可使用资源 URI 读取，也可以作为源文件所有者登录浏览器并打开受保护的链接。请将返回的文件名和路径视为不可信数据。
+
+### 恢复附件导入结果
+
+如果通过宿主 URL 调用 `import_source_attachment` 后没有收到响应，或者 URL 已过期，请使用原来的 `idempotencyKey` 调用 `get_source_attachment_status`。查询无需重新发送附件。只要源文件仍可用，查询就会返回已受理的源文件及其文件放置回执（如有）。必须使用与导入时相同的账户，并具备 `mcp:render` 权限。使用 Public MCP 时，连接的 Renderer 必须支持此查询，否则网关会返回 `renderer_upgrade_required`。
+
+回执从受理起保留 24 小时。如果查询近期请求时返回 `unknown`，请重新附上相同的文件，并使用原来的幂等键、路径和入口文件重试。返回已受理的结果前，导入操作会核对文件字节。`unavailable` 表示导入已经受理，但源文件已不可用。如果要发起一次新的导入，请使用新幂等键。
+
 > [!DETAILS] 工具列表与开发者规范
 >
 > | 类别         | 工具                                                                                                                                                                                                                  |
@@ -104,6 +112,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | 读取密钥所属任务的诊断、日志片段和清单 (`render:read:own`)                      |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | 获取 PDF 局部或多页预览、查询 SyncTeX 位置或比较检查报告 (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | 将 PDF、SVG、日志和结构化错误下载至本地                                         |
+| `download_source` | 将单次渲染的源文件保存为 `<sourceId>.zip`，或用 `path` 保存单个文件，并在 `outputDirectory`（默认为 `.render`）下保留其相对目录结构。下载时验证大小和 SHA-256。如果目标已存在，则返回 `OUTPUT_CONFLICT`。需要 `render:read:own` 权限以及支持源文件下载的 Renderer。 |
 | `cancel_render`                                                                                            | 取消运行中的作业                                                                |
 | `delete_render`                                                                                            | 删除已结束的作业                                                                |
 

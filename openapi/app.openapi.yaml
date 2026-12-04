@@ -63,6 +63,7 @@ paths:
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "204": { $ref: "#/components/responses/Deleted" }
+        "409": { $ref: "#/components/responses/Error", description: "The Job cannot be deleted in its current state, or is selected as a Project final version (FINAL_VERSION_PROTECTED)" }
         default: { $ref: "#/components/responses/Error" }
     get:
       responses:
@@ -416,7 +417,13 @@ paths:
                 required: [availability, expiresAt, paths]
                 properties:
                   availability: { enum: [ready, expired, deleted, not_eligible, not_ready, unavailable] }
-                  expiresAt: { type: [string, "null"], format: date-time, description: Orphan deadline for a ready unreferenced Source. }
+                  expiresAt:
+                    type: [string, "null"]
+                    format: date-time
+                    description: >-
+                      For a ready Source without retention references, the later of its
+                      original expiry and any render-retention deadline. Null if
+                      references keep it reusable or it is unavailable for download.
                   paths: { type: array, items: { type: string }, description: Exact relative file paths for a ready eligible Source. }
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}/archive:

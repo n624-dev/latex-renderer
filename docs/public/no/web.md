@@ -49,6 +49,10 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 - **[Prosjekter](/app/projects/)** viser lagrede dokumenter og revisjoner. For å bruke tidligere inndata åpner du revisjonen og klikker på **Konverter på nytt**.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren.
 
+## Last ned inndata {#source-downloads}
+
+Logg inn som eier av inndataene. Åpne inndatadetaljene fra resultatet for en enkeltstående jobb, eller gå til `/app/sources/<sourceId>/` hvis du kjenner ID-en. Siden viser om inndataene er tilgjengelige. Der kan du laste ned den opprinnelige ZIP-filen eller en enkeltfil mens inndataene beholdes og kan lastes ned.
+
 ## Offentlig og privat informasjon {#公開される情報}
 
 - **Sider med innlogging.** Logg inn i nettappen (`/app/`) for å se dokumentene og konverteringene dine i historikken eller på resultatsiden. Bare administratorer og eiere har tilgang til administrasjonen (`/admin/`). Se [Sikkerhet for kontoer og dokumenter](/no/docs/security/).

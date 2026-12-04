@@ -1577,10 +1577,13 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           [
             {
               path: "main.tex",
-              text: pipelineDocument(
-                1,
-                "\\directlua{local t=os.clock(); while os.clock()-t<2 do end}Measured sandbox. $x^2+y^2=z^2$",
-              ),
+              // The preamble runs in both stages, even during SVG preview capture.
+              text: String.raw`\documentclass{article}
+\directlua{local t=os.clock(); while os.clock()-t<2 do end}
+\begin{document}
+Measured sandbox. $x^2+y^2=z^2$
+\end{document}
+`,
             },
           ],
         );
@@ -1591,7 +1594,16 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           sleep: f.runNext,
         });
         expect(first.job.status).toBe("succeeded");
-        expect(samples.size).toBe(2);
+        const job = defined(f.database.jobs.get(first.job.id));
+        const container = docker.rendererContainerName(
+          job.id,
+          job.lease_generation,
+        );
+        const pdfPeak = samples.get(`${container}:pdf`) ?? 0;
+        const svgPeak = samples.get(`${container}:svg`) ?? 0;
+        expect(pdfPeak, "PDF host memory sample").toBeGreaterThan(0);
+        expect(svgPeak, "SVG host memory sample").toBeGreaterThan(0);
+        const peak = Math.max(pdfPeak, svgPeak);
         const row = defined(f.database.sources.get(source.id));
         const candidate = {
           id: first.job.id,
@@ -1604,7 +1616,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         rememberRenderMemory(
           f.database,
           memoryProfileKey(candidate, f.config.image),
-          Math.max(...samples.values()),
+          peak,
           true,
         );
         const plan = planRenderMemory(
@@ -1613,7 +1625,7 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           f.config.image,
           1152 * MIB,
         );
-        expect(plan.estimatedPeak).toBeGreaterThan(0);
+        expect(plan.estimatedPeak).toBe(peak);
         expect(plan.limit).toBeLessThanOrEqual(1024 * MIB);
         f.config.containerMemoryBytes = plan.limit;
         const second = await renderSource(f.client, source.id, {

@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { validateSelfHostingVersion } from "../docs-check.js";
-const paths = ["README.md", "SETUP.md", "docs/public/self-hosting.md"];
+import {
+  selfHostingVersionPaths,
+  validateSelfHostingVersion,
+} from "../docs-check.js";
 const documents = Object.fromEntries(
-  paths.map((path) => [path, readFileSync(path, "utf8")]),
+  selfHostingVersionPaths.map((path) => [path, readFileSync(path, "utf8")]),
 );
 const metadata = JSON.parse(
   readFileSync("docs/self-hosting-release.json", "utf8"),
@@ -20,14 +22,38 @@ it("pins every current self-hosting entry to the same verified Stable", () => {
     validateSelfHostingVersion(stable, stable, documents),
   ).not.toThrow();
 });
-it.each(paths)("detects stale version links in %s", (path) => {
+it.each(selfHostingVersionPaths)("detects stale version links in %s", (path) => {
   expect(() =>
     validateSelfHostingVersion(stable, candidate, {
       ...documents,
-      [path]: (documents[path] ?? "").replaceAll(stable, "0.0.1"),
+      [path]: (documents[path] ?? "").replace(
+        `/releases/tag/v${stable}`,
+        "/releases/tag/v0.0.1",
+      ),
     }),
   ).toThrow();
 });
+
+it.each([
+  [`/releases/tag/v${stable}`, `/releases/tag/v${stable}+wrong`],
+  [`version=${stable}`, `version=${stable}\n> export version=0.0.1`],
+  [
+    '"https://api.github.com/repos/$repository/releases/tags/v$version"',
+    '"https://api.github.com/repos/$repository/releases/tags/v$version-typo"',
+  ],
+  ["version=$1", "version=$1\n> read -r version <<< 1.7.1"],
+])("rejects a download pin changed from %s to %s", (original, replacement) => {
+  const path = "docs/public/en/self-hosting.md";
+  const guide = documents[path] ?? "";
+  expect(guide).toContain(original);
+  expect(() =>
+    validateSelfHostingVersion(stable, candidate, {
+      ...documents,
+      [path]: guide.replace(original, replacement),
+    }),
+  ).toThrow(path);
+});
+
 it("rejects RCs as general installation targets and requires Stable promotion updates", () => {
   expect(() =>
     validateSelfHostingVersion(candidate, candidate, documents),
@@ -36,8 +62,8 @@ it("rejects RCs as general installation targets and requires Stable promotion up
   expect(() =>
     validateSelfHostingVersion(stable, candidate, {
       ...documents,
-      "docs/public/self-hosting.md": (
-        documents["docs/public/self-hosting.md"] ?? ""
+      "docs/public/de/self-hosting.md": (
+        documents["docs/public/de/self-hosting.md"] ?? ""
       ).replace(`version=${stable}`, "version=0.0.1"),
     }),
   ).toThrow();

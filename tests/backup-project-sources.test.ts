@@ -642,6 +642,71 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       }
     }, 25_000);
 
+    it.each(["symlink", "new ancestor"])(
+      "rejects a final SVG directory replaced by a %s during the sibling batch",
+      async (replacement) => {
+        const { fixture, objectsDirectory } = await finalSvgBackupFixture();
+        const temporaryRoot = join(fixture.root, "tmp");
+        mkdirSync(temporaryRoot);
+        const hook = join(fixture.root, "replace-svg-directory.mjs");
+        writeFileSync(hook, `
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { dirname, join } from "node:path";
+const { stat } = fs;
+const objects = join(process.env.STORAGE_ROOT, ${JSON.stringify(objectsDirectory)});
+const moved = ${JSON.stringify(join(fixture.root, "moved"))};
+const stagingPrefix = join(process.env.TMPDIR, "latex-renderer-backup-");
+fs.stat = async (path, ...args) => {
+  const result = await stat(path, ...args);
+  if (typeof path === "string" && path.startsWith(stagingPrefix) &&
+      path.endsWith(${JSON.stringify(`/${objectsDirectory}/math-000001.svg`)})) {
+    if (${JSON.stringify(replacement)} === "symlink") {
+      await fs.rename(objects, moved);
+      await fs.symlink(moved, objects);
+    } else {
+      // Keep the objects inode in place under a different svg directory.
+      const parent = dirname(objects);
+      await fs.rename(parent, moved);
+      await fs.mkdir(parent);
+      await fs.rename(join(moved, "objects"), objects);
+    }
+  }
+  return result;
+};
+syncBuiltinESMExports();
+`);
+
+        const backup = runBackup(fixture, {
+          NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
+          TMPDIR: temporaryRoot,
+        });
+        expect(backup.status, backup.stderr).toBe(1);
+        expect(backup.stderr).toContain(
+          `Storage directory changed during backup: ${objectsDirectory}`,
+        );
+        if (replacement === "new ancestor")
+          expect(backup.stderr).toContain(
+            `Directory identity differs at ${dirname(objectsDirectory)}`,
+          );
+        expect(readdirSync(fixture.backupDirectory)).toEqual([]);
+        expect(readdirSync(temporaryRoot)).toEqual([]);
+      },
+    );
+
+    it("reports the storage-relative directory and cause when a final SVG directory is missing", async () => {
+      const { fixture, objectsDirectory } = await finalSvgBackupFixture();
+      rmSync(join(fixture.storageRoot, objectsDirectory), { recursive: true });
+
+      const backup = runBackup(fixture);
+      expect(backup.status, backup.stderr).toBe(1);
+      expect(backup.stderr).toContain(
+        `Could not open storage directory ${objectsDirectory}:`,
+      );
+      expect(backup.stderr).toContain("[cause]: Error: ENOENT");
+      expect(readdirSync(fixture.backupDirectory)).toEqual([]);
+    });
+
     it.each(["missing PDF", "missing SVG", "changed SVG identity"])(
       "rejects a backup and restore with a %s in the recorded final selection",
       async (kind) => {
@@ -2477,6 +2542,35 @@ function backupFixture({
     projectId,
     revisionId,
   };
+}
+
+async function finalSvgBackupFixture() {
+  const fixture = backupFixture();
+  const database = new RendererDatabase(fixture.databasePath);
+  const first = "svg/objects/math-000001.svg";
+  const second = "svg/objects/math-000002.svg";
+  try {
+    const jobId = addBackupJob(fixture, database, [
+      ["pdf", "result.pdf", "PDF"],
+      ["svg_manifest", "svg/manifest.json", JSON.stringify({
+        objects: [{ artifact: first }, { artifact: second }],
+      })],
+      ["svg", first, "<svg/>"],
+      ["svg", second, "<svg/>"],
+    ]);
+    await new ProjectOperations(database).updateFinalVersion(
+      backupActor,
+      fixture.projectId,
+      {
+        expectedSelectionRevision: null,
+        target: { revisionId: fixture.revisionId, jobId },
+      },
+      fixture.storageRoot,
+    );
+    return { fixture, objectsDirectory: `jobs/${jobId}/outputs/1/svg/objects` };
+  } finally {
+    database.close();
+  }
 }
 
 function addBackupJob(

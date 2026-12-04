@@ -48,6 +48,14 @@ Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w proje
 - **Konwersja wcześniejszej rewizji.** Kliknij **Konwertuj ponownie**, aby użyć zapisanego dokumentu i silnika. Jeśli na tym etapie zmienisz format wyjściowy, wynik trafi do historii konwersji tej samej rewizji.
 - **Współdzielenie i usuwanie.** Aplikacja internetowa, CLI, API HTTP i MCP korzystają ze wspólnych projektów i rewizji użytkownika. Usunięcie projektu ukrywa jego wpis. Istniejące źródła i wyniki są usuwane zgodnie z okresem przechowywania. Aby usunąć je natychmiast i w całości, skontaktuj się z administratorem. Źródła wskazywane przez aktywne rewizje wliczają się do limitu użytkownika. Zobacz [Współdzielenie i przechowywanie](/pl/docs/reference/#保存プロジェクトの共有-保持).
 
+### Wersja końcowa projektu {#project-final-version}
+
+Właściciel może oznaczyć ukończone zadanie konkretnej zapisanej rewizji jako wersję końcową, jeśli jego opublikowany PDF nadal jest dostępny. PDF i opublikowane pliki SVG są przechowywane bezterminowo, dopóki zadanie jest wybrane. Cofnij wybór przed usunięciem projektu lub wybranego zadania. Cofnięcie lub zmiana wyboru przywraca pierwotny termin poprzedniego zadania, który mógł już upłynąć.
+
+Odczytaj `selectionRevision` za pomocą [`projects final`](/pl/docs/cli/#project-final-version). Przekaż tę wartość do `projects mark-final`, aby zmienić wybór, lub do [`projects unmark-final`](/pl/docs/cli/#project-final-version), aby go cofnąć. Podczas oznaczania możesz pominąć token tylko wtedy, gdy wybór nigdy się nie zmienił.
+
+Właściciel może też użyć `GET` i `PATCH` pod `/api/v1/projects/{projectId}/final-version` z kluczem API lub pod `/app/api/v1/projects/{id}/final-version` z sesją przeglądarki. Klucz API wymaga uprawnienia `render:project:state:read` do odczytu i `render:project:state:write` do wprowadzania zmian. Przy żądaniu PATCH w sesji przeglądarki aplikacja wymaga zgodnego pochodzenia w nagłówku `Origin` i tokenu CSRF w nagłówku `X-CSRF-Token`. W PATCH prześlij odczytaną wartość jako `expectedSelectionRevision` (`null`, jeśli wybór nigdy się nie zmienił) oraz `target` z polami `revisionId` i `jobId`. Aby cofnąć wybór, użyj `target: null`. Po błędzie `409 FINAL_VERSION_CHANGED` odczytaj wybór ponownie.
+
 ### Dostęp do zadań w projektach współdzielonych
 
 Tabela dotyczy zwykłych zadań przypisanych do zapisanej rewizji. Właściciel projektu widzi w historii zadania utworzone na wszystkie cztery sposoby. W historii MCP i HTTP wartość `detailAccess: "different_connection"` oznacza zadanie, którego szczegółów nie można otworzyć w bieżącym połączeniu. Zadania i projekty innych użytkowników są niedostępne. Wpis oznaczony jako `available` nadal wymaga uprawnienia do danej operacji oraz stanu zadania, który na nią pozwala.

@@ -48,6 +48,14 @@ project/
 - **이전 버전 변환.** **다시 변환**을 누르면 해당 버전의 문서와 엔진으로 실행합니다. 여기서 출력 형식을 변경하면 같은 버전의 변환 기록에 결과를 추가합니다.
 - **도구 간 공유와 삭제.** 같은 사용자의 웹 앱, CLI, HTTP API 및 MCP가 저장된 프로젝트와 버전을 공유합니다. 프로젝트 삭제는 목록에서 기록을 숨기는 작업입니다. 기존 입력과 결과는 각각의 보관 기한에 따라 정리합니다. 즉시 완전 삭제해야 하면 관리자에게 문의하세요. 유효한 버전이 참조하는 입력도 사용자 저장 용량에 포함됩니다. [공유 및 보관 규칙](/ko/docs/reference/#保存プロジェクトの共有-保持)을 참고하세요.
 
+### 프로젝트 최종 버전 {#project-final-version}
+
+프로젝트 소유자는 특정 저장된 리비전에서 실행을 마친 작업을 최종 버전으로 지정할 수 있습니다. 게시된 PDF의 보관 기한이 지나지 않아야 합니다. 작업이 선택된 동안 PDF와 게시된 SVG가 기한 없이 보관됩니다. 프로젝트나 선택된 작업을 삭제하기 전에 최종 버전 지정을 해제하세요. 선택을 해제하거나 바꾸면 이전 작업의 원래 기한이 다시 적용되며, 이미 지났을 수 있습니다.
+
+[`projects final`](/ko/docs/cli/#project-final-version)로 현재 `selectionRevision`을 확인합니다. 선택을 바꿀 때는 `projects mark-final`에, 해제할 때는 [`projects unmark-final`](/ko/docs/cli/#project-final-version)에 이 값을 전달합니다. 최종 버전을 지정할 때 이 토큰을 생략할 수 있는 경우는 선택을 한 번도 변경하지 않았을 때뿐입니다.
+
+소유자는 API 키로 `/api/v1/projects/{projectId}/final-version`에, 또는 브라우저 세션으로 `/app/api/v1/projects/{id}/final-version`에 `GET` 및 `PATCH` 요청을 보낼 수도 있습니다. API 키로 읽으려면 `render:project:state:read` 권한이, 변경하려면 `render:project:state:write` 권한이 필요합니다. 브라우저 세션으로 PATCH를 보내면 웹 앱은 같은 출처를 나타내는 `Origin` 헤더와 CSRF 토큰이 담긴 `X-CSRF-Token` 헤더를 요구합니다. PATCH에는 읽은 값을 `expectedSelectionRevision`으로 보내고(선택이 바뀐 적이 없으면 `null`), `revisionId`와 `jobId`가 포함된 `target`을 지정합니다. 해제하려면 `target: null`을 사용합니다. `409 FINAL_VERSION_CHANGED`가 반환되면 현재 선택을 다시 읽습니다.
+
 ### 공유 프로젝트의 작업 접근 권한
 
 이 표는 저장된 버전에 연결된 일반 작업에 적용됩니다. 프로젝트 소유자는 네 가지 방식으로 생성한 작업을 모두 기록에서 볼 수 있습니다. MCP 및 HTTP 기록의 `detailAccess: "different_connection"`은 현재 연결에서 세부 정보를 열 수 없는 작업을 나타냅니다. 다른 사용자가 소유한 작업과 프로젝트에는 접근할 수 없습니다. `available`로 표시되어도 해당 조작에 필요한 권한 범위가 있어야 하며 작업이 조작 가능한 상태여야 합니다.

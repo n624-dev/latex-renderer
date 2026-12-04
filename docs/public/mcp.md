@@ -171,7 +171,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | 所有Jobの診断、ログ範囲、マニフェストを取得 (`render:read:own`)                                                                      |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDFの拡大領域、コンタクトシート、SyncTeX位置、検査結果の比較を取得 (`render:pdf:inspect`)                                            |
 | `download_render_artifacts`                                                                                | PDF、SVG、ログ、構造化エラーをローカルへ取得                                                                                         |
-| `download_source` | 単発Sourceの原本ZIPを `<sourceId>.zip` として保存。`path` を指定すると相対階層を維持して個別ファイルを `outputDirectory`（既定 `.render`）に保存。サイズとSHA-256を検証し、既存の保存先には `OUTPUT_CONFLICT` を返す。`render:read:own` が必要。 |
+| `download_source` | 単発Sourceの原本ZIPを `<sourceId>.zip` として保存。`path` を指定すると相対階層を維持して個別ファイルを `outputDirectory`（既定 `.render`）に保存。サイズとSHA-256を検証し、既存の保存先には `OUTPUT_CONFLICT` を返す。`render:read:own` と Source のダウンロードに対応した Renderer が必要。 |
 | `cancel_render`                                                                                            | 実行中ジョブを中止                                                                                                                   |
 | `delete_render`                                                                                            | 終了済みジョブを削除                                                                                                                 |
 

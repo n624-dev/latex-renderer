@@ -110,6 +110,7 @@
   "previousRuntimeDigest": "Edellinen Runtime: {digest}",
   "project": "Projekti",
   "projectDetails": "Projektin tiedot",
+  "projectFinalVersionGuide": "Projektin lopullisen version ohje",
   "projects": "Projektit",
   "queued": "Jonossa",
   "recentConversions": "Viimeisimmät muunnokset",

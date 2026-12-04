@@ -176,20 +176,20 @@ Konfiguraci a tajné údaje daného hostitele uchovávejte mimo aplikaci a praco
 
 ## Ruční instalace z archivu tar a starší verze {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Při použití APT a `sudo n624-latex server setup` průvodce provede rozbalení, přípravu hostitele a registraci vlastníka nebo vás jimi provede. Následující části otevřete při ručním nasazení `v1.7.1` nebo kontrole hranic přístupu a změny přihlášení.
+Při použití APT a `sudo n624-latex server setup` průvodce provede rozbalení, přípravu hostitele a registraci vlastníka nebo vás jimi provede. Následující části otevřete při ručním nasazení `v1.7.2` nebo kontrole hranic přístupu a změny přihlášení.
 
-> [!DETAILS] Stažení, ověření, nasazení a registrace vlastníka pro v1.7.1
+> [!DETAILS] Stažení, ověření, nasazení a registrace vlastníka pro v1.7.2
 >
-> Pro novou ruční instalaci použijte stabilní vydání [v1.7.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.1), archiv `latex-renderer-server-1.7.1.tar.gz`. Značka a soubory se po zveřejnění nemění. Přímé nasazení z vývojové větve `main` a místní `docker build` pro TeX nejsou podporovaným způsobem provozu.
+> Pro novou ruční instalaci použijte stabilní vydání [v1.7.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.2), archiv `latex-renderer-server-1.7.2.tar.gz`. Značka a soubory se po zveřejnění nemění. Přímé nasazení z vývojové větve `main` a místní `docker build` pro TeX nejsou podporovaným způsobem provozu.
 >
-> ### Stažení a ověření v1.7.1 {#v1-6-9をダウンロードして検証}
+> ### Stažení a ověření v1.7.2 {#v1-6-9をダウンロードして検証}
 >
 > Připravte `curl`, `jq`, `tar`, `sha256sum` a GitHub CLI podporující `gh attestation verify`. Node.js a Corepack se instalují později při přípravě hostitele.
 >
 > Jako běžný uživatel spusťte následující příkazy v jedné relaci Bashe. Ověří se SHA-256 z GitHub Releases a podpis původu z GitHub Actions. Údaje o původu se z veřejného API předají do `gh` bez účtu či tokenu GitHub. Při chybě zůstane `bundle_root` nenastavené. Opravte příčinu a pokus zopakujte.
 >
 > ```bash
-> version=1.7.1
+> version=1.7.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

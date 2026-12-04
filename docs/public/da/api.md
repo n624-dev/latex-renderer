@@ -40,6 +40,8 @@ Send alle loginoplysninger i HTTP-headeren `Authorization: Bearer <TOKEN>`.
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Reservér input, eller genbrug et ZIP-arkiv fra samme bruger |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Upload og verificer input-ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Hent den oprindelige ZIP-fil for input til en enkeltstående konvertering |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Hent en fils oprindelige bytes ved hjælp af `path` |
 | `POST` | `/api/v1/render-tickets` | Opret et job fra input, prøv SVG igen, eller reservér upload til ét job |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Genudsted et `jobTicket` til et eget job |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Upload ZIP direkte i det tidligere forløb for ét job |
@@ -60,6 +62,16 @@ Send alle loginoplysninger i HTTP-headeren `Authorization: Bearer <TOKEN>`.
 > - **Begrænsninger under vedligeholdelse**
 >   - `reject-new-jobs` tillader visning, omdøbning og sletning af projekter, lagring af revisioner og klargøring af input. Nye job afvises.
 >   - `read-only` og `lockdown` afviser projektændringer samt reservationer, uploads, ændringer og referencer til input. Allerede reserverede uploads kontrolleres igen før offentliggørelse. De afsluttes ikke, hvis den nye tilstand forbyder det.
+
+## Hent input til en enkeltstående konvertering {#単発sourceのダウンロード}
+
+Brug en konverterings-API-nøgle med `render:read:own` og input-id'et fra en reservation, jobbets status eller resultatet af `create_source` (`source.id`) via en direkte Remote MCP-forbindelse. Klargjort input, som du ejer, og som må hentes som enkeltstående input, kan hentes, så længe det opbevares, også uden et job eller efter et mislykket job. Adgangen til download registreres ved oprettelsen. Brug projekt-API'et til input fra projektredigering eller -lagring.
+
+`create_source` genbruger først matchende input, der kan hentes. Hvis det eneste match er ældre input af ukendt oprindelse, gemmes en kopi, der kan hentes, hvis ejerens lagerkvote tillader det. Ellers returneres det ældre input med det valgfrie felt `source.downloadUnavailableReason` sat til `"legacy_origin"`. Id'et virker stadig til konvertering, mens begge downloadruter returnerer `404 SOURCE_NOT_FOUND`.
+
+Ved download af en enkelt fil skal du URL-kode hele den relative sti i ZIP-filen som værdien af forespørgselsparameteren `path`. Behold stavningen og brugen af store og små bogstaver. Begge ruter returnerer en vedhæftet fil med SHA-256 i `Content-Digest`, SHA-256 som en hexadecimal værdi i anførselstegn i `ETag` og størrelsen i byte i `X-Source-Download-Size`. ZIP-filen kan uploades igen.
+
+`404` dækker ukendt eller utilgængeligt input og manglende filer. `409 SOURCE_NOT_READY` betyder, at uploaden ikke er fuldført. `410` skelner mellem `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyder, at ejeren eller tjenesten har nået grænsen for samtidige downloads. Prøv igen, når en overførsel er færdig.
 
 ## Opret et job {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Send ZIP-arkivet til den returnerede `uploadUrl` (`/api/v1/jobs/{jobId}/source`)
 
 > [!DETAILS] Opbevaring af input og Idempotency-Key
 >
-> - **Forældreløst input og referencer.** Klargjort input uden referencer fra aktive revisioner eller job ryddes som standard efter 1 time. Afsluttede job tæller også, bortset fra `deleted` og `expired`. Administratoren kan sætte `source_orphan_retention_minutes` fra 5 minutter til 24 timer. En gyldig reference bevarer inputtet til genbrug ud over fristen for forældreløst input. Hvis fristen allerede er udløbet, når den sidste reference forsvinder, bliver inputtet utilgængeligt og kan ryddes. En reference gør ikke en uafsluttet upload eller et input under sletning klar igen.
-> - **Betydningen af `expiresAt`.** Før upload angiver det, hvornår den uafsluttede reservation udløber (10 minutter). Efter klargøring angiver det, hvornår inputtet ville udløbe uden referencer. Det samme gælder webapp, HTTP-API og MCP. Et `sourceRef` i MCP er gyldigt i højst 15 minutter og forlænger ikke inputtets opbevaringstid.
+> - **Forældreløst input og referencer.** Den seneste af den oprindelige frist (som standard 1 time, justerbar fra 5 minutter til 24 timer med `source_orphan_retention_minutes`) og en eventuel opbevaringsfrist fra en konvertering gælder. Når et enkeltstående job modtages, gemmes inputtets opbevaringstid (som standard 7 dage). Et senere enkeltstående job kan forlænge fristen for fælles input. Gemte revisioner, input til kladder og ældre job uden en opbevaringsregel for input kan gøre inputtet tilgængeligt til genbrug efter fristen. Hvis fristen er udløbet, når den sidste af disse referencer forsvinder, bliver inputtet utilgængeligt og kan ryddes. En reference gør ikke en uafsluttet upload eller et input under sletning klar igen.
+> - **Betydningen af `expiresAt`.** Når `uploadRequired` er `true`, angiver inputbilletten fristen for uploadreservationen (10 minutter). For klargjort input angiver billetten den gældende frist beskrevet ovenfor. Downloadoplysningerne på [inputsiden i webappen](/da/docs/web/#source-downloads) bruger samme frist. Her er `expiresAt` lig med `null`, hvis referencer gør det muligt at genbruge inputtet, eller hvis inputtet ikke kan hentes. En MCP-`sourceRef` gælder i højst 15 minutter og forlænger ikke opbevaringen.
+> - Hvordan inputtet blev oprettet, afgør, om det kan hentes som enkeltstående input. Det gælder også ældre input, hvis enkeltstående oprindelse kunne fastslås. Ældre input af ukendt oprindelse kan stadig bruges til konvertering. Hent input til revisioner via projekternes downloadruter.
 > - **Håndtering af `Idempotency-Key`.** Ved genbrug af et identisk ZIP-arkiv registreres nøglen i 24 timer fra accept. Gentagen afsendelse forlænger ikke perioden. I perioden giver andet indhold `409`, udløbet oprindeligt input `410`, slettet input `404` og igangværende upload `409`. Efter 24 timer kan du genbruge nøglen uden at vente på periodisk oprydning. Det gendanner ikke det oprindelige input.
 
 ### Tidlig adgang til PDF og nye SVG-forsøg {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Annulleret | Opret om nødvendigt et nyt job |
 | `deleting` / `deleted` / `expired` | Under sletning, slettet eller udløbet | Opret om nødvendigt et nyt job |
 
-**Opbevaring og beskyttelse af igangværende downloads**
+### Opbevaring og beskyttelse af igangværende downloads {#render-retention}
+
 Resultater fra nye job udløber som standard efter 7 dage for engangsgengivelse og 30 dage for gengivelse af projektrevisioner. Fristen løber fra publiceringen af PDF'en eller fra afslutningen eller den seneste opdatering af jobbet. Efter udløb kan nye downloads ikke begynde, selvom filerne endnu ikke er ryddet. Det gælder for web, API, renderer og Remote MCP. Downloads, hentning af ZIP og MCP-læsninger, der begyndte i tide, fornyer kun en beskyttelse mod sletning under dataoverførslen. Den frigives ved afslutning eller afbrydelse af forbindelsen. Ved unormal afbrydelse udløber den 5 minutter efter seneste fornyelse. Mislykkes fornyelsen, standses overførslen uden at genaktivere udløbne filer.
+
+Hvert nyt job gemmer opbevaringsindstillingerne ved modtagelsen. Ændringer gælder nye job. En [slutversion af et projekt](/da/docs/projects/#project-final-version) bevarer den valgte PDF og publicerede SVG-filer uden udløbsdato. Hvis valget fjernes eller erstattes, bruger det tidligere job igen sin oprindelige frist, som allerede kan være udløbet. Se [opbevaringsindstillingerne i administrationen](/da/docs/server-setup/#render-retention-controls).
 
 ## Almindelige fejl {#共通エラー}
 

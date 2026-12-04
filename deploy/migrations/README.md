@@ -72,16 +72,30 @@ Before migrations on production:
 
 1. Run the encrypted backup service and confirm it completed successfully.
 2. Run `restore-test.mjs` against that new backup.
-3. Build the database package and run the WAL-consistent copy preflight:
+3. Build the database package and run the WAL-consistent copy preflight with
+   the installed renderer environment file. Use an account that can read both
+   files. For a WAL-mode database, the `-wal` and `-shm` sidecars must both
+   exist and be readable, or SQLite needs write permission on the database
+   directory to create them. The live connection is read-only and runs
+   `VACUUM INTO` to make the private snapshot. The preflight reads its baseline
+   and runs all migrations and test writes on that snapshot. To guarantee zero
+   filesystem changes beside the live database, supply a verified offline
+   database snapshot as `DATABASE_PATH` and keep using the installed environment
+   file. See [SQLite's read-only WAL requirements](https://sqlite.org/wal.html#read_only_databases).
 
    ```bash
    pnpm --filter @latex-renderer/database build
-   node deploy/scripts/preflight-users-migration.mjs /var/lib/latex-renderer/renderer.sqlite3
+   node deploy/scripts/preflight-users-migration.mjs \
+     /var/lib/latex-renderer/renderer.sqlite3 /etc/latex-renderer/renderer.env
    ```
 
-4. Confirm the preflight reports the latest numbered migration in the release.
-   Deploy the application. Each migration's `BEGIN IMMEDIATE` lock serializes
-   the version check and application, so later starters observe it as applied.
+4. Confirm `targetVersion` matches the latest numbered migration in the release
+   and `legacyArtifactRetentionHours` matches the value migration 041 should
+   backfill on existing Jobs. Preflight checks the file's production syntax
+   before reading `ARTIFACT_RETENTION_HOURS` and uses 24 hours if the key is
+   absent, just as managed deployment does. Deploy the application. Each
+   migration's `BEGIN IMMEDIATE` lock serializes the version check and
+   application, so later starters observe it as applied.
 5. Verify `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, migration version,
    service health, and the production smoke test.
 

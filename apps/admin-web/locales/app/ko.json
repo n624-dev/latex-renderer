@@ -110,6 +110,7 @@
   "previousRuntimeDigest": "이전 Runtime: {digest}",
   "project": "프로젝트",
   "projectDetails": "프로젝트 상세",
+  "projectFinalVersionGuide": "프로젝트 최종 버전 가이드",
   "projects": "프로젝트",
   "queued": "대기 중",
   "recentConversions": "최근 변환",

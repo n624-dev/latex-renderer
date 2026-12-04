@@ -49,6 +49,10 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 - **[Projekt](/app/projects/)** visar sparade dokument och revisioner. För att konvertera ett tidigare underlag öppnar du revisionen och klickar på **Konvertera igen**.
 - I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern.
 
+## Hämta ett underlag {#source-downloads}
+
+Logga in som underlagets ägare. Öppna underlagsdetaljerna i resultatet för ett fristående jobb eller gå till `/app/sources/<sourceId>/` om du känner till ID:t. Sidan visar om underlaget är tillgängligt. Där kan du hämta den ursprungliga ZIP-filen eller en enskild fil så länge underlaget är sparat och får hämtas.
+
 ## Publik och privat information {#公開される情報}
 
 - **Sidor med inloggning.** Logga in i webbappen (`/app/`) för att se dina dokument och konverteringar i historiken och på resultatsidorna. Bara administratörer och ägare har åtkomst till administrationen (`/admin/`). Se [Säkerhet för konton och dokument](/sv/docs/security/).

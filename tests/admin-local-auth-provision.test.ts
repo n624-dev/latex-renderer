@@ -108,7 +108,7 @@ describe("local authentication-mode recovery", () => {
       database.close();
     }
   });
-  it("creates an expiring smoke key and revokes only that credential", () => {
+  it("creates and revokes an expiring smoke key and cleans up unprotected smoke Jobs", () => {
     const root = mkdtempSync(join(tmpdir(), "latex-renderer-smoke-key-"));
     roots.push(root);
     const databasePath = join(root, "renderer.sqlite3");
@@ -200,11 +200,50 @@ describe("local authentication-mode recovery", () => {
           .prepare("SELECT status FROM service_accounts WHERE id=?")
           .get(key.serviceAccountId)?.status,
       ).toBe("disabled");
+      const ownerUserId = bootstrap.stdout.trim();
+      const timestamp = new Date().toISOString();
+      const projectId = `project_${"a".repeat(32)}`;
+      const finalId = `job_${"a".repeat(32)}`;
+      const eligibleId = `job_${"b".repeat(32)}`;
+      database.projects.insert({
+        id: projectId,
+        ownerUserId,
+        displayName: "Final version",
+        timestamp,
+      });
+      for (const id of [finalId, eligibleId]) {
+        database.jobs.insertReserved({
+          id,
+          userId: ownerUserId,
+          serviceAccountId: key.serviceAccountId,
+          apiKeyId: key.keyId,
+          rendererVersion: "test",
+          sourceSize: 1,
+          sourceSha256: "a".repeat(64),
+          reservedOutputBytes: 1,
+          timestamp,
+        });
+        database.raw
+          .prepare("UPDATE jobs SET status='succeeded' WHERE id=?")
+          .run(id);
+      }
+      database.raw
+        .prepare("INSERT INTO project_final_versions VALUES (?,?,?)")
+        .run(projectId, finalId, timestamp);
       const cleanup = runAdminLocal(
         ["smoke-key", "cleanup-jobs", "--yes"],
         environment,
       );
       expect(cleanup.status, cleanup.stderr).toBe(0);
+      expect(cleanup.stdout).toBe("1 smoke-test jobs queued for deletion.\n");
+      expect(database.jobs.get(finalId)).toMatchObject({
+        status: "succeeded",
+        deletion_status: "retained",
+      });
+      expect(database.jobs.get(eligibleId)).toMatchObject({
+        status: "deleting",
+        deletion_status: "pending",
+      });
     } finally {
       database.close();
     }

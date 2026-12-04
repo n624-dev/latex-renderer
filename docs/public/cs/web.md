@@ -49,6 +49,10 @@ Na začátku vznikne pouze náhled PNG první strany. Další se vytvoří při 
 - **[Projekty](/app/projects/)** obsahují uložené dokumenty a revize. Otevřete revizi a klikněte na **Převést znovu**, chcete-li použít dřívější vstup.
 - V části **[Prostředí vykreslování](/app/environment/)** můžete hledat balíčky LaTeX a písma dostupná na serveru.
 
+## Stažení vstupu {#source-downloads}
+
+Přihlaste se jako vlastník vstupu. Otevřete podrobnosti vstupu z výsledku jednorázové úlohy nebo přejděte na `/app/sources/<sourceId>/`, pokud znáte ID. Stránka ukazuje dostupnost a umožní stáhnout původní ZIP či jednotlivý soubor, dokud je vstup uchováván a lze jej stáhnout.
+
 ## Veřejné a soukromé informace {#公開される情報}
 
 - **Stránky s přihlášením.** Ve webové aplikaci (`/app/`) se přihlaste, abyste v historii a výsledcích viděli své dokumenty a převody. Do správy (`/admin/`) mají přístup pouze správci a vlastníci. Viz [Zabezpečení účtů a dokumentů](/cs/docs/security/).

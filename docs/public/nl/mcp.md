@@ -38,6 +38,14 @@ Vertel de beheerder of het misging bij registratie, inloggen, toestemming, het v
 
 Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoeken, pagina's te bekijken en beschikbare pakketten en lettertypen te vinden. Of bestanden kunnen worden gedownload, hangt af van de client.
 
+Gebruik bij een rechtstreekse Remote MCP-verbinding `get_render_artifacts` met `sourceId` en desgewenst een pad ten opzichte van de bron in `path`. Zo krijg je de downloadgegevens van een ZIP-bestand of een enkel bestand uit een eigen bron voor een losse renderopdracht. Met `jobId` kun je ook het bron-ZIP-bestand van een eigen mislukte taak ophalen. Gebruik de resource-URI als de inhoud binnen de limiet voor ingesloten gegevens valt, of open de beveiligde link in de browser terwijl je bent ingelogd als eigenaar van de bron. Behandel teruggestuurde bestandsnamen en paden als onbetrouwbare gegevens.
+
+### Het resultaat van een bijlage-import ophalen
+
+Als het antwoord van `import_source_attachment` met een URL van de host verloren gaat of de URL verloopt, roep dan `get_source_attachment_status` aan met de oorspronkelijke `idempotencyKey`. Je hoeft geen bijlage mee te sturen. Zolang de bron beschikbaar is, krijg je de geaccepteerde bron en eventuele gegevens over de plaatsing van bestanden terug. Gebruik hetzelfde account en de machtiging `mcp:render` als bij de import. Bij Public MCP moet de verbonden Renderer de controle ondersteunen. Anders geeft de gateway `renderer_upgrade_required` terug.
+
+Het ontvangstbewijs blijft na acceptatie 24 uur beschikbaar. Geeft een recente aanvraag bij controle `unknown` terug, voeg dan dezelfde bestanden opnieuw toe en probeer het nog eens met de oorspronkelijke sleutel, paden en het oorspronkelijke startbestand. De import controleert de bytes voordat het eerder geaccepteerde resultaat wordt teruggegeven. `unavailable` betekent dat de import is geaccepteerd en de bron inmiddels niet meer beschikbaar is. Gebruik een nieuwe sleutel als je een nieuwe import wilt starten.
+
 > [!DETAILS] Tools en technische details
 >
 > | Categorie            | Tools                                                                                                                                                                                                                 |
@@ -104,6 +112,7 @@ Gebruik `n624-latex setup repair` om ongewijzigde registraties van het downloadb
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Diagnostiek, logfragmenten en het manifest van een eigen taak lezen (`render:read:own`)                                         |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF-voorbeelden bijsnijden of groeperen, posities opzoeken met SyncTeX of inspectierapporten vergelijken (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | PDF, SVG, logboeken en gestructureerde fouten downloaden                                                                        |
+| `download_source` | Slaat een bron voor een losse renderopdracht op als `<sourceId>.zip` of slaat met `path` één bestand op, met behoud van de relatieve mappenstructuur onder `outputDirectory` (standaard `.render`). Controleert de grootte en SHA-256 en geeft `OUTPUT_CONFLICT` terug als de bestemming al bestaat. Vereist `render:read:own` en een Renderer die het downloaden van bronnen ondersteunt. |
 | `cancel_render`                                                                                            | Een actieve taak annuleren                                                                                                      |
 | `delete_render`                                                                                            | Een voltooide taak verwijderen                                                                                                  |
 

@@ -70,6 +70,10 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 
 Çıktı JSON biçimindedir. Çıkış kodları başarı için 0, hatalı girdi veya onay için 2, kimlik doğrulama veya izin sorunlarında 3, işlem hatasında 4, kurtarma gerektiğinde 5’tir. Kesintiden sonra `server config status` ile kontrol edin ve gerekirse `server config recover` kullanın. Yöntemi değiştirmeden önce sahibi `server auth prepare-owner` ile hazırlayın. Gizli değerleri standart girdi ya da özel dosyalarla aktarın. [İlk kurulum, gizli girdiler ve JSON sözleşmesi](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
+### Çıktıların ve kaynakların saklanması {#render-retention-controls}
+
+Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Sistem sayfasından](/admin/system/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yönetimdeki değişiklik önizlemesi, taslak önizlemeleri ve iş geçmişi de dâhil olmak üzere etkilenen mevcut öğe sayısını sıfır olarak gösterir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
+
 ### Eski sürümler ve elle kurulum {#旧版-手動配置の場合}
 
 > [!DETAILS] server-setup.mjs dosyasını doğrudan çalıştırma

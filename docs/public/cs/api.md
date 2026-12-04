@@ -40,6 +40,8 @@ Všechny přihlašovací údaje předávejte v hlavičce HTTP `Authorization: Be
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Rezervace vstupu nebo opětovné použití ZIP stejného uživatele |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Nahrání a ověření vstupního ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Stáhne původní ZIP vstupu pro jednorázové vykreslení |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Stáhne původní bajty souboru určeného parametrem `path` |
 | `POST` | `/api/v1/render-tickets` | Vytvoření úlohy ze vstupu, opakování SVG nebo rezervace nahrávání pro jedinou úlohu |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Opětovné vydání `jobTicket` pro vlastní úlohu |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Přímé nahrání ZIP ve starším postupu pro jedinou úlohu |
@@ -60,6 +62,16 @@ Všechny přihlašovací údaje předávejte v hlavičce HTTP `Authorization: Be
 > - **Omezení během údržby**
 >   - `reject-new-jobs` povoluje čtení, přejmenování a odstranění projektů, ukládání revizí a přípravu vstupů. Nové úlohy se odmítají.
 >   - `read-only` a `lockdown` odmítají změny projektů a rezervace, nahrávání, revize i odkazy na vstupy. U již rezervovaných vstupů se režim znovu ověřuje před zveřejněním. Nahrávání se nedokončí, pokud mezitím začal platit zakazující režim.
+
+## Stažení vstupu pro jednorázové vykreslení {#単発sourceのダウンロード}
+
+Použijte klíč API pro vykreslování s oprávněním `render:read:own` a ID vstupu z rezervace, ze stavu úlohy nebo z výsledku `create_source` (`source.id`) při přímém spojení přes Remote MCP. Připravený vlastní vstup způsobilý ke stažení jako jednorázový lze stáhnout po dobu jeho uchování, i bez úlohy nebo po jejím selhání. Způsobilost se zaznamená při vytvoření. Vstupy vytvořené úpravou nebo uložením projektu stahujte přes projektové API.
+
+`create_source` přednostně použije shodný vstup, který lze stáhnout. Pokud najde pouze starší vstup neznámého původu, uloží kopii ke stažení, dovoluje-li to úložná kvóta vlastníka. Jinak vrátí starší vstup s volitelným polem `source.downloadUnavailableReason` nastaveným na `"legacy_origin"`. Jeho ID dál funguje při vykreslování, ale obě trasy pro stažení vracejí `404 SOURCE_NOT_FOUND`.
+
+Při stažení jednoho souboru zakódujte celou jeho relativní cestu v ZIPu jako hodnotu parametru `path` v URL. Zachovejte původní zápis i velikost písmen. Obě trasy vracejí přílohu se SHA-256 v hlavičce `Content-Digest`, SHA-256 v šestnáctkové podobě v uvozovkách v `ETag` a s velikostí v bajtech v `X-Source-Download-Size`. Stažený ZIP lze znovu nahrát.
+
+`404` znamená neznámý či nepřístupný vstup nebo chybějící soubor. `409 SOURCE_NOT_READY` znamená nedokončené nahrávání. `410` rozlišuje `SOURCE_EXPIRED`, `SOURCE_DELETED` a `SOURCE_ARCHIVE_UNAVAILABLE` (archiv chybí nebo neprošel kontrolou integrity). `429 SOURCE_DOWNLOAD_LIMIT` znamená, že vlastník nebo služba dosáhli limitu souběžných stahování. Zkuste to znovu po dokončení některého přenosu.
 
 ## Vytvoření úlohy {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Odešlete ZIP na vrácenou adresu `uploadUrl` (`/api/v1/jobs/{jobId}/source`) s 
 
 > [!DETAILS] Uchování vstupů a Idempotency-Key
 >
-> - **Osiřelé vstupy a odkazy.** Připravený vstup bez odkazu z aktivních revizí nebo úloh se ve výchozím nastavení čistí po 1 hodině. Počítají se i dokončené úlohy kromě `deleted` a `expired`. Správce může nastavit `source_orphan_retention_minutes` od 5 minut do 24 hodin. Platný odkaz umožní vstup uchovat a opakovaně použít i po uplynutí lhůty pro osiřelé vstupy. Pokud tato lhůta již uplynula při zániku posledního odkazu, vstup bude nedostupný a může být vyčištěn. Odkaz nevrátí nedokončené nahrávání nebo odstraňovaný vstup do připraveného stavu.
-> - **Význam `expiresAt`.** Před nahráním označuje konec nedokončené rezervace (10 minut). Po přípravě ukazuje, kdy by vstup vypršel bez odkazů. Platí to pro web, HTTP API i MCP. `sourceRef` v MCP platí až 15 minut a neprodlužuje uchování vstupu.
+> - **Osiřelé vstupy a odkazy.** Platí pozdější z původní lhůty (výchozí 1 hodina, pomocí `source_orphan_retention_minutes` lze nastavit 5 minut až 24 hodin) a případné lhůty uchování po vykreslení. Při přijetí jednorázové úlohy se zaznamená doba uchování vstupu (výchozí 7 dní). Další jednorázová úloha může lhůtu sdíleného vstupu prodloužit. Uložené revize, vstupy konceptů a starší úlohy bez nastavené doby uchování vstupu mohou umožnit opětovné použití i po uplynutí lhůty. Pokud lhůta vypršela a zanikne poslední takový odkaz, vstup přestane být dostupný a může být vyčištěn. Odkaz nevrátí nedokončené nahrávání ani odstraňovaný vstup do připraveného stavu.
+> - **Význam `expiresAt`.** Pokud má `uploadRequired` hodnotu `true`, lístek ke vstupu uvádí konec rezervace pro nahrání (10 minut). U připraveného vstupu uvádí výše popsanou lhůtu. Stejnou lhůtu používají údaje pro stažení na [stránce vstupu ve webové aplikaci](/cs/docs/web/#source-downloads). Pokud odkazy umožňují vstup dál používat nebo jej nelze stáhnout, mají tyto údaje v poli `expiresAt` hodnotu `null`. Platnost MCP `sourceRef` je nejvýše 15 minut a dobu uchování neprodlužuje.
+> - Možnost stažení jednorázového vstupu závisí na tom, jak vznikl. Stáhnout lze i starší vstupy s prokazatelně jednorázovým původem. Starší vstup neznámého původu může stále sloužit k vykreslení. Vstupy revizí stahujte přes projektové rozhraní.
 > - **Zpracování `Idempotency-Key`.** Při opětovném použití stejného ZIP se klíč zaznamená na 24 hodin od přijetí. Opakované odeslání tuto dobu neprodlouží. V tomto období jiný obsah vrátí `409`, vypršení původního vstupu `410`, odstraněný vstup `404` a probíhající nahrávání `409`. Po 24 hodinách můžete klíč znovu použít bez čekání na pravidelné čištění. Původní vstup se tím neobnoví.
 
 ### Včasná dostupnost PDF a opakování SVG {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Zrušeno | V případě potřeby vytvořit novou úlohu |
 | `deleting` / `deleted` / `expired` | Odstraňuje se, odstraněno nebo vypršelo | V případě potřeby vytvořit novou úlohu |
 
-**Uchování a ochrana probíhajícího stahování**
+### Uchování a ochrana probíhajícího stahování {#render-retention}
+
 Výsledky nových úloh standardně vyprší po 7 dnech u jednorázového vykreslení a po 30 dnech u vykreslení revize projektu. Lhůta začíná zveřejněním PDF, případně dokončením či poslední aktualizací úlohy. Po vypršení lhůty nelze začít stahovat, i když soubory ještě čekají na vyčištění. Platí to pro web, API, vykreslovací službu i Remote MCP. Včas zahájená stažení, načítání ZIP a čtení MCP obnovují ochranu proti smazání pouze během přenosu dat. Při dokončení nebo odpojení se ochrana uvolní. Při nestandardním přerušení přenosu vyprší 5 minut po posledním obnovení. Selhání obnovení zastaví přenos bez opětovného zpřístupnění vypršených souborů.
+
+Každá nová úloha si při přijetí uloží nastavení uchování. Změny platí pro nové úlohy. [Finální verze projektu](/cs/docs/projects/#project-final-version) uchovává vybrané PDF a zveřejněné výstupy SVG bez časového omezení. Zrušení nebo nahrazení výběru obnoví původní lhůtu předchozí úlohy, která už mohla uplynout. Viz [nastavení uchování ve správě](/cs/docs/server-setup/#render-retention-controls).
 
 ## Časté chyby {#共通エラー}
 

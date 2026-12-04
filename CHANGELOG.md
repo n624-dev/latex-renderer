@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-- #528 adds signed TeX image advisories. Application rollback to v1.7.2 pauses advisory checks, activation safeguards, automatic fixes and retries, and automatic image refresh. The downgrade logs the pause and preserves the configured Runtime. Avoid the legacy **Check for the latest version**, **Apply**, and **TeX rollback** operations, which can replace the Runtime without a signed check. Upgrade to a release with signed-advisory support to recheck the active Runtime and see the result in **TeX environment**.
+- Mark a finished Job from an exact saved Project revision as final through the CLI or HTTP API. Its published PDF and SVG outputs stay available without expiry while selected. Clearing or replacing the selection restores the previous Job’s original deadline.
+- Configure separate retention for one-off Sources, one-off render outputs, and Project render outputs. Review the impact of changes in Admin Web or the Admin CLI before applying them.
+- Download an eligible one-off Source as its original ZIP or as individual files from the Web Source page, the HTTP API, Local MCP, or a direct Remote MCP connection.
+- Check the status of a host-URL MCP attachment import with its original idempotency key while the receipt is retained. Recover the Source if it is still available.
+- Choose how a Public MCP connection delivers rendered files. The editor handles narrow-screen preview switching and improves PNG fallback when an update removes PDF viewer assets.
+- Select fixed Weekly or Monthly renderer images under **Admin → TeX Environment → Version**.
+- Update the public guides in all 18 languages and pin new manual self-hosted installations to the verified Stable release.
+- Receive project-signed security advisories for TeX images. New installations default to Weekly image updates with security updates enabled; existing installations keep their settings. When an affected image cannot be replaced, rendering continues on the working Runtime with a persistent warning and automatic retries. Returning to v1.7.2 is a recovery from the pre-upgrade point and pauses advisory protection; see the update recovery guide.
 
 ## 1.7.2 - 2026-11-27
 

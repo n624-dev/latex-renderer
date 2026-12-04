@@ -48,6 +48,14 @@ Los documentos convertidos en la aplicación web (`/app/`) se guardan en proyect
 - **Convertir una revisión anterior.** Pulsa **Convertir de nuevo** para usar el documento y el motor guardados. Si cambias aquí el formato de salida, el resultado se añade al historial de conversiones de la misma revisión.
 - **Uso compartido y eliminación.** La aplicación web, la CLI, la API HTTP y MCP comparten los proyectos y revisiones del usuario. Eliminar un proyecto oculta su registro. Las entradas y salidas existentes se limpian según su plazo de conservación. Contacta con el administrador si necesitas borrarlas por completo de inmediato. Las entradas referenciadas por revisiones activas cuentan para la cuota del usuario. Consulta [Uso compartido y conservación](/es/docs/reference/#保存プロジェクトの共有-保持).
 
+### Versión final de un proyecto {#project-final-version}
+
+El propietario puede marcar como versión final un trabajo terminado de una revisión guardada concreta cuyo PDF publicado siga vigente. Mientras esté seleccionado, se conservan sin caducidad el PDF y las salidas SVG publicadas. Quita la selección antes de eliminar el proyecto o el trabajo seleccionado. Al quitarla o sustituirla se restablece el plazo original del trabajo anterior, que puede haber vencido.
+
+Usa [`projects final`](/es/docs/cli/#project-final-version) para consultar `selectionRevision`. Pasa ese valor a `projects mark-final` para cambiar la selección o a [`projects unmark-final`](/es/docs/cli/#project-final-version) para quitarla. Solo puedes omitirlo al marcar si la selección nunca ha cambiado.
+
+El propietario también puede usar `GET` y `PATCH` en `/api/v1/projects/{projectId}/final-version` con una clave API, o en `/app/api/v1/projects/{id}/final-version` con una sesión de navegador. La clave API requiere el permiso `render:project:state:read` para leer y `render:project:state:write` para hacer cambios. Al enviar un PATCH con la sesión del navegador, la aplicación exige que la cabecera `Origin` coincida con el origen de la aplicación y que se envíe el token CSRF en `X-CSRF-Token`. En PATCH envía el valor leído como `expectedSelectionRevision` (`null` si la selección nunca ha cambiado) y un `target` con `revisionId` y `jobId`. Para quitar la selección, usa `target: null`. Si recibes `409 FINAL_VERSION_CHANGED`, vuelve a consultar la selección.
+
 ### Acceso a trabajos en proyectos compartidos
 
 La tabla se aplica a los trabajos normales asociados a una revisión guardada. El propietario del proyecto ve en el historial los trabajos creados por cualquiera de las cuatro vías. En el historial de MCP y HTTP, `detailAccess: "different_connection"` identifica un trabajo cuyos detalles no pueden abrirse desde la conexión actual. Los trabajos y proyectos de otros usuarios no están disponibles. Aunque una entrada indique `available`, sigue siendo necesario contar con el permiso de la operación y que el trabajo esté en un estado que la permita.

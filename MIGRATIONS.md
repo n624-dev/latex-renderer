@@ -322,6 +322,39 @@ log and preview cleanup.
 Deploy the Admin API, renderer and cleanup together after migration. Verify
 schema 44 after startup. Downgrading requires the pre-update recovery point.
 
+## Migration 045: Source retention deadline
+
+Updates both render admission triggers to keep the latest of the original
+Source expiry, the recorded render-retention deadline, and the new Job's
+Source deadline. Migration 045 raises existing render-retention deadlines
+that precede the original expiry. Job cleanup preserves the stored Source
+deadline when the last Job reference disappears.
+
+Supported upgrades start from released versions (schema 32 in v1.7.2).
+
+Migration 045 adds `sources.deletion_origin`. Pending administrator requests
+and deletions with a matching audit record are `explicit`. Other legacy claims
+and retries are `unknown` because their audit records may have been pruned.
+Both origins stay unavailable and are eligible for cleanup before the Source
+deadline once references, leases, and any scheduled retry allow deletion, as
+with administrator requests in v1.7.2. Cleanup records new expiry-driven
+claims as `automatic`. Only an `automatic` claim can return to `ready`, and
+only before the effective deadline after cleanup verifies the archive's size
+and SHA-256. A missing or invalid archive stays unavailable and is eligible
+for cleanup at the effective deadline. A `NULL` value means the origin was
+never recorded.
+
+After the backup, restore test and migration preflight, stop the cleanup timer
+and any active cleanup service before deploying the application and cleanup
+together. Verify schema 45 after startup, restart the timer, and run
+`latex-renderer-cleanup.service` to reconcile in-flight deletions during the
+upgrade. Check the cleanup log for archive verification failures.
+
+Recovery of a deleted archive requires a pre-deletion copy containing its ZIP.
+Normal backups can include a one-off Source's database row while omitting
+its ZIP. A successful restore test verifies only the files included in the backup.
+Downgrading requires the matching pre-upgrade database and storage recovery point.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

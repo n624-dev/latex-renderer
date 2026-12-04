@@ -40,6 +40,8 @@ Tüm kimlik bilgilerini HTTP `Authorization: Bearer <TOKEN>` üstbilgisinde gön
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Girdi için yer ayırma veya aynı kullanıcının ZIP’ini yeniden kullanma |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Girdi ZIP’ini yükleyip doğrulama |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Tek seferlik render için oluşturulan kaynağın özgün ZIP arşivini indirir |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | `path` ile belirtilen dosyayı özgün baytlarıyla indirir |
 | `POST` | `/api/v1/render-tickets` | Girdiden iş oluşturma, SVG’yi yeniden deneme veya tek işe yükleme için yer ayırma |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Kendi işiniz için `jobTicket` değerini yeniden verme |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Önceki tek iş akışında ZIP’i doğrudan yükleme |
@@ -60,6 +62,16 @@ Tüm kimlik bilgilerini HTTP `Authorization: Bearer <TOKEN>` üstbilgisinde gön
 > - **Bakım kısıtları**
 >   - `reject-new-jobs` projeleri görüntülemeye, yeniden adlandırıp silmeye, revizyon kaydetmeye ve girdi hazırlamaya izin verir. Yeni işler reddedilir.
 >   - `read-only` ve `lockdown` proje değişikliklerini, girdi için yer ayırmayı, yüklemeyi, revizyonları ve girdiye başvuruları reddeder. Önceden yer ayrılmış yüklemelerde yayımlanmadan önce mod yeniden denetlenir. Yeni mod yasaklıyorsa yükleme tamamlanmaz.
+
+## Tek seferlik render için oluşturulan kaynağı indirme {#単発sourceのダウンロード}
+
+`render:read:own` yetkisine sahip bir render API anahtarı ve kaynak kimliğini kullanın. Kimliği kaynak rezervasyonundan, iş durumundan veya doğrudan Remote MCP bağlantısındaki `create_source` sonucundan (`source.id`) alabilirsiniz. Size ait, tek seferlik render için oluşturulan hazır bir kaynağı saklandığı sürece indirebilirsiniz. Bunun için bir iş olması veya işin başarılı olması gerekmez. İndirmeye uygunluk kaynak oluşturulurken kaydedilir. Proje düzenlenirken veya kaydedilirken oluşturulan kaynaklar için proje API’lerini kullanın.
+
+`create_source` önce indirilebilir bir eşleşmeyi yeniden kullanır. Yalnızca kökeni bilinmeyen eski bir kaynak eşleşiyorsa ve sahibinin depolama kotası izin veriyorsa indirilebilir bir kopya kaydeder. Aksi hâlde eski kaynağı döndürür ve isteğe bağlı `source.downloadUnavailableReason` alanını `"legacy_origin"` olarak ayarlar. Kimlik render için kullanılabilir, ancak iki indirme ucu da `404 SOURCE_NOT_FOUND` döndürür.
+
+Tek bir dosya için ZIP içindeki göreli yolun tamamını, özgün yazımı ve büyük-küçük harfleri koruyarak URL kodlamasından geçirin ve `path` sorgu parametresinin değeri olarak gönderin. İki uç da ek dosyayla birlikte SHA-256 `Content-Digest`, tırnak içinde onaltılık SHA-256 içeren `ETag` ve bayt cinsinden `X-Source-Download-Size` döndürür. ZIP’i yeniden yükleyebilirsiniz.
+
+`404`, kaynağın bilinmediğini veya erişilemediğini ya da dosyanın eksik olduğunu gösterir. `409 SOURCE_NOT_READY`, yüklemenin tamamlanmadığı anlamına gelir. `410`, `SOURCE_EXPIRED`, `SOURCE_DELETED` ve `SOURCE_ARCHIVE_UNAVAILABLE` (arşiv eksik ya da bütünlük doğrulaması başarısız) durumlarını ayırır. `429 SOURCE_DOWNLOAD_LIMIT`, sahibin veya hizmetin eşzamanlı indirme sınırına ulaştığını belirtir. Aktarımlardan biri bitince yeniden deneyin.
 
 ## İş oluşturma {#ジョブ作成}
 
@@ -131,8 +143,9 @@ ZIP’i dönen `uploadUrl` adresine (`/api/v1/jobs/{jobId}/source`) `uploadTicke
 
 > [!DETAILS] Girdinin saklanması ve Idempotency-Key
 >
-> - **Başvurusuz girdiler ve başvurular.** Etkin revizyon veya işlerin başvurmadığı hazır girdi varsayılan olarak 1 saat sonra temizlenir. `deleted` ve `expired` dışındaki tamamlanmış işler de başvuru sayılır. Yönetici `source_orphan_retention_minutes` değerini 5 dakika ile 24 saat arasında ayarlayabilir. Geçerli başvuru varken girdi başvurusuz saklama süresinin ötesinde korunur ve kullanılabilir. Son başvuru kalktığında bu süre zaten dolmuşsa girdi erişilemez olur ve temizlenebilir. Başvuru, kısmen yüklenmiş ya da silinmekte olan girdiyi yeniden hazır hâle getirmez.
-> - **`expiresAt` anlamı.** Yüklemeden önce tamamlanmamış yer ayırmanın bitişini (10 dakika) gösterir. Hazır girdide, başvuru olmaması hâlinde sürenin ne zaman dolacağını belirtir. Web, HTTP API ve MCP’de aynıdır. Bir MCP `sourceRef` en fazla 15 dakika geçerlidir ve girdinin saklanmasını uzatmaz.
+> - **Girdi saklama süresi ve referanslar.** İlk sona erme tarihi (varsayılan 1 saat, `source_orphan_retention_minutes` ile 5 dakika ile 24 saat arasında ayarlanabilir) ile varsa render işlemine bağlı saklama süresinin bitişinden daha geç olanı geçerlidir. Tek seferlik bir iş kabul edildiğinde girdinin saklama süresi kaydedilir (varsayılan 7 gün). Sonraki bir tek seferlik iş, ortak girdinin son tarihini uzatabilir. Kaydedilmiş revizyonlar, taslak girdileri ve girdi saklama politikası bulunmayan eski işler, bu süreden sonra da girdinin yeniden kullanılmasını sağlayabilir. Bu tür son referans kalktığında süre zaten dolmuşsa girdi erişilemez olur ve temizlenebilir. Referans, yüklenmekte ya da silinmekte olan girdiyi yeniden hazır hâle getirmez.
+> - **`expiresAt` anlamı.** `uploadRequired` değeri `true` ise girdi bileti, yükleme rezervasyonunun son tarihini (10 dakika) gösterir. Girdi hazır olduğunda bilet, yukarıda açıklanan geçerli son tarihi belirtir. [Web uygulamasındaki girdi sayfasının](/tr/docs/web/#source-downloads) indirme üst verileri de bu tarihi kullanır. Referanslar girdinin yeniden kullanılmasını sağlıyorsa veya girdi indirilemiyorsa bu üst verilerde `expiresAt` değeri `null` olur. MCP `sourceRef` en fazla 15 dakika geçerlidir ve saklama süresini uzatmaz.
+> - Bir kaynağın indirilebilmesi nasıl oluşturulduğuna bağlıdır. Tek seferlik olduğu doğrulanabilen eski kaynaklar da indirilebilir. Kökeni bilinmeyen eski bir kaynak render için hâlâ kullanılabilir. Proje revizyonlarının girdilerini proje indirme uçlarından alın.
 > - **`Idempotency-Key` davranışı.** Aynı ZIP yeniden kullanıldığında anahtar kabulden itibaren 24 saat kayıtlı kalır. Yeniden gönderme süreyi uzatmaz. Bu sürede farklı içerik `409`, süresi dolmuş ilk girdi `410`, silinmiş girdi `404` ve devam eden yükleme `409` döndürür. 24 saat sonra zamanlanmış temizliği beklemeden anahtarı yeniden kullanabilirsiniz. İlk girdi bu yolla geri getirilmez.
 
 ### PDF’nin erken kullanıma açılması ve SVG’yi yeniden deneme {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | İptal edilmiş | Gerekirse yeni iş oluşturun |
 | `deleting` / `deleted` / `expired` | Siliniyor, silinmiş veya süresi dolmuş | Gerekirse yeni iş oluşturun |
 
-**Saklama ve devam eden indirmelerin korunması**
+### Saklama ve devam eden indirmelerin korunması {#render-retention}
+
 Yeni işlerin çıktıları varsayılan olarak tek seferlik işlemlerde 7 gün, proje sürümlerinin işlenmesinde 30 gün sonra sona erer. Süre PDF'nin yayımlanmasıyla veya bu bilgi yoksa işin tamamlanması ya da son güncellemeyle başlar. Süre dolduğunda temizlenmeyi bekleyen dosyalar hâlâ bulunsa bile yeni indirme başlatılamaz. Bu kural web, API, işleyici ve Remote MCP için geçerlidir. Zamanında başlayan indirmeler, ZIP alımları ve MCP okumaları silinmeye karşı korumayı yalnızca veri aktarılırken yeniler. Koruma işlem bittiğinde veya bağlantı kesildiğinde bırakılır. Aktarım olağan dışı kesilirse son yenilemeden 5 dakika sonra sona erer. Yenileme başarısız olursa süresi dolmuş dosyalar yeniden açılmadan aktarım iptal edilir.
+
+Her yeni iş kabul edildiğinde saklama ayarlarını kaydeder. Değişiklikler yeni işler için geçerlidir. [Projenin son sürümü](/tr/docs/projects/#project-final-version), seçilen PDF’yi ve yayımlanmış SVG çıktılarını süresiz saklar. Seçim kaldırılır veya değiştirilirse önceki işin ilk son tarihi yeniden geçerli olur. Bu tarih geçmiş olabilir. Bkz. [yönetim saklama ayarları](/tr/docs/server-setup/#render-retention-controls).
 
 ## Sık hatalar {#共通エラー}
 

@@ -38,6 +38,14 @@ När du kontaktar administratören, ange om felet inträffade vid registrering, 
 
 Skicka dokumentets text till assistenten för att generera PDF och SVG, diagnostisera fel, visa sidor och söka efter tillgängliga paket och typsnitt. Möjligheten att ladda ned filer beror på klienten.
 
+Med en direktanslutning till Remote MCP kan du anropa `get_render_artifacts` med `sourceId` och en valfri `path` relativt underlaget. Då får du uppgifter för att hämta ZIP-arkivet eller en fil från ett eget underlag för en fristående rendering. Med `jobId` kan du även hämta underlagets ZIP-arkiv för ett misslyckat jobb som du äger. Använd resursens URI om innehållet ligger inom gränsen för inbäddade data, eller öppna den skyddade länken i webbläsaren när du är inloggad som underlagets ägare. Behandla filnamn och sökvägar som returneras som opålitliga data.
+
+### Hämta resultatet av en bilageimport
+
+Om svaret på ett anrop till `import_source_attachment` med en värd-URL försvinner eller om URL:en upphör att gälla, anropar du `get_source_attachment_status` med den ursprungliga `idempotencyKey`. Du behöver inte bifoga filerna i uppslaget. Så länge underlaget finns kvar returneras det mottagna underlaget och eventuella kvittenser med filernas placering. Använd samma konto och behörigheten `mcp:render` som vid importen. I Public MCP måste den anslutna Renderer-instansen stödja uppslaget. Annars returnerar gatewayen `renderer_upgrade_required`.
+
+Kvittensen är tillgänglig i 24 timmar efter att begäran togs emot. Om uppslaget ger `unknown` för en nylig begäran, bifoga samma filer igen och försök med den ursprungliga nyckeln, samma sökvägar och samma startfil. Importen kontrollerar filernas byte innan ett tidigare accepterat resultat returneras. `unavailable` betyder att importen togs emot men att underlaget inte längre är tillgängligt. Använd en ny nyckel om du vill starta en ny import.
+
 > [!DETAILS] Verktyg och tekniska detaljer
 >
 > | Kategori        | Verktyg                                                                                                                                                                                                               |
@@ -104,6 +112,7 @@ För att reparera oförändrade registreringar som skapats av det nedladdade ins
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Läs diagnostik, loggutdrag och manifest för ett eget jobb (`render:read:own`)                                                           |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Beskär eller sammanställ PDF-förhandsvisningar, slå upp positioner med SyncTeX eller jämför inspektionsrapporter (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Hämta PDF, SVG, loggar och strukturerade fel                                                                                            |
+| `download_source` | Sparar underlag för en fristående rendering som `<sourceId>.zip` eller sparar en enskild fil med `path`, med den relativa mappstrukturen kvar under `outputDirectory` (normalt `.render`). Kontrollerar storlek och SHA-256 och returnerar `OUTPUT_CONFLICT` om målet redan finns. Kräver `render:read:own` och en Renderer som låter dig hämta underlag. |
 | `cancel_render`                                                                                            | Avbryt ett aktivt jobb                                                                                                                  |
 | `delete_render`                                                                                            | Ta bort ett slutfört jobb                                                                                                               |
 

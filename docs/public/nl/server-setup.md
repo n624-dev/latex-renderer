@@ -70,6 +70,10 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 
 De uitvoer is JSON. Afsluitcodes zijn 0 bij succes, 2 voor ongeldige invoer of goedkeuring, 3 voor authenticatie of rechten, 4 bij een fout en 5 als herstel nodig is. Controleer na een onderbreking `server config status` en gebruik zo nodig `server config recover`. Bereid de eigenaar voor met `server auth prepare-owner` voordat je van aanmeldmethode wisselt. Geef geheimen door via de standaardinvoer of privébestanden. [Eerste installatie, privé-invoer en JSON-specificatie](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
+### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
+
+Via [Systeem in het beheergedeelte](/admin/system/) kun je de huidige instellingen en het effect van wijzigingen bekijken. Via de CLI kan dat met `n624-latex admin system config preview <key> [value]`. Stel de bewaartermijn apart in voor losse resultaten, projectresultaten en losse bronnen. Bij acceptatie worden de geldende bewaartermijnen vastgelegd voor nieuwe opdrachten en voorvertoningen van concepten. Het wijzigingsoverzicht in het beheergedeelte toont nul gewijzigde bestaande items, inclusief voorvertoningen van concepten en taakgeschiedenis. Bij het opruimen van oudere items zonder vastgelegde waarde geldt de standaardwaarde van de host. Zie [bewaartermijnen en bescherming van downloads](/nl/docs/api/#render-retention).
+
 ### Eerdere versies en handmatige installaties {#旧版-手動配置の場合}
 
 > [!DETAILS] server-setup.mjs rechtstreeks starten

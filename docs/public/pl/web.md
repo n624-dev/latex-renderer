@@ -49,6 +49,10 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 - W sekcji **[Projekty](/app/projects/)** znajdziesz zapisane dokumenty i rewizje. Aby ponownie przetworzyć wcześniejsze źródła, otwórz rewizję i kliknij **Konwertuj ponownie**.
 - W sekcji **[Środowisko renderowania](/app/environment/)** możesz wyszukiwać pakiety LaTeX i czcionki dostępne na serwerze.
 
+## Pobieranie wejścia {#source-downloads}
+
+Zaloguj się jako właściciel wejścia. Otwórz szczegóły wejścia z wyniku zadania jednorazowego albo przejdź do `/app/sources/<sourceId>/`, jeśli znasz identyfikator. Strona pozwala pobrać oryginalny ZIP lub pojedynczy plik, dopóki wejście jest przechowywane i kwalifikuje się do pobrania.
+
 ## Informacje publiczne i prywatne {#公開される情報}
 
 - **Strony wymagające logowania.** Zaloguj się do aplikacji internetowej (`/app/`), aby przejrzeć dokumenty i konwersje w historii lub na stronie wyników. Panel administracyjny (`/admin/`) jest dostępny tylko dla administratorów i właścicieli. Zobacz [Bezpieczeństwo kont i dokumentów](/pl/docs/security/).

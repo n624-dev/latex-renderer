@@ -38,6 +38,14 @@ Når du kontakter administratoren, oppgi om feilen oppstod ved registrering, inn
 
 Send teksten til assistenten for å generere PDF og SVG, diagnostisere feil, se sider og søke etter tilgjengelige pakker og skrifter. Muligheten til å laste ned filer avhenger av klienten.
 
+Med en direkte Remote MCP-tilkobling kan du bruke `get_render_artifacts` med `sourceId` og eventuelt en `path` relativ til inndataene. Da får du opplysninger for å hente din egen enkeltstående ZIP-fil med inndata eller en enkelt fil. Med `jobId` kan du også hente ZIP-filen med inndataene til en mislykket jobb du eier. Bruk ressurs-URI-en dersom innholdet er innenfor grensen for innebygde data, eller åpne den beskyttede lenken i nettleseren mens du er logget på som eier av inndataene. Behandle returnerte filnavn og stier som upålitelige data.
+
+### Hent resultatet av en vedleggsimport
+
+Hvis svaret fra `import_source_attachment` med en verts-URL går tapt eller URL-en utløper, kall `get_source_attachment_status` med den opprinnelige `idempotencyKey`. Oppslaget trenger ikke vedlegget og returnerer de godtatte inndataene og eventuelle kvitteringer for filplassering så lenge inndataene er tilgjengelige. Bruk samme konto og tillatelsen `mcp:render` som ved importen. Med Public MCP må den tilkoblede Renderer-instansen støtte oppslaget. Ellers returnerer gatewayen `renderer_upgrade_required`.
+
+Kvitteringen er tilgjengelig i 24 timer etter at importen er godtatt. Hvis oppslaget returnerer `unknown` for en nylig forespørsel, legg ved de samme filene på nytt og prøv igjen med den opprinnelige nøkkelen, de samme stiene og samme startfil. Importen kontrollerer innholdet før den returnerer et allerede godtatt resultat. `unavailable` betyr at importen ble godtatt, men at inndataene ikke lenger er tilgjengelige. Bruk en ny nøkkel når du vil starte en ny import.
+
 > [!DETAILS] Verktøy og detaljer for utviklere
 >
 > | Kategori           | Verktøy                                                                                                                                                                                                               |
@@ -104,6 +112,7 @@ For å reparere uendrede registreringer opprettet av det nedlastbare installasjo
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Lese diagnostikk, loggutdrag og manifest for en egen jobb (`render:read:own`)                                                            |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Beskjære eller sette sammen PDF-forhåndsvisninger, slå opp posisjoner med SyncTeX eller sammenligne PDF-rapporter (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Last ned PDF, SVG, logger og strukturerte feil                                                                                           |
+| `download_source` | Lagrer enkeltstående inndata som `<sourceId>.zip` eller en enkeltfil angitt med `path`. Den relative mappestrukturen under `outputDirectory` bevares (standard `.render`). Kontrollerer størrelse og SHA-256 og returnerer `OUTPUT_CONFLICT` hvis målet allerede finnes. Krever `render:read:own` og en Renderer som støtter nedlasting av inndata. |
 | `cancel_render`                                                                                            | Avbryt en aktiv jobb                                                                                                                     |
 | `delete_render`                                                                                            | Slett en avsluttet jobb                                                                                                                  |
 

@@ -4558,6 +4558,45 @@ describe("Remote MCP HTTP server", () => {
     ]);
   });
 
+  it("rejects deleting a Job selected as a Project's final version", async () => {
+    const f = await createFixture();
+    const missingId = `job_${"0".repeat(32)}`;
+    expect(() =>
+      f.renders.delete({ userId: "user_test", scopes: ["mcp"] }, missingId),
+    ).toThrow(expect.objectContaining({ code: "JOB_NOT_FOUND" }));
+
+    const { identity, projectId, revisionId, token } = await draftProject(
+      f,
+      "\\documentclass{article}\\begin{document}Final output\\end{document}",
+    );
+    const { id: jobId } = await f.renders.renderProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+    );
+    await mkdir(join(f.storage, "jobs", jobId, "output"), { recursive: true });
+    await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+      .run(new Date().toISOString(), jobId);
+    await new ProjectOperations(f.database).updateFinalVersion(
+      { userId: identity.userId, type: "user", id: identity.userId },
+      projectId,
+      { expectedSelectionRevision: null, target: { revisionId, jobId } },
+      f.storage,
+    );
+
+    const response = await callTool(f.app, token, 1, "delete_render", { jobId });
+    expect(response).toHaveProperty(
+      "result.structuredContent.error.code",
+      "FINAL_VERSION_PROTECTED",
+    );
+    expect(f.database.jobs.get(jobId)).toMatchObject({
+      status: "succeeded",
+      deletion_status: "retained",
+    });
+  });
+
   it.each(["2025-06-18", "2025-03-26"])(
     "completes every Remote MCP workflow from content only with protocol %s",
     async (protocolVersion) => {
@@ -8671,7 +8710,7 @@ describe("Remote MCP HTTP server", () => {
     expect(lifetime).toBeLessThanOrEqual(301_000);
   });
 
-  it("reports an uploaded Source as expired when its completed one-off render retention ends", async () => {
+  it("reports an uploaded Source as ready until its later original deadline", async () => {
     vi.stubEnv("SOURCE_RETENTION_HOURS", "1");
     const f = await createFixture();
     const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
@@ -8688,12 +8727,13 @@ describe("Remote MCP HTTP server", () => {
     f.database.raw
       .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
       .run(job.queued_at, jobId);
-    const deadline = Date.parse(job.queued_at) + 3_600_000;
-    const expiresAt = new Date(deadline).toISOString();
-    expect(Date.parse(source.expiresAt)).toBeGreaterThan(deadline);
+    const renderDeadline = Date.parse(job.queued_at) + 3_600_000;
+    const { expiresAt } = source;
+    const deadline = Date.parse(expiresAt);
+    expect(deadline).toBeGreaterThan(renderDeadline);
 
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(deadline - 1);
+    vi.setSystemTime(renderDeadline);
     expect(f.renders.sourceUploadStatus(identity, upload.uploadId)).toMatchObject({
       status: "ready",
       expiresAt,

@@ -34,6 +34,91 @@ afterEach(async () => {
 });
 
 describe("administrator Job results and Sources", () => {
+  it("rejects Jobs selected as final when bulk deletion starts and accepts other terminal Jobs", async () => {
+    const { app, database, headers } = await setup();
+    const timestamp = new Date().toISOString();
+    const projectId = `project_${"a".repeat(32)}`;
+    const finalId = `job_${"a".repeat(32)}`;
+    const eligibleId = `job_${"b".repeat(32)}`;
+    const activeId = `job_${"c".repeat(32)}`;
+    const missingId = `job_${"d".repeat(32)}`;
+    database.projects.insert({
+      id: projectId,
+      ownerUserId: "user_owner",
+      displayName: "Final version",
+      timestamp,
+    });
+    for (const id of [finalId, eligibleId, activeId]) {
+      database.jobs.insertReserved({
+        id,
+        userId: "user_owner",
+        serviceAccountId: "sa_web",
+        apiKeyId: "key_web",
+        rendererVersion: "test",
+        sourceSize: 1,
+        sourceSha256: "a".repeat(64),
+        reservedOutputBytes: 1,
+        timestamp,
+      });
+    }
+    database.raw
+      .prepare("UPDATE jobs SET status='succeeded' WHERE id IN (?,?)")
+      .run(finalId, eligibleId);
+
+    const transaction = database.transaction.bind(database);
+    const startingDeletion = vi
+      .spyOn(database, "transaction")
+      .mockImplementationOnce((work) => {
+        transaction(() =>
+          database.raw
+            .prepare("INSERT INTO project_final_versions VALUES (?,?,?)")
+            .run(projectId, finalId, timestamp),
+        );
+        return transaction(work);
+      });
+    try {
+      const response = await app.request("/admin/api/v1/jobs/bulk-delete", {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Accept-Language": "de",
+          "Content-Type": "application/json",
+          "X-CSRF-Token": "1",
+        },
+        body: JSON.stringify({
+          ids: [finalId, eligibleId, activeId, missingId, finalId],
+        }),
+      });
+      const result = await adminResponse("POST /jobs/bulk-delete", response, 202);
+      expect(result).toEqual({
+        accepted: [eligibleId],
+        rejected: [
+          {
+            id: finalId,
+            code: "FINAL_VERSION_PROTECTED",
+            message: "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
+          },
+        ],
+      });
+    } finally {
+      startingDeletion.mockRestore();
+    }
+    expect(database.jobs.get(finalId)).toMatchObject({
+      status: "succeeded",
+      deletion_status: "retained",
+    });
+    expect(database.jobs.get(eligibleId)).toMatchObject({
+      status: "deleting",
+      deletion_status: "pending",
+    });
+    expect(database.jobs.get(activeId)?.status).toBe("reserved");
+    expect(
+      database.auditLogs.list()
+        .filter(({ action }) => action === "render.deleted")
+        .map(({ target_id }) => target_id),
+    ).toEqual([eligibleId]);
+  });
+
   it("matches the Admin Jobs OpenAPI request, response, status and auth contracts", async () => {
     const fixture = await setup();
     const check = jobSourceContract(fixture);

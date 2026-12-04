@@ -121,6 +121,7 @@ export const english = {
   previousRuntimeDigest: "Previous Runtime: {digest}",
   project: "Project",
   projectDetails: "Project details",
+  projectFinalVersionGuide: "Project final version guide",
   projects: "Projects",
   queued: "Queued",
   recentConversions: "Recent conversions",

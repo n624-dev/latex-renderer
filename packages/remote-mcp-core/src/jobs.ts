@@ -337,8 +337,13 @@ export class RemoteJobs {
   ): { jobId: string; accepted: true } {
     requireScope(identity.scopes, "mcp:delete");
     assertOwnedJob(this.database, identity.userId, jobId);
-    if (this.database.jobs.markDeleting(jobId, nowIso()) !== 1)
-      throw new AppError("JOB_NOT_DELETABLE", "Job is not deletable", 409);
+    this.database.transaction(() => {
+      const protection = this.database.jobs.deletionProtection(jobId);
+      if (protection)
+        throw new AppError(protection.code, protection.message, 409);
+      if (this.database.jobs.markDeleting(jobId, nowIso()) !== 1)
+        throw new AppError("JOB_NOT_DELETABLE", "Job is not deletable", 409);
+    });
     return { jobId, accepted: true };
   }
 

@@ -110,6 +110,7 @@
   "previousRuntimeDigest": "Föregående Runtime: {digest}",
   "project": "Projekt",
   "projectDetails": "Projektdetaljer",
+  "projectFinalVersionGuide": "Guide till projektets slutversion",
   "projects": "Projekt",
   "queued": "I kö",
   "recentConversions": "Senaste konverteringar",

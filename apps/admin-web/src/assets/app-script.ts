@@ -1,4 +1,7 @@
-import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  matchDisplayLocale,
+  type DisplayLocale,
+} from "@latex-renderer/shared/locale";
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import type { AppMessage } from "../app-messages.js";
 import { english } from "../app-english.js";
@@ -152,6 +155,16 @@ function errorNodes(error: unknown): ChildNode[] {
     history.href = "/app/history/";
     history.textContent = appMessage("history");
     return [document.createTextNode(`${value.message} `), history];
+  }
+  if (
+    value?.message &&
+    (value.code === "PROJECT_HAS_FINAL_VERSION" ||
+      value.code === "FINAL_VERSION_PROTECTED")
+  ) {
+    const guide = document.createElement("a");
+    guide.href = `/${matchDisplayLocale(appLanguage()) ?? "en"}/docs/cli/#project-final-version`;
+    guide.textContent = appMessage("projectFinalVersionGuide");
+    return [document.createTextNode(`${value.message} `), guide];
   }
   const shown = friendly(error);
   const nodes: ChildNode[] = [document.createTextNode(shown.message)];

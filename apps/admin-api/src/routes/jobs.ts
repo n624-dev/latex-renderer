@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { AppError, effectiveResourceLimits, pageSize } from "@latex-renderer/shared";
+import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import {
   createLegacyRenderTicketRequestSchema,
   renderEngineSchema,
@@ -117,7 +118,19 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
           .strict(),
         await readJson(c),
       );
-    return c.json({ accepted: service.bulkDelete(actor, input.ids) }, 202);
+    const { accepted, rejected } = service.bulkDelete(actor, input.ids);
+    const language = c.req.header("Accept-Language");
+    return c.json(
+      {
+        accepted,
+        rejected: rejected.map(({ id, code, message }) => ({
+          id,
+          code,
+          message: localizedDiagnostic(message, language),
+        })),
+      },
+      202,
+    );
   });
   r.get("/:id", async (c) => {
     await requireActor(deps, c, "admin:jobs:read");

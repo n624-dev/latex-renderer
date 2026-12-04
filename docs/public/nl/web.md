@@ -49,6 +49,10 @@ Aanvankelijk wordt alleen het PNG-voorbeeld van de eerste pagina gemaakt. Andere
 - **[Projecten](/app/projects/)** toont de opgeslagen documenten en revisies. Open een revisie en klik op **Opnieuw converteren** om eerdere invoer opnieuw te gebruiken.
 - In de **[renderomgeving](/app/environment/)** kun je zoeken naar LaTeX-pakketten en lettertypen op de server.
 
+## Een bron downloaden {#source-downloads}
+
+Meld je aan als eigenaar van de bron. Open de brondetails vanuit het resultaat van een losse opdracht of ga naar `/app/sources/<sourceId>/` als je de ID kent. De pagina toont of de bron beschikbaar is en biedt het originele ZIP-bestand of een afzonderlijk bestand aan zolang de bron nog bewaard wordt en in aanmerking komt.
+
 ## Openbare en afgeschermde informatie {#公開される情報}
 
 - **Pagina's waarvoor je inlogt.** Meld je in de webapp (`/app/`) aan om je documenten en conversies in de geschiedenis of op de resultatenpagina te bekijken. Alleen beheerders en eigenaren hebben toegang tot het beheergedeelte (`/admin/`). Zie [Beveiliging van accounts en documenten](/nl/docs/security/).
