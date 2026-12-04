@@ -403,7 +403,7 @@ When applying a new image or language set, the Image Manager reuses an exact
 local Runtime when one exists; otherwise it always builds the Runtime locally
 from the clean selected Base, selected optional languages, and currently
 installed renderer code. Derived Runtimes are not registry packages.
-It does not accumulate `tlmgr install`/`remove` mutations in the active runtime. Language collection identifiers
+The Image Manager does not accumulate `tlmgr install`/`remove` mutations in the active runtime. Language collection identifiers
 are schema/syntax-validated before privileged execution, then `tlmgr` verifies
 each requested collection against the **exact selected TeX Live snapshot** before
 installing it. This means applying a historical Base is not gated on whatever
@@ -411,6 +411,30 @@ collections happen to exist in today's latest catalog. The state records the
 user's selected collections separately from `effectiveLanguageCollections`,
 which may also contain dependencies pulled by TeX Live (for example CJK
 dependencies of a selected language).
+
+On hosts where TeX Live downloads require a proxy, create
+`/etc/latex-renderer/docker-build-proxies.json` as a root-owned file with mode
+`0600`. Copy the required values from the host's existing Docker client proxy
+settings into this file. The Image Manager reads it for each Runtime build.
+
+```json
+{
+  "proxies": {
+    "default": {
+      "httpProxy": "http://proxy.example.net:3128",
+      "httpsProxy": "http://proxy.example.net:3128",
+      "noProxy": "localhost,127.0.0.1,.example.net"
+    }
+  }
+}
+```
+
+The build client accepts `httpProxy`, `httpsProxy`, `noProxy`, `ftpProxy`, and
+`allProxy` under `default` or under the worker daemon's exact endpoint
+(`unix:///run/user/<worker-uid>/docker.sock`). Docker injects the selected
+values as build arguments. The worker's existing Docker configuration still
+applies to its pulls, and the managed Base uses anonymous registry access.
+[Docker CLI proxy configuration](https://docs.docker.com/engine/cli/proxy/#build-with-a-proxy-configuration)
 
 An explicit apply is transactional: its requested selector, language set, and
 auto-update setting become the persisted desired configuration only after the
@@ -439,6 +463,13 @@ from the persisted Base before renderer consumers start. The production release 
 reconciles the saved desired selector through the same Image Manager operation
 used by Web and CLI. It does not build or activate a separate fixed bootstrap
 image.
+
+On classic service startup, the Worker starts with the configured Runtime and
+the scheduled image refresh retries pending rebuilds. Signed Base verification
+uses local Docker manifest metadata when available. On engines that need the
+archive fallback, the Image Manager cancels the export pipeline after five
+minutes by default. Set `IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS` in
+`renderer.env` to adjust the deadline from 1000 to 600000 milliseconds.
 
 ### Updating the TeX environment
 

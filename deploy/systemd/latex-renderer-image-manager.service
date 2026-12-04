@@ -26,14 +26,12 @@ RuntimeDirectoryMode=0770
 # the directory across Image Manager restarts so systemd does not unlink it.
 RuntimeDirectoryPreserve=yes
 ExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh
-ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh --cold
+ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh --cold --defer-rebuild
 ExecStart=/bin/sh deploy/scripts/start-image-manager.sh
 ExecStartPost=/bin/sh deploy/scripts/wait-image-manager-http.sh
 Restart=on-failure
 RestartSec=5
-# ExecStartPre may need to build the selected language Runtime locally.
-# Rootless-Docker
-# readiness has its own bounded wait; Runtime validation may take longer.
+# Allow time for rootless Docker and the existing Runtime inventory to load.
 TimeoutStartSec=1h
 # The manager deliberately drops from root to latex-render-worker with runuser
 # for every rootless-Docker command. NoNewPrivileges blocks that UID transition

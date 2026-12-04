@@ -60,11 +60,12 @@ describe("consumer dependency restart boundaries (no systemd mutation)", () => {
     "restores the configured standalone gateway after Internal API: %s",
     async (enabled) => {
       const source = await readFile("deploy/scripts/image-manager.mjs", "utf8"),
+        units = /^const runtimeHttpConsumers = [\s\S]*?;$/m.exec(source)?.[0],
         body =
-          /async function restartRendererConsumers\(\) \{[\s\S]*?\n\}/.exec(
+          /async function restartRendererConsumers\([^)]*\) \{[\s\S]*?\n\}/.exec(
             source,
           )?.[0];
-      if (!body) throw new Error("Missing consumer restart function");
+      if (!units || !body) throw new Error("Missing consumer restart implementation");
       let gateway = enabled,
         internal = true;
       const calls: string[][] = [];
@@ -90,7 +91,7 @@ describe("consumer dependency restart boundaries (no systemd mutation)", () => {
           return Promise.reject(new Error("inactive"));
         return Promise.resolve("");
       };
-      const execute = runInNewContext(`(${body})`, {
+      const execute = runInNewContext(`${units}\n(${body})`, {
         runCapture,
         controlService: (action: string, unit: string) => {
           void runCapture("systemctl", [action, unit]);

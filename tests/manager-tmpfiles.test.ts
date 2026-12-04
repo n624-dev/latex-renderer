@@ -392,6 +392,12 @@ runuser() {
   const resumed = guardedRestore(activeRelease);
   expect(resumed.status, resumed.stderr).toBe(0);
   expect(resumed.stdout.trim()).toBe("--cold");
+  const forwardUnits = join(forward, "deploy/systemd");
+  await mkdir(forwardUnits, { recursive: true });
+  await writeFile(join(forwardUnits, managerUnit), await readFile(join("deploy/systemd", managerUnit)));
+  const deferred = guardedRestore(activeRelease);
+  expect(deferred.status, deferred.stderr).toBe(0);
+  expect(deferred.stdout.trim().split("\n")).toEqual(["--cold", "--defer-rebuild"]);
 
   const deployment = await readFile("deploy/scripts/deploy-production-release.sh", "utf8");
   const prepare = deployment.indexOf('sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"');

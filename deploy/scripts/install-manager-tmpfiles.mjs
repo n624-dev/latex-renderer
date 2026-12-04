@@ -267,7 +267,16 @@ export async function configureRuntimeRestore(source, units = "/etc/systemd/syst
     await mkdir(refreshDropIn, { recursive: true, mode: 0o755 });
     // These files can survive an interrupted re-upgrade. At service start
     // follow the active release, whose WorkingDirectory is current.
-    await writeAtomic(guard, "[Service]\nExecStartPre=\nExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh\nExecStartPre=/bin/sh -c 'if test -f deploy/scripts/security-advisories.mjs; then exec /bin/sh deploy/scripts/restore-managed-runtime.sh --cold; fi'\n", 0o644);
+    await writeAtomic(guard, [
+      "[Service]",
+      "ExecStartPre=",
+      "ExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh",
+      "ExecStartPre=/bin/sh -c 'if test -f deploy/scripts/security-advisories.mjs; then " +
+        "if grep -Fq -- --defer-rebuild deploy/systemd/latex-renderer-image-manager.service 2>/dev/null; " +
+        "then exec /bin/sh deploy/scripts/restore-managed-runtime.sh --cold --defer-rebuild; " +
+        "else exec /bin/sh deploy/scripts/restore-managed-runtime.sh --cold; fi; fi'",
+      "",
+    ].join("\n"), 0o644);
     await writeAtomic(refresh, "[Unit]\nConditionPathExists=/opt/latex-renderer/current/deploy/scripts/security-advisories.mjs\n", 0o644);
   }
   return gated;

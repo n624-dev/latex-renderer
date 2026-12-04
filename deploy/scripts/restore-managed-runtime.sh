@@ -15,10 +15,12 @@ repo_root=${IMAGE_MANAGER_REPO_ROOT:-/opt/latex-renderer/current}
 tmp_root=${TMPDIR:-/var/lib/latex-renderer-image-manager/tmp}
 cold=
 override=
+defer=
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --cold) [ -z "$cold" ] || exit 64; cold=$1 ;;
     --override-security-update) [ -z "$override" ] || exit 64; override=$1 ;;
+    --defer-rebuild) [ -z "$defer" ] || exit 64; defer=$1 ;;
     *) break ;;
   esac
   shift
@@ -114,7 +116,7 @@ fi
 
 # The manager owns all inventory publication, under the same lock as activation.
 restore_status=0
-restored=$(restore_runtime --restore-runtime ${cold:+"$cold"} ${override:+"$override"}) || restore_status=$?
+restored=$(restore_runtime --restore-runtime ${cold:+"$cold"} ${override:+"$override"} ${defer:+"$defer"}) || restore_status=$?
 if [ "$restore_status" -eq 75 ]; then
   if [ -e "$state_root/activation-journal.json" ]; then
     # Cold startup hands recovery to the manager after it can restart services.

@@ -36,6 +36,7 @@ import { githubCliEnvironment } from "./github-cli-environment.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
+import { constants as fsConstants } from "node:fs";
 import {
   chmod,
   chown,
@@ -47,6 +48,7 @@ import {
   readFile,
   rm,
   stat,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -119,6 +121,10 @@ const fetchTimeoutMs = boundedIntegerEnvironment(
   30_000,
   1_000,
   120_000,
+);
+const baseMetadataTimeoutMs = 10_000;
+const baseExportTimeoutMs = boundedIntegerEnvironment(
+  process.env, "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS", 300_000, 1_000, 600_000,
 );
 const advisoryMaxAgeMs = boundedIntegerEnvironment(
   process.env, "IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS", 259_200, 60, 604_800,
@@ -318,6 +324,46 @@ async function withPrivilegedDocker(task) {
   }
 }
 
+async function configureDockerBuildProxies(directory) {
+  const file = await open("/etc/latex-renderer/docker-build-proxies.json",
+    fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (!file) return;
+  let config;
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.uid !== 0 || (info.mode & 0o022) || info.size > 64 * 1024)
+      throw new Error("Docker build proxy configuration must be a root-owned regular file without group or other write access");
+    const contents = await file.readFile("utf8");
+    try {
+      config = JSON.parse(contents);
+    } catch {
+      throw new Error("Invalid Docker build proxy configuration JSON");
+    }
+  } finally {
+    await file.close();
+  }
+  const proxies = {};
+  for (const scope of ["default", dockerHost]) {
+    const settings = config?.proxies?.[scope];
+    if (settings === undefined) continue;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings))
+      throw new Error(`Docker build proxy settings for ${scope} must be an object`);
+    proxies[scope] = {};
+    for (const key of ["httpProxy", "httpsProxy", "ftpProxy", "noProxy", "allProxy"]) {
+      if (!Object.hasOwn(settings, key)) continue;
+      const value = settings[key];
+      if (typeof value !== "string")
+        throw new Error(`Docker build proxy setting ${key} must be a string`);
+      proxies[scope][key] = value;
+    }
+  }
+  if (Object.keys(proxies).length)
+    await writeFile(join(directory, "config.json"), JSON.stringify({ proxies }), { mode: 0o600, flag: "wx" });
+}
+
 function fetchWithTimeout(url, init = {}) {
   return globalThis.fetch(url, {
     ...init,
@@ -326,16 +372,32 @@ function fetchWithTimeout(url, init = {}) {
 }
 
 function runCapture(command, args, options = {}) {
-  const { maxOutputBytes = 32 * 1024 * 1024, ...spawnOptions } = options;
+  const { maxOutputBytes = 32 * 1024 * 1024, timeoutMs, killProcessGroup, ...spawnOptions } = options;
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       ...spawnOptions,
+      ...(killProcessGroup ? { detached: true } : {}),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
     let stderr = "";
     let capturedBytes = 0;
     let captureError = null;
+    const cancel = () => {
+      if (killProcessGroup && child.pid) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch (error) {
+          if (error.code !== "ESRCH") throw error;
+        }
+      } else child.kill("SIGKILL");
+    };
+    const timer = timeoutMs && globalThis.setTimeout(() => {
+      captureError ??= Object.assign(new Error(`${command} timed out after ${timeoutMs} ms`), {
+        code: "COMMAND_TIMEOUT",
+      });
+      cancel();
+    }, timeoutMs);
     const capture = (target, chunk) => {
       if (captureError) return target;
       capturedBytes += chunk.length;
@@ -343,7 +405,7 @@ function runCapture(command, args, options = {}) {
         captureError = new Error(
           `${command} output exceeds the configured capture limit`,
         );
-        child.kill("SIGKILL");
+        cancel();
         return target;
       }
       return target + String(chunk);
@@ -356,6 +418,7 @@ function runCapture(command, args, options = {}) {
     });
     child.on("error", reject);
     child.on("close", (code) => {
+      globalThis.clearTimeout(timer);
       if (captureError) return reject(captureError);
       if (code === 0) resolve(stdout);
       else reject(new Error(`${command} exited ${code}: ${stderr.trim()}`));
@@ -406,10 +469,10 @@ function dockerRunuserArgs(args) {
   ];
 }
 
-async function dockerCapture(args, trustedEnv) {
+async function dockerCapture(args, trustedEnv, options = {}) {
   return withContainerEngine(() =>
-    trustedEnv ? runCapture("docker", args, { env: trustedEnv })
-      : runCapture("runuser", dockerRunuserArgs(args)),
+    trustedEnv ? runCapture("docker", args, { ...options, env: trustedEnv })
+      : runCapture("runuser", dockerRunuserArgs(args), options),
   );
 }
 
@@ -1025,10 +1088,10 @@ function verifiedBaseFields(base) {
   };
 }
 
-async function inspectRuntimeImage(reference, trustedEnv) {
+async function inspectRuntimeImage(reference, trustedEnv, options) {
   const info = JSON.parse(await dockerCapture([
     "image", "inspect", reference, "--format", "{{json .}}",
-  ], trustedEnv));
+  ], trustedEnv, options));
   if (!/^sha256:[a-f0-9]{64}$/.test(info.Id ?? "") ||
       (reference.startsWith("sha256:") && info.Id !== reference))
     throw new Error("Could not verify the immutable Runtime image ID");
@@ -1118,6 +1181,7 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
     const metadataFile = join(trustedEnv.DOCKER_CONFIG, "build-metadata.json");
     if (requireBuildProof) await verifyFixBase(op, base, trustedEnv);
     const originalBase = await inspectRuntimeImage(base.imageId, trustedEnv);
+    await configureDockerBuildProxies(trustedEnv.DOCKER_CONFIG);
     await runLogged(
       op,
       "sh",
@@ -2371,6 +2435,24 @@ function securityEvidence(op, verified, base, fromDigest, previous) {
   };
 }
 
+async function hasBoundNativeManifest(ref, indexDigest, arch, bound, env) {
+  // Docker API 1.48 exposes manifest summaries without streaming any layers.
+  // The signed native manifest digest also binds its config by content.
+  const output = await withContainerEngine(() => runCapture("/usr/bin/curl", [
+    "--disable", "--silent", "--show-error", "--fail", "--noproxy", "*",
+    "--unix-socket", join(runtimeDir, "docker.sock"),
+    `http://localhost/v1.48/images/${encodeURIComponent(ref)}/json?manifests=true`,
+  ], { env, timeoutMs: baseMetadataTimeoutMs, maxOutputBytes: 2 * 1024 * 1024 }));
+  const info = JSON.parse(output);
+  if (info.Id !== indexDigest || info.Descriptor?.digest !== indexDigest ||
+      info.Os !== "linux" || info.Architecture !== arch || !info.RepoDigests?.includes(ref) ||
+      !Array.isArray(info.Manifests)) return false;
+  const native = info.Manifests.filter((item) =>
+    item?.Kind === "image" && item.Available === true &&
+    item.ImageData?.Platform?.os === "linux" && item.ImageData.Platform.architecture === arch);
+  return native.length === 1 && native[0].ID === native[0].Descriptor?.digest && bound.includes(native[0].ID);
+}
+
 async function localBaseMetadata(ref, digests, env) {
   // Containerd-backed Docker exports the original OCI blobs, including on
   // engines without platform-specific inspect. Stream past layers and only
@@ -2388,6 +2470,9 @@ async function localBaseMetadata(ref, digests, env) {
     ' -- "blobs/sha256/*"`,
     "verify-base", ref,
   ], {
+    timeoutMs: baseExportTimeoutMs,
+    // Killing Bash alone leaves both the producer and extractor running.
+    killProcessGroup: true,
     env: {
       ...env,
       TAR_OPTIONS: "",
@@ -2412,7 +2497,7 @@ async function verifyFixBase(op, base, env) {
   const signed = catalog?.version === 2 ? catalog.platformDigests?.[base.digest] : undefined;
   let failure;
   try {
-    const info = await inspectRuntimeImage(ref, env);
+    const info = await inspectRuntimeImage(ref, env, { timeoutMs: baseMetadataTimeoutMs });
     if (info.Id === base.imageId && info.Os === "linux" && info.Architecture === arch &&
         info.RepoDigests?.includes(ref)) {
       // The classic store exposes the config digest. A store can also expose
@@ -2421,6 +2506,7 @@ async function verifyFixBase(op, base, env) {
       const bound = signed ?? [legacy.manifest, legacy.config];
       if (info.Id !== base.digest && bound.includes(info.Id)) return;
       if (info.Id === base.digest) {
+        if (await hasBoundNativeManifest(ref, base.digest, arch, bound, env).catch(() => false)) return;
         const metadata = await localBaseMetadata(ref, [base.digest, ...new Set(bound)], env);
         const native = await nativeBaseIdentities(base.digest, arch, {
           manifest(digest) {
@@ -2436,6 +2522,8 @@ async function verifyFixBase(op, base, env) {
   } catch (error) {
     failure = error;
   }
+  if (failure?.code === "COMMAND_TIMEOUT")
+    throw new Error("Local Base verification timed out", { cause: failure });
   await appendLog(op, "Local native Base identities do not match the verified fix.\n");
   throw new Error("Local Base image does not match signed fix evidence", { cause: failure });
 }
@@ -3209,9 +3297,10 @@ function send(res, status, value) {
 if (startupRebuild) {
   const flags = process.argv.slice(3);
   const overrideSecurityUpdate = flags.includes("--override-security-update");
-  if (flags.some((flag) => !["--cold", "--override-security-update"].includes(flag)) ||
-      new Set(flags).size !== flags.length)
-    throw new Error("Usage as root: image-manager.mjs --restore-runtime [--cold] [--override-security-update]");
+  const deferRebuild = flags.includes("--defer-rebuild");
+  if (flags.some((flag) => !["--cold", "--override-security-update", "--defer-rebuild"].includes(flag)) ||
+      new Set(flags).size !== flags.length || (deferRebuild && (!coldRestore || overrideSecurityUpdate)))
+    throw new Error("Usage as root: image-manager.mjs --restore-runtime [--cold] [--override-security-update] or --restore-runtime --cold --defer-rebuild");
   async function finishRestore() {
     await offlineLock?.release();
     process.exit(0);
@@ -3240,8 +3329,18 @@ if (startupRebuild) {
     await refreshInventory();
     await finishRestore();
   }
+  if (deferRebuild) {
+    // Classic boot orders consumers after this preflight. Leave any rebuild
+    // to the scheduled refresh, which runs after the consumers have started.
+    if (!state.pendingReconciliation) {
+      state.pendingReconciliation = { message: "A TeX Runtime rebuild is pending" };
+      await persistState();
+    }
+    await refreshInventory();
+    await finishRestore();
+  }
 
-  // Deployment and systemd startup run with the regular mutation callers stopped.
+  // Offline deployment runs with the regular mutation callers stopped.
   // Application Update can hold the shared lock across this service start.
   const id = `imgop_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const op = {

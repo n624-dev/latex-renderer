@@ -47,6 +47,14 @@ function inspect(args) {
 }
 
 const realReadFile = filePromises.readFile;
+const realOpen = filePromises.open;
+filePromises.open = async (path, ...args) => {
+  if (path !== "/etc/latex-renderer/docker-build-proxies.json") return realOpen(path, ...args);
+  const handle = await realOpen(join(root, "docker-build-proxies.json"), ...args);
+  const realStat = handle.stat.bind(handle);
+  handle.stat = async () => Object.assign(await realStat(), { uid: 0 });
+  return handle;
+};
 const realChown = filePromises.chown;
 filePromises.chown = (path, uid, gid) => realChown(path, uid === 0 ? process.getuid() : uid, gid);
 filePromises.readFile = (path, ...args) => path === "/proc/4200/environ"
@@ -59,10 +67,16 @@ const builtImages = new Map();
 
 function recordPrivilegedDocker(command, env) {
   const config = env.DOCKER_CONFIG;
+  const configPath = join(config, "config.json");
+  const hasClientConfig = existsSync(configPath);
   const { uid, mode } = statSync(config);
   appendFileSync(join(root, "privileged-docker.log"), `${JSON.stringify({
     command, config, uid, mode: mode & 0o777, home: env.HOME,
-    buildx: env.BUILDX_CONFIG, hasClientConfig: existsSync(join(config, "config.json")),
+    buildx: env.BUILDX_CONFIG, hasClientConfig,
+    ...(hasClientConfig ? {
+      clientConfig: JSON.parse(readFileSync(configPath, "utf8")),
+      clientConfigMode: statSync(configPath).mode & 0o777,
+    } : {}),
   })}\n`);
 }
 
@@ -99,8 +113,32 @@ function execute(command, args, options) {
       throw new Error("Expected signed checkpoint attestation verification");
     return "";
   }
+  if (command === "/usr/bin/curl") {
+    const ref = decodeURIComponent(/\/v1\.48\/images\/([^?]+)\/json\?manifests=true$/.exec(args.at(-1))?.[1] ?? "");
+    if (!fixture.containerd || !existsSync(join(root, "native-image-inspect")))
+      throw new Error("Native image metadata unavailable");
+    const base = fixture.bases.find(({ RepoDigests }) => RepoDigests.includes(ref));
+    if (!base) throw new Error("Missing native image metadata");
+    const { manifests } = JSON.parse(fixture.manifests[base.Id]);
+    appendFileSync(join(root, "native-image-inspect.log"), `${ref}\n`);
+    return JSON.stringify({
+      ...base,
+      Descriptor: { digest: base.Id },
+      Manifests: manifests.map((descriptor) => ({
+        ID: descriptor.digest, Descriptor: descriptor, Available: true, Kind: "image",
+        ImageData: { Platform: descriptor.platform },
+      })),
+    });
+  }
   if (command === "sh" && args[0].endsWith("build-language-runtime.sh")) {
     recordPrivilegedDocker("build", options.env);
+    const requiredProxy = join(root, "required-build-proxy");
+    if (existsSync(requiredProxy)) {
+      const client = JSON.parse(readFileSync(join(options.env.DOCKER_CONFIG, "config.json"), "utf8"));
+      const proxy = client.proxies?.[options.env.DOCKER_HOST] ?? client.proxies?.default;
+      if (proxy?.httpsProxy !== readFileSync(requiredProxy, "utf8"))
+        throw new Error("TeX Live could not reach its mirror through the configured proxy");
+    }
     if (existsSync(join(root, "fail-build"))) throw new Error("Fixture Runtime build failed");
     const base = fixture.bases.find((item) => item.RepoDigests.includes(args[1]));
     const fingerprint = fixture.runtimes[0].Config.Labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"];
@@ -174,8 +212,12 @@ childProcess.spawn = (command, args, options) => {
     if (!fixture.containerd || !fixture.bases.some(({ RepoDigests }) => RepoDigests.includes(args[5])))
       throw new Error("Unexpected local Base export");
     recordPrivilegedDocker("save", options.env);
+    const stalled = join(root, "stalled-save-pid");
+    const source = existsSync(join(root, "stall-base-export"))
+      ? '(head -c 512 "$1"; printf "%s\\n" "$BASHPID" > "$2"; exec /bin/sleep 60)'
+      : 'cat "$1"';
     return realSpawn(command, [
-      ...args.slice(0, 3), args[3].replace('docker image save "$1"', 'cat "$1"'), args[4], join(root, "base.tar"),
+      ...args.slice(0, 3), args[3].replace('docker image save "$1"', source), args[4], join(root, "base.tar"), stalled,
     ], options);
   }
   const child = new EventEmitter();

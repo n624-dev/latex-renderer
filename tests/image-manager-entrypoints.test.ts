@@ -172,6 +172,7 @@ async function fixture(store: "overlay2" | "containerd" = "overlay2") {
     RENDERER_ENV_FILE: envPath,
     RENDERER_ENVIRONMENT_ROOT: inventory,
     IMAGE_CLEANUP_INTERVAL_HOURS: "0",
+    IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS: "1000",
   };
   const run = (...args: string[]) => spawnSync(process.execPath, [manager, ...args], {
     env, encoding: "utf8", timeout: 15_000,
@@ -778,8 +779,7 @@ it("rejects a containerd index whose local native manifest does not match the si
   await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-it.each(["overlay2", "containerd"] as const)("rebuilds an installed fix on %s after GHCR removes its manifests", async (store) => {
-  const f = await fixture(store);
+async function installOldFixedRuntime(f: Awaited<ReturnType<typeof fixture>>) {
   await publishAvailableFix(f, true);
   const env = serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(image("0")), 1000);
   await writeFile(f.envPath, env);
@@ -800,6 +800,13 @@ it.each(["overlay2", "containerd"] as const)("rebuilds an installed fix on %s af
   }));
   await writeFile(f.envPath, env.replace(image("0"), oldFixed));
   await rm(join(f.root, "built-runtime"));
+  await rm(join(f.root, "builds"));
+  return { saved, proof };
+}
+
+it.each(["overlay2", "containerd"] as const)("rebuilds an installed fix on %s after GHCR removes its manifests", async (store) => {
+  const f = await fixture(store);
+  const { saved, proof } = await installOldFixedRuntime(f);
   await writeFile(join(f.root, "registry-metadata-removed"), "");
   await writeFile(join(f.root, "epoch-ms"), String(Date.parse(f.entry.expiresAt) + 1));
 
@@ -825,6 +832,70 @@ it.each(["overlay2", "containerd"] as const)("rebuilds an installed fix on %s af
   });
   expect((await f.state()).current).toMatchObject({ runtimeImageId: oldFixed, runtimeBuildProof: proof });
   await expect(readFile(join(f.root, "registry.log"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("uses Docker 1.48 native manifest metadata to rebuild an installed fix without an archive or registry lookup", async () => {
+  const f = await fixture("containerd");
+  await installOldFixedRuntime(f);
+  await writeFile(join(f.root, "native-image-inspect"), "");
+  await writeFile(join(f.root, "registry-metadata-removed"), "");
+  await rm(join(f.root, "base.tar"));
+  const result = f.restoreRuntime();
+  expect(result.status, result.stderr).toBe(0);
+  expect((await f.state()).current.runtimeImageId).toBe(built);
+  expect(await readFile(join(f.root, "native-image-inspect.log"), "utf8")).toBe(`${project}@${digest}\n`);
+  await expect(readFile(join(f.root, "registry.log"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("keeps a working Runtime serving through a stalled export and retries after the pipeline is gone", async () => {
+  const f = await fixture("containerd");
+  await installOldFixedRuntime(f);
+  await writeFile(join(f.root, "stall-base-export"), "");
+  const pidFile = join(f.root, "stalled-save-pid");
+  const unit = await readFile("deploy/systemd/latex-renderer-image-manager.service", "utf8");
+  expect(unit).toContain("restore-managed-runtime.sh --cold --defer-rebuild");
+  const refreshUnit = await readFile("deploy/systemd/latex-renderer-image-refresh.service", "utf8");
+  expect(refreshUnit).toMatch(/^After=.*latex-renderer-worker\.service/m);
+  const startup = f.restoreRuntime("--cold", "--defer-rebuild");
+  expect(startup.status, startup.stderr).toBe(0);
+  await expect(readFile(pidFile)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${oldFixed}\n`);
+  expect((await f.state()).pendingReconciliation).toBeDefined();
+  // Model the consumers starting once the manager's ExecStartPre succeeds.
+  await writeFile(join(f.root, "live-runtime"), `RENDERER_IMAGE=${oldFixed}\0`);
+
+  try {
+    await f.service(async (request) => {
+      const failed = await operation(request, "refresh");
+      expect(failed.status).toBe("failed");
+      expect(failed.error).toContain("verification timed out");
+      const pid = Number(await readFile(pidFile, "utf8"));
+      const processStatus = await readFile(`/proc/${pid}/stat`, "utf8").catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        return "";
+      });
+      expect(processStatus).toMatch(/^(?:$|.*\) Z )/);
+      expect(await readFile(join(f.root, "live-runtime"), "utf8")).toBe(`RENDERER_IMAGE=${oldFixed}\0`);
+      expect((await f.state()).current.runtimeImageId).toBe(oldFixed);
+      expect((await f.state()).pendingReconciliation).toBeDefined();
+      await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
+
+      await rm(join(f.root, "stall-base-export"));
+      const retried = await operation(request, "refresh");
+      expect(retried.status, retried.log).toBe("succeeded");
+    });
+  } finally {
+    const pid = Number(await readFile(pidFile, "utf8").catch(() => ""));
+    if (pid > 0) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // The deadline can terminate the fixture process before cleanup.
+      }
+    }
+  }
+  expect((await f.state()).current.runtimeImageId).toBe(built);
+  expect((await f.state()).pendingReconciliation).toBeUndefined();
 });
 
 it("recovers an affected unpublished Runtime by its Base when latest cannot be pulled", async () => {
@@ -888,6 +959,47 @@ it("isolates privileged Docker clients and does not issue or credit proof for an
     expect((await f.state()).current).not.toHaveProperty("securityUpdate");
     expect(await readFile(join(f.root, "build-modes"), "utf8")).toBe("default\n");
   });
+});
+
+it("builds an ordinary Runtime with only root-managed Docker proxy settings", async () => {
+  const f = await fixture();
+  await mkdir(f.workerConfig);
+  await writeFile(join(f.workerConfig, "config.json"), JSON.stringify({
+    proxies: { default: { httpsProxy: "http://worker-proxy.example:3128" } },
+    credsStore: "worker-helper",
+  }));
+  const workerUid = process.getuid?.() || 1;
+  const daemon = `unix:///run/user/${workerUid}/docker.sock`;
+  const proxy = "http://tex-proxy.example:3128";
+  const defaults = { httpProxy: "http://default-proxy.example:3128", noProxy: "localhost" };
+  const configPath = join(f.root, "docker-build-proxies.json");
+  await writeFile(configPath, JSON.stringify({
+    proxies: { default: defaults, [daemon]: { httpsProxy: proxy, ignored: "unlisted" } },
+    credsStore: "unused",
+    auths: { "ghcr.io": { auth: "unused" } },
+    cliPluginsExtraDirs: ["/unused"],
+  }), { mode: 0o600 });
+  await writeFile(join(f.root, "required-build-proxy"), proxy);
+  await chmod(configPath, 0o666);
+  const untrusted = f.run("--prepare-initial-runtime");
+  expect(untrusted.status).not.toBe(0);
+  expect(untrusted.stderr).toContain("Docker build proxy configuration must be a root-owned regular file");
+  await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
+
+  await chmod(configPath, 0o600);
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  const build = (await readFile(join(f.root, "privileged-docker.log"), "utf8")).trim().split("\n")
+    .map((line) => JSON.parse(line) as {
+      command: string; config: string; clientConfig: object; clientConfigMode: number;
+    })
+    .find(({ command }) => command === "build");
+  if (!build) throw new Error("Missing privileged Docker build");
+  expect(build.clientConfigMode).toBe(0o600);
+  expect(build.clientConfig).toEqual({ proxies: { default: defaults, [daemon]: { httpsProxy: proxy } } });
+  await expect(readFile(join(build.config, "config.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  const pullConfigs = (await readFile(join(f.root, "worker-pull-config"), "utf8")).trim().split("\n");
+  expect(new Set(pullConfigs)).toEqual(new Set([`DOCKER_CONFIG=${f.workerConfig}`]));
 });
 
 it("builds a signed fix despite an identically labelled, unrecorded Runtime in Docker", async () => {

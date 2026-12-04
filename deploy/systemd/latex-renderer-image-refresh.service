@@ -1,6 +1,8 @@
 [Unit]
 Description=Check LaTeX Renderer TeX image update policy
 After=latex-renderer-image-manager.service
+# A boot-time refresh may retry a rebuild deferred by the Image Manager.
+After=latex-renderer-worker.service latex-renderer-worker.socket latex-renderer-internal-api.service latex-renderer-admin-api.service latex-renderer-remote-mcp.service
 Requires=latex-renderer-image-manager.service
 
 [Service]
