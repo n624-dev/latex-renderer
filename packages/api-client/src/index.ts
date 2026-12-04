@@ -17,6 +17,7 @@ import {
   localMcpCleanupRetentionPreference,
   projectPageSchema,
   projectDetailSchema,
+  projectFinalVersionSchema,
   projectRevisionJobsPageSchema,
   projectIdSchema,
   projectRevisionIdSchema,
@@ -30,6 +31,7 @@ import {
   type JobResponse,
   type ProjectPage,
   type ProjectDetail,
+  type ProjectFinalVersionUpdate,
   type AttachProjectRevisionResponse,
   type RenderOutput,
   type RenderEngine,
@@ -319,6 +321,17 @@ export class RendererClient {
       redirect: "error",
     });
     return projectDetailSchema.parse(await responseJson(response));
+  }
+  async projectFinalVersion(projectId: string, update?: ProjectFinalVersionUpdate) {
+    const url = new URL(`${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(projectId)}/final-version`, this.#baseUrl);
+    const response = await fetch(url, {
+      ...(update === undefined ? { headers: noStoreRequestHeaders(this.headers()) } : {
+        method: "PATCH", headers: this.headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify(update),
+      }),
+      cache: "no-store", redirect: "error",
+    });
+    return projectFinalVersionSchema.parse(await responseJson(response));
   }
   async listProjectRevisionJobs(
     projectId: string,

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { lstatSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
-  resolveRuntimeSetting,
+  resolveSettingDefinition,
   runtimeSettingKeys,
   runtimeSettingDefinitions,
 } from "../../packages/server-setup-core/src/runtime-settings.mjs";
@@ -56,10 +56,13 @@ export function readSetupDatabase(path, read) {
 }
 
 export async function readSetupRuntimeOverrides(
-  limits,
+  { runtime: { limits }, operator },
   path = setupDatabasePath,
 ) {
-  const definitions = runtimeSettingDefinitions(limits);
+  const cap = operator?.artifactRetentionHours;
+  const definitions = runtimeSettingDefinitions(limits, {
+    ARTIFACT_RETENTION_HOURS: cap == null ? undefined : String(cap),
+  });
   const overrideKeys = runtimeSettingKeys.filter(
     (key) => definitions[key].environment !== null,
   );
@@ -71,16 +74,11 @@ export async function readSetupRuntimeOverrides(
       .all(...overrideKeys),
   );
   return Object.fromEntries(
-    overrideKeys.map((key) => {
-      const setting = resolveRuntimeSetting(
-        key,
-        limits,
-        rows.find((row) => row.key === key),
-      );
-      return [
-        setting.environment,
-        setting.source === "database" ? setting.value : null,
-      ];
+    overrideKeys.flatMap((key) => {
+      const row = rows.find((item) => item.key === key);
+      if (!row) return [];
+      const setting = resolveSettingDefinition(key, definitions[key], row);
+      return [[setting.environment, setting.value]];
     }),
   );
 }

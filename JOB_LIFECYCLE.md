@@ -18,9 +18,13 @@ artifacts default to 720 hours. Each Job records its duration at registration.
 The clock starts when the PDF is published, or at Job completion when there is
 no PDF publication timestamp. Older Jobs without either timestamp fall back to
 their last update. New downloads stop at expiry even when cleanup is pending.
-Ordinary previews and compile logs have a 168-hour availability cap by default.
-Cleanup removes those files with the rest of the Job output. Draft previews
-continue to use their own expiry, generation and storage policies.
+Ordinary previews and compile logs have a 168-hour lifetime by default, capped
+at the Job artifact lifetime. Scheduled cleanup removes expired previews and
+logs from finished Jobs after their download leases end, including Jobs
+selected as a Project's final version. The selected PDF and SVG outputs
+remain available without expiry while selected. Draft preview cleanup
+applies generation and storage thresholds per Project and admission policy
+revision.
 
 One-off Source retention defaults to 168 hours from Job admission. An upload
 reserved for a Job starts that clock when the upload queues the Job. Sharing a

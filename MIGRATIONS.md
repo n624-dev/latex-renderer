@@ -298,6 +298,30 @@ a newer Project Source inside the cutoff, including after restoring a schema
 same-owner reuse of matching content. One-off downloads still require the
 eligibility recorded by migration 040 or at Source creation.
 
+## Migration 043: Project final versions
+
+Adds one optional final-version selection per Project, a revision token for
+updates to that selection, and the recorded identities of the retained output
+files. Existing Projects start with no final version. Existing Sources, Jobs
+and retention deadlines are preserved.
+
+Deploy the application, cleanup, backup and restore verification together
+after a verified backup and migration preflight. Verify schema 43 after
+startup. Downgrading requires the matching pre-upgrade database and storage
+recovery point.
+
+## Migration 044: Admin retention overrides
+
+Adds nullable Job fields for log retention, Draft generation and byte
+thresholds, and Job history retention. New Draft Jobs record their admission
+policy revision and store their lifetime in the existing artifact retention
+field. Existing Jobs start at revision zero and keep their recorded settings
+or legacy host defaults. An artifact download lease index supports scheduled
+log and preview cleanup.
+
+Deploy the Admin API, renderer and cleanup together after migration. Verify
+schema 44 after startup. Downgrading requires the pre-update recovery point.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

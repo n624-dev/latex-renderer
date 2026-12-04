@@ -317,7 +317,7 @@ describe("effective setup environment inventory", () => {
     ]));
   });
 
-  it("removes the optional Draft override without restarting services and preserves older reviews", () => {
+  it("restarts admission services when removing the host Draft override and preserves older reviews", () => {
     const contents = before + "DRAFT_PREVIEW_RETENTION_HOURS=12\n";
     const current = importServerSetupReview(contents);
     const { operator, ...older } = current;
@@ -338,7 +338,13 @@ describe("effective setup environment inventory", () => {
     expect(
       serverSetupEnvironmentFile("ingress", contents, candidate, 1001),
     ).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
-    expect(serverSetupChangeUnits(contents, after)).toEqual([]);
+    expect(serverSetupChangeUnits(contents, after)).toEqual([
+      "latex-renderer-api.service",
+      "latex-renderer-admin-api.service",
+      "latex-renderer-remote-mcp.service",
+      "latex-renderer-standalone-gateway.service",
+      "latex-renderer-internal-api.service",
+    ]);
     expect(serverSetupChangeReview(after, candidate).unchanged).toBe(true);
   });
 

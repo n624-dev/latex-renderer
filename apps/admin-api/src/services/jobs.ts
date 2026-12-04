@@ -151,6 +151,7 @@ export class AdminJobsService {
     if (row === undefined)
       throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
     const stages = this.deps.database.outputStages.publicState(id);
+    const final = this.deps.database.artifacts.isFinalJob(id);
     const terminalAt = this.deps.database.outputStages.retentionStart(
         id,
         row.completed_at ?? row.updated_at,
@@ -160,8 +161,7 @@ export class AdminJobsService {
           ? retentionExpiresAt(this.deps, row, terminalAt)
           : null,
       available =
-        retention !== null &&
-        Date.parse(retention) > Date.now() &&
+        (final || (retention !== null && Date.parse(retention) > Date.now())) &&
         row.deletion_status === "retained" &&
         !["expired", "deleting", "deleted"].includes(row.status),
       artifacts = available
@@ -218,7 +218,7 @@ export class AdminJobsService {
               Date.parse(row.completed_at) - Date.parse(row.started_at),
             )
           : null,
-      retention_expires_at: retention,
+      retention_expires_at: final ? null : retention,
       artifacts_available: available,
       exit_code: row.exit_code,
       error_code: row.error_code,
@@ -1318,6 +1318,7 @@ export class AdminJobsService {
       throw new AppError("JOB_UNAVAILABLE", "Job is no longer available", 410);
     if (
       RETAINED.has(row.status) &&
+      !this.deps.database.artifacts.isFinalJob(row.id) &&
       Date.parse(
         retentionExpiresAt(
           this.deps,

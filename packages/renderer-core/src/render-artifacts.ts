@@ -195,7 +195,7 @@ export class RendererArtifactReads {
       ["expired", "deleted", "deleting"].includes(job.status) ||
       (this.database.artifacts.hasPublishedLog(job.id, path) &&
         Date.parse(
-          renderArtifactExpiry(this.database, job, this.artifactRetentionHours, true),
+          renderArtifactExpiry(this.database, job, this.artifactRetentionHours, "log"),
         ) <= Date.now())
     )
       throw new AppError(

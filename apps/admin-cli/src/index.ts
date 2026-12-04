@@ -680,6 +680,7 @@ type EffectiveSetting = {
   unit: string;
   minimum: number;
   maximum: number;
+  appliesToNewJobs?: true;
 };
 const configSourceLabels = {
   database: "adminOverride",
@@ -705,16 +706,77 @@ const systemConfig = system.command("config").action(async () => {
     });
     return;
   }
-  for (const entry of effective) {
+  for (const { appliesToNewJobs, ...entry } of effective) {
     const source = humanText(configSourceLabels[entry.source]);
     process.stdout.write(
       entry.key +
         "\n  " +
         humanText("runtimeSettingSummary", { ...entry, source }) +
+        (appliesToNewJobs ? "\n  " + humanText("retentionImpact", { count: 0 }) : "") +
         "\n",
     );
   }
 });
+function configInteger(raw: string): number {
+  const value = Number(raw);
+  if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value))
+    throw new AppError("INVALID_OPTION", humanText("configIntegerRequired"), 400);
+  return value;
+}
+
+systemConfig
+  .command("preview")
+  .description(humanText("previewRetentionChange"))
+  .argument("<key>")
+  .argument("[value]", humanText("previewRetentionReset"))
+  .action(async (key: string, raw?: string) => {
+    const result = await request("GET", withQuery("/system/config/preview", {
+      key, ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
+    }));
+    if (jsonOutput()) {
+      print(result);
+      return;
+    }
+    const {
+      currentValue, proposedValue, existingItemsChanged, unit,
+      effectiveHours, sharedSourceDeadlineMayExtend,
+    } = asRecord(result);
+    const oneOff = asRecord(asRecord(effectiveHours).oneOff);
+    const project = asRecord(asRecord(effectiveHours).project);
+    if (
+      typeof currentValue !== "number" ||
+      typeof proposedValue !== "number" ||
+      typeof existingItemsChanged !== "number" ||
+      typeof unit !== "string" ||
+      (effectiveHours !== undefined &&
+        [oneOff.current, oneOff.proposed, project.current, project.proposed]
+          .some((hours) => typeof hours !== "number"))
+    )
+      throw new AppError(
+        "INVALID_ADMIN_RESPONSE",
+        "The Admin API returned an invalid retention preview.",
+        502,
+      );
+    const displayUnit =
+      unit === "hours" ? "hour" : unit === "days" ? "day" : unit === "bytes" ? "byte" : undefined;
+    const number = new Intl.NumberFormat(terminalDisplayLocale(process.env), displayUnit === undefined ? undefined : {
+      style: "unit", unit: displayUnit, unitDisplay: "long",
+    });
+    const range = (current: number, proposed: number) =>
+      `${number.format(current)} → ${number.format(proposed)}`;
+    const lines = [
+      `${key} · ${effectiveHours ? humanText("retentionConfigured") + " · " : ""}${range(currentValue, proposedValue)}`,
+    ];
+    if (effectiveHours) {
+      lines.push(
+        `${humanText("retentionOneOffEffective")} · ${range(oneOff.current as number, oneOff.proposed as number)}`,
+        `${humanText("retentionProjectEffective")} · ${range(project.current as number, project.proposed as number)}`,
+      );
+    }
+    lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
+    if (sharedSourceDeadlineMayExtend === true) lines.push(humanText("retentionSharedSource"));
+    process.stdout.write(lines.join("\n") + "\n");
+  });
 systemConfig
   .command("set")
   .argument("<key>")
@@ -722,13 +784,7 @@ systemConfig
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
   .action(async (key: string, raw: string, options: { reason: string }) => {
-    const value = Number(raw);
-    if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value) || value < 1)
-      throw new AppError(
-        "INVALID_OPTION",
-        "The value must be a positive integer",
-        400,
-      );
+    const value = configInteger(raw);
     print(
       await request("PATCH", "/system/config", {
         key,

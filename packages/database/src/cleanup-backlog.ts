@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { artifactAvailabilityParameters, jobArtifactExpirySql } from "./artifact-availability.js";
+import {
+  artifactAvailabilityParameters,
+  artifactExpirySql,
+  jobArtifactExpirySql,
+  jobIsFinalSql,
+} from "./artifact-availability.js";
 import { noSourceDownloadLeaseSql, sourceExpirySql, sourceReferenceCountSql } from "./source-lifecycle.js";
 
 export const cleanupTerminalJobStatuses =
@@ -11,8 +16,19 @@ export const jobCleanupEligibleSql = `(
   OR (j.status='deleting' AND j.deletion_status IN ('retained','pending','deleting'))
   OR (j.deletion_status IN ('pending','deleting','retry')
       AND (j.deletion_next_attempt_at IS NULL OR j.deletion_next_attempt_at<=:now))
-) AND j.lease_owner IS NULL
+) AND NOT ${jobIsFinalSql} AND j.lease_owner IS NULL
   AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=j.id AND l.expires_at>:now)
+  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
+
+// A selected final keeps its output files but its supporting artifacts still
+// expire. For other Jobs, whole-Job cleanup takes over at the Job deadline.
+export const auxiliaryCleanupEligibleSql = `
+  ((a.type IN ('log','preview') AND ${jobArtifactExpirySql}>:artifactNow)
+    OR (a.type NOT IN ('pdf','svg','svg_manifest') AND ${jobIsFinalSql}))
+  AND j.status IN (${cleanupTerminalJobStatuses}) AND j.deletion_status='retained'
+  AND j.lease_owner IS NULL
+  AND ${artifactExpirySql}<=:artifactNow
+  AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.artifact_id=a.id AND l.expires_at>:now)
   AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
 
 export const sourceCleanupEligibleSql = `(
@@ -27,7 +43,7 @@ export const sourceCleanupEligibleAtSql = `CASE
   ELSE COALESCE(s.deletion_next_attempt_at,s.updated_at)
 END`;
 
-/** Remaining work in the budgeted Job and Source cleanup batches. Backup
+/** Remaining work in the budgeted Job, auxiliary artifact, and Source cleanup batches. Backup
  * leases can delay deletion of a Source that meets the database criteria. */
 export function readCleanupBacklog(
   db: DatabaseSync,
@@ -41,6 +57,9 @@ export function readCleanupBacklog(
           THEN ${jobArtifactExpirySql}
           ELSE unixepoch(COALESCE(j.deletion_next_attempt_at,j.updated_at),'subsec')
         END AS eligible_at FROM jobs j WHERE ${jobCleanupEligibleSql}
+        UNION ALL
+        SELECT ${artifactExpirySql}
+        FROM artifacts a JOIN jobs j ON j.id=a.job_id WHERE ${auxiliaryCleanupEligibleSql}
         UNION ALL
         SELECT unixepoch(${sourceCleanupEligibleAtSql},'subsec')
         FROM sources s WHERE ${sourceCleanupEligibleSql}

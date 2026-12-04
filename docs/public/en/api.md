@@ -79,6 +79,8 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Read conditions, adoption, and optional revision change history |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Set or clear the adopted revision |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Read the owned Project's final version and retained outputs |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Set, replace, or clear the exact final Job. Clearing restores its original expiry. |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | List or record PDF reviews for the project |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Read project storage, owner-visible Source references, and account quota |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Set or clear explicit saved-revision protection |

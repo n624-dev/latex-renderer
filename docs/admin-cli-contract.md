@@ -11,6 +11,10 @@ stdout are terminals. With redirected streams, specify a subcommand.
 Most commands write one JSON value to stdout by default. Use `--json` for
 automation. It also selects JSON for `auth login` (`{"stored":true}`) and
 `system config` (effective limits with host defaults and Admin overrides).
+Use `system config preview <key> [value] --json` before setting a retention
+override. Omit the value to preview a reset. The count is zero because these
+overrides apply when new jobs are admitted. Use `set` or `reset` with
+`--reason` and `--yes` to make an audited change without restarting services.
 Without the flag those two commands retain their human-readable output.
 
 With `--json`, stderr emits JSON lines. An error line contains

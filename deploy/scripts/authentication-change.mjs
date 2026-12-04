@@ -94,6 +94,12 @@ const operatorConsumers = {
   renderArtifactRetentionHours: renderAdmissionUnits,
   projectArtifactRetentionHours: renderAdmissionUnits,
   sourceRetentionHours: renderAdmissionUnits,
+  previewRetentionHours: renderAdmissionUnits,
+  logRetentionHours: renderAdmissionUnits,
+  draftPreviewRetentionHours: renderAdmissionUnits,
+  draftPreviewKeepGenerations: renderAdmissionUnits,
+  draftPreviewMaxRetainedBytesPerProject: renderAdmissionUnits,
+  jobHistoryRetentionDays: renderAdmissionUnits,
   relayClockSkewMs: ["latex-renderer-remote-mcp.service"],
   adminApiWriteEnabled: ["latex-renderer-admin-api.service"],
 };

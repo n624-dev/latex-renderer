@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
@@ -11,28 +11,52 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  rmdirSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { createServer } from "node:http";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiKeyService, type AccessJwtVerifier } from "@latex-renderer/auth";
 import {
+  artifactStoragePath,
+  assertRenderAdmission,
   ProjectDocumentState,
+  ProjectOperations,
   RendererDatabase,
 } from "@latex-renderer/database";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
+import { TicketService } from "@latex-renderer/ticket";
+import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { createInternalApp } from "../apps/internal-api/src/app.js";
+import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
+import { processPreview } from "../apps/renderer-worker/src/preview-processor.js";
+import * as rendererStage from "../apps/renderer-worker/src/renderer-stage.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import {
   claimUnprotectedSources,
   protectBackupSources,
 } from "../deploy/scripts/backup-source-protection.mjs";
+import { gatewayRoute } from "../packages/gateway-core/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
+import { previewPng } from "./fixtures/preview-png.js";
+import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 
 const roots: string[] = [];
+const backupActor = { userId: "user_backup_owner", type: "user", id: "user_backup_owner" };
+const svgManifest = JSON.stringify({
+  objects: [{ artifact: "svg/objects/math-000001.svg" }],
+});
 const ageAvailable = ["age", "age-keygen"].every(
   (command) =>
     spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0,
@@ -302,6 +326,21 @@ esac
 describe.runIf(ageAvailable && linuxDescriptorAccess)(
   "Project Source backup boundary",
   () => {
+    it("backs up and verifies a schema 042 recovery point before upgrade", () => {
+      const fixture = backupFixture({ schemaVersion: 42 });
+      const created = runBackup(fixture);
+      expect(created.status, created.stderr).toBe(0);
+      const restored = runRestore(fixture, backupArchive(fixture));
+      expect(restored.status, restored.stderr).toBe(0);
+      const report = JSON.parse(restored.stdout) as { migrations: { version: number }[] };
+      expect(report).toMatchObject({
+        event: "restore_test.completed",
+        projectSourceCount: 1,
+        projectFinalArtifactCount: 0,
+      });
+      expect(report.migrations.at(-1)?.version).toBe(42);
+    });
+
     it("collects a Source lease after its backup process is killed", async () => {
       const root = mkdtempSync(join(tmpdir(), "backup-crash-lease-"));
       roots.push(root);
@@ -524,6 +563,585 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         projectSourceCount: 1,
       });
     }, 20_000);
+
+    it("copies exact final output generations and protects them from cleanup after a live unmark", async () => {
+      const fixture = backupFixture();
+      const { projectId, revisionId, sourceId, storageRoot } = fixture;
+      const actor = { userId: "user_backup_owner", type: "user", id: "user_backup_owner" };
+      const jobId = `job_${"b".repeat(32)}`;
+      const timestamp = new Date().toISOString();
+      const storage = `jobs/${jobId}/outputs`;
+      const outputs = [
+        ["pdf", 1, "result.pdf"],
+        ["svg_manifest", 2, "svg/manifest.json"],
+        ["svg", 2, "svg/objects/math-000001.svg"],
+      ] as const;
+      const auxiliary = [["log", 1, "compile.log"], ["preview", 1, "previews/page-1.png"]] as const;
+      const coordination = join(fixture.root, "coordination");
+      mkdirSync(coordination);
+      const database = new RendererDatabase(fixture.databasePath);
+      const projects = new ProjectOperations(database);
+      try {
+        const principal = database.webPrincipals.ensure(actor.userId);
+        database.jobs.insertQueued({
+          id: jobId, userId: actor.userId, sourceId, timestamp, entrypoint: "main.tex",
+          projectRevisionId: revisionId, rendererVersion: "test", reservedOutputBytes: 0,
+          outputs: ["pdf", "svg"], serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+        });
+        database.transitionJob(jobId, ["queued"], "succeeded", { completed_at: timestamp });
+        for (const [type, generation, relativePath] of [...outputs, ...auxiliary]) {
+          const path = join(storageRoot, storage, String(generation), relativePath);
+          mkdirSync(dirname(path), { recursive: true });
+          const content = type === "svg_manifest" ? svgManifest : relativePath;
+          writeFileSync(path, content);
+          database.artifacts.insert({
+            id: `artifact_${type}`, job_id: jobId, type, storage_generation: generation, relative_path: relativePath,
+            sha256: createHash("sha256").update(content).digest("hex"), size: content.length, created_at: timestamp,
+          });
+        }
+        const selected = await projects.updateFinalVersion(actor, projectId, { expectedSelectionRevision: null, target: { revisionId, jobId } }, storageRoot);
+        database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+          .run(new Date(Date.now() - 31 * 86_400_000).toISOString(), jobId);
+
+        expect(runCleanup(fixture, coordination)).toMatchObject({ cleanupBacklog: { count: 0 } });
+        for (const [, generation, relativePath] of auxiliary)
+          expect(existsSync(join(storageRoot, storage, String(generation), relativePath))).toBe(false);
+        const paused = startPausedBackup(fixture, coordination);
+        try {
+          await paused.waitUntilCopying();
+          await projects.updateFinalVersion(actor, projectId, { expectedSelectionRevision: selected.selectionRevision, target: null }, storageRoot);
+          runCleanup(fixture, coordination);
+          expect(database.jobs.get(jobId)?.status).toBe("succeeded");
+          await paused.finish();
+        } finally {
+          await paused.stop();
+        }
+
+        runCleanup(fixture, coordination);
+        expect(database.jobs.get(jobId)?.status).toBe("deleted");
+        const restored = runRestore(fixture, backupArchive(fixture));
+        expect(restored.status, restored.stderr).toBe(0);
+        expect(JSON.parse(restored.stdout)).toMatchObject({ projectFinalArtifactCount: 3 });
+        const work = decryptBackup(fixture);
+        for (const [type, generation, relativePath] of outputs)
+          expect(readFileSync(join(work, storage, String(generation), relativePath), "utf8")).toBe(type === "svg_manifest" ? svgManifest : relativePath);
+        for (const [, generation, relativePath] of auxiliary)
+          expect(existsSync(join(work, storage, String(generation), relativePath))).toBe(false);
+        const copy = new RendererDatabase(join(work, "renderer.sqlite3"));
+        try {
+          expect(new ProjectOperations(copy).finalVersion(actor, projectId).finalVersion).toMatchObject({ jobId, revisionId, sourceId });
+        } finally {
+          copy.close();
+        }
+        writeFileSync(join(work, storage, "1", "result.pdf"), "RESULT.pdf");
+        const tampered = runRestore(fixture, encryptBackup(fixture, work));
+        expect(tampered.status).toBe(1);
+        expect(tampered.stderr).toContain("Project final artifact backup file is invalid");
+      } finally {
+        database.close();
+      }
+    }, 25_000);
+
+    it.each(["missing PDF", "missing SVG", "changed SVG identity"])(
+      "rejects a backup and restore with a %s in the recorded final selection",
+      async (kind) => {
+        const fixture = backupFixture();
+        const database = new RendererDatabase(fixture.databasePath);
+        try {
+          const jobId = addBackupJob(
+            fixture,
+            database,
+            kind === "missing PDF"
+              ? [["pdf", "result.pdf", "PDF"]]
+              : [
+                  ["pdf", "result.pdf", "PDF"],
+                  ["svg_manifest", "svg/manifest.json", svgManifest],
+                  ["svg", "svg/objects/math-000001.svg", "<svg/>"],
+                ],
+          );
+          const projects = new ProjectOperations(database);
+          const selected = await projects.updateFinalVersion(
+            backupActor,
+            fixture.projectId,
+            {
+              expectedSelectionRevision: null,
+              target: { revisionId: fixture.revisionId, jobId },
+            },
+            fixture.storageRoot,
+          );
+          const backup = runBackup(fixture);
+          expect(backup.status, backup.stderr).toBe(0);
+          const work = decryptBackup(fixture);
+          const corrupt = (db: DatabaseSync) => {
+            if (kind === "changed SVG identity")
+              db.prepare(
+                "UPDATE artifacts SET id='different_artifact' WHERE job_id=? AND type='svg'",
+              ).run(jobId);
+            else
+              db.prepare("DELETE FROM artifacts WHERE job_id=? AND type=?").run(
+                jobId,
+                kind === "missing PDF" ? "pdf" : "svg",
+              );
+          };
+          corrupt(database.raw);
+          expect(projects.finalVersion(backupActor, fixture.projectId)).toEqual(
+            selected,
+          );
+          const rejected = runBackup(fixture);
+          expect(rejected.status).toBe(1);
+          expect(rejected.stderr).toContain(
+            "Project final artifact selection is incomplete or changed",
+          );
+          expect(readdirSync(fixture.backupDirectory)).toHaveLength(1);
+
+          // Make the archive self-consistent with the damaged live rows. The
+          // independently recorded selection must still make restore fail.
+          const snapshot = join(work, "renderer.sqlite3");
+          const copy = new DatabaseSync(snapshot);
+          try {
+            corrupt(copy);
+          } finally {
+            copy.close();
+          }
+          const manifest = JSON.parse(
+            readFileSync(join(work, "manifest.json"), "utf8"),
+          ) as BackupManifest & {
+            artifactsIncluded: boolean;
+            projectFinalArtifacts: {
+              relativePath: string;
+              storagePath: string;
+            }[];
+          };
+          const removed =
+            kind === "missing PDF"
+              ? "result.pdf"
+              : "svg/objects/math-000001.svg";
+          if (kind !== "changed SVG identity") {
+            const artifact = manifest.projectFinalArtifacts.find(
+              ({ relativePath }) => relativePath === removed,
+            );
+            if (!artifact) throw new Error("Missing test artifact in manifest");
+            const artifactPath = join(work, artifact.storagePath);
+            rmSync(artifactPath);
+            for (
+              let directory = dirname(artifactPath);
+              directory !== work && readdirSync(directory).length === 0;
+              directory = dirname(directory)
+            )
+              rmdirSync(directory);
+            manifest.projectFinalArtifacts =
+              manifest.projectFinalArtifacts.filter(
+                ({ relativePath }) => relativePath !== removed,
+              );
+            manifest.artifactsIncluded =
+              manifest.projectFinalArtifacts.length !== 0;
+          }
+          const bytes = readFileSync(snapshot);
+          manifest.database = {
+            ...manifest.database,
+            size: bytes.length,
+            sha256: createHash("sha256").update(bytes).digest("hex"),
+          };
+          writeFileSync(join(work, "manifest.json"), JSON.stringify(manifest));
+          const restored = runRestore(fixture, encryptBackup(fixture, work));
+          expect(restored.status).toBe(1);
+          expect(restored.stderr).toContain(
+            "Project final artifact selection is incomplete or changed",
+          );
+        } finally {
+          database.close();
+        }
+      },
+    );
+
+    it("regenerates eager and on-demand previews for a restored final", async () => {
+      const fixture = backupFixture();
+      const database = new RendererDatabase(fixture.databasePath);
+      const image = `sha256:${"0".repeat(64)}`;
+      let jobId: string;
+      try {
+        jobId = addBackupJob(fixture, database, [
+          ["pdf", "result.pdf", "%PDF-1.7\n%%EOF\n"],
+          ["preview", "previews/page-1.png", "old eager preview"],
+          ["preview", "previews/page-2.png", "old on-demand preview"],
+        ]);
+        const pdf = database.artifacts.getDownloadable(jobId, "result.pdf");
+        const eager = database.artifacts.getDownloadable(
+          jobId,
+          "previews/page-1.png",
+        );
+        if (!pdf || !eager) throw new Error("Missing preview fixture artifacts");
+        const now = new Date().toISOString();
+        database.previews.register({
+          job_id: jobId,
+          pdf_artifact_id: pdf.id,
+          pdf_sha256: pdf.sha256,
+          page_count: 2,
+          runtime_image: image,
+          created_at: now,
+        });
+        database.previews.request(jobId, 2, now);
+        const request = database.previews.claim("original-worker", now);
+        if (!request) throw new Error("Missing original preview request");
+        expect(database.previews.finish(request, "original-worker", now)).toBe(
+          true,
+        );
+        expect(database.previews.get(jobId, 1)).toBeUndefined();
+        database.artifacts.createLease({
+          id: "eager-download",
+          jobId,
+          artifactId: eager.id,
+          createdAt: now,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        });
+        await new ProjectOperations(database).updateFinalVersion(
+          backupActor,
+          fixture.projectId,
+          {
+            expectedSelectionRevision: null,
+            target: { revisionId: fixture.revisionId, jobId },
+          },
+          fixture.storageRoot,
+        );
+        const backup = runBackup(fixture);
+        expect(backup.status, backup.stderr).toBe(0);
+        expect(database.artifacts.listDownloadable(jobId)).toHaveLength(3);
+        expect(database.previews.get(jobId, 2)?.status).toBe("succeeded");
+      } finally {
+        database.close();
+      }
+
+      const verified = runRestore(fixture, backupArchive(fixture));
+      expect(verified.status, verified.stderr).toBe(0);
+      const storageRoot = decryptBackup(fixture);
+      const databasePath = join(storageRoot, "renderer.sqlite3");
+      const restored = new RendererDatabase(databasePath);
+      const convert = vi
+        .spyOn(rendererStage, "runRendererStage")
+        .mockImplementation(
+          (_db, _config, _job, _input, output, options) => {
+            const directory = join(output, "previews");
+            mkdirSync(directory, { recursive: true });
+            writeFileSync(join(directory, `page-${options.page}.png`), previewPng);
+            return Promise.resolve({ exitCode: 0, timedOut: false, stderr: "" });
+          },
+        );
+      try {
+        vi.stubEnv("DATABASE_PATH", databasePath);
+        vi.stubEnv("STORAGE_ROOT", storageRoot);
+        vi.stubEnv("RENDERER_IMAGE", image);
+        vi.stubEnv("RENDERER_SECCOMP_PROFILE", "preview-test");
+        const config = { ...loadWorkerConfig(), minFreeStorageBytes: 0 };
+        expect(restored.previews.resultMetadata(jobId, {})).toMatchObject({
+          document: { page_count: 2 },
+          recovery: { page: 1, state: "missing" },
+        });
+        for (const page of [1, 2]) {
+          const path = `previews/page-${page}.png`;
+          expect(
+            restored.artifacts.getDownloadable(jobId, path),
+          ).toBeUndefined();
+          const now = new Date().toISOString();
+          restored.transaction(() =>
+            restored.previews.request(jobId, page, now),
+          );
+          const request = restored.transaction(() =>
+            restored.previews.claim(config.workerId, now),
+          );
+          if (!request)
+            throw new Error(`Missing restored preview request for page ${page}`);
+          expect(request).toMatchObject({ page, attempt: 1 });
+          await processPreview(restored, config, request);
+          expect(restored.previews.get(jobId, page)?.status).toBe("succeeded");
+          const artifact = restored.artifacts.getDownloadable(jobId, path);
+          if (!artifact)
+            throw new Error(`Missing regenerated preview for page ${page}`);
+          expect(
+            readFileSync(artifactStoragePath(storageRoot, artifact)),
+          ).toEqual(previewPng);
+        }
+        expect(convert).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.unstubAllEnvs();
+        convert.mockRestore();
+        restored.close();
+      }
+    }, 20_000);
+
+    it("restores only archived output charges and makes room for a new render", async () => {
+      const fixture = backupFixture();
+      const database = new RendererDatabase(fixture.databasePath);
+      const finalFiles = [
+        ["pdf", "result.pdf", "final PDF"],
+        ["svg_manifest", "svg/manifest.json", svgManifest],
+        ["svg", "svg/objects/math-000001.svg", "<svg/>"],
+      ] as const;
+      const retainedBytes = finalFiles.reduce(
+        (bytes, [, , content]) => bytes + Buffer.byteLength(content),
+        0,
+      );
+      const requestedBytes = 100;
+      const maxUserStorageBytes =
+        statSync(fixture.sourcePath).size + retainedBytes + requestedBytes;
+      let finalId: string;
+      let ordinaryId: string;
+      let serviceAccountId: string;
+      const checkAdmission = (db: RendererDatabase) =>
+        assertRenderAdmission(
+          db,
+          { userId: backupActor.userId, serviceAccountId },
+          { maxQueueLength: 20, maxUserStorageBytes },
+          requestedBytes,
+        );
+      try {
+        serviceAccountId = database.webPrincipals.ensure(
+          backupActor.userId,
+        ).service_account_id;
+        const log = "omitted compile log";
+        const ordinaryPdf = "omitted ordinary PDF";
+        finalId = addBackupJob(fixture, database, [
+          ...finalFiles,
+          ["log", "compile.log", log],
+        ]);
+        ordinaryId = addBackupJob(
+          fixture,
+          database,
+          [["pdf", "result.pdf", ordinaryPdf]],
+          undefined,
+          `job_${"c".repeat(32)}`,
+        );
+        const charge = database.raw.prepare(
+          "UPDATE jobs SET output_size=? WHERE id=?",
+        );
+        charge.run(retainedBytes + Buffer.byteLength(log), finalId);
+        charge.run(Buffer.byteLength(ordinaryPdf), ordinaryId);
+        await new ProjectOperations(database).updateFinalVersion(
+          backupActor,
+          fixture.projectId,
+          {
+            expectedSelectionRevision: null,
+            target: { revisionId: fixture.revisionId, jobId: finalId },
+          },
+          fixture.storageRoot,
+        );
+        expect(() => checkAdmission(database)).toThrow(
+          expect.objectContaining({ code: "USER_STORAGE_QUOTA" }),
+        );
+        const backup = runBackup(fixture);
+        expect(backup.status, backup.stderr).toBe(0);
+        expect(database.jobs.get(finalId)?.output_size).toBe(
+          retainedBytes + Buffer.byteLength(log),
+        );
+        expect(database.jobs.get(ordinaryId)?.output_size).toBe(
+          Buffer.byteLength(ordinaryPdf),
+        );
+      } finally {
+        database.close();
+      }
+
+      const verified = runRestore(fixture, backupArchive(fixture));
+      expect(verified.status, verified.stderr).toBe(0);
+      const restored = new RendererDatabase(
+        join(decryptBackup(fixture), "renderer.sqlite3"),
+      );
+      try {
+        expect(restored.jobs.get(finalId)?.output_size).toBe(retainedBytes);
+        expect(restored.jobs.get(ordinaryId)?.output_size).toBe(0);
+        expect(
+          restored.jobs.storageBreakdownForUser(backupActor.userId).outputBytes,
+        ).toBe(retainedBytes);
+        expect(() => checkAdmission(restored)).not.toThrow();
+      } finally {
+        restored.close();
+      }
+    }, 20_000);
+
+    it("downloads a freshly marked final after restoring into empty storage", async () => {
+      const fixture = backupFixture();
+      const database = new RendererDatabase(fixture.databasePath);
+      let token: string;
+      let jobId: string;
+      const pdf = "%PDF-1.7\nBackup download fixture\n%%EOF\n";
+      const pepper = new Map([["v1", Buffer.alloc(32, 1)]]);
+      try {
+        database.raw
+          .prepare(
+            "UPDATE users SET status='active',access_subject='subject' WHERE id=?",
+          )
+          .run(backupActor.userId);
+        const keys = new ApiKeyService(database, pepper, "v1");
+        const key = keys.create("render");
+        token = key.token;
+        jobId = addBackupJob(
+          fixture,
+          database,
+          [
+            ["pdf", "result.pdf", pdf],
+            ["log", "compile.log", "not in the archive"],
+            ["errors", "errors.json", "[]"],
+            ["preview", "previews/page-1.png", "not in the archive"],
+          ],
+          key,
+        );
+        await new ProjectOperations(database).updateFinalVersion(
+          backupActor,
+          fixture.projectId,
+          {
+            expectedSelectionRevision: null,
+            target: { revisionId: fixture.revisionId, jobId },
+          },
+          fixture.storageRoot,
+        );
+        expect(database.artifacts.listDownloadable(jobId)).toHaveLength(4);
+        const backup = runBackup(fixture);
+        expect(backup.status, backup.stderr).toBe(0);
+        expect(database.artifacts.listDownloadable(jobId)).toHaveLength(4);
+      } finally {
+        database.close();
+      }
+
+      const verified = runRestore(fixture, backupArchive(fixture));
+      expect(verified.status, verified.stderr).toBe(0);
+      const storageRoot = decryptBackup(fixture);
+      const restored = new RendererDatabase(
+        join(storageRoot, "renderer.sqlite3"),
+      );
+      const tickets = new TicketService(
+        restored,
+        "latex-renderer",
+        "latex-render",
+        { kid: "v1", secret: Buffer.alloc(32, 9) },
+        [],
+      );
+      const apiKeys = new ApiKeyService(restored, pepper, "v1");
+      const deps = {
+        database: restored,
+        storageRoot,
+        tickets,
+        apiKeys,
+        ...DEFAULT_RESOURCE_LIMITS,
+        minFreeStorageBytes: 0,
+        artifactRetentionHours: 24,
+        rendererVersion: "test",
+        maxQueueLength: 20,
+        maxUserStorageBytes: 10 * 1024 * 1024,
+        maxOutputBytes: 1024 * 1024,
+      };
+      const renderer = createRendererApp(deps);
+      const server = createServer();
+      try {
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        const address = server.address();
+        if (!address || typeof address === "string")
+          throw new Error("Missing fixture port");
+        const origin = `http://127.0.0.1:${address.port}`;
+        const internal = createInternalApp({
+          ...deps,
+          rendererPublicUrl: origin,
+        });
+        server.on("request", (incoming, outgoing) => {
+          const path = incoming.url ?? "/";
+          const method = incoming.method ?? "GET";
+          const route = gatewayRoute(path, method);
+          const upstreamPath =
+            typeof route === "object" ? route.upstreamPath : undefined;
+          const request = new Request(new URL(upstreamPath ?? path, origin), {
+            method,
+            headers: new Headers(incoming.headers as Record<string, string>),
+          });
+          void Promise.resolve(
+            (upstreamPath === undefined ? renderer : internal).fetch(request),
+          )
+            .then(async (response) => {
+              outgoing.writeHead(
+                response.status,
+                Object.fromEntries(response.headers),
+              );
+              if (response.body)
+                await pipeline(
+                  Readable.fromWeb(
+                    response.body as Parameters<typeof Readable.fromWeb>[0],
+                  ),
+                  outgoing,
+                );
+              else outgoing.end();
+            })
+            .catch((error: unknown) =>
+              outgoing.destroy(error instanceof Error ? error : undefined),
+            );
+        });
+        const output = join(fixture.root, "download");
+        const { stdout } = await promisify(execFile)(
+          process.execPath,
+          [
+            "apps/cli/dist/index.js",
+            "--json",
+            "jobs",
+            "download",
+            jobId,
+            "--output",
+            output,
+          ],
+          {
+            timeout: 15_000,
+            env: {
+              ...process.env,
+              N624_LATEX_COMMAND: "1",
+              LATEX_RENDER_BASE_URL: origin,
+              LATEX_RENDER_API_KEY: token,
+              LATEX_RENDER_RENDERER_URL: undefined,
+              LATEX_RENDER_GATEWAY_URL: undefined,
+              LATEX_RENDER_PROFILE: undefined,
+            },
+          },
+        );
+        expect(JSON.parse(stdout)).toMatchObject({
+          success: true,
+          command: "jobs.download",
+        });
+        expect(readFileSync(join(output, "result.pdf"), "utf8")).toBe(pdf);
+        expect(readdirSync(output).sort()).toEqual(["job.json", "result.pdf"]);
+
+        const access = {
+          verify: () =>
+            Promise.resolve({
+              subject: "subject",
+              payload: { sub: "subject" },
+            }),
+        } as unknown as AccessJwtVerifier;
+        const admin = createAdminApp({
+          ...deps,
+          browserAuth: legacyTestBrowserAuth(restored, access),
+          deploymentMode: "cloudflare",
+          publicOrigin: origin,
+          allowedOrigins: new Set(),
+          writeEnabled: true,
+          environmentRoot: storageRoot,
+          activeTicketKid: "v1",
+          verificationTicketKids: [],
+          renderTickets: { tickets, rendererPublicUrl: origin },
+        });
+        const archived = await admin.request(
+          `/app/api/v1/jobs/${jobId}/archive`,
+          {
+            headers: { "Cf-Access-Jwt-Assertion": "test" },
+          },
+        );
+        expect(archived.status).toBe(200);
+        const zip = Buffer.from(await archived.arrayBuffer());
+        // The central directory lists the PDF, and no omitted auxiliary files.
+        expect(zip.includes(Buffer.from("result.pdf"))).toBe(true);
+        for (const name of ["compile.log", "errors.json", "page-1.png"])
+          expect(zip.includes(Buffer.from(name))).toBe(false);
+      } finally {
+        await new Promise<void>((done) => {
+          server.close(() => done());
+          server.closeAllConnections();
+        });
+        restored.close();
+      }
+    }, 25_000);
 
     it("restores the surviving revision history and PDF review after explicit cleanup", async () => {
       const fixture = backupFixture();
@@ -1110,6 +1728,7 @@ setTimeout(() => process.exit(1), 15_000);
           .update(readFileSync(join(work, "renderer.sqlite3")))
           .digest("hex");
         manifest.projectSources.sources = [];
+        rmSync(join(work, "project-sources"), { recursive: true });
         writeFileSync(join(work, "manifest.json"), JSON.stringify(manifest));
         const restored = runRestore(fixture, encryptBackup(fixture, work));
         expect(restored.status).not.toBe(0);
@@ -1133,6 +1752,7 @@ setTimeout(() => process.exit(1), 15_000);
         }
         const manifest = readManifest(work);
         manifest.format = format;
+        if (format === 1) rmSync(join(work, "project-sources"), { recursive: true });
         const bytes = readFileSync(join(work, "renderer.sqlite3"));
         manifest.database = {
           size: bytes.length,
@@ -1536,6 +2156,7 @@ setTimeout(() => process.exit(1), 15_000);
       "absolute",
       "duplicate",
       "unexpected-file",
+      "unexpected-directory",
     ])("rejects %s archive entries before extraction", (kind) => {
       const fixture = backupFixture();
       expect(runBackup(fixture).status).toBe(0);
@@ -1554,8 +2175,11 @@ setTimeout(() => process.exit(1), 15_000);
       } else if (kind === "hardlink") {
         rmSync(source);
         linkSync(join(work, "renderer.sqlite3"), source);
-      } else if (kind === "unexpected-file")
+      } else if (kind === "unexpected-file") {
         writeFileSync(join(work, "extra-secret"), "excluded");
+      } else if (kind === "unexpected-directory") {
+        mkdirSync(join(work, "jobs", `job_${"a".repeat(32)}`, "outputs", "1", "svg", "objects"), { recursive: true });
+      }
       const transform =
         kind === "traversal"
           ? ["--transform=s,^manifest.json$,../escaped-backup-manifest.json,"]
@@ -1576,54 +2200,133 @@ setTimeout(() => process.exit(1), 15_000);
       if (kind.includes("symlink")) expect(existsSync(outside)).toBe(true);
     });
 
-    it.each(["backup", "restore"])(
-      "enforces the same archive listing limit before %s can report success",
-      (operation) => {
-        const fixture = backupFixture();
-        let archive = "";
-        if (operation === "restore") {
-          expect(runBackup(fixture).status).toBe(0);
-          archive = backupArchive(fixture);
-        }
-        // Stream a listing over the limit; no large Source/file fixture is created.
-        const bin = join(fixture.root, "bin");
-        mkdirSync(bin);
-        const resolvedTar = spawnSync("/bin/sh", ["-c", "command -v tar"], {
-          encoding: "utf8",
+    it("publishes and restores a final SVG archive with a listing over 16 MiB", () => {
+      const fixture = backupFixture();
+      const database = new RendererDatabase(fixture.databasePath);
+      const timestamp = new Date().toISOString();
+      const projectCount = 660;
+      const svgCount = 200;
+      try {
+        const revision = database.raw.prepare(`INSERT INTO project_revisions
+          (id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,created_at)
+          VALUES (?,?,?,1,'Revision','main.tex','main.tex',?)`);
+        const select = database.raw.prepare(
+          "INSERT INTO project_final_versions VALUES (?,?,?)",
+        );
+        const record = database.raw
+          .prepare(`INSERT INTO project_final_version_artifacts
+          SELECT ?,relative_path,id,type,size,sha256,storage_generation FROM artifacts WHERE job_id=?`);
+        const setRevision = database.raw.prepare(
+          "UPDATE projects SET final_selection_revision=? WHERE id=?",
+        );
+        const setFinal = database.raw.prepare(
+          "UPDATE jobs SET was_project_final=1 WHERE id=?",
+        );
+        const outputs = [
+          ["pdf", "result.pdf", ""],
+          ["svg_manifest", "svg/manifest.json", "{}"],
+          ...Array.from(
+            { length: svgCount },
+            (_, index) =>
+              [
+                "svg",
+                `svg/objects/math-${String(index + 1).padStart(6, "0")}.svg`,
+                "",
+              ] as const,
+          ),
+        ] as const;
+        database.transaction(() => {
+          for (let index = 0; index < projectCount; index++) {
+            const suffix = (index + 16).toString(16).padStart(32, "0");
+            const projectId = `project_${suffix}`,
+              revisionId = `revision_${suffix}`,
+              jobId = `job_${suffix}`;
+            database.projects.insert({
+              id: projectId,
+              ownerUserId: backupActor.userId,
+              displayName: "SVG project",
+              timestamp,
+            });
+            revision.run(revisionId, projectId, fixture.sourceId, timestamp);
+            addBackupJob(
+              { ...fixture, revisionId },
+              database,
+              outputs,
+              undefined,
+              jobId,
+            );
+            select.run(projectId, jobId, timestamp);
+            record.run(projectId, jobId);
+            setRevision.run(`final_${suffix}`, projectId);
+            setFinal.run(jobId);
+          }
         });
-        expect(resolvedTar.status, resolvedTar.stderr).toBe(0);
-        writeFileSync(
-          join(bin, "tar"),
-          `#!${process.execPath}
-import { writeSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-if (process.argv.includes("-tf") || process.argv.includes("-tvf")) {
-  const chunk = Buffer.alloc(65536, 120);
-  for (let i = 0; i < 257; i += 1) {
-    let offset = 0;
-    while (offset < chunk.length) offset += writeSync(1, chunk, offset, chunk.length - offset);
+      } finally {
+        database.close();
+      }
+      const projectFinalArtifactCount = projectCount * (svgCount + 2);
+      // Both commands walk the full artifact inventory on the local filesystem.
+      const archiveTimeoutMs = 240_000;
+      const archiveEnvironment = { TMPDIR: fixture.root };
+      // Exercise the actual files, manifest and tar, while avoiding a disk
+      // flush for each plaintext SVG in this large inventory fixture.
+      const hook = join(fixture.root, "staging-sync.mjs");
+      writeFileSync(hook, `
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const open = fs.open;
+fs.open = async (path, flags, ...args) => {
+  const handle = await open(path, flags, ...args);
+  if (flags === "wx" && typeof path === "string" &&
+      path.startsWith(join(tmpdir(), "latex-renderer-backup-")) && path.includes("/jobs/")) {
+    handle.sync = async () => {};
   }
-} else {
-  const result = spawnSync(${JSON.stringify(resolvedTar.stdout.trim())}, process.argv.slice(2), { stdio: "inherit" });
-  process.exit(result.status ?? 1);
-}
-`,
-          { mode: 0o700 },
-        );
-        const environment = { PATH: `${bin}:${process.env.PATH ?? ""}` };
-        const result =
-          operation === "backup"
-            ? runBackup(fixture, environment)
-            : runRestore(fixture, archive, environment);
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain(
-          "Backup archive listing exceeds its size limit",
-        );
-        expect(result.stdout).not.toContain(".completed");
-        if (operation === "backup")
-          expect(readdirSync(fixture.backupDirectory)).toEqual([]);
-      },
-    );
+  return handle;
+};
+syncBuiltinESMExports();
+`);
+      const created = runBackup(fixture, {
+        ...archiveEnvironment,
+        NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
+      }, process.cwd(), archiveTimeoutMs);
+      expect(created.status, created.error?.message ?? created.stderr).toBe(0);
+      expect(backupEvents(created.stdout)[0]).toMatchObject({
+        projectFinalArtifactCount,
+      });
+      const tarPath = join(fixture.root, "large-backup.tar");
+      runCommand("age", [
+        "-d",
+        "-i",
+        fixture.identity,
+        "-o",
+        tarPath,
+        backupArchive(fixture),
+      ]);
+      const listing = spawnSync(
+        "bash",
+        [
+          "-o",
+          "pipefail",
+          "-c",
+          'LC_ALL=C tar -tvf "$1" --numeric-owner --full-time --quoting-style=escape | wc -c',
+          "tar-listing-size",
+          tarPath,
+        ],
+        { encoding: "utf8", timeout: 15_000 },
+      );
+      expect(listing.status, listing.stderr).toBe(0);
+      expect(Number(listing.stdout)).toBeGreaterThan(16 * 1024 * 1024);
+      rmSync(tarPath);
+      const restored = runRestore(
+        fixture, backupArchive(fixture), archiveEnvironment, archiveTimeoutMs,
+      );
+      expect(restored.status, restored.error?.message ?? restored.stderr).toBe(0);
+      expect(JSON.parse(restored.stdout)).toMatchObject({
+        projectFinalArtifactCount,
+      });
+    }, 530_000);
 
     it("backs up and restore-tests every Source referenced by an active Project revision", () => {
       const fixture = backupFixture();
@@ -1776,10 +2479,89 @@ function backupFixture({
   };
 }
 
+function addBackupJob(
+  fixture: Pick<
+    ReturnType<typeof backupFixture>,
+    "revisionId" | "sourceId" | "storageRoot"
+  >,
+  database: RendererDatabase,
+  files: readonly (readonly [
+    type: string,
+    relativePath: string,
+    content: string,
+  ])[],
+  key?: ReturnType<ApiKeyService["create"]>,
+  jobId = `job_${"b".repeat(32)}`,
+): string {
+  const principal = database.webPrincipals.ensure(backupActor.userId);
+  const timestamp = new Date().toISOString();
+  if (key)
+    database.apiKeys.insert({
+      id: key.id,
+      serviceAccountId: principal.service_account_id,
+      name: "Download test",
+      prefix: key.prefix,
+      kind: key.kind,
+      secretHash: key.secretHash,
+      pepperId: key.pepperId,
+      scopes: ["render:read:own"],
+      createdAt: timestamp,
+      createdBy: "test",
+    });
+  database.jobs.insertQueued({
+    id: jobId,
+    userId: backupActor.userId,
+    sourceId: fixture.sourceId,
+    timestamp,
+    entrypoint: "main.tex",
+    projectRevisionId: fixture.revisionId,
+    rendererVersion: "test",
+    reservedOutputBytes: 0,
+    outputs: files.some(([type]) => type === "svg_manifest")
+      ? ["pdf", "svg"]
+      : ["pdf"],
+    serviceAccountId: principal.service_account_id,
+    apiKeyId: key?.id ?? principal.api_key_id,
+  });
+  database.transitionJob(jobId, ["queued"], "succeeded", {
+    completed_at: timestamp,
+  });
+  const output = join(fixture.storageRoot, "jobs", jobId, "outputs", "1");
+  const directories = new Set<string>();
+  const insert = database.raw.prepare(`INSERT INTO artifacts
+    (id,job_id,type,storage_generation,relative_path,sha256,size,created_at) VALUES (?,?,?,1,?,?,?,?)`);
+  const digests = new Map<string, string>();
+  for (const [type, relativePath, content] of files) {
+    const path = join(output, relativePath);
+    const directory = dirname(path);
+    if (!directories.has(directory)) {
+      mkdirSync(directory, { recursive: true });
+      directories.add(directory);
+    }
+    writeFileSync(path, content);
+    let sha256 = digests.get(content);
+    if (!sha256) {
+      sha256 = createHash("sha256").update(content).digest("hex");
+      digests.set(content, sha256);
+    }
+    insert.run(
+      `artifact_${jobId}_${relativePath}`,
+      jobId,
+      type,
+      relativePath,
+      sha256,
+      Buffer.byteLength(content),
+      timestamp,
+    );
+  }
+  return jobId;
+}
+
 function runBackup(
   fixture: ReturnType<typeof backupFixture>,
   environment: NodeJS.ProcessEnv = {},
   cwd = process.cwd(),
+  timeout = 15_000,
 ) {
   return spawnSync(
     process.execPath,
@@ -1787,7 +2569,7 @@ function runBackup(
     {
       cwd,
       encoding: "utf8",
-      timeout: 15_000,
+      timeout,
       env: backupEnvironment(fixture, environment),
     },
   );
@@ -1992,13 +2774,14 @@ function runRestore(
   fixture: ReturnType<typeof backupFixture>,
   archive: string,
   environment: NodeJS.ProcessEnv = {},
+  timeout = 15_000,
 ) {
   return spawnSync(
     process.execPath,
     ["deploy/scripts/restore-test.mjs", archive],
     {
       encoding: "utf8",
-      timeout: 15_000,
+      timeout,
       env: {
         ...process.env,
         ...environment,

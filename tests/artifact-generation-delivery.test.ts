@@ -262,9 +262,15 @@ describe("generation-selected artifact delivery", () => {
     "migrates existing artifact rows without moving old data (%s)",
     async (mode) => {
       const f = await fixture(null);
-      f.database.raw.exec(
-        "ALTER TABLE artifacts DROP COLUMN storage_generation; DELETE FROM schema_migrations WHERE version=17",
-      );
+      f.database.raw.exec(`DROP VIEW project_final_output_matches;
+        DROP VIEW project_final_output_candidates;
+        DROP TABLE project_final_version_artifacts;
+        DROP TABLE project_final_versions;
+        ALTER TABLE projects DROP COLUMN final_selection_revision;
+        ALTER TABLE jobs DROP COLUMN was_project_final;
+        ALTER TABLE artifacts DROP COLUMN storage_available;
+        ALTER TABLE artifacts DROP COLUMN storage_generation;
+        DELETE FROM schema_migrations WHERE version IN (17,43)`);
       if (mode === "runtime") f.database.migrate();
       else
         f.database.raw.exec(

@@ -10,6 +10,7 @@ const base = `/api/v1/projects/${projectId}`;
 const zipPath = `${base}/revisions/${revisionId}/source.zip`;
 
 it.each([
+  ["/final-version", ["GET", "PATCH"]],
   ["/document-state", ["GET"]],
   ["/document-state/conditions", ["PATCH"]],
   ["/document-state/adoption", ["POST"]],

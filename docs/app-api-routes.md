@@ -60,6 +60,8 @@ GET /app/api/v1/projects/:id/draft/preview
 POST /app/api/v1/projects/:id/draft/preview
 POST /app/api/v1/projects/:id/draft/replace
 POST /app/api/v1/projects/:id/draft/revisions
+GET /app/api/v1/projects/:id/final-version
+PATCH /app/api/v1/projects/:id/final-version
 GET /app/api/v1/projects/:id/revisions/:revisionId/jobs
 GET /app/api/v1/projects/:id/revisions/:revisionId/jobs/:jobId/bundle.zip
 POST /app/api/v1/projects/:id/revisions/:revisionId/render
