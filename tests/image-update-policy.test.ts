@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
+import { baseDigestIdentities, baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
-import { admitAdvisoryEntries, affectedImageWarning, advisoryIsFresh, advisoryPolicy, decideReplacement, bindAdvisoryPlatforms, effectiveAdvisories, hasFreshAdvisoryCheckpoint, needsNativeBaseIdentity } from "../deploy/scripts/security-advisories.mjs";
+import { admitAdvisoryEntries, affectedImageWarning, advisoryIsFresh, advisoryPolicy, decideReplacement, bindAdvisoryPlatforms, effectiveAdvisories, hasFreshAdvisoryCheckpoint, selectAndPrepareCandidate, type BaseIdentity } from "../deploy/scripts/security-advisories.mjs";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
 import { hasTrustedRuntimeBuildProof, snapshotDateFromRepository, type RuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
 import { activationJournalRecord, restoreActivationJournalRecord } from "../deploy/scripts/manager-demand.mjs";
@@ -27,8 +27,10 @@ const declarations = [
     "recoverAdvisoryAdmissions",
     "restoreImageUpdateState",
     "seedCurrentRuntimeIfNeeded",
+    "inspectDockerImage",
     "inspectRuntimeImage",
     "inspectInstalledRuntime",
+    "initialPreparationFor",
     "matchingInitialPreparation",
     "initialSourceWithRequirements",
     "initialPublicationMode",
@@ -87,6 +89,8 @@ const declarations = [
     "recordSecurityOverride",
     "startApply",
     "inspectBase",
+    "baseRepositoryLabel",
+    "resolveManagedBase",
     "applyRuntime",
     "prepareRuntimeCandidate",
     "activateAndPersistState",
@@ -331,6 +335,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
         return fixture.active ? "imgop_active" : null;
       },
       registryClient,
+      baseDigestIdentities,
       nativeBaseIdentities: () => Promise.resolve(null),
       process,
       periodPinStore: () => ({ read: (tag: string) => fixture.recordedPeriodDigest.get(tag) ??
@@ -339,6 +344,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       baseRepository,
       imageRepository,
       affectedImageWarning, advisoryPolicy, createHash,
+      selectAndPrepareCandidate,
       admitAdvisoryEntries: (...args: Parameters<typeof admitAdvisoryEntries>) =>
         admitAdvisoryEntries(args[0], args[1], args[2] ?? Clock.now()),
       decideReplacement: (...args: Parameters<typeof decideReplacement>) =>
@@ -350,9 +356,21 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       coldRestore: false,
       bootstrapInitialRuntime: false,
       readdir: () => [],
-      resolveNativeBaseIdentity(base: Parameters<typeof needsNativeBaseIdentity>[0]) {
-        if (base.imageId && needsNativeBaseIdentity(base))
-          base.nativeDigests = [`sha256:${"b".repeat(64)}`, base.imageId];
+      inspectBaseIndex: () => null,
+      baseExportTimeoutMs: 1000,
+      resolveBaseIdentity(id: string, savedBase: BaseIdentity | undefined, _platform: unknown,
+        { requestedDigest }: { requestedDigest?: string },
+      ) {
+        const ref = requestedDigest ? `${imageRepository}@${requestedDigest}` : savedBase?.ref ?? id;
+        const local = JSON.parse(inspect(ref)) as { RepoDigests: string[] };
+        const aliases = local.RepoDigests.map((alias) => alias.slice(imageRepository.length + 1));
+        const baseDigest = savedBase?.digest ?? requestedDigest ?? aliases[0];
+        const digests = aliases.filter((alias) => alias !== baseDigest);
+        return Promise.resolve({
+          ...savedBase, imageId: id, digest: baseDigest, local, digests,
+          ref: savedBase?.ref ?? `${imageRepository}@${baseDigest}`,
+          nativeDigests: savedBase?.nativeDigests ?? [`sha256:${"b".repeat(64)}`, id],
+        });
       },
       withPrivilegedDocker: (task: (env: NodeJS.ProcessEnv) => Promise<void>) => task({}),
       verifyFixBase() {},
@@ -464,11 +482,13 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       },
       dockerCapture(args: string[]) {
         if (args[4]?.includes("base-image-id")) return imageId;
+        const current = fixture.saved().current;
+        const snapshot = fixture.snapshotDates.get(current?.baseRef ?? "") ?? current?.snapshotDate ?? "2026-12-03";
         if (args[2] === runtimeImageId) return JSON.stringify({
           Id: runtimeImageId,
           Config: { Labels: {
-            "jp.n624.latex-renderer.texlive.repository": "https://archive.example/tlnet-archive/2026/12/03/tlnet",
-            ...(fixture.managedSeed ? {
+            "jp.n624.latex-renderer.texlive.repository": `https://archive.example/tlnet-archive/${snapshot.replaceAll("-", "/")}/tlnet`,
+            ...(fixture.managedSeed || current?.baseImageId ? {
               "jp.n624.latex-renderer.runtime-kind": "managed-local-v1",
               "jp.n624.latex-renderer.base-image-id": imageId,
               "jp.n624.latex-renderer.languages": languages.join(","),

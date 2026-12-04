@@ -161,7 +161,11 @@ describe("public supply-chain controls", () => {
 
   it("locks Base by digest and never publishes a derived Runtime", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
-    expect(manager).toContain("ref: matchingDigest ?? info.Id");
+    expect(manager).toContain("RUNTIME_EXPECTED_BASE_ID: base.imageId");
+    expect(manager).toContain("await resolveBaseIdentity(imageId, record");
+    expect(read("deploy/scripts/base-native-identity.mjs")).toContain(
+      "buildRef: buildDigest ? prefix + buildDigest : imageId",
+    );
     const workflow = read(".github/workflows/renderer-image-daily.yml");
     expect(workflow).toContain(
       'base="$IMAGE_REPOSITORY@$EXISTING_MANIFEST_DIGEST"',

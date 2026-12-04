@@ -245,7 +245,7 @@ chown() { :; }`)
   }
   return {
     root, stateRoot, statePath, envPath, inventory, publish, entry, exportBase, workerConfig,
-    run, restoreRuntime, service, state, lastOperation, fixedBaseId, env,
+    run, restoreRuntime, service, state, lastOperation, fixedBaseId, env, base, runtime, fingerprint,
   };
 }
 
@@ -1049,8 +1049,7 @@ it.each(["containerd", "native-manifest"] as const)("retains an applicability wa
       updatePolicy: { lastSecurityCheckStatus: "base-unidentified" },
     });
   });
-  if (store === "containerd")
-    expect((await f.state()).current).toMatchObject({ baseNativeDigests: [native.descriptor.digest] });
+  expect((await f.state()).current.baseNativeDigests).toBeUndefined();
   await writeFile(publication, JSON.stringify({ ...signed, unavailable: true }));
   await f.service(async (request) => {
     const failed = await operation(request, "refresh");
@@ -1460,7 +1459,7 @@ it.each(["missing", "dangling"] as const)("adopts a published prepared Runtime w
   expect(f.restoreRuntime("--confirm-initial-image", built).status).toBe(0);
   if (baseState === "missing") await writeFile(join(f.root, "unavailable-base"), f.fixedBaseId);
   else {
-    await pruneIndexAliases(f);
+    await pruneBaseIndex(f);
     const state = JSON.parse(await readFile(f.statePath, "utf8")) as {
       pendingInitialRuntime: { baseNativeDigests?: string[] };
     };
@@ -2267,7 +2266,10 @@ it.each(["prepare", "latest-fix", "recover", "refresh"] as const)(
       await writeFile(join(f.root, "images.json"), original);
     }
     if (path === "refresh") await configureColdRuntime(f);
-    await publishAvailableFix(f, path !== "latest-fix");
+    const publishedAt = path === "recover"
+      ? new Date(Date.parse(f.entry.publishedAt) + 1000).toISOString()
+      : f.entry.publishedAt;
+    await publishAvailableFix(f, path !== "latest-fix", publishedAt);
     const imagesPath = join(f.root, "images.json");
     const images = JSON.parse(await readFile(imagesPath, "utf8")) as {
       bases: { Id: string; RepoDigests: string[] }[]; manifests: Record<string, string>;
@@ -2303,14 +2305,73 @@ it.each(["prepare", "latest-fix", "recover", "refresh"] as const)(
   },
 );
 
-async function pruneIndexAliases(f: Awaited<ReturnType<typeof fixture>>) {
+it("skips the first signed fix when publication would require its expired CVE coverage", async () => {
+  const f = await fixture();
+  const sourceManifest = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: oldBase } });
+  const sourceDigest = hash(sourceManifest);
+  const alternateBase = image("c");
+  const alternateManifest = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: alternateBase } });
+  const alternateDigest = hash(alternateManifest);
+  const alternateRuntime = image("d");
+  const candidates = [
+    { digest, baseId: knownBase, runtimeId: built },
+    { digest: alternateDigest, baseId: alternateBase, runtimeId: alternateRuntime },
+  ].sort((a, b) => a.digest.localeCompare(b.digest));
+  const [first, second] = candidates;
+  if (!first || !second) throw new Error("Missing signed fix candidates");
+  const imagesPath = join(f.root, "images.json");
+  const images = JSON.parse(await readFile(imagesPath, "utf8")) as {
+    bases: { Id: string; RepoDigests: string[] }[]; manifests: Record<string, string>; runtimes: unknown[];
+  };
+  images.bases = [f.base(oldBase, sourceDigest), f.base(knownBase, digest), f.base(alternateBase, alternateDigest)];
+  images.runtimes.push(f.runtime(alternateRuntime, alternateBase, f.fingerprint));
+  Object.assign(images.manifests, { [sourceDigest]: sourceManifest, [alternateDigest]: alternateManifest });
+  await writeFile(imagesPath, JSON.stringify(images));
+
+  const expiredAlias = hash("previous manifest for the first Base");
+  const published = Date.parse(f.entry.publishedAt);
+  await writeFile(join(f.root, "publication.json"), JSON.stringify({
+    commit: "b".repeat(40),
+    catalog: {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt: f.entry.publishedAt,
+      advisories: [
+        { ...f.entry, affected: { digests: [sourceDigest] }, fixedDigest: digest },
+        { ...f.entry, id: "LR-ALTERNATE-FIX", affected: { digests: [sourceDigest] }, fixedDigest: alternateDigest },
+        {
+          ...f.entry, id: "LR-HISTORICAL-FIX", cves: ["CVE-2026-56789"],
+          affected: { snapshotRange: { from: "2026-10-01", through: "2026-10-31" } }, fixedDigest: expiredAlias,
+          publishedAt: new Date(published - 60_000).toISOString(), expiresAt: new Date(published - 30_000).toISOString(),
+        },
+      ],
+      platformDigests: {
+        [sourceDigest]: [oldBase],
+        [digest]: nativeManifests.flatMap(({ config, descriptor }) => [config, descriptor.digest]),
+        [alternateDigest]: [alternateBase],
+        [expiredAlias]: [first.baseId],
+      },
+    },
+  }));
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  expect(prepared.stdout.trim()).toBe(second.runtimeId);
+  expect(await readFile(join(f.root, "builds"), "utf8")).toBe(`${second.runtimeId}\n`);
+  expect(await f.state()).toMatchObject({
+    pendingInitialRuntime: {
+      baseDigest: second.digest, initialReplacementSource: { digest: sourceDigest, securityUpdate: { cves: f.entry.cves } },
+    },
+  });
+  const confirmed = f.restoreRuntime("--confirm-initial-image", second.runtimeId);
+  expect(confirmed.status, confirmed.stderr).toBe(0);
+});
+
+async function pruneBaseIndex(f: Awaited<ReturnType<typeof fixture>>) {
   const path = join(f.root, "images.json");
   const images = JSON.parse(await readFile(path, "utf8")) as {
     bases: { Id: string; RepoDigests: string[] }[]; manifests: Record<string, string>;
   };
-  const index = images.bases.find(({ Id }) => Id === digest);
-  if (!index) throw new Error("Missing index Base");
-  index.RepoDigests = [];
+  const base = images.bases.find(({ Id }) => Id === f.fixedBaseId);
+  if (!base) throw new Error("Missing Base");
+  base.RepoDigests = [];
   images.manifests = Object.fromEntries(Object.entries(images.manifests).filter(([id]) => id !== digest));
   const bytes = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: oldBase } });
   const replacement = hash(bytes);
@@ -2322,41 +2383,44 @@ async function pruneIndexAliases(f: Awaited<ReturnType<typeof fixture>>) {
   return replacement;
 }
 
-it("refreshes an affected Runtime with a dangling Base despite an unrelated digest advisory", async () => {
-  const f = await fixture("containerd");
-  const replacement = await pruneIndexAliases(f);
-  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
-  await writeFile(f.statePath, JSON.stringify({
-    desired: { selector, normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
-    current: { ...current, baseImageId: f.fixedBaseId },
-  }));
-  const unrelated = image("a");
-  await writeFile(join(f.root, "publication.json"), JSON.stringify({
-    commit: "b".repeat(40), catalog: {
-      version: 2, sourceCommit: "c".repeat(40), publishedAt: f.entry.publishedAt,
-      advisories: [
-        { ...f.entry, affected: { digests: [nativeDigest] }, fixedDigest: replacement },
-        { ...f.entry, id: "LR-UNRELATED", affected: { digests: [unrelated] }, fixedDigest: undefined },
-      ],
-      platformDigests: { [nativeDigest ?? ""]: [knownBase], [unrelated]: [image("e")], [replacement]: [oldBase] },
-    },
-  }));
-  await f.service(async (request) => {
-    const refresh = await operation(request, "refresh");
-    expect(refresh.status, refresh.log).toBe("succeeded");
-    expect(refresh.log).toContain("security-update-applied");
-  });
-  expect(await f.state()).toMatchObject({
-    current: { runtimeImageId: rebuilt, baseDigest: replacement, securityUpdate: { cves: f.entry.cves } },
-    previous: { baseDigest: digest, baseNativeDigests: [nativeDigest, knownBase] },
-  });
-});
+it.each(["containerd", "overlay2"] as const)(
+  "refreshes an affected Runtime with a dangling %s Base despite an unrelated digest advisory",
+  async (store) => {
+    const f = await fixture(store);
+    const replacement = await pruneBaseIndex(f);
+    await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+    await writeFile(f.statePath, JSON.stringify({
+      desired: { selector, normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
+      current: { ...current, baseImageId: f.fixedBaseId },
+    }));
+    const unrelated = image("a");
+    await writeFile(join(f.root, "publication.json"), JSON.stringify({
+      commit: "b".repeat(40), catalog: {
+        version: 2, sourceCommit: "c".repeat(40), publishedAt: f.entry.publishedAt,
+        advisories: [
+          { ...f.entry, affected: { digests: [nativeDigest] }, fixedDigest: replacement },
+          { ...f.entry, id: "LR-UNRELATED", affected: { digests: [unrelated] }, fixedDigest: undefined },
+        ],
+        platformDigests: { [nativeDigest ?? ""]: [knownBase], [unrelated]: [image("e")], [replacement]: [oldBase] },
+      },
+    }));
+    await f.service(async (request) => {
+      const refresh = await operation(request, "refresh");
+      expect(refresh.status, refresh.log).toBe("succeeded");
+      expect(refresh.log).toContain("security-update-applied");
+    });
+    expect(await f.state()).toMatchObject({
+      current: { runtimeImageId: rebuilt, baseDigest: replacement, securityUpdate: { cves: f.entry.cves } },
+      previous: { baseDigest: digest, baseNativeDigests: [nativeDigest, knownBase] },
+    });
+  },
+);
 
 it.each(["apply", "rollback", "reconcile"] as const)(
   "uses a dangling saved Base by ID during %s", async (path) => {
     const f = await fixture("containerd");
     await installOldFixedRuntime(f);
-    await pruneIndexAliases(f);
+    await pruneBaseIndex(f);
     const saved = await f.state();
     const dangling = { ...saved.current, baseNativeDigests: undefined };
     await writeFile(f.statePath, JSON.stringify({
@@ -2383,7 +2447,7 @@ it.each(["confirm", "recover"] as const)(
   "resolves the original dangling index from local export before first-install %s", async (path) => {
     const f = await fixture("containerd");
     expect(f.run("--prepare-initial-runtime").stdout.trim()).toBe(built);
-    const replacement = await pruneIndexAliases(f);
+    const replacement = await pruneBaseIndex(f);
     await rm(join(f.root, "base.tar"));
     const publishedAt = new Date(Date.parse(f.entry.publishedAt) + 1000).toISOString();
     const fix = {

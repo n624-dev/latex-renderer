@@ -114,9 +114,11 @@ export async function resolveBaseIdentity(imageId, saved, platform, {
   const signed = selected && bindings?.[selected];
   let native = signed?.length === 1 ? { index: imageId, manifest: selected, config: signed[0] } : null;
   if (!native && registry) {
-    // A registry index can describe other platforms too. Require a link to
-    // the host's selected Docker manifest or to its immutable native ID.
-    const roots = [...new Set([digest, aliases[0], selected].filter((root) => digestPattern.test(root ?? "")))];
+    // Signed roots can locate metadata after RepoDigests disappear. Require
+    // a link to Docker's selected manifest or immutable native ID before
+    // using any registry metadata as identity evidence.
+    const roots = [...new Set([digest, aliases[0], selected, ...boundRoots]
+      .filter((root) => digestPattern.test(root ?? "")))];
     for (const root of roots) {
       const metadata = await nativeBaseIdentities(root, platform.architecture, registry).catch(() => null);
       if (metadata && (

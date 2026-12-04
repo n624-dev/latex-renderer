@@ -2243,16 +2243,22 @@ async function currentRuntimeMatches(languages) {
   );
 }
 
-async function selectInitialBase(op, languages, source = null, pendingRuntime) {
-  source ??= await pullOrRebuildBase(op, { mode: "latest", value: null }, false);
+async function selectInitialBase(op, languages, { pendingBase, pendingRuntime, recoverySource } = {}) {
+  const source = pendingBase && recoverySource
+    ? { ...pendingBase, securityUpdate: recoverySource.securityUpdate }
+    : await pullOrRebuildBase(op, { mode: "latest", value: null }, false);
   const mode = replacementMode({ initial: true });
-  const decision = decideReplacement(source, source, replacementCheckpoint(), mode);
+  const sourceForCandidate = (base) => initialSourceWithRequirements(recoverySource ?? source, source, base);
+  const replacementSource = sourceForCandidate(source);
+  const decision = decideReplacement(replacementSource, source, replacementCheckpoint(), mode);
   if (decision.allowed && (!decision.warnings.candidate.fixes.length ||
       hasTrustedRuntimeBuildProof(pendingRuntime, source)))
-    return { base: source, source, decision };
-  const fixed = await selectSignedReplacement(op, source, mode, languages, decision.allowed);
+    return { base: source, source, replacementSource, decision };
+  const fixed = await selectSignedReplacement(op, source, mode, languages, {
+    preferSource: decision.allowed, sourceForCandidate,
+  });
   if (fixed) return { ...fixed, source };
-  return { base: source, source, decision: await gateReplacement(op, source, source, mode) };
+  return { base: source, source, replacementSource, decision: await gateReplacement(op, replacementSource, source, mode) };
 }
 
 function initialPreparationFor(image) {
@@ -2393,7 +2399,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
   const currentMatches =
     runtimeMatches && sameSelector(selector, current?.selector);
   if (selector.mode === "latest") {
-    const { base: latest, source: initialSource, preparedRuntime } = initialCheckpoint && !overrideSecurityUpdate
+    const { base: latest, replacementSource, preparedRuntime } = initialCheckpoint && !overrideSecurityUpdate
       ? await selectInitialBase(op, languages)
       : { base: await pullOrRebuildBase(op, selector, false) };
     if (currentMatches && state.current?.baseImageId === latest.imageId) {
@@ -2404,7 +2410,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
       op,
       {
         selector, languages, updateReason: "reconcile", overrideSecurityUpdate,
-        source: initialSource ?? source, reconcileLegacy,
+        source: replacementSource ?? source, reconcileLegacy,
       },
       latest, preparedRuntime,
     );
@@ -2751,7 +2757,8 @@ async function confirmCheckpoint(verified, { allowUnavailable = false } = {}) {
   }
 }
 
-async function selectSignedReplacement(op, source, mode, languages, preferSource = false) {
+async function selectSignedReplacement(op, source, mode, languages, options = {}) {
+  const { preferSource = false, sourceForCandidate = () => source } = options;
   const checkpoint = replacementCheckpoint();
   const observation = decideReplacement(source, null, checkpoint);
   if (!hasFreshAdvisoryCheckpoint(checkpoint) || !observation.requiredCoverage.length ||
@@ -2779,10 +2786,11 @@ async function selectSignedReplacement(op, source, mode, languages, preferSource
       op.securityUpdateOutcomes.pull = "succeeded";
       op.securityUpdateOutcomes.validation = "running";
     }
-    const decision = decideReplacement(source, base, checkpoint, mode);
+    const replacementSource = sourceForCandidate(base);
+    const decision = decideReplacement(replacementSource, base, checkpoint, mode);
     if (!decision.allowed) throw new Error(decision.reason);
     const preparedRuntime = await prepareRuntimeCandidate(op, base, languages, true);
-    return { base, decision, preparedRuntime };
+    return { base, decision, preparedRuntime, replacementSource };
   }, async (digest, error) => {
     if (op.id) {
       const outcomes = op.securityUpdateOutcomes;
@@ -3571,11 +3579,11 @@ if (preparingInitialRuntime) {
     // Derive applicability from the unpublished Runtime and the current signed
     // checkpoint. Latest may have moved, disappeared, or need a different fix.
     const languages = prepared?.runtime?.languages ?? ["collection-langenglish", "collection-langjapanese"];
-    const { base, source, decision, preparedRuntime } = await selectInitialBase(op, languages,
-      recoverySource && { ...pendingBase, securityUpdate: recoverySource.securityUpdate }, prepared?.runtime);
-    const publicationSource = initialSourceWithRequirements(recoverySource ?? source, source, base);
+    const { base, source, decision, preparedRuntime, replacementSource } = await selectInitialBase(op, languages, {
+      pendingBase, recoverySource, pendingRuntime: prepared?.runtime,
+    });
     const fix = securityEvidence(op, base, source.digest, decision.warnings.candidate.fixes,
-      decision.sameBase ? prepared?.runtime?.securityUpdate : undefined);
+      base.imageId === source.imageId && base.digest === source.digest ? prepared?.runtime?.securityUpdate : undefined);
     const reuse = prepared?.runtime && base === source &&
       (!fix || hasTrustedRuntimeBuildProof(prepared.runtime, base));
     let pendingInitialRuntime;
@@ -3600,9 +3608,9 @@ if (preparingInitialRuntime) {
         engineCapabilities,
       };
     }
-    await confirmReplacement(op, publicationSource, base,
+    await confirmReplacement(op, replacementSource, base,
       initialPublicationMode(pendingInitialRuntime, base), decision);
-    pendingInitialRuntime.initialReplacementSource = publicationSource;
+    pendingInitialRuntime.initialReplacementSource = replacementSource;
     // Keep the journal's Runtime evidence if setup stops before saving the
     // new Runtime ID in the installation journal.
     if (state.pendingInitialRuntime && state.pendingInitialRuntime.runtimeImageId !== pendingInitialRuntime.runtimeImageId) {

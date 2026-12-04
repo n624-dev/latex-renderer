@@ -206,6 +206,7 @@ exec cat base.tar
     "verified replacement for a locally built Base",
     "verified replacement using a retired Base identity", "replacement lacks a pinned signed CVE",
     "verified replacement for an older pin with no saved identity",
+    "verified replacement for an older pin with a dangling config ID",
   ] as const)(
     "checks the document's pinned Runtime before starting conversion with %s evidence",
     async (kind) => {
@@ -218,7 +219,8 @@ exec cat base.tar
         const cleanedIndex = kind === "cleaned index ID with verified replacement" ||
           kind === "cleaned index ID without replacement";
         const pinnedBase = cleanedIndex ? affectedIndex : digest("2");
-        const olderPin = kind === "verified replacement for an older pin with no saved identity";
+        const danglingPin = kind === "verified replacement for an older pin with a dangling config ID";
+        const olderPin = kind === "verified replacement for an older pin with no saved identity" || danglingPin;
         const manifest = JSON.stringify({
           schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
           config: { digest: pinnedBase },
@@ -289,7 +291,10 @@ exec cat base.tar
             }),
             catalog: {
               publishedAt: advisory.publishedAt, advisories,
-              platformDigests: { [affectedIndex]: [pinnedDigest, digest("2")], [digest("8")]: [digest("8")] },
+              platformDigests: {
+                [affectedIndex]: [pinnedDigest, digest("2")], [digest("8")]: [digest("8")],
+                ...(danglingPin ? { [pinnedDigest]: [pinnedBase] } : {}),
+              },
             },
           },
         };
@@ -301,7 +306,7 @@ exec cat base.tar
           } },
         });
         const base = (Id: string, registryDigest: string) => ({
-          Id, RepoDigests: locallyBuilt && Id === pinnedBase ? [] : [`${repo}@${registryDigest}`],
+          Id, RepoDigests: (locallyBuilt || danglingPin) && Id === pinnedBase ? [] : [`${repo}@${registryDigest}`],
           Os: "linux", Architecture: process.arch === "arm64" ? "arm64" : "amd64",
           Config: { Labels: {
             "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
@@ -321,13 +326,14 @@ exec cat base.tar
         const replaced = fallback || lost || kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
           kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date" ||
           locallyBuilt || retiredBase || olderPin;
+        const manifestURL = `https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests/${pinnedDigest}`;
         const registry = olderPin ? vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
           const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
           if (url.startsWith("https://ghcr.io/token?"))
             return Promise.resolve(Response.json({ token: "fixture" }));
-          if (url === `https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests/${pinnedDigest}`)
+          if (url === manifestURL)
             return Promise.resolve(new Response(manifest, { headers: { "docker-content-digest": pinnedDigest } }));
-          return Promise.reject(new Error(`Unexpected preview metadata URL ${url}`));
+          return Promise.resolve(new Response(null, { status: 404 }));
         }) : undefined;
         const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
           const reference = args.at(-1) ?? "";
@@ -369,7 +375,7 @@ exec cat base.tar
           });
         }
         await processPreview(f.database, f.config, request);
-        if (registry) expect(registry).toHaveBeenCalledTimes(2);
+        if (registry) expect(registry).toHaveBeenCalledWith(manifestURL, expect.any(Object));
         if (lost) {
           expect(f.spawn).toHaveBeenCalledTimes(1);
           expect(f.database.artifacts.getDownloadable(f.job.id, "previews/page-2.png")).toBeUndefined();

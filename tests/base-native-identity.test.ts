@@ -88,6 +88,31 @@ it("rejects a saved pair that conflicts with Docker's selected manifest", async 
   expect(result.localMissing).toBe(false);
 });
 
+it.each(["verified manifest", "different config", "different platform"] as const)(
+  "checks signed metadata for a dangling config ID with a %s", async (kind) => {
+    const otherManifest = { ...manifest, config: { digest: hash("another config") } };
+    const returned = kind === "different config" ? otherManifest : manifest;
+    const bytes = JSON.stringify(returned);
+    const signedManifest = hash(bytes);
+    const lookup = vi.fn((digest: string) => Promise.resolve(digest === signedManifest
+      ? { digest, bytes, size: Buffer.byteLength(bytes), manifest: returned } : null));
+    const result = await resolveBaseIdentity(configId, {
+      imageId: configId, digest: indexId,
+    }, platform, {
+      inspect: () => Promise.resolve({
+        Id: configId, Os: platform.os, Architecture: kind === "different platform" ? "arm64" : platform.architecture,
+        RepoDigests: [],
+      }),
+      registry: { manifest: lookup },
+      bindings: { [indexId]: [configId], [signedManifest]: [configId] },
+    });
+    expect(lookup.mock.calls).toEqual(kind === "different platform" ? [] : [[indexId], [signedManifest]]);
+    expect(result.identity).toEqual(kind === "verified manifest"
+      ? { manifest: manifestId, config: configId, platform, kind: "config" } : null);
+    expect(result.buildRef).toBe(configId);
+  },
+);
+
 it("leaves a missing index unresolved when its saved pair is for another platform", async () => {
   const result = await resolveBaseIdentity(indexId, {
     imageId: indexId, nativeDigests: [manifestId, configId],
