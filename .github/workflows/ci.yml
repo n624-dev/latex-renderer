@@ -108,6 +108,15 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITLEAKS_CONFIG: .gitleaks.toml
           GITLEAKS_ENABLE_COMMENTS: "false"
+      # Fingerprints are commit-specific and the squash SHA is unknown before merge.
+      # Resolve PR false positives before merging, e.g. by changing the synthetic value.
+      # Never add path or rule exclusions.
+      - name: Scan pull request commits and squash diff for secrets
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash deploy/ci/scan-pr-secrets.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.3"

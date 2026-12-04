@@ -56,6 +56,15 @@ after testing without touching another tool's browser cache.
 
 Open a pull request against `main` and describe the user-visible behavior, security impact, and verification performed. Do not include generated archives or local `.env` files.
 
+## Secret scanning
+
+CI scans the commits introduced by a pull request and the combined diff that a
+squash merge would apply. Entries in `.gitleaksignore` are specific to the commit
+SHA in each finding's fingerprint. Since the squash commit SHA is unknown before
+merge, resolve PR false positives in a way that survives the squash. For example,
+replace a matching synthetic test value in the commit that introduced it, then
+rerun the scans before merging. Never add path or rule exclusions.
+
 ## License
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this project is licensed under the Apache License 2.0, without additional terms or conditions.

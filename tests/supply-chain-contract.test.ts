@@ -56,6 +56,50 @@ describe("public supply-chain controls", () => {
     expect(security).toContain("anchore/sbom-action@");
   });
 
+  it.each([
+    ["ci", "validate"],
+    ["security", "secret-scan"],
+  ])("scans PR history and the squash diff in %s/%s", (workflow, job) => {
+    const jobs = read(`.github/workflows/${workflow}.yml`).split("\njobs:\n")[1];
+    const jobBody = jobs?.split(`\n  ${job}:\n`)[1]?.split(/^ {2}\S/m)[0];
+    expect(jobBody).toBeDefined();
+    expect(jobBody).toContain("fetch-depth: 0");
+    expect(jobBody).toContain("uses: gitleaks/gitleaks-action@");
+
+    const scan = jobBody
+      ?.split(
+        "      - name: Scan pull request commits and squash diff for secrets\n",
+      )[1]
+      ?.split(/^ {6}- /m)[0];
+    expect(scan).toContain(
+      "if: ${{ !cancelled() && github.event_name == 'pull_request' }}",
+    );
+    expect(scan).toContain(
+      "PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}",
+    );
+    expect(scan).toContain(
+      "PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
+    );
+    expect(scan).toContain(
+      'run: bash deploy/ci/scan-pr-secrets.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"',
+    );
+    expect(scan).not.toMatch(/--(?:first-parent|no-merges)\b/);
+
+    const script = read("deploy/ci/scan-pr-secrets.sh");
+    expect(script).toContain("version=8.24.3");
+    expect(script).toContain("sha256sum --strict --check");
+    expect(script).toContain(
+      "git --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore",
+    );
+    expect(script).toContain(
+      '--log-opts="--diff-merges=1 ${base_sha}..${head_sha}"',
+    );
+    expect(script).toContain(
+      '--log-opts="--diff-merges=1 --max-count=1 ${merge_sha}"',
+    );
+    expect(script).not.toMatch(/--(?:first-parent|no-merges)\b/);
+  });
+
   it("bounds the Windows toolchain to tested stable patches and records a reproducible Debian inventory", () => {
     const mcpb = read(".github/workflows/mcpb.yml");
     expect(mcpb).toContain("node client/select-mcpb-openssl.mjs");
