@@ -7,8 +7,8 @@ import {
   activationJournalRecord, readManagerRecord, restoreActivationJournalRecord, serializeManagerRecord,
 } from "./manager-demand.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
-import { baseRepository, nativeBaseIdentities, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
-import { nativeManifestFromDocker, readLocalBaseMetadata, resolveBaseNativeIdentity } from "./base-native-identity.mjs";
+import { baseDigestIdentities, baseRepository, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
+import { readLocalBaseMetadata, resolveBaseIdentity } from "./base-native-identity.mjs";
 import { runCapture } from "./command-output.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
 import {
@@ -23,6 +23,7 @@ import {
   fetchAdvisoryCatalog,
   hasFreshAdvisoryCheckpoint,
   needsNativeBaseIdentity,
+  selectAndPrepareCandidate,
 } from "./security-advisories.mjs";
 import {
   effectiveNormalUpdateMode,
@@ -1083,15 +1084,7 @@ async function pullOrRebuildBase(op, selector, rebuildIfMissing) {
   }
 }
 
-async function inspectBase(ref) {
-  const raw = await dockerCapture([
-    "image",
-    "inspect",
-    ref,
-    "--format",
-    "{{json .}}",
-  ]);
-  const info = JSON.parse(raw);
+function baseRepositoryLabel(info) {
   const labels = info.Config?.Labels ?? {};
   const repository = labels["jp.n624.latex-renderer.texlive.repository"];
   const profileKind = labels["jp.n624.latex-renderer.texlive.profile-kind"];
@@ -1106,33 +1099,18 @@ async function inspectBase(ref) {
       "Selected image is not a validated renderer-free language-neutral latex-renderer TeX Live base",
     );
   }
-  const digestReference = ref.startsWith(`${imageRepository}@`);
-  const matchingDigest = Array.isArray(info.RepoDigests)
-    ? info.RepoDigests.find((item) =>
-        digestReference ? item === ref : item.startsWith(`${imageRepository}@`),
-      )
-    : undefined;
-  if (digestReference && !matchingDigest)
-    throw new Error("Pulled Base does not match the requested registry digest");
-  const digest = matchingDigest?.split("@")[1] ?? info.Id;
-  // A tag is only a discovery selector. Carry the registry's
-  // digest-qualified reference into every subsequent build so a later tag
-  // mutation cannot change the Base used by the derived Runtime. Locally
-  // built Bases have no RepoDigest and are addressed by their image ID.
-  const aliases = (Array.isArray(info.RepoDigests) ? info.RepoDigests : [])
-    .filter((item) => item.startsWith(`${imageRepository}@`) && item !== matchingDigest)
-    .map((item) => item.split("@")[1]);
-  return {
-    ref: matchingDigest ?? info.Id,
-    imageId: info.Id,
-    digest,
-    digests: aliases.length ? aliases : undefined,
-    ...(matchingDigest ? {} : { nativeDigests: [info.Id] }),
-    os: info.Os,
-    architecture: info.Architecture,
-    repository,
-    snapshotDate: snapshotDateFromRepository(repository),
-  };
+  return repository;
+}
+
+async function inspectBase(ref, { localConfig } = {}) {
+  const info = await inspectRuntimeImage(ref);
+  const requestedDigest = ref.startsWith(`${imageRepository}@`) ? ref.split("@")[1] : undefined;
+  const localBuild = localConfig === info.Id;
+  const base = await resolveManagedBase(info.Id, localBuild ? {
+    imageId: info.Id, ref: info.Id, digest: info.Id, localBuild, nativeDigests: [localConfig],
+  } : undefined, { requestedDigest });
+  if (base.localMissing) throw new Error("Selected Base is unavailable by immutable image ID");
+  return base;
 }
 
 async function rebuildDatedBase(op, date) {
@@ -1148,23 +1126,29 @@ async function rebuildDatedBase(op, date) {
     ]);
     await runLogged(op, "chmod", ["-R", "a+rX", work]);
     const tag = `latex-renderer:base-${date}-local`;
-    await dockerLogged(op, [
-      "build",
-      "--no-cache",
-      "--pull",
-      "--file",
-      join(context, "Dockerfile.base"),
-      "--build-arg",
-      `TEXLIVE_REPOSITORY=${snapshot.repository}`,
-      "--build-arg",
-      `TEXLIVE_INSTALLER_SHA512=${snapshot.installer_sha512}`,
-      "--build-arg",
-      "TEXLIVE_PROFILE_KIND=language-neutral-maximal",
-      "--tag",
-      tag,
-      context,
-    ]);
-    return inspectBase(tag);
+    const metadata = join(work, "metadata.json");
+    await withPrivilegedDocker(async (env) => {
+      await configureDockerBuildProxies(env.DOCKER_CONFIG);
+      await withContainerEngine(() => runLogged(op, "docker", [
+        "build",
+        "--metadata-file", metadata,
+        "--no-cache",
+        "--pull",
+        "--file",
+        join(context, "Dockerfile.base"),
+        "--build-arg",
+        `TEXLIVE_REPOSITORY=${snapshot.repository}`,
+        "--build-arg",
+        `TEXLIVE_INSTALLER_SHA512=${snapshot.installer_sha512}`,
+        "--build-arg",
+        "TEXLIVE_PROFILE_KIND=language-neutral-maximal",
+        "--tag",
+        tag,
+        context,
+      ], { env }));
+    });
+    const built = JSON.parse(await readFile(metadata, "utf8"));
+    return inspectBase(tag, { localConfig: built["containerimage.config.digest"] });
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -1199,32 +1183,43 @@ function verifiedBaseFields(base) {
     baseDigest: base.digest,
     baseRepoDigests: base.digests,
     baseNativeDigests: base.nativeDigests,
+    baseNativePlatform: base.nativePlatform,
+    baseLocalBuild: base.localBuild,
     baseImageId: base.imageId,
     snapshotDate: base.snapshotDate,
   };
 }
 
-async function inspectRuntimeImage(reference, trustedEnv, options) {
-  const info = JSON.parse(await dockerCapture([
+async function inspectDockerImage(reference, trustedEnv, options) {
+  return JSON.parse(await dockerCapture([
     "image", "inspect", reference, "--format", "{{json .}}",
   ], trustedEnv, options));
+}
+
+async function inspectRuntimeImage(reference, trustedEnv, options) {
+  const info = await inspectDockerImage(reference, trustedEnv, options);
   if (!/^sha256:[a-f0-9]{64}$/.test(info.Id ?? "") ||
       (reference.startsWith("sha256:") && info.Id !== reference))
     throw new Error("Could not verify the immutable Runtime image ID");
   return info;
 }
 
-async function inspectInstalledRuntime(reference) {
+async function inspectInstalledRuntime(reference, saved) {
   const info = await inspectRuntimeImage(reference);
   const labels = info.Config?.Labels ?? {};
   const baseId = labels["jp.n624.latex-renderer.base-image-id"];
   const repository = labels["jp.n624.latex-renderer.texlive.repository"];
   const managed = labels["jp.n624.latex-renderer.runtime-kind"] === "managed-local-v1" &&
     /^sha256:[a-f0-9]{64}$/.test(baseId ?? "");
-  const base = managed ? await inspectBase(baseId).catch(() => null) : null;
-  if (base && (base.imageId !== baseId || base.repository !== repository))
+  const snapshotDate = snapshotDateFromRepository(repository);
+  if ((saved?.imageId && saved.imageId !== baseId) ||
+      (saved?.snapshotDate && saved.snapshotDate !== snapshotDate))
+    throw new Error("Runtime labels do not match the saved Base");
+  const identity = managed ? await resolveManagedBase(baseId, { ...saved, snapshotDate }) : null;
+  const base = identity && !identity.localMissing ? identity : null;
+  if (base && base.repository !== repository)
     throw new Error("Runtime labels do not match the local Base");
-  return { info, labels, base, baseId: managed ? baseId : null, snapshotDate: snapshotDateFromRepository(repository) };
+  return { info, labels, base, identity, baseId: managed ? baseId : null, snapshotDate };
 }
 
 async function seedCurrentRuntimeIfNeeded() {
@@ -1238,7 +1233,8 @@ async function seedCurrentRuntimeIfNeeded() {
   if (!configured || configured === emptyRuntimeImage) return;
 
   try {
-    const inspected = await inspectInstalledRuntime(configured);
+    const pending = initialPreparationFor(configured);
+    const inspected = await inspectInstalledRuntime(configured, recordedBase(pending ?? seeded));
     const { info, labels, base, snapshotDate } = inspected;
     const prepared = matchingInitialPreparation(configured, inspected);
     if (!prepared && seeded && (!seeded.legacy || seeded.runtimeImageId !== info.Id || !base)) return;
@@ -1266,9 +1262,11 @@ async function seedCurrentRuntimeIfNeeded() {
       } : {}),
       ...prepared?.runtime,
     };
-    const adopted = prepared?.base ?? recordedBase(next.current);
+    const adopted = prepared?.base ?? inspected.identity ?? recordedBase(next.current);
+    const source = prepared && await refreshInitialSource(prepared);
+    if (prepared) Object.assign(next.current, verifiedBaseFields(adopted));
     const observation = decideReplacement(adopted, null, replacementCheckpoint());
-    const verdict = prepared && initialPublicationDecision(prepared.source, adopted, prepared.runtime);
+    const verdict = prepared && initialPublicationDecision(source, adopted, prepared.runtime);
     recordSecurityDecision(next, observation);
     if (verdict?.reason) {
       next.securityReplacementWarning = {
@@ -1302,15 +1300,15 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
   const tag = `latex-renderer:${expected.tag}`;
   return withPrivilegedDocker(async (trustedEnv) => {
     const metadataFile = join(trustedEnv.DOCKER_CONFIG, "build-metadata.json");
-    const originalBase = requireBuildProof ? await verifyFixBase(op, base, trustedEnv)
-      : await inspectRuntimeImage(base.imageId, trustedEnv);
+    const buildRef = requireBuildProof ? await verifyFixBase(op, base, trustedEnv) : base.buildRef;
+    const originalBase = await inspectRuntimeImage(base.imageId, trustedEnv);
     await configureDockerBuildProxies(trustedEnv.DOCKER_CONFIG);
     await runLogged(
       op,
       "sh",
       [
         join(repoRoot, "deploy/scripts/build-language-runtime.sh"),
-        base.ref,
+        buildRef,
         base.repository,
         tag,
         ...languages,
@@ -2012,18 +2010,13 @@ async function rollback(op, overrideSecurityUpdate) {
   const previousState = cloneState();
   const current = previousState.current;
   const seeded = target.legacy === true || !target.baseImageId;
-  const inspected = seeded ? await inspectInstalledRuntime(target.runtimeImageId) : null;
-  const base = seeded ? inspected.base : await inspectBase(target.baseRef ?? target.baseImageId);
-  if (!seeded && (base.imageId !== target.baseImageId ||
-      (target.baseDigest && target.baseDigest !== base.digest)))
-    throw new Error("Previous Base does not match the rollback target");
-  if (base && base.imageId === target.baseImageId && base.digest === target.baseDigest)
-    base.nativeDigests ??= target.baseNativeDigests;
-
-  const targetBase = {
-    ...(base ?? { imageId: inspected.baseId, snapshotDate: inspected.snapshotDate }),
-    runtimeImageId: target.runtimeImageId,
-  };
+  const inspected = seeded ? await inspectInstalledRuntime(target.runtimeImageId, recordedBase(target)) : null;
+  const base = inspected
+    ? inspected.identity ?? { imageId: inspected.baseId, snapshotDate: inspected.snapshotDate }
+    : await resolveManagedBase(target.baseImageId, recordedBase(target));
+  const targetBase = { ...base, runtimeImageId: target.runtimeImageId };
+  if (!seeded && targetBase.localMissing)
+    throw new Error("Previous Base is unavailable for a verified Runtime build");
   const mode = {
     ...replacementMode({ overrideSecurityUpdate, rebuildActiveBase: !seeded }),
     candidateCanProveFix: !seeded || hasTrustedRuntimeBuildProof(target, targetBase),
@@ -2072,7 +2065,7 @@ async function rollback(op, overrideSecurityUpdate) {
       runtimeBuildProof: runtime.runtimeBuildProof,
       runtimeSource: runtime.source,
       runtimePackageRef: runtime.packageRef,
-      snapshotDate: base.snapshotDate,
+      snapshotDate: targetBase.snapshotDate,
       languages,
       effectiveLanguageCollections: runtime.effectiveLanguages,
       engineCapabilities,
@@ -2250,45 +2243,51 @@ async function currentRuntimeMatches(languages) {
   );
 }
 
-async function selectInitialBase(op, source = null) {
+async function selectInitialBase(op, languages, source = null, pendingRuntime) {
   source ??= await pullOrRebuildBase(op, { mode: "latest", value: null }, false);
   const mode = replacementMode({ initial: true });
-  await resolveNativeBaseIdentity(source, advisoryPolicy(replacementCheckpoint()));
   const decision = decideReplacement(source, source, replacementCheckpoint(), mode);
-  if (decision.allowed) return { base: source, source, decision };
-  const fixed = await selectSignedReplacement(op, source, mode);
+  if (decision.allowed && (!decision.warnings.candidate.fixes.length ||
+      hasTrustedRuntimeBuildProof(pendingRuntime, source)))
+    return { base: source, source, decision };
+  const fixed = await selectSignedReplacement(op, source, mode, languages, decision.allowed);
   if (fixed) return { ...fixed, source };
-  return { base: source, source, decision: await gateReplacement(op, source, source, mode, { resolve: false }) };
+  return { base: source, source, decision: await gateReplacement(op, source, source, mode) };
 }
 
-function matchingInitialPreparation(image, { info, base, baseId, labels, snapshotDate }) {
-  const pending = state.pendingInitialRuntime?.runtimeImageId === image
+function initialPreparationFor(image) {
+  return state.pendingInitialRuntime?.runtimeImageId === image
     ? state.pendingInitialRuntime : state.initialRuntimeRecovery?.[image];
+}
+
+function matchingInitialPreparation(image, { info, identity, baseId, labels, snapshotDate }) {
+  const pending = initialPreparationFor(image);
   if (!pending) return null;
   if (pending.runtimeImageId !== info.Id || pending.baseImageId !== baseId ||
       !pending.runtimeIdentity || pending.runtimeIdentity !== labels["jp.n624.latex-renderer.runtime-identity"] ||
-      pending.snapshotDate !== snapshotDate ||
-      (base && ![base.digest, ...(base.digests ?? [])].includes(pending.baseDigest)))
+      pending.snapshotDate !== snapshotDate)
     throw new Error("Prepared Runtime identity changed before setup");
   const { initialReplacementSource, ...runtime } = pending;
-  const identity = { ...base, ...recordedBase(runtime), localMissing: !base };
   return { pending, runtime, base: identity, source: initialReplacementSource ?? identity };
 }
 
 async function inspectInitialRuntime(image) {
-  const inspected = await inspectInstalledRuntime(image);
+  const inspected = await inspectInstalledRuntime(image, recordedBase(initialPreparationFor(image)));
   const prepared = matchingInitialPreparation(image, inspected);
   if (prepared) return prepared;
-  const { base, baseId, snapshotDate } = inspected;
-  const identity = { ...(base ?? { imageId: baseId, snapshotDate, localMissing: true }), runtimeImageId: image };
-  return { base: identity, source: identity, runtime: null };
+  const { identity, baseId, snapshotDate } = inspected;
+  const base = { ...(identity ?? { imageId: baseId, snapshotDate }), runtimeImageId: image };
+  return { base, source: base };
 }
 
 function initialSourceWithRequirements(source, ...bases) {
   const verified = bases.find((base) => base.imageId && base.imageId === source.imageId &&
     base.digest && base.digest === source.digest && base.nativeDigests?.length === 2 &&
     !needsNativeBaseIdentity(base));
-  if (verified) source = { ...source, nativeDigests: verified.nativeDigests };
+  if (verified) source = {
+    ...source, nativeDigests: verified.nativeDigests, nativePlatform: verified.nativePlatform,
+    localBuild: verified.localBuild,
+  };
   // An unresolved match still gates this decision. Only positive matches and
   // previously established CVEs carry forward as durable requirements.
   const cves = [...new Set([source, ...bases].flatMap((base) =>
@@ -2298,20 +2297,9 @@ function initialSourceWithRequirements(source, ...bases) {
 
 async function refreshInitialSource(prepared) {
   const { base, source } = prepared;
-  const catalog = advisoryPolicy(replacementCheckpoint());
-  await resolveNativeBaseIdentity(base, catalog);
-  let inspected;
-  if (needsNativeBaseIdentity(source) &&
-      (source.imageId !== base.imageId || source.digest !== base.digest)) {
-    const local = await inspectBase(source.imageId).catch(() => null);
-    if (local?.imageId === source.imageId &&
-        [local.digest, ...(local.digests ?? [])].includes(source.digest)) {
-      // Keep the recorded digest when Docker now lists a different alias first.
-      inspected = { ...source, os: local.os, architecture: local.architecture, localMissing: false };
-      await resolveNativeBaseIdentity(inspected, catalog);
-    }
-  }
-  return initialSourceWithRequirements(source, base, ...(inspected ? [inspected] : []));
+  Object.assign(base, await resolveManagedBase(base.imageId, base));
+  const original = source === base ? base : await resolveManagedBase(source.imageId, source);
+  return initialSourceWithRequirements(original, base);
 }
 
 function initialPublicationMode(runtime, base) {
@@ -2330,7 +2318,7 @@ async function rememberInitialSource(prepared, source) {
   if (!prepared.pending) return;
   const updated = {
     ...prepared.pending,
-    baseNativeDigests: prepared.base.nativeDigests,
+    ...verifiedBaseFields(prepared.base),
     initialReplacementSource: source,
   };
   if (state.pendingInitialRuntime === prepared.pending) state.pendingInitialRuntime = updated;
@@ -2358,8 +2346,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
   source ??= await prepareReplacementSource(op);
   const reconcileLegacy = current?.legacy === true;
   if (reconcileLegacy && !overrideSecurityUpdate) {
-    const fixed = await selectSignedReplacement(op, source, replacementMode({ reconcileLegacy }),
-      (base) => prepareRuntimeCandidate(op, base, languages, true));
+    const fixed = await selectSignedReplacement(op, source, replacementMode({ reconcileLegacy }), languages);
     if (fixed) return applyRuntime(op,
       { selector, languages, updateReason: "reconcile", source, reconcileLegacy }, fixed.base, fixed.preparedRuntime);
   }
@@ -2377,17 +2364,16 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
       );
       return;
     }
-    const base = await inspectBase(current.baseRef ?? current.baseImageId).catch(async (error) => {
-      // A retained Runtime can outlive its Base. Use its recorded evidence to
-      // report a security block and keep that Runtime available at startup.
-      if (!rebuild) throw error;
-      await gateReplacement(op, source, recordedBase(current), replacementMode({ overrideSecurityUpdate, rebuildActiveBase: true }));
-      if (current.baseRef !== `${baseRepository}@${current.baseDigest}`) throw error;
+    let base = await resolveManagedBase(current.baseImageId, recordedBase(current));
+    if (base.localMissing) {
+      if (!rebuild) throw new Error("Active Base is unavailable for a verified Runtime build");
+      await gateReplacement(op, source, base, replacementMode({ overrideSecurityUpdate, rebuildActiveBase: true }));
+      if (current.baseRef !== `${baseRepository}@${current.baseDigest}`)
+        throw new Error("Active Base is unavailable for a verified Runtime build");
       await dockerLogged(op, ["pull", current.baseRef]);
-      return inspectBase(current.baseRef);
-    });
-    if (base.imageId !== current.baseImageId)
-      throw new Error("Managed Base does not match the reconciliation target");
+      base = await resolveManagedBase(current.baseImageId, recordedBase(current));
+      if (base.localMissing) throw new Error("Managed Base does not match the reconciliation target");
+    }
     await applyRuntime(
       op,
       {
@@ -2399,12 +2385,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
         overrideSecurityUpdate,
         source, reconcileLegacy,
       },
-      {
-        ...base,
-        ref: current.baseRef ?? base.ref,
-        digest: current.baseDigest ?? base.digest,
-        nativeDigests: current.baseNativeDigests ?? base.nativeDigests,
-      },
+      base,
     );
     return;
   }
@@ -2412,8 +2393,8 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
   const currentMatches =
     runtimeMatches && sameSelector(selector, current?.selector);
   if (selector.mode === "latest") {
-    const { base: latest, source: initialSource } = initialCheckpoint && !overrideSecurityUpdate
-      ? await selectInitialBase(op)
+    const { base: latest, source: initialSource, preparedRuntime } = initialCheckpoint && !overrideSecurityUpdate
+      ? await selectInitialBase(op, languages)
       : { base: await pullOrRebuildBase(op, selector, false) };
     if (currentMatches && state.current?.baseImageId === latest.imageId) {
       await appendLog(op, "Desired latest TeX Runtime is already active.\n");
@@ -2425,7 +2406,7 @@ async function reconcileDesired(op, overrideSecurityUpdate, rebuild = startupReb
         selector, languages, updateReason: "reconcile", overrideSecurityUpdate,
         source: initialSource ?? source, reconcileLegacy,
       },
-      latest,
+      latest, preparedRuntime,
     );
     return;
   }
@@ -2501,46 +2482,13 @@ async function verifyCurrentSecurityBase(current) {
   const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
   if (configured !== current.runtimeImageId)
     throw new Error("Managed Base does not match the configured Runtime");
-  const activeBase = current.baseRef ? await inspectBase(current.baseRef).catch(() => null) : null;
-  if (!activeBase) {
-    const { baseId, snapshotDate } = await inspectInstalledRuntime(configured);
-    if ((current.baseImageId && current.baseImageId !== baseId) ||
-        (current.securityUpdate && current.securityUpdate.fixedDigest !== current.baseDigest) ||
-        (current.snapshotDate && current.snapshotDate !== snapshotDate))
-      throw new Error("Managed Base does not match the configured Runtime");
-    const bindings = advisoryPolicy(state.securityCatalog)?.platformDigests ?? {};
-    const digests = baseId ? Object.keys(bindings).filter((digest) => bindings[digest].includes(baseId)) : [];
-    const recordedDigest = current.baseRef === `${baseRepository}@${current.baseDigest}`
-      ? current.baseDigest : null;
-    const registryDigest = recordedDigest ?? (Object.hasOwn(bindings, baseId) ? baseId : digests[0]);
-    await verifyRendererConsumers(current.runtimeImageId);
-    return {
-      localMissing: true,
-      ref: registryDigest ? `${baseRepository}@${registryDigest}` : baseId,
-      imageId: baseId,
-      digest: registryDigest ?? current.baseDigest ?? null,
-      digests: [...new Set([...(current.baseRepoDigests ?? []), ...digests])],
-      nativeDigests: current.baseNativeDigests,
-      snapshotDate,
-    };
-  }
-  if (!current.baseImageId || !current.baseDigest ||
-      ![current.baseImageId, `${baseRepository}@${current.baseDigest}`].includes(current.baseRef))
-    throw new Error("Cannot identify the Base of the configured Runtime");
-  const runningBase = (await dockerCapture([
-    "image", "inspect", current.runtimeImageId, "--format",
-    '{{index .Config.Labels "jp.n624.latex-renderer.base-image-id"}}',
-  ])).trim();
-  if (
-    runningBase !== activeBase.imageId ||
-    current.baseImageId !== activeBase.imageId ||
-    current.baseDigest !== activeBase.digest ||
-    (current.securityUpdate && current.securityUpdate.fixedDigest !== activeBase.digest) ||
-    (current.snapshotDate && current.snapshotDate !== activeBase.snapshotDate)
-  )
+  const { identity, baseId, snapshotDate } = await inspectInstalledRuntime(configured, recordedBase(current));
+  if ((current.baseImageId && current.baseImageId !== baseId) ||
+      (current.securityUpdate && current.securityUpdate.fixedDigest !== current.baseDigest) ||
+      (current.snapshotDate && current.snapshotDate !== snapshotDate))
     throw new Error("Managed Base does not match the configured Runtime");
   await verifyRendererConsumers(current.runtimeImageId);
-  return { ...activeBase, nativeDigests: current.baseNativeDigests ?? activeBase.nativeDigests };
+  return identity ?? { imageId: baseId, snapshotDate };
 }
 
 function recordedBase(runtime) {
@@ -2548,6 +2496,7 @@ function recordedBase(runtime) {
     ref: runtime.baseRef,
     digest: runtime.baseDigest, imageId: runtime.baseImageId,
     digests: runtime.baseRepoDigests, nativeDigests: runtime.baseNativeDigests,
+    nativePlatform: runtime.baseNativePlatform, localBuild: runtime.baseLocalBuild,
     snapshotDate: runtime.snapshotDate, legacy: runtime.legacy,
     securityUpdate: runtime.securityUpdate, runtimeImageId: runtime.runtimeImageId,
   };
@@ -2559,13 +2508,15 @@ function retainRetiredBases(previousState, nextState) {
         [nextState.current, nextState.previous].some((row) =>
           row?.baseImageId === runtime.baseImageId && row.baseDigest === runtime.baseDigest)) continue;
     nextState.retiredBases ??= {};
-    const { baseImageId, baseDigest, baseRef, baseRepoDigests, baseNativeDigests, snapshotDate, securityUpdate } = runtime;
+    const { baseImageId, baseDigest, baseRef, baseRepoDigests, baseNativeDigests, baseNativePlatform, baseLocalBuild, snapshotDate, securityUpdate } = runtime;
     const identities = nextState.retiredBases[baseImageId] ??= {};
     const retained = identities[baseDigest];
     const cves = [...new Set([...(retained?.securityUpdate?.cves ?? []), ...(securityUpdate?.cves ?? [])])];
     identities[baseDigest] = {
       baseImageId, baseDigest, baseRef, baseRepoDigests, snapshotDate,
       baseNativeDigests: baseNativeDigests?.length === 2 ? baseNativeDigests : retained?.baseNativeDigests ?? baseNativeDigests,
+      baseNativePlatform: baseNativePlatform ?? retained?.baseNativePlatform,
+      ...(baseLocalBuild || retained?.baseLocalBuild ? { baseLocalBuild: true } : {}),
       ...(cves.length ? { securityUpdate: { cves } } : {}),
     };
   }
@@ -2646,8 +2597,7 @@ async function keepCurrentRuntime(op, reason) {
   await appendLog(op, `WARNING: Keeping the configured Runtime. ${reason}.\n`);
 }
 
-async function gateReplacement(op, source, base, mode, { resolve = true } = {}) {
-  if (resolve) await resolveNativeBaseIdentity(base, advisoryPolicy(replacementCheckpoint()));
+async function gateReplacement(op, source, base, mode) {
   const decision = decideReplacement(source, base, replacementCheckpoint(), mode);
   if (!decision.reason) return decision;
   const { affected, unresolved } = decision.warnings.candidate;
@@ -2680,7 +2630,7 @@ async function confirmReplacement(op, source, base, mode, decision) {
       throw error;
     }
   }
-  await gateReplacement(op, source, base, mode, { resolve: false });
+  await gateReplacement(op, source, base, mode);
 }
 
 function securityEvidence(op, base, fromDigest, fixes, previous, inherited) {
@@ -2708,50 +2658,50 @@ function securityEvidence(op, base, fromDigest, fixes, previous, inherited) {
   };
 }
 
-async function localNativeManifest(ref, indexDigest, arch) {
-  // Docker API 1.48 exposes manifest summaries without streaming any layers.
-  // The signed native manifest digest also binds its config by content.
+async function inspectBaseIndex(imageId) {
   const output = await withContainerEngine(() => runCapture("/usr/bin/curl", [
     "--disable", "--silent", "--show-error", "--fail", "--noproxy", "*",
     "--unix-socket", join(runtimeDir, "docker.sock"),
-    `http://localhost/v1.48/images/${encodeURIComponent(ref)}/json?manifests=true`,
+    `http://localhost/v1.48/images/${encodeURIComponent(imageId)}/json?manifests=true`,
   ], { timeoutMs: baseMetadataTimeoutMs, maxOutputBytes: 2 * 1024 * 1024 }));
-  const info = JSON.parse(output);
-  return nativeManifestFromDocker(info, ref, indexDigest, arch);
+  return JSON.parse(output);
 }
 
-async function resolveNativeBaseIdentity(base, catalog) {
-  if (imageRepository !== baseRepository || !needsNativeBaseIdentity(base)) return;
-  const retained = state.retiredBases?.[base.imageId]?.[base.digest];
-  if (retained?.baseNativeDigests?.length === 2) {
-    base.nativeDigests = retained.baseNativeDigests;
-    return;
-  }
-  await resolveBaseNativeIdentity(base, {
-    catalog, arch: process.arch === "x64" ? "amd64" : process.arch,
-    registry: publicBaseRegistry(), inspectManifest: localNativeManifest,
+async function resolveManagedBase(imageId, saved, { requestedDigest, env } = {}) {
+  const catalog = advisoryPolicy(replacementCheckpoint());
+  const retained = state.retiredBases?.[imageId]?.[saved?.digest];
+  const record = saved && saved.nativeDigests?.length !== 2 && !saved.localBuild && retained ? {
+    ...saved, nativeDigests: retained.baseNativeDigests,
+    nativePlatform: retained.baseNativePlatform, localBuild: retained.baseLocalBuild,
+  } : saved;
+  const { local, identity, ...base } = await resolveBaseIdentity(imageId, record, {
+    os: "linux", architecture: process.arch === "x64" ? "amd64" : process.arch,
+  }, {
+    inspect: (id) => inspectDockerImage(id, env, { timeoutMs: baseMetadataTimeoutMs }),
+    validateLocal: baseRepositoryLabel,
+    inspectIndex: inspectBaseIndex,
+    repository: imageRepository, requestedDigest, bindings: catalog?.platformDigests,
+    resolveMetadata: Boolean(catalog?.advisories.length),
+    registry: publicBaseRegistry(),
     metadataTimeoutMs: baseExportTimeoutMs,
-    readMetadata: (ref, digests, timeoutMs) => withPrivilegedDocker((env) => withContainerEngine(() =>
-      readLocalBaseMetadata(ref, digests, { env, timeoutMs }))),
+    readMetadata: (id, digests, timeoutMs) => withPrivilegedDocker((dockerEnv) => withContainerEngine(() =>
+      readLocalBaseMetadata(id, digests, { env: dockerEnv, timeoutMs }))),
   });
+  if (requestedDigest && !local?.RepoDigests?.includes(`${imageRepository}@${requestedDigest}`) &&
+      ![identity?.index, identity?.manifest, identity?.config].includes(requestedDigest))
+    throw new Error("Pulled Base does not match the requested registry digest");
+  const repository = local && baseRepositoryLabel(local);
+  const snapshotDate = local ? snapshotDateFromRepository(repository) : saved?.snapshotDate;
+  if (saved?.snapshotDate && snapshotDate !== saved.snapshotDate)
+    throw new Error("Local Base snapshot does not match the saved Base");
+  return { ...base, repository, snapshotDate };
 }
 
 async function verifyFixBase(op, base, env) {
-  const arch = process.arch === "x64" ? "amd64" : process.arch;
-  const info = await inspectRuntimeImage(base.ref, env, { timeoutMs: baseMetadataTimeoutMs });
-  // Recheck the immutable local reference used by the build. The shared
-  // decision and the builder use the same verified native identities.
-  if (info.Id === base.imageId && info.Os === "linux" && info.Architecture === arch &&
-      !needsNativeBaseIdentity(base)) {
-    if (base.ref === base.imageId && base.nativeDigests.includes(info.Id)) return info;
-    if (base.ref === `${imageRepository}@${base.digest}` && info.RepoDigests?.includes(base.ref)) {
-      if (info.Id !== base.digest && base.nativeDigests.includes(info.Id)) return info;
-      if (info.Id === base.digest) {
-        const manifest = await localNativeManifest(base.ref, base.digest, arch).catch(() => null);
-        if (!manifest || manifest === base.nativeDigests[0]) return info;
-      }
-    }
-  }
+  const verified = await resolveManagedBase(base.imageId, base, { env });
+  if (!verified.localMissing && !needsNativeBaseIdentity(verified) &&
+      JSON.stringify(verified.nativeDigests) === JSON.stringify(base.nativeDigests))
+    return verified.buildRef;
   await appendLog(op, "Local native Base identities do not match the verified fix.\n");
   throw new Error("Local Base image does not match signed fix evidence");
 }
@@ -2762,7 +2712,6 @@ async function prepareReplacementSource(op) {
   if (!replacementCheckpoint() && !current.securityUpdate) return recordedBase(current);
 
   const base = await verifyCurrentSecurityBase(current);
-  await resolveNativeBaseIdentity(base, advisoryPolicy(replacementCheckpoint()));
   const source = { ...base, legacy: current.legacy, securityUpdate: current.securityUpdate };
   const decision = decideReplacement(source, null, replacementCheckpoint());
   const securityUpdate = securityEvidence(op, base, current.baseDigest, decision.warnings.source.fixes, current.securityUpdate);
@@ -2802,52 +2751,47 @@ async function confirmCheckpoint(verified, { allowUnavailable = false } = {}) {
   }
 }
 
-async function selectSignedReplacement(op, source, mode, prepareRuntime) {
+async function selectSignedReplacement(op, source, mode, languages, preferSource = false) {
   const checkpoint = replacementCheckpoint();
   const observation = decideReplacement(source, null, checkpoint);
   if (!hasFreshAdvisoryCheckpoint(checkpoint) || !observation.requiredCoverage.length ||
       (observation.unresolved.length && !(mode.reconcileLegacy && source.legacy)) ||
       observation.warnings.affectedOnly.length) return null;
   const required = new Set(observation.requiredCoverage);
-  const digests = new Set(effectiveAdvisories(advisoryPolicy(checkpoint))
+  const digests = effectiveAdvisories(advisoryPolicy(checkpoint))
     .filter((entry) => advisoryIsFresh(entry) && entry.cves.some((cve) => required.has(cve)))
-    .map((entry) => entry.fixedDigest).filter((digest) => digest && digest !== source.digest));
-  let failure;
-  for (const digest of [...digests].sort()) {
+    .map((entry) => entry.fixedDigest).filter((digest) => digest && digest !== source.digest);
+  if (preferSource) digests.push(source.digest);
+  return selectAndPrepareCandidate(digests, async (digest) => {
     if (op.id) {
       const offered = decideReplacement({ digest }, null, checkpoint).warnings.source.fixes;
       op.securityUpdate = securityEvidence(op, { digest }, source.digest, offered);
       op.securityUpdateOutcomes = { pull: "running", validation: "pending", activation: "pending" };
       await saveOperation(op);
     }
-    try {
+    let base = source;
+    if (digest !== source.digest || source.localMissing) {
       const ref = selectorReference({ mode: "digest", value: digest });
       await dockerLogged(op, ["pull", ref]);
-      if (op.id) {
-        op.securityUpdateOutcomes.pull = "succeeded";
-        op.securityUpdateOutcomes.validation = "running";
-      }
-      const base = await inspectBase(ref);
-      await resolveNativeBaseIdentity(base, advisoryPolicy(checkpoint));
-      const decision = decideReplacement(source, base, checkpoint, mode);
-      if (!decision.allowed) throw new Error(decision.reason);
-      const preparedRuntime = prepareRuntime
-        ? await prepareRuntime(base) : undefined;
-      if (!prepareRuntime) await withPrivilegedDocker((env) => verifyFixBase(op, base, env));
-      return { base, decision, preparedRuntime };
-    } catch (error) {
-      if (op.id) {
-        const outcomes = op.securityUpdateOutcomes;
-        if (outcomes.pull === "running") outcomes.pull = "failed";
-        else outcomes.validation = "failed";
-        await saveOperation(op);
-      }
-      await appendLog(op, `Signed fix ${digest} could not be prepared: ${error.message}\n`);
-      failure ??= error;
+      base = await inspectBase(ref);
     }
-  }
-  if (failure) throw failure;
-  return null;
+    if (op.id) {
+      op.securityUpdateOutcomes.pull = "succeeded";
+      op.securityUpdateOutcomes.validation = "running";
+    }
+    const decision = decideReplacement(source, base, checkpoint, mode);
+    if (!decision.allowed) throw new Error(decision.reason);
+    const preparedRuntime = await prepareRuntimeCandidate(op, base, languages, true);
+    return { base, decision, preparedRuntime };
+  }, async (digest, error) => {
+    if (op.id) {
+      const outcomes = op.securityUpdateOutcomes;
+      if (outcomes.pull === "running") outcomes.pull = "failed";
+      else outcomes.validation = "failed";
+      await saveOperation(op);
+    }
+    await appendLog(op, `Signed fix ${digest} could not be prepared: ${error.message}\n`);
+  }, preferSource ? source.digest : undefined);
 }
 
 async function refreshAdvisoryCheckpoint() {
@@ -2943,13 +2887,13 @@ async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
       return unresolved.length && identified && !state.pendingReconciliation ? null : source;
     }
     failure = "security-update-failed";
-    const fixed = await selectSignedReplacement(op, source, replacementMode());
+    const languages = validateLanguages(state.desired.languages ?? []);
+    const fixed = await selectSignedReplacement(op, source, replacementMode(), languages);
     if (!fixed) throw new Error("Applicable signed advisory has expired or has no qualifying fixed Base");
     await applyRuntime(op, {
       selector: { mode: "digest", value: fixed.base.digest },
-      languages: validateLanguages(state.desired.languages ?? []),
-      updateReason: "security", source,
-    }, fixed.base);
+      languages, updateReason: "security", source,
+    }, fixed.base, fixed.preparedRuntime);
     await appendLog(op, "Security automatic update: security-update-applied.\n");
     return null;
   } catch (error) {
@@ -3055,26 +2999,22 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     );
     return;
   }
-  // Check signed coverage against registry metadata before pulling a normal
-  // candidate. A qualifying result still needs verification in local Docker.
+  // Avoid pulling a normal update when none of its published platforms
+  // can provide the required CVEs. Activation still verifies local identity.
   const checkpoint = replacementCheckpoint();
   if (source && source.digest !== candidate.digest &&
       decideReplacement(source, null, checkpoint).requiredCoverage.length) {
-    const arch = process.arch === "x64" ? "amd64" : process.arch;
-    const native = await nativeBaseIdentities(candidate.digest, arch, {
+    const digests = await baseDigestIdentities(candidate.digest, {
       manifest(digest) {
         return digest === candidate.digest ? candidate : publicBaseRegistry().manifest(digest);
       },
     }).catch(() => null);
-    if (native) {
-      const decision = decideReplacement(source, {
-        digest: candidate.digest, imageId: native.config, nativeDigests: [native.manifest, native.config],
-      }, checkpoint, replacementMode());
-      if (decision.missingCoverage.length) {
-        await keepCurrentRuntime(op, "Candidate lacks signed evidence for the required CVEs");
-        await appendLog(op, `Keeping the active Base because ${target.tag} lacks signed evidence for the installed CVEs.\n`);
-        return;
-      }
+    if (digests && decideReplacement(source, {
+      digest: candidate.digest, digests,
+    }, checkpoint).missingCoverage.length) {
+      await keepCurrentRuntime(op, "Candidate lacks signed evidence for the required CVEs");
+      await appendLog(op, `Keeping the active Base because ${target.tag} lacks signed evidence for the installed CVEs.\n`);
+      return;
     }
   }
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
@@ -3147,7 +3087,8 @@ async function startApply(body) {
     const signedFixRef = source?.securityUpdate && !overrideSecurityUpdate &&
       sameSelector(selector, previous.selector) ? source.ref : null;
     const retainedRef = activeMonthlyRef ?? signedFixRef;
-    const base = retainedRef ? await inspectBase(retainedRef) : null;
+    const base = retainedRef ? await resolveManagedBase(current.baseImageId, recordedBase(current)) : null;
+    if (base?.localMissing) throw new Error("Active Base is unavailable for a verified Runtime build");
     let normalAutoUpdateMode = previous.normalAutoUpdateMode;
     const followsLatest = selector.mode === "latest" &&
       (autoUpdate ?? effectiveNormalUpdateMode(previous) === "daily");
@@ -3595,7 +3536,7 @@ if (confirmingInitialRuntime) {
   await rememberInitialSource(prepared, source);
   await confirmCheckpoint(checkpoint);
   try {
-    await gateReplacement(null, source, base, initialPublicationMode(runtime, base), { resolve: false });
+    await gateReplacement(null, source, base, initialPublicationMode(runtime, base));
   } catch (error) {
     if (!["AFFECTED_BASE", "SECURITY_ACTIVATION_BLOCKED"].includes(error.code)) throw error;
     console.error(error.message);
@@ -3629,21 +3570,21 @@ if (preparingInitialRuntime) {
     if (prepared) await rememberInitialSource(prepared, recoverySource);
     // Derive applicability from the unpublished Runtime and the current signed
     // checkpoint. Latest may have moved, disappeared, or need a different fix.
-    const { base, source, decision } = await selectInitialBase(op,
-      recoverySource && { ...pendingBase, securityUpdate: recoverySource.securityUpdate });
+    const languages = prepared?.runtime?.languages ?? ["collection-langenglish", "collection-langjapanese"];
+    const { base, source, decision, preparedRuntime } = await selectInitialBase(op, languages,
+      recoverySource && { ...pendingBase, securityUpdate: recoverySource.securityUpdate }, prepared?.runtime);
     const publicationSource = initialSourceWithRequirements(recoverySource ?? source, source, base);
     const fix = securityEvidence(op, base, source.digest, decision.warnings.candidate.fixes,
       decision.sameBase ? prepared?.runtime?.securityUpdate : undefined);
     const reuse = prepared?.runtime && base === source &&
       (!fix || hasTrustedRuntimeBuildProof(prepared.runtime, base));
-    const languages = prepared?.runtime?.languages ?? ["collection-langenglish", "collection-langjapanese"];
     let pendingInitialRuntime;
     if (reuse) {
       pendingInitialRuntime = { ...prepared.runtime, ...verifiedBaseFields(base), securityUpdate: fix };
     } else {
       if (base.localMissing) throw new Error("Prepared Base is unavailable for a verified Runtime build");
-      const runtime = await acquireRuntime(op, base, languages, Boolean(fix));
-      const engineCapabilities = await validateRuntime(op, runtime.ref);
+      const { runtime, engineCapabilities } = preparedRuntime ??
+        await prepareRuntimeCandidate(op, base, languages, Boolean(fix));
       pendingInitialRuntime = {
         ...verifiedBaseFields(base),
         ...(fix ? { securityUpdate: fix } : {}),

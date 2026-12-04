@@ -21,4 +21,4 @@ export function migrateManagerDirectory(
   },
 ): Promise<void>;
 
-export function configureRuntimeRestore(source: string, units?: string): Promise<boolean>;
+export function configureRuntimeRestore(source: string, units?: string, values?: NodeJS.ProcessEnv): Promise<boolean>;

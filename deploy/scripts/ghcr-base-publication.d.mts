@@ -75,7 +75,8 @@ export function nativeBaseIdentities(
   digest: string,
   arch: Architecture,
   registry: Pick<Registry, "manifest">,
-): Promise<{ manifest: string; config: string }>;
+  options?: { local?: boolean },
+): Promise<{ index?: string; manifest: string; config: string }>;
 export function registryClient(options?: {
   fetchImpl?: typeof fetch;
   repository?: string;

@@ -329,7 +329,7 @@ it("preserves the configured Runtime during v1.7.2 recovery and restores the gua
   ]);
   await mkdir(scripts, { recursive: true });
   await writeFile(join(scripts, "restore-managed-runtime.sh"), legacyRestore);
-  expect(await configureRuntimeRestore(legacy, units)).toBe(false);
+  expect(await configureRuntimeRestore(legacy, units, {})).toBe(false);
   const managerDropIn = join(units, managerUnit + ".d");
   const guardPath = join(managerDropIn, "preserve-runtime.conf");
   const guard = await readFile(guardPath, "utf8");
@@ -382,6 +382,11 @@ runuser() {
 
   // A crash after switching current leaves both files installed. Run the
   // same manager pre-start command with the forward release selected.
+  expect(await configureRuntimeRestore(legacy, units, {
+    RENDERER_RUNTIME_MODE: "compact", WORKER_IDLE_ENABLED: "true",
+  })).toBe(false);
+  expect(await readFile(guardPath, "utf8")).toBe("[Service]\nExecStartPre=\n");
+
   const forward = join(root, "releases", "forward");
   const forwardScripts = join(forward, "deploy/scripts");
   await mkdir(forwardScripts, { recursive: true });

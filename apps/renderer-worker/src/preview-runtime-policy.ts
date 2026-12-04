@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { get } from "node:http";
 import console from "node:console";
-import { baseRepository, registryClient } from "../../../deploy/scripts/ghcr-base-publication.mjs";
-import { nativeManifestFromDocker, resolveBaseNativeIdentity } from "../../../deploy/scripts/base-native-identity.mjs";
+import { registryClient } from "../../../deploy/scripts/ghcr-base-publication.mjs";
+import { resolveBaseIdentity } from "../../../deploy/scripts/base-native-identity.mjs";
 import {
   hasTrustedRuntimeBuildProof,
   snapshotDateFromRepository,
@@ -21,7 +21,6 @@ import type { WorkerConfig } from "./config.js";
 import { readDockerBaseMetadata, runDocker } from "./docker.js";
 
 const imageId = /^sha256:[a-f0-9]{64}$/;
-const basePrefix = `${baseRepository}@`;
 type Image = {
   Id: string;
   Os?: string;
@@ -36,6 +35,8 @@ type BaseRecord = {
   runtimeBuildProof?: RuntimeBuildProof;
   baseRepoDigests?: string[];
   baseNativeDigests?: string[];
+  baseLocalBuild?: boolean;
+  baseNativePlatform?: BaseIdentity["nativePlatform"];
   snapshotDate?: string;
   securityUpdate?: { cves: string[] };
 };
@@ -60,47 +61,48 @@ async function inspect(reference: string): Promise<Image> {
   ) as Image;
 }
 
-async function runtimeBase(reference: string, allowMissingBase = false) {
+async function inspectRuntime(reference: string) {
   const runtime = await inspect(reference);
-  const runtimeLabels = runtime.Config?.Labels;
-  const baseId = runtimeLabels?.["jp.n624.latex-renderer.base-image-id"];
+  const labels = runtime.Config?.Labels;
+  const baseId = labels?.["jp.n624.latex-renderer.base-image-id"];
   if (!imageId.test(runtime.Id) || (imageId.test(reference) && runtime.Id !== reference) ||
       !baseId || !imageId.test(baseId))
     throw new Error("Preview Runtime has no managed Base identity");
-  let base: Image;
-  try {
-    base = await inspect(baseId);
-  } catch (error) {
-    // A pinned Runtime can outlive its Base. Its managed label still identifies
-    // the Base image ID. It can be the signed index itself or a bound identity.
-    if (!allowMissingBase ||
-        runtimeLabels["jp.n624.latex-renderer.runtime-kind"] !== "managed-local-v1") throw error;
-    return {
-      id: runtime.Id, baseId, digests: [] as string[],
-      snapshotDate: snapshotDateFromRepository(
-        runtimeLabels["jp.n624.latex-renderer.texlive.repository"],
-      ),
-    };
-  }
-  const labels = base.Config?.Labels;
-  if (
-    base.Id !== baseId ||
-    labels?.["jp.n624.latex-renderer.base-kind"] !== "texlive-only-v1"
-  )
-    throw new Error("Preview Runtime Base could not be verified");
-  const digests = (base.RepoDigests ?? [])
-    .filter((ref) => ref.startsWith(basePrefix))
-    .map((ref) => ref.slice(basePrefix.length))
-    .filter((digest) => imageId.test(digest));
   return {
-    id: runtime.Id,
-    baseId,
-    digests,
-    base,
-    snapshotDate: snapshotDateFromRepository(
-      labels["jp.n624.latex-renderer.texlive.repository"],
-    ) ?? snapshotDateFromRepository(runtimeLabels["jp.n624.latex-renderer.texlive.repository"]),
+    id: runtime.Id, baseId,
+    managed: labels["jp.n624.latex-renderer.runtime-kind"] === "managed-local-v1",
+    snapshotDate: snapshotDateFromRepository(labels["jp.n624.latex-renderer.texlive.repository"]),
   };
+}
+
+async function runtimeBase(
+  runtime: Awaited<ReturnType<typeof inspectRuntime>>,
+  checkpoint: AdvisoryCheckpoint | undefined,
+  saved: BaseIdentity | undefined,
+  allowMissing = false,
+) {
+  const signal = AbortSignal.timeout(2_000);
+  const base = await resolveBaseIdentity(runtime.baseId, saved, {
+    os: "linux", architecture: process.arch === "x64" ? "amd64" : process.arch,
+  }, {
+    inspect,
+    validateLocal(image) {
+      if (image.Config?.Labels?.["jp.n624.latex-renderer.base-kind"] !== "texlive-only-v1")
+        throw new Error("Preview Runtime Base could not be verified");
+    },
+    bindings: advisoryPolicy(checkpoint)?.platformDigests,
+    registry: registryClient({ fetchImpl: (url, init) => fetch(url, { ...init, signal }) }),
+    inspectIndex: (id) => inspectBaseIndex(id, signal),
+    metadataTimeoutMs: 15_000,
+    readMetadata: readDockerBaseMetadata,
+  });
+  if (base.localMissing && (!allowMissing || !runtime.managed))
+    throw new Error("Preview Runtime Base is unavailable");
+  const snapshotDate = snapshotDateFromRepository(base.local?.Config?.Labels?.["jp.n624.latex-renderer.texlive.repository"]) ??
+    runtime.snapshotDate;
+  if (snapshotDate && saved?.snapshotDate && snapshotDate !== saved.snapshotDate)
+    throw new Error("Preview Base snapshot does not match the saved Base");
+  return { ...base, snapshotDate: snapshotDate ?? base.snapshotDate };
 }
 
 async function readAdvisoryState(path: string): Promise<AdvisoryState> {
@@ -111,37 +113,31 @@ function recordedBase(record: BaseRecord) {
   return {
     ref: record.baseRef, imageId: record.baseImageId, digest: record.baseDigest,
     digests: record.baseRepoDigests, nativeDigests: record.baseNativeDigests,
+    nativePlatform: record.baseNativePlatform, localBuild: record.baseLocalBuild,
     snapshotDate: record.snapshotDate, securityUpdate: record.securityUpdate,
   };
 }
 
-function originalBase(state: AdvisoryState, original: Awaited<ReturnType<typeof runtimeBase>>): BaseIdentity {
+function originalBase(state: AdvisoryState, original: Awaited<ReturnType<typeof inspectRuntime>>): BaseIdentity {
   const active = [state.current, state.previous].filter((row): row is Runtime => row?.baseImageId === original.baseId);
   const retired = Object.values(state.retiredBases?.[original.baseId] ?? {});
   const records = [...active, ...retired];
   const saved = active.find((row) => row.runtimeImageId === original.id) ??
     records.find((row) => row.baseNativeDigests?.length === 2) ?? records[0];
-  const digest = saved?.baseDigest ?? original.digests[0] ?? (original.base ? original.baseId : undefined);
-  const ref = saved?.baseRef ?? (original.digests[0] ? `${basePrefix}${digest}` : digest);
   return {
-    ref, imageId: original.baseId, digest,
-    digests: [...new Set([...original.digests, ...records.flatMap((row) => [
-      row.baseDigest, ...(row.baseRepoDigests ?? []),
-    ])])],
-    nativeDigests: saved?.baseNativeDigests ??
-      (original.base && ref === original.baseId ? [original.baseId] : undefined),
-    snapshotDate: original.snapshotDate ?? saved?.snapshotDate,
+    ...(saved && recordedBase(saved)),
+    digests: [...new Set(records.flatMap((row) => [row.baseDigest, ...(row.baseRepoDigests ?? [])]))],
     securityUpdate: { cves: [...new Set(records.flatMap((row) => row.securityUpdate?.cves ?? []))] },
   };
 }
 
-async function inspectNativeManifest(ref: string, digest: string, arch: string, signal: AbortSignal) {
+async function inspectBaseIndex(id: string, signal: AbortSignal) {
   const host = process.env.DOCKER_HOST;
   if (!host?.startsWith("unix:///") || process.env.DOCKER_CONTEXT) return null;
-  return new Promise<string | null>((resolve, reject) => {
+  return new Promise<unknown>((resolve, reject) => {
     const request = get({
       socketPath: host.slice("unix://".length),
-      path: `/v1.48/images/${encodeURIComponent(ref)}/json?manifests=true`,
+      path: `/v1.48/images/${encodeURIComponent(id)}/json?manifests=true`,
       signal,
     }, (response) => {
       response.on("error", reject);
@@ -158,7 +154,7 @@ async function inspectNativeManifest(ref: string, digest: string, arch: string, 
       });
       response.on("end", () => {
         try {
-          resolve(nativeManifestFromDocker(JSON.parse(body), ref, digest, arch));
+          resolve(JSON.parse(body));
         } catch (error) {
           reject(error instanceof Error ? error : new Error(String(error)));
         }
@@ -209,24 +205,11 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
       runtimeImageId: pinned,
     }));
     if (!checkpoint?.catalog.advisories.length) return { image: pinned };
-    const original = await runtimeBase(pinned, true);
+    const original = await inspectRuntime(pinned);
     originalId = original.id;
-    const source = originalBase(state, original);
-    let observation = decideReplacement(source, null, checkpoint);
-    if (observation.unresolved.length && original.base) {
-      const signal = AbortSignal.timeout(2_000);
-      const inspected = { ...source, os: original.base.Os, architecture: original.base.Architecture };
-      await resolveBaseNativeIdentity(inspected, {
-        catalog: advisoryPolicy(checkpoint),
-        arch: process.arch === "x64" ? "amd64" : process.arch,
-        registry: registryClient({ fetchImpl: (url, init) => fetch(url, { ...init, signal }) }),
-        inspectManifest: (ref, digest, arch) => inspectNativeManifest(ref, digest, arch, signal),
-        metadataTimeoutMs: 15_000,
-        readMetadata: readDockerBaseMetadata,
-      });
-      source.nativeDigests = inspected.nativeDigests;
-      observation = decideReplacement(source, null, checkpoint);
-    }
+    const recordedSource = originalBase(state, original);
+    const source = await runtimeBase(original, checkpoint, recordedSource, true);
+    const observation = decideReplacement(source, null, checkpoint);
     const { affected, unresolved } = observation.warnings.source;
     applicable = affected;
     if (unresolved.length) console.warn(JSON.stringify({
@@ -242,18 +225,14 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
       const mode = { requireCheckpoint: true, preview: true };
       const candidate = recordedBase(current);
       if (hasTrustedRuntimeBuildProof(current, candidate)) {
-        const replacement = await runtimeBase(current.runtimeImageId);
+        const replacement = await inspectRuntime(current.runtimeImageId);
+        const target = await runtimeBase(replacement, checkpoint, candidate);
         const latest = await readAdvisoryState(path);
         if (replacement.id === current.runtimeImageId && replacement.baseId === current.baseImageId &&
-            replacement.digests.includes(current.baseDigest) &&
             JSON.stringify(latest.securityCatalog) === JSON.stringify(checkpoint) &&
-            JSON.stringify(latest.current) === JSON.stringify(current)) {
-          const latestSource = originalBase(latest, original);
-          if (latestSource.digest === source.digest && source.nativeDigests?.length === 2)
-            latestSource.nativeDigests = source.nativeDigests;
-          const decision = decideReplacement(latestSource, {
-            ...candidate, snapshotDate: replacement.snapshotDate ?? current.snapshotDate,
-          }, latest.securityCatalog, mode);
+            JSON.stringify(latest.current) === JSON.stringify(current) &&
+            JSON.stringify(originalBase(latest, original)) === JSON.stringify(recordedSource)) {
+          const decision = decideReplacement(source, target, latest.securityCatalog, mode);
           if (decision.allowed) return {
             image: replacement.id,
             usePinned() {

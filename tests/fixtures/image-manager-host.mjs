@@ -139,7 +139,7 @@ function execute(command, args, options) {
     const ref = decodeURIComponent(/\/v1\.48\/images\/([^?]+)\/json\?manifests=true$/.exec(args.at(-1))?.[1] ?? "");
     if (!fixture.containerd || !existsSync(join(root, "native-image-inspect")))
       throw new Error("Native image metadata unavailable");
-    const base = fixture.bases.find(({ RepoDigests }) => RepoDigests.includes(ref));
+    const base = fixture.bases.find(({ Id }) => Id === ref);
     if (!base) throw new Error("Missing native image metadata");
     const { manifests } = JSON.parse(fixture.manifests[base.Id]);
     appendFileSync(join(root, "native-image-inspect.log"), `${ref}\n`);
@@ -165,7 +165,7 @@ function execute(command, args, options) {
     if (existsSync(join(root, "fail-build")) ||
         (existsSync(deniedBase) && readFileSync(deniedBase, "utf8") === args[1]))
       throw new Error("Fixture Runtime build failed");
-    const base = fixture.bases.find((item) => item.RepoDigests.includes(args[1]));
+    const base = fixture.bases.find((item) => item.Id === args[1] || item.RepoDigests.includes(args[1]));
     const fingerprint = fixture.runtimes[0].Config.Labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"];
     const runtime = fixture.runtimes.find((item) =>
       item.Config.Labels["jp.n624.latex-renderer.base-image-id"] === base?.Id &&
@@ -191,6 +191,7 @@ function execute(command, args, options) {
     appendFileSync(join(root, "builds"), `${runtime.Id}\n`);
     appendFileSync(join(root, "build-modes"), `${options.env.RUNTIME_NO_CACHE ?? "default"}\n`);
     writeFileSync(join(root, "built-runtime"), runtime.Id);
+    writeFileSync(join(root, "built-from"), args[1]);
     writeFileSync(options.env.RUNTIME_BUILD_METADATA_FILE, JSON.stringify({
       "containerimage.digest": fixture.containerd ? runtime.Id : "sha256:" + "f".repeat(64),
       "containerimage.config.digest": fixture.containerd ? "sha256:" + "f".repeat(64) : runtime.Id,
@@ -199,6 +200,11 @@ function execute(command, args, options) {
   }
   if (command === "sh" && args[0].endsWith("smoke-test-renderer-basic.sh")) {
     recordPrivilegedDocker("smoke", options.env);
+    const deniedBase = join(root, "fail-validation-base");
+    const builtFrom = join(root, "built-from");
+    if (existsSync(deniedBase) && existsSync(builtFrom) &&
+        readFileSync(deniedBase, "utf8") === readFileSync(builtFrom, "utf8"))
+      throw new Error("Fixture Runtime validation failed");
     return "";
   }
   if (command === "runuser" || command === "docker") {

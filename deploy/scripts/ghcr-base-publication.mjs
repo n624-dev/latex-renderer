@@ -110,20 +110,29 @@ export async function baseDigestIdentities(digest, registry) {
   return [...new Set(identities.flat())].sort();
 }
 
-export async function nativeBaseIdentities(digest, arch, registry) {
+export async function nativeBaseIdentities(digest, arch, registry, { local = false } = {}) {
   if (!architectures.includes(arch)) throw new Error("Unsupported native Base architecture");
   const root = await registry.manifest(digest);
-  if (root?.digest !== digest) throw new Error("Cannot verify advisory Base digest");
-  const selected = indexTypes.includes(root.manifest.mediaType)
-    ? basePlatforms(root.manifest)[arch] : null;
+  if (root?.digest !== digest || root.manifest.schemaVersion !== 2) throw new Error("Cannot verify advisory Base digest");
+  const index = indexTypes.includes(root.manifest.mediaType);
+  let selected;
+  if (index && local) {
+    const candidates = root.manifest.manifests.filter(({ platform }) =>
+      platform?.os === "linux" && platform.architecture === arch &&
+      (!platform.variant || (arch === "arm64" && platform.variant === "v8")));
+    if (candidates.length !== 1) throw new Error("Cannot verify local Base platform");
+    selected = descriptor(candidates[0]);
+  } else if (index) {
+    selected = basePlatforms(root.manifest)[arch];
+  }
   const native = selected ? await registry.manifest(selected.digest) : root;
   const config = native?.manifest.config?.digest;
-  if (!native || !imageTypes.includes(native.manifest.mediaType) ||
+  if (!native || native.manifest.schemaVersion !== 2 || !imageTypes.includes(native.manifest.mediaType) ||
       !digestPattern.test(config ?? "") ||
       (selected && (native.digest !== selected.digest || native.size !== selected.size ||
         native.manifest.mediaType !== selected.mediaType)))
     throw new Error("Cannot verify advisory Base platform manifest");
-  return { manifest: native.digest, config };
+  return { ...(index ? { index: digest } : {}), manifest: native.digest, config };
 }
 
 // Metadata only, with bounded bodies/timeouts. Only an actual manifest 404

@@ -144,8 +144,9 @@ exec cat base.tar
           Config: { Labels: { "jp.n624.latex-renderer.base-kind": "texlive-only-v1" } },
         });
         const images = new Map<string, unknown>([
-          [pinned, runtime(pinned, pinnedBase)], [pinnedBase, base(pinnedBase, pinnedBase)],
-          [current, runtime(current, currentBase)], [currentBase, base(currentBase, currentDigest)],
+          [pinned, runtime(pinned, pinnedBase)], [pinnedBase, { ...base(pinnedBase, pinnedBase), RepoDigests: [] }],
+          [current, runtime(current, currentBase)],
+          [currentBase, { ...base(currentBase, currentDigest), RepoDigests: [] }],
         ]);
         vi.spyOn(docker, "runDocker").mockImplementation((args) =>
           Promise.resolve(JSON.stringify(images.get(args.at(-1) ?? ""))),
@@ -276,6 +277,7 @@ exec cat base.tar
               runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: locallyBuilt ? pinnedBase : pinnedDigest,
               baseRef: locallyBuilt ? pinnedBase : `${repo}@${pinnedDigest}`,
               baseNativeDigests: locallyBuilt ? [pinnedBase] : [digest("c"), pinnedBase],
+              ...(locallyBuilt ? { baseLocalBuild: true } : {}),
               ...(kind === "verified recorded snapshot date" ? { snapshotDate: "2026-10-31" } : {}),
               ...(storedCve ? { securityUpdate: { cves: ["CVE-2026-88888"] } } : {}),
             },

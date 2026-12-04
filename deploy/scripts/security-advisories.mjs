@@ -191,7 +191,7 @@ export function needsNativeBaseIdentity(base) {
   if (!matches(digestPattern, base.imageId) || uniqueStrings(base.nativeDigests, digestPattern, 2, 2)) return false;
   // A registry image ID may be an index, a native manifest, or a config.
   // Locally built Bases have a config ID and no registry manifest.
-  return !(base.ref === base.imageId && base.nativeDigests?.[0] === base.imageId);
+  return !(base.localBuild === true && base.ref === base.imageId && base.nativeDigests?.[0] === base.imageId);
 }
 
 export function evaluateAdvisories(catalog, base, now = Date.now()) {
@@ -214,6 +214,26 @@ export function evaluateAdvisories(catalog, base, now = Date.now()) {
     }
   }
   return { affected, unresolved };
+}
+
+export async function selectAndPrepareCandidate(digests, prepare, onFailure, preferred) {
+  const ordered = [...new Set(digests)].sort();
+  const preferredIndex = ordered.indexOf(preferred);
+  if (preferredIndex >= 0) {
+    ordered.splice(preferredIndex, 1);
+    ordered.unshift(preferred);
+  }
+  let failure;
+  for (const digest of ordered) {
+    try {
+      return await prepare(digest);
+    } catch (error) {
+      await onFailure(digest, error);
+      failure ??= error;
+    }
+  }
+  if (failure) throw failure;
+  return null;
 }
 
 // Only the manager's verified native pair (or an inspected local build with

@@ -22,6 +22,8 @@ export type BaseIdentity = {
   digest?: string | undefined;
   digests?: string[] | undefined;
   nativeDigests?: string[] | undefined;
+  localBuild?: boolean | undefined;
+  nativePlatform?: { os: string; architecture: string } | undefined;
   imageId?: string | undefined;
   snapshotDate?: string | null | undefined;
   legacy?: boolean | undefined;
@@ -91,6 +93,12 @@ export function evaluateAdvisories(
   now?: number,
 ): { affected: Advisory[]; unresolved: Advisory[] };
 export function needsNativeBaseIdentity(base: BaseIdentity): boolean;
+export function selectAndPrepareCandidate<T>(
+  digests: Iterable<string>,
+  prepare: (digest: string) => Promise<T>,
+  onFailure: (digest: string, error: unknown) => Promise<void>,
+  preferred?: string,
+): Promise<T | null>;
 export function decideReplacement(
   source: BaseIdentity | null,
   candidate: BaseIdentity | null,

@@ -1,89 +1,142 @@
 import { createHash } from "node:crypto";
 import { baseRepository, nativeBaseIdentities } from "./ghcr-base-publication.mjs";
-import { needsNativeBaseIdentity } from "./security-advisories.mjs";
 import { runCapture } from "./command-output.mjs";
 
-export function nativeManifestFromDocker(info, ref, indexDigest, arch) {
-  if (info.Id !== indexDigest || info.Descriptor?.digest !== indexDigest ||
-      info.Os !== "linux" || info.Architecture !== arch || !info.RepoDigests?.includes(ref) ||
+const digestPattern = /^sha256:[a-f0-9]{64}$/;
+
+function matchesPlatform(platform, host) {
+  return platform?.os === host.os && platform.architecture === host.architecture &&
+    (!platform.variant || (host.architecture === "arm64" && platform.variant === "v8"));
+}
+
+function nativeManifestFromDocker(info, imageId, platform) {
+  if (info?.Id !== imageId || info.Descriptor?.digest !== imageId ||
       !Array.isArray(info.Manifests)) return null;
   const native = info.Manifests.filter((item) =>
     item?.Kind === "image" && item.Available === true &&
-    item.ImageData?.Platform?.os === "linux" && item.ImageData.Platform.architecture === arch);
-  return native.length === 1 && /^sha256:[a-f0-9]{64}$/.test(native[0].ID ?? "") &&
-    native[0].ID === native[0].Descriptor?.digest ? native[0].ID : null;
+    matchesPlatform(item.ImageData?.Platform, platform));
+  return native.length === 1 && digestPattern.test(native[0].ID ?? "") &&
+    native[0].ID !== imageId && native[0].ID === native[0].Descriptor?.digest ? native[0].ID : null;
 }
 
-async function exportedNativeIdentity(ref, root, arch, digests, localManifest, readMetadata, timeoutMs) {
+async function exportedIdentity(imageId, selected, platform, hints, readMetadata, timeoutMs) {
   const deadline = globalThis.performance.now() + timeoutMs;
   const metadata = new Map();
   const requested = new Set();
-  async function load(wanted) {
-    const missing = [...new Set(wanted)].filter((digest) => !requested.has(digest));
+  async function load(digests) {
+    const missing = [...new Set(digests)].filter((digest) => !requested.has(digest));
     if (!missing.length) return;
     const remaining = Math.ceil(deadline - globalThis.performance.now());
     if (remaining <= 0) throw new Error("Local Base metadata export timed out");
     for (const digest of missing) requested.add(digest);
-    for (const [digest, bytes] of await readMetadata(ref, missing, remaining))
+    for (const [digest, bytes] of await readMetadata(imageId, missing, remaining))
       metadata.set(digest, bytes);
   }
-
-  await load(digests);
-  const verified = await nativeBaseIdentities(root, arch, {
-    async manifest(digest) {
-      await load([digest]);
-      const bytes = metadata.get(digest);
-      return bytes && { digest, size: bytes.length, manifest: JSON.parse(bytes) };
-    },
-  });
-  if (localManifest === verified.manifest) return verified;
-  // Without Docker manifest inspection, check that the config exported with
-  // the verified native descriptor is for the host platform.
-  await load([verified.config]);
-  const config = JSON.parse(metadata.get(verified.config) ?? "null");
-  return config?.os === "linux" && config.architecture === arch ? verified : null;
+  async function read(digest) {
+    await load([digest]);
+    const bytes = metadata.get(digest);
+    if (!bytes || bytes.length > 2 * 1024 * 1024 ||
+        `sha256:${createHash("sha256").update(bytes).digest("hex")}` !== digest) return null;
+    return { digest, size: bytes.length, manifest: JSON.parse(bytes) };
+  }
+  await load([selected ?? imageId, ...hints]);
+  const native = await nativeBaseIdentities(selected ?? imageId, platform.architecture, { manifest: read }, { local: true });
+  if (selected) return { ...native, index: imageId };
+  const config = await read(native.config);
+  return matchesPlatform(config?.manifest, platform) ? native : null;
 }
 
-export async function resolveBaseNativeIdentity(base, {
-  catalog, arch, registry, inspectManifest, readMetadata, metadataTimeoutMs,
+export async function resolveBaseIdentity(imageId, saved, platform, {
+  inspect, validateLocal, inspectIndex, registry, readMetadata, metadataTimeoutMs = 15_000,
+  bindings, repository = baseRepository, requestedDigest, resolveMetadata = true,
 }) {
-  if (!needsNativeBaseIdentity(base)) return;
-  const parent = base.ref === `${baseRepository}@${base.digest}` ? base.digest : base.imageId;
-  if (!["amd64", "arm64"].includes(arch)) return;
-  const ref = `${baseRepository}@${parent}`;
-  const bindings = catalog?.platformDigests;
-  const hostImage = base.os === "linux" && base.architecture === arch;
-  const localManifest = base.localMissing ? null : base.imageId === parent
-    ? await inspectManifest?.(ref, parent, arch).catch(() => null)
-    : hostImage ? base.imageId : null;
-  const signedConfig = localManifest && bindings?.[localManifest];
-  if (signedConfig?.length === 1) {
-    base.nativeDigests = [localManifest, signedConfig[0]];
-  } else {
-    const native = await nativeBaseIdentities(parent, arch, registry).catch(() => null);
-    // For a local index ID, verify the manifest Docker selected. Registry
-    // metadata alone cannot tell us which manifest is present in Docker.
-    if (native && (base.imageId === native.config || base.imageId === native.manifest ||
-        localManifest === native.manifest)) {
-      base.nativeDigests = [native.manifest, native.config];
-    } else if (!base.localMissing && readMetadata &&
-        (native || localManifest || bindings?.[parent] || (hostImage && base.imageId === parent))) {
-      const digests = [parent, ...(bindings?.[parent] ?? [])];
-      if (native) digests.push(native.manifest, native.config);
-      if (localManifest) digests.push(localManifest);
-      // A pruned index alias may have no signed binding of its own. Export
-      // by immutable ID and follow the native descriptor in the saved index.
-      const verified = await exportedNativeIdentity(base.imageId, localManifest ?? parent,
-        arch, digests, localManifest, readMetadata, metadataTimeoutMs).catch(() => null);
-      if (verified) base.nativeDigests = [verified.manifest, verified.config];
+  if (!digestPattern.test(imageId ?? "")) return { ...saved, imageId, identity: null, local: null, localMissing: false };
+  if (saved?.imageId && saved.imageId !== imageId)
+    throw new Error("Saved Base does not match the immutable image ID");
+  const local = await inspect(imageId).catch(() => null);
+  if (local && local.Id !== imageId)
+    throw new Error("Docker returned a different immutable Base image ID");
+  if (local) validateLocal?.(local);
+
+  const prefix = `${repository}@`;
+  const aliases = (local?.RepoDigests ?? []).filter((ref) => ref.startsWith(prefix))
+    .map((ref) => ref.slice(prefix.length)).filter((digest) => digestPattern.test(digest));
+  const boundRoots = Object.keys(bindings ?? {}).filter((digest) => bindings[digest].includes(imageId));
+  const digest = saved?.digest ?? requestedDigest ?? aliases[0] ??
+    (local ? imageId : Object.hasOwn(bindings ?? {}, imageId) ? imageId : boundRoots[0]);
+  // Preserve the saved digest for advisories. Build through an alias that
+  // still resolves locally, or use the immutable image ID.
+  const buildDigest = aliases.includes(digest) ? digest : aliases[0];
+  const base = {
+    ...saved, imageId, digest, local, localMissing: !local, identity: null,
+    ref: saved?.ref ?? (digest && (requestedDigest || digest !== imageId || aliases.includes(digest)) ? prefix + digest : digest),
+    buildRef: buildDigest ? prefix + buildDigest : imageId,
+    digests: [...new Set([...(saved?.digests ?? []), ...aliases, ...boundRoots])].filter((alias) => alias !== digest),
+    nativeDigests: undefined, nativePlatform: undefined,
+  };
+
+  const hostMatches = local && matchesPlatform({
+    os: local.Os, architecture: local.Architecture, variant: local.Variant,
+  }, platform);
+  if (local && !hostMatches) return base;
+  const finish = (native, kind) => ({
+    ...base,
+    identity: { ...native, platform, kind },
+    nativePlatform: platform,
+    nativeDigests: native.manifest ? [native.manifest, native.config] : [native.config],
+  });
+
+  const savedPlatformMatches = !saved?.nativePlatform || matchesPlatform(saved.nativePlatform, platform);
+  const savedDigests = saved?.imageId === imageId && savedPlatformMatches && Array.isArray(saved.nativeDigests)
+    ? saved.nativeDigests : [];
+  const [manifest, config] = savedDigests;
+  const savedPair = savedDigests.length === 2 &&
+    digestPattern.test(manifest ?? "") && digestPattern.test(config ?? "") && manifest !== config;
+  const indexInfo = local && inspectIndex && (resolveMetadata || savedPair) &&
+    (imageId !== config && imageId !== manifest)
+    ? await inspectIndex(imageId).catch(() => null) : null;
+  const selected = nativeManifestFromDocker(indexInfo ?? local, imageId, platform);
+
+  // A protected pair was recorded for this immutable ID. If Docker exposes
+  // the native selection, check it again before reusing the saved evidence.
+  if (savedPair && (!selected || selected === manifest)) {
+    return finish({
+      ...(imageId !== manifest && imageId !== config ? { index: imageId } : {}),
+      manifest, config,
+    }, imageId === config ? "config" : imageId === manifest ? "manifest" : "index");
+  }
+  if (saved?.localBuild === true && savedDigests.length === 1 && saved.ref === imageId && manifest === imageId && !selected &&
+      (!local?.Descriptor || local.Descriptor.digest !== imageId)) {
+    return finish({ manifest: null, config: imageId }, "local-build");
+  }
+  if (!resolveMetadata && (!requestedDigest || aliases.includes(requestedDigest))) return base;
+
+  const signed = selected && bindings?.[selected];
+  let native = signed?.length === 1 ? { index: imageId, manifest: selected, config: signed[0] } : null;
+  if (!native && registry) {
+    // A registry index can describe other platforms too. Require a link to
+    // the host's selected Docker manifest or to its immutable native ID.
+    const roots = [...new Set([digest, aliases[0], selected].filter((root) => digestPattern.test(root ?? "")))];
+    for (const root of roots) {
+      const metadata = await nativeBaseIdentities(root, platform.architecture, registry).catch(() => null);
+      if (metadata && (
+        (hostMatches && (imageId === metadata.manifest || imageId === metadata.config)) ||
+        (selected && selected === metadata.manifest) ||
+        (!local && metadata.index && (imageId === metadata.manifest || imageId === metadata.config))
+      )) {
+        native = imageId !== metadata.manifest && imageId !== metadata.config
+          ? { ...metadata, index: imageId } : metadata;
+        break;
+      }
     }
   }
-  if (base.nativeDigests?.length !== 2 && localManifest && base.imageId === parent)
-    base.nativeDigests = [localManifest];
-  if (base.nativeDigests?.length === 2 && !base.digest) {
-    base.ref = ref;
-    base.digest = parent;
+  if (!native && local && readMetadata) {
+    const hints = bindings?.[digest] ?? [];
+    native = await exportedIdentity(imageId, selected, platform, hints, readMetadata, metadataTimeoutMs).catch(() => null);
   }
+  if (!native || (selected && selected !== native.manifest) ||
+      (savedPair && (manifest !== native.manifest || config !== native.config))) return base;
+  return finish(native, imageId === native.config ? "config" : imageId === native.manifest ? "manifest" : "index");
 }
 
 export async function readLocalBaseMetadata(ref, digests, { env, timeoutMs }) {

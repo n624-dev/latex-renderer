@@ -206,8 +206,9 @@ systemctl daemon-reload
 ```
 
 The unit overrides preserve the configured Runtime at Image Manager startup
-and suppress automatic TeX image refresh while v1.7.2 is active. Keep those
-overrides in place when restoring host configuration. The pause command records
+and suppress automatic TeX image refresh while v1.7.2 is active. Compact mode
+keeps Docker socket activation. The startup wait for Docker applies in classic
+mode. Keep the overrides in place when restoring host configuration. The pause command records
 the reason, time, and release ID and revokes the prior checkpoint's confirmation.
 Save its output alongside the recovery point ID in the operator's recovery log.
 Complete the database, storage, and release switch together before restarting

@@ -1,4 +1,5 @@
 import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
+import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -248,7 +249,7 @@ export async function installManagerTmpfiles(
 // Keep the legacy restore script out of both deployment and later manager
 // startups. The Runtime and inventory already published by the current driver
 // remain the configuration used by the old application's consumers.
-export async function configureRuntimeRestore(source, units = "/etc/systemd/system") {
+export async function configureRuntimeRestore(source, units = "/etc/systemd/system", values) {
   const advisoryGate = await lstat(join(source, "deploy/scripts/security-advisories.mjs")).catch(absent);
   const gated = advisoryGate?.isFile() === true;
   const managerDropIn = join(units, "latex-renderer-image-manager.service.d");
@@ -262,6 +263,9 @@ export async function configureRuntimeRestore(source, units = "/etc/systemd/syst
       await syncDirectory(dirname(path));
     }
   } else {
+    const compact = runtimeMode(values ?? runtimeEnvironment(
+      await readFile("/etc/latex-renderer/renderer.env", "utf8").catch(absent) ?? "",
+    )) === "compact";
     await writeCompatibilityUnit(units);
     await mkdir(managerDropIn, { recursive: true, mode: 0o755 });
     await mkdir(refreshDropIn, { recursive: true, mode: 0o755 });
@@ -270,11 +274,13 @@ export async function configureRuntimeRestore(source, units = "/etc/systemd/syst
     await writeAtomic(guard, [
       "[Service]",
       "ExecStartPre=",
-      "ExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh",
-      "ExecStartPre=/bin/sh -c 'if test -f deploy/scripts/security-advisories.mjs; then " +
-        "if grep -Fq -- --defer-rebuild deploy/systemd/latex-renderer-image-manager.service 2>/dev/null; " +
-        "then exec /bin/sh deploy/scripts/restore-managed-runtime.sh --cold --defer-rebuild; " +
-        "else exec /bin/sh deploy/scripts/restore-managed-runtime.sh --cold; fi; fi'",
+      ...(compact ? [] : [
+        "ExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh",
+        "ExecStartPre=/bin/sh -c 'if test -f deploy/scripts/security-advisories.mjs; then " +
+          "if grep -Fq -- --defer-rebuild deploy/systemd/latex-renderer-image-manager.service 2>/dev/null; " +
+          "then exec /bin/sh deploy/scripts/restore-managed-runtime.sh --cold --defer-rebuild; " +
+          "else exec /bin/sh deploy/scripts/restore-managed-runtime.sh --cold; fi; fi'",
+      ]),
       "",
     ].join("\n"), 0o644);
     await writeAtomic(refresh, "[Unit]\nConditionPathExists=/opt/latex-renderer/current/deploy/scripts/security-advisories.mjs\n", 0o644);

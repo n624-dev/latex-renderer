@@ -1420,7 +1420,7 @@ it.each(["confirmation", "replacement recovery"])("recovers the original Base of
   expect(blocked.stderr).toContain("Cannot verify advisory applicability and signed CVE requirements for the source Base (LR-UNRELATED)");
 
   images.manifests[sourceDigest] = sourceManifest;
-  sourceBase.RepoDigests.unshift(`${project}@${image("d")}`);
+  sourceBase.RepoDigests = [];
   await writeFile(imagesPath, JSON.stringify(images));
   const recovered = retry();
   expect(recovered.status, recovered.stderr).toBe(0);
@@ -1452,16 +1452,21 @@ it("rejects first publication after the fix expires while the signed checkpoint 
   await expect(readFile(f.envPath)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-it("adopts the published prepared Runtime with its signed evidence after the Base is pruned", async () => {
-  const f = await fixture();
+it.each(["missing", "dangling"] as const)("adopts a published prepared Runtime when its Base is %s", async (baseState) => {
+  const f = await fixture(baseState === "missing" ? "overlay2" : "containerd");
   await publishAvailableFix(f, true);
   const prepared = f.run("--prepare-initial-runtime");
   expect(prepared.status, prepared.stderr).toBe(0);
   expect(f.restoreRuntime("--confirm-initial-image", built).status).toBe(0);
-  const imagesPath = join(f.root, "images.json");
-  const images = JSON.parse(await readFile(imagesPath, "utf8")) as { bases: { Id: string }[] };
-  images.bases = images.bases.filter(({ Id }) => Id !== f.fixedBaseId);
-  await writeFile(imagesPath, JSON.stringify(images));
+  if (baseState === "missing") await writeFile(join(f.root, "unavailable-base"), f.fixedBaseId);
+  else {
+    await pruneIndexAliases(f);
+    const state = JSON.parse(await readFile(f.statePath, "utf8")) as {
+      pendingInitialRuntime: { baseNativeDigests?: string[] };
+    };
+    delete state.pendingInitialRuntime.baseNativeDigests;
+    await writeFile(f.statePath, JSON.stringify(state));
+  }
   await writeFile(join(f.root, "epoch-ms"), String(Date.parse(f.entry.expiresAt) + 1));
   await writeFile(f.envPath, serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(built), 1000));
   const restored = f.restoreRuntime("--cold", "--defer-rebuild");
@@ -1477,6 +1482,7 @@ it("adopts the published prepared Runtime with its signed evidence after the Bas
     securityReplacementWarning: { runtimeImageId: built, message: expect.stringContaining("signed advisory has expired") as string },
   });
   expect(saved).not.toHaveProperty("pendingInitialRuntime");
+  expect(saved.current.baseNativeDigests).toEqual([nativeDigest, knownBase]);
   expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${built}\n`);
 });
 
@@ -1706,7 +1712,9 @@ it("checks a retained containerd native pair with Docker 1.48 without an archive
   const result = f.restoreRuntime();
   expect(result.status, result.stderr).toBe(0);
   expect((await f.state()).current.runtimeImageId).toBe(built);
-  expect(await readFile(join(f.root, "native-image-inspect.log"), "utf8")).toBe(`${project}@${digest}\n`);
+  expect((await readFile(join(f.root, "native-image-inspect.log"), "utf8")).trim().split("\n")).toEqual(
+    expect.arrayContaining([digest]),
+  );
   await expect(readFile(join(f.root, "registry.log"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
@@ -2246,3 +2254,175 @@ it("keeps the working Runtime and retry when a signed fix build returns unrelate
     expect((await f.state()).current).not.toHaveProperty("securityUpdate");
   });
 });
+
+it.each(["prepare", "latest-fix", "recover", "refresh"] as const)(
+  "tries the next signed fix when Runtime validation fails during %s",
+  async (path) => {
+    const f = await fixture();
+    if (path === "recover") {
+      const original = await readFile(join(f.root, "images.json"), "utf8");
+      await publishAvailableFix(f, true);
+      await f.publish();
+      expect(f.run("--prepare-initial-runtime").stdout.trim()).toBe(rebuilt);
+      await writeFile(join(f.root, "images.json"), original);
+    }
+    if (path === "refresh") await configureColdRuntime(f);
+    await publishAvailableFix(f, path !== "latest-fix");
+    const imagesPath = join(f.root, "images.json");
+    const images = JSON.parse(await readFile(imagesPath, "utf8")) as {
+      bases: { Id: string; RepoDigests: string[] }[]; manifests: Record<string, string>;
+    };
+    const alternate = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: knownBase } });
+    const alternateDigest = hash(alternate);
+    const fixed = images.bases.find(({ Id }) => Id === knownBase);
+    if (!fixed) throw new Error("Missing fixed Base");
+    fixed.RepoDigests.push(`${project}@${alternateDigest}`);
+    images.manifests[alternateDigest] = alternate;
+    await writeFile(imagesPath, JSON.stringify(images));
+    const publication = join(f.root, "publication.json");
+    const signed = JSON.parse(await readFile(publication, "utf8")) as { catalog: AdvisoryCatalog };
+    signed.catalog.advisories.push({ ...f.entry, id: "LR-ALTERNATE-FIX", fixedDigest: alternateDigest });
+    signed.catalog.platformDigests = { ...signed.catalog.platformDigests, [alternateDigest]: [knownBase] };
+    await writeFile(publication, JSON.stringify(signed));
+    const [first, second] = path === "latest-fix" ? [digest, alternateDigest] : [digest, alternateDigest].sort();
+    await writeFile(join(f.root, "fail-validation-base"), `${project}@${first}`);
+    if (path === "refresh") {
+      await f.service(async (request) => {
+        const refresh = await operation(request, "refresh");
+        expect(refresh.status, refresh.log).toBe("succeeded");
+        expect(refresh.log).toContain(`Signed fix ${first} could not be prepared`);
+      });
+      expect((await f.state()).current).toMatchObject({ baseDigest: second, runtimeImageId: built });
+    } else {
+      const result = f.run("--prepare-initial-runtime", ...(path === "recover" ? [rebuilt] : []));
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toBe(built);
+      expect(await f.state()).toMatchObject({ pendingInitialRuntime: { baseDigest: second, runtimeImageId: built } });
+    }
+    expect(await readFile(join(f.root, "built-from"), "utf8")).toBe(`${project}@${second}`);
+  },
+);
+
+async function pruneIndexAliases(f: Awaited<ReturnType<typeof fixture>>) {
+  const path = join(f.root, "images.json");
+  const images = JSON.parse(await readFile(path, "utf8")) as {
+    bases: { Id: string; RepoDigests: string[] }[]; manifests: Record<string, string>;
+  };
+  const index = images.bases.find(({ Id }) => Id === digest);
+  if (!index) throw new Error("Missing index Base");
+  index.RepoDigests = [];
+  images.manifests = Object.fromEntries(Object.entries(images.manifests).filter(([id]) => id !== digest));
+  const bytes = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: oldBase } });
+  const replacement = hash(bytes);
+  const old = images.bases.find(({ Id }) => Id === oldBase);
+  if (!old) throw new Error("Missing replacement Base");
+  old.RepoDigests.push(`${project}@${replacement}`);
+  images.manifests[replacement] = bytes;
+  await writeFile(path, JSON.stringify(images));
+  return replacement;
+}
+
+it("refreshes an affected Runtime with a dangling Base despite an unrelated digest advisory", async () => {
+  const f = await fixture("containerd");
+  const replacement = await pruneIndexAliases(f);
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  await writeFile(f.statePath, JSON.stringify({
+    desired: { selector, normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
+    current: { ...current, baseImageId: f.fixedBaseId },
+  }));
+  const unrelated = image("a");
+  await writeFile(join(f.root, "publication.json"), JSON.stringify({
+    commit: "b".repeat(40), catalog: {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt: f.entry.publishedAt,
+      advisories: [
+        { ...f.entry, affected: { digests: [nativeDigest] }, fixedDigest: replacement },
+        { ...f.entry, id: "LR-UNRELATED", affected: { digests: [unrelated] }, fixedDigest: undefined },
+      ],
+      platformDigests: { [nativeDigest ?? ""]: [knownBase], [unrelated]: [image("e")], [replacement]: [oldBase] },
+    },
+  }));
+  await f.service(async (request) => {
+    const refresh = await operation(request, "refresh");
+    expect(refresh.status, refresh.log).toBe("succeeded");
+    expect(refresh.log).toContain("security-update-applied");
+  });
+  expect(await f.state()).toMatchObject({
+    current: { runtimeImageId: rebuilt, baseDigest: replacement, securityUpdate: { cves: f.entry.cves } },
+    previous: { baseDigest: digest, baseNativeDigests: [nativeDigest, knownBase] },
+  });
+});
+
+it.each(["apply", "rollback", "reconcile"] as const)(
+  "uses a dangling saved Base by ID during %s", async (path) => {
+    const f = await fixture("containerd");
+    await installOldFixedRuntime(f);
+    await pruneIndexAliases(f);
+    const saved = await f.state();
+    const dangling = { ...saved.current, baseNativeDigests: undefined };
+    await writeFile(f.statePath, JSON.stringify({
+      ...saved, current: dangling, ...(path === "rollback" ? { previous: dangling } : {}),
+    }));
+    if (path === "reconcile") {
+      const result = f.restoreRuntime();
+      expect(result.status, result.stderr).toBe(0);
+    } else {
+      await f.service(async (request) => {
+        const activated = await operation(request, path, path === "apply" ? { selector, languages } : {});
+        expect(activated.status, activated.log).toBe("succeeded");
+      });
+    }
+    expect((await f.state()).current).toMatchObject({
+      baseDigest: digest, baseNativeDigests: [nativeDigest, knownBase],
+      runtimeImageId: built, securityUpdate: { cves: f.entry.cves },
+    });
+    expect(await readFile(join(f.root, "built-from"), "utf8")).toBe(digest);
+  },
+);
+
+it.each(["confirm", "recover"] as const)(
+  "resolves the original dangling index from local export before first-install %s", async (path) => {
+    const f = await fixture("containerd");
+    expect(f.run("--prepare-initial-runtime").stdout.trim()).toBe(built);
+    const replacement = await pruneIndexAliases(f);
+    await rm(join(f.root, "base.tar"));
+    const publishedAt = new Date(Date.parse(f.entry.publishedAt) + 1000).toISOString();
+    const fix = {
+      ...f.entry, publishedAt, fixedDigest: replacement,
+      affected: { snapshotRange: { from: "2026-11-01", through: "2026-11-30" } },
+    };
+    const publication = join(f.root, "publication.json");
+    const catalog = {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt,
+      advisories: [fix], platformDigests: { [replacement]: [oldBase] },
+    };
+    await writeFile(publication, JSON.stringify({ commit: "b".repeat(40), catalog }));
+    const prepared = f.run("--prepare-initial-runtime", built);
+    expect(prepared.status, prepared.stderr).toBe(0);
+    expect(prepared.stdout.trim()).toBe(rebuilt);
+    const unrelated = image("e");
+    const newer = new Date(Date.parse(publishedAt) + 1000).toISOString();
+    await writeFile(publication, JSON.stringify({
+      commit: "d".repeat(40), catalog: {
+        ...catalog, publishedAt: newer,
+        advisories: [fix, {
+          id: "LR-UNRELATED", cves: ["CVE-2026-23456"], publishedAt: newer, expiresAt: f.entry.expiresAt,
+          affected: { digests: [unrelated] },
+        }],
+        platformDigests: { ...catalog.platformDigests, [unrelated]: [image("a")] },
+      },
+    }));
+    const retry = () => path === "confirm" ? f.restoreRuntime("--confirm-initial-image", rebuilt) :
+      f.run("--prepare-initial-runtime", rebuilt);
+    const unresolved = retry();
+    expect(unresolved.status).not.toBe(0);
+    expect(unresolved.stderr).toContain("signed CVE requirements for the source Base");
+    await f.exportBase();
+    const result = retry();
+    expect(result.status, result.stderr).toBe(0);
+    expect(await f.state()).toMatchObject({
+      pendingInitialRuntime: { runtimeImageId: rebuilt, initialReplacementSource: {
+        imageId: digest, digest, nativeDigests: [nativeDigest, knownBase], securityUpdate: { cves: f.entry.cves },
+      } },
+    });
+  },
+);
