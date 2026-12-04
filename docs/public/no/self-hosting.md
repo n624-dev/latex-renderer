@@ -176,20 +176,20 @@ Vertsspesifikke innstillinger og hemmeligheter oppbevares utenfor applikasjonen 
 
 ## Manuell installasjon fra tar-arkiv og eldre versjoner {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Med APT og `sudo n624-latex server setup` utfører eller beskriver veiviseren utpakking, klargjøring av vert og registrering av eier. Åpne de følgende avsnittene hvis du ruller ut `v1.7.1` manuelt eller trenger å kontrollere tilgangsgrensene eller endre autentisering.
+Med APT og `sudo n624-latex server setup` utfører eller beskriver veiviseren utpakking, klargjøring av vert og registrering av eier. Åpne de følgende avsnittene hvis du ruller ut `v1.7.2` manuelt eller trenger å kontrollere tilgangsgrensene eller endre autentisering.
 
-> [!DETAILS] Last ned, verifiser, rull ut og registrer eier med v1.7.1
+> [!DETAILS] Last ned, verifiser, rull ut og registrer eier med v1.7.2
 >
-> Bruk den stabile versjonen [v1.7.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.1), arkivet `latex-renderer-server-1.7.1.tar.gz`, ved ny manuell installasjon. Tagg og filer er uforanderlige etter publisering. Direkte utrulling fra utviklingsgrenen `main` og lokal `docker build` for TeX er ikke støttede driftsmetoder.
+> Bruk den stabile versjonen [v1.7.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.2), arkivet `latex-renderer-server-1.7.2.tar.gz`, ved ny manuell installasjon. Tagg og filer er uforanderlige etter publisering. Direkte utrulling fra utviklingsgrenen `main` og lokal `docker build` for TeX er ikke støttede driftsmetoder.
 >
-> ### Last ned og verifiser v1.7.1 {#v1-6-9をダウンロードして検証}
+> ### Last ned og verifiser v1.7.2 {#v1-6-9をダウンロードして検証}
 >
 > Klargjør `curl`, `jq`, `tar`, `sha256sum` og GitHub CLI med støtte for `gh attestation verify`. Node.js og Corepack installeres senere under klargjøringen av verten.
 >
 > Kjør følgende som vanlig bruker i samme Bash-økt. Både SHA-256 fra GitHub Releases og opphavssignaturen fra GitHub Actions verifiseres. Opphavsdata fra det offentlige API-et sendes til `gh` uten GitHub-konto eller token. Ved feil blir `bundle_root` stående uten verdi. Rett årsaken og prøv på nytt.
 >
 > ```bash
-> version=1.7.1
+> version=1.7.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

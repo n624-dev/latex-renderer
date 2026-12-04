@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`、`get` 和 `jobs`** 可用 `--cursor` 获取下一页。
 - **`delete`** 将项目从列表中隐藏，已有作业不会被立即彻底删除。
 
+### 项目最终版本 {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[项目最终版本](/zh-CN/docs/projects/#project-final-version)
+
 ## 作业操作 {#ジョブ操作}
 
 ```sh

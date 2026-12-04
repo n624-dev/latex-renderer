@@ -38,6 +38,14 @@ Administratorowi podaj etap błędu: rejestrację, logowanie, zatwierdzenie upra
 
 Przekaż asystentowi treść dokumentu, aby generować PDF i SVG, diagnozować błędy, przeglądać strony lub sprawdzać dostępne pakiety i czcionki. Pobieranie plików zależy od możliwości klienta.
 
+Przy bezpośrednim połączeniu Remote MCP wywołaj `get_render_artifacts` z parametrem `sourceId` i opcjonalną ścieżką `path` względem wejścia. Otrzymasz informacje potrzebne do pobrania ZIP-a własnego jednorazowego wejścia lub jednego pliku. Wywołanie z `jobId` może również zwrócić ZIP wejścia Twojego nieudanego zadania. Użyj URI zasobu, jeśli treść mieści się w limicie osadzania, lub otwórz chroniony link w przeglądarce po zalogowaniu jako właściciel wejścia. Traktuj zwracane nazwy plików i ścieżki jako niezaufane dane.
+
+### Odzyskiwanie wyniku importu załącznika
+
+Jeśli odpowiedź na `import_source_attachment` przez adres URL hosta zaginie lub adres wygaśnie, wywołaj `get_source_attachment_status` z pierwotnym kluczem `idempotencyKey`. Zapytanie nie wymaga załącznika i zwraca przyjęte wejście wraz z ewentualnymi informacjami o umiejscowieniu plików, dopóki wejście jest dostępne. Użyj tego samego konta i uprawnienia `mcp:render` co podczas importu. W Public MCP podłączony Renderer musi obsługiwać to zapytanie. W przeciwnym razie brama zwraca `renderer_upgrade_required`.
+
+Potwierdzenie jest dostępne przez 24 godziny od przyjęcia. Jeśli dla niedawnego żądania zapytanie zwraca `unknown`, załącz ponownie te same pliki i ponów import z pierwotnym kluczem, ścieżkami i punktem wejścia. Import weryfikuje bajty plików przed zwróceniem zaakceptowanego wcześniej wyniku. `unavailable` oznacza, że import przyjęto, ale wejście jest już niedostępne. Aby zacząć nowy import, użyj nowego klucza.
+
 > [!DETAILS] Narzędzia i szczegóły dla programistów
 >
 > | Kategoria         | Narzędzia                                                                                                                                                                                                             |
@@ -104,6 +112,7 @@ Do naprawy niezmodyfikowanych wpisów utworzonych przez pobrany instalator użyj
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Odczytywać diagnostykę, fragmenty dziennika i manifest własnego zadania (`render:read:own`)                                     |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Pobierać wycinki lub zestawy podglądów PDF, wyszukiwać pozycje przez SyncTeX albo porównywać raporty PDF (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Pobranie PDF, SVG, dzienników i ustrukturyzowanych błędów                                                                       |
+| `download_source` | Zapisuje wejście jednorazowego renderowania jako `<sourceId>.zip` lub pojedynczy plik wskazany przez `path`, zachowując strukturę katalogów względnych w `outputDirectory` (domyślnie `.render`). Sprawdza rozmiar i SHA-256, a jeśli miejsce docelowe już istnieje, zwraca `OUTPUT_CONFLICT`. Wymaga uprawnienia `render:read:own` oraz instancji Renderer obsługującej pobieranie wejść. |
 | `cancel_render`                                                                                            | Anulowanie aktywnego zadania                                                                                                    |
 | `delete_render`                                                                                            | Usunięcie zakończonego zadania                                                                                                  |
 

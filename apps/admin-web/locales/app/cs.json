@@ -110,6 +110,7 @@
   "previousRuntimeDigest": "Předchozí Runtime: {digest}",
   "project": "Projekt",
   "projectDetails": "Podrobnosti projektu",
+  "projectFinalVersionGuide": "Návod k finální verzi projektu",
   "projects": "Projekty",
   "queued": "Ve frontě",
   "recentConversions": "Nedávné převody",

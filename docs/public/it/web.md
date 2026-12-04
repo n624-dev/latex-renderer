@@ -49,6 +49,10 @@ All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre 
 - In **[Progetti](/app/projects/)** trovi documenti e revisioni salvati. Per convertire sorgenti precedenti, apri la revisione e fai clic su **Converti di nuovo**.
 - Nell’**[Ambiente di rendering](/app/environment/)** puoi cercare i pacchetti LaTeX e i caratteri disponibili sul server.
 
+## Scaricare una sorgente {#source-downloads}
+
+Accedi come proprietario della sorgente. Apri i dettagli della sorgente dal risultato di un lavoro singolo oppure visita `/app/sources/<sourceId>/` se conosci l’ID. La pagina mostra la disponibilità e consente di scaricare lo ZIP originale o un singolo file finché la sorgente è idonea e conservata.
+
 ## Informazioni pubbliche e private {#公開される情報}
 
 - **Pagine con accesso.** Accedi all’applicazione web (`/app/`) per consultare i documenti e le conversioni nella cronologia o nei risultati. L’area di amministrazione (`/admin/`) è riservata ad amministratori e proprietari. Consulta [Sicurezza di account e documenti](/it/docs/security/).

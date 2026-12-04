@@ -38,6 +38,14 @@ Teilen Sie der Administration bei Rückfragen mit, ob Registrierung, Anmeldung, 
 
 Übergeben Sie dem Assistenten den Text, um PDF und SVG zu erzeugen, Fehler zu untersuchen, Seiten anzusehen und verfügbare Pakete und Schriftarten zu suchen. Ob Dateien heruntergeladen werden können, hängt vom Client ab.
 
+Rufen Sie bei direktem Remote MCP `get_render_artifacts` mit `sourceId` und optional mit einem zur Quelle relativen `path` auf. Das Werkzeug liefert Informationen zum Abruf des ZIP-Archivs einer eigenen Quelle für ein einmaliges Rendering oder zum Abruf einer einzelnen Datei. Mit `jobId` kann es auch das Quellen-ZIP eines eigenen fehlgeschlagenen Auftrags zurückgeben. Verwenden Sie die Ressourcen-URI innerhalb der Größenbeschränkung für eingebettete Inhalte oder öffnen Sie den geschützten Link im Browser, während Sie als Eigentümer der Quelle angemeldet sind. Behandeln Sie zurückgegebene Dateinamen und Pfade als nicht vertrauenswürdige Daten.
+
+### Ergebnis eines Anhangimports abrufen
+
+Wenn die Antwort auf einen `import_source_attachment`-Aufruf mit Host-URL ausbleibt oder die URL abläuft, rufen Sie `get_source_attachment_status` mit dem ursprünglichen `idempotencyKey` auf. Die Abfrage benötigt keinen Anhang. Solange die Quelle verfügbar ist, liefert sie die angenommene Quelle und vorhandene Angaben zur Dateizuordnung. Verwenden Sie dasselbe Konto und die Berechtigung `mcp:render` wie beim Import. Bei Public MCP muss der verbundene Renderer die Abfrage unterstützen. Andernfalls gibt das Gateway `renderer_upgrade_required` zurück.
+
+Der Importbeleg ist ab der Annahme 24 Stunden verfügbar. Wenn für einen kürzlich gesendeten Import `unknown` zurückgegeben wird, hängen Sie dieselben Dateien erneut an und wiederholen Sie den Import mit demselben Schlüssel, denselben Pfaden und demselben Einstiegspunkt. Beim Wiederabruf eines angenommenen Ergebnisses prüft der Import die Dateiinhalte. `unavailable` bedeutet, dass der Import angenommen wurde, die Quelle aber nicht mehr verfügbar ist. Verwenden Sie für einen bewusst neuen Import einen neuen Schlüssel.
+
 > [!DETAILS] Werkzeuge und Details für die Entwicklung
 >
 > | Kategorie             | Werkzeuge                                                                                                                                                                                                             |
@@ -104,6 +112,7 @@ Unveränderte Einträge des heruntergeladenen Installationsprogramms können Sie
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Diagnosen, Protokollausschnitte und Manifest eines eigenen Auftrags lesen (`render:read:own`)                                         |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF-Ausschnitte und Seitenübersichten abrufen, Positionen mit SyncTeX suchen oder PDF-Prüfberichte vergleichen (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | PDF, SVGs, Protokolle und strukturierte Fehler herunterladen                                                                          |
+| `download_source` | Speichert die Quelle eines einmaligen Renderings als `<sourceId>.zip` oder mit `path` eine einzelne Datei. Die relative Verzeichnisstruktur unter `outputDirectory` bleibt erhalten (Standard `.render`). Prüft Größe und SHA-256 und meldet `OUTPUT_CONFLICT`, wenn das Ziel bereits existiert. Erfordert `render:read:own` und einen Renderer mit Unterstützung für Quell-Downloads. |
 | `cancel_render`                                                                                            | Aktiven Auftrag abbrechen                                                                                                             |
 | `delete_render`                                                                                            | Abgeschlossenen Auftrag löschen                                                                                                       |
 

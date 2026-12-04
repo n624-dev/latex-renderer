@@ -38,6 +38,14 @@ Yöneticiye başvururken sorunun kayıt, giriş, yetkilendirme, araç keşfi vey
 
 PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir paketlerle yazı tiplerini aramak için asistana metni gönderin. Dosya indirme istemcinin özelliklerine bağlıdır.
 
+Doğrudan Remote MCP bağlantısında `get_render_artifacts` aracını `sourceId` ve isteğe bağlı olarak kaynağa göreli `path` ile çağırın. Size ait tek seferlik bir kaynağın ZIP arşivini veya tek bir dosyasını almak için gereken bilgileri edinirsiniz. `jobId` ile çağırarak size ait başarısız bir işin kaynak ZIP arşivini de alabilirsiniz. İçerik satır içi kaynak sınırına sığıyorsa kaynak URI’sini kullanın veya tarayıcıda kaynak sahibi olarak oturum açıp korumalı bağlantıyı açın. Dönen dosya adlarını ve yolları güvenilmeyen veri olarak ele alın.
+
+### Ek içe aktarma sonucunu alma
+
+Barındırma URL’siyle yapılan `import_source_attachment` isteğinin yanıtı kaybolursa veya URL’nin süresi dolarsa ilk `idempotencyKey` ile `get_source_attachment_status` aracını çağırın. Sorgu ek dosya gerektirmez ve kaynak kullanılabilir olduğu sürece kabul edilen kaynağı ve varsa dosyaların yerleşim kayıtlarını döndürür. İçe aktarmadakiyle aynı hesabı ve `mcp:render` yetkisini kullanın. Public MCP’de bağlı Renderer sorguyu desteklemelidir. Aksi hâlde ağ geçidi `renderer_upgrade_required` döndürür.
+
+Alındı kaydı, istek kabul edildikten sonra 24 saat boyunca erişilebilir. Yakın zamanda gönderdiğiniz bir istek için `unknown` dönüyorsa aynı dosyaları yeniden ekleyin ve ilk anahtar, yollar ve giriş noktasıyla tekrar deneyin. İçe aktarma, önceki sonucu döndürmeden önce dosyaların baytlarını doğrular. `unavailable`, isteğin kabul edildiğini ancak kaynağın artık kullanılamadığını gösterir. Yeni bir içe aktarma başlatmak için yeni bir anahtar kullanın.
+
 > [!DETAILS] Geliştiriciler için araçlar ve ayrıntılar
 >
 > | Kategori         | Araçlar                                                                                                                                                                                                               |
@@ -104,6 +112,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Anahtarın sahibi olduğu işin tanılarını, günlük aralıklarını ve manifestosunu okuma (`render:read:own`)                         |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF önizlemelerini kırpma veya gruplama, SyncTeX ile konum arama veya inceleme raporlarını karşılaştırma (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | PDF, SVG, günlük ve yapılandırılmış hataları indirme                                                                            |
+| `download_source` | Tek seferlik render kaynağını `<sourceId>.zip` olarak ya da `path` ile belirtilen tek dosyayı kaydeder. `outputDirectory` (varsayılan `.render`) altında göreli dizin yapısını korur. Boyutu ve SHA-256’yı doğrular, hedef zaten varsa `OUTPUT_CONFLICT` döndürür. `render:read:own` yetkisi ve kaynak indirmelerini destekleyen bir Renderer gerekir. |
 | `cancel_render`                                                                                            | Etkin işi iptal etme                                                                                                            |
 | `delete_render`                                                                                            | Tamamlanmış işi silme                                                                                                           |
 

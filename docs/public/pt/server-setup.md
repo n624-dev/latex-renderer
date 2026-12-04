@@ -70,6 +70,10 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 
 A saída é JSON. Os códigos de saída são 0 para sucesso, 2 para entrada ou aprovação inválida, 3 para autenticação ou permissões, 4 para falha e 5 quando é necessária recuperação. Após uma interrupção, consulte `server config status` e use `server config recover` se necessário. Prepare o proprietário com `server auth prepare-owner` antes de mudar de método. Forneça segredos pela entrada padrão ou por arquivos privados. [Primeira instalação, entradas privadas e referência JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
+### Retenção de resultados e fontes {#render-retention-controls}
+
+Em [Sistema na administração](/admin/system/), confira os valores atuais e visualize o impacto das mudanças. Também é possível usar `n624-latex admin system config preview <key> [value]`. Configure separadamente a retenção dos resultados avulsos, dos resultados de projetos e das fontes avulsas. Cada novo trabalho registra esses valores na admissão. As prévias de rascunhos também registram as configurações de retenção no momento da aceitação. A prévia de alterações na administração informa que nenhum item existente será alterado, incluindo as prévias de rascunhos e o histórico de trabalhos. Na limpeza de registros antigos sem valor registrado, vale o padrão do host. Consulte a [retenção dos resultados e a proteção dos downloads](/pt/docs/api/#render-retention).
+
 ### Versões anteriores e instalações manuais {#旧版-手動配置の場合}
 
 > [!DETAILS] Executar server-setup.mjs diretamente

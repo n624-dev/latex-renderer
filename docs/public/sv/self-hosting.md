@@ -176,20 +176,20 @@ Värdspecifika inställningar och hemligheter lagras utanför applikationen och 
 
 ## Manuell installation från tar-arkiv och tidigare versioner {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Med APT och `sudo n624-latex server setup` utför eller beskriver guiden uppackning, värdförberedelser och registrering av ägaren. Öppna följande avsnitt om du driftsätter `v1.7.1` manuellt eller behöver kontrollera åtkomstgränser eller byte av autentisering.
+Med APT och `sudo n624-latex server setup` utför eller beskriver guiden uppackning, värdförberedelser och registrering av ägaren. Öppna följande avsnitt om du driftsätter `v1.7.2` manuellt eller behöver kontrollera åtkomstgränser eller byte av autentisering.
 
-> [!DETAILS] Hämta, verifiera, driftsätt och registrera ägare med v1.7.1
+> [!DETAILS] Hämta, verifiera, driftsätt och registrera ägare med v1.7.2
 >
-> För ny manuell installation används den stabila versionen [v1.7.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.1), arkivet `latex-renderer-server-1.7.1.tar.gz`. Taggen och filerna är oföränderliga efter publicering. Direkt driftsättning från utvecklingsgrenen `main` och lokal `docker build` för TeX ingår inte i stödd drift.
+> För ny manuell installation används den stabila versionen [v1.7.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.2), arkivet `latex-renderer-server-1.7.2.tar.gz`. Taggen och filerna är oföränderliga efter publicering. Direkt driftsättning från utvecklingsgrenen `main` och lokal `docker build` för TeX ingår inte i stödd drift.
 >
-> ### Hämta och verifiera v1.7.1 {#v1-6-9をダウンロードして検証}
+> ### Hämta och verifiera v1.7.2 {#v1-6-9をダウンロードして検証}
 >
 > Förbered `curl`, `jq`, `tar`, `sha256sum` och ett GitHub CLI som stöder `gh attestation verify`. Node.js och Corepack installeras senare vid förberedelse av värden.
 >
 > Kör följande som vanlig användare i samma Bash-session. Både SHA-256 från GitHub Releases och GitHub Actions härkomstsignatur verifieras. Härkomstdata förs från det publika API:t till `gh` utan GitHub-konto eller token. Om ett steg misslyckas förblir `bundle_root` osatt. Åtgärda orsaken och försök igen.
 >
 > ```bash
-> version=1.7.1
+> version=1.7.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

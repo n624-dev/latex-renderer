@@ -40,6 +40,8 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | 预约输入包或复用同一用户的已有 ZIP |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | 上传并验证输入 ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 下载为单次渲染创建的源文件的原始 ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | 使用 `path` 按原始字节下载单个文件 |
 | `POST` | `/api/v1/render-tickets` | 从已有输入创建作业、重试 SVG，或预约旧版单作业上传 |
 | `POST` | `/api/v1/job-tickets/{jobId}` | 为自有作业重新签发 `jobTicket` |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | 在旧版单作业流程中直接上传 ZIP |
@@ -60,6 +62,16 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 > - **维护模式限制**
 >   - `reject-new-jobs`：可查看、重命名和删除项目，保存版本并准备输入。不能创建新作业。
 >   - `read-only` 或 `lockdown`：禁止修改项目，也禁止预约、上传、修订输入和创建引用。已预约的上传也会在发布前再次检查维护模式，若不再允许，则不会标记为完成。
+
+## 下载为单次渲染创建的源文件 {#単発sourceのダウンロード}
+
+使用具有 `render:read:own` 权限的渲染 API 密钥，并提供源文件 ID。该 ID 可从源文件预留、作业状态或直连 Remote MCP 的 `create_source` 结果（`source.id`）中获取。只要源文件仍被保留，便可下载自己拥有的、已就绪且符合单次渲染下载条件的源文件，即使尚未创建作业或作业已失败。系统会在创建时记录下载资格。编辑或保存项目时创建的源文件需通过项目 API 获取。
+
+`create_source` 优先复用可下载的匹配源文件。如果只有来源不明的旧源文件，并且存储配额允许，工具会保存一个可下载的副本。如果副本会超出所有者的存储配额，工具会返回旧源文件，并将可选字段 `source.downloadUnavailableReason` 设为 `"legacy_origin"`。该 ID 仍可用于渲染，但两个单次渲染下载接口都会对该 ID 返回 `404 SOURCE_NOT_FOUND`。
+
+下载单个文件时，将文件在 ZIP 中的完整相对路径进行 URL 编码后作为查询参数 `path` 的值，并保留原始拼写和大小写。两个接口均以附件形式返回内容，并提供 SHA-256 `Content-Digest`、带引号的十六进制 SHA-256 `ETag`，以及以字节为单位的 `X-Source-Download-Size`。下载的 ZIP 可以重新上传。
+
+源文件不存在、无权访问或指定文件缺失时返回 `404`。`409 SOURCE_NOT_READY` 表示上传尚未完成。`410` 通过 `SOURCE_EXPIRED`、`SOURCE_DELETED` 和 `SOURCE_ARCHIVE_UNAVAILABLE` 分别表示已过期、已删除和归档缺失或未通过完整性验证。`429 SOURCE_DOWNLOAD_LIMIT` 表示所有者或服务的并行下载数已达上限。请在一次传输结束后重试。
 
 ## 创建作业 {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Idempotency-Key: <16–200 characters>
 
 > [!DETAILS] 输入保留期与 Idempotency-Key
 >
-> - **孤立输入与引用保护。** 就绪输入若未被任何有效项目版本或作业引用，将在默认 1 小时后清理。已结束的作业也算引用，但 `deleted` 和 `expired` 除外。管理员可将 `source_orphan_retention_minutes` 设为 5 分钟到 24 小时。只要仍有有效引用，超过孤立期限的输入仍可保留和复用。最后一个引用消失时，若已过期，就不可再使用并进入清理范围。引用不会让上传中或删除中的输入重新变为就绪。
-> - **`expiresAt` 的含义。** 上传前表示未完成预约的过期时间（10 分钟），就绪后表示无引用时的孤立期限。Web、HTTP API 和 MCP 使用相同规则。MCP 的 `sourceRef` 最长 15 分钟，不会延长输入本身的保留期。
+> - **孤立输入与引用保护。**以原始过期时间（默认 1 小时，可通过 `source_orphan_retention_minutes` 设为 5 分钟到 24 小时）和渲染保留期限中的较晚者为准。受理单次渲染作业时会记录输入的保留时长（默认 7 天）。后续使用同一输入的单次渲染作业可以延长保留期限。已保存的项目版本、草稿输入和未记录输入保留策略的旧版作业可以让输入在期限过后仍可复用。最后一个此类引用消失时，如果已过期，输入就无法使用，并会进入清理范围。引用不会让上传中或删除中的输入重新变为就绪。
+> - **`expiresAt` 的含义。**`uploadRequired` 为 `true` 时，输入票据返回上传预约的过期时间（10 分钟）。输入就绪后，票据返回上文所述的有效期限。[Web 应用的输入页面](/zh-CN/docs/web/#source-downloads)在下载元数据中使用相同的期限。如果引用使输入仍可复用，或输入无法下载，则下载元数据中的 `expiresAt` 为 `null`。MCP 的 `sourceRef` 最长有效 15 分钟，不会延长输入的保留期。
+> - 源文件是否可下载取决于其创建方式。如果能确认旧源文件是为单次渲染创建的，也可以下载。来源不明的旧源文件仍可能用于渲染。项目修订的输入文件通过项目下载接口获取。
 > - **`Idempotency-Key` 的处理。** 复用相同 ZIP 时，该键自受理起保留 24 小时，重发不会续期。有效期内用同一键提交不同内容返回 `409`；原输入过期返回 `410`，已删除返回 `404`，仍在上传返回 `409`。24 小时后可复用该键，无需等待定期清理，也不会恢复原输入。
 
 ### 提前获取 PDF 与重试 SVG {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | 已取消 | 必要时创建新作业 |
 | `deleting` / `deleted` / `expired` | 删除中、已删除或已过期 | 必要时重新创建 |
 
-**输出保留期与下载保护**
+### 输出保留期与下载保护 {#render-retention}
+
 新作业的产物从 PDF 发布时间起计算保留期限，单次渲染默认保留 7 天，项目修订渲染默认保留 30 天。未记录发布时间时以完成时间或最后更新时间为准。到期后，即使磁盘文件仍待清理，也不能开始新下载。Web、API、渲染器和 Remote MCP 均遵循此规则。在过期前开始的下载、ZIP 获取和 MCP 读取仅在传输期间自动续订防删除保护，完成或断开后释放。异常退出时，保护自上次续订起 5 分钟后到期。如果续订失败，传输中止，不会恢复已过期的输出。
+
+每个新任务在受理时记录保留设置。更改适用于新任务。[项目最终版本](/zh-CN/docs/projects/#project-final-version)会无限期保留所选 PDF 和已发布的 SVG。取消或更换最终版本后，原任务恢复原来的到期时间，该时间可能已经过去。请参阅[管理端的保留设置](/zh-CN/docs/server-setup/#render-retention-controls)。
 
 ## 常见错误 {#共通エラー}
 

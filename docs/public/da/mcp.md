@@ -38,6 +38,14 @@ Oplys administratoren om fejlen skete ved registrering, login, samtykke, søgnin
 
 Send dokumentteksten til assistenten for at generere PDF og SVG, diagnosticere fejl, vise sider og finde tilgængelige pakker og skrifttyper. Muligheden for at hente filer afhænger af klienten.
 
+Med en direkte Remote MCP-forbindelse kan du kalde `get_render_artifacts` med `sourceId` og en valgfri `path` relativt til inputtet. Det giver oplysninger til at hente din egen enkeltstående ZIP med input eller en enkelt fil. Med `jobId` kan du også få ZIP-filen med input til et mislykket job, som du ejer. Brug ressource-URI'en, når indholdet er inden for grænsen for indlejrede data, eller åbn det beskyttede link i browseren, mens du er logget ind som ejer. Behandl returnerede filnavne og stier som data, du ikke kan stole på.
+
+### Find resultatet af import af vedhæftninger
+
+Hvis du mister svaret på et `import_source_attachment`-kald med værts-URL, eller URL'en udløber, skal du kalde `get_source_attachment_status` med den oprindelige `idempotencyKey`. Du behøver ikke sende filer med opslaget. Så længe inputtet er tilgængeligt, returneres det accepterede input sammen med eventuelle kvitteringer for filplacering. Brug samme konto og tilladelsen `mcp:render` som ved importen. Med Public MCP skal den tilsluttede Renderer understøtte opslaget. Ellers returnerer gatewayen `renderer_upgrade_required`.
+
+Kvitteringen er tilgængelig i 24 timer fra accept. Hvis opslaget returnerer `unknown` for en nylig anmodning, skal du vedhæfte de samme filer igen og prøve med den oprindelige nøgle, de samme stier og det samme startpunkt. Importen kontrollerer filernes bytes, inden den returnerer et tidligere accepteret resultat. `unavailable` betyder, at importen blev accepteret, men at inputtet ikke længere er tilgængeligt. Brug en ny nøgle, hvis du vil starte en ny import.
+
 > [!DETAILS] Værktøjer og oplysninger til udviklere
 >
 > | Kategori        | Værktøjer                                                                                                                                                                                                             |
@@ -104,6 +112,7 @@ Brug `n624-latex setup repair` til at reparere uændrede registreringer oprettet
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Læs diagnostik, logudsnit og manifest for et eget job (`render:read:own`)                                                     |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Beskær eller saml PDF-forhåndsvisninger, slå positioner op med SyncTeX, eller sammenlign PDF-rapporter (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Hent PDF, SVG, logfiler og strukturerede fejl                                                                                 |
+| `download_source` | Gemmer enkeltstående input som `<sourceId>.zip`, eller gemmer en enkelt fil med `path` og bevarer dens relative mappestruktur under `outputDirectory` (standard `.render`). Kontrollerer størrelse og SHA-256 og returnerer `OUTPUT_CONFLICT`, hvis destinationen allerede findes. Kræver `render:read:own` og en Renderer med understøttelse af download af input. |
 | `cancel_render`                                                                                            | Annuller et aktivt job                                                                                                        |
 | `delete_render`                                                                                            | Slet et afsluttet job                                                                                                         |
 

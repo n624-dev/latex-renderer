@@ -176,20 +176,20 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 
 ## 手动及旧版部署（tarball 安装） {#手動配置-旧版向けの構築手順-tarball-導入}
 
-通过 APT 软件包和 `sudo n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.7.1` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
+通过 APT 软件包和 `sudo n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.7.2` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
 
-> [!DETAILS] 手动下载、验证和部署 v1.7.1 并注册所有者
+> [!DETAILS] 手动下载、验证和部署 v1.7.2 并注册所有者
 >
-> 新的手动安装使用正式版 [v1.7.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.1)（`latex-renderer-server-1.7.1.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
+> 新的手动安装使用正式版 [v1.7.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.7.2)（`latex-renderer-server-1.7.2.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
 >
-> ### 下载并验证 v1.7.1 {#v1-6-9をダウンロードして検証}
+> ### 下载并验证 v1.7.2 {#v1-6-9をダウンロードして検証}
 >
 > 准备 `curl`、`jq`、`tar`、`sha256sum` 及支持 `gh attestation verify` 的 GitHub CLI。服务器所用的 Node.js 和 Corepack 将在下文准备主机时安装。
 >
 > 以普通用户在同一 Bash 会话中执行以下命令。它们会验证 GitHub Releases 的 SHA-256 和 GitHub Actions 的构建来源证明。通过公开 API 将证明数据传入 `gh`，无需 GitHub 登录或令牌。任一步骤失败时，`bundle_root` 不会被设置，请排除原因后重试。
 >
 > ```bash
-> version=1.7.1
+> version=1.7.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version.tar.gz"
 > unset bundle_root

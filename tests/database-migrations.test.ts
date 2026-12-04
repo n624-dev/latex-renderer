@@ -211,7 +211,7 @@ it.each([42, 43])("upgrades schema %s without changing Source reuse or Job reten
     const versions = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
     expect(versions.slice(0, prior.length)).toEqual(prior);
     expect(versions.slice(prior.length).map(({ version }) => version))
-      .toEqual(previous === 42 ? [43, 44] : [44]);
+      .toEqual(previous === 42 ? [43, 44, 45] : [44, 45]);
     expect(db.raw.prepare("SELECT final_selection_revision FROM projects WHERE id='project_legacy'").get())
       .toEqual({ final_selection_revision: null });
     expect(db.raw.prepare("SELECT project_id FROM project_final_versions").all()).toEqual([]);
@@ -1417,6 +1417,43 @@ describe("numbered SQL application lifecycle", () => {
       vi.unstubAllEnvs();
       database.close();
     }
+  });
+
+  it("repairs shortened render deadlines when upgrading from schema 44", () => {
+    using db = new DatabaseSync(":memory:");
+    for (const sql of numberedSql.slice(0, 44)) db.exec(sql);
+    insertUser(db, "source_owner", null, "source-owner@example.test");
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const originalExpiry = "2026-01-02T00:00:00.000Z";
+    const laterExpiry = "2026-01-03T00:00:00.000Z";
+    const insert = db.prepare(`
+      INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,
+        updated_at,expires_at,render_retained_until)
+      VALUES (?,'source_owner',1,printf('%064d',0),?,'ready',?,?,?,?)
+    `);
+    insert.run(
+      "shortened", "shortened.zip", timestamp, timestamp, originalExpiry,
+      "2026-01-01T01:00:00.000Z",
+    );
+    insert.run("extended", "extended.zip", timestamp, timestamp, originalExpiry, laterExpiry);
+    insert.run("unused", "unused.zip", timestamp, timestamp, originalExpiry, null);
+
+    const sources = db.prepare(
+      "SELECT id, expires_at, render_retained_until FROM sources ORDER BY id",
+    );
+    applyDatabaseMigrations(db);
+    const repaired = sources.all();
+    expect(repaired).toEqual([
+      { id: "extended", expires_at: originalExpiry, render_retained_until: laterExpiry },
+      { id: "shortened", expires_at: originalExpiry, render_retained_until: originalExpiry },
+      { id: "unused", expires_at: originalExpiry, render_retained_until: null },
+    ]);
+    const marker = db.prepare("SELECT applied_at FROM schema_migrations WHERE version=45");
+    const applied = marker.get();
+    expect(applied?.applied_at).toEqual(expect.any(String));
+    applyDatabaseMigrations(db);
+    expect(sources.all()).toEqual(repaired);
+    expect(marker.get()).toEqual(applied);
   });
 
   it("backfills schema 040 through the production deploy command using renderer.env", () => {

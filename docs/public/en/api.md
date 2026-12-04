@@ -176,8 +176,9 @@ Send the ZIP with `PUT` to the returned `uploadUrl` (`/api/v1/jobs/{jobId}/sourc
 
 > [!DETAILS] Source retention and Idempotency-Key behavior
 >
-> - **Orphaned and referenced sources.** A ready source with no referencing job (including finished jobs, excluding `deleted` and `expired`) or active project revision is cleaned up after 1 hour by default. Administrators can set `source_orphan_retention_minutes` from 5 minutes to 24 hours. While a job or revision references the source, it remains available for reuse beyond this orphan deadline. If the deadline has passed when the final reference disappears, the source becomes unavailable and eligible for cleanup. References cannot return an uploading or deleting source to ready status.
-> - **`expiresAt`.** Before upload, this is the incomplete reservation’s 10-minute deadline. Once ready, it is the deadline that applies if the source is unreferenced. The web app, HTTP API, and MCP use the same rule. An MCP `sourceRef` lasts at most 15 minutes and does not extend the source’s retention.
+> - **Source retention.** The effective deadline is the later of the original expiry (1 hour by default, configurable from 5 minutes to 24 hours via `source_orphan_retention_minutes`) and any render-retention deadline. Each one-off Job records a Source retention period at admission (7 days by default). A later one-off Job can extend the deadline for a shared Source. Saved Project revisions, Draft inputs, and legacy Jobs without a Source retention policy can keep a Source reusable beyond that deadline. Active Jobs also block cleanup. A finished one-off Job with its own Source retention policy can outlive its input.
+> - **`expiresAt`.** Source tickets report the 10-minute upload reservation deadline when `uploadRequired` is true and the effective Source deadline when the Source is ready. Download metadata for the [Web Source page](/en/docs/web/#source-downloads) uses the same effective deadline and returns `null` when references keep the Source reusable or it is unavailable for download. An MCP `sourceRef` lasts at most 15 minutes and does not extend Source retention.
+> - One-off download eligibility depends on how the Source was created. Older Sources whose one-off origin could be established also qualify. A legacy Source of unknown origin may still work for rendering. Project revision inputs use the Project download routes.
 > - **`Idempotency-Key`.** When an identical ZIP is reused, its key is recorded for 24 hours from acceptance. Retransmission does not extend this window. Within the window, using the key for different content returns `409`. An expired original source returns `410`, a deleted one `404`, and an upload in progress `409`. After 24 hours the key can be reused without waiting for scheduled cleanup. Reusing it does not revive the original source.
 
 ### Early PDF availability and SVG retries {#pdfの先行公開とsvgの再試行}
@@ -235,8 +236,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Canceled | Create a new job if needed |
 | `deleting` / `deleted` / `expired` | Being deleted, deleted, or expired | Create a new job if needed |
 
-**Retention and active downloads**
+### Retention and active downloads {#render-retention}
+
 For new Jobs, artifacts expire by default after 7 days for one-off renders and 30 days for Project revision renders. Retention starts at PDF publication, falling back to completion or the last update for older Jobs. After expiry, no new download can start even if files await cleanup. This applies to the web app, API, renderer, and Remote MCP. Downloads, ZIP retrievals, and MCP reads started before expiry automatically renew a deletion-prevention reservation only during transfer and release it on completion or disconnect. After abnormal termination the reservation expires 5 minutes after its last renewal. Failure to renew aborts the transfer. Expired artifacts cannot be revived.
+
+Each new Job records its retention settings at admission. Changes to render retention settings apply to new Jobs. A [Project final version](/en/docs/projects/#project-final-version) keeps its selected PDF and any published SVG outputs without expiry. Clearing or replacing the selection restores the previous Job’s original deadline, which may already have passed. See the [Admin retention controls](/en/docs/server-setup/#render-retention-controls).
 
 ## Common errors {#共通エラー}
 

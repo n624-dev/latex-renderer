@@ -192,6 +192,51 @@ describe("Render Source and Project atomicity", () => {
     );
   });
 
+  it.each(["direct", "upload"])(
+    "preserves the original Source deadline on first %s render admission",
+    (admission) => {
+      const fixture = setup();
+      const { database, jobId, sourceId, userId, now } = fixture;
+      const hour = 3_600_000;
+      const originalExpiry = new Date(Date.parse(now) + 24 * hour).toISOString();
+      database.raw
+        .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+        .run(originalExpiry, sourceId);
+      database.settings.upsert("source_retention_hours", 1, "test", now);
+      expect(database.sources.get(sourceId)?.render_retained_until).toBeNull();
+
+      if (admission === "direct") {
+        expect(insertQueued(fixture)).toBe(1);
+      } else {
+        database.jobs.insertReserved({
+          id: jobId, userId, sourceId, serviceAccountId: "sa_atomic", apiKeyId: "key_atomic",
+          rendererVersion: "renderer:test", sourceSize: 10, sourceSha256: "a".repeat(64),
+          timestamp: now, reservedOutputBytes: 0,
+        });
+        database.transitionJob(jobId, ["reserved"], "uploading");
+        expect(database.sources.get(sourceId)?.render_retained_until).toBeNull();
+        database.transitionJob(jobId, ["uploading"], "queued", { queued_at: now });
+      }
+
+      expect(
+        database.raw.prepare("SELECT source_retention_hours FROM jobs WHERE id=?")
+          .get(jobId),
+      ).toEqual({ source_retention_hours: 1 });
+      expect(database.sources.get(sourceId)?.render_retained_until).toBe(
+        originalExpiry,
+      );
+      database.transitionJob(jobId, ["queued"], "succeeded", { completed_at: now });
+      expect(database.sources.blockingReferenceCount(sourceId)).toBe(0);
+      const afterJobExpiry = new Date(Date.parse(now) + 2 * hour).toISOString();
+      expect(
+        database.sources.getOwnedReady(sourceId, userId, afterJobExpiry)?.id,
+      ).toBe(sourceId);
+      expect(
+        database.sources.getOwnedReady(sourceId, userId, originalExpiry),
+      ).toBeUndefined();
+    },
+  );
+
   it("starts a reserved Job's Source clock at upload and protects in-flight use past expiry", () => {
     const { database, jobId, sourceId, userId, now } = setup();
     const uploadAt = new Date(Date.parse(now) + 60_000).toISOString();
@@ -293,7 +338,7 @@ function setup() {
     sha256: "a".repeat(64),
     storageKey: `sources/${sourceId}/source.zip`,
     timestamp: now,
-    expiresAt: "2099-01-01T00:00:00.000Z",
+    expiresAt: new Date(Date.parse(now) + 3_600_000).toISOString(),
   });
   database.raw
     .prepare(

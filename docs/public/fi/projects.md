@@ -48,6 +48,14 @@ Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 - **Aiemman version muuntaminen.** Valitse **Muunna uudelleen**, niin käännös käyttää tallennettua asiakirjaa ja moottoria. Jos vaihdat tässä tulostusmuotoa, tulos lisätään saman version muunnoshistoriaan.
 - **Jakaminen ja poistaminen.** Verkkosovellus, komentorivityökalu, HTTP API ja MCP käyttävät samoja käyttäjäkohtaisia projekteja ja versioita. Projektin poistaminen piilottaa sen tietueen. Aiemmat syötteet ja tulokset siivotaan säilytysaikojen mukaisesti. Jos tarvitset heti täydellisen poiston, ota yhteys ylläpitäjään. Aktiivisten versioiden käyttämät syötteet lasketaan käyttäjän tallennuskiintiöön. Katso [jakaminen ja säilytys](/fi/docs/reference/#保存プロジェクトの共有-保持).
 
+### Projektin lopullinen versio {#project-final-version}
+
+Projektin omistaja voi merkitä tietyn tallennetun version päättyneen työn lopulliseksi, jos julkaistu PDF on yhä voimassa. PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa, kunnes valinta poistetaan. Poista valinta ennen projektin tai valitun työn poistamista. Valinnan poistaminen tai vaihtaminen palauttaa edellisen työn alkuperäisen määräajan, joka on saattanut jo umpeutua.
+
+Lue `selectionRevision` komennolla [`projects final`](/fi/docs/cli/#project-final-version). Anna arvo komennolle `projects mark-final` valinnan vaihtamiseksi tai komennolle [`projects unmark-final`](/fi/docs/cli/#project-final-version) sen poistamiseksi. Merkittäessä tunnisteen voi jättää pois vain, jos valintaa ei ole koskaan muutettu.
+
+Omistaja voi myös käyttää `GET`- ja `PATCH`-pyyntöjä osoitteessa `/api/v1/projects/{projectId}/final-version` API-avaimella tai osoitteessa `/app/api/v1/projects/{id}/final-version` selainistunnolla. API-avaimelta vaaditaan lukemiseen oikeus `render:project:state:read` ja muutoksiin oikeus `render:project:state:write`. Verkkosovellus vaatii selainistunnon PATCH-pyynnöissä oman alkuperänsä `Origin`-otsakkeessa ja CSRF-tunnisteen `X-CSRF-Token`-otsakkeessa. Anna PATCH-pyynnössä luettu arvo kentässä `expectedSelectionRevision` (`null`, jos valintaa ei ole muutettu) sekä `target`, joka sisältää kentät `revisionId` ja `jobId`. Poista valinta arvolla `target: null`. Lue valinta uudelleen, jos saat virheen `409 FINAL_VERSION_CHANGED`.
+
 ### Jaettujen projektien töiden käyttöoikeudet
 
 Taulukko koskee tavallisia töitä, jotka liittyvät tallennettuun versioon. Projektin omistajan historiassa näkyvät kaikilla neljällä tavalla luodut työt. MCP- ja HTTP-historiassa `detailAccess: "different_connection"` tarkoittaa, ettei työn tietoja voi avata nykyisellä yhteydellä. Muiden käyttäjien töihin ja projekteihin ei ole pääsyä. Myös merkinnällä `available` varustetun työn käsittely edellyttää toiminnon käyttöoikeutta ja siihen soveltuvaa työn tilaa.

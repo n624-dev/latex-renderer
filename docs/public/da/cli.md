@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get` og `jobs`** tager imod `--cursor` for at hente næste side.
 - **`delete`** skjuler projektet på listen. Eksisterende job slettes ikke med det samme.
 
+### Slutversion af et projekt {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Slutversion af et projekt](/da/docs/projects/#project-final-version)
+
 ## Arbejd med job {#ジョブ操作}
 
 ```sh

@@ -49,6 +49,10 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 - **[Projeler](/app/projects/)** kayıtlı belgeleri ve revizyonları gösterir. Önceki kaynakları dönüştürmek için revizyonu açıp **Yeniden dönüştür** düğmesine basın.
 - Sunucudaki LaTeX paketlerini ve yazı tiplerini **[İşleme ortamı](/app/environment/)** bölümünde arayabilirsiniz.
 
+## Kaynağı indirme {#source-downloads}
+
+Kaynağın sahibi olarak oturum açın. Tek seferlik işin sonucundan kaynak ayrıntılarını açın veya kaynak kimliğini biliyorsanız `/app/sources/<sourceId>/` adresine gidin. Kaynak saklandığı ve indirmeye uygun olduğu sürece sayfadan özgün ZIP’i veya tek bir dosyayı indirebilirsiniz.
+
 ## Herkese açık ve özel bilgiler {#公開される情報}
 
 - **Giriş gerektiren sayfalar.** Belgelerinizi ve dönüştürmelerinizi geçmişte veya sonuçlarda görmek için web uygulamasına (`/app/`) giriş yapın. Yönetim alanını (`/admin/`) yalnızca yöneticiler ve sahipler kullanabilir. [Hesap ve belge güvenliği](/tr/docs/security/) bölümüne bakın.

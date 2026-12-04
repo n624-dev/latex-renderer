@@ -70,6 +70,10 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 
 Die Ausgabe erfolgt als JSON. Die Exitcodes sind 0 für Erfolg, 2 für ungültige Eingaben oder Freigabe, 3 für Authentifizierung oder Berechtigung, 4 für einen Fehler und 5 für erforderliche Wiederherstellung. Prüfen Sie nach einer Unterbrechung `server config status` und nutzen Sie bei Bedarf `server config recover`. Bereiten Sie den Eigentümer vor einem Anmeldewechsel mit `server auth prepare-owner` vor. Geben Sie Geheimnisse über die Standardeingabe oder private Dateien ein. [Ersteinrichtung, private Eingaben und JSON-Referenz](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
+### Aufbewahrung von Render-Ergebnissen und Quellen {#render-retention-controls}
+
+Unter [System in der Administration](/admin/system/) können Sie die geltenden Einstellungen und eine Vorschau der Änderungen einsehen. Auf der Kommandozeile geht das mit `n624-latex admin system config preview <key> [value]`. Stellen Sie die Aufbewahrung für einmalige Ergebnisse, Projektergebnisse und einmalige Quellen getrennt ein. Neue Aufträge übernehmen die Einstellungen bei der Annahme. Auch Entwurfsvorschauen speichern die Einstellungen bei der Annahme. Die Änderungsvorschau in der Administration meldet 0 betroffene bestehende Einträge, einschließlich Entwurfsvorschauen und Auftragsverlauf. Für ältere Einträge ohne gespeicherten Wert verwendet die Bereinigung den Standardwert des Hosts. Siehe [Aufbewahrung und Schutz laufender Downloads](/de/docs/api/#render-retention).
+
 ### Ältere Versionen und manuelle Installationen {#旧版-手動配置の場合}
 
 > [!DETAILS] server-setup.mjs direkt ausführen

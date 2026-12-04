@@ -10,6 +10,7 @@ import {
   parseAuthMode,
 } from "@latex-renderer/auth";
 import {
+  jobIsFinalSql,
   legacyArtifactRetentionHours,
   RendererDatabase,
 } from "@latex-renderer/database";
@@ -676,10 +677,11 @@ smokeKey
       const timestamp = nowIso();
       const result = database.raw
         .prepare(
-          `UPDATE jobs SET render_status=status,status='deleting',deletion_status='pending',
+          `UPDATE jobs AS j SET render_status=status,status='deleting',deletion_status='pending',
       deletion_attempts=0,deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
       WHERE service_account_id IN (SELECT id FROM service_accounts WHERE purpose='production-smoke')
-      AND status IN ('succeeded','failed','timeout','canceled','rejected','expired')`,
+      AND status IN ('succeeded','failed','timeout','canceled','rejected','expired')
+      AND NOT ${jobIsFinalSql}`,
         )
         .run(timestamp);
       database.audit({

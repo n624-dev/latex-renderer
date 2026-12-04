@@ -51,6 +51,10 @@ The server initially generates a PNG preview for the first page. Opening another
 - **[Projects](/app/projects/)** lists saved documents and revisions. To compile a previous version, open the revision and choose **Convert again**.
 - **[Rendering environment](/app/environment/)** lets you search for LaTeX packages and fonts installed on the server.
 
+## Download a Source {#source-downloads}
+
+Sign in as the Source owner. Open **Source details** from a one-off Job result or go to `/app/sources/<sourceId>/` with a known Source ID. The page shows availability and lets you download the original ZIP or an individual file while the Source is eligible and retained.
+
 ## What you can access {#公開される情報}
 
 - **Signed-in pages.** Sign in to the web app (`/app/`) to view your documents and results in History or on their results pages. Only administrators and owners can use the administration area (`/admin/`). See [Account and document security](/en/docs/security/).

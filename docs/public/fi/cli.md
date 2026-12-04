@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get` ja `jobs`** hyväksyvät valitsimen `--cursor` seuraavan sivun hakemiseen.
 - **`delete`** piilottaa projektin luettelosta. Olemassa olevia töitä ei poisteta heti.
 
+### Projektin lopullinen versio {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Projektin lopullinen versio](/fi/docs/projects/#project-final-version)
+
 ## Töiden käsitteleminen {#ジョブ操作}
 
 ```sh

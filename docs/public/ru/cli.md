@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get` и `jobs`** принимают `--cursor` для получения следующей страницы.
 - **`delete`** скрывает проект в списке. Существующие задания не удаляются немедленно.
 
+### Окончательная версия проекта {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Окончательная версия проекта](/ru/docs/projects/#project-final-version)
+
 ## Операции с заданиями {#ジョブ操作}
 
 ```sh

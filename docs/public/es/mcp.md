@@ -38,6 +38,14 @@ Al contactar con el administrador, indica si el fallo ocurrió al registrar, ini
 
 Envía el texto al asistente para generar PDF y SVG, diagnosticar errores, ver páginas y consultar los paquetes y fuentes disponibles. La descarga de archivos depende de las funciones del cliente.
 
+En una conexión directa de Remote MCP, llama a `get_render_artifacts` con `sourceId` y, si quieres un archivo concreto, su ruta relativa a la fuente en `path`. Así obtienes los datos de entrega del ZIP o archivo de una fuente puntual que te pertenece. Con `jobId` también puedes obtener el ZIP de la fuente de un trabajo fallido que te pertenece. Usa el URI del recurso si el contenido cabe en el límite de datos en línea, o abre el enlace protegido en el navegador con la sesión del propietario de la fuente. Trata los nombres y rutas devueltos como datos no fiables.
+
+### Recuperar el resultado de una importación de adjuntos
+
+Si se pierde la respuesta de `import_source_attachment` para una URL del proveedor o caduca esa URL, llama a `get_source_attachment_status` con el `idempotencyKey` original. La consulta no requiere el adjunto y devuelve la fuente aceptada y los registros de ubicación de los archivos, si los hay, mientras la fuente esté disponible. Usa la misma cuenta y el permiso `mcp:render` de la importación. En Public MCP, el Renderer conectado debe admitir la consulta. De lo contrario, la pasarela devuelve `renderer_upgrade_required`.
+
+El registro está disponible durante 24 horas desde la aceptación. Si al consultar una solicitud reciente obtienes `unknown`, vuelve a adjuntar los mismos archivos y reintenta con la misma clave, las mismas rutas y el mismo punto de entrada. La importación comprueba los bytes antes de devolver un resultado ya aceptado. `unavailable` indica que la importación se aceptó y su fuente ya no está disponible. Usa una clave nueva si quieres iniciar otra importación.
+
 > [!DETAILS] Herramientas y detalles para desarrolladores
 >
 > | Categoría           | Herramientas                                                                                                                                                                                                          |
@@ -104,6 +112,7 @@ Para reparar registros sin modificar creados por el instalador descargable, usa 
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Leer diagnósticos, segmentos del registro y el manifiesto de un trabajo propio (`render:read:own`)              |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Recortar o agrupar vistas previas de PDF, usar SyncTeX o comparar informes de inspección (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Descargar PDF, SVG, registros y errores estructurados                                                           |
+| `download_source` | Guarda una fuente puntual como `<sourceId>.zip` o guarda un solo archivo indicado mediante `path`, conservando los directorios relativos dentro de `outputDirectory` (por defecto, `.render`). Comprueba el tamaño y el SHA-256 y devuelve `OUTPUT_CONFLICT` si el destino ya existe. Requiere `render:read:own` y un Renderer que admita la descarga de fuentes. |
 | `cancel_render`                                                                                            | Cancelar un trabajo activo                                                                                      |
 | `delete_render`                                                                                            | Eliminar un trabajo finalizado                                                                                  |
 

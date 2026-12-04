@@ -48,6 +48,14 @@ Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten 
 - **Een eerdere revisie converteren.** Klik op **Opnieuw converteren** om het opgeslagen document met de opgeslagen engine te gebruiken. Kies je hier een ander uitvoerformaat, dan wordt het resultaat aan de conversiegeschiedenis van dezelfde revisie toegevoegd.
 - **Delen en verwijderen.** De webapp, CLI, HTTP-API en MCP delen de projecten en revisies van de gebruiker. Wanneer je een project verwijdert, wordt de vermelding verborgen. Bestaande invoer en uitvoer worden volgens de bewaartermijn opgeruimd. Vraag de beheerder om hulp als alles onmiddellijk volledig moet worden gewist. Invoer waarnaar actieve revisies verwijzen, telt mee voor je opslagquotum. Zie [Delen en bewaren](/nl/docs/reference/#保存プロジェクトの共有-保持).
 
+### Definitieve projectversie {#project-final-version}
+
+De projecteigenaar kan een voltooide opdracht van een specifieke opgeslagen revisie markeren als definitieve versie, zolang de gepubliceerde PDF nog geldig is. De PDF en gepubliceerde SVG-bestanden verlopen niet zolang de opdracht is geselecteerd. Wis de selectie voordat je het project of de geselecteerde opdracht verwijdert. Bij wissen of vervangen geldt voor de vorige opdracht weer de oorspronkelijke termijn, die mogelijk al is verstreken.
+
+Lees `selectionRevision` met [`projects final`](/nl/docs/cli/#project-final-version). Geef de waarde door aan `projects mark-final` om de selectie te wijzigen of aan [`projects unmark-final`](/nl/docs/cli/#project-final-version) om die te wissen. Bij het markeren mag je het token alleen weglaten als de selectie nooit is gewijzigd.
+
+De eigenaar kan ook `GET` en `PATCH` gebruiken op `/api/v1/projects/{projectId}/final-version` met een API-sleutel of op `/app/api/v1/projects/{id}/final-version` met een browsersessie. De API-sleutel vereist `render:project:state:read` om te lezen en `render:project:state:write` om wijzigingen aan te brengen. Bij een PATCH via de browsersessie vereist de webapp haar eigen origin in de `Origin`-header en het CSRF-token in de `X-CSRF-Token`-header. Stuur in PATCH de gelezen waarde als `expectedSelectionRevision` (`null` als de selectie nooit is gewijzigd) en een `target` met `revisionId` en `jobId`. Gebruik `target: null` om de selectie te wissen. Lees de selectie opnieuw na `409 FINAL_VERSION_CHANGED`.
+
 ### Toegang tot taken in gedeelde projecten
 
 Deze tabel geldt voor gewone taken die aan een opgeslagen revisie zijn gekoppeld. De projecteigenaar ziet in de geschiedenis taken die via alle vier de toegangsmethoden zijn gemaakt. In de geschiedenis van MCP en HTTP geeft `detailAccess: "different_connection"` aan dat de details van een taak via de huidige verbinding niet beschikbaar zijn. Taken en projecten van andere gebruikers zijn niet toegankelijk. Ook bij `available` zijn de juiste machtiging en een taakstatus die de handeling toelaat vereist.

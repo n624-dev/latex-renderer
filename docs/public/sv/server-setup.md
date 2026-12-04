@@ -70,6 +70,10 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 
 Utdata är JSON. Returkoderna är 0 för framgång, 2 för ogiltiga indata eller godkännande, 3 för autentisering eller behörighet, 4 vid fel och 5 när återställning krävs. Efter ett avbrott, kontrollera `server config status` och använd vid behov `server config recover`. Förbered ägaren med `server auth prepare-owner` före metodbytet. Ange hemligheter via standardindata eller privata filer. [Första installationen, privata indata och JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
+### Lagring av resultat och underlag {#render-retention-controls}
+
+Öppna [System i administrationen](/admin/system/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. I administrationens förhandsgranskning visas noll berörda befintliga poster, inklusive förhandsvisningar av utkast och jobbhistorik. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
+
 ### Tidigare versioner och manuella installationer {#旧版-手動配置の場合}
 
 > [!DETAILS] Kör server-setup.mjs direkt

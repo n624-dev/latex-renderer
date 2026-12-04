@@ -40,6 +40,8 @@ Send alle påloggingsopplysninger i HTTP-hodet `Authorization: Bearer <TOKEN>`.
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Reservere inndata eller gjenbruke en ZIP fra samme bruker |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Laste opp og kontrollere ZIP-inndata |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Last ned den opprinnelige ZIP-filen med inndata til en enkeltstående konvertering |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Last ned de opprinnelige bytene til en fil angitt med `path` |
 | `POST` | `/api/v1/render-tickets` | Opprette jobb fra inndata, prøve SVG på nytt eller reservere opplasting for én jobb |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Utstede et nytt `jobTicket` for egen jobb |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Laste opp ZIP direkte i den eldre flyten for én jobb |
@@ -60,6 +62,16 @@ Send alle påloggingsopplysninger i HTTP-hodet `Authorization: Bearer <TOKEN>`.
 > - **Begrensninger ved vedlikehold**
 >   - `reject-new-jobs` tillater visning, endring av navn og sletting av prosjekter, lagring av revisjoner og klargjøring av inndata. Nye jobber avvises.
 >   - `read-only` og `lockdown` avviser endringer i prosjekter og reservasjon, opplasting, endring og referanser til inndata. Ved en allerede reservert opplasting sjekkes modusen på nytt før publisering. Opplastingen fullføres ikke hvis ny modus forbyr det.
+
+## Last ned inndata til en enkeltstående konvertering {#単発sourceのダウンロード}
+
+Bruk en konverteringsnøkkel med `render:read:own` og inndata-ID-en fra en reservasjon, jobbstatusen eller resultatet av `create_source` (`source.id`) via en direkte Remote MCP-tilkobling. Klare inndata som du eier og som kan lastes ned som enkeltstående inndata, er tilgjengelige så lenge de beholdes, også uten en jobb eller etter at en jobb har mislyktes. Dette registreres ved opprettelse. Bruk prosjekt-API-ene for inndata som ble opprettet ved å redigere eller lagre et prosjekt.
+
+`create_source` gjenbruker fortrinnsvis samsvarende inndata som kan lastes ned. Hvis det eneste treffet er eldre inndata med ukjent opphav, lagres en nedlastbar kopi dersom eierens lagringskvote tillater det. Ellers returnerer verktøyet de eldre inndataene med det valgfrie feltet `source.downloadUnavailableReason` satt til `"legacy_origin"`. ID-en fungerer fortsatt til konvertering, men begge nedlastingsrutene returnerer `404 SOURCE_NOT_FOUND`.
+
+For én fil URL-koder du hele den relative stien i ZIP-filen som verdien til spørringsparameteren `path`. Behold skrivemåten med store og små bokstaver. Begge rutene returnerer et vedlegg med en SHA-256-`Content-Digest`, en heksadesimal SHA-256-`ETag` i anførselstegn og `X-Source-Download-Size` i byte. ZIP-filen kan lastes opp igjen.
+
+`404` betyr at inndataene er ukjente eller utilgjengelige, eller at filen mangler. `409 SOURCE_NOT_READY` betyr at opplastingen ikke er fullført. `410` skiller mellom `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyr at eieren eller tjenesten har nådd grensen for samtidige nedlastinger. Prøv igjen når en overføring er ferdig.
 
 ## Opprett en jobb {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Send ZIP til den returnerte `uploadUrl` (`/api/v1/jobs/{jobId}/source`) med `upl
 
 > [!DETAILS] Lagring av inndata og Idempotency-Key
 >
-> - **Foreldreløse inndata og referanser.** Klargjorte inndata uten referanser fra aktive revisjoner eller jobber ryddes normalt etter 1 time. Også avsluttede jobber teller, unntatt `deleted` og `expired`. Administratoren kan sette `source_orphan_retention_minutes` fra 5 minutter til 24 timer. Med en gyldig referanse kan inndataene beholdes og gjenbrukes etter fristen for foreldreløse inndata. Har fristen allerede gått ut når siste referanse forsvinner, blir inndataene utilgjengelige og kan ryddes. En referanse gjør ikke en ufullført opplasting eller inndata under sletting klare igjen.
-> - **Betydningen av `expiresAt`.** Før opplasting viser dette når en ufullført reservasjon utløper (10 minutter). Etter klargjøring viser det når inndataene ville utløpt uten referanser. Dette gjelder nettappen, HTTP-API-et og MCP. Et `sourceRef` fra MCP varer i høyst 15 minutter og forlenger ikke lagringstiden for inndataene.
+> - **Foreldreløse inndata og referanser.** Den seneste av den opprinnelige fristen (normalt 1 time, justerbar fra 5 minutter til 24 timer med `source_orphan_retention_minutes`) og en eventuell oppbevaringsfrist fra konverteringen gjelder. Når en enkeltstående jobb tas imot, lagres oppbevaringstiden for inndataene (normalt 7 dager). En senere enkeltstående jobb kan forlenge fristen for felles inndata. Lagrede revisjoner, utkastinndata og eldre jobber uten en oppbevaringsregel kan gjøre inndataene tilgjengelige for gjenbruk etter fristen. Har fristen gått ut når den siste slike referansen forsvinner, blir inndataene utilgjengelige og kan ryddes. En referanse gjør ikke inndata som lastes opp eller slettes, klare igjen.
+> - **Betydningen av `expiresAt`.** Når `uploadRequired` er `true`, oppgir inndatabilletten fristen for opplastingsreservasjonen (10 minutter). For klargjorte inndata oppgir billetten den gjeldende fristen beskrevet ovenfor. Nedlastingsmetadataene på [inndatasiden i nettappen](/no/docs/web/#source-downloads) bruker samme frist. Der er `expiresAt` lik `null` hvis referanser gjør at inndataene fortsatt kan brukes, eller hvis de ikke kan lastes ned. En MCP-`sourceRef` er gyldig i høyst 15 minutter og forlenger ikke oppbevaringstiden.
+> - Hvordan inndataene ble opprettet, avgjør om de kan lastes ned som enkeltstående inndata. Eldre inndata med bekreftet enkeltstående opphav kan også lastes ned. Eldre inndata med ukjent opphav kan fortsatt være tilgjengelige for konvertering. Bruk prosjektenes nedlastingsruter for inndata til revisjoner.
 > - **Behandling av `Idempotency-Key`.** Ved gjenbruk av en identisk ZIP registreres nøkkelen i 24 timer fra aksept. Gjentatt sending forlenger ikke fristen. I perioden gir annet innhold `409`, utløpte opprinnelige inndata `410`, slettede inndata `404` og pågående opplasting `409`. Etter 24 timer kan nøkkelen gjenbrukes uten å vente på periodisk opprydding. Dette gjenoppretter ikke de opprinnelige inndataene.
 
 ### Tidlig tilgang til PDF og nye SVG-forsøk {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Avbrutt | Opprett en ny jobb ved behov |
 | `deleting` / `deleted` / `expired` | Under sletting, slettet eller utløpt | Opprett en ny jobb ved behov |
 
-**Lagring og beskyttelse av aktive nedlastinger**
+### Lagring og beskyttelse av aktive nedlastinger {#render-retention}
+
 Resultater fra nye jobber utløper som standard etter 7 dager for engangsgjengivelse og 30 dager for gjengivelse av prosjektrevisjoner. Fristen regnes fra publisering av PDF, eller fra fullføring eller siste oppdatering av jobben. Etter utløp kan ingen nedlasting startes selv om filer fortsatt venter på opprydding. Dette gjelder nettapp, API, renderer og Remote MCP. Nedlastinger, henting av ZIP og MCP-lesinger som starter i tide, fornyer beskyttelsen mot sletting bare mens data overføres. Den frigjøres ved fullføring eller frakobling. Ved unormalt avbrudd utløper den 5 minutter etter siste fornyelse. Mislykkes fornyelsen, avbrytes overføringen uten å gjøre utløpte filer tilgjengelige igjen.
+
+Hver ny jobb lagrer oppbevaringsinnstillingene når den tas imot. Endringer gjelder nye jobber. En [sluttversjon av et prosjekt](/no/docs/projects/#project-final-version) beholder valgt PDF og publiserte SVG-filer uten utløpsfrist. Hvis du fjerner eller erstatter valget, får den forrige jobben tilbake den opprinnelige fristen, som allerede kan ha gått ut. Se [oppbevaringsinnstillingene i administrasjonen](/no/docs/server-setup/#render-retention-controls).
 
 ## Vanlige feil {#共通エラー}
 

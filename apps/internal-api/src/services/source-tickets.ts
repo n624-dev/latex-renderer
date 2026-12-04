@@ -179,18 +179,20 @@ export class SourceTicketsService {
       sourceId,
       actor.userId,
       actor.serviceAccountId,
+      true,
     );
-    if (source === undefined)
+    if (source === undefined || source.status === "deleted")
       throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
     const expiresAt = sourceRetentionDeadline(source);
     if (
-      expiresAt <= nowIso() &&
-      this.deps.database.sources.getOwnedReady(
-        sourceId,
-        actor.userId,
-        nowIso(),
-        actor.serviceAccountId,
-      ) === undefined
+      source.status === "expired" ||
+      (expiresAt <= nowIso() &&
+        this.deps.database.sources.getOwnedReady(
+          sourceId,
+          actor.userId,
+          nowIso(),
+          actor.serviceAccountId,
+        ) === undefined)
     )
       throw new AppError(
         "IDEMPOTENT_RESOURCE_GONE",

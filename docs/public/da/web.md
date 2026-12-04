@@ -49,6 +49,10 @@ Først oprettes kun en PNG-forhåndsvisning af den første side. Øvrige sider o
 - **[Projekter](/app/projects/)** viser gemte dokumenter og revisioner. For at konvertere tidligere input åbner du revisionen og klikker på **Konverter igen**.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søge efter LaTeX-pakker og skrifttyper på serveren.
 
+## Hent input {#source-downloads}
+
+Log ind som ejer af inputtet. Åbn inputdetaljerne fra resultatet for et enkeltstående job, eller gå til `/app/sources/<sourceId>/`, hvis du kender id'et. Siden viser, om inputtet er tilgængeligt. Du kan hente den oprindelige ZIP-fil eller en enkelt fil, så længe inputtet er bevaret og kan hentes.
+
 ## Offentlige og private oplysninger {#公開される情報}
 
 - **Sider med login.** Log ind i webappen (`/app/`) for at se dine dokumenter og konverteringer i historikken eller på resultatsiderne. Kun administratorer og ejere har adgang til administrationen (`/admin/`). Se [Sikkerhed for konti og dokumenter](/da/docs/security/).

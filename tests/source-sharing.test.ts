@@ -458,6 +458,12 @@ describe("immutable shared Sources", () => {
         database.raw
           .prepare("UPDATE sources SET render_retained_until=?,expires_at='2099-01-01T00:00:00.000Z' WHERE id=?")
           .run(new Date().toISOString(), sourceId);
+        expect((await sourceService.create(actor, input, key)).value).toMatchObject({
+          sourceId, uploadRequired: false, expiresAt: "2099-01-01T00:00:00.000Z",
+        });
+        database.raw
+          .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+          .run(new Date().toISOString(), sourceId);
       }
       await expect(
         sourceService.create(actor, input, key),

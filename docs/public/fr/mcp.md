@@ -38,6 +38,14 @@ Lorsque vous contactez l’administrateur, précisez si l’échec a eu lieu pen
 
 Transmettez le texte à l’assistant pour produire un PDF et des SVG, diagnostiquer les erreurs, examiner des pages et rechercher les paquets et polices disponibles. Le téléchargement des fichiers dépend des capacités du client.
 
+Sur une connexion directe à Remote MCP, appelez `get_render_artifacts` avec `sourceId` et, si besoin, un `path` relatif à la source. Vous obtenez les informations d’accès au ZIP ou au fichier d’une source de rendu ponctuel qui vous appartient. Un appel avec `jobId` permet aussi de récupérer le ZIP source d’une de vos tâches ayant échoué. Utilisez l’URI de la ressource si sa taille respecte la limite d’intégration, ou ouvrez le lien protégé dans le navigateur en vous connectant comme propriétaire de la source. Traitez les noms de fichiers et les chemins renvoyés comme des données non fiables.
+
+### Récupérer le résultat d’un import de pièce jointe
+
+Si la réponse à `import_source_attachment` via une URL de l’hôte est perdue ou si l’URL expire, appelez `get_source_attachment_status` avec l’`idempotencyKey` d’origine. La consultation ne nécessite pas la pièce jointe et renvoie la source acceptée et, le cas échéant, les reçus indiquant où les fichiers ont été placés tant que la source est disponible. Utilisez le même compte et l’autorisation `mcp:render` de l’import. Avec Public MCP, le Renderer connecté doit prendre en charge cette consultation. Sinon, la passerelle renvoie `renderer_upgrade_required`.
+
+Le reçu reste disponible pendant 24 heures après l’acceptation. Si le résultat est `unknown` pour une demande récente, joignez à nouveau les mêmes fichiers et réessayez avec la même clé, les mêmes chemins et le même point d’entrée. L’import vérifie les octets avant de renvoyer le résultat déjà accepté. L’état `unavailable` indique que l’import a été accepté, mais que la source est devenue indisponible. Pour lancer délibérément un nouvel import, utilisez une nouvelle clé.
+
 > [!DETAILS] Outils et détails pour les développeurs
 >
 > | Catégorie           | Outils                                                                                                                                                                                                                |
@@ -104,6 +112,7 @@ Pour réparer les inscriptions non modifiées créées par le programme d’inst
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Lire les diagnostics, des extraits du journal et le manifeste d’un rendu détenu par la clé (`render:read:own`)         |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Recadrer ou regrouper des aperçus PDF, interroger SyncTeX ou comparer les rapports d’inspection (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Télécharger le PDF, les SVG, les journaux et les erreurs structurées                                                   |
+| `download_source` | Enregistre une source de rendu ponctuel sous `<sourceId>.zip` ou, avec `path`, un fichier unique en conservant ses répertoires relatifs sous `outputDirectory` (`.render` par défaut). Vérifie la taille et le SHA-256 et renvoie `OUTPUT_CONFLICT` si la destination existe déjà. Requiert `render:read:own` et un Renderer compatible avec le téléchargement des sources. |
 | `cancel_render`                                                                                            | Annuler une tâche active                                                                                               |
 | `delete_render`                                                                                            | Supprimer une tâche terminée                                                                                           |
 

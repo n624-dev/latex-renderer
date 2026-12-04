@@ -48,6 +48,14 @@ The web app (`/app/`) saves converted documents in projects.
 - **Compile a previous revision.** Choose **Convert again** to use the saved document and engine. Changing the output formats at this point adds a result to the same revision’s conversion history.
 - **Sharing and deletion.** The web app, CLI, HTTP API, and MCP share saved projects and revisions for the same user. Deleting a project removes its listing. Existing input and output files are cleaned up according to their retention periods. Ask an administrator if you need immediate complete deletion. Inputs referenced by active revisions count toward your storage quota. See [Project sharing and retention](/en/docs/reference/#保存プロジェクトの共有-保持).
 
+### Project final version {#project-final-version}
+
+A Project owner can mark one finished Job from an exact saved revision. The Job must have an unexpired published PDF. The PDF and any published SVG outputs are kept without expiry while selected. Clear the selection before deleting the Project or the selected Job. Clearing or replacing it restores the previous Job’s original expiry, which may already have passed.
+
+Use [`projects final`](/en/docs/cli/#project-final-version) to read the current `selectionRevision`. Pass that token to `projects mark-final` when changing the selection or to [`projects unmark-final`](/en/docs/cli/#project-final-version) when clearing it. Omit the token when marking only if the Project’s selection has never changed.
+
+The same Project owner can use `GET` and `PATCH` on `/api/v1/projects/{projectId}/final-version` with an API key (`render:project:state:read` for reads, `render:project:state:write` for changes), or on `/app/api/v1/projects/{id}/final-version` with a browser session and the app’s same-origin check (`Origin`) and CSRF token header (`X-CSRF-Token`) for writes. In a PATCH body, send `expectedSelectionRevision` from the read (`null` if the selection has never changed) and `target` as `{ "revisionId": "...", "jobId": "..." }` or `null` to clear. If you receive `409 FINAL_VERSION_CHANGED`, read the selection again before retrying.
+
 ### Shared Project Job access
 
 This matrix applies to ordinary Jobs in a saved revision. The Project owner’s history includes Jobs created through all four surfaces. In MCP and HTTP history, `detailAccess: "different_connection"` marks a Job whose details are unavailable to the current connection. Jobs and Projects owned by another user are unavailable. An entry marked `available` still requires the operation’s scope and a Job in an eligible state.

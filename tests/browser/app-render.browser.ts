@@ -699,6 +699,7 @@ describe("Owned Job detail actions in the selected browser", () => {
       detail,
       api,
       database,
+      projectId,
       jobId,
       jobApi,
       jobMutations,
@@ -791,6 +792,28 @@ describe("Owned Job detail actions in the selected browser", () => {
     ]);
     expect(database.jobs.get(jobId)?.status).toBe("deleting");
     expect(errors).toEqual([]);
+  });
+
+  it("links to the localized final-version guide when a Job is protected", async () => {
+    const { database, jobId, page, projectId, url } = await openJob("succeeded");
+    database.raw
+      .prepare(
+        "INSERT INTO project_final_versions(project_id,job_id,marked_at) VALUES (?,?,?)",
+      )
+      .run(projectId, jobId, new Date().toISOString());
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "ジョブを削除", exact: true }).click();
+    const error = page.locator("#app-error");
+    const guide = error.getByRole("link", { name: "プロジェクトの最終版の使い方" });
+    await guide.waitFor();
+    expect(await error.textContent()).toContain(
+      "このジョブを削除する前に、プロジェクトの最終版の指定を解除してください。",
+    );
+    expect(await guide.getAttribute("href")).toBe(
+      "/ja/docs/cli/#project-final-version",
+    );
+    expect(page.url()).toBe(url);
+    expect(database.jobs.get(jobId)?.status).toBe("succeeded");
   });
 
   it("replays a whole-Job retry after a lost response and shows the new Job result", async () => {

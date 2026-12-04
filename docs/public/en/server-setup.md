@@ -87,6 +87,10 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 The admin web System page also shows the effective value, source, and host default. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
 
+### Render and Source retention {#render-retention-controls}
+
+Open [System in Admin](/admin/system/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. The Admin preview reports zero existing items changed, including Draft previews and Job history. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
+
 ### Older releases and manual installations {#旧版-手動配置の場合}
 
 > [!DETAILS] Run server-setup.mjs directly

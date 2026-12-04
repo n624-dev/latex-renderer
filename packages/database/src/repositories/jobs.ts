@@ -523,6 +523,19 @@ export class JobsRepository {
     );
   }
 
+  deletionProtection(id: string) {
+    if (
+      this.db
+        .prepare(`SELECT 1 FROM jobs j WHERE id=? AND ${jobIsFinalSql}`)
+        .get(id)
+    )
+      return {
+        code: "FINAL_VERSION_PROTECTED",
+        message: "Clear the Project's final version before deleting this Job",
+      } as const;
+    return undefined;
+  }
+
   insertReserved(input: {
     id: string;
     userId: string;

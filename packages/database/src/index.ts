@@ -72,6 +72,7 @@ export {
 export {
   artifactHoursForJob,
   artifactRetentionExpiresAt,
+  jobIsFinalSql,
   legacyArtifactRetentionHours,
 } from "./artifact-availability.js";
 export { waitForPreview } from "./preview-wait.js";

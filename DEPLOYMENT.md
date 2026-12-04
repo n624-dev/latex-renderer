@@ -27,8 +27,9 @@ Migration 041 records the retention policy for one-off and Project revision Jobs
 Migration 042 preserves direct and inline Remote MCP reuse of Sources with unknown legacy origin.
 Migration 043 records Project final-version selections and their verified artifacts.
 Migration 044 records Admin retention settings and Draft retention policy revisions at Job admission.
+Migration 045 preserves the later Source deadline at render admission and repairs previously shortened deadlines.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 44 after
+application services and scheduled cleanup together. Verify schema 45 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -39,8 +40,9 @@ startup. See the migration notes for
 [040](MIGRATIONS.md#migration-040-source-download-leases),
 [041](MIGRATIONS.md#migration-041-render-and-source-retention),
 [042](MIGRATIONS.md#migration-042-legacy-source-origin),
-[043](MIGRATIONS.md#migration-043-project-final-versions), and
-[044](MIGRATIONS.md#migration-044-admin-retention-overrides).
+[043](MIGRATIONS.md#migration-043-project-final-versions),
+[044](MIGRATIONS.md#migration-044-admin-retention-overrides), and
+[045](MIGRATIONS.md#migration-045-source-retention-deadline).
 
 Draft previews are subject to the legacy artifact limit. The cleanup timer
 keeps up to three completed previews and targets 32 MiB of retained preview
@@ -652,38 +654,62 @@ by the exact RC-to-stable version replacement.
 
 Use this release order:
 
-1. Merge the reviewed candidate with package version `X.Y.Z-rc.N` and create the
-   protected tag. Verify the repository immutable-release setting, then run
+1. Add a dated `X.Y.Z-rc.N` section to [CHANGELOG.md](CHANGELOG.md) for the
+   candidate. Summarize the changes included in the first RC and the changes
+   since the previous RC for each subsequent candidate. Keep the planned
+   Stable notes under **Unreleased** until promotion. Merge the reviewed
+   candidate with package version `X.Y.Z-rc.N` and create the protected tag.
+   Verify the repository immutable-release setting, then run
    `server-release` with `release_kind=candidate` and no `candidate_tag`.
 2. Independently verify all nine draft files: the eight distribution assets
    listed below and `SHA256SUMS`. Check every asset against `SHA256SUMS` and
-   verify its attestation. Verify the repository immutable-release setting
-   again, then publish the draft as a
+   verify its attestation. Replace the workflow-generated draft notes with the
+   matching `X.Y.Z-rc.N` changelog section. Verify the repository
+   immutable-release setting again, then publish the draft as a
    **prerelease** with Latest disabled. Confirm the API reports
    `immutable=true`, `prerelease=true`, and `draft=false`.
 3. Keep the validation host in **normal** maintenance mode, wait for active
-   jobs to drain, and take the encrypted pre-update backup. Do not enable
-   `reject-new-jobs` for this deployment: its production render smoke submits
-   a Job, and the Update Manager quiesces writers before its full recovery
-   point. Apply the exact RC explicitly; never enable an
-   RC through the stable policy. A legacy v1.2.x host uses the one-time
+   jobs to drain, and take the encrypted pre-update backup. If the installed
+   Updater cannot create a full recovery point, follow the
+   [manual full recovery point procedure](docs/update-recovery.md#manual-full-recovery-point)
+   before applying the RC.
+   With `rollbackCompatible=false`, the Updater refuses application-only
+   rollback. Returning to v1.7.2 requires the matching
+   pre-upgrade schema-32 database and complete application storage, the attested
+   v1.7.2 application, and any required host configuration from its separate
+   backup. Record the effective legacy `ARTIFACT_RETENTION_HOURS` value,
+   renderer image selection, and backup timer schedule. Keep `reject-new-jobs`
+   disabled for the production render smoke. The Update Manager quiesces writers
+   before taking its full recovery point. Apply the exact RC explicitly. A
+   legacy v1.2.x host uses the one-time
    transition command, while a split-manager host uses
    `latex-render-admin update apply X.Y.Z-rc.N --reason "Validate release candidate" --yes`.
 4. On that host, verify the active release and non-root Update Manager identity,
-   all services and timers, database migrations and backup, Japanese/English
-   PDF and PNG rendering, client/MCPB downloads, browser authentication and
-   Admin UI, public/private route boundaries, TeX state restoration, and a
-   follow-up stable update check. Do not create the stable tag if any check
-   fails.
-5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z` and updating documentation;
-   do not change executable behavior. Create the protected stable tag and run
+   all services and timers, and database migrations. If migration 041 ran,
+   compare the backfill on existing Jobs with the
+   [preflight value](deploy/migrations/README.md).
+   Verify the saved renderer image selection and the active Runtime, and that
+   `latex-renderer-backup.timer` is active on the configured schedule. Follow the
+   [RC backup verification procedure](docs/update-recovery.md#rc-backup-verification)
+   and require a `latestVerification` receipt for the intended archive with a
+   `verifiedAt` timestamp later than the verification request.
+   Check Japanese/English PDF and PNG rendering, client/MCPB downloads, browser
+   authentication and Admin UI, public/private route boundaries, TeX state
+   restoration, and a follow-up stable update check. Do not create the stable
+   tag if any check fails.
+5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z`. Update the Stable pointer in
+   `docs/self-hosting-release.json`, the README and setup pins, and all 18
+   self-hosting guides. Move the release's notes from **Unreleased** into a
+   dated `X.Y.Z` changelog section. Create the protected stable tag and run
    `server-release` with `release_kind=stable` and the tested RC in
-   `candidate_tag` after verifying the immutable-release setting. The workflow verifies that the RC is a published immutable
-   prerelease, is an ancestor of the stable tag, shares the same version core,
-   and has no executable difference other than the exact version replacement.
+   `candidate_tag` after verifying the immutable-release setting. The workflow
+   verifies that the RC is a published immutable prerelease, is an ancestor of
+   the stable tag, shares the same version core, and has no executable difference
+   other than the exact version replacement.
 6. Independently verify all nine files of the new draft, their checksums and
-   attestations, and the immutable-release setting again, then publish
-   Stable/Latest. The server bundle records `validatedCandidateTag` in
+   attestations. Replace the workflow-generated draft notes with the
+   `X.Y.Z` changelog section. Verify the immutable-release setting again,
+   then publish Stable/Latest. The server bundle records `validatedCandidateTag` in
    `.latex-renderer-release.json`.
 
 Both workflow modes upload nine files to a draft first: the server bundle

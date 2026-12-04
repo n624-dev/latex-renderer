@@ -49,6 +49,10 @@ Al principio solo se genera la vista previa PNG de la primera página. Las demá
 - **[Proyectos](/app/projects/)** muestra los documentos y revisiones guardados. Para convertir una entrada anterior, abre la revisión y pulsa **Convertir de nuevo**.
 - En **[Entorno de renderizado](/app/environment/)** puedes buscar los paquetes de LaTeX y las fuentes disponibles en el servidor.
 
+## Descargar una fuente {#source-downloads}
+
+Inicia sesión como propietario de la fuente. Abre los detalles de la fuente desde el resultado de un trabajo puntual o ve a `/app/sources/<sourceId>/` si conoces el ID. La página indica si está disponible y permite descargar el ZIP original o un archivo suelto mientras la fuente sea apta y se conserve.
+
 ## Información pública y privada {#公開される情報}
 
 - **Páginas con inicio de sesión.** Inicia sesión en la aplicación web (`/app/`) para consultar tus documentos y conversiones en el historial o en los resultados. Solo los administradores y propietarios pueden usar el área de administración (`/admin/`). Consulta [Seguridad de cuentas y documentos](/es/docs/security/).

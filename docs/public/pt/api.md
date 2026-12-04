@@ -40,6 +40,8 @@ Envie todas as credenciais no cabeçalho HTTP `Authorization: Bearer <TOKEN>`.
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Reservar uma entrada ou reutilizar um ZIP do mesmo usuário |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Enviar e verificar o ZIP de entrada |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Baixa o ZIP original de uma fonte de renderização avulsa |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Baixa os bytes originais de um arquivo indicado por `path` |
 | `POST` | `/api/v1/render-tickets` | Criar um trabalho a partir de uma entrada, repetir a extração de SVG ou reservar um envio para um único trabalho |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reemitir um `jobTicket` para um trabalho próprio |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Enviar o ZIP diretamente pelo fluxo anterior de trabalho único |
@@ -60,6 +62,16 @@ Envie todas as credenciais no cabeçalho HTTP `Authorization: Bearer <TOKEN>`.
 > - **Restrições de manutenção**
 >   - `reject-new-jobs` permite visualizar, renomear e excluir projetos, salvar revisões e preparar entradas. Novos trabalhos são rejeitados.
 >   - `read-only` e `lockdown` rejeitam mudanças em projetos, reservas, envios, revisões e referências de entradas. Os envios já reservados voltam a verificar o modo antes da publicação e não são concluídos se o modo tiver passado a proibi-los.
+
+## Baixar uma fonte de renderização avulsa {#単発sourceのダウンロード}
+
+Use uma chave da API de renderização com a permissão `render:read:own` e o ID da fonte, disponível na reserva, no status do trabalho ou no resultado de `create_source` (`source.id`) em uma conexão direta com o Remote MCP. Você pode baixar uma fonte de renderização avulsa que esteja pronta, seja sua e ainda esteja armazenada. Isso vale mesmo sem um trabalho associado ou após a falha de um trabalho. A elegibilidade é registrada na criação. Para fontes criadas ao editar ou salvar projetos, use as APIs de projetos.
+
+`create_source` dá preferência a uma fonte correspondente que possa ser baixada. Se a única correspondência for uma fonte antiga de origem desconhecida, a ferramenta salva uma cópia disponível para download se houver espaço na cota do proprietário. Caso contrário, retorna a fonte antiga e define o campo opcional `source.downloadUnavailableReason` como `"legacy_origin"`. O ID ainda funciona para renderizar, mas as duas rotas de download retornam `404 SOURCE_NOT_FOUND`.
+
+Para baixar um arquivo, codifique o caminho relativo completo dentro do ZIP para URL e use-o como valor do parâmetro de consulta `path`. Preserve a grafia e as maiúsculas e minúsculas. As duas rotas retornam um anexo com `Content-Digest` SHA-256, um `ETag` com o SHA-256 hexadecimal entre aspas e `X-Source-Download-Size` em bytes. É possível reenviar o ZIP.
+
+`404` indica uma fonte desconhecida ou inacessível, ou um arquivo ausente. `409 SOURCE_NOT_READY` indica que o envio ainda não terminou. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` e `SOURCE_ARCHIVE_UNAVAILABLE` (arquivo ZIP ausente ou falha na verificação de integridade). `429 SOURCE_DOWNLOAD_LIMIT` indica que o proprietário ou o serviço atingiu o limite de downloads simultâneos. Tente novamente após a conclusão de uma transferência.
 
 ## Criar um trabalho {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Envie o ZIP à `uploadUrl` retornada (`/api/v1/jobs/{jobId}/source`) usando o `u
 
 > [!DETAILS] Retenção de entradas e Idempotency-Key
 >
-> - **Entradas órfãs e referências.** Por padrão, uma entrada pronta sem revisão ativa nem trabalho que a referencie é removida após 1 hora. Os trabalhos concluídos também contam, à exceção de `deleted` e `expired`. O administrador pode ajustar `source_orphan_retention_minutes` entre 5 minutos e 24 horas. Com uma referência válida, a entrada é mantida e pode ser reutilizada após o prazo para entradas órfãs. Se esse prazo já tiver terminado quando desaparecer a última referência, a entrada ficará inacessível e poderá ser removida. Uma referência não torna pronta uma entrada em envio ou em processo de exclusão.
-> - **Significado de `expiresAt`.** Antes do envio, indica a expiração da reserva incompleta (10 minutos). Quando a entrada fica pronta, indica o momento em que expiraria sem referências. O comportamento é o mesmo na web, na API HTTP e no MCP. Um `sourceRef` do MCP dura até 15 minutos e não prolonga a retenção da entrada.
+> - **Entradas órfãs e referências.** Vale o prazo mais tardio entre a expiração original (1 hora por padrão, ajustável de 5 minutos a 24 horas com `source_orphan_retention_minutes`) e o eventual prazo de retenção associado à renderização. Quando um trabalho avulso é aceito, o período de retenção da entrada é registrado (7 dias por padrão). Um trabalho avulso posterior pode estender o prazo de uma entrada compartilhada. Revisões salvas, entradas de rascunhos e trabalhos antigos sem uma política de retenção de entradas podem permitir a reutilização após o prazo. Se o prazo já tiver vencido quando a última referência desse tipo desaparecer, a entrada fica inacessível e pode ser removida. Uma referência não torna pronta uma entrada que está sendo enviada ou excluída.
+> - **Significado de `expiresAt`.** Quando `uploadRequired` é `true`, o ticket da entrada indica o prazo da reserva de envio (10 minutos). Para uma entrada pronta, o ticket indica o prazo efetivo descrito acima. Os metadados de download da [página da entrada no aplicativo web](/pt/docs/web/#source-downloads) usam o mesmo prazo. Nesses metadados, `expiresAt` é `null` se as referências permitem continuar a reutilizar a entrada ou se não for possível baixá-la. Um `sourceRef` do MCP dura no máximo 15 minutos e não prorroga a retenção.
+> - A elegibilidade para download avulso depende de como a fonte foi criada. Fontes antigas de origem avulsa comprovada também são elegíveis. Uma fonte antiga de origem desconhecida ainda pode servir para renderização. Use as rotas de download dos projetos para obter a entrada de uma revisão.
 > - **Tratamento de `Idempotency-Key`.** Ao reutilizar um ZIP idêntico, a chave é registrada por 24 horas a partir da aceitação. Retransmissões não prolongam esse prazo. Durante o prazo, usar conteúdo diferente retorna `409`, uma entrada original expirada retorna `410`, uma excluída retorna `404` e um envio em curso retorna `409`. Após 24 horas, você pode reutilizar a chave sem aguardar a limpeza periódica. Isso não restaura a entrada original.
 
 ### Disponibilidade antecipada do PDF e novas tentativas de SVG {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Cancelado | Criar outro trabalho, se necessário |
 | `deleting` / `deleted` / `expired` | Em exclusão, excluído ou expirado | Criar outro, se necessário |
 
-**Retenção e proteção dos downloads em andamento**
+### Retenção e proteção dos downloads em andamento {#render-retention}
+
 Os resultados de novos trabalhos expiram por padrão após 7 dias para renderizações avulsas e após 30 dias para renderizações de revisões de projeto. O prazo começa com a publicação do PDF ou, na falta desse registro, com a conclusão ou a última atualização do trabalho. Após o vencimento, novos downloads são rejeitados mesmo que ainda haja arquivos aguardando limpeza. Isso se aplica à web, à API, ao renderizador e ao Remote MCP. Downloads, recuperações de ZIP e leituras MCP iniciados dentro do prazo renovam a proteção contra exclusão somente enquanto há transferência de dados. A proteção é liberada ao concluir ou desconectar. Se a transferência terminar de modo anormal, a proteção expira 5 minutos após a última renovação. Se a renovação falhar, a transferência é cancelada sem reativar arquivos expirados.
+
+Cada trabalho novo registra as configurações de retenção na admissão. As alterações se aplicam aos novos trabalhos. A [versão final de um projeto](/pt/docs/projects/#project-final-version) preserva sem expiração o PDF selecionado e as saídas SVG publicadas. Limpar ou trocar a seleção restaura o prazo original do trabalho anterior, que pode já ter vencido. Consulte os [controles de retenção da administração](/pt/docs/server-setup/#render-retention-controls).
 
 ## Erros frequentes {#共通エラー}
 

@@ -2258,7 +2258,13 @@ components:
         uploadRequired: { type: boolean }
         uploadTicket: { type: string }
         uploadUrl: { type: string, format: uri }
-        expiresAt: { type: string, format: date-time }
+        expiresAt:
+          type: string
+          format: date-time
+          description: >-
+            Upload reservation deadline when uploadRequired is true. Otherwise, the
+            later of the ready Source's original expiry and any render-retention
+            deadline. Retention references can keep a ready Source available longer.
     SourceRenderResponse:
       type: object
       required: [jobId, jobTicket, expiresAt]
