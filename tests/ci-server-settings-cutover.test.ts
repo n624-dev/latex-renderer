@@ -16,10 +16,7 @@ it("uses the installed settings CLI and checks the real Gateway before the post-
     "Settings cutover did not restore the original review",
     health,
   );
-  const render = script.indexOf(
-    "/deploy/scripts/smoke-test-production.sh",
-    restored,
-  );
+  const render = script.indexOf('run("/usr/bin/env", smokeArgs)', cutover);
   expect(cutover).toBeGreaterThan(
     script.indexOf("CI host marker does not match this run/boot"),
   );
