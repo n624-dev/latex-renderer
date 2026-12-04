@@ -280,6 +280,8 @@ export function serverSetupEnvironmentFile(
   const previous =
     kind === "ingress" ? importServerSetupReview(contents) : undefined;
   const env = serverSetupReviewEnvironment(review, { previous });
+  if (review.deployment.ingress?.mode === "standalone")
+    env.set("STANDALONE_TRUST_LOOPBACK_PROXY", "true");
   if (review.idle) serverIdleReviewEnvironment(review.idle, contents);
   if (kind === "initial") {
     for (const [key, value] of Object.entries({

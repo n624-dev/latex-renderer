@@ -112,7 +112,7 @@ export async function pinnedReleaseFixture({
   };
 }
 
-async function withReleaseFixture(release, run, apply) {
+async function withReleaseFixture(release, run, historicalHop, apply) {
   const root = await mkdtemp(join(staging, "ci-release-fixture-"));
   // systemd-run gives the fixed helper's transient service a run- prefix.
   // Its prefix drop-in passes the same sealed transport as the controller.
@@ -142,11 +142,11 @@ async function withReleaseFixture(release, run, apply) {
     for (const dir of dropIns) {
       await mkdir(dir, { recursive: true });
       const path = join(dir, "91-ci-release-fixture.conf");
-      // Historical deployment drivers inherit trust in the CI host's CA.
+      // Only the historical hop needs help enabling the host CA.
       await writeFile(
         path,
         `[Service]\nEnvironment=NODE_OPTIONS=--import=${preload}\n` +
-          "Environment=NODE_USE_SYSTEM_CA=1\n",
+          (historicalHop ? "Environment=NODE_USE_SYSTEM_CA=1\n" : ""),
         { mode: 0o644, flag: "wx" },
       );
       created.push(path);
@@ -300,9 +300,10 @@ export async function applyWithInstalledController({
   from,
   release,
   receiptTransition = false,
+  historicalHop = false,
 }) {
   const before = await slots.state();
-  await withReleaseFixture(release, run, async (fixture) => {
+  await withReleaseFixture(release, run, historicalHop, async (fixture) => {
     const call = await installedController();
     verifyControllerIdentity(
       await waitForInstalledController(call),

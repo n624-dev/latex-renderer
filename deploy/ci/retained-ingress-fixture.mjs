@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
+import { Agent, get } from "node:https";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
   SERVER_INGRESS_TLS_PATHS,
@@ -103,48 +106,86 @@ export async function assertRetainedManagedIngress(config) {
   );
 }
 
-export function verifyRetainedIngressRateLimit(run) {
-  // Use separate loopback peers to exercise the forwarded client boundary
-  // without consuming the authenticated smoke test's budget.
-  const burst = (peer, count) => {
-    const args = [
-      "--silent",
-      "--show-error",
-      "--max-time",
-      "5",
-      "--interface",
-      peer,
-      "--noproxy",
-      "*",
-      "--resolve",
-      `${ciHostname}:443:127.0.0.1`,
-      "--write-out",
-      "\n%{http_code}\n",
-    ];
-    for (let n = 0; n < count; n++)
-      args.push(`https://${ciHostname}/api/v1/environment`);
-    const lines = run("/usr/bin/curl", args, {
-      encoding: "utf8",
-      stdio: "pipe",
-      timeout: 15_000,
-    })
-      .trim()
-      .split("\n");
-    assert.equal(lines.length, 2 * count);
-    return Array.from({ length: count }, (_, index) => ({
-      code: JSON.parse(lines[index * 2]).error?.code,
-      status: Number(lines[index * 2 + 1]),
-    }));
+function probe(agent, path) {
+  return new Promise((resolve, reject) => {
+    const request = get(
+      `https://${ciHostname}${path}`,
+      { agent, signal: globalThis.AbortSignal.timeout(5000) },
+      async (response) => {
+        try {
+          const chunks = [];
+          for await (const chunk of response) chunks.push(chunk);
+          resolve({
+            status: response.statusCode,
+            forwarded: response.headers["x-latex-renderer-gateway-forwarded"],
+            retryAfter: response.headers["retry-after"],
+            code: JSON.parse(Buffer.concat(chunks).toString("utf8")).error?.code,
+          });
+        } catch (error) {
+          reject(error);
+        }
+      },
+    );
+    request.once("error", reject);
+  });
+}
+
+export async function verifyRetainedProxyRateLimit() {
+  // Reuse TLS connections and use fresh socket peers so the Admin probes and
+  // authenticated smoke traffic cannot consume these clients' budgets.
+  const client = new Agent({ keepAlive: true, localAddress: "127.0.0.2" });
+  const other = new Agent({ keepAlive: true, localAddress: "127.0.0.3" });
+  const path = "/api/v1/environment";
+  const allowed = {
+    status: 401,
+    forwarded: "1",
+    retryAfter: undefined,
+    code: "UNAUTHORIZED",
   };
-  const responses = burst("127.0.0.2", 32);
-  assert.deepEqual(responses[0], { code: "UNAUTHORIZED", status: 401 });
-  assert(
-    responses.some(
-      ({ status, code }) => status === 429 && code === "RATE_LIMITED",
-    ),
-    "Retained setup-managed ingress did not receive a Renderer 429",
-  );
-  assert.deepEqual(burst("127.0.0.3", 1), [
-    { code: "UNAUTHORIZED", status: 401 },
-  ]);
+  const limited = {
+    status: 429,
+    forwarded: "1",
+    retryAfter: "1",
+    code: "RATE_LIMITED",
+  };
+  try {
+    for (const agent of [client, other])
+      assert.equal((await probe(agent, "/api/v1/health")).status, 200);
+    const start = performance.now();
+    assert.deepEqual(await probe(client, path), allowed);
+    const firstResponse = performance.now();
+    for (let count = 1; count < 21; count++)
+      assert.deepEqual(
+        await probe(client, path),
+        allowed,
+        `Burst request ${count + 1}`,
+      );
+    assert.deepEqual(await probe(client, path), limited, "Burst request 22");
+
+    assert.deepEqual(await probe(other, path), allowed, "Separate client budget");
+    assert.deepEqual(
+      await probe(client, path),
+      limited,
+      "Original client still limited",
+    );
+    assert(
+      performance.now() < start + 500,
+      "Burst must finish before the first refill",
+    );
+
+    await setTimeout(Math.ceil(firstResponse + 500 - performance.now()));
+    assert.deepEqual(await probe(client, path), allowed, "One request refilled");
+    assert.deepEqual(
+      await probe(client, path),
+      limited,
+      "Refill permits exactly one request",
+    );
+    assert(
+      performance.now() < start + 1000,
+      "Refill check must finish before the second refill",
+    );
+  } finally {
+    client.destroy();
+    other.destroy();
+  }
 }

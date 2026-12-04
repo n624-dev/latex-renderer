@@ -15,6 +15,7 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
+import { standaloneGatewayHeader } from "@latex-renderer/shared";
 import { renderServerIngressNginx } from "../packages/server-setup-core/src/index.mjs";
 import { publicRoutingCases } from "./fixtures/public-routing.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
@@ -334,6 +335,9 @@ http {
             expect(response.headers["cache-control"], label).toContain(
               "no-store",
             );
+            if (routing.gatewayStatus === 401)
+              expect(response.headers[standaloneGatewayHeader.toLowerCase()], label)
+                .toBe("1");
           } else if (standalone === "static") {
             expect(response.status, label).toBe(200);
             expect(response.body, label).toBe("static fixture");
@@ -360,39 +364,33 @@ http {
         expect(loginStatuses).toContain(429);
         expect((await get({}, "/admin/api/v1/me")).status).toBe(200);
         expect((await get({ Host: "wrong.test" })).status).toBe(421);
-        // The host health adapter uses normal CA trust, not rejectUnauthorized=false.
+        // Give OpenSSL a fixture trust store with no Node-specific extra CA.
         const code = `import {checkIngressHttpsHealth} from ${JSON.stringify(new URL("../deploy/scripts/server-ingress.mjs", import.meta.url).href)};await checkIngressHttpsHealth(process.argv[1]);`;
+        const trustedEnv: NodeJS.ProcessEnv = {
+          ...process.env,
+          SSL_CERT_FILE: fixture.certificatePath,
+          NODE_USE_SYSTEM_CA: "1",
+        };
+        delete trustedEnv.NODE_EXTRA_CA_CERTS;
         const healthy = spawn(
           process.execPath,
           ["--input-type=module", "-e", code, `https://localhost:${port}`],
-          {
-            env: {
-              ...process.env,
-              NODE_EXTRA_CA_CERTS: fixture.certificatePath,
-            },
-            stdio: "ignore",
-          },
+          { env: trustedEnv, stdio: "ignore" },
         );
         expect((await once(healthy, "exit"))[0]).toBe(0);
         const check = spawn(
           process.execPath,
           ["--input-type=module", "-e", code, `https://127.0.0.1:${port}`],
-          {
-            env: {
-              ...process.env,
-              NODE_EXTRA_CA_CERTS: fixture.certificatePath,
-            },
-            stdio: "ignore",
-          },
+          { env: trustedEnv, stdio: "ignore" },
         );
         // This IP-origin intentionally fails the generated DNS Host check.
         expect((await once(check, "exit"))[0]).not.toBe(0);
         // Even a caller's unsafe global Node setting must not bypass health TLS.
         const untrustedEnv: NodeJS.ProcessEnv = {
-          ...process.env,
+          ...trustedEnv,
+          NODE_USE_SYSTEM_CA: "0",
           NODE_TLS_REJECT_UNAUTHORIZED: "0",
         };
-        delete untrustedEnv.NODE_EXTRA_CA_CERTS;
         const untrusted = spawn(
           process.execPath,
           ["--input-type=module", "-e", code, `https://localhost:${port}`],

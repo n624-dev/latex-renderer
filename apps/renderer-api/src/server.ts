@@ -56,6 +56,7 @@ const app = createRendererApp(
     ),
   },
   process.env.DEPLOYMENT_MODE === "standalone",
+  process.env.STANDALONE_TRUST_LOOPBACK_PROXY === "true",
 );
 const port = validPortEnvironment(process.env, "PORT", 3100);
 const activity = createHttpActivity();

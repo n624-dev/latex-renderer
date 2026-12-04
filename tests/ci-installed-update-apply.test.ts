@@ -40,8 +40,13 @@ it("passes system CA trust and the pinned transport to the historical helper", a
   );
   expect(source).toContain('[controller, "run-.service"].map(');
   expect(source).toMatch(
-    /Environment=NODE_OPTIONS=--import=\$\{preload\}[^\n]*\n\s*"Environment=NODE_USE_SYSTEM_CA=1\\n"/,
+    /Environment=NODE_OPTIONS=--import=\$\{preload\}[^\n]*\n\s*\(historicalHop \? "Environment=NODE_USE_SYSTEM_CA=1\\n" : ""\)/,
   );
+  const driver = await readFile(
+    new URL("../deploy/ci/update-e2e.mjs", import.meta.url),
+    "utf8",
+  );
+  expect(driver).toContain("historicalHop: source === intermediate?.source");
 });
 
 it.each(["failed", "succeeded"])(

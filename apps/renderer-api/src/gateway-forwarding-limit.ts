@@ -27,10 +27,10 @@ function normalizeAddress(address: string): string | undefined {
 export function forwardingClientAddress(
   peerAddress: string | undefined,
   forwardedAddress: string | undefined,
+  trustLoopbackProxy = false,
 ): string {
   const peer = normalizeAddress(peerAddress ?? "");
-  // Standalone trusts this header from a loopback proxy that overwrites it.
-  if (peer?.startsWith("127.") || peer === "[::1]") {
+  if (trustLoopbackProxy && (peer?.startsWith("127.") || peer === "[::1]")) {
     const forwarded = normalizeAddress(forwardedAddress ?? "");
     if (forwarded) return forwarded;
   }
@@ -39,19 +39,24 @@ export function forwardingClientAddress(
 
 export function createGatewayForwardingLimit(now = () => performance.now()) {
   const clients = new Map<string, { next: number; acceptedAt: number }>();
-  return (address: string): boolean => {
+  // Zero permits the request. A positive value is the wait in milliseconds.
+  return (address: string): number => {
     const time = now();
     // Insertion order follows accepted requests. Expire balances at full refill.
+    let oldestExpiry = time;
     for (const [key, { acceptedAt }] of clients) {
-      if (acceptedAt + idleMs > time) break;
+      oldestExpiry = acceptedAt + idleMs;
+      if (oldestExpiry > time) break;
       clients.delete(key);
     }
     const previous = clients.get(address);
-    if (!previous && clients.size >= maximumClients) return false;
+    if (!previous && clients.size >= maximumClients)
+      return oldestExpiry - time;
     const next = Math.max(time, previous?.next ?? time);
-    if (next > time + burst * requestIntervalMs) return false;
+    const wait = next - time - burst * requestIntervalMs;
+    if (wait > 0) return wait;
     clients.delete(address);
     clients.set(address, { next: next + requestIntervalMs, acceptedAt: time });
-    return true;
+    return 0;
   };
 }

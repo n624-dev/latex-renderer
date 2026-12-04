@@ -7,9 +7,12 @@ export function reverseProxyWarning(
   if (
     !warning ||
     typeof warning !== "object" ||
-    !("code" in warning) ||
-    warning.code !== "REVERSE_PROXY_OUTDATED"
+    !("code" in warning)
   )
     return "";
-  return `<div class="notice warning" role="status"><strong>${esc(t("reverseProxyOutdated"))}</strong> ${esc(t("reverseProxyUpdateGuidance"))}</div>`;
+  if (warning.code === "REVERSE_PROXY_UNKNOWN")
+    return `<div class="notice warning" role="status"><strong>${esc(t("reverseProxyUnknown"))}</strong></div>`;
+  if (warning.code === "REVERSE_PROXY_OUTDATED")
+    return `<div class="notice warning" role="status"><strong>${esc(t("reverseProxyOutdated"))}</strong> ${esc(t("reverseProxyUpdateGuidance"))}</div>`;
+  return "";
 }

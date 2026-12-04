@@ -222,7 +222,9 @@ it.each([
       rendering: { operational: false, state: "unavailable", reason },
       reverseProxyWarning: reason === "activation_wait"
         ? { code: "REVERSE_PROXY_OUTDATED" }
-        : null,
+        : reason === "unknown"
+          ? { code: "REVERSE_PROXY_UNKNOWN" }
+          : null,
     };
     const systemJson = { textContent: "" };
     const out = {
@@ -254,12 +256,16 @@ it.each([
     expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
     expect(out.innerHTML).toContain(">要確認</span>");
     expect(out.innerHTML.includes("リバースプロキシの設定が古くなっています"))
-      .toBe(status.reverseProxyWarning !== null);
+      .toBe(reason === "activation_wait");
+    expect(out.innerHTML.includes("リバースプロキシのルーティングを確認できませんでした"))
+      .toBe(reason === "unknown");
 
     out.innerHTML = "";
     await createSystem(view).system();
     expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
     expect(out.innerHTML.includes("server setup --web --ingress"))
-      .toBe(status.reverseProxyWarning !== null);
+      .toBe(reason === "activation_wait");
+    expect(out.innerHTML.includes("リバースプロキシのルーティングを確認できませんでした"))
+      .toBe(reason === "unknown");
   },
 );

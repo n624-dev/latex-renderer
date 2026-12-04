@@ -537,6 +537,7 @@
   "system": "System",
   "systemStatus": "Stan systemu",
   "reverseProxyOutdated": "konfiguracja odwrotnego proxy jest nieaktualna",
+  "reverseProxyUnknown": "Nie udało się zweryfikować routingu zwrotnego serwera proxy",
   "reverseProxyUpdateGuidance": "Jeśli dostępem przychodzącym zarządza instalator, uruchom ponownie sudo n624-latex server setup --web --ingress. Jeśli samodzielnie zarządzasz proxy, dodaj reguły z deploy/reverse-proxy/ zgodnie z DEPLOYMENT.md, sprawdź konfigurację i przeładuj proxy.",
   "target": "Cel",
   "target2": "Cel:",

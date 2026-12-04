@@ -16,9 +16,10 @@ export const ciPrivateKey = "/etc/latex-renderer/ci/tls.key";
 export const ciProxyPath = "/etc/nginx/conf.d/latex-renderer-ci.conf";
 
 export function standaloneEnvironment(template) {
+  // Both the installed and predecessor Nginx templates overwrite the header.
   const environment =
     template.replaceAll("latex.example.com", ciHostname) +
-    `\nNODE_EXTRA_CA_CERTS=${ciCertificate}\n`;
+    "\nSTANDALONE_TRUST_LOOPBACK_PROXY=true\n";
   // Use the production boundary, not a CI exception for placeholder values.
   validateProfileValues(parseEnvironmentFile(environment));
   return environment;

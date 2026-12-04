@@ -1050,8 +1050,10 @@ paths:
         expired requests, exhausted previews, and PDF inspection retries in backoff.
         A ready inspection retry is aged from its retry time. oldestWaitMs is null
         when the queue has no enqueue timestamp to measure. reverseProxyWarning is
-        populated when the configured Standalone HTTPS origin routes a moved Gateway
-        path through the Renderer.
+        REVERSE_PROXY_OUTDATED when the configured Standalone HTTPS origin routes
+        any moved Gateway operation through the Renderer, or REVERSE_PROXY_UNKNOWN
+        when routing could not be verified. It is null when every moved operation
+        is confirmed to reach the Gateway directly or for Cloudflare deployments.
       responses:
         "200":
           description: "Status"
@@ -1442,7 +1444,7 @@ components:
         - type: object
           required: [code, message, guidance]
           properties:
-            code: { const: REVERSE_PROXY_OUTDATED }
+            code: { enum: [REVERSE_PROXY_OUTDATED, REVERSE_PROXY_UNKNOWN] }
             message: { type: string }
             guidance: { type: string }
     Error:

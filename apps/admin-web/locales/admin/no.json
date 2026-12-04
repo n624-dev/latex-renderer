@@ -537,6 +537,7 @@
   "system": "System",
   "systemStatus": "Systemstatus",
   "reverseProxyOutdated": "konfigurasjonen for den omvendte proxyen er utdatert",
+  "reverseProxyUnknown": "Rutingen til den omvendte proxyen kunne ikke bekreftes",
   "reverseProxyUpdateGuidance": "Kjør sudo n624-latex server setup --web --ingress på nytt hvis oppsettet administrerer innkommende trafikk. Hvis du administrerer proxyen selv, fletter du inn rutene fra deploy/reverse-proxy/ som beskrevet i DEPLOYMENT.md, validerer konfigurasjonen og laster proxyen på nytt.",
   "target": "Mål",
   "target2": "Mål:",

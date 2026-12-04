@@ -611,6 +611,7 @@ export const english = {
   system: "System",
   systemStatus: "System status",
   reverseProxyOutdated: "reverse proxy configuration is outdated",
+  reverseProxyUnknown: "reverse proxy routing could not be verified",
   reverseProxyUpdateGuidance: "For setup-managed ingress, re-run sudo n624-latex server setup --web --ingress. For an operator-owned proxy, merge the routes from deploy/reverse-proxy/ as documented in DEPLOYMENT.md, then validate and reload the proxy.",
   target: "Target",
   target2: "Target:",

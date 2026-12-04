@@ -1,5 +1,10 @@
 import { tmpdir } from "node:os";
-import { gatewayForwardingHeader } from "@latex-renderer/shared";
+import {
+  gatewayForwardingHeader,
+  movedGatewayOperations,
+  movedGatewayRoutes,
+  standaloneGatewayHeader,
+} from "@latex-renderer/shared";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
@@ -63,7 +68,12 @@ describe("renderer route contract", () => {
 
   it("limits the shared forwarding burst per trusted client and keeps its response shape", async () => {
     const upstream = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response(null, { status: 204 })),
+      Promise.resolve(
+        new Response(null, {
+          status: 204,
+          headers: { [standaloneGatewayHeader]: "1" },
+        }),
+      ),
     );
     vi.stubGlobal("fetch", upstream);
     vi.spyOn(performance, "now").mockReturnValue(0);
@@ -71,7 +81,7 @@ describe("renderer route contract", () => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
-    const app = createRendererApp({} as never, true);
+    const app = createRendererApp({} as never, true, true);
     const request = (path: string, address: string) =>
       app.request(path, {
         method: "HEAD",
@@ -83,12 +93,14 @@ describe("renderer route contract", () => {
         const response = await request(path, "192.0.2.15");
         expect(response.status).toBe(204);
         expect(response.headers.get(gatewayForwardingHeader)).toBe("1");
+        expect(response.headers.has(standaloneGatewayHeader)).toBe(false);
       }
     }
     const blocked = await app.request("/api/v1/sources/downloads/source_test/archive", {
       headers: { "X-Latex-Renderer-Client-IP": "::ffff:192.0.2.15" },
     }, { incoming: { socket: { remoteAddress: "::1" } } });
     expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBe("1");
     expect(blocked.headers.get(gatewayForwardingHeader)).toBe("1");
     await expect(blocked.json()).resolves.toEqual({
       error: { code: "RATE_LIMITED", message: "Too many requests" },
@@ -100,17 +112,54 @@ describe("renderer route contract", () => {
 
   it("refills a request every half second without delaying or penalizing rejected requests", () => {
     let now = 0;
-    const allow = createGatewayForwardingLimit(() => now);
-    for (let count = 0; count < 21; count++) expect(allow("client")).toBe(true);
-    expect(allow("client")).toBe(false);
+    const wait = createGatewayForwardingLimit(() => now);
+    for (let count = 0; count < 21; count++) expect(wait("client")).toBe(0);
+    expect(wait("client")).toBe(500);
     now = 499;
-    expect(allow("client")).toBe(false);
+    expect(wait("client")).toBe(1);
     now = 500;
-    expect(allow("client")).toBe(true);
-    expect(allow("client")).toBe(false);
+    expect(wait("client")).toBe(0);
+    expect(wait("client")).toBe(500);
     now = 11_000;
-    for (let count = 0; count < 21; count++) expect(allow("client")).toBe(true);
-    expect(allow("client")).toBe(false);
+    for (let count = 0; count < 21; count++) expect(wait("client")).toBe(0);
+    expect(wait("client")).toBe(500);
+  });
+
+  it("returns the wait until a client entry expires when the table is full", () => {
+    let now = 0;
+    const wait = createGatewayForwardingLimit(() => now);
+    expect(wait("oldest")).toBe(0);
+    now = 250;
+    for (let count = 1; count < 65_536; count++) {
+      if (wait(String(count)) !== 0) throw new Error("Client table filled early");
+    }
+    expect(wait("new")).toBe(10_250);
+    expect(wait("1")).toBe(0);
+    now = 10_499;
+    expect(wait("new")).toBe(1);
+    now = 10_500;
+    expect(wait("new")).toBe(0);
+    expect(wait("another")).toBe(250);
+  });
+
+  it("shares the socket peer budget across untrusted forwarded addresses", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 204 })));
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+    const app = createRendererApp({} as never, true);
+    const request = (remoteAddress: string, forwarded: string) =>
+      app.request("/api/v1/environment", {
+        headers: { "X-Latex-Renderer-Client-IP": forwarded },
+      }, { incoming: { socket: { remoteAddress } } });
+    for (let count = 1; count <= 21; count++)
+      expect((await request("127.0.0.1", `192.0.2.${count}`)).status).toBe(204);
+    const blocked = await request("127.0.0.1", "192.0.2.22");
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBe("1");
+    expect((await request("127.0.0.2", "192.0.2.22")).status).toBe(204);
   });
 
   it.each([
@@ -120,7 +169,19 @@ describe("renderer route contract", () => {
     ["127.0.0.1", undefined, "127.0.0.1"],
     [undefined, "198.51.100.10", "unavailable"],
   ])("keys requests from peer %s with client header %s as %s", (peer, forwarded, address) => {
-    expect(forwardingClientAddress(peer, forwarded)).toBe(address);
+    expect(forwardingClientAddress(peer, forwarded, true)).toBe(address);
+  });
+
+  it("probes every Gateway operation covered by the forwarding shim", () => {
+    const expected = gatewayRoutes
+      .filter(({ path }) => movedGatewayRoutes.some((route) =>
+        route.endsWith("*") ? path.startsWith(route.slice(0, -1)) : path === route
+      ))
+      .flatMap(({ path, methods }) => methods.map((method) => `${method} ${path}`))
+      .sort();
+    expect(movedGatewayOperations.map(([method, path]) =>
+      `${method} ${path.split("?", 1)[0]?.replace(/source_[a-f0-9]{32}/, "{sourceId}") ?? ""}`
+    ).sort()).toEqual(expected);
   });
 
   it("forwards Gateway routes that v1.7.2 sent to the Renderer only in Standalone", async () => {

@@ -13,6 +13,7 @@ import {
   movedGatewayRoutes,
   publicPreviewErrorDetails,
   safeError,
+  standaloneGatewayHeader,
 } from "@latex-renderer/shared";
 import {
   createGatewayForwardingLimit,
@@ -65,28 +66,39 @@ async function fetchGateway(request: Request): Promise<Response> {
 export function createRendererApp(
   deps: RendererApiDependencies,
   standalone = false,
+  trustLoopbackProxy = false,
 ): Hono {
   const app = new Hono();
   app.use("*", secureHeaders());
   installNoStore(app);
   if (standalone) {
-    const allowRequest = createGatewayForwardingLimit();
+    const retryWait = createGatewayForwardingLimit();
     // Older Standalone proxies send these Gateway paths to the Renderer.
-    for (const path of Object.keys(movedGatewayRoutes)) {
+    for (const path of movedGatewayRoutes) {
       app.all(path, async (c) => {
         c.header(gatewayForwardingHeader, "1");
         const env = c.env as NodeBindings | undefined;
         const client = forwardingClientAddress(
           env?.incoming?.socket.remoteAddress,
           c.req.header("X-Latex-Renderer-Client-IP"),
+          trustLoopbackProxy,
         );
-        if (!allowRequest(client))
-          return c.json({
-            error: {
-              code: "RATE_LIMITED",
-              message: localizedDiagnostic("Too many requests", c.req.header("Accept-Language")),
+        const wait = retryWait(client);
+        if (wait > 0) {
+          c.header("Retry-After", String(Math.ceil(wait / 1000)));
+          return c.json(
+            {
+              error: {
+                code: "RATE_LIMITED",
+                message: localizedDiagnostic(
+                  "Too many requests",
+                  c.req.header("Accept-Language"),
+                ),
+              },
             },
-          }, 429);
+            429,
+          );
+        }
         const incoming = new URL(c.req.url);
         const target = new URL("http://127.0.0.1:3105");
         target.pathname = incoming.pathname;
@@ -109,6 +121,7 @@ export function createRendererApp(
           redirect: "manual",
           customFetch: fetchGateway,
         });
+        response.headers.delete(standaloneGatewayHeader);
         response.headers.set(gatewayForwardingHeader, "1");
         return response;
       });

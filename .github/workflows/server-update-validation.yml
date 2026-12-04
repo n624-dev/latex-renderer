@@ -196,8 +196,7 @@ jobs:
             CI_UPDATE_BASELINE="$CI_UPDATE_BASELINE" \
             CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
-            NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/latex-renderer-ci.crt \
-            /usr/local/bin/node deploy/ci/update-e2e.mjs \
+            /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \
             "$artifact" "$VERSION_TAG" "$SOURCE_COMMIT" "$digest" \
             "$RUNNER_TEMP/validation-assets/PROVENANCE.jsonl" "$GITHUB_REF"
       - name: Compare the verified image with isolated rootless engines

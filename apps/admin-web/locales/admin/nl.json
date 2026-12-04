@@ -537,6 +537,7 @@
   "system": "Systeem",
   "systemStatus": "Systeemstatus",
   "reverseProxyOutdated": "de configuratie van de reverse proxy is verouderd",
+  "reverseProxyUnknown": "De routering van de reverse proxy kon niet worden gecontroleerd",
   "reverseProxyUpdateGuidance": "Voer sudo n624-latex server setup --web --ingress opnieuw uit als de installatie het inkomende verkeer beheert. Beheer je de proxy zelf, voeg dan de routes uit deploy/reverse-proxy/ toe zoals beschreven in DEPLOYMENT.md, valideer de configuratie en herlaad de proxy.",
   "target": "Doel",
   "target2": "Doel:",

@@ -33,7 +33,8 @@ it("rejects the original example but accepts the actual generated CI profile", (
     expect(values.get(key)).toBe(`https://${ciHostname}`);
   expect(values.get("DEPLOYMENT_MODE")).toBe("standalone");
   expect(values.get("AUTH_MODE")).toBe("password");
-  expect(generated).toContain(`NODE_EXTRA_CA_CERTS=${ciCertificate}`);
+  expect(generated).toMatch(/^STANDALONE_TRUST_LOOPBACK_PROXY=true$/m);
+  expect(generated).not.toMatch(/^NODE_(?:EXTRA_CA_CERTS|USE_SYSTEM_CA)=/m);
 });
 it("uses the same host and certificate paths throughout the actual proxy template", () => {
   const proxy = standaloneProxy(

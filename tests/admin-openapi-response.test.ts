@@ -8,7 +8,12 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
-import { AppError, gatewayForwardingHeader, movedGatewayRoutes } from "@latex-renderer/shared";
+import {
+  AppError,
+  gatewayForwardingHeader,
+  movedGatewayOperations,
+  standaloneGatewayHeader,
+} from "@latex-renderer/shared";
 import { openApiOperations } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
 
@@ -155,15 +160,25 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   vi.spyOn(updateManager, "apply").mockResolvedValue(operation);
   vi.spyOn(updateManager, "rollback").mockResolvedValue(operation);
 
-  let forwardedPath = "/api/v1/environment/profiles";
+  const sourceFilePath = `/api/v1/sources/downloads/source_${"0".repeat(32)}/file`;
+  const comparePath = "/api/v1/pdf-inspections/compare";
+  let forwardedPath = sourceFilePath;
+  let failure: "tls" | "method" | "missing-marker" | "rate-limited" | undefined;
   const proxy = vi.fn<typeof fetch>((input) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    if (url.pathname === "/api/v1/environment")
+    if (url.pathname === comparePath && failure === "tls")
       return Promise.reject(new Error("fixture offline route"));
+    if (url.pathname === comparePath && failure === "method")
+      return Promise.resolve(new Response(null, { status: 405 }));
+    const headers = new Headers();
+    if (url.pathname !== comparePath || failure !== "missing-marker")
+      headers.set(standaloneGatewayHeader, "1");
+    if (url.pathname === forwardedPath)
+      headers.set(gatewayForwardingHeader, "1");
     return Promise.resolve(
       new Response(null, {
-        status: 401,
-        headers: url.pathname === forwardedPath ? { [gatewayForwardingHeader]: "1" } : {},
+        status: url.pathname === comparePath && failure === "rate-limited" ? 429 : 401,
+        headers,
       }),
     );
   });
@@ -426,12 +441,28 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   expect(JSON.stringify(outdatedStatus)).toMatch(
     /server setup --web --ingress.*deploy\/reverse-proxy\//,
   );
-  expect(proxy.mock.calls.map(([url]) => url)).toEqual(
-    Object.values(movedGatewayRoutes).map((path) => new URL(path, publicOrigin)),
+  expect(proxy.mock.calls.map(([url, init]) => [init?.method, url])).toEqual(
+    movedGatewayOperations.map(([method, path]) => [method, new URL(path, publicOrigin)]),
   );
-  for (const [, init] of proxy.mock.calls)
-    expect(init).toMatchObject({ method: "HEAD", redirect: "error" });
+  for (const [, init] of proxy.mock.calls) {
+    expect(init).toMatchObject({ redirect: "error", credentials: "omit" });
+    expect(init?.headers).toBeUndefined();
+  }
+  forwardedPath = comparePath;
+  await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
+    reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
+  });
+  failure = "tls";
+  forwardedPath = sourceFilePath;
+  await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
+    reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
+  });
   forwardedPath = "";
+  for (failure of ["tls", "method", "missing-marker", "rate-limited"] as const)
+    await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
+      reverseProxyWarning: { code: "REVERSE_PROXY_UNKNOWN" },
+    });
+  failure = undefined;
   await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
     reverseProxyWarning: null,
   });

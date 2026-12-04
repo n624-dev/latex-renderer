@@ -51,7 +51,7 @@ import {
   installPredecessorManagedIngress,
   managedIngressFixtureEnvironment,
   assertRetainedManagedIngress,
-  verifyRetainedIngressRateLimit,
+  verifyRetainedProxyRateLimit,
 } from "./retained-ingress-fixture.mjs";
 import {
   applyWithInstalledController,
@@ -108,9 +108,20 @@ if (
     `n624-dev/latex-renderer/.github/workflows/server-update-validation.yml@${validationSourceRef}`
 )
   throw new Error("Branch validation requires its dedicated workflow identity");
+if (process.env.NODE_EXTRA_CA_CERTS || process.env.NODE_USE_SYSTEM_CA)
+  throw new Error(
+    "Pass --use-system-ca to the CI driver without a CA environment override",
+  );
 const root = await mkdtemp("/opt/latex-renderer/update-staging/ci-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { stdio: "inherit", timeout: 5_400_000, ...options });
+// Standalone smoke invocations are CI clients. The candidate deployer's own
+// smoke inherits CA settings from its production deployment driver.
+const smokeArgs = [
+  "NODE_USE_SYSTEM_CA=1",
+  "/bin/sh",
+  "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
+];
 function mcpbSignatureDigest(bytes) {
   const footer = Buffer.from("MCPB_SIG_END"),
     marker = Buffer.from("MCPB_SIG_V1");
@@ -249,13 +260,18 @@ try {
           publishedRoot: publishedMcpbRoot,
           identity,
         });
-      await deployer.deploySealedAssembly(
-        assembly,
-        stage,
-        release,
-        manifest,
-        initialInstall,
-      );
+      if (initialInstall) process.env.NODE_USE_SYSTEM_CA = "1";
+      try {
+        await deployer.deploySealedAssembly(
+          assembly,
+          stage,
+          release,
+          manifest,
+          initialInstall,
+        );
+      } finally {
+        if (initialInstall) delete process.env.NODE_USE_SYSTEM_CA;
+      }
       return builtMcpb;
     } finally {
       await rm(stage, { recursive: true, force: true });
@@ -418,9 +434,7 @@ try {
     sentinel = "/var/lib/latex-renderer/storage/update-e2e-sentinel";
   await writeFile(sentinel, data, { mode: 0o640 });
   run("/usr/bin/chown", ["latex-renderer:latex-renderer", sentinel]);
-  run("/bin/sh", [
-    "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
-  ]);
+  run("/usr/bin/env", smokeArgs);
   const fixture = predecessor
     ? readPredecessorFixture(await expectedSchema(baseline.source))
     : null;
@@ -631,6 +645,7 @@ try {
         run,
         from: { ...previousRelease, tag: `v${previousRelease.version}` },
         release: { ...release, ...pins },
+        historicalHop: source === intermediate?.source,
         receiptTransition:
           release.version === candidateManifest.version &&
           candidateManifest.minimumApplicationVersion !== undefined &&
@@ -662,7 +677,7 @@ try {
         const { reverseProxyWarning } = await response.json();
         if (reverseProxyWarning?.code !== "REVERSE_PROXY_OUTDATED")
           throw new Error("Admin status did not warn about the retained v1.7.2 routes");
-        if (managedIngress !== null) verifyRetainedIngressRateLimit(run);
+        await verifyRetainedProxyRateLimit();
       }
 
     } else {
@@ -965,9 +980,7 @@ try {
     ) !== JSON.stringify(originalReview)
   )
     throw new Error("Settings cutover did not restore the original review");
-  run("/bin/sh", [
-    "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
-  ]);
+  run("/usr/bin/env", smokeArgs);
   // Exercise the first-install branch with real rootless Docker and the
   // candidate's exact immutable Runtime, without touching live manager state.
   const inventoryParent = join(root, "inventory-parent");
@@ -1170,9 +1183,7 @@ try {
     pathToFileURL(join(candidate, "deploy/ci/compact-application-idle.mjs"))
   );
   await verifyCompactApplicationIdle();
-  run("/bin/sh", [
-    "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
-  ]);
+  run("/usr/bin/env", smokeArgs);
   // Historical controllers require Node 24 exactly. Migrate their controller
   // first, then test the same candidate after switching the disposable host to
   // Node 26. This is CI-only, after all historical rollback/recovery checks.
@@ -1226,9 +1237,7 @@ try {
     "latex-renderer-image-manager.service",
     "latex-renderer-update-manager.service",
   ]);
-  await runCiProcessGroup("/bin/sh", [
-    "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
-  ]);
+  await runCiProcessGroup("/usr/bin/env", smokeArgs);
   if (process.env.CI_UPDATE_BASELINE === "installed") {
     // Preserve the original single-update recovery/activation assertions above
     // before making a second recovery point for the same-source deployment.

@@ -13,7 +13,10 @@ import {
   gatewayRoute,
   proxyGatewayJson,
 } from "@latex-renderer/gateway-core";
-import { validPortEnvironment } from "@latex-renderer/shared";
+import {
+  standaloneGatewayHeader,
+  validPortEnvironment,
+} from "@latex-renderer/shared";
 
 if (process.env.DEPLOYMENT_MODE !== "standalone")
   throw new Error("Standalone Gateway requires DEPLOYMENT_MODE=standalone");
@@ -38,7 +41,7 @@ app.all("*", async (c) => {
     return errorResponse("NOT_FOUND", "Route not found", 404);
   const requestId = randomUUID();
   try {
-    return await proxyGatewayJson({
+    const response = await proxyGatewayJson({
       request: c.req.raw,
       requestId,
       upstreamPath: route.upstreamPath,
@@ -52,6 +55,8 @@ app.all("*", async (c) => {
         return fetch(url, init);
       },
     });
+    response.headers.set(standaloneGatewayHeader, "1");
+    return response;
   } catch (error) {
     console.error(
       JSON.stringify({
