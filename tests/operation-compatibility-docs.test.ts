@@ -15,7 +15,7 @@ function read(path: string): string {
 
 function registeredTools(path: string): string[] {
   return Array.from(
-    read(path).matchAll(/\.registerTool\(\s*"([a-z_]+)"/g),
+    read(path).matchAll(/\.registerTool(?:<[^>]+>)?\(\s*"([a-z_]+)"/g),
     ([, name]) => name,
   ).filter((name): name is string => name !== undefined);
 }

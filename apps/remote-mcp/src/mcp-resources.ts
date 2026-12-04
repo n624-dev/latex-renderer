@@ -8,7 +8,7 @@ import {
   REMOTE_MCP_MAX_INLINE_ARTIFACT_BYTES,
   type RemoteRenderService,
 } from "@latex-renderer/remote-mcp-core";
-import { rendererMcpResourceUris, staleExportDescriptor } from "@latex-renderer/contracts";
+import { rendererMcpResourceUris, sourceDownloadTargetSchema, staleExportDescriptor } from "@latex-renderer/contracts";
 import type { rendererMcpResourceDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { AppError, publicPreviewErrorDetails, safeError, sha256Hex } from "@latex-renderer/shared";
 import {
@@ -42,6 +42,47 @@ export function registerGuideResource(
 const MAX_INLINE_RESOURCE_BASE64_BYTES = Math.ceil(
   4 * Math.ceil(REMOTE_MCP_MAX_INLINE_ARTIFACT_BYTES / 3),
 );
+
+export function registerSourceResources(
+  server: McpServer,
+  renders: RemoteRenderService,
+  identity: LocalizedMcpIdentity,
+  definitions: ReturnType<typeof rendererMcpResourceDefinitions>,
+): void {
+  for (const name of ["source-archive", "source-file"] as const) {
+    server.registerResource(
+      name,
+      new ResourceTemplate(rendererMcpResourceUris[name], { list: undefined }),
+      definitions["source-download"],
+      async (uri, variables, { mcpReq: { signal } }) => {
+        const paths = uri.searchParams.getAll("path");
+        const target = sourceDownloadTargetSchema.safeParse({
+          sourceId: resourceVariable(variables.sourceId),
+          path: paths[0],
+        });
+        const sha256 = resourceVariable(variables.sha256);
+        if (!target.success || !/^[a-f0-9]{64}$/.test(sha256) ||
+          paths.length !== (name === "source-file" ? 1 : 0) || uri.hash || uri.username || uri.password || uri.port)
+          throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid Source resource URI");
+        const operation = "read_source_resource";
+        try {
+          renders.enforceRateLimit(identity.userId, operation, 60);
+          const result = binaryResource(uri, await renders.sourceResource(identity, target.data, sha256, signal));
+          renders.auditToolCall(identity, operation, "success", { sourceId: target.data.sourceId });
+          return result;
+        } catch (error) {
+          const { code, status } = safeError(error);
+          renders.auditToolCall(identity, operation, "failure", { sourceId: target.data.sourceId, code, status });
+          throw new ProtocolError(
+            status < 500 ? ProtocolErrorCode.InvalidParams : ProtocolErrorCode.InternalError,
+            code === "ARTIFACT_TOO_LARGE" ? "Use the protected Source download link" : "Source resource unavailable",
+            { code },
+          );
+        }
+      },
+    );
+  }
+}
 
 export function registerJobResources(
   server: McpServer,

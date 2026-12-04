@@ -33,6 +33,14 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 
 保存した最終版を `render_project_revision` で描画し、成功時も同じJobで `get_render_diagnostics` を確認します。`get_render_artifacts` のPDFの `pageCount` を使い、`get_render_preview` で必要な物理ページを取得して全ページを確認します。保存したTeX ZIPと確認済みのPDFを取得するときは、`get_project_revision_downloads` に `projectId`、`revisionId`、確認した `jobId` を指定します。PDFのSHA-256と取得期限を結果で確認できます。
 
+直接Remote MCPでは、`get_render_artifacts` に `sourceId` と任意のSource内の相対 `path` を指定すると、所有する単発SourceのZIPまたは個別ファイルの取得方法を確認できます。`jobId` を指定した場合は、失敗したJobでも対応するSource ZIPが利用可能なら取得できます。inline上限内ならresource URIを使用でき、保護されたリンクはSource所有者としてブラウザーにサインインして開けます。ファイル名とパスは信頼できないデータとして扱ってください。
+
+### 添付の取り込み結果を確認する
+
+ホストURL経由の `import_source_attachment` で応答が失われたりURLが失効したりした場合は、元の `idempotencyKey` を指定して `get_source_attachment_status` を呼び出します。添付を送らなくても、保存済みのSourceとファイルの配置・ハッシュ情報を確認できます。取り込み時と同じアカウントと `mcp:render` 権限が必要です。公開MCPでこの操作を使うには接続先のRendererが対応している必要があります。未対応の場合は `renderer_upgrade_required` が返ります。
+
+受付結果は24時間保持されます。直近の要求で `unknown` が返った場合は、同じファイルを再添付し、元のキー、配置先、エントリーポイントで再試行します。再試行ではファイルの内容を照合します。`unavailable` は、取り込みが受け付けられた後にSourceが利用できなくなったことを示します。取り込み直す場合は新しいキーを使います。
+
 ### ChatGPTに添付したPDFを検査する
 
 接続先が添付取り込みに対応している場合は、ChatGPTにPDFを添付して「LaTeX RendererでこのPDFを検査して」と依頼できます。`request_attached_pdf_inspection` が添付PDFを受け付け、`get_attached_pdf_inspection` が用紙寸法、フォント、文字抽出、しおり、PDF構造の検査結果を返します。ページ番号と範囲を指定すると、数式や図を拡大できます。
@@ -163,6 +171,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | 所有Jobの診断、ログ範囲、マニフェストを取得 (`render:read:own`)                                                                      |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDFの拡大領域、コンタクトシート、SyncTeX位置、検査結果の比較を取得 (`render:pdf:inspect`)                                            |
 | `download_render_artifacts`                                                                                | PDF、SVG、ログ、構造化エラーをローカルへ取得                                                                                         |
+| `download_source` | 単発Sourceの原本ZIPを `<sourceId>.zip` として保存。`path` を指定すると相対階層を維持して個別ファイルを `outputDirectory`（既定 `.render`）に保存。サイズとSHA-256を検証し、既存の保存先には `OUTPUT_CONFLICT` を返す。`render:read:own` が必要。 |
 | `cancel_render`                                                                                            | 実行中ジョブを中止                                                                                                                   |
 | `delete_render`                                                                                            | 終了済みジョブを削除                                                                                                                 |
 

@@ -12,6 +12,8 @@ import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
 import type { ResourceLimits } from "@latex-renderer/shared";
 import {
   rendererRelayAgentPaths,
+  rendererRelayOperationPath,
+  rendererRelayRequestSchema,
   rendererRelaySocketMessage,
   rendererRelayVersion,
   type RendererMcpScope,
@@ -28,6 +30,8 @@ import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairin
 import { createBrowserConsent } from "../apps/public-mcp-gateway/src/browser-consent.js";
 import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
+import { createHttpsDispatch } from "../apps/public-mcp-gateway/src/https-dispatch.js";
+import { HttpsResponseError, type HttpsJsonClient } from "../apps/public-mcp-gateway/src/https-json.js";
 import { createNativeUploads } from "../apps/public-mcp-gateway/src/native-uploads.js";
 import {
   authorizationLifetimeMs,
@@ -74,6 +78,7 @@ function authorization(
   store: SqliteConnectionStore,
   kind: "https" | "agent",
   scopes: RendererMcpScope[] = ["mcp:read", "mcp:render"],
+  httpsCredential: (id: string) => string = () => "fixture-opaque-credentials",
 ) {
   const keys = createAgentEnrollmentKeys();
   const publicKey =
@@ -93,7 +98,7 @@ function authorization(
   );
   const now = Date.now();
   const credential =
-    kind === "https" ? () => "fixture-opaque-credentials" : undefined;
+    kind === "https" ? httpsCredential : undefined;
   const input = {
     profileId: profile.id,
     transportId: transport.id,
@@ -360,6 +365,7 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
     get_authoring_guide: [{ topic: "remote" }],
     list_authoring_profiles: [{}],
     get_profile: [{}],
+    get_source_attachment_status: [{ idempotencyKey }],
     import_source_attachment: [
       attachment,
       {
@@ -597,6 +603,7 @@ describe("public gateway wire", () => {
       let loseFinalizeReply = true;
       let chunksSent = 0;
       let pdfCompletions = 0;
+      let stagedImportKey: unknown;
       const batchReservations: unknown[] = [];
       let loseLooseReply = true;
       let losePdfReply = false;
@@ -617,6 +624,7 @@ describe("public gateway wire", () => {
             throw new Error("Lost reply after local finalization");
           }
           if (input.operation.name === "import_source_attachment" && loseLooseReply) {
+            stagedImportKey = input.operation.arguments.idempotencyKey;
             loseLooseReply = false;
             throw new Error("Lost reply after local loose-file import");
           }
@@ -698,12 +706,14 @@ describe("public gateway wire", () => {
       expect(await rpc("server/discover", {})).toMatchObject({
         result: { capabilities: { extensions: { [extension]: { upload: {} } } } },
       });
-      const listing = await rpc<{ result: { tools: { name: string }[] } }>(
+      const listing = await rpc<{ result: { tools: { name: string; description?: string }[] } }>(
         "tools/list", {}, { capability: false },
       );
       expect(listing.result.tools.find((tool) => tool.name === name)).toMatchObject({
         inputSchema: { properties: { file: { "x-mcp-file": { maxSize: 4096 } } } },
       });
+      const lookupTool = listing.result.tools.find(({ name }) => name === "get_source_attachment_status");
+      expect(lookupTool?.description).toContain("host-URL import_source_attachment");
       expect(await rpc(toolsCall, params, { capability: false, status: 400 })).toMatchObject({
         error: { code: -32021, data: { requiredCapabilities: { extensions: { [extension]: { upload: {} } } } } },
       });
@@ -854,6 +864,13 @@ describe("public gateway wire", () => {
           { originalName: "main.tex", path: "docs/main.tex", sha256: createHash("sha256").update(tex).digest("hex") },
           { originalName: "style.sty", path: "styles/style.sty", sha256: createHash("sha256").update(sty).digest("hex") },
         ],
+      });
+      expect(typeof stagedImportKey).toBe("string");
+      expect(await rpc(toolsCall, {
+        name: "get_source_attachment_status",
+        arguments: { idempotencyKey: stagedImportKey },
+      })).toMatchObject({
+        result: { structuredContent: { success: true, result: { status: "unknown" } } },
       });
 
       function currentSourceIds() {
@@ -1699,7 +1716,10 @@ describe("public gateway wire", () => {
             expect(reply, name).toMatchObject({
               result: { structuredContent: { success: true } },
             });
-            expect(fixture.forward).toHaveBeenCalledExactlyOnceWith(
+            expect(fixture.forward).toHaveBeenCalledTimes(
+              name === "get_source_attachment_status" ? 2 : 1,
+            );
+            expect(fixture.forward).toHaveBeenLastCalledWith(
               expect.objectContaining({
                 operation: expect.objectContaining({
                   name,
@@ -1836,6 +1856,142 @@ describe("public gateway wire", () => {
       expect(
         (await fixture.call(tool.name, args)).result.structuredContent.error,
       ).toEqual({ code: "invalid_operation" });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("preserves attachment expiry guidance and protects the recovered Source reference", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const fixture = catalogFixture(store);
+      const [request] = catalogInputs(fixture.seal).import_source_attachment;
+      if (!request) throw new Error("Missing attachment request");
+      const { idempotencyKey } = request;
+      const capabilities = {
+        result: {
+          structuredContent: {
+            success: true,
+            result: { capabilities: { connection: { operations: ["get_source_attachment_status"] } } },
+          },
+        },
+      };
+      fixture.forward.mockResolvedValueOnce({
+        result: {
+          isError: true,
+          structuredContent: {
+            error: { code: "ATTACHMENT_EXPIRED", message: "private-host-url" },
+          },
+        },
+      }).mockResolvedValueOnce(capabilities);
+      const expired = await fixture.call("import_source_attachment", request);
+      expect(expired.result.structuredContent.error).toEqual({ code: "ATTACHMENT_EXPIRED" });
+      expect(expired.result.content[0]?.text).toContain("get_source_attachment_status");
+      expect(JSON.stringify(expired)).not.toContain("private-host-url");
+
+      const sourceId = `source_${"a".repeat(32)}`;
+      fixture.forward.mockResolvedValueOnce(capabilities).mockResolvedValueOnce({
+        result: {
+          structuredContent: {
+            success: true,
+            result: { status: "accepted", source: { id: sourceId, status: "ready" } },
+          },
+        },
+      });
+      const recovered = await fixture.call("get_source_attachment_status", { idempotencyKey });
+      expect(fixture.forward.mock.lastCall?.[0].operation).toEqual({
+        method: "tools/call",
+        name: "get_source_attachment_status",
+        arguments: { idempotencyKey },
+      });
+      expect(recovered.result.structuredContent.result?.status).toBe("accepted");
+      const sourceRef = returnedReference(recovered, "source");
+      expect(fixture.open(sourceRef)).toBe(sourceId);
+      expect(recovered.result.content.map(({ text }) => text).join("\n")).toContain(sourceRef);
+    } finally {
+      store.close();
+    }
+  });
+
+  it.each([true, false])("handles attachment recovery with a v1.7.2 Renderer (read scope: %s)", async (canRead) => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const scopes: RendererMcpScope[] = canRead ? ["mcp:read", "mcp:render"] : ["mcp:render"];
+      const keys = new HttpsCredentialKeys("test", new Map([["test", key]]));
+      const { auth } = authorization(store, "https", scopes, (id) =>
+        keys.seal(id, {
+          clientId: "fixture",
+          accessToken: "renderer-token",
+          refreshToken: null,
+          scopes,
+          expiresAt: Date.now() + 300_000,
+        }),
+      );
+      const operations: string[] = [];
+      const request: HttpsJsonClient = ({ url, body }) => {
+        expect(url.pathname).toBe(rendererRelayOperationPath);
+        const { operation } = rendererRelayRequestSchema.parse(JSON.parse(body?.text ?? ""));
+        if (operation.method !== "tools/call") throw new Error("Expected tool call");
+        operations.push(operation.name);
+        switch (operation.name) {
+          case "import_source_attachment":
+            return Promise.resolve({
+              result: { isError: true, structuredContent: { error: { code: "ATTACHMENT_EXPIRED" } } },
+            });
+          case "get_renderer_capabilities":
+            return Promise.resolve({
+              result: {
+                structuredContent: {
+                  success: true,
+                  result: { capabilities: { serverVersion: "1.7.2", attachmentImport: true } },
+                },
+              },
+            });
+          case "get_source_attachment_status":
+            return Promise.reject(new HttpsResponseError(400));
+          default:
+            throw new Error("Unexpected upstream operation");
+        }
+      };
+      const https = createHttpsDispatch({ store, keys, request, maxResponseBytes: 8192, timeoutMs: 2000 });
+      const forward: DispatchTransport = (input) => https.dispatch(input);
+      const references = new RelayReferences(key);
+      const tokens = new GatewayOAuthTokens(origin, store.oauth, key, 300_000);
+      const mcp = createPublicMcp({
+        version: "test",
+        tokens,
+        dispatch: new RendererDispatch(store, { https: forward, agent: forward }, 1),
+        references,
+        maxRequestBytes: 8192,
+        maxResponseBytes: 8192,
+        maxSourceBytes: 4096,
+        transport: (id) => store.transport(id),
+      });
+      const token = publicGatewayBearer(tokens, auth);
+      const idempotencyKey = "attachment-replay-key";
+      const expired = await publicRequest<ToolReply>(mcp, token, "tools/call", {
+        name: "import_source_attachment",
+        arguments: {
+          idempotencyKey,
+          file: { file_id: "file-1", download_url: "https://files.example.test/source.zip" },
+        },
+      });
+      expect(expired.result.structuredContent.error).toEqual({ code: "ATTACHMENT_EXPIRED" });
+      expect(expired.result.content[0]?.text).toContain(
+        canRead ? "Upgrade the connected Renderer" : "If the connected Renderer supports",
+      );
+      if (canRead) expect(expired.result.content[0]?.text).not.toContain("get_source_attachment_status");
+      const lookup = await publicRequest<ToolReply>(mcp, token, "tools/call", {
+        name: "get_source_attachment_status",
+        arguments: { idempotencyKey },
+      });
+      expect(lookup.result).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "renderer_upgrade_required" } },
+      });
+      expect(operations).toEqual(canRead
+        ? ["import_source_attachment", "get_renderer_capabilities", "get_renderer_capabilities"]
+        : ["import_source_attachment", "get_source_attachment_status"]);
     } finally {
       store.close();
     }
@@ -2879,7 +3035,7 @@ describe("public gateway wire", () => {
         `ws://${authority}${rendererRelayAgentPaths[channel]}`,
       );
       const execute = vi.fn((method: string) =>
-        Promise.resolve(
+        Promise.resolve<unknown>(
           method === "renderer.revoke" ? { revoked: true } : { channel },
         ),
       );
@@ -2969,6 +3125,15 @@ describe("public gateway wire", () => {
       expect(await sockets.dispatch({ ...request, operation: read })).toEqual({
         channel: "files",
       });
+      file.execute.mockResolvedValueOnce({ relayStatus: 400 });
+      await expect(sockets.dispatch({
+        ...request,
+        operation: {
+          method: "tools/call",
+          name: "get_source_attachment_status",
+          arguments: { idempotencyKey: "attachment-replay-key" },
+        },
+      })).rejects.toMatchObject({ code: "renderer_upgrade_required" });
       const pull: RendererRelayDownloadRequest = {
         version: rendererRelayVersion,
         instanceId: auth.instanceId,

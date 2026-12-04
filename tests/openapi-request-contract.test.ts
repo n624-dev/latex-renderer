@@ -1221,10 +1221,15 @@ describe("Browser App OpenAPI request contracts", () => {
         Array.from(path.matchAll(/\{(\w+)\}/g), ([, name]) => name).sort(),
       );
       for (const { name, required, schema } of pathParameters) {
+        const id = path.startsWith("/jobs/")
+          ? jobId
+          : path.startsWith("/sources/") ? sourceId : projectId;
         const examples: Record<string, string> = {
-          id: path.startsWith("/jobs/") ? jobId : projectId,
+          id,
           jobId,
           revisionId,
+          sourceId,
+          kind: "archive",
           name: "page-1.png",
           path: "svg/objects/math-000001.svg",
         };
@@ -1232,9 +1237,9 @@ describe("Browser App OpenAPI request contracts", () => {
         expect(required, path).toBe(true);
         expect(validate(examples[name]), `${path} ${name}`).toBe(true);
         expect(validate(""), `${path} ${name}`).toBe(false);
-        if (name === "id") {
+        if (name === "id" || name === "sourceId") {
           expect(
-            validate(path.startsWith("/jobs/") ? projectId : jobId),
+            validate(id === jobId ? projectId : jobId),
             path,
           ).toBe(false);
         }

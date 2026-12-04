@@ -325,7 +325,12 @@ export function createGatewayAgentSockets(options: {
       }
       if (result.relayStatus === 403)
         throw new DispatchFailure("insufficient_scope");
-      if (result.relayStatus === 404)
+      if (
+        result.relayStatus === 404 ||
+        (result.relayStatus === 400 &&
+          operation.method === "tools/call" &&
+          operation.name === "get_source_attachment_status")
+      )
         throw new DispatchFailure("renderer_upgrade_required");
       throw new DispatchFailure("renderer_unavailable");
     }

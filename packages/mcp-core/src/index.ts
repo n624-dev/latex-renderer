@@ -20,6 +20,7 @@ import {
   quotaDiagnostic,
   submitProjectRevisionRender,
   renderProject,
+  withSourceDownloadDestination,
   requestJobAction,
   uploadProjectSource,
   withClientOperationDeadline,
@@ -40,6 +41,7 @@ import {
   jobStagesSchema,
   previewRecoverySchema,
   storageQuotaDiagnosticSchema,
+  sourceDownloadTargetSchema,
   type JobArtifact,
   type JobResponse,
   type RenderOutput,
@@ -62,6 +64,7 @@ export const MCP_TOOL_NAMES = [
   "render_project",
   "get_render_status",
   "download_render_artifacts",
+  "download_source",
   "get_project_revision_downloads",
   "cancel_render",
   "delete_render",
@@ -113,6 +116,9 @@ export const downloadArtifactsInputSchema = z
 export const downloadRevisionSourceInputSchema = z.strictObject({
   projectId: projectIdSchema,
   revisionId: projectRevisionIdSchema,
+  outputDirectory: z.string().min(1).default(".render"),
+});
+export const downloadSourceInputSchema = sourceDownloadTargetSchema.extend({
   outputDirectory: z.string().min(1).default(".render"),
 });
 export const projectIdInputSchema = z
@@ -276,6 +282,18 @@ export const downloadRevisionSourceOutputSchema = projectOutput(
     }),
   }),
 );
+export const downloadSourceOutputSchema = projectOutput(
+  "download_source",
+  z.strictObject({
+    sourceId: sourceDownloadTargetSchema.shape.sourceId,
+    outputDirectory: z.string(),
+    untrustedNamesAndPaths: z.literal(true),
+    deliveryModes: z.tuple([z.literal("local_file")]),
+    file: downloadRevisionSourceOutputSchema.shape.result.unwrap().shape.sourceZip.extend({
+      mimeType: z.enum(["application/zip", "application/octet-stream"]),
+    }),
+  }),
+);
 
 export const uploadSourceOutputSchema = z
   .object({
@@ -389,6 +407,7 @@ export type McpToolOutput =
   | RenderProjectOutput
   | GetRenderStatusOutput
   | DownloadArtifactsOutput
+  | z.infer<typeof downloadSourceOutputSchema>
   | DownloadRevisionSourceOutput
   | CancelRenderOutput
   | DeleteRenderOutput
@@ -426,6 +445,10 @@ export interface McpOperations {
     previewPages?: number[],
     signal?: AbortSignal,
   ): Promise<DownloadArtifactsOutput>;
+  downloadSource(
+    input: z.infer<typeof downloadSourceInputSchema>,
+    signal?: AbortSignal,
+  ): Promise<z.infer<typeof downloadSourceOutputSchema>>;
   cancelRender(jobId: string): Promise<CancelRenderOutput>;
   deleteRender(jobId: string): Promise<DeleteRenderOutput>;
   listProjects(options: {
@@ -475,7 +498,8 @@ export interface McpOperationsOptions {
 export function createMcpOperations(
   options: McpOperationsOptions = {},
 ): McpOperations {
-  const allowedRoots = lazyAllowedRoots(options.allowedRoots);
+  const roots = lazyAllowedRoots(options.allowedRoots);
+  const allowedRoots = async () => (await roots()).map(({ canonical }) => canonical);
   const { renderTimeoutMs } = options;
   const client =
     options.clientFactory ??
@@ -647,6 +671,24 @@ export function createMcpOperations(
       withClientOperationDeadline(async (signal) =>
         (await client()).listProjectRevisionFiles(projectId, revisionId, { ...options, signal }),
       { signal: options?.signal }),
+    downloadSource: ({ outputDirectory, ...source }, requestSignal) =>
+      withClientOperationDeadline(async (signal) => {
+        const { root, output } = sourceDownloadOutput(outputDirectory, await roots());
+        return withSourceDownloadDestination(source, root, output, signal, async ({ path, filename, save }) => {
+          const metadata = await (await client()).downloadSource(source, save, { signal });
+          return {
+            success: true,
+            operation: "download_source",
+            result: {
+              sourceId: source.sourceId,
+              outputDirectory: output,
+              untrustedNamesAndPaths: true,
+              deliveryModes: ["local_file"],
+              file: { path, filename, ...metadata },
+            },
+          };
+        });
+      }, { signal: requestSignal }),
     downloadProjectRevisionSource: (
       { projectId, revisionId, outputDirectory },
       requestSignal,
@@ -854,9 +896,12 @@ function summarizeLocalArtifacts(
   };
 }
 
-function resolveAllowedRoots(
-  configured: readonly string[] | undefined,
-): Promise<string[]> {
+interface AllowedRoot {
+  configured: string;
+  canonical: string;
+}
+
+function resolveAllowedRoots(configured: readonly string[] | undefined): Promise<AllowedRoot[]> {
   const roots =
     configured ??
     (process.env.LATEX_RENDER_ALLOWED_ROOTS ?? "")
@@ -864,14 +909,28 @@ function resolveAllowedRoots(
       .map((value) => value.trim())
       .filter((value) => value !== "");
   const selected = roots.length === 0 ? [process.cwd()] : roots;
-  return Promise.all(selected.map((root) => realpath(resolve(root))));
+  return Promise.all(selected.map(async (root) => {
+    const configured = resolve(root);
+    return { configured, canonical: await realpath(configured) };
+  }));
 }
 
 function lazyAllowedRoots(
   configured: readonly string[] | undefined,
-): () => Promise<readonly string[]> {
-  let result: Promise<readonly string[]> | undefined;
+): () => Promise<readonly AllowedRoot[]> {
+  let result: Promise<readonly AllowedRoot[]> | undefined;
   return () => (result ??= resolveAllowedRoots(configured));
+}
+
+function sourceDownloadOutput(value: string, roots: readonly AllowedRoot[]) {
+  const requested = resolve(value);
+  const match = roots.flatMap(({ configured, canonical }) =>
+    [configured, canonical].filter((alias) => containsPath(alias, requested))
+      .map((alias) => ({ alias, canonical })),
+  ).sort((a, b) => b.alias.length - a.alias.length)[0];
+  if (match === undefined)
+    throw new AppError("OUTSIDE_ALLOWED_ROOT", "Local MCP path is outside LATEX_RENDER_ALLOWED_ROOTS", 403);
+  return { root: match.canonical, output: resolve(match.canonical, relative(match.alias, requested)) };
 }
 
 export async function resolveAllowedMcpPath(
@@ -934,6 +993,7 @@ export function assertValidMcpOutput(output: McpToolOutput): McpToolOutput {
     render_project: renderProjectOutputSchema,
     get_render_status: getRenderStatusOutputSchema,
     download_render_artifacts: downloadArtifactsOutputSchema,
+    download_source: downloadSourceOutputSchema,
     get_project_revision_downloads: downloadRevisionSourceOutputSchema,
     cancel_render: cancelRenderOutputSchema,
     delete_render: deleteRenderOutputSchema,

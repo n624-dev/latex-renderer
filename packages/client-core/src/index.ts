@@ -71,10 +71,12 @@ import {
   assertSafeOutputFile,
 } from "./output-safety.js";
 export { ensureSecureDirectory } from "./output-safety.js";
+export { withSourceDownloadDestination } from "./source-download-destination.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";
 export { openLocalTarget } from "./open-local-target.js";
 export { withClientOperationDeadline };
+
 export {
   renderEngineSchema,
   renderIdempotencyKeyPattern,

@@ -989,8 +989,8 @@ describe("user Web application API", () => {
       /source\.zip$/,
       `jobs/${rendered.jobId}/bundle.zip?pdfSha256=${pdfSha256}`,
     );
-    const requestBundle = (path = bundleUrl) =>
-      app.request(path, { headers: assertion("user") });
+    const requestBundle = (path = bundleUrl, signal?: AbortSignal) =>
+      app.request(path, { headers: assertion("user"), signal: signal ?? null });
     expect((await app.request(bundleUrl)).status).toBe(401);
     expect(
       (await app.request(bundleUrl, { headers: assertion("other") })).status,
@@ -1177,13 +1177,24 @@ describe("user Web application API", () => {
       sourceFiles,
     );
 
-    const canceled = await requestBundle();
     const leases = database.raw.prepare(
       "SELECT COUNT(*) AS count FROM artifact_download_leases",
     );
+    const canceled = await requestBundle();
     expect(leases.get()?.count).toBe(1);
     await canceled.body?.cancel();
     await vi.waitFor(() => expect(leases.get()?.count).toBe(0));
+
+    const disconnect = new AbortController();
+    const interrupted = await requestBundle(bundleUrl, disconnect.signal);
+    const reader = interrupted.body?.getReader();
+    if (!reader) throw new Error("The bundle has no stream");
+    expect((await reader.read()).done).toBe(false);
+    expect(leases.get()?.count).toBe(1);
+    disconnect.abort();
+    await expect(reader.read()).rejects.toMatchObject({ code: "ABORT_ERR" });
+    await vi.waitFor(() => expect(leases.get()?.count).toBe(0));
+    expect(await bundleEntries(await requestBundle())).toEqual(unpinnedBundle);
     writeFileSync(pdfPath, Buffer.alloc(pdf.length));
     expect((await requestBundle()).status).toBe(410);
     writeFileSync(pdfPath, pdf);
@@ -1319,9 +1330,10 @@ describe("user Web application API", () => {
     );
 
     // Simulate a database affected by a legacy administrative operation.
-    fixture.database.raw
-      .prepare("UPDATE api_keys SET revoked_at=? WHERE id=?")
-      .run(now, principal.api_key_id);
+    const revokePrincipal = fixture.database.raw.prepare(
+      "UPDATE api_keys SET revoked_at=? WHERE id=?",
+    );
+    revokePrincipal.run(now, principal.api_key_id);
     const revoked = await fixture.app.request(
       `/app/api/v1/jobs/${rendered.jobId}/access-ticket`,
       { method: "POST", headers, body: "{}" },
@@ -1330,6 +1342,40 @@ describe("user Web application API", () => {
     await expect(revoked.json()).resolves.toMatchObject({
       error: { code: "JOB_IDENTITY_REVOKED" },
     });
+    revokePrincipal.run(null, principal.api_key_id);
+
+    writeFileSync(savedZip, archive);
+    setSucceeded.run(now, now, rendered.jobId);
+    const transfer = await requestBundle();
+    expect(transfer.status).toBe(200);
+    expect(database.artifacts.hasActiveTransfers(rendered.jobId, now)).toBe(true);
+    const pendingBeforeDeletion = database.cleanupBacklog().count;
+    const removedJob = await app.request(`/app/api/v1/jobs/${rendered.jobId}`, {
+      method: "DELETE",
+      headers,
+    });
+    expect(removedJob.status).toBe(204);
+    expect(database.cleanupBacklog().count).toBe(pendingBeforeDeletion);
+    expect((await requestBundle()).status).toBe(410);
+    const removedProject = await app.request(`/app/api/v1/projects/${project.id}`, {
+      method: "DELETE",
+      headers,
+    });
+    expect(removedProject.status).toBe(204);
+    expect((await requestBundle()).status).toBe(404);
+    const completed = await bundleEntries(transfer);
+    expect(completed.get("result.pdf")).toEqual(pdf);
+    expect(completed.get("source.zip")).toEqual(archive);
+    await vi.waitFor(() =>
+      expect(database.cleanupBacklog().count).toBe(pendingBeforeDeletion + 1),
+    );
+    expect((await app.request(downloadPath, { headers: assertion("user") })).status).toBe(404);
+    const siblingDownload = await app.request(
+      `/app/api/v1/projects/${secondProject.id}/revisions/${otherRevision.id}/source.zip`,
+      { headers: assertion("user") },
+    );
+    expect(siblingDownload.status).toBe(200);
+    expect(Buffer.from(await siblingDownload.arrayBuffer())).toEqual(archive);
   });
 
   it("shares the deployed package and font inventory with Remote MCP", async () => {

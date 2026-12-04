@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
   displayLocales,
@@ -9,8 +9,11 @@ import {
   RendererDrafts,
   RendererEnvironment,
   RendererSourceStore,
+  describeSourceDownload,
   downloadProjectSource,
   inlineArtifactLimit,
+  sourceDownloadResponse,
+  sourceDownloadTarget,
 } from "@latex-renderer/renderer-core";
 import {
   ProjectDraftOperations,
@@ -208,8 +211,12 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const original = job.retry_of_job_id
       ? deps.database.jobs.getVisible(job.retry_of_job_id)
       : undefined;
+    const source = job.source_id
+      ? deps.database.sources.getOwned(job.source_id, actor.userId, undefined, true)
+      : undefined;
     return c.json({
       ...jobSummary(deps, job),
+      sourceId: source?.id ?? null,
       canRetry: jobs.canRetryOwnedJob(job),
       retryOfJobId: original?.user_id === actor.userId ? original.id : null,
       pdfPageCount:
@@ -300,6 +307,81 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     jobs.delete(actor, id);
     return c.body(null, 204);
   });
+
+  router.get("/sources/:id", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const id = parse(sourceId, c.req.param("id"));
+    return c.json(
+      await describeSourceDownload(
+        deps.database,
+        deps.storageRoot,
+        id,
+        actor,
+        sourceLimits,
+        c.req.raw.signal,
+      ),
+    );
+  });
+  function authorizeSourceOwner(actor: AppActor) {
+    if (deps.database.users.get(actor.userId)?.status !== "active")
+      throw new AppError("APP_FORBIDDEN", "Application access is not permitted", 403);
+    return actor;
+  }
+
+  async function downloadSource(c: Context, kind: "archive" | "file") {
+    const fetchSite = c.req.header("Sec-Fetch-Site");
+    if (
+      fetchSite !== undefined &&
+      fetchSite !== "same-origin" &&
+      fetchSite !== "none"
+    )
+      throw new AppError(
+        "CROSS_SITE_REJECTED",
+        "Cross-site request is not allowed",
+        403,
+      );
+    const id = parse(sourceId, c.req.param("id"));
+    try {
+      const actor = await requireAppActor(deps, c);
+      return await sourceDownloadResponse(
+        {
+          database: deps.database,
+          storageRoot: deps.storageRoot,
+          limits: sourceLimits,
+          authorize: () => authorizeSourceOwner(actor),
+          reauthenticate: () => requireAppActor(deps, c),
+          sourceId: id,
+          target: sourceDownloadTarget(kind, new URL(c.req.url).searchParams),
+          signal: c.req.raw.signal,
+        },
+        c.req.raw.method === "HEAD",
+      );
+    } catch (error) {
+      // Keep the native download and let Source detail explain a stale link.
+      if (
+        error instanceof AppError &&
+        c.req.header("Sec-Fetch-Mode") === "navigate"
+      ) {
+        let reason = "failed";
+        switch (error.code) {
+          case "SOURCE_EXPIRED":
+            reason = "expired";
+            break;
+          case "SOURCE_DELETED":
+            reason = "deleted";
+            break;
+          case "SOURCE_ARCHIVE_UNAVAILABLE":
+          case "SOURCE_ARCHIVE_SIZE":
+            reason = "unavailable";
+            break;
+        }
+        return c.redirect(`/app/sources/${id}/?download=${reason}`, 303);
+      }
+      throw error;
+    }
+  }
+  router.get("/sources/:id/archive", (c) => downloadSource(c, "archive"));
+  router.get("/sources/:id/file", (c) => downloadSource(c, "file"));
 
   router.post("/source-tickets", async (c) => {
     const actor = await requireAppActor(deps, c),
@@ -417,6 +499,23 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         input.entries,
       ),
     );
+  });
+  router.get("/sources/downloads/:sourceId/:kind", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    if (c.req.raw.method === "HEAD")
+      return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const query = new URL(c.req.url).searchParams;
+    return sourceDownloadResponse({
+      database: deps.database,
+      storageRoot: deps.storageRoot,
+      limits: sourceLimits,
+      authorize: () => authorizeSourceOwner(actor),
+      reauthenticate: () => requireAppActor(deps, c),
+      sourceId: parse(sourceId, c.req.param("sourceId")),
+      target: sourceDownloadTarget(parse(z.enum(["archive", "file"]), c.req.param("kind")), query),
+      expectedSha256: parse(z.string().regex(/^[a-f0-9]{64}$/), query.get("sha256")),
+      signal: c.req.raw.signal,
+    });
   });
   router.get("/projects/:id/revisions/:revisionId/source.zip", async (c) =>
     downloadProjectSource(

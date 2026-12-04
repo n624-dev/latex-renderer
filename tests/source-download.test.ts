@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
+import { BrowserAuthenticationService, SESSION_COOKIE } from "@latex-renderer/auth";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { createAdminApp } from "../apps/admin-api/src/app.js";
 import gateway from "../apps/gateway-worker/src/index.js";
 import { parseMcpEventStream } from "../apps/public-mcp-gateway/src/https-json.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import type { RemoteSourceSummary } from "../packages/remote-mcp-core/src/index.js";
+import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { responseContract } from "./helpers/openapi-response.js";
 import {
@@ -113,6 +116,96 @@ async function expectBytes(response: Response, bytes: Buffer) {
   expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
 }
 
+async function browserSourceRequests(f: Fixture) {
+  const origin = "https://latex.example.test";
+  const browserAuth = new BrowserAuthenticationService({
+    database: f.database,
+    mode: "password",
+    publicOrigin: origin,
+    passwordPepper: Buffer.alloc(32, 4),
+    scryptLogN: 12,
+  });
+  const loginName = "pipeline_user";
+  const password = "source download test password";
+  await browserAuth.createPasswordCredential({
+    userId: loginName,
+    loginName,
+    password,
+  });
+  const session = await browserAuth.loginPassword({
+    loginName,
+    password,
+    ipAddress: "127.0.0.1",
+    request: new Request(origin, { method: "POST", headers: { Origin: origin } }),
+  });
+  const app = createAdminApp({
+    database: f.database,
+    apiKeys: f.apiKeys,
+    browserAuth,
+    deploymentMode: "standalone",
+    publicOrigin: origin,
+    allowedOrigins: new Set([origin]),
+    writeEnabled: true,
+    storageRoot: f.storage,
+    rendererVersion: "test",
+    maxOutputBytes: 1024 * 1024,
+    maxQueueLength: 20,
+    maxUserStorageBytes: 1024 * 1024,
+    minFreeStorageBytes: 0,
+    activeTicketKid: "v1",
+    verificationTicketKids: [],
+  });
+  return {
+    get: (path: string) => app.request(origin + "/app/api/v1/sources" + path, {
+      headers: { Cookie: `${SESSION_COOKIE}=${session.token}` },
+    }),
+    revoke: () => f.database.browserAuth.revokeSession(
+      sha256Hex(session.token),
+      new Date().toISOString(),
+    ),
+  };
+}
+
+it("reports an indexed Source unavailable when its archive changes without changing size", async () => {
+  const f = await sourcePipelineFixture({}, { inProcess: true });
+  onTestFinished(f.close);
+  const { id, zip } = await upload(f);
+  const { get } = await browserSourceRequests(f);
+  const ready = await get(`/${id}`);
+  expect(ready.status).toBe(200);
+  expect(await ready.json()).toMatchObject({ availability: "ready", paths: ["main.tex"] });
+  expect(f.database.sources.get(id)?.paths_json).not.toBeNull();
+  const changed = Buffer.from(zip);
+  changed[0] = changed.readUInt8(0) ^ 1;
+  await writeFile(join(f.storage, "sources", id, "source.zip"), changed);
+  const detail = await get(`/${id}`);
+  expect(detail.status).toBe(200);
+  expect(await detail.json()).toEqual({ availability: "unavailable", paths: [], expiresAt: null });
+});
+
+it("rejects the protected fallback when its browser session is revoked during download setup", async () => {
+  const f = await sourcePipelineFixture({}, { inProcess: true });
+  onTestFinished(f.close);
+  const { id, zip } = await upload(f);
+  const { get, revoke } = await browserSourceRequests(f);
+  const path = `/downloads/${id}/archive?sha256=${sha256Hex(zip)}`;
+  await expectBytes(await get(path), zip);
+  await vi.waitFor(() => expect(leaseCount(f)).toEqual({ count: 0 }));
+
+  const createLease = f.database.sources.createLease.bind(f.database.sources);
+  const spy = vi.spyOn(f.database.sources, "createLease").mockImplementationOnce((...args) => {
+    createLease(...args);
+    queueMicrotask(revoke);
+  });
+  onTestFinished(() => { spy.mockRestore(); });
+  const denied = await get(path);
+  expect(spy).toHaveBeenCalledOnce();
+  expect(denied.status).toBe(401);
+  expect(denied.headers.get("Content-Disposition")).toBeNull();
+  expect(await denied.json()).toMatchObject({ error: { code: "LOGIN_REQUIRED" } });
+  expect(leaseCount(f)).toEqual({ count: 0 });
+});
+
 it("delivers the identical ZIP and original Unicode, text and binary files through the public API", async () => {
   const f = await sourcePipelineFixture(
     {},
@@ -148,6 +241,19 @@ it("delivers the identical ZIP and original Unicode, text and binary files throu
       `filename*=UTF-8''${encodeURIComponent(file.path.split("/").at(-1) ?? "")}`,
     );
     await expectBytes(reply, file.bytes);
+  }
+  const local = createMcpOperations({
+    allowedRoots: [f.root],
+    clientFactory: () => Promise.resolve(f.client),
+  });
+  const outputDirectory = join(f.root, "local-source");
+  const savedZip = await local.downloadSource({ sourceId: id, outputDirectory });
+  expect(savedZip.result?.file.sha256).toBe(sha256Hex(zip));
+  await expect(readFile(join(outputDirectory, `${id}.zip`))).resolves.toEqual(zip);
+  for (const { path, bytes } of entries) {
+    const saved = await local.downloadSource({ sourceId: id, path, outputDirectory });
+    expect(saved.result?.file.sha256).toBe(sha256Hex(bytes));
+    await expect(readFile(join(outputDirectory, path))).resolves.toEqual(bytes);
   }
   expect(f.database.sources.get(id)).toEqual(original);
   expect(

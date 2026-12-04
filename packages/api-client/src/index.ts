@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, rename, rm } from "node:fs/promises";
-import { Readable, Transform } from "node:stream";
+import { Readable, Transform, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -24,6 +24,7 @@ import {
   attachProjectRevisionResponseSchema,
   sourceRenderResponseSchema,
   sourceLimitsSchema,
+  sourceDownloadTargetSchema,
   sourceTicketResponseSchema,
   ticketResponseSchema,
   storageQuotaDiagnosticSchema,
@@ -530,6 +531,50 @@ export class RendererClient {
     );
     return { size, sha256 };
   }
+  async downloadSource(
+    target: z.input<typeof sourceDownloadTargetSchema>,
+    save: (write: (output: Writable) => Promise<void>) => Promise<void>,
+    options: RendererRequestOptions = {},
+  ) {
+    const { sourceId, path } = sourceDownloadTargetSchema.parse(target);
+    const url = new URL(
+      `${PUBLIC_API_PREFIX}/sources/downloads/${sourceId}/${path === undefined ? "archive" : "file"}`,
+      this.#baseUrl,
+    );
+    if (path !== undefined) url.searchParams.set("path", path);
+    const mimeType: "application/zip" | "application/octet-stream" =
+      path === undefined ? "application/zip" : "application/octet-stream";
+    const response = await fetch(url, {
+      headers: noStoreRequestHeaders(this.headers()),
+      cache: "no-store",
+      redirect: "error",
+      signal: options.signal ?? null,
+    });
+    if (!response.ok) await throwResponse(response);
+    const length = response.headers.get("X-Source-Download-Size") ?? "";
+    const size = Number(length);
+    const digest = /^sha-256=:([A-Za-z0-9+/]{43}=):$/.exec(
+      response.headers.get("Content-Digest") ?? "",
+    )?.[1];
+    if (
+      response.status !== 200 || response.headers.get("Content-Type") !== mimeType ||
+      !/^\d+$/.test(length) || !Number.isSafeInteger(size) || digest === undefined
+    ) {
+      await response.body?.cancel();
+      throw new AppError("INVALID_ARTIFACT_METADATA", "Source size and SHA-256 are required", 502);
+    }
+    const sha256 = Buffer.from(digest, "base64").toString("hex");
+    const body = response.body;
+    if (body === null)
+      throw new AppError("EMPTY_DOWNLOAD", "Source response body is empty");
+    try {
+      await save((output) => writeVerifiedDownload(body, output, { size, sha256 }, options.signal));
+    } catch (error) {
+      await body.cancel().catch(() => undefined);
+      throw error;
+    }
+    return { size, sha256, mimeType };
+  }
   async getProjectRevisionFile(
     projectId: string,
     revisionId: string,
@@ -907,37 +952,12 @@ export class RendererClient {
           "Artifact destination must not be a symbolic link",
           400,
         );
-      const hash = createHash("sha256");
-      let size = 0;
-      const verifier = new Transform({
-        transform(chunk: Buffer, _encoding, callback) {
-          size += chunk.length;
-          if (size > expected.size)
-            return callback(
-              new AppError(
-                "ARTIFACT_INTEGRITY_MISMATCH",
-                "Artifact exceeds its advertised size",
-                502,
-              ),
-            );
-          hash.update(chunk);
-          callback(null, chunk);
-        },
-      });
-      await pipeline(
-        Readable.fromWeb(
-          response.body as import("node:stream/web").ReadableStream<Uint8Array>,
-        ),
-        verifier,
+      await writeVerifiedDownload(
+        response.body,
         createWriteStream(temporary, { flags: "wx", mode: 0o600 }),
-        signal === undefined ? {} : { signal },
+        expected,
+        signal,
       );
-      if (size !== expected.size || hash.digest("hex") !== expected.sha256)
-        throw new AppError(
-          "ARTIFACT_INTEGRITY_MISMATCH",
-          "Download size or SHA-256 does not match its metadata",
-          502,
-        );
       const current = await lstat(destination).catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException).code === "ENOENT")
           return undefined;
@@ -972,6 +992,36 @@ export class RendererClient {
       ...extra,
     };
   }
+}
+async function writeVerifiedDownload(
+  body: ReadableStream<Uint8Array>,
+  output: Writable,
+  expected: { size: number; sha256: string },
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const hash = createHash("sha256");
+  let size = 0;
+  const verifier = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      size += chunk.length;
+      if (size > expected.size)
+        return callback(new AppError("ARTIFACT_INTEGRITY_MISMATCH", "Artifact exceeds its advertised size", 502));
+      hash.update(chunk);
+      callback(null, chunk);
+    },
+  });
+  await pipeline(
+    Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>),
+    verifier,
+    output,
+    signal === undefined ? {} : { signal },
+  );
+  if (size !== expected.size || hash.digest("hex") !== expected.sha256)
+    throw new AppError(
+      "ARTIFACT_INTEGRITY_MISMATCH",
+      "Download size or SHA-256 does not match its metadata",
+      502,
+    );
 }
 export interface RendererRequestOptions {
   readonly signal?: AbortSignal | undefined;
