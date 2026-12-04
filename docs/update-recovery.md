@@ -166,6 +166,13 @@ restore/delete application data. The point then becomes eligible for normal age,
 count and capacity collection. Do not acknowledge merely to bypass a failed
 migration. There is no unbounded failure retry or automatic data rollback.
 
+For a release with `rollbackCompatible=false` in its signed manifest, the
+Updater skips automatic application rollback after a failed deployment and
+refuses application-only rollback from that active release. To return from the
+RC to v1.7.2, use the matching pre-upgrade schema-32 database and complete
+application storage, the attested v1.7.2 application, and any required host
+configuration from its independent backup.
+
 To recover data, first stop writers under the shared mutation lock, verify the
 selected archive against its root-owned `summary.json`, and decrypt/extract into
 a **new private empty directory**, not the live data tree. Verify the embedded
@@ -175,6 +182,14 @@ the manifest; reapply that release's service ownership and storage ACL setup.
 Restore any required external configuration from the host's independent backup.
 This intentionally remains an explicit operator procedure: replacing live data
 can lose writes made after the recovery point. Test it on a disposable host first.
+
+For RC validation, record the effective legacy `ARTIFACT_RETENTION_HOURS`
+value, renderer image selection, and backup timer schedule before the update.
+If migration 041 ran, verify it stored that retention value on existing Jobs.
+Confirm the saved image selection, active Runtime, and configured schedule of
+the running `latex-renderer-backup.timer`. Verify the backup and check that
+`latestVerification` in `n624-latex admin backup status` names the tested
+archive and shows its verification time.
 
 Regular age collection may leave no points after a week without updates; this is
 not a permanent backup archive. A pending failed deployment is the exception and

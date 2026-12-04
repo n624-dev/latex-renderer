@@ -664,19 +664,32 @@ Use this release order:
    **prerelease** with Latest disabled. Confirm the API reports
    `immutable=true`, `prerelease=true`, and `draft=false`.
 3. Keep the validation host in **normal** maintenance mode, wait for active
-   jobs to drain, and take the encrypted pre-update backup. Do not enable
-   `reject-new-jobs` for this deployment: its production render smoke submits
-   a Job, and the Update Manager quiesces writers before its full recovery
-   point. Apply the exact RC explicitly; never enable an
-   RC through the stable policy. A legacy v1.2.x host uses the one-time
+   jobs to drain, and take the encrypted pre-update backup. Take a manual full
+   backup before applying the RC if the installed Updater cannot create a
+   [full recovery point](docs/update-recovery.md#limits-and-activation).
+   With `rollbackCompatible=false`, the Updater refuses application-only
+   rollback. Returning to v1.7.2 requires the matching
+   pre-upgrade schema-32 database and complete application storage, the attested
+   v1.7.2 application, and any required host configuration from its separate
+   backup. Record the effective legacy `ARTIFACT_RETENTION_HOURS` value,
+   renderer image selection, and backup timer schedule. Keep `reject-new-jobs`
+   disabled for the production render smoke. The Update Manager quiesces writers
+   before taking its full recovery point. Apply the exact RC explicitly. A
+   legacy v1.2.x host uses the one-time
    transition command, while a split-manager host uses
    `latex-render-admin update apply X.Y.Z-rc.N --reason "Validate release candidate" --yes`.
 4. On that host, verify the active release and non-root Update Manager identity,
-   all services and timers, database migrations and backup, Japanese/English
-   PDF and PNG rendering, client/MCPB downloads, browser authentication and
-   Admin UI, public/private route boundaries, TeX state restoration, and a
-   follow-up stable update check. Do not create the stable tag if any check
-   fails.
+   all services and timers, and database migrations. If migration 041 ran,
+   compare the backfill on existing Jobs with the
+   [preflight value](deploy/migrations/README.md).
+   Verify the saved renderer image selection and the active Runtime, and that
+   `latex-renderer-backup.timer` is active on the configured schedule. Run
+   `n624-latex admin backup verify` and confirm the tested archive and
+   verification time in `latestVerification` from `n624-latex admin backup status`.
+   Check Japanese/English PDF and PNG rendering, client/MCPB downloads, browser
+   authentication and Admin UI, public/private route boundaries, TeX state
+   restoration, and a follow-up stable update check. Do not create the stable
+   tag if any check fails.
 5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z` and updating documentation;
    do not change executable behavior. Create the protected stable tag and run
    `server-release` with `release_kind=stable` and the tested RC in

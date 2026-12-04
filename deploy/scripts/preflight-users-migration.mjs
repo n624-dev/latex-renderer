@@ -1,13 +1,23 @@
 #!/usr/bin/env node
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { RendererDatabase } from "../../packages/database/dist/index.js";
+import { parseEnv } from "node:util";
+import {
+  legacyArtifactRetentionHours,
+  RendererDatabase,
+} from "../../packages/database/dist/index.js";
 
-const sourcePath = process.argv[2];
-if (!sourcePath)
-  throw new Error("usage: preflight-users-migration.mjs DATABASE_PATH");
+const [sourcePath, rendererEnvironmentFile] = process.argv.slice(2);
+if (!sourcePath || !rendererEnvironmentFile)
+  throw new Error(
+    "usage: preflight-users-migration.mjs DATABASE_PATH RENDERER_ENV_FILE",
+  );
+
+const installed = parseEnv(await readFile(rendererEnvironmentFile, "utf8"));
+const retentionHours = legacyArtifactRetentionHours(installed);
+process.env.ARTIFACT_RETENTION_HOURS = String(retentionHours);
 
 const work = await mkdtemp(join(tmpdir(), "latex-users-migration-"));
 const snapshotPath = join(work, "renderer.sqlite3");
@@ -20,6 +30,11 @@ try {
   source.close();
 
   const migrated = new RendererDatabase(snapshotPath);
+  const needsRetentionBackfill =
+    !beforeCounts.has("schema_migrations") ||
+    migrated.raw
+      .prepare("SELECT 1 FROM schema_migrations WHERE version=41")
+      .get() === undefined;
   migrated.migrate();
   const afterUsers = usersSnapshot(migrated.raw);
   const afterCounts = tableCounts(migrated.raw);
@@ -29,6 +44,17 @@ try {
     if (table !== "schema_migrations" && afterCounts.get(table) !== count)
       throw new Error(`Row count changed for ${table}`);
   }
+  if (
+    needsRetentionBackfill &&
+    migrated.raw
+      .prepare(
+        "SELECT 1 FROM jobs WHERE artifact_retention_hours IS NOT ? LIMIT 1",
+      )
+      .get(retentionHours)
+  )
+    throw new Error(
+      "Migration 041 did not backfill the installed retention value",
+    );
   assertSchema(migrated.raw);
   assertNullAndUniqueBehavior(migrated.raw);
   const targetVersion = Number(
@@ -38,7 +64,7 @@ try {
   );
   migrated.close();
   process.stdout.write(
-    `${JSON.stringify({ event: "migration.preflight_completed", users: beforeUsers.length, tables: beforeCounts.size, targetVersion })}\n`,
+    `${JSON.stringify({ event: "migration.preflight_completed", users: beforeUsers.length, tables: beforeCounts.size, targetVersion, legacyArtifactRetentionHours: retentionHours })}\n`,
   );
 } finally {
   await rm(work, { recursive: true, force: true });
