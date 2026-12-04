@@ -64,7 +64,7 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bash deploy/ci/scan-pr-secrets.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"
+        run: bash deploy/ci/scan-pr-leaks.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"
 
   dependency-review:
     if: github.event_name == 'pull_request'

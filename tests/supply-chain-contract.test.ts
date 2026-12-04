@@ -81,11 +81,11 @@ describe("public supply-chain controls", () => {
       "PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
     );
     expect(scan).toContain(
-      'run: bash deploy/ci/scan-pr-secrets.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"',
+      'run: bash deploy/ci/scan-pr-leaks.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"',
     );
     expect(scan).not.toMatch(/--(?:first-parent|no-merges)\b/);
 
-    const script = read("deploy/ci/scan-pr-secrets.sh");
+    const script = read("deploy/ci/scan-pr-leaks.sh");
     expect(script).toContain("version=8.24.3");
     expect(script).toContain("sha256sum --strict --check");
     expect(script).toContain(
