@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { writeFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -31,6 +31,17 @@ async function temporaryDirectory() {
 afterEach(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
+});
+
+it("passes system CA trust and the pinned transport to the historical helper", async () => {
+  const source = await readFile(
+    new URL("../deploy/ci/installed-update-apply.mjs", import.meta.url),
+    "utf8",
+  );
+  expect(source).toContain('[controller, "run-.service"].map(');
+  expect(source).toMatch(
+    /Environment=NODE_OPTIONS=--import=\$\{preload\}[^\n]*\n\s*"Environment=NODE_USE_SYSTEM_CA=1\\n"/,
+  );
 });
 
 it.each(["failed", "succeeded"])(
@@ -92,9 +103,13 @@ it.each(["failed", "succeeded"])(
         release,
         operationsRoot: root,
         wait,
+        receiptTransitionFrom: "1.7.3",
       });
       if (result === "failed") {
         await expect(applied).rejects.toThrow(error);
+        await expect(applied).rejects.toThrow(
+          /second hop requires the v1\.7\.3 transition Updater.*minimumApplicationVersion/,
+        );
         expect(commitChecks).toBe(0);
       } else {
         await expect(applied).resolves.toMatchObject({

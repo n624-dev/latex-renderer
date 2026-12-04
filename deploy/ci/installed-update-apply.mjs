@@ -142,9 +142,11 @@ async function withReleaseFixture(release, run, apply) {
     for (const dir of dropIns) {
       await mkdir(dir, { recursive: true });
       const path = join(dir, "91-ci-release-fixture.conf");
+      // Historical deployment drivers inherit trust in the CI host's CA.
       await writeFile(
         path,
-        `[Service]\nEnvironment=NODE_OPTIONS=--import=${preload}\n`,
+        `[Service]\nEnvironment=NODE_OPTIONS=--import=${preload}\n` +
+          "Environment=NODE_USE_SYSTEM_CA=1\n",
         { mode: 0o644, flag: "wx" },
       );
       created.push(path);
@@ -237,6 +239,7 @@ export async function requireAppliedOperation({
   operationsRoot = operations,
   wait = () => setTimeout(1000),
   timeoutMs = 75 * 60_000,
+  receiptTransitionFrom = "",
 }) {
   const { id } = await call("/v1/apply", { version: release.version }, 202);
   assert(
@@ -252,10 +255,14 @@ export async function requireAppliedOperation({
     assert.equal(operation.type, "apply");
     assert.equal(operation.requestedVersion, release.version);
     if (operation.status !== "running") {
+      const manifestContext = receiptTransitionFrom
+        ? ` The second hop requires the v${receiptTransitionFrom} transition Updater ` +
+          "controller and privileged helper to accept the receipt-format manifest (minimumApplicationVersion)."
+        : "";
       assert.equal(
         operation.status,
         "succeeded",
-        `Installed Updater apply ${id} failed for ${release.tag}: ${operation.error ?? operation.status}`,
+        `Installed Updater apply ${id} failed for ${release.tag}: ${operation.error ?? operation.status}.${manifestContext}`,
       );
       assert.equal(operation.error, null);
       assert(
@@ -292,6 +299,7 @@ export async function applyWithInstalledController({
   slots,
   from,
   release,
+  receiptTransition = false,
 }) {
   const before = await slots.state();
   return withReleaseFixture(release, run, async (fixture) => {
@@ -304,6 +312,7 @@ export async function applyWithInstalledController({
     const { operation, state: committed } = await requireAppliedOperation({
       call,
       release,
+      receiptTransitionFrom: receiptTransition ? from.version : "",
     });
     assert.equal(committed.lastOperationId, operation.id);
     assert.equal(

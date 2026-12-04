@@ -35,6 +35,7 @@ import {
 import { runtimeEnvironment } from "./runtime-mode.mjs";
 import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
+import { recoverHostManagedIngress } from "./migrate-managed-ingress.mjs";
 import {
   AuthenticationChangeStore,
   authenticationChangeReview,
@@ -273,8 +274,7 @@ export function createAuthenticationChangeHost(setupOperation = true) {
           values: runtimeEnvironment(contents),
         });
     },
-    queueRecoveryActivation: () =>
-      queueSetupRecoveryActivation("authentication"),
+    queueRecoveryActivation: queueSetupRecoveryActivation,
     operational: (unit) =>
       httpServiceStatus(unit, { run: systemctl }).operational,
     verifyActivation: (units, contents) => {
@@ -519,6 +519,7 @@ async function main() {
       if (pending)
         throw new Error("Recover the installation transaction first");
       failurePhase = "apply";
+      await recoverHostManagedIngress();
       await (
         setupOperation ? applyServerSetupChange : applyAuthenticationChange
       )(store, host, model);

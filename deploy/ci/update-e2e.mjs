@@ -634,6 +634,10 @@ try {
         run,
         from: { ...previousRelease, tag: `v${previousRelease.version}` },
         release: { ...release, ...pins },
+        receiptTransition:
+          release.version === candidateManifest.version &&
+          candidateManifest.minimumApplicationVersion !== undefined &&
+          previousRelease.version === candidateManifest.buildReceiptTransitionVersion,
       });
       const viaManaged = managedOnly && managedIngress !== null;
       const operation = viaManaged

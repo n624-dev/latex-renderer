@@ -125,7 +125,9 @@ export function updateTransitionTag(variant, baselineTag, manifest, policy) {
     compareReleaseVersions(floor, version) >= 0
   )
     throw new Error(
-      "Release update floor does not match its build format and signed policy",
+      "Release update floor does not match its build format and signed policy. " +
+        `The v${version} manifest must declare only ${receiptRequired ? "minimumApplicationVersion" : "minimumSourceVersion"}, ` +
+        "matching deploy/release-policy.json minimumSourceVersion and older than the candidate.",
     );
 
   return receiptRequired &&

@@ -412,7 +412,7 @@ it("rejects a v1.7.4-rc.1 receipt manifest missing minimumApplicationVersion", (
       },
       receiptPolicy,
     ),
-  ).toThrow("Release update floor does not match");
+  ).toThrow("The v1.7.4-rc.1 manifest must declare only minimumApplicationVersion");
 });
 
 it("rejects the wrong transition even when the signed policy agrees and the baseline is newer", () => {

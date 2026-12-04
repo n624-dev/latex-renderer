@@ -11,6 +11,8 @@ if [ "$#" -ne 1 ]; then
 fi
 
 release_id=$1
+# Public checks and ingress recovery also use issuers added to the OS store.
+export NODE_USE_SYSTEM_CA=1
 parent_mutation_lock=${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}
 # Compatibility for the updater release immediately before the explicit marker
 # was introduced. Update Manager passes these fixed service variables to its
@@ -135,7 +137,7 @@ restore_lan_services() {
 }
 
 managed_ingress_update() {
-  LATEX_RENDERER_PARENT_MUTATION_LOCK="$parent_mutation_lock" NODE_USE_SYSTEM_CA=1 \
+  LATEX_RENDERER_PARENT_MUTATION_LOCK="$parent_mutation_lock" \
     /usr/local/bin/node "$source_root/deploy/scripts/migrate-managed-ingress.mjs" "$@"
 }
 

@@ -70,7 +70,10 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/* ]]
           [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
           version=$(node -p 'require("./package.json").version')
-          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]]
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]]; then
+            echo "::error::Branch update validation requires a release candidate version (X.Y.Z-rc.N) in package.json. Found $version."
+            exit 1
+          fi
           echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "version-tag=v$version" >> "$GITHUB_OUTPUT"
           pnpm install --frozen-lockfile

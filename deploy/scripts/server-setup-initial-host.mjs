@@ -75,6 +75,7 @@ import {
   installationUnitActive,
 } from "./server-install-transaction.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
+import { managedIngressPending } from "./managed-ingress-update.mjs";
 import { recoverHostManagedIngress } from "./migrate-managed-ingress.mjs";
 import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
@@ -1253,7 +1254,7 @@ export async function createInitialServerSetupHost(
           values: runtimeEnvironment(files.environment),
         });
     },
-    queueRecoveryActivation: () => queueSetupRecoveryActivation("ingress"),
+    queueRecoveryActivation: queueSetupRecoveryActivation,
     operational: (unit) =>
       httpSocketUnit(unit)
         ? httpServiceStatus(unit, { run: systemctl }).operational
@@ -1566,7 +1567,7 @@ export async function createInitialServerSetupHost(
     try {
       const recoveredMigration = await recoverHostManagedIngress({ beforeStart });
       if (beforeStart && recoveredMigration) {
-        await queueSetupRecoveryActivation("ingress");
+        queueSetupRecoveryActivation();
         return { recovered: true, pendingHealth: true };
       }
       return await operation(recoveredMigration);
@@ -1721,6 +1722,7 @@ export async function createInitialServerSetupHost(
         if (
           beforeStart &&
           error.code === "MUTATION_LOCK_BUSY" &&
+          !(await managedIngressPending()) &&
           (await installationReadyForConsumerStart(store, adapter))
         ) {
           const journal = await store.journal();
