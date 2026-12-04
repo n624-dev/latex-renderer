@@ -1,8 +1,12 @@
 import { createServer, request } from "node:https";
 import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, afterEach, expect, it, vi } from "vitest";
 import {
   acquireUpdateBaseline,
+  readUpdateBuildPolicy,
   updateBaselineTag,
   updateTransitionTag,
 } from "../deploy/ci/update-baseline.mjs";
@@ -30,7 +34,7 @@ const receiptPolicy = {
   ...legacyPolicy,
   buildReceiptTransitionVersion: "1.7.3",
 };
-const legacyManifest = { ...legacyPolicy, version: "1.7.3-rc.1" };
+const legacyManifest = { ...legacyPolicy, version: "1.7.2" };
 const receiptIdentity = {
   schemaVersion: 1,
   rollbackCompatible: false,
@@ -55,18 +59,43 @@ it.each([
 ])("retains the verified historical baseline for %s", (variant, arch, tag) => {
   expect(updateBaselineTag(variant, arch)).toBe(tag);
 });
-it("pins the predecessor to a configurable stable tag", () => {
-  expect(updateBaselineTag("predecessor", "x64", "v1.7.3")).toBe("v1.7.3");
+it("keeps the v1.7.2 predecessor and its transition hop when another predecessor is configured", () => {
+  const pinned = updateBaselineTag("predecessor", "x64", "v1.7.3");
+  const configured = updateBaselineTag(
+    "configured-predecessor",
+    "x64",
+    "v1.7.3",
+  );
+  expect(pinned).toBe("v1.7.2");
+  expect(configured).toBe("v1.7.3");
+  expect(
+    updateTransitionTag("predecessor", pinned, receiptManifest, receiptPolicy),
+  ).toBe("v1.7.3");
+  expect(
+    updateTransitionTag(
+      "configured-predecessor",
+      configured,
+      receiptManifest,
+      receiptPolicy,
+    ),
+  ).toBeNull();
   expect(updateBaselineTag("previous-stable", "x64", "v1.7.3")).toBe("v1.5.7");
-  for (const tag of ["latest", "1.7.3", "v1.7.3-rc.1", "v1.7.3\n"])
-    expect(() => updateBaselineTag("predecessor", "x64", tag)).toThrow();
+  for (const tag of [undefined, "latest", "1.7.3", "v1.7.3-rc.1", "v1.7.3\n"])
+    expect(() =>
+      updateBaselineTag("configured-predecessor", "x64", tag),
+    ).toThrow();
   expect(() =>
-    updateTransitionTag("predecessor", "v1.7.3", legacyManifest, legacyPolicy),
+    updateTransitionTag(
+      "configured-predecessor",
+      configured,
+      legacyManifest,
+      legacyPolicy,
+    ),
   ).toThrow("older than the candidate");
 });
 
 it.each([
-  ["predecessor", "v1.7.2", legacyManifest, legacyPolicy, null],
+  ["previous-stable", "v1.5.7", legacyManifest, legacyPolicy, null],
   [
     "predecessor",
     "v1.7.2",
@@ -101,6 +130,35 @@ it.each([
   },
 );
 
+it.each(["1.7.3", "1.7.3-rc.1"])(
+  "requires the transition marker in both signed files for v%s",
+  (version) => {
+    for (const [manifest, policy] of [
+      [{ ...legacyPolicy, version }, legacyPolicy],
+      [{ ...legacyPolicy, version }, receiptPolicy],
+      [{ ...receiptPolicy, version }, legacyPolicy],
+    ] as const)
+      expect(() =>
+        updateTransitionTag("predecessor", "v1.7.2", manifest, policy),
+      ).toThrow("must declare buildReceiptTransitionVersion=1.7.3");
+  },
+);
+
+it("fails closed with the signed policy path when the transition asset omits it", async () => {
+  const source = await mkdtemp(join(tmpdir(), "release-policy-"));
+  try {
+    await writeFile(
+      join(source, ".latex-renderer-release.json"),
+      JSON.stringify({ ...receiptPolicy, version: "1.7.3" }),
+    );
+    await expect(readUpdateBuildPolicy(source)).rejects.toThrow(
+      "Signed release v1.7.3 is missing deploy/release-policy.json",
+    );
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
+});
+
 it("rejects a v1.7.4-rc.1 receipt manifest missing minimumApplicationVersion", () => {
   expect(() =>
     updateTransitionTag(
@@ -133,10 +191,7 @@ it("rejects the wrong transition even when the signed policy agrees and the base
 });
 
 it.each([
-  [
-    { ...receiptIdentity, minimumApplicationVersion: "1.1.0" },
-    legacyPolicy,
-  ],
+  [{ ...receiptIdentity, minimumApplicationVersion: "1.1.0" }, legacyPolicy],
   [{ ...receiptManifest, minimumSourceVersion: "1.1.0" }, receiptPolicy],
   [{ ...receiptManifest, minimumApplicationVersion: "1.2.0" }, receiptPolicy],
   [receiptManifest, { ...receiptPolicy, minimumApplicationVersion: "1.1.0" }],
@@ -165,7 +220,12 @@ it("verifies both immutable releases before activating the HTTPS fixture", async
   });
   await expect(
     acquireUpdateBaseline(
-      { ...options, variant: "predecessor", transition },
+      {
+        ...options,
+        variant: "predecessor",
+        predecessorTag: "v1.7.3",
+        transition,
+      },
       {
         download,
         activateHttps,
@@ -186,6 +246,7 @@ it("verifies both immutable releases before activating the HTTPS fixture", async
     { apiToken: options.apiToken },
   );
   expect(activateHttps).toHaveBeenCalledOnce();
+  expect(activateHttps).toHaveBeenCalledWith(options.run, predecessor);
 
   const error = new Error("Transition attestation failed");
   download.mockResolvedValueOnce(predecessor).mockRejectedValueOnce(error);

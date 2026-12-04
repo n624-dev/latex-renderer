@@ -8,6 +8,7 @@ import {
   rm,
   symlink,
   rename,
+  readlink,
 } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import {
   capturePredecessorHost,
   extractPredecessorRecovery,
   readPredecessorFixture,
+  readRecoveryDatabase,
   restorePredecessorHost,
   verifyPredecessorFixture,
   verifyPredecessorHost,
@@ -76,8 +78,10 @@ async function fixture() {
 }
 
 it("encrypts and actually decrypt-verifies the DB, complete storage and empty directories", async () => {
-  const f = await fixture(),
-    point = await f.store.create(f);
+  const f = await fixture();
+  using db = new DatabaseSync(f.database);
+  db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)");
+  const point = await f.store.create(f);
   expect(point).toMatchObject({ storageIncluded: true, schema: 17, files: 2 });
   expect(await readdir(join(f.store.root, "staging"))).toEqual([]);
   expect(await readdir(join(f.store.root, "points", point.id))).toEqual([
@@ -103,6 +107,7 @@ it("encrypts and actually decrypt-verifies the DB, complete storage and empty di
     point,
     tar,
     execFileSync,
+    readRecoveryDatabase(f.database),
   );
   const output = join(recovered, "storage/jobs/result/output.pdf");
   await writeFile(output, "PDF altered");
@@ -142,6 +147,7 @@ it("rejects a decrypted recovery copy with the predecessor ledger and a candidat
       correctPoint,
       decrypt(correctPoint.id),
       execFileSync,
+      predecessor,
     );
     expect(() =>
       verifyPredecessorSchema(predecessor, join(cleanRoot, "renderer.sqlite3")),
@@ -154,6 +160,7 @@ it("rejects a decrypted recovery copy with the predecessor ledger and a candidat
       mixedPoint,
       decrypt(mixedPoint.id),
       execFileSync,
+      readRecoveryDatabase(f.database),
     );
     const mixedDatabase = join(mixedRoot, "renderer.sqlite3");
     expect(mixedPoint.applicationSchemaVersion).toBe(1);
@@ -171,7 +178,57 @@ it("rejects a decrypted recovery copy with the predecessor ledger and a candidat
   }
 });
 
-it("restores host-installed client programs and Image Manager state before checking them at startup", async () => {
+it("validates the second hop against its own SQLite schema and retains the first decrypted copy", async () => {
+  const f = await fixture();
+  using db = new DatabaseSync(f.database);
+  db.exec(
+    "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES(1)",
+  );
+  const predecessor = { version: "1.7.2", commit: "a".repeat(40) };
+  const transition = { version: "1.7.3", commit: "b".repeat(40) };
+  const predecessorSchema = readRecoveryDatabase(f.database);
+  const extract = async (
+    release: typeof predecessor,
+    timestamp: number,
+    before: typeof predecessorSchema,
+  ) => {
+    const point = await f.store.create({ ...f, release, now: timestamp });
+    const tar = execFileSync("age", [
+      "-d",
+      "-i",
+      f.identity,
+      join(f.store.root, "points", point.id, "recovery.tar.age"),
+    ]);
+    expect(point).toMatchObject({
+      release,
+      sqliteUserVersion: before.sqliteUserVersion,
+      applicationSchemaVersion: before.applicationSchemaVersion,
+    });
+    expect(
+      execFileSync("tar", ["-xOf", "-", "./storage/jobs/result/output.pdf"], {
+        input: tar,
+        encoding: "utf8",
+      }),
+    ).toBe("PDF fixture");
+    return extractPredecessorRecovery(f.root, point, tar, execFileSync, before);
+  };
+  const first = await extract(predecessor, now, predecessorSchema);
+  db.exec(
+    "ALTER TABLE owner ADD COLUMN transition_only TEXT; INSERT INTO schema_migrations VALUES(2)",
+  );
+  const transitionSchema = readRecoveryDatabase(f.database);
+  const second = await extract(transition, now + 1, transitionSchema);
+  expect(second).not.toBe(first);
+  db.exec("ALTER TABLE owner ADD COLUMN candidate_only TEXT");
+  await expect(extract(transition, now + 2, transitionSchema)).rejects.toThrow(
+    "SQLite schema definitions differ from the predecessor",
+  );
+  expect(readRecoveryDatabase(join(first, "renderer.sqlite3"))).toEqual(
+    predecessorSchema,
+  );
+});
+
+it("restores the predecessor ingress, units, client programs and Image Manager state", async () => {
   const root = await mkdtemp(join(tmpdir(), "predecessor-host-"));
   roots.push(root);
   const paths = {
@@ -184,6 +241,16 @@ it("restores host-installed client programs and Image Manager state before check
   const environmentPath = join(root, "renderer.env");
   const statePath = join(managerRoot, "state.json");
   const baselineRoot = join(root, "verified-predecessor");
+  const template = join(
+    baselineRoot,
+    "deploy/reverse-proxy/nginx.conf.example",
+  );
+  const proxyPath = join(root, "latex-renderer-ci.conf");
+  const unitRoot = join(root, "systemd");
+  const wants = join(unitRoot, "timers.target.wants");
+  const timer = "latex-renderer-cleanup.timer";
+  const candidateTimer = "latex-renderer-cleanup-follow-up.timer";
+  const predecessorProxy = "server_name latex-renderer-ci.test;\n";
   const runtime = `sha256:${"a".repeat(64)}`;
   const candidateRuntime = `sha256:${"b".repeat(64)}`;
   const state = {
@@ -194,19 +261,37 @@ it("restores host-installed client programs and Image Manager state before check
     lastOperationId: "predecessor-op",
   };
   await mkdir(operationRoot, { recursive: true });
+  await mkdir(join(baselineRoot, "deploy/reverse-proxy"), { recursive: true });
+  await writeFile(template, "server_name latex.example.com;\n");
+  await writeFile(proxyPath, predecessorProxy);
+  await mkdir(wants, { recursive: true });
+  await writeFile(join(unitRoot, timer), "predecessor timer");
+  await symlink(`../${timer}`, join(wants, timer));
+  await symlink("../unrelated.timer", join(wants, "unrelated.timer"));
   await writeFile(environmentPath, `RENDERER_IMAGE=${runtime}\n`);
   await writeFile(statePath, JSON.stringify(state));
   await writeFile(join(operationRoot, "predecessor-op.json"), "{}");
   for (const [name, path] of Object.entries(paths))
     writeFileSync(path, `predecessor ${name}`);
-  const host = await capturePredecessorHost({
+  const hostOptions = {
     root,
     run: execFileSync,
+    baselineSource: baselineRoot,
     paths,
     managerRoot,
     environmentPath,
-  });
-  const options = { host, paths, managerRoot, environmentPath };
+    proxyPath,
+    unitRoot,
+  };
+  const candidateProxy =
+    predecessorProxy + "location ^~ /api/v1/environment/ {}\n";
+  await writeFile(proxyPath, candidateProxy);
+  await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
+    "Baseline ingress differs from its verified template",
+  );
+  await writeFile(proxyPath, predecessorProxy);
+  const host = await capturePredecessorHost(hostOptions);
+  const options = { ...hostOptions, host };
   const candidateState = {
     ...state,
     current: { runtimeImageId: candidateRuntime },
@@ -216,23 +301,56 @@ it("restores host-installed client programs and Image Manager state before check
   await expect(verifyPredecessorHost(options)).rejects.toThrow(
     "Host-installed client differs",
   );
+  await writeFile(join(unitRoot, timer), "candidate timer");
+  await rm(join(wants, timer));
+  await writeFile(join(unitRoot, candidateTimer), "candidate-only timer");
+  await symlink(`../${candidateTimer}`, join(wants, candidateTimer));
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "Installed systemd units or enablement links differ",
+  );
+  await writeFile(proxyPath, candidateProxy);
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "Restored ingress differs",
+  );
   await writeFile(statePath, JSON.stringify(candidateState));
   await writeFile(join(operationRoot, "candidate-op.json"), "{}");
   await writeFile(join(managerRoot, "activation-journal.json"), "{}");
-  const run = vi.fn((command: string, args: string[]) => {
-    if (command === "/bin/sh") {
-      for (const [name, path] of Object.entries(paths))
-        writeFileSync(path, `predecessor ${name}`);
-    } else {
-      execFileSync(command, args);
-    }
+  const run = vi.fn(
+    (
+      command: string,
+      args: string[],
+      options?: Parameters<typeof execFileSync>[2],
+    ) => {
+      if (command === "/bin/sh") {
+        for (const [name, path] of Object.entries(paths))
+          writeFileSync(path, `predecessor ${name}`);
+      } else {
+        return execFileSync(command, args, options);
+      }
+    },
+  );
+  await restorePredecessorHost({
+    run,
+    baselineRoot,
+    host,
+    managerRoot,
+    proxyPath,
+    unitRoot,
   });
-  restorePredecessorHost({ run, baselineRoot, host, managerRoot });
   expect(run).toHaveBeenCalledWith("/bin/sh", [
     join(baselineRoot, "deploy/scripts/install-n624-latex.sh"),
   ]);
   expect(await readdir(operationRoot)).toEqual(["predecessor-op.json"]);
   expect(readFileSync(statePath, "utf8")).toBe(JSON.stringify(state));
+  expect(await readFile(proxyPath, "utf8")).toBe(predecessorProxy);
+  expect(await readFile(join(unitRoot, timer), "utf8")).toBe(
+    "predecessor timer",
+  );
+  await expect(lstat(join(unitRoot, candidateTimer))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  expect((await readdir(wants)).sort()).toEqual([timer, "unrelated.timer"]);
+  expect(await readlink(join(wants, timer))).toBe(`../${timer}`);
   await expect(verifyPredecessorHost(options)).resolves.toBeUndefined();
 
   // Startup can rewrite renderer.env to match leftover candidate state.

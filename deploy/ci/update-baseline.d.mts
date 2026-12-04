@@ -5,24 +5,26 @@ export function updateBaselineTag(
   predecessorTag?: string,
 ): string;
 export function usesInstalledBaselineUpdater(variant: string): boolean;
+export function isPredecessorBaseline(variant: string): boolean;
+type ReleasePolicy = {
+  schemaVersion: number;
+  rollbackCompatible: boolean;
+  minimumSourceVersion: string;
+  minimumApplicationVersion?: string;
+  buildReceiptTransitionVersion?: string;
+};
+type ReleaseManifest = Omit<ReleasePolicy, "minimumSourceVersion"> & {
+  version: string;
+  minimumSourceVersion?: string;
+};
+export function readUpdateBuildPolicy(
+  source: string,
+): Promise<[ReleaseManifest, ReleasePolicy]>;
 export function updateTransitionTag(
   variant: string,
   baselineTag: string,
-  manifest: {
-    schemaVersion: number;
-    version: string;
-    rollbackCompatible: boolean;
-    minimumSourceVersion?: string;
-    minimumApplicationVersion?: string;
-    buildReceiptTransitionVersion?: string;
-  },
-  policy: {
-    schemaVersion: number;
-    rollbackCompatible: boolean;
-    minimumSourceVersion: string;
-    minimumApplicationVersion?: string;
-    buildReceiptTransitionVersion?: string;
-  },
+  manifest: ReleaseManifest,
+  policy: ReleasePolicy,
 ): string | null;
 export function acquireUpdateBaseline(
   options: {
@@ -42,6 +44,7 @@ export function acquireUpdateBaseline(
     ) => Promise<Baseline>;
     activateHttps?: (
       run: (command: string, args: string[]) => unknown,
+      baseline: Baseline,
     ) => Promise<void>;
     reportFailure?: (error: unknown) => Promise<void>;
   },

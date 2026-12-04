@@ -131,7 +131,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.baseline == 'previous-stable' && '[{"baseline":"previous-stable","architecture":"amd64"}]' || inputs.baseline == 'predecessor' && '[{"baseline":"predecessor","architecture":"amd64"}]' || '[{"baseline":"legacy","architecture":"amd64"},{"baseline":"installed","architecture":"amd64"},{"baseline":"native-arm64","architecture":"arm64"},{"baseline":"previous-stable","architecture":"amd64"},{"baseline":"compact-origin","architecture":"amd64"},{"baseline":"predecessor","architecture":"amd64"}]') }}
+        baseline: >-
+          ${{ fromJSON(inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
+          inputs.baseline == 'predecessor' && '["predecessor"]' ||
+          format('["legacy","installed","previous-stable","compact-origin","predecessor"{0}]',
+          vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '')) }}
+        architecture: [amd64]
+        include: ${{ fromJSON(inputs.baseline == 'all' && '[{"baseline":"native-arm64","architecture":"arm64"}]' || '[]') }}
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.baseline == 'installed' && inputs.measure_idle && 240 || 90 }}
     permissions:
@@ -174,7 +180,7 @@ jobs:
       - name: Run the shared real update and recovery E2E
         env:
           CI_UPDATE_BASELINE: ${{ matrix.baseline }}
-          CI_UPDATE_PREDECESSOR_TAG: ${{ vars.SERVER_UPDATE_PREDECESSOR_TAG }}
+          CI_UPDATE_PREDECESSOR_TAG: ${{ matrix.baseline == 'configured-predecessor' && vars.SERVER_UPDATE_PREDECESSOR_TAG || '' }}
           CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
           VERSION_TAG: ${{ needs.build.outputs.version-tag }}
           SOURCE_COMMIT: ${{ needs.build.outputs.commit }}

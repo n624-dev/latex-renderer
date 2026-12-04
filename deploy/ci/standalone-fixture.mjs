@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   parseEnvironmentFile,
   validateProfileValues,
@@ -8,6 +10,7 @@ export const ciHostname = "latex-renderer-ci.test";
 export const ciCertificate =
   "/usr/local/share/ca-certificates/latex-renderer-ci.crt";
 export const ciPrivateKey = "/etc/latex-renderer/ci/tls.key";
+export const ciProxyPath = "/etc/nginx/conf.d/latex-renderer-ci.conf";
 
 export function standaloneEnvironment(template) {
   const environment =
@@ -29,6 +32,15 @@ export function standaloneProxy(template) {
       ciPrivateKey,
     )
     .replaceAll("latex.example.com", ciHostname);
+}
+
+export async function readStandaloneProxy(source) {
+  return standaloneProxy(
+    await readFile(
+      join(source, "deploy/reverse-proxy/nginx.conf.example"),
+      "utf8",
+    ),
+  );
 }
 
 // The production dedicated ingress runs as the prepared API identity. The

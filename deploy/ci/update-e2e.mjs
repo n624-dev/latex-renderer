@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
 import {
   copyFile,
   chmod,
@@ -22,6 +21,8 @@ import {
 } from "../scripts/ci-release-artifact.mjs";
 import {
   acquireUpdateBaseline,
+  isPredecessorBaseline,
+  readUpdateBuildPolicy,
   updateBaselineTag,
   updateTransitionTag,
   usesInstalledBaselineUpdater,
@@ -31,11 +32,13 @@ import {
   expectedSchema,
   extractPredecessorRecovery,
   readPredecessorFixture,
+  readRecoveryDatabase,
   restorePredecessor,
   seedPredecessorSettings,
   verifyPredecessorFixture,
-  verifyPredecessorSchema,
 } from "./predecessor-recovery.mjs";
+import { ciProxyPath, readStandaloneProxy } from "./standalone-fixture.mjs";
+import { activateStandaloneHttps } from "./standalone-https.mjs";
 import {
   applyWithInstalledController,
   installedController,
@@ -56,7 +59,7 @@ const apiToken = process.env.CI_RELEASE_GITHUB_TOKEN;
 delete process.env.CI_RELEASE_GITHUB_TOKEN;
 const variant = process.env.CI_UPDATE_BASELINE;
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
-const predecessor = variant === "predecessor";
+const predecessor = isPredecessorBaseline(variant);
 const useInstalledUpdater = usesInstalledBaselineUpdater(variant);
 const environmentPath = "/etc/latex-renderer/renderer.env";
 
@@ -112,23 +115,6 @@ function mcpbSignatureDigest(bytes) {
   return createHash("sha256")
     .update(bytes.subarray(offset + 4, end))
     .digest("hex");
-}
-function databaseVersions() {
-  const db = new DatabaseSync("/var/lib/latex-renderer/renderer.sqlite3", {
-    readOnly: true,
-  });
-  try {
-    return {
-      sqliteUserVersion: db.prepare("PRAGMA user_version").get().user_version,
-      applicationSchemaVersion: db
-        .prepare(
-          "SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations",
-        )
-        .get().version,
-    };
-  } finally {
-    db.close();
-  }
 }
 let settingsRoot;
 try {
@@ -262,18 +248,8 @@ try {
   };
   const oldStage = join(root, "baseline");
   await mkdir(oldStage);
-  async function readBuildPolicy(source) {
-    const files = [
-      ".latex-renderer-release.json",
-      "deploy/release-policy.json",
-    ];
-    return Promise.all(
-      files.map(async (path) =>
-        JSON.parse(await readFile(join(source, path), "utf8")),
-      ),
-    );
-  }
-  const [candidateManifest, candidatePolicy] = await readBuildPolicy(candidate);
+  const [candidateManifest, candidatePolicy] =
+    await readUpdateBuildPolicy(candidate);
   const transitionTag = updateTransitionTag(
     variant,
     updateBaselineTag(variant, process.arch, predecessorTag),
@@ -284,17 +260,29 @@ try {
     ? { tag: transitionTag, stage: join(root, "transition") }
     : undefined;
   if (transition) await mkdir(transition.stage);
-  const { baseline, baselineTag, intermediate } = await acquireUpdateBaseline({
-    variant,
-    architecture: process.arch,
-    stage: oldStage,
-    predecessorTag,
-    transition,
-    apiToken,
-    run,
-  });
+  const { baseline, baselineTag, intermediate } = await acquireUpdateBaseline(
+    {
+      variant,
+      architecture: process.arch,
+      stage: oldStage,
+      predecessorTag,
+      transition,
+      apiToken,
+      run,
+    },
+    {
+      activateHttps: async (run, baseline) => {
+        if (predecessor)
+          await writeFile(
+            ciProxyPath,
+            await readStandaloneProxy(baseline.source),
+          );
+        await activateStandaloneHttps(run);
+      },
+    },
+  );
   if (intermediate) {
-    const [manifest, policy] = await readBuildPolicy(intermediate.source);
+    const [manifest, policy] = await readUpdateBuildPolicy(intermediate.source);
     if (
       manifest.tag !== transitionTag ||
       manifest.version !== intermediate.version ||
@@ -416,7 +404,11 @@ try {
     : null;
   if (fixture) await verifyPredecessorFixture(fixture, fixture.schema);
   const predecessorHost = predecessor
-    ? await capturePredecessorHost({ root, run })
+    ? await capturePredecessorHost({
+        root,
+        run,
+        baselineSource: baseline.source,
+      })
     : null;
   // This disposable host drives activation synchronously. Prevent the signed
   // driver's delayed systemd job from racing our positive/negative fixtures.
@@ -433,7 +425,6 @@ try {
     tmpfilesPath,
     `${legacyTmpfiles}\nd /var/lib/latex-renderer/update-manager 0750 root latex-renderer -\nd /var/lib/latex-renderer/update-manager/staging 0750 root latex-renderer -\nd /var/lib/latex-renderer/update-manager/operations 0750 root latex-renderer -\ne /var/lib/latex-renderer/update-manager/staging - - - 1d\ne /var/lib/latex-renderer/update-manager/operations - - - 30d\n`,
   );
-  let previousDatabaseVersion = databaseVersions();
   const compactOrigin = variant === "compact-origin";
   let compactControllerPid;
   let compactControllerReady;
@@ -546,7 +537,7 @@ try {
     pathToFileURL(join(candidate, "deploy/scripts/update-recovery.mjs"))
   );
   const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
-  const verifyRecoveryPoint = async (release, databaseVersion) => {
+  const verifyRecoveryPoint = async (release, databaseBefore) => {
     if ((await readFile(sentinel, "utf8")) !== data)
       throw new Error("Storage was not preserved");
     const points = await recovery.points();
@@ -560,9 +551,9 @@ try {
         "Candidate update did not preserve a complete baseline recovery point",
       );
     if (
-      point.sqliteUserVersion !== databaseVersion.sqliteUserVersion ||
+      point.sqliteUserVersion !== databaseBefore.sqliteUserVersion ||
       point.applicationSchemaVersion !==
-        databaseVersion.applicationSchemaVersion ||
+        databaseBefore.applicationSchemaVersion ||
       point.schema !== point.sqliteUserVersion
     )
       throw new Error(
@@ -602,29 +593,37 @@ try {
       throw new Error(
         "Decrypted recovery point did not preserve baseline storage",
       );
-    return { point, recoveredTar };
+    return extractPredecessorRecovery(
+      root,
+      point,
+      recoveredTar,
+      run,
+      databaseBefore,
+    );
   };
   let recovered;
-  const savePredecessorRecovery = async (release, databaseVersion) => {
-    const { point, recoveredTar } = await verifyRecoveryPoint(
-      release,
-      databaseVersion,
-    );
+  const checkAndKeepRecovery = async (release, databaseBefore) => {
+    const extracted = await verifyRecoveryPoint(release, databaseBefore);
     if (fixture && release === baseline) {
-      recovered = await extractPredecessorRecovery(
-        root,
-        point,
-        recoveredTar,
-        run,
+      await verifyPredecessorFixture(
+        fixture,
+        fixture.schema,
+        join(extracted, "renderer.sqlite3"),
       );
-      const database = join(recovered, "renderer.sqlite3");
-      await verifyPredecessorFixture(fixture, fixture.schema, database);
-      verifyPredecessorSchema(fixture, database);
+      recovered = extracted;
+    } else {
+      await rm(extracted, { recursive: true, force: true });
     }
   };
   let previousRelease = baseline;
   const candidateRelease = { version: tag.slice(1), tag, commit };
   const apply = async (release, source, pins) => {
+    if (predecessor) {
+      await writeFile(ciProxyPath, await readStandaloneProxy(source));
+      run("/usr/sbin/nginx", ["-t"]);
+      run("/usr/bin/systemctl", ["reload", "nginx"]);
+    }
+    const databaseBefore = readRecoveryDatabase();
     if (predecessor) {
       await applyWithInstalledController({
         slots,
@@ -635,17 +634,22 @@ try {
     } else {
       await deploy(source, release, false, candidateDeployer);
     }
+    return databaseBefore;
   };
   if (intermediate) {
-    await apply({ ...intermediate, tag: transitionTag }, intermediate.source, {
-      artifact: join(
-        transition.stage,
-        `latex-renderer-server-${intermediate.version}.tar.gz`,
-      ),
-      attestationBundle: join(transition.stage, "attestation.jsonl"),
-    });
+    const databaseBefore = await apply(
+      { ...intermediate, tag: transitionTag },
+      intermediate.source,
+      {
+        artifact: join(
+          transition.stage,
+          `latex-renderer-server-${intermediate.version}.tar.gz`,
+        ),
+        attestationBundle: join(transition.stage, "attestation.jsonl"),
+      },
+    );
     await verifyCompactController();
-    await savePredecessorRecovery(baseline, previousDatabaseVersion);
+    await checkAndKeepRecovery(baseline, databaseBefore);
     if (fixture)
       await verifyPredecessorFixture(
         fixture,
@@ -666,13 +670,12 @@ try {
       candidateDeployer = await updaterHelper(transitionUpdater);
     }
     previousRelease = intermediate;
-    previousDatabaseVersion = databaseVersions();
     if (compactOrigin) {
       await compactControllerReady();
       compactControllerPid = readCompactControllerPid();
     }
   }
-  await apply(candidateRelease, candidate, {
+  const databaseBefore = await apply(candidateRelease, candidate, {
     artifact,
     digest,
     attestationBundle,
@@ -749,7 +752,7 @@ try {
     !active.previous
   )
     throw new Error("Independent Updater cutover did not finish");
-  await savePredecessorRecovery(previousRelease, previousDatabaseVersion);
+  await checkAndKeepRecovery(previousRelease, databaseBefore);
   if (fixture) {
     verifyControllerIdentity(
       await waitForInstalledController(await installedController()),

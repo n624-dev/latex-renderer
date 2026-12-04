@@ -17,11 +17,13 @@ import { DatabaseSync } from "node:sqlite";
 import { parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
+import { ciProxyPath, readStandaloneProxy } from "./standalone-fixture.mjs";
 
 const current = "/opt/latex-renderer/current";
 const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const settingsPath = "/etc/latex-renderer/renderer.env";
 const imageManagerRoot = "/var/lib/latex-renderer/image-manager";
+const systemdRoot = "/etc/systemd/system";
 const hostClient = {
   launcher: "/usr/local/bin/n624-latex",
   render: "/usr/local/lib/n624-latex/latex-render.cjs",
@@ -90,6 +92,18 @@ function sqliteSchema(db) {
       "SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name, tbl_name",
     )
     .all();
+}
+
+export function readRecoveryDatabase(path = databasePath) {
+  return readDatabase(path, (db) => ({
+    sqliteUserVersion: db.prepare("PRAGMA user_version").get().user_version,
+    applicationSchemaVersion: db
+      .prepare(
+        "SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations",
+      )
+      .get().version,
+    sqliteSchema: sqliteSchema(db),
+  }));
 }
 
 export function readPredecessorFixture(schema, path = databasePath) {
@@ -237,13 +251,46 @@ function syncImageManagerState(run, source, destination) {
   ]);
 }
 
+function syncUnitSet(run, source, destination, options = []) {
+  return run(
+    "/usr/bin/rsync",
+    [
+      "-a",
+      "--no-times",
+      "--checksum",
+      "--delete",
+      "--prune-empty-dirs",
+      "--include=/latex-renderer-*.d/***",
+      "--include=/latex-renderer-*",
+      "--include=/*.wants/",
+      "--include=/*.requires/",
+      "--include=/*.upholds/",
+      "--include=/*/latex-renderer-*",
+      "--exclude=*",
+      ...options,
+      `${source}/`,
+      `${destination}/`,
+    ],
+    { encoding: "utf8", stdio: "pipe" },
+  );
+}
+
 export async function capturePredecessorHost({
   root,
   run,
+  baselineSource,
   paths = hostClient,
   managerRoot = imageManagerRoot,
   environmentPath = settingsPath,
+  proxyPath = ciProxyPath,
+  unitRoot = systemdRoot,
 }) {
+  const proxy = await readStandaloneProxy(baselineSource);
+  assert.equal(
+    await readFile(proxyPath, "utf8"),
+    proxy,
+    "Baseline ingress differs from its verified template",
+  );
   const snapshot = join(root, "predecessor-image-manager");
   await mkdir(snapshot, { mode: 0o700 });
   const savedEnvironment = await readFile(environmentPath, "utf8");
@@ -256,30 +303,58 @@ export async function capturePredecessorHost({
     await imageManagerIdentity(snapshot, savedEnvironment),
     imageManager,
   );
+  const units = join(root, "predecessor-systemd");
+  await mkdir(units, { mode: 0o700 });
+  // Preserve deployed definitions (including generated drop-ins) and the
+  // enablement links as they were with the predecessor installed.
+  syncUnitSet(run, unitRoot, units);
   return {
     snapshot,
     savedEnvironment,
     imageManager,
     client: await installedClientIdentity(paths),
+    proxy,
+    units,
   };
 }
 
-export function restorePredecessorHost({
+export async function restorePredecessorHost({
   run,
   baselineRoot,
   host,
   managerRoot = imageManagerRoot,
+  proxyPath = ciProxyPath,
+  unitRoot = systemdRoot,
 }) {
   run("/bin/sh", [join(baselineRoot, "deploy/scripts/install-n624-latex.sh")]);
   syncImageManagerState(run, host.snapshot, managerRoot);
+  syncUnitSet(run, host.units, unitRoot);
+  await writeFile(proxyPath, host.proxy);
 }
 
 export async function verifyPredecessorHost({
   host,
+  run,
   paths = hostClient,
   managerRoot = imageManagerRoot,
   environmentPath = settingsPath,
+  proxyPath = ciProxyPath,
+  unitRoot = systemdRoot,
 }) {
+  assert.equal(
+    await readFile(proxyPath, "utf8"),
+    host.proxy,
+    "Restored ingress differs from the predecessor",
+  );
+  const unitChanges = syncUnitSet(run, host.units, unitRoot, [
+    "--dry-run",
+    "--itemize-changes",
+  ]);
+  assert.equal(
+    unitChanges,
+    "",
+    "Installed systemd units or enablement links differ from the predecessor",
+  );
   assert.deepEqual(
     await installedClientIdentity(paths),
     host.client,
@@ -472,26 +547,8 @@ export async function restorePredecessor({
     const link = join(root, "restored-current");
     await symlink(baselineRoot, link);
     await rename(link, current);
-    restorePredecessorHost({ run, baselineRoot, host });
-    const units = join(baselineRoot, "deploy/systemd");
-    for (const name of await readdir(units))
-      if (/^latex-renderer-.*\.(?:service|socket|timer)$/.test(name))
-        run("/usr/bin/install", [
-          "-o",
-          "root",
-          "-g",
-          "root",
-          "-m",
-          "0644",
-          join(units, name),
-          "/etc/systemd/system/",
-        ]);
+    await restorePredecessorHost({ run, baselineRoot, host });
     systemctl("daemon-reload");
-    run("/usr/local/bin/node", [
-      join(baselineRoot, "deploy/scripts/http-services.mjs"),
-      "prepare",
-      baselineRoot,
-    ]);
     await slots.nominate(
       await slots.stage(baseline.source, baselineUpdater.envelope),
     );
@@ -540,12 +597,14 @@ export async function restorePredecessor({
     "latex-renderer-standalone-gateway.service",
   );
   systemctl("start", "latex-renderer-status.socket");
+  await verifyPredecessorHost({ host, run });
+  run("/usr/sbin/nginx", ["-t"]);
   systemctl("start", "nginx");
   run("/bin/sh", [join(current, "deploy/scripts/smoke-test-production.sh")]);
   assert.equal(await realpath(current), baselineRoot);
   await verifyPredecessorFixture(fixture, fixture.schema);
   verifyPredecessorSchema(fixture);
-  await verifyPredecessorHost({ host });
+  await verifyPredecessorHost({ host, run });
   assert.equal(
     run(hostClient.launcher, ["--version"], {
       encoding: "utf8",
@@ -582,9 +641,9 @@ export async function extractPredecessorRecovery(
   point,
   recoveredTar,
   run,
+  databaseBefore,
 ) {
-  const recovered = join(root, "predecessor-recovery");
-  await mkdir(recovered, { mode: 0o700 });
+  const recovered = await mkdtemp(join(root, "verified-recovery-"));
   run(
     "/usr/bin/tar",
     ["--no-same-owner", "--no-same-permissions", "-xf", "-", "-C", recovered],
@@ -594,5 +653,6 @@ export async function extractPredecessorRecovery(
     },
   );
   await verifyRecoveryContents(recovered, point);
+  verifyPredecessorSchema(databaseBefore, join(recovered, "renderer.sqlite3"));
   return recovered;
 }

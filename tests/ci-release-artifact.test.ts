@@ -290,12 +290,17 @@ it("requires the predecessor host in release CI and allows targeting it in branc
   );
   expect(release).toMatch(/upload-draft:\s+needs: \[[^\]]*\bupdate-e2e\b/);
   expect(validation).toContain("options: [all, previous-stable, predecessor]");
-  expect(
-    validation.split('"baseline":"predecessor","architecture":"amd64"'),
-  ).toHaveLength(3);
+  expect(release).toContain('["legacy","installed","configured-predecessor"]');
+  expect(validation).toContain(
+    "inputs.baseline == 'predecessor' && '[\"predecessor\"]'",
+  );
+  expect(validation).toContain('"compact-origin","predecessor"{0}');
+  expect(validation).toContain(
+    "vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',\"configured-predecessor\"'",
+  );
   for (const workflow of [release, validation]) {
     expect(workflow).toContain(
-      "CI_UPDATE_PREDECESSOR_TAG: ${{ vars.SERVER_UPDATE_PREDECESSOR_TAG }}",
+      "CI_UPDATE_PREDECESSOR_TAG: ${{ matrix.baseline == 'configured-predecessor' && vars.SERVER_UPDATE_PREDECESSOR_TAG || '' }}",
     );
     expect(workflow).toContain(
       'CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG"',
