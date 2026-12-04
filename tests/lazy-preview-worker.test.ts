@@ -79,9 +79,15 @@ async function fixture() {
 }
 
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
-  it.skipIf(process.platform !== "linux").each(["valid", "corrupt"] as const)(
-    "checks a retained index-addressed pin using a %s local export when manifest inspection is unavailable",
-    async (metadata) => {
+  it.skipIf(process.platform !== "linux").each([
+    ["signed index", "valid"],
+    ["signed index", "corrupt config"],
+    ["pruned alias", "valid"],
+    ["pruned alias", "corrupt manifest"],
+    ["pruned alias", "corrupt config"],
+  ] as const)(
+    "checks a retained %s using %s local metadata when manifest inspection is unavailable",
+    async (pin, metadata) => {
       const f = await fixture();
       try {
         const hash = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
@@ -94,26 +100,29 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
             platform: { os: "linux", architecture },
           } };
         });
-        const index = JSON.stringify({
+        const index = {
           schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json",
           manifests: platforms.map(({ descriptor }) => descriptor),
+        };
+        const signedIndex = hash(JSON.stringify(index));
+        const pinnedIndex = JSON.stringify(pin === "signed index" ? index : {
+          ...index, annotations: { "org.opencontainers.image.description": "Older Base index" },
         });
-        const pinnedBase = hash(index);
+        const pinnedBase = hash(pinnedIndex);
         const pinned = hash("pinned runtime"), current = hash("current runtime");
         const currentBase = hash("current base"), currentDigest = hash("current registry digest");
         const unrelated = hash("unrelated index");
         const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
-        const pinnedRef = `${repo}@${pinnedBase}`;
         const blobs = join(f.root, "blobs", "sha256");
         await fs.mkdir(blobs, { recursive: true });
-        await fs.writeFile(join(blobs, pinnedBase.slice(7)), index);
+        await fs.writeFile(join(blobs, pinnedBase.slice(7)), pinnedIndex);
         for (const { config, manifest, descriptor } of platforms) {
-          await fs.writeFile(join(blobs, descriptor.digest.slice(7)), manifest);
-          await fs.writeFile(join(blobs, hash(config).slice(7)), metadata === "valid" ? config : "{}");
+          await fs.writeFile(join(blobs, descriptor.digest.slice(7)), metadata === "corrupt manifest" ? "{}" : manifest);
+          await fs.writeFile(join(blobs, hash(config).slice(7)), metadata === "corrupt config" ? "{}" : config);
         }
         execFileSync("tar", ["-C", f.root, "-cf", join(f.root, "base.tar"), "blobs"]);
         await fs.writeFile(join(f.root, "docker"), `#!/bin/sh
-[ "$*" = "image save ${pinnedRef}" ] || exit 1
+[ "$*" = "image save ${pinnedBase}" ] || exit 1
 cd -- "$(dirname -- "$0")" || exit 1
 touch exported
 exec cat base.tar
@@ -121,7 +130,11 @@ exec cat base.tar
         vi.stubEnv("PATH", `${f.root}:/usr/bin:/bin`);
         vi.stubEnv("DOCKER_HOST", undefined);
         vi.stubEnv("RENDERER_RUNTIME_MODE", "classic");
-        vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Registry unavailable"));
+        vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          return Promise.resolve(url.startsWith("https://ghcr.io/token?")
+            ? Response.json({ token: "fixture" }) : new Response(null, { status: 404 }));
+        });
         const runtime = (Id: string, baseId: string) => ({
           Id, Config: { Labels: { "jp.n624.latex-renderer.base-image-id": baseId } },
         });
@@ -155,11 +168,11 @@ exec cat base.tar
             catalog: {
               version: 2, sourceCommit: "a".repeat(40), publishedAt,
               advisories: [
-                { id: "LR-PIN", cves: ["CVE-2026-12345"], affected: { digests: [pinnedBase] }, fixedDigest: currentDigest, publishedAt, expiresAt },
+                { id: "LR-PIN", cves: ["CVE-2026-12345"], affected: { digests: [signedIndex] }, fixedDigest: currentDigest, publishedAt, expiresAt },
                 { id: "LR-UNRELATED", cves: ["CVE-2026-23456"], affected: { digests: [unrelated] }, publishedAt, expiresAt },
               ],
               platformDigests: {
-                [pinnedBase]: platforms.flatMap(({ config, descriptor }) => [hash(config), descriptor.digest]),
+                [signedIndex]: platforms.flatMap(({ config, descriptor }) => [hash(config), descriptor.digest]),
                 [unrelated]: [hash("unrelated config")],
               },
             },
@@ -169,7 +182,7 @@ exec cat base.tar
         await expect(fs.stat(join(f.root, "exported"))).resolves.toBeDefined();
         expect(f.spawn.mock.calls[0]?.[1].image).toBe(metadata === "valid" ? current : pinned);
         expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
-        if (metadata === "corrupt") {
+        if (metadata !== "valid") {
           expect(warning).toHaveBeenCalledWith(expect.stringContaining("preview.advisory_applicability_unresolved"));
           expect(warning).toHaveBeenCalledWith(expect.stringContaining("LR-UNRELATED"));
         } else expect(warning).not.toHaveBeenCalled();

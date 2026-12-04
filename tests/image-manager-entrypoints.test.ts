@@ -340,7 +340,7 @@ it.each([
   { affected: false, enabled: true, status: "no-applicable-advisory" },
   { affected: true, enabled: true, status: "security-update-failed" },
   { affected: true, enabled: false, status: "affected" },
-])("rechecks after an application downgrade and records $status", async ({ affected, enabled, status }) => {
+])("rechecks after recovery to v1.7.2 and records $status", async ({ affected, enabled, status }) => {
   const f = await fixture();
   await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
   await writeFile(f.statePath, JSON.stringify({
@@ -353,22 +353,32 @@ it.each([
   const saved = await f.state();
   expect(saved.securityCatalog?.confirmedUntil).toBeGreaterThan(Date.now());
   await writeFile(f.envPath, `RENDERER_IMAGE=${built}\nIMAGE_MANAGER_STATE_ROOT=${f.stateRoot}\n`);
-  const deploy = spawnSync(process.execPath, [
-    join(repo, "deploy/scripts/image-update-policy.mjs"), "--prepare-deployment", f.envPath, "v1.7.2",
+  const policy = join(repo, "deploy/scripts/image-update-policy.mjs");
+  const prepare = spawnSync(process.execPath, [policy, "--prepare-deployment", f.envPath], { encoding: "utf8" });
+  expect(prepare.status, prepare.stderr).toBe(0);
+  const legacyInvocation = spawnSync(process.execPath, [
+    policy, "--prepare-deployment", f.envPath, "v1.7.2",
   ], { encoding: "utf8" });
-  expect(deploy.status, deploy.stderr).toBe(0);
+  expect(legacyInvocation.status).not.toBe(0);
+  expect(await f.state()).not.toHaveProperty("securityDowngradePause");
+  const recovery = spawnSync(process.execPath, [
+    policy, "--record-recovery-pause", f.envPath, "v1.7.2",
+  ], { encoding: "utf8" });
+  expect(recovery.status, recovery.stderr).toBe(0);
   const paused = await f.state();
   const pause = paused.securityDowngradePause;
   if (!pause) throw new Error("Missing downgrade pause record");
   expect(pause.releaseId).toBe("v1.7.2");
   expect(Number.isFinite(Date.parse(pause.pausedAt))).toBe(true);
-  expect(pause.reason).toContain("paused signed-advisory protection and automatic TeX image refresh");
-  expect(paused).toMatchObject({ current, securityCatalog: {
-    ...saved.securityCatalog, confirmedUntil: null,
-  } });
+  expect(pause.reason).toBe("Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.");
+  expect(paused).toMatchObject({
+    current,
+    desired: { normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true, languages },
+    securityCatalog: { ...saved.securityCatalog, confirmedUntil: null },
+  });
   expect(paused).not.toHaveProperty("securityCheck");
-  expect(deploy.stdout).toContain(`WARNING: ${pause.reason} Target release ${pause.releaseId}, recorded at ${pause.pausedAt}.`);
-  expect(deploy.stdout).toContain("Avoid Check for the latest version, Apply, and TeX rollback");
+  expect(recovery.stdout).toContain(`WARNING: ${pause.reason} Recovery release ${pause.releaseId}, recorded at ${pause.pausedAt}.`);
+  expect(recovery.stdout).toContain("Avoid Check for the latest version, Apply, and TeX rollback");
 
   // Exercise re-upgrade with the Runtime selected by a legacy manual operation.
   const active = affected ? {
@@ -417,6 +427,7 @@ it.each([
       expect(rechecked.lastSecurityDowngradeCheck?.operationId).toBe(id);
       expect(Date.parse(rechecked.lastSecurityDowngradeCheck?.checkedAt ?? "")).toBeGreaterThanOrEqual(Date.parse(pause.pausedAt));
       const log = await request(`/v1/operations/${id}`).then((response) => response.json()) as Operation;
+      expect(log.log).toContain(`${pause.reason} Recovery release ${pause.releaseId}`);
       expect(log.log).toContain(`Security automatic update: ${status}`);
       if (affected && !enabled) {
         const policy = await request("/v1/update-policy", { securityAutoUpdateEnabled: true });
@@ -1079,6 +1090,7 @@ it("carries unresolved applicability and schedules a retry when an override chan
     desired: { selector, languages, normalAutoUpdateMode: "manual", securityAutoUpdateEnabled: true },
   }));
   await writeFile(join(f.root, "registry-metadata-removed"), "");
+  await rm(join(f.root, "base.tar"));
   const publication = join(f.root, "publication.json");
   const { id, cves, affected, publishedAt, expiresAt } = f.entry;
   const signed = {
@@ -1345,6 +1357,80 @@ it.each(["confirmation", "replacement recovery"])("recovers the prepared Base id
   expect(pending.baseNativeDigests).toEqual([nativeDigest, knownBase]);
   expect(pending.initialReplacementSource.nativeDigests).toEqual(pending.baseNativeDigests);
   expect(pending.initialReplacementSource.securityUpdate).toBeUndefined();
+  expect(confirm().status).toBe(0);
+});
+
+it.each(["confirmation", "replacement recovery"])("recovers the original Base of a prepared signed fix during %s", async (entrypoint) => {
+  const f = await fixture();
+  const imagesPath = join(f.root, "images.json");
+  const images = JSON.parse(await readFile(imagesPath, "utf8")) as {
+    bases: { Id: string; RepoDigests: string[] }[]; manifests: Record<string, string>;
+  };
+  const sourceManifest = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: oldBase } });
+  const sourceDigest = hash(sourceManifest);
+  const sourceBase = images.bases.find(({ Id }) => Id === oldBase);
+  if (!sourceBase) throw new Error("Missing original Base fixture");
+  sourceBase.RepoDigests = [`${project}@${sourceDigest}`];
+  images.bases.reverse();
+  await writeFile(imagesPath, JSON.stringify(images));
+  const original = f.run("--prepare-initial-runtime");
+  expect(original.status, original.stderr).toBe(0);
+  expect(original.stdout.trim()).toBe(rebuilt);
+
+  const publishedAt = new Date(Date.parse(f.entry.publishedAt) + 1000).toISOString();
+  const { cves, expiresAt } = f.entry;
+  const range = {
+    ...f.entry, fixedDigest: digest, publishedAt,
+    affected: { snapshotRange: { from: "2026-11-01", through: "2026-11-30" } },
+  };
+  const platformDigests = {
+    [digest]: nativeManifests.flatMap(({ config, descriptor }) => [config, descriptor.digest]),
+  };
+  const publication = join(f.root, "publication.json");
+  await writeFile(publication, JSON.stringify({
+    commit: "b".repeat(40),
+    catalog: { version: 2, sourceCommit: "c".repeat(40), publishedAt, advisories: [range], platformDigests },
+  }));
+  const replacement = f.run("--prepare-initial-runtime", rebuilt);
+  expect(replacement.status, replacement.stderr).toBe(0);
+  expect(replacement.stdout.trim()).toBe(built);
+  const savedSource = {
+    imageId: oldBase, digest: sourceDigest, securityUpdate: { cves },
+  };
+  expect(await f.state()).toMatchObject({
+    pendingInitialRuntime: { runtimeImageId: built, initialReplacementSource: savedSource },
+  });
+
+  const newer = new Date(Date.parse(publishedAt) + 1000).toISOString();
+  await writeFile(publication, JSON.stringify({
+    commit: "d".repeat(40),
+    catalog: {
+      version: 2, sourceCommit: "e".repeat(40), publishedAt: newer,
+      advisories: [range, {
+        id: "LR-UNRELATED", cves: ["CVE-2026-23456"], affected: { digests: [affectedDigest] },
+        publishedAt: newer, expiresAt,
+      }],
+      platformDigests: { ...platformDigests, [affectedDigest]: [image("c")] },
+    },
+  }));
+  const confirm = () => f.restoreRuntime("--confirm-initial-image", built);
+  const retry = () => entrypoint === "confirmation" ? confirm() : f.run("--prepare-initial-runtime", built);
+  const blocked = retry();
+  expect(blocked.status).not.toBe(0);
+  expect(blocked.stderr).toContain("Cannot verify advisory applicability and signed CVE requirements for the source Base (LR-UNRELATED)");
+
+  images.manifests[sourceDigest] = sourceManifest;
+  sourceBase.RepoDigests.unshift(`${project}@${image("d")}`);
+  await writeFile(imagesPath, JSON.stringify(images));
+  const recovered = retry();
+  expect(recovered.status, recovered.stderr).toBe(0);
+  if (entrypoint === "replacement recovery") expect(recovered.stdout.trim()).toBe(built);
+  expect(await f.state()).toMatchObject({
+    pendingInitialRuntime: {
+      runtimeImageId: built, baseDigest: digest,
+      initialReplacementSource: { ...savedSource, nativeDigests: [sourceDigest, oldBase] },
+    },
+  });
   expect(confirm().status).toBe(0);
 });
 

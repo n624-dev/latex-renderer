@@ -974,12 +974,14 @@ For a trusted MCPB release, set `MCPB_SIGNING_CERT_FILE` and `MCPB_SIGNING_KEY_F
 
 Managed upgrades and rollbacks start from released versions.
 
-### Application rollback to v1.7.2
+### Recovering v1.7.2
 
-Use the managed application rollback in **Administration → Updates** or
-`latex-render-admin update rollback`. The downgrade driver preserves the
-configured TeX Runtime and records the pause time and reason in Image Manager
-state, the command output, and the operation log. While v1.7.2 is active,
+The release's database schema prevents application-only rollback. To return to
+v1.7.2, restore the verified pre-upgrade database and complete storage from the
+same recovery point, together with the attested v1.7.2 release recorded there.
+Follow the [v1.7.2 recovery procedure](docs/update-recovery.md#recovering-v172),
+which preserves the configured TeX Runtime and records the pause in Image
+Manager state and the operator's recovery log. While v1.7.2 is active,
 signed-advisory checks, Runtime activation safeguards, automatic fixes and
 retries, and automatic image refresh are paused. The legacy timer can still
 show as active. Avoid **Check for the latest version**, **Apply**, and **TeX
@@ -987,9 +989,9 @@ rollback** in the legacy Web UI, CLI, or API. These operations remain available
 at the operator's risk and can change the Runtime without a signed check.
 
 Upgrade to a release that supports signed advisories to restore protection.
-After deployment, the Image Manager checks the active Runtime against the
-current signed checkpoint, clears the pause, and records the result in **TeX
-environment**, `latex-render-admin tex status`, and the operation log. If an
+After the upgrade, the Image Manager checks the active Runtime against the
+current signed checkpoint, clears the pause, and records the recheck result in
+**TeX environment**, `latex-render-admin tex status`, and the operation log. If an
 affected Runtime cannot be safely replaced, it keeps rendering with a warning
 and automatic security updates retry if enabled.
 

@@ -867,7 +867,7 @@ async function createRootStage(prefix) {
 async function apply(request) {
   if (compareVersions(request.version, (await installedRelease()).version) < 0)
     throw new Error(
-      "Application downgrade requires the explicit compatible rollback path",
+      "Installing an older release requires a schema-compatible rollback or recovery from a verified pre-upgrade database and storage point",
     );
   const rootStage = await createRootStage("privileged-");
   try {
@@ -1114,7 +1114,7 @@ async function rollback(request) {
     await readFile(join(current.path, ".latex-renderer-release.json"), "utf8"),
   );
   if (activeManifest.rollbackCompatible !== true)
-    throw new Error("Application schema does not permit automatic rollback");
+    throw new Error("Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).");
   const releaseId = validReleaseId(request.releaseId);
   const target = directChild(releaseRoot, releaseId);
   const targetInfo = await lstat(target);

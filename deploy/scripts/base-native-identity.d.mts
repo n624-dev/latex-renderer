@@ -16,6 +16,7 @@ export function resolveBaseNativeIdentity(
     arch: string;
     registry: Pick<Registry, "manifest">;
     inspectManifest?: (ref: string, indexDigest: string, arch: string) => Promise<string | null>;
-    readMetadata?: (ref: string, digests: string[]) => Promise<Map<string, Buffer>>;
+    readMetadata?: (ref: string, digests: string[], timeoutMs: number) => Promise<Map<string, Buffer>>;
+    metadataTimeoutMs: number;
   },
 ): Promise<void>;

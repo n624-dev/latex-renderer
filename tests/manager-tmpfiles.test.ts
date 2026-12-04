@@ -315,7 +315,7 @@ baseIt.skipIf(process.platform !== "linux")(
   },
 );
 
-it("keeps v1.7.2 restore out of direct deployment and the installed manager unit using a shallow-checkout fixture", async () => {
+it("preserves the configured Runtime during v1.7.2 recovery and restores the guard on upgrade", async () => {
   const { root } = await fixture();
   const legacy = join(root, "v1.7.2");
   const scripts = join(legacy, "deploy/scripts");
@@ -413,20 +413,16 @@ runuser() {
   await writeFile(join(forwardScripts, "install-manager-tmpfiles.mjs"), "");
   const beforePrepare = deployment.slice(deployment.indexOf('image_policy_tool="$tools_root'), deployment.indexOf("LATEX_RENDERER_PREPARE_SOURCE="))
     .replaceAll("/opt/latex-renderer", root).replaceAll("/usr/local/bin/node", "node");
-  const downgrade = spawnSync("sh", ["-s"], {
+  const forwardDeployment = spawnSync("sh", ["-s"], {
     input: `set -eu
 node() { printf '%s\n' "$*"; }
 ${beforePrepare}
 `,
-    env: { ...process.env, source_root: legacy, tools_root: updater, release_id: "v1.7.2", environment_file: envPath },
+    env: { ...process.env, source_root: forward, tools_root: updater, environment_file: envPath },
     encoding: "utf8",
   });
-  expect(downgrade.status, downgrade.stderr).toBe(0);
-  expect(downgrade.stdout.trim().split("\n")).toEqual([
-    `${imagePolicyPath} --prepare-deployment ${envPath} v1.7.2`,
-    `${join(scripts, "release-assembly.mjs")} --assert-sealed-control-tree ${forward}`,
-    `${join(forwardScripts, "install-manager-tmpfiles.mjs")} --configure-runtime-restore ${legacy}`,
-  ]);
+  expect(forwardDeployment.status, forwardDeployment.stderr).toBe(0);
+  expect(forwardDeployment.stdout.trim()).toBe(`${imagePolicyPath} --prepare-deployment ${envPath}`);
   const start = deployment.indexOf('if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ]');
   const end = deployment.indexOf("\nhttp_control enable latex-renderer-image-manager.service", start);
   expect(start).toBeGreaterThan(0);

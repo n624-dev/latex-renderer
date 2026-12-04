@@ -221,6 +221,7 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
         arch: process.arch === "x64" ? "amd64" : process.arch,
         registry: registryClient({ fetchImpl: (url, init) => fetch(url, { ...init, signal }) }),
         inspectManifest: (ref, digest, arch) => inspectNativeManifest(ref, digest, arch, signal),
+        metadataTimeoutMs: 15_000,
         readMetadata: readDockerBaseMetadata,
       });
       source.nativeDigests = inspected.nativeDigests;

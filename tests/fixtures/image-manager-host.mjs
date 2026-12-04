@@ -239,7 +239,7 @@ childProcess.spawn = (command, args, options) => {
     return realSpawn(command, args.map((arg) =>
       arg === "/run/latex-renderer/mutation.lock" ? join(root, "mutation.lock") : arg), options);
   if (command === "/bin/bash" && args[3].startsWith('docker image save "$1"')) {
-    if (!fixture.containerd || !fixture.bases.some(({ RepoDigests }) => RepoDigests.includes(args[5])))
+    if (!fixture.containerd || !fixture.bases.some(({ Id }) => Id === args[5]))
       throw new Error("Unexpected local Base export");
     recordPrivilegedDocker("save", options.env);
     const stalled = join(root, "stalled-save-pid");

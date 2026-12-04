@@ -181,6 +181,45 @@ not a permanent backup archive. A pending failed deployment is the exception and
 requires review rather than forced deletion. All temporary plaintext is below
 the managed root, normally removed immediately, and covered by admission.
 
+### Recovering v1.7.2
+
+The active release declares `rollbackCompatible: false`. Use the coordinated
+recovery above with the verified pre-upgrade SQLite database and complete
+storage from the same point and the attested v1.7.2 release recorded in its
+manifest. If the update ran with an older helper, use the verified manual full
+recovery point taken before the upgrade.
+
+Before switching to v1.7.2 or restarting services, keep application writers and
+TeX mutations quiesced under the shared mutation lock. Preserve the configured
+TeX Runtime, its inventory, and Image Manager state. From a root shell, use
+the scripts from the verified, installed release that supports signed advisories.
+Set `advisory_release` to the absolute path of that immutable release and
+`recovery_release` to the absolute path of the attested v1.7.2 release under
+`/opt/latex-renderer/releases`.
+
+```sh
+/usr/local/bin/node "$advisory_release/deploy/scripts/install-manager-tmpfiles.mjs" \
+  --configure-runtime-restore "$recovery_release"
+/usr/local/bin/node "$advisory_release/deploy/scripts/image-update-policy.mjs" \
+  --record-recovery-pause /etc/latex-renderer/renderer.env "${recovery_release##*/}"
+systemctl daemon-reload
+```
+
+The unit overrides preserve the configured Runtime at Image Manager startup
+and suppress automatic TeX image refresh while v1.7.2 is active. Keep those
+overrides in place when restoring host configuration. The pause command records
+the reason, time, and release ID and revokes the prior checkpoint's confirmation.
+Save its output alongside the recovery point ID in the operator's recovery log.
+Complete the database, storage, and release switch together before restarting
+writers.
+
+Signed-advisory checks, activation safeguards, and automatic fixes and retries
+are paused while v1.7.2 runs. Avoid **Check for the latest version**, **Apply**,
+and **TeX rollback**. These operations can still change the Runtime without a
+signed check. After upgrading to a release that supports signed advisories,
+check the Image Manager's recheck result in **TeX environment** or the operation
+log.
+
 ## リリースコピーの中断と再試行
 
 新しい導入処理は、最終リリース名へ直接コピーしません。非公開の作業ディレクトリで

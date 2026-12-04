@@ -1804,9 +1804,9 @@ it.each([true, false])("shows the advisory warning and retry time (confirmed aff
   expect(errors).toEqual([]);
 });
 
-it("shows the advisory recheck result after an application downgrade", async () => {
+it("shows the advisory recheck result after recovery to v1.7.2", async () => {
   const { page, errors } = await fixture("tex");
-  const reason = "The application downgrade paused signed-advisory protection and automatic TeX image refresh.";
+  const reason = "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.";
   await page.route(origin + texApi + "/state", (route) => route.fulfill({
     json: {
       lastSecurityDowngradeCheck: {

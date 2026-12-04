@@ -344,13 +344,8 @@ deployment_quiesced=true
 require_normal_maintenance_for_smoke
 # The trusted tools may be newer than the target release during rollback.
 image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"
-downgrade_release_id=
-if [ ! -f "$source_root/deploy/scripts/security-advisories.mjs" ] &&
-   [ -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then
-  downgrade_release_id=$release_id
-fi
-if [ -f "$image_policy_tool" ] || [ -n "$downgrade_release_id" ]; then
-  /usr/local/bin/node "$image_policy_tool" --prepare-deployment "$environment_file" ${downgrade_release_id:+"$downgrade_release_id"}
+if [ -f "$image_policy_tool" ]; then
+  /usr/local/bin/node "$image_policy_tool" --prepare-deployment "$environment_file"
 fi
 # Apply receipt permissions even when prepare-host.sh comes from older tooling.
 if [ -f "$source_root/deploy/scripts/prepare-backup-verification.sh" ]; then
@@ -364,7 +359,7 @@ fi
 if [ -f "$source_root/deploy/scripts/security-advisories.mjs" ]; then
   runtime_policy_root=$source_root
   runtime_restore=gated
-  # Replace older unconditional downgrade guards while the legacy release
+  # Replace older unconditional recovery guards while the legacy release
   # is still selected. The new guards follow current across the switch.
   if [ -e /etc/systemd/system/latex-renderer-image-manager.service.d/preserve-runtime.conf ] &&
      [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then
@@ -374,16 +369,6 @@ if [ -f "$source_root/deploy/scripts/security-advisories.mjs" ]; then
   fi
 else
   runtime_policy_root=$tools_root
-  if [ -n "$downgrade_release_id" ]; then
-    # The independent Updater slot lacks the host installer and its unit files.
-    runtime_policy_root=$(readlink -f /opt/latex-renderer/current)
-    case "$runtime_policy_root" in
-      /opt/latex-renderer/releases/*) ;;
-      *) echo "Current release points outside the immutable release root" >&2; exit 78 ;;
-    esac
-    /usr/local/bin/node "$source_root/deploy/scripts/release-assembly.mjs" \
-      --assert-sealed-control-tree "$runtime_policy_root"
-  fi
   runtime_restore=preserve
   /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
     --configure-runtime-restore "$source_root"

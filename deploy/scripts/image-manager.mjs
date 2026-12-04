@@ -1722,7 +1722,7 @@ async function monitorRuntimeRecovery() {
         await startOperation("refresh", resumeSecurityAfterDowngrade);
       } catch (error) {
         if (!["MUTATION_LOCK_BUSY", "IMAGE_OPERATION_ACTIVE", "IMAGE_MANAGER_QUIESCING"].includes(error.code))
-          console.error(`Unable to start the TeX security check after application downgrade: ${error.message}`);
+          console.error(`Unable to start the TeX security recheck after application recovery: ${error.message}`);
       }
     }
   }
@@ -2296,6 +2296,24 @@ function initialSourceWithRequirements(source, ...bases) {
   return { ...source, ...(cves.length ? { securityUpdate: { cves } } : {}) };
 }
 
+async function refreshInitialSource(prepared) {
+  const { base, source } = prepared;
+  const catalog = advisoryPolicy(replacementCheckpoint());
+  await resolveNativeBaseIdentity(base, catalog);
+  let inspected;
+  if (needsNativeBaseIdentity(source) &&
+      (source.imageId !== base.imageId || source.digest !== base.digest)) {
+    const local = await inspectBase(source.imageId).catch(() => null);
+    if (local?.imageId === source.imageId &&
+        [local.digest, ...(local.digests ?? [])].includes(source.digest)) {
+      // Keep the recorded digest when Docker now lists a different alias first.
+      inspected = { ...source, os: local.os, architecture: local.architecture, localMissing: false };
+      await resolveNativeBaseIdentity(inspected, catalog);
+    }
+  }
+  return initialSourceWithRequirements(source, base, ...(inspected ? [inspected] : []));
+}
+
 function initialPublicationMode(runtime, base) {
   return {
     ...replacementMode({ initial: true }),
@@ -2712,8 +2730,9 @@ async function resolveNativeBaseIdentity(base, catalog) {
   await resolveBaseNativeIdentity(base, {
     catalog, arch: process.arch === "x64" ? "amd64" : process.arch,
     registry: publicBaseRegistry(), inspectManifest: localNativeManifest,
-    readMetadata: (ref, digests) => withPrivilegedDocker((env) => withContainerEngine(() =>
-      readLocalBaseMetadata(ref, digests, { env, timeoutMs: baseExportTimeoutMs }))),
+    metadataTimeoutMs: baseExportTimeoutMs,
+    readMetadata: (ref, digests, timeoutMs) => withPrivilegedDocker((env) => withContainerEngine(() =>
+      readLocalBaseMetadata(ref, digests, { env, timeoutMs }))),
   });
 }
 
@@ -2951,7 +2970,7 @@ async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
 async function resumeSecurityAfterDowngrade(op) {
   const pause = state.securityDowngradePause;
   if (!pause) return;
-  await appendLog(op, `${pause.reason} Target release ${pause.releaseId}, recorded at ${pause.pausedAt}.\n`);
+  await appendLog(op, `${pause.reason} Recovery release ${pause.releaseId}, recorded at ${pause.pausedAt}.\n`);
   try {
     await refreshSecurityUpdate(op, { applyFixes: state.desired.securityAutoUpdateEnabled === true });
   } finally {
@@ -2962,7 +2981,7 @@ async function resumeSecurityAfterDowngrade(op) {
     };
     delete next.securityDowngradePause;
     await persistState(next, () => { state = next; });
-    console.log(`TeX security check after application downgrade completed at ${checkedAt} with result ${status} (${op.id}).`);
+    console.log(`TeX security recheck after application recovery completed at ${checkedAt} with result ${status} (${op.id}).`);
   }
 }
 
@@ -3572,8 +3591,7 @@ if (confirmingInitialRuntime) {
   const prepared = await inspectInitialRuntime(image);
   const { base, runtime } = prepared;
   const checkpoint = await refreshAdvisoryCheckpoint();
-  await resolveNativeBaseIdentity(base, advisoryPolicy(checkpoint));
-  const source = initialSourceWithRequirements(prepared.pending ? prepared.source : base, base);
+  const source = await refreshInitialSource(prepared);
   await rememberInitialSource(prepared, source);
   await confirmCheckpoint(checkpoint);
   try {
@@ -3607,8 +3625,7 @@ if (preparingInitialRuntime) {
     await refreshAdvisoryCheckpoint();
     const prepared = pendingImage ? await inspectInitialRuntime(pendingImage) : null;
     const pendingBase = prepared?.base;
-    if (pendingBase) await resolveNativeBaseIdentity(pendingBase, advisoryPolicy(replacementCheckpoint()));
-    const recoverySource = prepared && initialSourceWithRequirements(prepared.pending ? prepared.source : pendingBase, pendingBase);
+    const recoverySource = prepared && await refreshInitialSource(prepared);
     if (prepared) await rememberInitialSource(prepared, recoverySource);
     // Derive applicability from the unpublished Runtime and the current signed
     // checkpoint. Latest may have moved, disappeared, or need a different fix.

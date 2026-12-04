@@ -453,9 +453,9 @@ export function runDocker(
 
 export class RendererCleanupDeferred extends Error {}
 
-export function readDockerBaseMetadata(ref: string, digests: string[]) {
+export function readDockerBaseMetadata(ref: string, digests: string[], timeoutMs: number) {
   return withContainerEngine(() =>
-    readLocalBaseMetadata(ref, digests, { env: dockerEnvironment(), timeoutMs: 15_000 }),
+    readLocalBaseMetadata(ref, digests, { env: dockerEnvironment(), timeoutMs }),
   );
 }
 

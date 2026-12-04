@@ -1089,7 +1089,7 @@ async function applyRelease(operation, requestedVersion) {
     throw new Error(`v${release.version} is already installed`);
   if (installed && compareVersions(release.version, installed.version) < 0) {
     throw new Error(
-      "Application downgrades must use the explicit rollback operation",
+      "Installing an older release requires a schema-compatible rollback or recovery from a verified pre-upgrade database and storage point",
     );
   }
   const prepared = await prepareRelease(operation, release);
@@ -1118,7 +1118,7 @@ async function rollbackRelease(operation) {
     throw new Error("No previous known-good application release is available");
   if (state.previousRollbackCompatible !== true)
     throw new Error(
-      "The active release does not declare its schema rollback-compatible",
+      "The active release does not declare its schema rollback-compatible. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).",
     );
   const target = join(releaseRoot, releaseId);
   if (resolve(target) !== `${releaseRoot}/${releaseId}`)

@@ -55,7 +55,9 @@ Open the detailed log and check the operation ID and failed stage. Check the cur
 - **Application-only rollback is available.** In **Administration → Updates**, check the rollback target and choose **Roll back to previous version** if available. Afterward, test sign-in and PDF conversion.
 - **The database change is incompatible.** Restore the database and storage together from the matching recovery point. Follow [Restore data](/en/docs/backups/#データを復旧する場合).
 
-Rolling the application back to v1.7.2 pauses signed TeX advisory checks, activation safeguards, automatic fixes and retries, and automatic image refresh. The rollback preserves the configured Runtime and records the pause, including its time and reason, in the downgrade output and operation log. Avoid **Check for the latest version**, **Apply**, and **TeX rollback** while v1.7.2 is active. These manual operations remain available at your own risk and can replace the Runtime without a signed check.
+Returning to v1.7.2 requires recovering the verified pre-upgrade database and complete storage together with the matching v1.7.2 release. The newer database schema prevents application-only rollback. Follow the [v1.7.2 recovery procedure](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172) to preserve the configured Runtime and record the pause in the recovery log.
+
+While v1.7.2 is active, signed TeX advisory checks, activation safeguards, automatic fixes and retries, and automatic image refresh are paused. Avoid **Check for the latest version**, **Apply**, and **TeX rollback**. These manual operations can replace the Runtime without a signed check.
 
 To restore protection, upgrade to a release that supports signed advisories. Open **Administration → TeX environment** to see the recheck result. The Image Manager checks the active Runtime against the current signed checkpoint. If it cannot safely replace an affected Runtime, rendering continues, a warning appears, and automatic security updates retry if enabled.
 

@@ -14,7 +14,39 @@ export function nativeManifestFromDocker(info, ref, indexDigest, arch) {
     native[0].ID === native[0].Descriptor?.digest ? native[0].ID : null;
 }
 
-export async function resolveBaseNativeIdentity(base, { catalog, arch, registry, inspectManifest, readMetadata }) {
+async function exportedNativeIdentity(ref, root, arch, digests, localManifest, readMetadata, timeoutMs) {
+  const deadline = globalThis.performance.now() + timeoutMs;
+  const metadata = new Map();
+  const requested = new Set();
+  async function load(wanted) {
+    const missing = [...new Set(wanted)].filter((digest) => !requested.has(digest));
+    if (!missing.length) return;
+    const remaining = Math.ceil(deadline - globalThis.performance.now());
+    if (remaining <= 0) throw new Error("Local Base metadata export timed out");
+    for (const digest of missing) requested.add(digest);
+    for (const [digest, bytes] of await readMetadata(ref, missing, remaining))
+      metadata.set(digest, bytes);
+  }
+
+  await load(digests);
+  const verified = await nativeBaseIdentities(root, arch, {
+    async manifest(digest) {
+      await load([digest]);
+      const bytes = metadata.get(digest);
+      return bytes && { digest, size: bytes.length, manifest: JSON.parse(bytes) };
+    },
+  });
+  if (localManifest === verified.manifest) return verified;
+  // Without Docker manifest inspection, check that the config exported with
+  // the verified native descriptor is for the host platform.
+  await load([verified.config]);
+  const config = JSON.parse(metadata.get(verified.config) ?? "null");
+  return config?.os === "linux" && config.architecture === arch ? verified : null;
+}
+
+export async function resolveBaseNativeIdentity(base, {
+  catalog, arch, registry, inspectManifest, readMetadata, metadataTimeoutMs,
+}) {
   if (!needsNativeBaseIdentity(base)) return;
   const parent = base.ref === `${baseRepository}@${base.digest}` ? base.digest : base.imageId;
   if (!["amd64", "arm64"].includes(arch)) return;
@@ -34,22 +66,16 @@ export async function resolveBaseNativeIdentity(base, { catalog, arch, registry,
     if (native && (base.imageId === native.config || base.imageId === native.manifest ||
         localManifest === native.manifest)) {
       base.nativeDigests = [native.manifest, native.config];
-    } else if (!base.localMissing && readMetadata && (native || localManifest || bindings?.[parent])) {
+    } else if (!base.localMissing && readMetadata &&
+        (native || localManifest || bindings?.[parent] || (hostImage && base.imageId === parent))) {
       const digests = [parent, ...(bindings?.[parent] ?? [])];
       if (native) digests.push(native.manifest, native.config);
       if (localManifest) digests.push(localManifest);
-      const metadata = await readMetadata(ref, [...new Set(digests)]).catch(() => null);
-      const verified = await nativeBaseIdentities(localManifest ?? parent, arch, {
-        manifest(digest) {
-          const bytes = metadata?.get(digest);
-          return bytes && { digest, size: bytes.length, manifest: JSON.parse(bytes) };
-        },
-      }).catch(() => null);
-      const config = JSON.parse(metadata?.get(verified?.config) ?? "null");
-      if (verified && (localManifest === verified.manifest ||
-          (config?.os === "linux" && config.architecture === arch))) {
-        base.nativeDigests = [verified.manifest, verified.config];
-      }
+      // A pruned index alias may have no signed binding of its own. Export
+      // by immutable ID and follow the native descriptor in the saved index.
+      const verified = await exportedNativeIdentity(base.imageId, localManifest ?? parent,
+        arch, digests, localManifest, readMetadata, metadataTimeoutMs).catch(() => null);
+      if (verified) base.nativeDigests = [verified.manifest, verified.config];
     }
   }
   if (base.nativeDigests?.length !== 2 && localManifest && base.imageId === parent)
@@ -63,7 +89,7 @@ export async function resolveBaseNativeIdentity(base, { catalog, arch, registry,
 export async function readLocalBaseMetadata(ref, digests, { env, timeoutMs }) {
   // Containerd-backed Docker exports the original OCI blobs, including on
   // engines without platform-specific inspect. Stream past layers and only
-  // return the bounded metadata the checkpoint binds. Extract no files.
+  // return the requested, hash-verified metadata. Extract no files.
   const exported = await runCapture("/bin/bash", [
     "-o", "pipefail", "-c",
     `docker image save "$1" | tar --extract --file=- --wildcards --to-command '
