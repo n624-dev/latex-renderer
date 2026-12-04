@@ -251,9 +251,12 @@ export function decideReplacement(source, candidate, checkpoint, mode = {}, now 
   const to = candidate === source ? from : observe(candidate);
   const sameBase = Boolean(from.identified && to.identified &&
     source.imageId === candidate.imageId && source.digest === candidate.digest);
-  const requiredCoverage = [...new Set([
+  const establishedCoverage = [...new Set([
     ...(source?.securityUpdate?.cves ?? []),
-    ...[...from.fixes, ...from.affected, ...from.unresolved].flatMap((entry) => entry.cves),
+    ...[...from.fixes, ...from.affected].flatMap((entry) => entry.cves),
+  ])];
+  const requiredCoverage = [...new Set([
+    ...establishedCoverage, ...from.unresolved.flatMap((entry) => entry.cves),
   ])];
   const coverage = fresh ? effectiveAdvisories(catalog, now).filter((entry) =>
     to.fixes.includes(entry) && advisoryIsFresh(entry, now)) : [];
@@ -288,7 +291,7 @@ export function decideReplacement(source, candidate, checkpoint, mode = {}, now 
   }
   return {
     allowed: reasons.length === 0 || mode.override === true,
-    requiredCoverage, coverage, missingCoverage, sameBase,
+    establishedCoverage, requiredCoverage, coverage, missingCoverage, sameBase,
     unresolved: [...new Set([...from.unresolved, ...to.unresolved])],
     warnings: { source: from, candidate: to, affectedOnly, checkpointUnavailable: !fresh },
     reason: reasons.join(". ") || null,

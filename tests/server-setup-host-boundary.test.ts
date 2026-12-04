@@ -7,7 +7,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileSyncOptions } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
@@ -18,7 +18,9 @@ import { serverSetupChildEnvironment } from "../deploy/scripts/server-setup.mjs"
 import { requireServerSetupRecoveryOrdering } from "../deploy/scripts/configure-authentication.mjs";
 import { serverSetupUnits } from "../deploy/scripts/authentication-change.mjs";
 import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
-import { setupRuntimeRecoveryArgs } from "../deploy/scripts/setup-runtime-recovery.mjs";
+import { recoverSetupRuntime, setupRuntimeRecoveryArgs } from "../deploy/scripts/setup-runtime-recovery.mjs";
+import { withScopedContainerEngine } from "../deploy/scripts/on-demand-engine.mjs";
+import { runtimeMode } from "../deploy/scripts/runtime-mode.mjs";
 import { signedIngressTlsFixture } from "./fixtures/server-ingress.js";
 const directories: string[] = [];
 
@@ -197,6 +199,33 @@ it.each(["classic", "compact"])("uses a scoped worker Docker helper during %s bo
   expect(args.slice(-3)).toEqual([mode, "confirm", image]);
   expect(setupRuntimeRecoveryArgs("/opt/latex-renderer/current", 1234, mode, "replace", image).slice(-3))
     .toEqual([mode, "replace", image]);
+});
+
+it.each([
+  ["confirm", "restore-managed-runtime.sh", "--confirm-initial-image"],
+  ["replace", "image-manager.mjs", "--prepare-initial-runtime"],
+  ["restore", "restore-managed-runtime.sh", "--cold"],
+])("passes compact activation settings through boot recovery for %s", async (action, script, flag) => {
+  const image = action === "restore" ? undefined : `sha256:${"a".repeat(64)}`;
+  const release = vi.fn(() => Promise.resolve());
+  const prepare = vi.fn(() => Promise.resolve({ release }));
+  const exec = vi.fn<(command: string, args: string[], options: ExecFileSyncOptions) => void>();
+  await recoverSetupRuntime("compact", action, image, {
+    exec,
+    withEngine: (operation, values) => withScopedContainerEngine(operation, values, { prepare }),
+  });
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(exec).toHaveBeenCalledTimes(2);
+  const [wait, run] = exec.mock.calls;
+  expect(wait?.[1]).toEqual([expect.stringMatching(/\/wait-rootless-docker\.sh$/)]);
+  expect(run?.[1]).toEqual([expect.stringContaining(`/${script}`), flag, ...(image ? [image] : [])]);
+  for (const [, , options] of exec.mock.calls) {
+    expect(runtimeMode(options.env)).toBe("compact");
+    expect(options.env).toMatchObject({
+      HTTP_IDLE_ENABLED: "true", WORKER_IDLE_ENABLED: "true", LATEX_RENDERER_RESTORE_LOCK_HELD: "1",
+    });
+  }
+  expect(release).toHaveBeenCalledOnce();
 });
 
 describe("prepared settings child environment", () => {

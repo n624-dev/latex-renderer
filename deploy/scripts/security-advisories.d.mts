@@ -99,6 +99,7 @@ export function decideReplacement(
   now?: number,
 ): {
   allowed: boolean;
+  establishedCoverage: string[];
   requiredCoverage: string[];
   coverage: Advisory[];
   missingCoverage: string[];

@@ -1,4 +1,5 @@
 import console from "node:console";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { defined } from "./helpers/assert-defined.js";
 import * as fs from "node:fs/promises";
@@ -78,6 +79,107 @@ async function fixture() {
 }
 
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
+  it.skipIf(process.platform !== "linux").each(["valid", "corrupt"] as const)(
+    "checks a retained index-addressed pin using a %s local export when manifest inspection is unavailable",
+    async (metadata) => {
+      const f = await fixture();
+      try {
+        const hash = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
+        const mediaType = "application/vnd.oci.image.manifest.v1+json";
+        const platforms = ["amd64", "arm64"].map((architecture) => {
+          const config = JSON.stringify({ os: "linux", architecture });
+          const manifest = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: hash(config) } });
+          return { config, manifest, descriptor: {
+            mediaType, digest: hash(manifest), size: Buffer.byteLength(manifest),
+            platform: { os: "linux", architecture },
+          } };
+        });
+        const index = JSON.stringify({
+          schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json",
+          manifests: platforms.map(({ descriptor }) => descriptor),
+        });
+        const pinnedBase = hash(index);
+        const pinned = hash("pinned runtime"), current = hash("current runtime");
+        const currentBase = hash("current base"), currentDigest = hash("current registry digest");
+        const unrelated = hash("unrelated index");
+        const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
+        const pinnedRef = `${repo}@${pinnedBase}`;
+        const blobs = join(f.root, "blobs", "sha256");
+        await fs.mkdir(blobs, { recursive: true });
+        await fs.writeFile(join(blobs, pinnedBase.slice(7)), index);
+        for (const { config, manifest, descriptor } of platforms) {
+          await fs.writeFile(join(blobs, descriptor.digest.slice(7)), manifest);
+          await fs.writeFile(join(blobs, hash(config).slice(7)), metadata === "valid" ? config : "{}");
+        }
+        execFileSync("tar", ["-C", f.root, "-cf", join(f.root, "base.tar"), "blobs"]);
+        await fs.writeFile(join(f.root, "docker"), `#!/bin/sh
+[ "$*" = "image save ${pinnedRef}" ] || exit 1
+cd -- "$(dirname -- "$0")" || exit 1
+touch exported
+exec cat base.tar
+`, { mode: 0o700 });
+        vi.stubEnv("PATH", `${f.root}:/usr/bin:/bin`);
+        vi.stubEnv("DOCKER_HOST", undefined);
+        vi.stubEnv("RENDERER_RUNTIME_MODE", "classic");
+        vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Registry unavailable"));
+        const runtime = (Id: string, baseId: string) => ({
+          Id, Config: { Labels: { "jp.n624.latex-renderer.base-image-id": baseId } },
+        });
+        const base = (Id: string, digest: string) => ({
+          Id, RepoDigests: [`${repo}@${digest}`],
+          Os: "linux", Architecture: process.arch === "arm64" ? "arm64" : "amd64",
+          Config: { Labels: { "jp.n624.latex-renderer.base-kind": "texlive-only-v1" } },
+        });
+        const images = new Map<string, unknown>([
+          [pinned, runtime(pinned, pinnedBase)], [pinnedBase, base(pinnedBase, pinnedBase)],
+          [current, runtime(current, currentBase)], [currentBase, base(currentBase, currentDigest)],
+        ]);
+        vi.spyOn(docker, "runDocker").mockImplementation((args) =>
+          Promise.resolve(JSON.stringify(images.get(args.at(-1) ?? ""))),
+        );
+        const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+        f.config.image = current;
+        f.config.imageManagerStatePath = join(f.root, "image-manager-state.json");
+        f.database.raw.prepare("UPDATE job_preview_documents SET runtime_image=? WHERE job_id=?").run(pinned, f.job.id);
+        const now = Date.now();
+        const publishedAt = new Date(now - 60_000).toISOString();
+        const expiresAt = new Date(now + 60_000).toISOString();
+        await fs.writeFile(f.config.imageManagerStatePath, JSON.stringify({
+          current: {
+            runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
+            baseNativeDigests: [hash("current manifest"), currentBase],
+            runtimeBuildProof: { version: 1, runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest },
+          },
+          securityCatalog: {
+            confirmedUntil: now + 60_000,
+            catalog: {
+              version: 2, sourceCommit: "a".repeat(40), publishedAt,
+              advisories: [
+                { id: "LR-PIN", cves: ["CVE-2026-12345"], affected: { digests: [pinnedBase] }, fixedDigest: currentDigest, publishedAt, expiresAt },
+                { id: "LR-UNRELATED", cves: ["CVE-2026-23456"], affected: { digests: [unrelated] }, publishedAt, expiresAt },
+              ],
+              platformDigests: {
+                [pinnedBase]: platforms.flatMap(({ config, descriptor }) => [hash(config), descriptor.digest]),
+                [unrelated]: [hash("unrelated config")],
+              },
+            },
+          },
+        }));
+        await processPreview(f.database, f.config, f.claim());
+        await expect(fs.stat(join(f.root, "exported"))).resolves.toBeDefined();
+        expect(f.spawn.mock.calls[0]?.[1].image).toBe(metadata === "valid" ? current : pinned);
+        expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
+        if (metadata === "corrupt") {
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("preview.advisory_applicability_unresolved"));
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("LR-UNRELATED"));
+        } else expect(warning).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+        await f.close();
+      }
+    },
+  );
+
   it.each([
     "affected without replacement", "affected-only with separate signed fix", "unaffected",
     "verified replacement", "verified replacement after Base cleanup",

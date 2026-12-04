@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { baseRepository, nativeBaseIdentities } from "./ghcr-base-publication.mjs";
 import { needsNativeBaseIdentity } from "./security-advisories.mjs";
+import { runCapture } from "./command-output.mjs";
 
 export function nativeManifestFromDocker(info, ref, indexDigest, arch) {
   if (info.Id !== indexDigest || info.Descriptor?.digest !== indexDigest ||
@@ -56,4 +58,41 @@ export async function resolveBaseNativeIdentity(base, { catalog, arch, registry,
     base.ref = ref;
     base.digest = parent;
   }
+}
+
+export async function readLocalBaseMetadata(ref, digests, { env, timeoutMs }) {
+  // Containerd-backed Docker exports the original OCI blobs, including on
+  // engines without platform-specific inspect. Stream past layers and only
+  // return the bounded metadata the checkpoint binds. Extract no files.
+  const exported = await runCapture("/bin/bash", [
+    "-o", "pipefail", "-c",
+    `docker image save "$1" | tar --extract --file=- --wildcards --to-command '
+      case " $BASE_METADATA_BLOBS " in
+        *" $TAR_FILENAME "*)
+          [ "$TAR_SIZE" -le 2097152 ] || exit 1
+          printf "%s " "$TAR_FILENAME"
+          base64 -w0 && printf "\\n"
+          ;;
+      esac
+    ' -- "blobs/sha256/*"`,
+    "verify-base", ref,
+  ], {
+    timeoutMs,
+    // Killing Bash alone leaves both the producer and extractor running.
+    killProcessGroup: true,
+    env: {
+      ...env,
+      TAR_OPTIONS: "",
+      BASE_METADATA_BLOBS: digests.map((digest) => `blobs/sha256/${digest.slice(7)}`).join(" "),
+    },
+  });
+  const metadata = new Map();
+  for (const record of exported.trimEnd().split("\n")) {
+    const [path, encoded] = record.split(" ");
+    const bytes = Buffer.from(encoded ?? "", "base64");
+    const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+    if (digests.includes(digest) && path === `blobs/sha256/${digest.slice(7)}`)
+      metadata.set(digest, bytes);
+  }
+  return metadata;
 }

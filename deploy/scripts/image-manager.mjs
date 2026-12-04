@@ -8,7 +8,8 @@ import {
 } from "./manager-demand.mjs";
 import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import { baseRepository, nativeBaseIdentities, periodPinStore, registryClient } from "./ghcr-base-publication.mjs";
-import { nativeManifestFromDocker, resolveBaseNativeIdentity } from "./base-native-identity.mjs";
+import { nativeManifestFromDocker, readLocalBaseMetadata, resolveBaseNativeIdentity } from "./base-native-identity.mjs";
+import { runCapture } from "./command-output.mjs";
 import { currentPeriodTags } from "./ghcr-period-tags.mjs";
 import {
   admitAdvisoryEntries,
@@ -526,61 +527,6 @@ function fetchWithTimeout(url, init = {}) {
   return globalThis.fetch(url, {
     ...init,
     signal: init.signal ?? globalThis.AbortSignal.timeout(fetchTimeoutMs),
-  });
-}
-
-function runCapture(command, args, options = {}) {
-  const { maxOutputBytes = 32 * 1024 * 1024, timeoutMs, killProcessGroup, ...spawnOptions } = options;
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      ...spawnOptions,
-      ...(killProcessGroup ? { detached: true } : {}),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    let capturedBytes = 0;
-    let captureError = null;
-    const cancel = () => {
-      if (killProcessGroup && child.pid) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch (error) {
-          if (error.code !== "ESRCH") throw error;
-        }
-      } else child.kill("SIGKILL");
-    };
-    const timer = timeoutMs && globalThis.setTimeout(() => {
-      captureError ??= Object.assign(new Error(`${command} timed out after ${timeoutMs} ms`), {
-        code: "COMMAND_TIMEOUT",
-      });
-      cancel();
-    }, timeoutMs);
-    const capture = (target, chunk) => {
-      if (captureError) return target;
-      capturedBytes += chunk.length;
-      if (capturedBytes > maxOutputBytes) {
-        captureError = new Error(
-          `${command} output exceeds the configured capture limit`,
-        );
-        cancel();
-        return target;
-      }
-      return target + String(chunk);
-    };
-    child.stdout.on("data", (chunk) => {
-      stdout = capture(stdout, chunk);
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr = capture(stderr, chunk);
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      globalThis.clearTimeout(timer);
-      if (captureError) return reject(captureError);
-      if (code === 0) resolve(stdout);
-      else reject(new Error(`${command} exited ${code}: ${stderr.trim()}`));
-    });
   });
 }
 
@@ -2339,8 +2285,14 @@ async function inspectInitialRuntime(image) {
 }
 
 function initialSourceWithRequirements(source, ...bases) {
+  const verified = bases.find((base) => base.imageId && base.imageId === source.imageId &&
+    base.digest && base.digest === source.digest && base.nativeDigests?.length === 2 &&
+    !needsNativeBaseIdentity(base));
+  if (verified) source = { ...source, nativeDigests: verified.nativeDigests };
+  // An unresolved match still gates this decision. Only positive matches and
+  // previously established CVEs carry forward as durable requirements.
   const cves = [...new Set([source, ...bases].flatMap((base) =>
-    decideReplacement(base, null, replacementCheckpoint()).requiredCoverage))];
+    decideReplacement(base, null, replacementCheckpoint()).establishedCoverage))];
   return { ...source, ...(cves.length ? { securityUpdate: { cves } } : {}) };
 }
 
@@ -2358,7 +2310,11 @@ function initialPublicationDecision(source, base, runtime) {
 
 async function rememberInitialSource(prepared, source) {
   if (!prepared.pending) return;
-  const updated = { ...prepared.pending, initialReplacementSource: source };
+  const updated = {
+    ...prepared.pending,
+    baseNativeDigests: prepared.base.nativeDigests,
+    initialReplacementSource: source,
+  };
   if (state.pendingInitialRuntime === prepared.pending) state.pendingInitialRuntime = updated;
   else state.initialRuntimeRecovery[updated.runtimeImageId] = updated;
   await persistState();
@@ -2756,45 +2712,9 @@ async function resolveNativeBaseIdentity(base, catalog) {
   await resolveBaseNativeIdentity(base, {
     catalog, arch: process.arch === "x64" ? "amd64" : process.arch,
     registry: publicBaseRegistry(), inspectManifest: localNativeManifest,
-    readMetadata: (ref, digests) => withPrivilegedDocker((env) => localBaseMetadata(ref, digests, env)),
+    readMetadata: (ref, digests) => withPrivilegedDocker((env) => withContainerEngine(() =>
+      readLocalBaseMetadata(ref, digests, { env, timeoutMs: baseExportTimeoutMs }))),
   });
-}
-
-async function localBaseMetadata(ref, digests, env) {
-  // Containerd-backed Docker exports the original OCI blobs, including on
-  // engines without platform-specific inspect. Stream past layers and only
-  // return the bounded metadata the checkpoint binds. Extract no files.
-  const exported = await withContainerEngine(() => runCapture("/bin/bash", [
-    "-o", "pipefail", "-c",
-    `docker image save "$1" | tar --extract --file=- --wildcards --to-command '
-      case " $BASE_METADATA_BLOBS " in
-        *" $TAR_FILENAME "*)
-          [ "$TAR_SIZE" -le 2097152 ] || exit 1
-          printf "%s " "$TAR_FILENAME"
-          base64 -w0 && printf "\\n"
-          ;;
-      esac
-    ' -- "blobs/sha256/*"`,
-    "verify-base", ref,
-  ], {
-    timeoutMs: baseExportTimeoutMs,
-    // Killing Bash alone leaves both the producer and extractor running.
-    killProcessGroup: true,
-    env: {
-      ...env,
-      TAR_OPTIONS: "",
-      BASE_METADATA_BLOBS: digests.map((digest) => `blobs/sha256/${digest.slice(7)}`).join(" "),
-    },
-  }));
-  const metadata = new Map();
-  for (const record of exported.trimEnd().split("\n")) {
-    const [path, encoded] = record.split(" ");
-    const bytes = Buffer.from(encoded ?? "", "base64");
-    const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-    if (digests.includes(digest) && path === `blobs/sha256/${digest.slice(7)}`)
-      metadata.set(digest, bytes);
-  }
-  return metadata;
 }
 
 async function verifyFixBase(op, base, env) {

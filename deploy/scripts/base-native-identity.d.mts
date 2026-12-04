@@ -5,6 +5,10 @@ export function nativeManifestFromDocker(
   info: unknown, ref: string, indexDigest: string, arch: string,
 ): string | null;
 
+export function readLocalBaseMetadata(
+  ref: string, digests: string[], options: { env: NodeJS.ProcessEnv; timeoutMs: number },
+): Promise<Map<string, Buffer>>;
+
 export function resolveBaseNativeIdentity(
   base: BaseIdentity & { os?: string | undefined; architecture?: string | undefined; localMissing?: boolean },
   options: {

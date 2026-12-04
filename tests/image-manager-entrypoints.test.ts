@@ -1304,6 +1304,50 @@ it.each(["overlay2", "containerd"] as const)("selects the signed native fix on %
   expect(checked.status, checked.stderr).toBe(0);
 });
 
+it.each(["confirmation", "replacement recovery"])("recovers the prepared Base identity during %s", async (entrypoint) => {
+  const f = await fixture("containerd");
+  await rm(join(f.root, "base.tar"));
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  expect(prepared.stdout.trim()).toBe(built);
+  const readPending = async () => (JSON.parse(await readFile(f.statePath, "utf8")) as {
+    pendingInitialRuntime: {
+      runtimeImageId: string;
+      baseNativeDigests?: string[];
+      initialReplacementSource: { nativeDigests?: string[]; securityUpdate?: { cves: string[] } };
+    };
+  }).pendingInitialRuntime;
+  expect((await readPending()).initialReplacementSource.nativeDigests).toBeUndefined();
+
+  const { id, cves, affected, expiresAt } = f.entry;
+  const publishedAt = new Date(Date.parse(f.entry.publishedAt) + 1000).toISOString();
+  await writeFile(join(f.root, "publication.json"), JSON.stringify({
+    commit: "b".repeat(40),
+    catalog: {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt,
+      advisories: [{ id, cves, affected, publishedAt, expiresAt }],
+      platformDigests: { [affectedDigest]: [oldBase] },
+    },
+  }));
+  const confirm = () => f.restoreRuntime("--confirm-initial-image", built);
+  const activate = () => entrypoint === "confirmation" ? confirm() : f.run("--prepare-initial-runtime", built);
+  const blocked = activate();
+  expect(blocked.status).not.toBe(0);
+  expect(blocked.stderr).toContain("Cannot evaluate signed advisories for the target Base");
+  expect((await readPending()).initialReplacementSource.securityUpdate).toBeUndefined();
+
+  await f.exportBase();
+  const recovered = activate();
+  expect(recovered.status, recovered.stderr).toBe(0);
+  if (entrypoint === "replacement recovery") expect(recovered.stdout.trim()).toBe(built);
+  const pending = await readPending();
+  expect(pending.runtimeImageId).toBe(built);
+  expect(pending.baseNativeDigests).toEqual([nativeDigest, knownBase]);
+  expect(pending.initialReplacementSource.nativeDigests).toEqual(pending.baseNativeDigests);
+  expect(pending.initialReplacementSource.securityUpdate).toBeUndefined();
+  expect(confirm().status).toBe(0);
+});
+
 it("rejects first publication after the fix expires while the signed checkpoint remains current", async () => {
   const f = await fixture();
   await publishAvailableFix(f, true);

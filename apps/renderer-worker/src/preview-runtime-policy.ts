@@ -18,7 +18,7 @@ import {
   hasFreshAdvisoryCheckpoint,
 } from "../../../deploy/scripts/security-advisories.mjs";
 import type { WorkerConfig } from "./config.js";
-import { runDocker } from "./docker.js";
+import { readDockerBaseMetadata, runDocker } from "./docker.js";
 
 const imageId = /^sha256:[a-f0-9]{64}$/;
 const basePrefix = `${baseRepository}@`;
@@ -221,6 +221,7 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
         arch: process.arch === "x64" ? "amd64" : process.arch,
         registry: registryClient({ fetchImpl: (url, init) => fetch(url, { ...init, signal }) }),
         inspectManifest: (ref, digest, arch) => inspectNativeManifest(ref, digest, arch, signal),
+        readMetadata: readDockerBaseMetadata,
       });
       source.nativeDigests = inspected.nativeDigests;
       observation = decideReplacement(source, null, checkpoint);
