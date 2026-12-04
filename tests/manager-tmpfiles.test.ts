@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   chmod,
   cp,
@@ -315,17 +315,18 @@ baseIt.skipIf(process.platform !== "linux")(
   },
 );
 
-it("keeps v1.7.2 restore out of direct deployment and the installed manager unit", async () => {
+it("keeps v1.7.2 restore out of direct deployment and the installed manager unit using a shallow-checkout fixture", async () => {
   const { root } = await fixture();
   const legacy = join(root, "v1.7.2");
   const scripts = join(legacy, "deploy/scripts");
   const units = join(root, "systemd");
   const managerUnit = "latex-renderer-image-manager.service";
   const refreshUnit = "latex-renderer-image-refresh.service";
-  const tagged = (path: string) => execFileSync("git", ["show", `v1.7.2:${path}`], { encoding: "utf8" });
-  const legacyUnit = tagged(`deploy/systemd/${managerUnit}`);
-  const legacyRefresh = tagged(`deploy/systemd/${refreshUnit}`);
-  const legacyRestore = tagged("deploy/scripts/restore-managed-runtime.sh");
+  // These are the v1.7.2 files. Daily CI checks out only the tested commit.
+  const tagged = (path: string) => readFile(join("tests/fixtures/v1.7.2", path), "utf8");
+  const [legacyUnit, legacyRefresh, legacyRestore] = await Promise.all([
+    tagged(managerUnit), tagged(refreshUnit), tagged("restore-managed-runtime.sh"),
+  ]);
   await mkdir(scripts, { recursive: true });
   await writeFile(join(scripts, "restore-managed-runtime.sh"), legacyRestore);
   expect(await configureRuntimeRestore(legacy, units)).toBe(false);
@@ -338,7 +339,12 @@ it("keeps v1.7.2 restore out of direct deployment and the installed manager unit
     else commands.length = 0;
   }
   expect(legacyUnit).toContain("ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh");
-  expect(commands).toEqual(["/bin/sh deploy/scripts/wait-rootless-docker.sh"]);
+  expect(commands).toHaveLength(2);
+  expect(commands[0]).toBe("/bin/sh deploy/scripts/wait-rootless-docker.sh");
+  const command = commands[1];
+  if (!command) throw new Error("Missing conditional restore command");
+  const guardedRestore = (cwd: string) => spawnSync("sh", ["-c", command], { cwd, encoding: "utf8" });
+  expect(guardedRestore(legacy).status).toBe(0);
   // Exercise the tagged script's ordinary inventory restore in an isolated
   // host fixture. The effective downgraded unit above omits that call.
   const envPath = join(root, "renderer.env");
@@ -372,12 +378,27 @@ runuser() {
   expect(await readFile(envPath, "utf8")).toBe(`RENDERER_IMAGE=${image}\n`);
   expect(legacyRefresh).toContain("ExecStart=/usr/local/bin/node deploy/scripts/run-image-refresh.mjs");
   expect(await readFile(join(units, refreshUnit + ".d/preserve-runtime.conf"), "utf8"))
-    .toContain(`ConditionPathExists=!${guardPath}`);
+    .toContain("ConditionPathExists=/opt/latex-renderer/current/deploy/scripts/security-advisories.mjs");
+
+  // A crash after switching current leaves both files installed. Run the
+  // same manager pre-start command with the forward release selected.
+  const forward = join(root, "forward");
+  const forwardScripts = join(forward, "deploy/scripts");
+  await mkdir(forwardScripts, { recursive: true });
+  await writeFile(join(forwardScripts, "security-advisories.mjs"), "");
+  await writeFile(join(forwardScripts, "restore-managed-runtime.sh"), "printf '%s\\n' \"$@\"\n");
+  const activeRelease = join(root, "current");
+  await symlink(forward, activeRelease);
+  const resumed = guardedRestore(activeRelease);
+  expect(resumed.status, resumed.stderr).toBe(0);
+  expect(resumed.stdout.trim()).toBe("--cold");
 
   const deployment = await readFile("deploy/scripts/deploy-production-release.sh", "utf8");
   const prepare = deployment.indexOf('sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"');
   expect(prepare).toBeGreaterThan(deployment.indexOf('--configure-runtime-restore "$source_root"'));
-  expect(prepare).toBeLessThan(deployment.indexOf('--configure-runtime-restore /opt/latex-renderer/current'));
+  const migration = '--configure-runtime-restore /opt/latex-renderer/current';
+  expect(deployment.indexOf(migration)).toBeLessThan(prepare);
+  expect(prepare).toBeLessThan(deployment.lastIndexOf(migration));
   const start = deployment.indexOf('if [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]');
   const end = deployment.indexOf("\nhttp_control enable latex-renderer-image-manager.service", start);
   expect(start).toBeGreaterThan(0);

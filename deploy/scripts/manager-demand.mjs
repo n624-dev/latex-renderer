@@ -1,8 +1,57 @@
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import { maxAdvisoryBytes } from "./security-advisories.mjs";
 
-const maxManagerRecordBytes = 1024 * 1024;
+// Each fix's CVE and advisory IDs come from the append-only catalog. Allow
+// room for every Runtime in both activation snapshots, plus state metadata
+// and platform bindings derived from pre-v2 catalogs.
+const maxManagerRecordBytes = 16 * maxAdvisoryBytes;
+const runtimeSlots = ["current", "previous", "pendingInitialRuntime"];
+
+export function activationJournalRecord({ previousState, nextState, ...journal }) {
+  const evidence = new Map();
+  function snapshot(state) {
+    const copy = { ...state };
+    delete copy.securityCatalog;
+    for (const slot of runtimeSlots) {
+      const runtime = copy[slot];
+      if (!runtime?.securityUpdate) continue;
+      const { securityUpdate, ...fields } = runtime;
+      const key = JSON.stringify(securityUpdate);
+      if (!evidence.has(key)) evidence.set(key, evidence.size);
+      copy[slot] = { ...fields, securityUpdateRef: evidence.get(key) };
+    }
+    return copy;
+  }
+  return {
+    ...journal,
+    version: 2,
+    previousState: snapshot(previousState),
+    nextState: snapshot(nextState),
+    securityUpdates: [...evidence.keys()].map((key) => JSON.parse(key)),
+  };
+}
+
+export function restoreActivationJournalRecord(journal) {
+  if (journal.version === 1) return journal;
+  if (journal.version !== 2 || !Array.isArray(journal.securityUpdates))
+    throw new Error("Invalid activation journal evidence");
+  function snapshot(state) {
+    const copy = { ...state };
+    for (const slot of runtimeSlots) {
+      const runtime = copy[slot];
+      if (runtime?.securityUpdateRef === undefined) continue;
+      const { securityUpdateRef, ...fields } = runtime;
+      const evidence = journal.securityUpdates[securityUpdateRef];
+      if (!Number.isSafeInteger(securityUpdateRef) || !evidence || typeof evidence !== "object")
+        throw new Error("Invalid activation journal evidence reference");
+      copy[slot] = { ...fields, securityUpdate: evidence };
+    }
+    return copy;
+  }
+  return { ...journal, previousState: snapshot(journal.previousState), nextState: snapshot(journal.nextState) };
+}
 
 export function serializeManagerRecord(value) {
   const contents = JSON.stringify(value) + "\n";
@@ -32,13 +81,13 @@ export async function readManagerRecord(path) {
     await file.close();
   }
 }
-export async function imageManagerNeedsRecovery(
+export async function imageActivationNeedsRecovery(
   root = "/var/lib/latex-renderer-image-manager",
 ) {
   try {
     const journal = await readManagerRecord(join(root, "activation-journal.json"));
     if (
-      journal?.version !== 1 ||
+      ![1, 2].includes(journal?.version) ||
       typeof journal.oldEnv !== "string" ||
       typeof journal.newImageId !== "string"
     )
@@ -46,7 +95,14 @@ export async function imageManagerNeedsRecovery(
     return true;
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
+    return false;
   }
+}
+
+export async function imageManagerNeedsRecovery(
+  root = "/var/lib/latex-renderer-image-manager",
+) {
+  if (await imageActivationNeedsRecovery(root)) return true;
   const state = await readManagerRecord(join(root, "state.json"));
   if (
     state?.version !== 1 ||

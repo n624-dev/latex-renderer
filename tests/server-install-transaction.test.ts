@@ -263,7 +263,7 @@ it.each([false, true])("durably replaces an affected unpublished Runtime without
   confirm.mockImplementation(() => {});
   await expect(recoverInstallation(f.store, f.host, beforeStart)).resolves.toMatchObject({ recovered: true });
   expect(await f.store.read(f.store.slot("environment"))).toBe("fixed-environment");
-  expect(replaceRuntime).toHaveBeenCalledOnce();
+  expect(replaceRuntime).toHaveBeenCalledExactlyOnceWith(journal?.after);
   expect(f.host.createOwner).toHaveBeenCalledOnce();
 });
 

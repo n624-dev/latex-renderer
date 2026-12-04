@@ -18,7 +18,7 @@ import { diagnosticWriter } from "../../../deploy/scripts/service-diagnostics.mj
 import { workerHasDemand } from "../../../deploy/scripts/worker-demand.mjs";
 import { acquireInheritedMutationLockForPath } from "../../../deploy/scripts/inherited-mutation-lock.mjs";
 import { performance } from "node:perf_hooks";
-import { lstat, readlink, realpath } from "node:fs/promises";
+import { readlink, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { recoverStaleLeases } from "./recovery.js";
 import {
@@ -31,19 +31,6 @@ import {
   collectSourceTrees,
   recoverSourceTreeReaders,
 } from "./source-tree-cache.js";
-
-async function runtimeActivationPending(
-  journal: string | undefined,
-): Promise<boolean> {
-  if (journal === undefined) return false;
-  try {
-    await lstat(journal);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-}
 
 async function withHostRuntimeAdmission<T>(
   root: string | undefined,
@@ -216,10 +203,9 @@ export async function runWorker(
         await idleDelay();
         continue;
       }
-      if (
-        !workerClaimsAllowed(database) ||
-        (await runtimeActivationPending(config.runtimeActivationJournal))
-      ) {
+      // Each worker uses the immutable Runtime it started with. Manager
+      // recovery can reconcile the next configuration while claims continue.
+      if (!workerClaimsAllowed(database)) {
         await idleDelay();
         continue;
       }

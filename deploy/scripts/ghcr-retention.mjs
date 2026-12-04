@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { baseBindingArchive, baseRepository, periodPinStore, registryClient, releasedAdvisoryDigest, verifyAndPinPeriodTag } from "./ghcr-base-publication.mjs";
+import { baseBindingArchive, baseRepository, periodPinStore, registryClient, releasedAdvisoryDigest, verifyPeriodTag } from "./ghcr-base-publication.mjs";
 import {
   currentPeriodTags,
   periodTagExpiry,
@@ -640,7 +640,7 @@ if (isMainModule(import.meta.url)) {
   const registry = registryClient();
   runGhcrRetention({
     readPeriodPin: pins.read,
-    verifyPeriodPin: (tag, digest) => verifyAndPinPeriodTag(tag, registry, pins, digest),
+    verifyPeriodPin: (tag, digest) => verifyPeriodTag(tag, registry, pins, digest),
     async backfillBaseArchive(digest) {
       const manifest = await registry.manifest(digest);
       if (!manifest) throw new Error(`Cannot archive Base before retention: ${digest}`);

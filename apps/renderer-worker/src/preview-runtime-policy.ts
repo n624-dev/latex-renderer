@@ -1,7 +1,11 @@
 import { readFile } from "node:fs/promises";
 import console from "node:console";
 import { baseRepository } from "../../../deploy/scripts/ghcr-base-publication.mjs";
-import { snapshotDateFromRepository } from "../../../deploy/scripts/runtime-image-identity.mjs";
+import {
+  hasTrustedRuntimeBuildProof,
+  snapshotDateFromRepository,
+  type RuntimeBuildProof,
+} from "../../../deploy/scripts/runtime-image-identity.mjs";
 import {
   type AdvisoryCheckpoint,
   affectedImageWarning,
@@ -27,6 +31,7 @@ type Runtime = {
   runtimeImageId: string;
   baseImageId: string;
   baseDigest: string;
+  runtimeBuildProof?: RuntimeBuildProof;
   baseRepoDigests?: string[];
   snapshotDate?: string;
 };
@@ -165,7 +170,9 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
     }));
     const current = state.current;
     if (fresh && !unresolved.length && applicable.length && current?.runtimeImageId === config.image &&
-        current.runtimeImageId !== original.id) {
+        current.runtimeImageId !== original.id && hasTrustedRuntimeBuildProof(current, {
+          imageId: current.baseImageId, digest: current.baseDigest,
+        })) {
       const replacement = await runtimeBase(current.runtimeImageId);
       const base = { ...replacement, imageId: replacement.baseId };
       const replacementScope = evaluateAdvisories(catalog, base);
@@ -181,6 +188,9 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
             latest.current?.runtimeImageId === current.runtimeImageId &&
             latest.current.baseDigest === current.baseDigest &&
             latest.current.baseImageId === current.baseImageId &&
+            hasTrustedRuntimeBuildProof(latest.current, {
+              imageId: replacement.baseId, digest: current.baseDigest,
+            }) &&
             applicable.every((entry) => entry.cves.every((cve) =>
               coverage.some((fix) => fix.cves.includes(cve)),
             ))) return {

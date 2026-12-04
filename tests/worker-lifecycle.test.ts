@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RendererDatabase, type WorkerJobRow } from "@latex-renderer/database";
@@ -242,6 +242,34 @@ function schedulingFixture(databasePath?: string) {
 }
 
 describe("worker stop and orphan-recovery lifecycle", () => {
+  it("claims renders with its immutable Runtime while the manager's activation journal remains", async () => {
+    const f = fixture();
+    const root = await mkdtemp(join(tmpdir(), "worker-runtime-recovery-"));
+    try {
+      const journal = join(root, "activation-journal.json");
+      await writeFile(journal, JSON.stringify({ newImageId: `sha256:${"b".repeat(64)}` }));
+      const config = Object.assign(f.config, {
+        imageManagerStatePath: join(root, "state.json"),
+        runtimeActivationJournal: journal,
+      });
+      await writeFile(config.imageManagerStatePath, "{}");
+      f.processed.mockImplementation((_db, running) => {
+        expect(running.image).toBe(f.config.image);
+        f.abort.abort();
+        return Promise.resolve();
+      });
+      await runWorker(f.database, config, f.abort.signal, {
+        idleDelay: () => {
+          f.abort.abort();
+          return Promise.resolve();
+        },
+      });
+      expect(f.processed).toHaveBeenCalledOnce();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("defers activation while a Worker claim holds the admission lock", async () => {
     const root = await mkdtemp(join(tmpdir(), "worker-toolchain-"));
     const path = join(root, "renderer.sqlite3");

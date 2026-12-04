@@ -337,6 +337,14 @@ fi
 if [ -f "$source_root/deploy/scripts/security-advisories.mjs" ]; then
   runtime_policy_root=$source_root
   runtime_restore=gated
+  # Replace older unconditional downgrade guards while the legacy release
+  # is still selected. The new guards follow current across the switch.
+  if [ -e /etc/systemd/system/latex-renderer-image-manager.service.d/preserve-runtime.conf ] &&
+     [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then
+    /usr/local/bin/node "$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs" \
+      --configure-runtime-restore /opt/latex-renderer/current
+    systemctl daemon-reload
+  fi
 else
   runtime_policy_root=$tools_root
   runtime_restore=preserve

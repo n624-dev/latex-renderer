@@ -38,6 +38,11 @@ function inspect(args) {
   if (!image && ref.startsWith("latex-renderer:") && existsSync(join(root, "built-runtime")))
     image = fixture.runtimes.find((item) => item.Id === readFileSync(join(root, "built-runtime"), "utf8"));
   if (!image) throw new Error(`Missing fixture image ${ref}`);
+  if (args.includes("--platform")) {
+    const native = fixture.nativeIds?.[image.Id];
+    if (!native) throw new Error("Missing native manifest");
+    image = { ...image, Id: existsSync(join(root, "wrong-native")) ? "sha256:" + "a".repeat(64) : native };
+  }
   if (!format) return JSON.stringify([image]);
   if (format === "{{.Id}}") return image.Id;
   if (format === "{{json .}}") return JSON.stringify(image);
@@ -111,16 +116,24 @@ function execute(command, args, options) {
       } },
     });
     appendFileSync(join(root, "builds"), `${runtime.Id}\n`);
+    appendFileSync(join(root, "build-modes"), `${options.env.RUNTIME_NO_CACHE ?? "default"}\n`);
     writeFileSync(join(root, "built-runtime"), runtime.Id);
-    writeFileSync(options.env.RUNTIME_BUILD_IID_FILE, runtime.Id);
+    writeFileSync(options.env.RUNTIME_BUILD_METADATA_FILE, JSON.stringify({
+      "containerimage.digest": fixture.nativeIds?.[base.Id] ? runtime.Id : "sha256:" + "f".repeat(64),
+      "containerimage.config.digest": fixture.nativeIds?.[base.Id] ? "sha256:" + "f".repeat(64) : runtime.Id,
+    }));
     return "";
   }
   if (command === "sh" && args[0].endsWith("smoke-test-renderer-basic.sh")) return "";
-  if (command === "runuser") {
-    const docker = args.slice(args.indexOf("docker") + 1);
+  if (command === "runuser" || command === "docker") {
+    const docker = command === "docker" ? args : args.slice(args.indexOf("docker") + 1);
     appendFileSync(join(root, "docker.log"), `${JSON.stringify(docker)}\n`);
     if (docker[0] === "image" && docker[1] === "inspect") return inspect(docker);
-    if (docker[0] === "pull") return "";
+    if (docker[0] === "pull") {
+      if (docker[1].endsWith(":latest") && existsSync(join(root, "unavailable-latest")))
+        throw new Error("Fixture latest is unavailable");
+      return "";
+    }
     if (docker[0] === "run") {
       const script = docker.at(-1);
       if (script.includes("collection-lang")) return fixture.languages.join("\n");
@@ -170,8 +183,10 @@ childProcess.spawn = (command, args, options) => {
 syncBuiltinESMExports();
 
 const gitHash = (type, bytes) => createHash("sha1").update(`${type} ${bytes.length}\0`).update(bytes).digest();
-globalThis.fetch = async (url) => {
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
   const { hostname, pathname } = new URL(url);
+  if (hostname === "127.0.0.1") return realFetch(url, options);
   if (hostname === "api.github.com" || hostname === "raw.githubusercontent.com") {
     const { commit, catalog, unavailable, pause } = JSON.parse(readFileSync(join(root, "publication.json"), "utf8"));
     const bytes = Buffer.from(JSON.stringify({ payload: JSON.stringify(catalog), bundle: { mock: true } }));
@@ -187,6 +202,9 @@ globalThis.fetch = async (url) => {
   if (hostname === "ghcr.io") {
     if (pathname === "/token") return globalThis.Response.json({ token: "fixture" });
     appendFileSync(join(root, "registry.log"), `${pathname}\n`);
+    const ref = pathname.split("/").at(-1);
+    const bytes = fixture.manifests?.[ref];
+    if (bytes) return new globalThis.Response(bytes, { headers: { "docker-content-digest": ref } });
     return new globalThis.Response(null, { status: 404 });
   }
   throw new Error(`Unexpected network request: ${url}`);

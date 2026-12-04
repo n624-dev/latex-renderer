@@ -10,6 +10,8 @@ import { DraftsRepository } from "./drafts.js";
 import { JobsRepository } from "./jobs.js";
 import { OutputStagesRepository } from "./output-stages.js";
 
+const previewLeaseMs = 120_000;
+
 export interface PreviewDocument {
   job_id: string;
   pdf_artifact_id: string;
@@ -251,11 +253,23 @@ export class PreviewsRepository {
       )
       .run(
         workerId,
-        new Date(Date.parse(timestamp) + 120_000).toISOString(),
+        new Date(Date.parse(timestamp) + previewLeaseMs).toISOString(),
         timestamp,
         next.sequence,
       );
     return changed.changes === 1 ? this.get(next.job_id, next.page) : undefined;
+  }
+  renew(request: PreviewRequest, workerId: string, timestamp: string): boolean {
+    return this.db.prepare(
+      `UPDATE job_preview_requests SET lease_expires_at=?
+       WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=? AND lease_expires_at>?`,
+    ).run(
+      new Date(Date.parse(timestamp) + previewLeaseMs).toISOString(),
+      request.sequence,
+      workerId,
+      request.attempt,
+      timestamp,
+    ).changes === 1;
   }
   busy(): boolean {
     return (
@@ -316,7 +330,7 @@ export class PreviewsRepository {
       )
       .run(
         workerId,
-        new Date(Date.parse(timestamp) + 120_000).toISOString(),
+        new Date(Date.parse(timestamp) + previewLeaseMs).toISOString(),
         timestamp,
         request.sequence,
         request.lease_owner,

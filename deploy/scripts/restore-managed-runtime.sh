@@ -14,20 +14,15 @@ worker_user=${RENDERER_WORKER_USER:-latex-render-worker}
 repo_root=${IMAGE_MANAGER_REPO_ROOT:-/opt/latex-renderer/current}
 tmp_root=${TMPDIR:-/var/lib/latex-renderer-image-manager/tmp}
 cold=
-if [ "${1:-}" = "--cold" ]; then
-  cold=$1
-  shift
-fi
 override=
-if [ "$#" -eq 1 ] && [ "$1" = "--override-security-update" ]; then
-  cold=
-if [ "${1:-}" = "--cold" ]; then
-  cold=$1
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --cold) [ -z "$cold" ] || exit 64; cold=$1 ;;
+    --override-security-update) [ -z "$override" ] || exit 64; override=$1 ;;
+    *) break ;;
+  esac
   shift
-fi
-override=$1
-  shift
-fi
+done
 # mkdir may inherit setgid from the required 2770 shared parent. GNU install
 # tries to retain that bit, which RestrictSUIDSGID correctly rejects. Clear it
 # explicitly before setting ownership, including after an interrupted first run.
@@ -76,13 +71,6 @@ collect_runtime_inventory() {
   done
 }
 
-# The manager owns recovery of an interrupted activation, including restarting
-# consumers. Do not rebuild or replace renderer.env from a partially written
-# state before it reads the journal.
-if [ "$#" -eq 0 ] && [ -e "$state_root/activation-journal.json" ]; then
-  exit 0
-fi
-
 worker_uid=$(id -u "$worker_user")
 worker_home=$(getent passwd "$worker_user" | cut -d: -f6)
 runtime_dir="/run/user/$worker_uid"
@@ -128,6 +116,12 @@ fi
 restore_status=0
 restored=$(restore_runtime --restore-runtime ${cold:+"$cold"} ${override:+"$override"}) || restore_status=$?
 if [ "$restore_status" -eq 75 ]; then
+  if [ -e "$state_root/activation-journal.json" ]; then
+    # Cold startup hands recovery to the manager after it can restart services.
+    [ -n "$cold" ] && exit 0
+    echo "Runtime activation recovery is pending" >&2
+    exit 75
+  fi
   # A live operation owns publication. Verify availability without writing.
   configured=$(configured_runtime)
   [ "$configured" = sha256:0000000000000000000000000000000000000000000000000000000000000000 ] ||

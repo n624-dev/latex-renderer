@@ -110,6 +110,22 @@ export async function baseDigestIdentities(digest, registry) {
   return [...new Set(identities.flat())].sort();
 }
 
+export async function nativeBaseIdentities(digest, arch, registry) {
+  if (!architectures.includes(arch)) throw new Error("Unsupported native Base architecture");
+  const root = await registry.manifest(digest);
+  if (root?.digest !== digest) throw new Error("Cannot verify advisory Base digest");
+  const selected = indexTypes.includes(root.manifest.mediaType)
+    ? basePlatforms(root.manifest)[arch] : null;
+  const native = selected ? await registry.manifest(selected.digest) : root;
+  const config = native?.manifest.config?.digest;
+  if (!native || !imageTypes.includes(native.manifest.mediaType) ||
+      !digestPattern.test(config ?? "") ||
+      (selected && (native.digest !== selected.digest || native.size !== selected.size ||
+        native.manifest.mediaType !== selected.mediaType)))
+    throw new Error("Cannot verify advisory Base platform manifest");
+  return { manifest: native.digest, config };
+}
+
 // Metadata only, with bounded bodies/timeouts. Only an actual manifest 404
 // means absent; auth, rate limiting and network failures must stop publication.
 export function registryClient({
@@ -744,22 +760,18 @@ async function confirmTag(tag, digest, registry, pause) {
   throw new Error(`${tag} promotion digest not confirmed after 6 reads`);
 }
 
-export async function verifyAndPinPeriodTag(tag, registry, pins, expectedDigest) {
+function requirePeriodPin(tag, digest, recorded) {
+  if (!recorded)
+    throw new Error(`${tag} already exists without a period pin; review its original publication and create the annotated Git tag before continuing`);
+  if (recorded !== digest)
+    throw new Error(`${tag} does not match its recorded period pin`);
+}
+
+export async function verifyPeriodTag(tag, registry, pins, inventoryDigest) {
   const existing = await registry.manifest(tag);
-  if (!existing || (expectedDigest && existing.digest !== expectedDigest))
-    throw new Error(`${tag} does not match its verified publication inventory`);
-  const recorded = await pins.read(tag);
-  if (recorded && recorded !== existing.digest)
-    throw new Error(`${tag} does not match its recorded period pin`);
-  if (recorded) return recorded;
-  await nativeBaseDigest("amd64", registry, existing.digest);
-  if (indexTypes.includes(existing.manifest.mediaType))
-    await nativeBaseDigest("arm64", registry, existing.digest);
-  if ((await registry.manifest(tag))?.digest !== existing.digest)
-    throw new Error(`${tag} changed during period pin verification`);
-  if (await pins.claim(tag, existing.digest) !== existing.digest)
-    throw new Error(`${tag} does not match its recorded period pin`);
-  return existing.digest;
+  if (!existing || existing.digest !== inventoryDigest)
+    throw new Error(`${tag} does not match its publication inventory`);
+  requirePeriodPin(tag, existing.digest, await pins.read(tag));
 }
 
 export async function promoteBase(
@@ -787,9 +799,7 @@ export async function promoteBase(
     const recorded = await pins.read(tag);
     const existing = await registry.manifest(tag);
     if (existing) {
-      if (recorded && existing.digest !== recorded)
-        throw new Error(`${tag} does not match its recorded period pin`);
-      if (!recorded) await verifyAndPinPeriodTag(tag, registry, pins, existing.digest);
+      requirePeriodPin(tag, existing.digest, recorded);
       continue;
     }
     const chosen = recorded ?? (await pins.claim(tag, digest));

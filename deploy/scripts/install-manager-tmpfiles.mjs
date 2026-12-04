@@ -265,8 +265,10 @@ export async function configureRuntimeRestore(source, units = "/etc/systemd/syst
     await writeCompatibilityUnit(units);
     await mkdir(managerDropIn, { recursive: true, mode: 0o755 });
     await mkdir(refreshDropIn, { recursive: true, mode: 0o755 });
-    await writeAtomic(guard, "[Service]\nExecStartPre=\nExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh\n", 0o644);
-    await writeAtomic(refresh, `[Unit]\nConditionPathExists=!${guard}\n`, 0o644);
+    // These files can survive an interrupted re-upgrade. At service start
+    // follow the active release, whose WorkingDirectory is current.
+    await writeAtomic(guard, "[Service]\nExecStartPre=\nExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh\nExecStartPre=/bin/sh -c 'if test -f deploy/scripts/security-advisories.mjs; then exec /bin/sh deploy/scripts/restore-managed-runtime.sh --cold; fi'\n", 0o644);
+    await writeAtomic(refresh, "[Unit]\nConditionPathExists=/opt/latex-renderer/current/deploy/scripts/security-advisories.mjs\n", 0o644);
   }
   return gated;
 }

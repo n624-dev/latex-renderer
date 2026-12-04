@@ -1497,11 +1497,13 @@ export async function createInitialServerSetupHost(
     },
     async replaceAffectedInitialRuntime(files) {
       const values = runtimeEnvironment(files.environment);
+      const { runtime } = importServerSetupReview(files.environment);
       return withScopedContainerEngine(() => {
         command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
         const image = command("/usr/local/bin/node", [
           `${release}/deploy/scripts/image-manager.mjs`,
           "--prepare-initial-runtime",
+          runtime.rendererImage,
         ], 60 * 60_000, { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" }).trim();
         if (!/^sha256:[a-f0-9]{64}$/.test(image))
           throw new Error("Invalid prepared TeX Runtime identity");

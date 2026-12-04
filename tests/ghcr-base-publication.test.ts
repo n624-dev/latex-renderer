@@ -28,6 +28,7 @@ import {
   releasedAdvisoryIndex,
   stageBase,
   verifyBaseConfig,
+  verifyPeriodTag,
   type Architecture,
   type Identity,
   type ImageConfig,
@@ -619,11 +620,30 @@ describe("immutable dual-native Base publication", () => {
     ]);
   });
 
-  it("preserves existing legacy Weekly tags and pins the reused Base across UTC period boundaries", async () => {
+  it("requires independent pins for existing period tags in promotion and retention", async () => {
+    const { registry, index, put, pins, pause, documents } = promotionFixture();
+    const repointed = remote(JSON.stringify({ ...index.manifest, annotations: { fixture: "repointed" } }));
+    documents.set(weekly, repointed.bytes);
+    documents.set(repointed.digest, repointed.bytes);
+    await expect(promoteBase(index.digest, pin.date, registry, pins, pause, now))
+      .rejects.toThrow("already exists without a period pin");
+    await expect(verifyPeriodTag(weekly, registry, pins, repointed.digest))
+      .rejects.toThrow("already exists without a period pin");
+    expect(await pins.read(weekly)).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+    await pins.claim(weekly, index.digest);
+    await expect(verifyPeriodTag(weekly, registry, pins, repointed.digest))
+      .rejects.toThrow("does not match its recorded period pin");
+    documents.set(weekly, index.bytes);
+    await expect(verifyPeriodTag(weekly, registry, pins, index.digest)).resolves.toBeUndefined();
+  });
+
+  it("preserves a reviewed legacy Weekly tag and pins new tags across UTC period boundaries", async () => {
     const { registry, index, put, pins, pause, documents } = promotionFixture();
     const legacy = documents.get(receipt("amd64").manifest.digest);
     if (!legacy) throw new Error("Missing legacy fixture");
     documents.set("weekly-2026-W52", legacy);
+    await pins.claim("weekly-2026-W52", hash(legacy));
     for (const at of [
       "2026-12-27T23:59:59Z",
       "2026-12-28T00:00:00Z",

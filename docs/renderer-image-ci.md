@@ -45,10 +45,14 @@ For cleanup without any image build/publication, manually dispatch
 `maintenance_only=true`, and `purge_legacy_runtimes=true`. Source checks still run,
 and the same workflow concurrency group serializes publication and retention.
 The default `maintenance_only=false` keeps ordinary daily validation/publication.
-Locally, `GHCR_DRY_RUN=true` plans retention without DELETE. Maintenance only
-verifies existing unexpired Weekly and Monthly tags and records missing pins
-without promoting a date tag. Run this dispatch before enabling host updates
-that follow period pins.
+Locally, `GHCR_DRY_RUN=true` plans retention without DELETE. Maintenance
+verifies existing unexpired Weekly and Monthly tags against their independent
+Git pins. Before cutover, review any existing unpinned tag against the original
+publication record. If the assignment is confirmed, create and push an
+annotated Git tag with the same name and the original `sha256:…` digest as its
+message, pointing to the reviewed publication commit. If the assignment
+cannot be established, resolve it explicitly before proceeding. Promotion
+and maintenance stop when they encounter an existing period tag without a pin.
 For a completed ISO week still within the 90-day window with Daily images and
 no Weekly tag, retention holds the newest dated source. This covers the
 cutover from the delayed Weekly policy. Dry runs report the source tag and

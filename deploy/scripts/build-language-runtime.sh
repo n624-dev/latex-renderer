@@ -173,8 +173,8 @@ case "${RUNTIME_NO_CACHE:-false}" in
   *) echo "RUNTIME_NO_CACHE must be true or false" >&2; exit 64 ;;
 esac
 
-if [ -n "${RUNTIME_BUILD_IID_FILE:-}" ]; then
-  set -- "$@" --iidfile "$RUNTIME_BUILD_IID_FILE"
+if [ -n "${RUNTIME_BUILD_METADATA_FILE:-}" ]; then
+  set -- "$@" --metadata-file "$RUNTIME_BUILD_METADATA_FILE"
 fi
 
 "$@" \

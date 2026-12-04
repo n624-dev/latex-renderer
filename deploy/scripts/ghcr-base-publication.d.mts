@@ -71,6 +71,11 @@ export function baseDigestIdentities(
   digest: string,
   registry: Pick<Registry, "manifest">,
 ): Promise<string[]>;
+export function nativeBaseIdentities(
+  digest: string,
+  arch: Architecture,
+  registry: Pick<Registry, "manifest">,
+): Promise<{ manifest: string; config: string }>;
 export function registryClient(options?: {
   fetchImpl?: typeof fetch;
   repository?: string;
@@ -128,9 +133,9 @@ export function nativeBaseDigest(
   registry?: Registry,
 ): Promise<string>;
 
-export function verifyAndPinPeriodTag(
+export function verifyPeriodTag(
   tag: string,
   registry: Registry,
   pins: ReturnType<typeof periodPinStore>,
-  expectedDigest?: string,
-): Promise<string>;
+  inventoryDigest: string,
+): Promise<void>;

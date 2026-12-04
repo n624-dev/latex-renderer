@@ -80,6 +80,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
   it.each([
     "affected without replacement", "unaffected", "verified replacement", "verified replacement after Base cleanup",
     "replacement conversion failure", "replacement loses lease",
+    "missing build proof", "legacy build proof", "proof changed during inspection",
     "missing checkpoint", "unconfirmed checkpoint", "stale checkpoint", "checkpoint changed during inspection",
     "revoked checkpoint after new head download fails", "unresolved snapshot range",
     "unresolved range alongside digest match", "verified recorded snapshot date",
@@ -118,7 +119,13 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
             ? [advisory, rangeAdvisory] : [advisory];
         const statePath = f.config.imageManagerStatePath;
         const state = {
-          current: { runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest },
+          current: {
+            runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
+            ...(kind === "missing build proof" ? {} : { runtimeBuildProof: {
+              ...(kind === "legacy build proof" ? {} : { version: 1 }),
+              runtimeImageId: current, baseImageId: currentBase, baseDigest: currentDigest,
+            } }),
+          },
           ...(kind === "verified recorded snapshot date" ? { previous: {
             runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: pinnedDigest,
             snapshotDate: "2026-10-31",
@@ -168,14 +175,25 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
             await fs.writeFile(statePath, JSON.stringify({
               ...state, securityCatalog: { ...state.securityCatalog, confirmedUntil: now },
             }));
+          if (kind === "proof changed during inspection" && reference === currentBase)
+            await fs.writeFile(statePath, JSON.stringify({
+              ...state, current: { ...state.current, runtimeBuildProof: undefined },
+            }));
           return JSON.stringify(images.get(reference));
         });
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
         const request = f.claim();
+        let elapsed = 0;
         if (fallback || lost) {
+          if (fallback) {
+            vi.useFakeTimers({ toFake: ["Date"] });
+            vi.setSystemTime(now);
+          }
           f.spawn.mockImplementationOnce(async (_db, _config, _job, _input, output) => {
             await fs.writeFile(join(output, "replacement-output"), "discard me");
             if (lost) f.database.raw.prepare("UPDATE job_preview_requests SET lease_expires_at=?").run("1970-01-01T00:00:00.000Z");
+            elapsed += 65_000;
+            if (fallback) vi.setSystemTime(now + elapsed);
             return { exitCode: 1, timedOut: false, stderr: "Cannot convert retained PDF" };
           });
           if (fallback) f.spawn.mockImplementationOnce(async (_db, config, _job, _input, output) => {
@@ -183,6 +201,8 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
             expect(await fs.readdir(output)).toEqual([]);
             await fs.mkdir(join(output, "previews"));
             await fs.writeFile(join(output, "previews/page-2.png"), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+            elapsed += 60_000;
+            vi.setSystemTime(now + elapsed);
             return { exitCode: 0, timedOut: false, stderr: "" };
           });
         }
@@ -207,6 +227,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         else expect(warning).toHaveBeenCalledWith(expect.stringContaining(advisory.id));
         expect(f.database.artifacts.getDownloadable(f.job.id, "result.pdf")).toEqual(f.pdf);
       } finally {
+        vi.useRealTimers();
         await f.close();
       }
     },

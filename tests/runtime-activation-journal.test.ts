@@ -4,6 +4,9 @@ import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 import { parseEnv } from "node:util";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
+import {
+  activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
+} from "../deploy/scripts/manager-demand.mjs";
 
 const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
 const storage = readFileSync("deploy/scripts/durable-storage.mjs", "utf8");
@@ -117,19 +120,24 @@ function fixture() {
       let lastOperationCompleted;
       let mutationGate = Promise.resolve();
       const journal = await readActivationJournal();
-      let quiescing = journal !== null;
+      let quiescing = false;
+      let activationRecoveryPending = journal !== null;
       return {
         activate: (confirm) => activateAndPersistState({ ...op },
           JSON.parse(JSON.stringify(previousState)), JSON.parse(JSON.stringify(nextState)),
           candidate, inventory(candidate), "Runtime apply", confirm),
-        recover: () => journal ? restoreInterruptedActivation(journal) : recoverInterruptedOperation(),
+        recover: () => journal ? restoreInterruptedActivation() : recoverInterruptedOperation(),
         fail: (error) => finishOperationFailed({ ...op }, error),
         setCountryOverride,
         get state() { return state; },
-        get quiescing() { return quiescing; },
+        get quiescing() { return quiescing || activationRecoveryPending; },
       };
     })()`, {
       startupRebuild: false,
+      coldRestore: false,
+      emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
+      activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
+      readManagerRecord: (path: string) => JSON.parse(read(path)) as unknown,
       activationJournalPath, rendererEnv, statePath, operationsRoot, environmentRoot,
       previousState, nextState, op, candidate, inventory, dirname, join, Error,
       ...policy, parseEnv, constants,

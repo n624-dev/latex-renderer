@@ -112,6 +112,12 @@ export function snapshotDateFromRepository(repository) {
   return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
 }
 
+export function hasTrustedRuntimeBuildProof(runtime, base) {
+  const proof = runtime?.runtimeBuildProof;
+  return Boolean(proof?.version === 1 && proof.runtimeImageId === runtime.runtimeImageId &&
+    proof.baseImageId === base.imageId && proof.baseDigest === base.digest);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");

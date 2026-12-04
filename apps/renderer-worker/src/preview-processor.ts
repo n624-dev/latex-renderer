@@ -263,7 +263,8 @@ export async function processPreview(
     };
     const path = `previews/page-${request.page}.png`;
     async function prepareConversion() {
-      if (!lifecycle.owns()) throw new Error("Preview ownership lost");
+      if (!lifecycle.owns() || !db.previews.renew(request, config.workerId, nowIso()))
+        throw new Error("Preview ownership lost");
       await mkdir(input, { recursive: true, mode: 0o770 });
       await mkdir(staging, { recursive: true, mode: 0o770 });
     }

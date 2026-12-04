@@ -11,7 +11,8 @@ import { baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publ
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
 import { affectedImageWarning, advisoryIsFresh, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, effectiveAdvisories, evaluateAdvisories, hasFreshAdvisoryCheckpoint, matchesAdvisoryBase } from "../deploy/scripts/security-advisories.mjs";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
-import { snapshotDateFromRepository } from "../deploy/scripts/runtime-image-identity.mjs";
+import { hasTrustedRuntimeBuildProof, snapshotDateFromRepository, type RuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
+import { activationJournalRecord, restoreActivationJournalRecord } from "../deploy/scripts/manager-demand.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
 import {
   initialServerSetupDefaults,
@@ -44,7 +45,6 @@ const declarations = [
     "normalUpdateTarget",
     "publishedUpdateCandidate",
     "selectInitialBase",
-    "hasRuntimeBuildProof",
     "securityAutoUpdateStatus",
     "verifyCurrentSecurityBase",
     "signedFixEntries",
@@ -143,7 +143,7 @@ type Desired = {
   securityAutoUpdateEnabled?: boolean | null;
 };
 type Current = {
-  runtimeBuildProof?: { runtimeImageId: string; baseImageId: string; baseDigest: string };
+  runtimeBuildProof?: RuntimeBuildProof;
   selector?: Selector;
   periodSelector?: Selector;
   snapshotDate?: string;
@@ -287,6 +287,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     await restoreImageUpdateState();
     let mutationGate = Promise.resolve();
     let quiescing = false;
+    let activationRecoveryPending = false;
     const startOperation = (_type, work) => work(newOperation());
     const withImageMutation = (work) => work();
     const refresh = (scheduled) => {
@@ -301,14 +302,14 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     return {
       updatePolicyView, validateSelector,
       get state() { return state; },
-      get quiescing() { return quiescing; },
+      get quiescing() { return quiescing || activationRecoveryPending; },
       setPolicy(input) { return setUpdatePolicy(input); },
       apply(input) { return startApply(input); },
       refresh,
       seed() { return seedCurrentRuntimeIfNeeded(); },
       reconcile(override) { return reconcileDesired(newOperation(), override); },
       rollback(override) { return rollback(newOperation(), override); },
-      recover() { return recoverPendingActivation(JSON.parse(recoveryJournal())); },
+      recover() { return recoverPendingActivation(restoreActivationJournalRecord(JSON.parse(recoveryJournal()))); },
       runningAffectedImage,
     };
   })()`,
@@ -327,6 +328,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       startupRebuild: false,
       coldRestore: false,
       verifyFixBase() {},
+      activationJournalRecord, restoreActivationJournalRecord, hasTrustedRuntimeBuildProof,
       serializeManagerRecord: JSON.stringify,
       emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
       effectiveAdvisories,
@@ -454,13 +456,14 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
         _: unknown,
         base: { ref: string; imageId: string; digest: string },
         requestedLanguages: string[],
+        trusted: boolean,
       ) {
         if (fixture.repoDigests) expect(fixture.repoDigests).toContain(base.ref);
         const runtime = fixture.useActivationJournal ? `sha256:${"9".repeat(64)}` : runtimeImageId;
         return {
           ref: "local-runtime",
           imageId: runtime,
-          runtimeBuildProof: { runtimeImageId: runtime, baseImageId: base.imageId, baseDigest: base.digest },
+          ...(trusted ? { runtimeBuildProof: { version: 1, runtimeImageId: runtime, baseImageId: base.imageId, baseDigest: base.digest } } : {}),
           rendererFingerprint: fixture.fingerprint,
           effectiveLanguages: requestedLanguages,
           source: "local-build",
@@ -1175,7 +1178,7 @@ describe("signed security Base updates", () => {
 
   it("distinguishes newly recorded active fix evidence from an unsuccessful activation", async () => {
     const { manager, fixture, saved } = await setup("weekly", true, {
-      ...active, runtimeBuildProof: { runtimeImageId, baseImageId: imageId, baseDigest: differentDigest },
+      ...active, runtimeBuildProof: { version: 1, runtimeImageId, baseImageId: imageId, baseDigest: differentDigest },
     });
     const earlier = {
       ...advisory, id: "LR-EARLIER-FIX", fixedDigest: differentDigest,
@@ -1336,7 +1339,7 @@ describe("signed security Base updates", () => {
     async (path) => {
       const current = path === "already active" ? {
         ...active, baseDigest: digest, baseRef: digestRef,
-        runtimeBuildProof: { runtimeImageId, baseImageId: imageId, baseDigest: digest },
+        runtimeBuildProof: { version: 1, runtimeImageId, baseImageId: imageId, baseDigest: digest },
       } : active;
       const configured = `RENDERER_IMAGE=${runtimeImageId}\n`;
       const initial = await managerFixture({

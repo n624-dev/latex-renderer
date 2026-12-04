@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -7,8 +8,11 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, expect, it as baseIt } from "vitest";
 import { rendererRuntimeFingerprint, runtimeIdentity } from "../deploy/scripts/runtime-image-identity.mjs";
+import type { RuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
+import type { AdvisoryCatalog } from "../deploy/scripts/security-advisories.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
 import { imageManagerNeedsRecovery, serializeManagerRecord } from "../deploy/scripts/manager-demand.mjs";
+import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import { initialServerSetupDefaults } from "../packages/server-setup-core/src/index.mjs";
 
 const it = baseIt.skipIf(process.platform !== "linux");
@@ -18,9 +22,25 @@ const preload = new URL("./fixtures/image-manager-host.mjs", import.meta.url).hr
 const restore = await readFile(join(repo, "deploy/scripts/restore-managed-runtime.sh"), "utf8");
 const token = "image-manager-test-token-".repeat(2);
 const image = (digit: string) => `sha256:${digit.repeat(64)}`;
-const built = image("1"), seeded = image("2"), legacy = image("3"), rebuilt = image("8");
+const built = image("1"), seeded = image("2"), legacy = image("3"), rebuilt = image("8"), oldFixed = image("b");
 const knownBase = image("4"), oldBase = image("5");
-const digest = image("6"), affectedDigest = image("7");
+const affectedDigest = image("7");
+const mediaType = "application/vnd.oci.image.manifest.v1+json";
+const arch = process.arch === "arm64" ? "arm64" : "amd64";
+const hash = (bytes: string) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+const nativeManifests = (["amd64", "arm64"] as const).map((architecture) => {
+  const config = architecture === arch ? knownBase : image("e");
+  const bytes = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: config } });
+  return { bytes, config, descriptor: {
+    mediaType, digest: hash(bytes), size: Buffer.byteLength(bytes), platform: { os: "linux", architecture },
+  } };
+});
+const nativeDigest = nativeManifests.find(({ descriptor }) => descriptor.platform.architecture === arch)?.descriptor.digest;
+const indexBytes = JSON.stringify({
+  schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json",
+  manifests: nativeManifests.map(({ descriptor }) => descriptor),
+});
+const digest = hash(indexBytes);
 const repository = "https://archive.example/tlnet-archive/2026/11/30/tlnet";
 const project = "ghcr.io/n624-dev/latex-renderer-texlive";
 const languages = ["collection-langenglish", "collection-langjapanese"];
@@ -44,7 +64,7 @@ type Operation = {
 
 type ManagerRequest = (path: string, body?: object) => Promise<Response>;
 
-async function fixture() {
+async function fixture(store: "overlay2" | "containerd" = "overlay2") {
   const root = await mkdtemp(join(tmpdir(), "manager-entrypoints-"));
   stateFiles.push(root);
   const stateRoot = join(root, "manager");
@@ -55,6 +75,7 @@ async function fixture() {
   for (const directory of [stateRoot, tmp]) await mkdir(directory);
   const fingerprint = await rendererRuntimeFingerprint(join(repo, "renderer"));
   const pastFingerprint = "f".repeat(64);
+  const fixedBaseId = store === "containerd" ? digest : knownBase;
   const runtime = (id: string, baseId: string, rendererFingerprint: string) => ({
     Id: id,
     RootFS: { Layers: [baseId, id] },
@@ -70,7 +91,8 @@ async function fixture() {
     } },
   });
   const base = (Id: string, digest: string) => ({
-    Id, RootFS: { Layers: [Id] }, RepoDigests: [`${project}@${digest}`],
+    Id, Architecture: arch, Os: "linux",
+    RootFS: { Layers: [Id] }, RepoDigests: [`${project}@${digest}`],
     Config: { Labels: {
       "org.opencontainers.image.title": "latex-renderer-texlive",
       "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
@@ -79,9 +101,14 @@ async function fixture() {
     } },
   });
   await writeFile(join(root, "images.json"), JSON.stringify({
-    bases: [base(knownBase, digest), base(oldBase, affectedDigest)], languages,
+    bases: [base(fixedBaseId, digest), base(oldBase, affectedDigest)], languages,
+    ...(store === "containerd" ? { nativeIds: { [digest]: nativeDigest } } : {}),
+    manifests: Object.fromEntries<string>([
+      [digest, indexBytes], ...nativeManifests.map(({ descriptor, bytes }) => [descriptor.digest, bytes] as const),
+    ]),
     runtimes: [
-      runtime(built, knownBase, fingerprint),
+      runtime(built, fixedBaseId, fingerprint),
+      runtime(oldFixed, fixedBaseId, pastFingerprint),
       runtime(seeded, oldBase, pastFingerprint),
       runtime(rebuilt, oldBase, fingerprint),
       { Id: legacy, Config: { Labels: { "jp.n624.latex-renderer.texlive.repository": repository } } },
@@ -145,6 +172,7 @@ chown() { :; }`)
     current: typeof current;
     pendingReconciliation?: { message: string };
     previous?: { runtimeImageId: string };
+    securityRetry?: { baseDigest: string; attempts: number; retryAt: string };
     securityCheck?: { status: string };
     lastOperationId: string;
     securityCatalog?: { confirmedUntil: number | null; catalog: { advisories: unknown[] } };
@@ -182,7 +210,7 @@ chown() { :; }`)
   }
   return {
     root, stateRoot, statePath, envPath, inventory, publish, entry,
-    run, restoreRuntime, service, state, lastOperation,
+    run, restoreRuntime, service, state, lastOperation, fixedBaseId, env,
   };
 }
 
@@ -394,6 +422,71 @@ async function configureColdRuntime(f: Awaited<ReturnType<typeof fixture>>) {
   }));
 }
 
+async function interruptActivation(f: Awaited<ReturnType<typeof fixture>>) {
+  await configureColdRuntime(f);
+  const operationId = `imgop_${Date.now()}_interrupted`;
+  const previousState = {
+    ...JSON.parse(await readFile(f.statePath, "utf8")) as Record<string, unknown>,
+    lastOperationId: operationId,
+  };
+  const oldEnv = await readFile(f.envPath, "utf8");
+  const journal = join(f.stateRoot, "activation-journal.json");
+  await writeFile(journal, serializeManagerRecord({
+    version: 1, operationId, oldEnv, newImageId: built,
+    previousState, nextState: { ...previousState, current },
+  }), { mode: 0o640 });
+  await writeFile(f.statePath, JSON.stringify(previousState));
+  await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
+  return { journal, oldEnv };
+}
+
+it("recovers an interrupted activation from the live restore entry point without a manager", async () => {
+  const f = await fixture();
+  const interrupted = await interruptActivation(f);
+  expect(f.restoreRuntime("--cold").status).toBe(0);
+  expect(await imageManagerNeedsRecovery(f.stateRoot)).toBe(true);
+  const result = f.restoreRuntime();
+  expect(result.status, result.stderr).toBe(0);
+  expect(await readFile(f.envPath, "utf8")).toBe(interrupted.oldEnv);
+  expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${seeded}\n`);
+  await expect(readFile(interrupted.journal)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("retries activation recovery after startup lock contention with no active operation", async () => {
+  const f = await fixture();
+  const interrupted = await interruptActivation(f);
+  const retry = { baseDigest: affectedDigest, attempts: 2, retryAt: new Date(Date.now() + 3600_000).toISOString() };
+  await writeFile(f.statePath, JSON.stringify({ ...await f.state(), securityRetry: retry }));
+  const lock = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
+  try {
+    const restorePending = f.restoreRuntime();
+    expect(restorePending.status, restorePending.stderr).toBe(75);
+    expect(restorePending.stderr).toContain("Runtime activation recovery is pending");
+    await f.service(async (request) => {
+      const getState = async () => (await request("/v1/state")).json() as Promise<unknown>;
+      expect(await getState()).toMatchObject({ activeOperationId: null, quiescing: true });
+      const { url } = await request("/v1/state");
+      const watchdog = spawnSync(process.execPath, [join(repo, "deploy/scripts/watch-image-manager-operation.mjs")], {
+        env: { ...f.env, IMAGE_MANAGER_URL: new URL(url).origin,
+          RENDERER_RUNTIME_MODE: "compact", WORKER_IDLE_ENABLED: "true" },
+        encoding: "utf8", timeout: 5000,
+      });
+      expect(watchdog.status, watchdog.stderr).toBe(0);
+      expect(watchdog.stdout).toContain("image_operation_watchdog.activation_recovery_pending");
+      await lock.release();
+      await expect.poll(getState, { timeout: 7000 }).toMatchObject({
+        activeOperationId: null, quiescing: false, current: { runtimeImageId: seeded },
+      });
+      expect(await readFile(f.envPath, "utf8")).toBe(interrupted.oldEnv);
+      expect(await readFile(join(f.root, "live-runtime"), "utf8")).toBe(`RENDERER_IMAGE=${seeded}\0`);
+      expect((await f.state()).securityRetry).toEqual(retry);
+      await expect(readFile(interrupted.journal)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+  } finally {
+    await lock.release();
+  }
+}, 15_000);
+
 it("restores inventory and persists a retry after a cold build fails, and fails if the configured image is gone", async () => {
   const f = await fixture();
   await configureColdRuntime(f);
@@ -513,35 +606,93 @@ it("retries a deferred deployment rebuild after verification even in Manual mode
   expect((await f.state()).previous?.runtimeImageId).toBe(legacy);
 });
 
-async function publishAvailableFix(f: Awaited<ReturnType<typeof fixture>>, latestAffected = false) {
+async function publishAvailableFix(f: Awaited<ReturnType<typeof fixture>>, latestAffected = false, publishedAt = f.entry.publishedAt) {
   const path = join(f.root, "images.json");
   if (latestAffected) {
     const images = JSON.parse(await readFile(path, "utf8")) as { bases: unknown[] };
     images.bases.reverse();
     await writeFile(path, JSON.stringify(images));
   }
-  const publishedAt = new Date(Date.now() - 30_000).toISOString();
   await writeFile(join(f.root, "publication.json"), JSON.stringify({
     commit: "d".repeat(40),
     catalog: {
       version: 2, sourceCommit: "c".repeat(40), publishedAt,
       advisories: [{ ...f.entry, fixedDigest: digest }],
-      platformDigests: { [affectedDigest]: [oldBase], [digest]: [knownBase] },
+      platformDigests: {
+        [affectedDigest]: [oldBase], [digest]: nativeManifests.flatMap(({ config, descriptor }) => [config, descriptor.digest]),
+      },
     },
   }));
 }
 
-it("selects the signed fix when latest is already affected during initial preparation", async () => {
-  const f = await fixture();
+it.each(["overlay2", "containerd"] as const)("selects the signed native fix on %s when latest is affected", async (store) => {
+  const f = await fixture(store);
   await publishAvailableFix(f, true);
   const prepared = f.run("--prepare-initial-runtime");
   expect(prepared.status, prepared.stderr).toBe(0);
   expect(prepared.stdout.trim()).toBe(built);
   expect(await f.state()).toMatchObject({
-    pendingInitialRuntime: { baseDigest: digest, runtimeImageId: built },
+    pendingInitialRuntime: {
+      baseDigest: digest, runtimeImageId: built,
+      runtimeBuildProof: { version: 1, runtimeImageId: built, baseImageId: f.fixedBaseId, baseDigest: digest },
+    },
   });
   const checked = f.restoreRuntime("--confirm-initial-image", built);
   expect(checked.status, checked.stderr).toBe(0);
+});
+
+it("rejects a containerd index whose local native manifest does not match the signed fix", async () => {
+  const f = await fixture("containerd");
+  await publishAvailableFix(f, true);
+  await writeFile(join(f.root, "wrong-native"), "");
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status).not.toBe(0);
+  expect(prepared.stderr).toContain("Local Base image does not match signed fix evidence");
+  await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("recovers an affected unpublished Runtime by its Base when latest cannot be pulled", async () => {
+  const f = await fixture();
+  const images = join(f.root, "images.json");
+  const data = JSON.parse(await readFile(images, "utf8")) as { bases: unknown[] };
+  data.bases.reverse();
+  await writeFile(images, JSON.stringify(data));
+  const original = f.run("--prepare-initial-runtime");
+  expect(original.status, original.stderr).toBe(0);
+  expect(original.stdout.trim()).toBe(rebuilt);
+  await publishAvailableFix(f, false, new Date(Date.parse(f.entry.publishedAt) + 1000).toISOString());
+  expect(f.restoreRuntime("--confirm-initial-image", rebuilt).status).toBe(79);
+  await writeFile(join(f.root, "unavailable-latest"), "");
+  const replacement = f.run("--prepare-initial-runtime", rebuilt);
+  expect(replacement.status, replacement.stderr).toBe(0);
+  expect(replacement.stdout.trim()).toBe(built);
+  expect((await f.state())).toMatchObject({
+    pendingInitialRuntime: { baseDigest: digest, runtimeImageId: built },
+  });
+  expect(f.restoreRuntime("--confirm-initial-image", built).status).toBe(0);
+});
+
+it("does not issue or credit security proof for an ordinary build", async () => {
+  const f = await fixture();
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  const stored = JSON.parse(await readFile(f.statePath, "utf8")) as {
+    pendingInitialRuntime: { runtimeBuildProof?: RuntimeBuildProof };
+  };
+  expect(stored.pendingInitialRuntime).not.toHaveProperty("runtimeBuildProof");
+  // Old releases used the same proof shape for ordinary and trusted builds.
+  stored.pendingInitialRuntime.runtimeBuildProof = {
+    runtimeImageId: built, baseImageId: knownBase, baseDigest: digest,
+  };
+  await writeFile(f.statePath, JSON.stringify(stored));
+  await writeFile(f.envPath, serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(built), 1000));
+  await publishAvailableFix(f, false, new Date(Date.parse(f.entry.publishedAt) + 1000).toISOString());
+  await f.service(async (request) => {
+    const result = await operation(request, "refresh");
+    expect(result.status, result.log).toBe("succeeded");
+    expect((await f.state()).current).not.toHaveProperty("securityUpdate");
+    expect(await readFile(join(f.root, "build-modes"), "utf8")).toBe("default\n");
+  });
 });
 
 it("builds a signed fix despite an identically labelled, unrecorded Runtime in Docker", async () => {
@@ -554,22 +705,29 @@ it("builds a signed fix despite an identically labelled, unrecorded Runtime in D
     expect(refreshed.status, refreshed.log).toBe("succeeded");
     expect(await readFile(join(f.root, "builds"), "utf8")).toBe(`${built}\n`);
     expect((await f.state()).current).toMatchObject({
-      runtimeBuildProof: { runtimeImageId: built, baseImageId: knownBase, baseDigest: digest },
+      runtimeBuildProof: { version: 1, runtimeImageId: built, baseImageId: knownBase, baseDigest: digest },
       securityUpdate: { fixedDigest: digest },
     });
   });
 });
 
-it.each(["--cold", "live"])("publishes a standalone restore under the lock with %s activation", async (mode) => {
+it.each(["cold", "cold override", "live"])("publishes a standalone restore under the lock with %s activation", async (mode) => {
   const f = await fixture();
   await configureColdRuntime(f);
+  const override = mode === "cold override";
+  if (override) await f.publish(true);
   await f.service(async (request) => {
-    expect((await operation(request, "refresh")).status).toBe("succeeded");
+    expect((await operation(request, "refresh")).status).toBe(override ? "failed" : "succeeded");
   });
-  const result = mode === "live" ? f.restoreRuntime() : f.restoreRuntime(mode);
+  const result = mode === "live" ? f.restoreRuntime()
+    : mode === "cold" ? f.restoreRuntime("--cold")
+      : f.restoreRuntime("--cold", "--override-security-update");
   expect(result.status, result.stderr).toBe(0);
   expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${rebuilt}\n`);
   const serviceLog = join(f.root, "service.log");
+  if (override) expect(await f.lastOperation()).toMatchObject({
+    securityOverride: { advisoryIds: [f.entry.id] },
+  });
   if (mode === "live") {
     expect(await readFile(serviceLog, "utf8")).toContain("restart latex-renderer-worker.service");
     expect(await readFile(join(f.root, "live-runtime"), "utf8")).toBe(`RENDERER_IMAGE=${rebuilt}\0`);
@@ -622,10 +780,70 @@ it("keeps a large checkpoint recoverable by the compact watchdog", async () => {
   const journal = join(f.stateRoot, "activation-journal.json");
   await writeFile(journal, captured, { mode: 0o640 });
   expect(await imageManagerNeedsRecovery(f.stateRoot)).toBe(true);
-  const oversized = "x".repeat(1024 * 1024);
+  const oversized = "x".repeat(8 * 1024 * 1024);
   expect(() => serializeManagerRecord({ oversized })).toThrow("size limit");
   await writeFile(journal, oversized + "x");
   await expect(imageManagerNeedsRecovery(f.stateRoot)).rejects.toThrow("Unsafe Manager operation state");
+});
+
+it("activates and recovers a rebuild when the Runtime records share a large signed fix", async () => {
+  const f = await fixture();
+  await publishAvailableFix(f, true);
+  const publication = join(f.root, "publication.json");
+  const signed = JSON.parse(await readFile(publication, "utf8")) as { catalog: AdvisoryCatalog };
+  const firstAdvisory = signed.catalog.advisories[0];
+  if (!firstAdvisory) throw new Error("Missing signed fixture advisory");
+  signed.catalog.advisories = Array.from({ length: 170 }, (_, group) => ({
+    ...firstAdvisory,
+    id: `LR-CVE-GROUP-${group}`,
+    cves: Array.from({ length: 100 }, (_, i) => `CVE-2026-${1_000_000 + group * 100 + i}`),
+  }));
+  await writeFile(publication, JSON.stringify(signed));
+  const env = serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(image("0")), 1000);
+  await writeFile(f.envPath, env);
+  await f.service(async (request) => {
+    const first = await operation(request, "reconcile");
+    expect(first.status, first.log).toBe("succeeded");
+  });
+  type FixedState = { current: Record<string, unknown>; previous?: Record<string, unknown>; securityCatalog: unknown };
+  const state = JSON.parse(await readFile(f.statePath, "utf8")) as FixedState;
+  const oldEnv = env.replace(image("0"), oldFixed);
+  const oldFingerprint = "f".repeat(64);
+  state.previous = state.current;
+  state.current = {
+    ...state.current, runtimeImageId: oldFixed, runtimeRef: oldFixed, rendererRuntimeFingerprint: oldFingerprint,
+    runtimeBuildProof: undefined,
+  };
+  await writeFile(f.statePath, JSON.stringify(state));
+  await writeFile(f.envPath, oldEnv);
+  const rebuiltRuntime = f.restoreRuntime();
+  expect(rebuiltRuntime.status, rebuiltRuntime.stderr).toBe(0);
+  const captured = await readFile(join(f.root, "observed-journal"), "utf8");
+  const record = JSON.parse(captured) as {
+    operationId: string;
+    securityUpdates: { cves: string[] }[];
+    previousState: { current: { securityUpdateRef: number } };
+    nextState: { current: { securityUpdateRef: number } };
+  };
+  expect(record.securityUpdates).toHaveLength(1);
+  expect(record.securityUpdates[0]?.cves).toHaveLength(17_000);
+  expect(record.previousState.current.securityUpdateRef).toBe(0);
+  expect(record.nextState.current.securityUpdateRef).toBe(0);
+  expect(Buffer.byteLength(captured)).toBeLessThan(1024 * 1024);
+  expect(Buffer.byteLength(JSON.stringify(record.securityUpdates[0])) * 4).toBeGreaterThan(1024 * 1024);
+
+  // Replay an interruption after the env write with the old state still on disk.
+  const journal = join(f.stateRoot, "activation-journal.json");
+  await writeFile(journal, captured, { mode: 0o640 });
+  await writeFile(f.statePath, JSON.stringify({ ...state, lastOperationId: record.operationId }));
+  expect(await imageManagerNeedsRecovery(f.stateRoot)).toBe(true);
+  const recovered = f.restoreRuntime();
+  expect(recovered.status, recovered.stderr).toBe(0);
+  expect(await readFile(f.envPath, "utf8")).toBe(oldEnv);
+  const restored = JSON.parse(await readFile(f.statePath, "utf8")) as FixedState;
+  expect(restored.current.securityUpdate).toEqual(record.securityUpdates[0]);
+  expect(restored.previous?.securityUpdate).toEqual(record.securityUpdates[0]);
+  expect(restored.securityCatalog).toEqual(state.securityCatalog);
 });
 
 it("keeps the working Runtime and retry when a signed fix build returns unrelated layers", async () => {
