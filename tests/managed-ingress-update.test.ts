@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   chmod,
   lstat,
@@ -25,16 +26,16 @@ import {
 } from "../deploy/scripts/managed-ingress-update.mjs";
 import { predecessorIngress } from "./fixtures/managed-ingress.js";
 
-const current = wrapManagedIngressNginx(
-  renderServerIngressNginx({
-    format: 1,
-    mode: "standalone",
-    publicOrigin: "https://localhost:8443",
-    accessScope: "local",
-    tlsProvider: "custom",
-    listenAddress: "127.0.0.1",
-  }),
-);
+const review = {
+  format: 1,
+  mode: "standalone",
+  publicOrigin: "https://localhost:8443",
+  accessScope: "local",
+  tlsProvider: "custom",
+  listenAddress: "127.0.0.1",
+};
+const current = wrapManagedIngressNginx(renderServerIngressNginx(review));
+const gid = process.getgid?.() ?? 0;
 
 describe("managed Nginx route migration", () => {
   let root: string;
@@ -58,16 +59,25 @@ describe("managed Nginx route migration", () => {
       expect(await readFile(path, "utf8")).toBe(current);
     });
     const verify = vi.fn(async () => {});
-    const options = { path, validate, reload, verify };
-    expect(await migrateManagedIngress(options)).toBe("custom-tls");
+    const options = {
+      path,
+      gid,
+      ingress: review,
+      validate,
+      reload,
+      verify,
+      restore: vi.fn(),
+    };
+    expect(await migrateManagedIngress(options)).toEqual({
+      status: "migrated",
+      mode: "custom-tls",
+    });
     expect(await readFile(managedIngressBackup(path), "utf8")).toBe(
       predecessorIngress,
     );
     expect((await lstat(path)).mode & 0o777).toBe(0o640);
-    expect(verify).toHaveBeenCalledWith(
-      expect.objectContaining({ origin: "https://localhost:8443" }),
-    );
-    expect(await migrateManagedIngress(options)).toBeNull();
+    expect(verify).toHaveBeenCalledOnce();
+    expect(await migrateManagedIngress(options)).toEqual({ status: "current" });
     expect(validate).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(await readFile(managedIngressBackup(path), "utf8")).toBe(
@@ -80,6 +90,19 @@ describe("managed Nginx route migration", () => {
 
   it.each([
     predecessorIngress.replace("burst=20", "burst=99"),
+    predecessorIngress.replace(
+      "listen 127.0.0.1:8443",
+      "listen 127.0.0.1:8444",
+    ),
+    predecessorIngress.replace("127.0.0.0/8", "127.0.0.0/9"),
+    predecessorIngress.replace(
+      "server_name localhost",
+      "server_name alternate.test",
+    ),
+    predecessorIngress.replace(
+      "proxy_set_header Host localhost",
+      "proxy_set_header Host alternate.test",
+    ),
     predecessorIngress.replace(
       "ssl_certificate /etc/",
       "ssl_certificate /operator/",
@@ -96,11 +119,14 @@ describe("managed Nginx route migration", () => {
       expect(
         await migrateManagedIngress({
           path,
+          gid,
+          ingress: review,
+          restore: unused,
           validate: unused,
           reload: unused,
           verify: unused,
         }),
-      ).toBeNull();
+      ).toEqual({ status: "manual-merge" });
       expect(unused).not.toHaveBeenCalled();
       expect(await readFile(path, "utf8")).toBe(contents);
       await expect(lstat(managedIngressBackup(path))).rejects.toMatchObject({
@@ -116,14 +142,59 @@ describe("managed Nginx route migration", () => {
     expect(
       await migrateManagedIngress({
         path: link,
+        gid,
+        ingress: review,
+        restore: unused,
         validate: unused,
         reload: unused,
         verify: unused,
       }),
-    ).toBeNull();
+    ).toEqual({ status: "manual-merge" });
     expect(unused).not.toHaveBeenCalled();
     expect((await lstat(link)).isSymbolicLink()).toBe(true);
     expect(await readFile(path, "utf8")).toBe(predecessorIngress);
+  });
+
+  it.each(["missing setup state", "wrong group", "wrong mode"])(
+    "requires manual merge for the exact historical bytes with %s",
+    async (reason) => {
+      if (reason === "wrong mode") await chmod(path, 0o644);
+      const unused = vi.fn();
+      expect(
+        await migrateManagedIngress({
+          path,
+          gid: reason === "wrong group" ? gid + 1 : gid,
+          ingress: reason === "missing setup state" ? null : review,
+          validate: unused,
+          reload: unused,
+          verify: unused,
+          restore: unused,
+        }),
+      ).toEqual({ status: "manual-merge" });
+      expect(unused).not.toHaveBeenCalled();
+      expect(await readFile(path, "utf8")).toBe(predecessorIngress);
+    },
+  );
+
+  it("keeps an edit made while validating the candidate without leaving a pending transaction", async () => {
+    const edited = predecessorIngress.replace("127.0.0.0/8", "127.0.0.0/9");
+    const unused = vi.fn();
+    await expect(
+      migrateManagedIngress({
+        path,
+        gid,
+        ingress: review,
+        validate: async () => writeFile(path, edited),
+        reload: unused,
+        verify: unused,
+        restore: unused,
+      }),
+    ).resolves.toEqual({ status: "manual-merge" });
+    expect(unused).not.toHaveBeenCalled();
+    expect(await readFile(path, "utf8")).toBe(edited);
+    await expect(lstat(`${path}.update-pending`)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 
   it.each(["validate", "reload", "verify"])(
@@ -133,16 +204,26 @@ describe("managed Nginx route migration", () => {
       const validate = vi.fn(async () => {});
       const reload = vi.fn(async () => {});
       const verify = vi.fn(async () => {});
+      const restore = vi.fn(async () => {
+        expect(await readFile(path, "utf8")).toBe(predecessorIngress);
+      });
       const callbacks = { validate, reload, verify };
       callbacks[stage as keyof typeof callbacks].mockRejectedValueOnce(failure);
-      await expect(migrateManagedIngress({ path, ...callbacks })).rejects.toBe(
-        failure,
-      );
+      await expect(
+        migrateManagedIngress({
+          path,
+          gid,
+          ingress: review,
+          restore,
+          ...callbacks,
+        }),
+      ).rejects.toBe(failure);
       expect(await readFile(path, "utf8")).toBe(predecessorIngress);
       expect(await readFile(managedIngressBackup(path), "utf8")).toBe(
         predecessorIngress,
       );
-      expect(reload).toHaveBeenCalledTimes(stage === "validate" ? 1 : 2);
+      expect(reload).toHaveBeenCalledTimes(stage === "validate" ? 0 : 1);
+      expect(restore).toHaveBeenCalledTimes(stage === "validate" ? 0 : 1);
       await expect(lstat(`${path}.update-pending`)).rejects.toMatchObject({
         code: "ENOENT",
       });
@@ -163,14 +244,46 @@ describe("managed Nginx route migration", () => {
       );
       const edited = current + "# operator edit\n";
       await writeFile(path, edited);
-      await expect(recoverManagedIngress(path)).rejects.toThrow(
+      const recovery = {
+        path,
+        gid,
+        activate: vi.fn(async () => {
+          expect(await readFile(path, "utf8")).toBe(predecessorIngress);
+          expect(await readFile(pending, "utf8")).toContain(
+            ingressDigest(current),
+          );
+        }),
+      };
+      await expect(recoverManagedIngress(recovery)).rejects.toThrow(
         "config changed",
       );
       expect(await readFile(path, "utf8")).toBe(edited);
       await writeFile(path, published ? current : predecessorIngress);
-      expect(await recoverManagedIngress(path)).toBe(true);
+      expect(await recoverManagedIngress({ path, gid })).toBe(true);
       expect(await readFile(path, "utf8")).toBe(predecessorIngress);
-      expect(await recoverManagedIngress(path)).toBe(false);
+      await expect(lstat(pending)).resolves.toBeDefined();
+      const unsafe = vi.fn();
+      await expect(
+        migrateManagedIngress({
+          path,
+          gid,
+          ingress: review,
+          validate: unsafe,
+          reload: unsafe,
+          verify: unsafe,
+          restore: unsafe,
+        }),
+      ).rejects.toThrow("recovery is pending");
+      expect(unsafe).not.toHaveBeenCalled();
+      recovery.activate.mockRejectedValueOnce(
+        new Error("listener unavailable"),
+      );
+      await expect(recoverManagedIngress(recovery)).rejects.toThrow(
+        "listener unavailable",
+      );
+      await expect(lstat(pending)).resolves.toBeDefined();
+      expect(await recoverManagedIngress(recovery)).toBe(true);
+      expect(await recoverManagedIngress(recovery)).toBe(false);
       expect(await readFile(backup, "utf8")).toBe(predecessorIngress);
     },
   );
@@ -179,9 +292,69 @@ describe("managed Nginx route migration", () => {
     const v6 = predecessorIngress
       .replaceAll("localhost", "[::1]")
       .replace("listen 127.0.0.1:", "listen [::1]:");
-    const plan = planManagedIngressMigration(v6);
-    expect(plan?.origin).toBe("https://[::1]:8443");
-    expect(plan?.contents).toContain("listen [::1]:8443 ssl http2;");
-    expect(plan?.contents).toContain("  ::1/128 1;");
+    const plan = planManagedIngressMigration(Buffer.from(v6), {
+      ...review,
+      listenAddress: "::1",
+      publicOrigin: "https://[::1]:8443",
+    });
+    expect(plan.status).toBe("migrated");
+    expect(plan.contents).toContain("listen [::1]:8443 ssl http2;");
+    expect(plan.contents).toContain("  ::1/128 1;");
   });
+});
+
+it("runs the migration CLI when its setup adapter imports ingress recovery", () => {
+  const entry = new URL(
+    "../deploy/scripts/migrate-managed-ingress.mjs",
+    import.meta.url,
+  );
+  const script = `
+    import { mock } from "node:test";
+    import { fileURLToPath } from "node:url";
+    import * as commands from "node:child_process";
+    const entry = process.argv[1];
+    process.argv[1] = fileURLToPath(entry);
+    process.geteuid = () => 0;
+    process.env.LATEX_RENDERER_PARENT_MUTATION_LOCK = "application-update";
+    const mockHost = async (path, overrides) => {
+      const url = new URL(path, entry);
+      mock.module(url, { namedExports: { ...await import(url), ...overrides } });
+    };
+    await mockHost("./server-install-files.mjs", {
+      installationStore: () => ({
+        journal: async () => null,
+        read: async () => null,
+        slot: () => "environment",
+      }),
+    });
+    await mockHost("./managed-ingress-update.mjs", {
+      managedIngressPending: async () => false,
+      migrateManagedIngress: async () => ({ status: "manual-merge" }),
+    });
+    mock.module("node:child_process", {
+      namedExports: {
+        ...commands,
+        execFileSync(command) {
+          if (!command.endsWith("/getent")) throw Error("Unexpected host command");
+          return "latex-renderer:x:123:";
+        },
+      },
+    });
+    await import(entry);
+  `;
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--experimental-test-module-mocks",
+      "--input-type=module",
+      "-e",
+      script,
+      entry.href,
+    ],
+    { encoding: "utf8", timeout: 5000 },
+  );
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain(
+    "Managed Nginx ingress update: manual merge required",
+  );
 });

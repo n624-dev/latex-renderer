@@ -20,6 +20,7 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
     "previous-stable": `v${[1, 5, 7].join(".")}`,
     "compact-origin": `v${[1, 5, 8].join(".")}`,
     predecessor: `v${[1, 7, 2].join(".")}`,
+    "managed-predecessor": `v${[1, 7, 2].join(".")}`,
     "configured-predecessor": predecessorTag,
   };
   if (!Object.hasOwn(tags, variant))
@@ -37,7 +38,7 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
 }
 
 export function isPredecessorBaseline(variant) {
-  return variant === "predecessor" || variant === "configured-predecessor";
+  return ["predecessor", "managed-predecessor", "configured-predecessor"].includes(variant);
 }
 
 export function usesInstalledBaselineUpdater(variant) {

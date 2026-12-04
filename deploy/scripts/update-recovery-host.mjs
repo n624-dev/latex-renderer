@@ -140,6 +140,25 @@ async function ownerIdentity(pid = process.pid) {
     start: stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19],
   };
 }
+// The v1.7.2 updater cannot pass the previously active units to the new
+// deployment driver. Its live, private recovery journal records them instead.
+export async function wasIngressActiveBeforeSnapshot({
+  readJournal = () => privateJson(join(root, "operation.json")),
+  owner = ownerIdentity,
+} = {}) {
+  try {
+    const journal = validateJournal(await readJournal());
+    if (
+      journal.pointId &&
+      JSON.stringify(await owner(journal.owner.pid)) === JSON.stringify(journal.owner)
+    )
+      return journal.units.includes("latex-renderer-ingress.service");
+  } catch (error) {
+    if (!["ENOENT", "ESRCH"].includes(error.code)) throw error;
+  }
+  return false;
+}
+
 async function restoreUnits(original, run = systemctl) {
   const errors = [];
   // Start applications before timers, and attempt every restoration even when
@@ -355,7 +374,7 @@ if (isMainModule(import.meta.url)) {
     process.getuid() !== 0 ||
     !(
       (process.argv.length === 3 &&
-        ["create", "gc", "status"].includes(verb)) ||
+        ["create", "gc", "status", "ingress-was-active"].includes(verb)) ||
       (process.argv.length === 4 &&
         verb === "acknowledge" &&
         /^rp-[0-9]{13}-[a-f0-9]{12}$/.test(process.argv[3]))
@@ -364,6 +383,10 @@ if (isMainModule(import.meta.url)) {
     throw new Error(
       "usage (root): update-recovery-host.mjs create|gc|status|acknowledge POINT_ID",
     );
+  if (verb === "ingress-was-active") {
+    console.log(await wasIngressActiveBeforeSnapshot());
+    process.exit(0);
+  }
   let lock;
   let helperLock;
   try {

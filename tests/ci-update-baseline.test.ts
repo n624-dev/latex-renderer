@@ -257,6 +257,7 @@ it.each([
   ["previous-stable", "x64", "v1.5.7"],
   ["compact-origin", "x64", "v1.5.8"],
   ["predecessor", "x64", "v1.7.2"],
+  ["managed-predecessor", "x64", "v1.7.2"],
 ])("retains the verified historical baseline for %s", (variant, arch, tag) => {
   expect(updateBaselineTag(variant, arch)).toBe(tag);
 });

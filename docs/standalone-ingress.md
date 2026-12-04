@@ -93,6 +93,28 @@ networks and HTTPS method, then review the changes and affected services before
 applying. For automation, use `server config preview --scope ingress` and
 `server config apply --scope ingress` with `--set` or `--file`.
 
+## Application updates and older Nginx routes
+
+The application updater migrates the dedicated Nginx configuration only when
+`/etc/latex-renderer/ingress-nginx.conf` matches a known historical setup
+generator byte for byte using the ingress settings in the trusted
+`/etc/latex-renderer/renderer.env`. Both files must be regular, single-link
+files owned by `root:latex-renderer` with mode `0640`. The updater validates
+the candidate, reloads Nginx and probes the configured listener with normal TLS
+identity checks. It saves the previous configuration as
+`/etc/latex-renderer/ingress-nginx.conf.pre-update`.
+
+If the update reports **manual merge required**, review the current standalone
+Nginx route and rate-limit template and merge the changes into your
+configuration. This applies to operator edits, separately managed proxies and
+hosts without trusted setup state. The Renderer forwarding shim keeps the
+affected Gateway routes working through older configurations while the merge is
+pending.
+
+After an interrupted migration, recovery restores the saved bytes and keeps
+its journal until the listener serves health traffic. An update whose listener
+recovery fails retains its application recovery point for operator review.
+
 ## Diagnose or generate configuration for a separately managed Nginx
 
 Use Node 24+ and verified release source. These are root-only host commands;

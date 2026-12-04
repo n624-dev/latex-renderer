@@ -336,6 +336,8 @@ http {
         ).toBe("renderer");
         const options = {
           path: managed,
+          gid: process.getgid?.() ?? 0,
+          ingress: { ...local, publicOrigin: `https://localhost:${port}` },
           validate(staged: string) {
             const validation = join(root, "validation.conf");
             writeConfig(serverFrom(staged), validation);
@@ -359,6 +361,10 @@ http {
             expect((await get({}, "/api/v1/health")).status).toBe(200);
             expect((await get({}, environmentRoute)).status).toBe(401);
           },
+          async restore() {
+            await options.reload();
+            expect((await get({}, environmentRoute)).headers["x-fixture-upstream"]).toBe("renderer");
+          },
         };
         await expect(
           migrateManagedIngress({
@@ -373,7 +379,7 @@ http {
         expect(
           (await get({}, environmentRoute)).headers["x-fixture-upstream"],
         ).toBe("renderer");
-        expect(await migrateManagedIngress(options)).toBe("custom-tls");
+        expect(await migrateManagedIngress(options)).toEqual({ status: "migrated", mode: "custom-tls" });
         for (const routing of publicRoutingCases) {
           const { method, path, standalone } = routing;
           const response = await get({}, path, method);
@@ -423,10 +429,12 @@ http {
         expect((await get({}, "/admin/api/v1/me")).status).toBe(200);
         expect((await get({ Host: "wrong.test" })).status).toBe(421);
         // The host health adapter uses normal CA trust, not rejectUnauthorized=false.
-        const code = `import {checkIngressHttpsHealth} from ${JSON.stringify(new URL("../deploy/scripts/server-ingress.mjs", import.meta.url).href)};await checkIngressHttpsHealth(process.argv[1]);`;
+        const code = `import {ingressHttpsJson} from ${JSON.stringify(new URL("../deploy/scripts/server-ingress.mjs", import.meta.url).href)};
+          const health = await ingressHttpsJson(process.argv[1], "/api/v1/health", process.argv[2]);
+          if (health.status !== 200 || health.body.status !== "ok") process.exitCode = 1;`;
         const healthy = spawn(
           process.execPath,
-          ["--input-type=module", "-e", code, `https://localhost:${port}`],
+          ["--input-type=module", "-e", code, `https://localhost:${port}`, "127.0.0.1"],
           {
             env: {
               ...process.env,
@@ -436,9 +444,18 @@ http {
           },
         );
         expect((await once(healthy, "exit"))[0]).toBe(0);
+        const wrongAddress = spawn(
+          process.execPath,
+          ["--input-type=module", "-e", code, `https://localhost:${port}`, "127.0.0.2"],
+          {
+            env: { ...process.env, NODE_EXTRA_CA_CERTS: fixture.certificatePath },
+            stdio: "ignore",
+          },
+        );
+        expect((await once(wrongAddress, "exit"))[0]).not.toBe(0);
         const check = spawn(
           process.execPath,
-          ["--input-type=module", "-e", code, `https://127.0.0.1:${port}`],
+          ["--input-type=module", "-e", code, `https://wrong.test:${port}`, "127.0.0.1"],
           {
             env: {
               ...process.env,
@@ -447,7 +464,7 @@ http {
             stdio: "ignore",
           },
         );
-        // This IP-origin intentionally fails the generated DNS Host check.
+        // Connecting to the right socket still requires the public TLS identity.
         expect((await once(check, "exit"))[0]).not.toBe(0);
         // Even a caller's unsafe global Node setting must not bypass health TLS.
         const untrustedEnv: NodeJS.ProcessEnv = {
@@ -457,7 +474,7 @@ http {
         delete untrustedEnv.NODE_EXTRA_CA_CERTS;
         const untrusted = spawn(
           process.execPath,
-          ["--input-type=module", "-e", code, `https://localhost:${port}`],
+          ["--input-type=module", "-e", code, `https://localhost:${port}`, "127.0.0.1"],
           { env: untrustedEnv, stdio: "ignore" },
         );
         expect((await once(untrusted, "exit"))[0]).not.toBe(0);

@@ -47,6 +47,10 @@ import {
 import { activateStandaloneHttps } from "./standalone-https.mjs";
 import {
   installPredecessorManagedIngress,
+  managedIngressFixtureEnvironment,
+  managedOrigin,
+  supportsManagedIngressMigration,
+  verifyEditedManagedIngress,
   verifyManagedIngressUpgrade,
 } from "./managed-ingress-fixture.mjs";
 import {
@@ -70,6 +74,7 @@ delete process.env.CI_RELEASE_GITHUB_TOKEN;
 const variant = process.env.CI_UPDATE_BASELINE;
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
 const predecessor = isPredecessorBaseline(variant);
+const managedOnly = variant === "managed-predecessor";
 const useInstalledUpdater = usesInstalledBaselineUpdater(variant);
 const environmentPath = "/etc/latex-renderer/renderer.env";
 
@@ -328,10 +333,17 @@ try {
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
   await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
-  const managedIngress =
-    variant === "predecessor"
-      ? await installPredecessorManagedIngress(baseline.source, run)
-      : null;
+  // A published hop predating ingress migration can only use the legacy
+  // proxy. Install the v1.7.2 fixture before the first hop that supports it.
+  const installManagedIngress = () => installPredecessorManagedIngress(
+    baseline.source, run, { edited: !managedOnly, environmentPath },
+  );
+  const deferredManagedIngress = managedOnly && intermediate &&
+    !(await supportsManagedIngressMigration(intermediate.source));
+  let managedIngress = variant === "predecessor" || (managedOnly && !deferredManagedIngress)
+    ? await installManagedIngress()
+    : null;
+  let migratedIngress = null;
   const baselineRoot = predecessor
     ? await realpath("/opt/latex-renderer/current")
     : null;
@@ -421,8 +433,7 @@ try {
         root,
         run,
         baselineSource: baseline.source,
-        pinnedBaseline: variant === "predecessor",
-        managedIngress,
+        pinnedBaseline: variant === "predecessor" || managedOnly,
       })
     : null;
   // This disposable host drives activation synchronously. Prevent the signed
@@ -618,33 +629,42 @@ try {
   const apply = async (release, source, pins) => {
     const databaseBefore = readRecoveryDatabase(undefined, fixture?.job.id);
     if (predecessor) {
-      let operation;
-      await applyWithPredecessorProxy(predecessorHost.proxy, async () => {
-        operation = await applyWithInstalledController({
-          slots,
-          run,
-          from: { ...previousRelease, tag: `v${previousRelease.version}` },
-          release: { ...release, ...pins },
-        });
+      const applyInstalled = () => applyWithInstalledController({
+        slots,
+        run,
+        from: { ...previousRelease, tag: `v${previousRelease.version}` },
+        release: { ...release, ...pins },
       });
+      const viaManaged = managedOnly && managedIngress !== null;
+      const operation = viaManaged
+        ? await applyInstalled()
+        : await applyWithPredecessorProxy(predecessorHost.proxy, applyInstalled);
       const versions = {
         predecessorVersion: baseline.version,
         releaseVersion: release.version,
       };
-      await verifyPredecessorProxyRoutes(
-        predecessorHost.proxy,
-        await readStandaloneProxy(source),
-        versions,
-      );
-      await verifyRetainedProxyContent();
-      if (managedIngress && source === candidate) {
-        const call = await installedController();
-        await verifyManagedIngressUpgrade(
-          managedIngress,
-          await call(`/v1/operations/${operation.id}`),
+      if (!viaManaged) {
+        await verifyPredecessorProxyRoutes(
+          predecessorHost.proxy,
+          await readStandaloneProxy(source),
           versions,
         );
+        await verifyRetainedProxyContent();
       }
+      if (managedIngress && await supportsManagedIngressMigration(source)) {
+        const call = await installedController();
+        const result = await call(`/v1/operations/${operation.id}`);
+        if (managedOnly)
+          migratedIngress = await verifyManagedIngressUpgrade(
+            managedIngress,
+            result,
+            versions,
+            { run, alreadyMigrated: migratedIngress },
+          );
+        else
+          await verifyEditedManagedIngress(managedIngress, result);
+      }
+
     } else {
       await deploy(source, release, false, candidateDeployer);
     }
@@ -688,6 +708,12 @@ try {
       await compactControllerReady();
       compactControllerPid = readCompactControllerPid();
     }
+  }
+  if (deferredManagedIngress) {
+    managedIngress = await installManagedIngress();
+    predecessorHost.savedEnvironment = managedIngressFixtureEnvironment(predecessorHost.savedEnvironment);
+    // v1.7.2 had no dedicated listener in its active-unit capture for this
+    // historical first hop. Start it explicitly when exercising rollback.
   }
   const databaseBefore = await apply(candidateRelease, candidate, {
     artifact,
@@ -1255,6 +1281,8 @@ try {
     );
   }
   if (fixture) {
+    if (managedOnly && migratedIngress === null)
+      throw new Error("No upgrade hop migrated the dedicated ingress");
     if (!firstRecovery)
       throw new Error("Missing first recovery point identity");
     const { recovered } = await verifyUpdateRecoveryPoint(firstRecovery);
@@ -1267,6 +1295,8 @@ try {
       baselineUpdater,
       slots,
       host: predecessorHost,
+      managedIngress: managedOnly ? migratedIngress : managedIngress,
+      publicOrigin: managedOnly ? managedOrigin : undefined,
       fixture,
       passwordFile: password,
       sentinel,

@@ -4,7 +4,10 @@ import { lstat } from "node:fs/promises";
 import { URL } from "node:url";
 import { createInitialServerSetupHost } from "./server-setup-initial-host.mjs";
 import { prepareServerSetupMutationLock } from "./server-setup-prepare.mjs";
-import { recoverManagedIngress } from "./managed-ingress-update.mjs";
+import { managedIngressPending } from "./managed-ingress-update.mjs";
+import { recoverHostManagedIngress } from "./migrate-managed-ingress.mjs";
+import { acquireMutationLock } from "./mutation-lock.mjs";
+import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 
 // Recovery shares the SAME RemainAfterExit dependency as historical auth
 // recovery. It must finish before consumers and never starts them recursively
@@ -23,25 +26,32 @@ async function main() {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  if (finishIngress) {
-    if (journal)
-      await (await createInitialServerSetupHost("auto")).recover(false, true);
-    return;
-  }
-  try {
-    if (await recoverManagedIngress())
-      console.log("Restored managed Nginx configuration after an interrupted update.");
-  } catch (error) {
-    console.error(`Managed Nginx update recovery failed: ${error.message}`);
-  }
   if (journal) {
     const host = await createInitialServerSetupHost("auto");
-    const result = await host.recover(true);
-    // An unprovisioned database cannot start consumers. Keep Requires failed
-    // until the operator resubmits credentials through the selected frontend.
+    const result = await host.recover(!finishIngress, finishIngress);
+    // An unprovisioned database cannot start consumers until setup resumes.
     if (result.awaitingCredentials)
       throw new Error("Initial credentials required");
-  } else
+    return;
+  }
+  if (await managedIngressPending()) {
+    try {
+      const lock = await acquireMutationLock();
+      try {
+        if (
+          (await recoverHostManagedIngress({ beforeStart: !finishIngress })) &&
+          !finishIngress
+        )
+          queueSetupRecoveryActivation("ingress");
+      } finally {
+        await lock.release();
+      }
+    } catch (error) {
+      console.error(`Managed Nginx update recovery failed: ${error.message}`);
+      if (finishIngress) throw error;
+    }
+  }
+  if (!finishIngress)
     execFileSync(
       process.execPath,
       [

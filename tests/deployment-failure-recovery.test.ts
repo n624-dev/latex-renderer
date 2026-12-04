@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -81,5 +81,30 @@ it.skipIf(process.platform === "win32")(
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  },
+);
+
+it.skipIf(process.platform === "win32").each([0, 1])(
+  "recovers a killed migration child before recording update success (recovery exit %s)",
+  async (recoveryExit) => {
+    const driver = await readFile(new URL("../deploy/scripts/deploy-production-release.sh", import.meta.url), "utf8");
+    const call = / {2}deployment_checkpoint managed-nginx-ingress\n([\s\S]*?)\nfi\n\ndeployment_finished=true/.exec(driver)?.[1];
+    if (!call) throw new Error("Missing deployment migration and recovery sequence");
+    const result = spawnSync("/bin/sh", ["-eu", "-c", `
+      managed_ingress_update() {
+        if [ "$#" = 0 ]; then
+          /bin/sh -c 'kill -KILL "$$"'
+        else
+          [ "$1" = --recover ]
+          echo restored-probe
+          return ${recoveryExit}
+        fi
+      }
+      ${call}
+      echo completed
+    `], { encoding: "utf8", timeout: 2000 });
+    expect(result.status).toBe(recoveryExit);
+    expect(result.stdout).toContain("restored-probe");
+    expect(result.stdout.includes("completed")).toBe(recoveryExit === 0);
   },
 );

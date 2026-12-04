@@ -235,6 +235,8 @@ jobs:
             architecture: amd64
           - baseline: predecessor
             architecture: amd64
+          - baseline: managed-predecessor
+            architecture: amd64
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     permissions:

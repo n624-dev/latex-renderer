@@ -75,6 +75,7 @@ import {
   installationUnitActive,
 } from "./server-install-transaction.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
+import { recoverHostManagedIngress } from "./migrate-managed-ingress.mjs";
 import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
@@ -1560,12 +1561,17 @@ export async function createInitialServerSetupHost(
       );
     },
   };
-  async function locked(operation) {
-    const lock = await acquireMutationLock();
+  async function locked(operation, { beforeStart = false, lockHeld = false } = {}) {
+    const lock = lockHeld ? null : await acquireMutationLock();
     try {
-      return await operation();
+      const recoveredMigration = await recoverHostManagedIngress({ beforeStart });
+      if (beforeStart && recoveredMigration) {
+        await queueSetupRecoveryActivation("ingress");
+        return { recovered: true, pendingHealth: true };
+      }
+      return await operation(recoveredMigration);
     } finally {
-      await lock.release();
+      await lock?.release();
     }
   }
   async function inspect(candidate, credentials) {
@@ -1701,10 +1707,12 @@ export async function createInitialServerSetupHost(
             ),
         }),
     applyConfirmed,
-    recover: async (beforeStart = false, activationOnly = false) => {
+    recover: async (beforeStart = false, activationOnly = false, { lockHeld = false } = {}) => {
       try {
-        return await locked(() =>
-          recoverInstallation(store, adapter, beforeStart, activationOnly),
+        return await locked(
+          (recoveredMigration) =>
+            recoverInstallation(store, adapter, beforeStart, activationOnly && !recoveredMigration),
+          { beforeStart, lockHeld },
         );
       } catch (error) {
         // Reactivating a failed boot guard during initial apply must not acquire

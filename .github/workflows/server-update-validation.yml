@@ -133,8 +133,8 @@ jobs:
       matrix:
         baseline: >-
           ${{ fromJSON(inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
-          inputs.baseline == 'predecessor' && '["predecessor"]' ||
-          format('["legacy","installed","previous-stable","compact-origin","predecessor"{0}]',
+          inputs.baseline == 'predecessor' && '["predecessor","managed-predecessor"]' ||
+          format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor"{0}]',
           vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '')) }}
         architecture: [amd64]
         include: ${{ fromJSON(inputs.baseline == 'all' && '[{"baseline":"native-arm64","architecture":"arm64"}]' || '[]') }}

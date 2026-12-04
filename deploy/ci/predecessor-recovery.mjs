@@ -17,10 +17,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
-import {
-  managedIngressBackup,
-  managedIngressPath,
-} from "../scripts/managed-ingress-update.mjs";
+import { managedIngressPath } from "../scripts/managed-ingress-update.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import {
   ciHostname,
@@ -373,7 +370,6 @@ export async function capturePredecessorHost({
   run,
   baselineSource,
   pinnedBaseline = false,
-  managedIngress = null,
   paths = hostClient,
   managerRoot = imageManagerRoot,
   environmentPath = settingsPath,
@@ -428,7 +424,6 @@ export async function capturePredecessorHost({
     imageManager,
     client: await installedClientIdentity(paths),
     proxy,
-    managedIngress,
     systemd,
     activeUnits,
   };
@@ -446,10 +441,6 @@ export async function restorePredecessorHost({
   syncImageManagerState(run, host.snapshot, managerRoot);
   syncSystemdConfig(run, host.systemd, systemdPath);
   await writeFile(proxyPath, host.proxy);
-  if (host.managedIngress) {
-    await writeFile(managedIngressPath, host.managedIngress);
-    await rm(managedIngressBackup(managedIngressPath), { force: true });
-  }
 }
 
 export async function verifyPredecessorHost({
@@ -466,8 +457,6 @@ export async function verifyPredecessorHost({
     host.proxy,
     "Restored ingress differs from the predecessor",
   );
-  if (host.managedIngress)
-    assert.equal(await readFile(managedIngressPath, "utf8"), host.managedIngress);
   const systemdChanges = syncSystemdConfig(run, host.systemd, systemdPath, [
     "--dry-run",
     "--itemize-changes",
@@ -575,10 +564,9 @@ export async function verifyRecoveryContents(root, point) {
 }
 
 export async function verifyRestoredOwnerLogin(
-  { passwordFile, fixture },
+  { passwordFile, fixture, origin = `https://${ciHostname}` },
   request = globalThis.fetch,
 ) {
-  const origin = `https://${ciHostname}`;
   const response = await request(`${origin}/auth/password/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: origin },
@@ -651,6 +639,8 @@ export async function restorePredecessor({
   baselineUpdater,
   slots,
   host,
+  managedIngress = null,
+  publicOrigin,
   fixture,
   passwordFile,
   sentinel,
@@ -789,10 +779,18 @@ export async function restorePredecessor({
   );
   restorePredecessorUnits(host, run);
   await verifyPredecessorHost({ host, run });
-  run("/usr/sbin/nginx", ["-t"]);
-  systemctl("start", "nginx");
+  if (publicOrigin) {
+    systemctl("start", "latex-renderer-ingress.service");
+  } else {
+    run("/usr/sbin/nginx", ["-t"]);
+    systemctl("start", "nginx");
+  }
+  if (managedIngress !== null)
+    assert.equal(await readFile(managedIngressPath, "utf8"), managedIngress);
+  await verifyRestoredOwnerLogin({ passwordFile, fixture, origin: publicOrigin });
   run("/bin/sh", [join(current, "deploy/scripts/smoke-test-production.sh")]);
-  await verifyRestoredOwnerLogin({ passwordFile, fixture });
+  if (managedIngress !== null)
+    assert.equal(await readFile(managedIngressPath, "utf8"), managedIngress);
   assert.equal(await realpath(current), baselineRoot);
   await verifyPredecessorFixture(fixture, fixture.schema);
   verifyPredecessorSchema(fixture);

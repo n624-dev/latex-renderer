@@ -37,6 +37,7 @@ import {
 } from "../deploy/scripts/update-recovery.mjs";
 import {
   assertNormalMaintenanceForDeployment,
+  wasIngressActiveBeforeSnapshot,
   withQuiescedRecovery,
 } from "../deploy/scripts/update-recovery-host.mjs";
 
@@ -1037,6 +1038,20 @@ async function quiescedFixture() {
     },
   };
 }
+it("finds the custom-TLS listener in the live v1.7.2 snapshot journal", async () => {
+  const f = await quiescedFixture();
+  const ingress = "latex-renderer-ingress.service";
+  f.enabled.add(ingress);
+  const readJournal = async (): Promise<unknown> =>
+    JSON.parse(await readFile(join(f.store.root, "operation.json"), "utf8"));
+  await withQuiescedRecovery(f.options, async () => {
+    expect(f.enabled.has(ingress)).toBe(false);
+    await expect(wasIngressActiveBeforeSnapshot({ readJournal, owner: f.options.owner })).resolves.toBe(true);
+    const staleOwner = async (pid: number) => ({ ...await f.options.owner(pid), start: "124" });
+    await expect(wasIngressActiveBeforeSnapshot({ readJournal, owner: staleOwner })).resolves.toBe(false);
+  });
+  await expect(wasIngressActiveBeforeSnapshot({ readJournal })).resolves.toBe(false);
+});
 it("quiesces writers through deployment, restores only original units, and removes the completed journal", async () => {
   const f = await quiescedFixture();
   await withQuiescedRecovery(f.options, () => {

@@ -13,7 +13,7 @@ import { networkInterfaces } from "node:os";
 import { request } from "node:https";
 import { isIP } from "node:net";
 import { duplexPair } from "node:stream";
-import { connect, createSecureContext, TLSSocket } from "node:tls";
+import { checkServerIdentity, connect, createSecureContext, TLSSocket } from "node:tls";
 import { URL } from "node:url";
 import { setTimeout, clearTimeout } from "node:timers";
 import {
@@ -179,12 +179,19 @@ export async function verifyStagedIngressTrust(publicOrigin, cert, key) {
 
 // Actual PUBLIC_ORIGIN, normal CA trust, no redirect/HTTP/alternate snapshot.
 // A valid cert/key pair alone does not prove externally trusted HTTPS health.
-export function checkIngressHttpsHealth(publicOrigin) {
-  const url = new URL("/api/v1/health", publicOrigin);
+export async function checkIngressHttpsHealth(publicOrigin) {
+  const { status, body } = await ingressHttpsJson(publicOrigin, "/api/v1/health");
+  if (status !== 200 || body?.status !== "ok")
+    throw new Error("Ingress HTTPS health failed (status or response)");
+  return Object.freeze({ status: "ok", publicOrigin });
+}
+
+/** @param {string} publicOrigin @param {string} path @param {string} [address] */
+export async function ingressHttpsJson(publicOrigin, path, address) {
+  const url = new URL(path, publicOrigin);
   if (url.protocol !== "https:" || url.origin !== publicOrigin)
-    return Promise.reject(
-      new Error("Health check requires an exact HTTPS origin"),
-    );
+    throw new Error("Health check requires an exact HTTPS origin");
+  const name = url.hostname.replace(/^\[|\]$/g, "");
   return new Promise((resolve, reject) => {
     const failure = () =>
       reject(
@@ -198,6 +205,12 @@ export function checkIngressHttpsHealth(publicOrigin) {
         method: "GET",
         ...ingressTlsClientOptions,
         agent: false,
+        ...(address === undefined ? {} : {
+          hostname: address,
+          headers: { Host: url.host },
+          servername: isIP(name) ? "" : name,
+          checkServerIdentity: (_host, cert) => checkServerIdentity(name, cert),
+        }),
       },
       (response) => {
         let bytes = 0;
@@ -212,10 +225,10 @@ export function checkIngressHttpsHealth(publicOrigin) {
         response.on("error", failure);
         response.on("end", () => {
           try {
-            const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-            if (response.statusCode !== 200 || body.status !== "ok")
-              throw new Error();
-            resolve(Object.freeze({ status: "ok", publicOrigin }));
+            resolve({
+              status: response.statusCode,
+              body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+            });
           } catch {
             failure();
           }

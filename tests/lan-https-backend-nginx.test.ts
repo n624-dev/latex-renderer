@@ -209,6 +209,13 @@ describe("loopback backend behind LAN TLS bridge", () => {
         expect(
           await migrateManagedIngress({
             path: managed,
+            gid: process.getgid?.() ?? 0,
+            ingress: review,
+            restore() {
+              return Promise.reject(
+                new Error("Unexpected rollback of a verified LAN listener"),
+              );
+            },
             validate(staged: string) {
               const validation = join(root, "validation.conf");
               localize(staged, validation);
@@ -239,7 +246,7 @@ describe("loopback backend behind LAN TLS bridge", () => {
                 .toBe("gateway");
             },
           }),
-        ).toBe("lan-https");
+        ).toEqual({ status: "migrated", mode: "lan-https" });
         expect(readFileSync(managed, "utf8")).toBe(
           wrapManagedIngressNginx(renderLanHttpsBackendNginx(review, provider)),
         );

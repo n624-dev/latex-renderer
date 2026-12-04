@@ -5,6 +5,7 @@ import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import {
   gatewayRoute,
   gatewayRoutes,
+  proxyGatewayJson,
 } from "../packages/gateway-core/src/index.js";
 import {
   normalizedRoute,
@@ -165,6 +166,84 @@ describe("renderer route contract", () => {
       });
     },
   );
+
+  it.each([
+    ["GET", "/api/v1/environment"],
+    ["POST", "/api/v1/pdf-inspections/compare"],
+  ])("propagates a Renderer client abort to Internal API for %s %s", async (method, path) => {
+    const auth = `Bearer lrk_${"a".repeat(32)}_${"a".repeat(43)}`;
+    const client = new AbortController();
+    let upstreamSignal: AbortSignal | null | undefined;
+    vi.stubGlobal("fetch", vi.fn((request: Request, init: RequestInit) => {
+      const route = gatewayRoute(path, method);
+      if (!route || typeof route === "string") throw new Error("Missing Gateway route");
+      return proxyGatewayJson({
+        request: new Request(request, init),
+        requestId: "renderer-cancel",
+        ...route,
+        fetchUpstream: (_url, upstream) => {
+          upstreamSignal = upstream.signal;
+          return new Promise((_resolve, reject) => {
+            upstream.signal?.addEventListener(
+              "abort",
+              () => reject(new Error("Internal API fetch aborted", { cause: upstream.signal?.reason })),
+              { once: true },
+            );
+          });
+        },
+      });
+    }));
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const response = createRendererApp({} as never, true).request(path, {
+      method,
+      signal: client.signal,
+      headers: {
+        Authorization: auth,
+        ...(method === "POST" ? { "Content-Type": "application/json", "Content-Length": "2" } : {}),
+      },
+      ...(method === "POST" ? { body: "{}" } : {}),
+    });
+    await expect.poll(() => Boolean(upstreamSignal)).toBe(true);
+    client.abort();
+    expect(upstreamSignal?.aborted).toBe(true);
+    await response;
+  });
+
+  it.each(["headers", "body"])("returns Gateway 504 when the Internal API stalls at %s", async (stage) => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    onTestFinished(() => { timeout.mockRestore(); });
+    const authorization = `Bearer lrk_${"a".repeat(32)}_${"a".repeat(43)}`;
+    let started = false;
+    const pending = proxyGatewayJson({
+      request: new Request("http://gateway.local/api/v1/environment", { headers: { authorization } }),
+      upstreamPath: "/internal/v1/environment",
+      requestId: "private-timeout",
+      bodyRequired: false,
+      fetchUpstream: (_url, init) => {
+        started = true;
+        if (stage === "headers")
+          return new Promise((_resolve, reject) => {
+            init.signal?.addEventListener(
+              "abort",
+              () => reject(new Error("Internal API fetch aborted", { cause: init.signal?.reason })),
+              { once: true },
+            );
+          });
+        return Promise.resolve(new Response(new ReadableStream({
+          start(controller) {
+            init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+          },
+        }), { headers: { "Content-Type": "application/json" } }));
+      },
+    });
+    await expect.poll(() => started).toBe(true);
+    deadline.abort(new DOMException("Private fetch timed out", "TimeoutError"));
+    const response = await pending;
+    expect(response.status).toBe(504);
+    expect(await response.json()).toMatchObject({ error: { code: "GATEWAY_TIMEOUT" } });
+    expect(timeout).toHaveBeenCalledWith(10_000);
+  });
 
   it("bounds stalled Gateway headers and forwards client cancellation while waiting", async () => {
     vi.useFakeTimers();
