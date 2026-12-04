@@ -304,7 +304,9 @@ describe("managed TeX Live image pipeline", () => {
     expect(manager).toContain(
       "Image manager restarted while this operation was running",
     );
-    expect(manager).toContain("deploy/scripts/build-language-runtime.sh");
+    expect(manager).toMatch(
+      /runLogged\(\s*op,\s*"\/bin\/sh",\s*\[\s*deploymentScript\("build-language-runtime\.sh"\)/,
+    );
     expect(manager).toMatch(
       /"builder",\s*"prune",\s*"--force",\s*"--filter",\s*"until=168h"/,
     );
