@@ -8671,7 +8671,7 @@ describe("Remote MCP HTTP server", () => {
     expect(lifetime).toBeLessThanOrEqual(301_000);
   });
 
-  it("reports an uploaded Source as expired when its completed one-off render retention ends", async () => {
+  it("reports an uploaded Source as ready until its later original deadline", async () => {
     vi.stubEnv("SOURCE_RETENTION_HOURS", "1");
     const f = await createFixture();
     const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
@@ -8688,12 +8688,13 @@ describe("Remote MCP HTTP server", () => {
     f.database.raw
       .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
       .run(job.queued_at, jobId);
-    const deadline = Date.parse(job.queued_at) + 3_600_000;
-    const expiresAt = new Date(deadline).toISOString();
-    expect(Date.parse(source.expiresAt)).toBeGreaterThan(deadline);
+    const renderDeadline = Date.parse(job.queued_at) + 3_600_000;
+    const { expiresAt } = source;
+    const deadline = Date.parse(expiresAt);
+    expect(deadline).toBeGreaterThan(renderDeadline);
 
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(deadline - 1);
+    vi.setSystemTime(renderDeadline);
     expect(f.renders.sourceUploadStatus(identity, upload.uploadId)).toMatchObject({
       status: "ready",
       expiresAt,

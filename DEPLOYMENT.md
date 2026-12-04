@@ -27,8 +27,9 @@ Migration 041 records the retention policy for one-off and Project revision Jobs
 Migration 042 preserves direct and inline Remote MCP reuse of Sources with unknown legacy origin.
 Migration 043 records Project final-version selections and their verified artifacts.
 Migration 044 records Admin retention settings and Draft retention policy revisions at Job admission.
+Migration 045 preserves the later Source deadline at render admission and repairs previously shortened deadlines.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 44 after
+application services and scheduled cleanup together. Verify schema 45 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -39,8 +40,9 @@ startup. See the migration notes for
 [040](MIGRATIONS.md#migration-040-source-download-leases),
 [041](MIGRATIONS.md#migration-041-render-and-source-retention),
 [042](MIGRATIONS.md#migration-042-legacy-source-origin),
-[043](MIGRATIONS.md#migration-043-project-final-versions), and
-[044](MIGRATIONS.md#migration-044-admin-retention-overrides).
+[043](MIGRATIONS.md#migration-043-project-final-versions),
+[044](MIGRATIONS.md#migration-044-admin-retention-overrides), and
+[045](MIGRATIONS.md#migration-045-source-retention-deadline).
 
 Draft previews are subject to the legacy artifact limit. The cleanup timer
 keeps up to three completed previews and targets 32 MiB of retained preview

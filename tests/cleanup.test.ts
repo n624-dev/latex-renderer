@@ -277,6 +277,28 @@ describe("scheduled cleanup", () => {
     }
   });
 
+  it("keeps a Source archive until its later original deadline", async () => {
+    const { db, now, addSource, runProcess } = await cleanupBacklogFixture(1);
+    const hour = 3_600_000;
+    const originalExpiry = now + 24 * hour;
+    try {
+      const source = await addSource(1, new Date(originalExpiry).toISOString());
+      db.raw
+        .prepare("UPDATE sources SET render_retained_until=? WHERE id=?")
+        .run(new Date(now + hour).toISOString(), source.id);
+
+      expect((await runProcess({ clock: now + 2 * hour })).code).toBe(0);
+      expect(db.sources.get(source.id)?.status).toBe("ready");
+      await expect(readFile(source.path, "utf8")).resolves.toBe("x");
+
+      expect((await runProcess({ clock: originalExpiry })).code).toBe(0);
+      expect(db.sources.get(source.id)?.status).toBe("deleted");
+      await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      db.close();
+    }
+  });
+
   it("preserves a shared Source after shorter one-off artifact cleanup", async () => {
     vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "24");
     vi.stubEnv("SOURCE_RETENTION_HOURS", "336");

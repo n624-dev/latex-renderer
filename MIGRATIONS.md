@@ -322,6 +322,18 @@ log and preview cleanup.
 Deploy the Admin API, renderer and cleanup together after migration. Verify
 schema 44 after startup. Downgrading requires the pre-update recovery point.
 
+## Migration 045: Source retention deadline
+
+Updates both render admission triggers to keep the latest of the original
+Source expiry, the recorded render-retention deadline, and the new Job's
+Source deadline. Migration 045 raises existing render-retention deadlines
+that precede the original expiry. It leaves Source status as recorded.
+Recovering archives already removed by cleanup requires a backup.
+
+Deploy the application and scheduled cleanup together after the backup,
+restore test and migration preflight. Verify schema 45 after startup.
+Downgrading requires the pre-update recovery point.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for
