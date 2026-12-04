@@ -538,7 +538,7 @@
   "systemStatus": "システム状態",
   "reverseProxyOutdated": "リバースプロキシの設定が古くなっています",
   "reverseProxyUnknown": "リバースプロキシのルーティングを確認できませんでした",
-  "reverseProxyUpdateGuidance": "セットアップで管理している場合は sudo n624-latex server setup --web --ingress を再実行してください。独自に管理している場合は DEPLOYMENT.md に従って deploy/reverse-proxy/ のルールを反映し、設定を検証してからプロキシを再読み込みしてください。",
+  "reverseProxyUpdateGuidance": "セットアップで管理している場合は n624-latex server setup --web --ingress を再実行してください。独自に管理している場合は DEPLOYMENT.md に従って deploy/reverse-proxy/ のルールを反映し、設定を検証してからプロキシを再読み込みしてください。",
   "target": "対象",
   "target2": "対象：",
   "targetFile": "対象ファイル",

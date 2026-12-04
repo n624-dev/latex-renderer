@@ -538,7 +538,7 @@
   "systemStatus": "Estado do sistema",
   "reverseProxyOutdated": "a configuração do proxy reverso está desatualizada",
   "reverseProxyUnknown": "Não foi possível verificar o encaminhamento do proxy reverso",
-  "reverseProxyUpdateGuidance": "Se o assistente gerir o acesso de entrada, volte a executar sudo n624-latex server setup --web --ingress. Se gerir o proxy, incorpore as rotas de deploy/reverse-proxy/ conforme DEPLOYMENT.md, valide a configuração e recarregue o proxy.",
+  "reverseProxyUpdateGuidance": "Se o assistente gerir o acesso de entrada, volte a executar n624-latex server setup --web --ingress. Se gerir o proxy, incorpore as rotas de deploy/reverse-proxy/ conforme DEPLOYMENT.md, valide a configuração e recarregue o proxy.",
   "target": "Alvo",
   "target2": "Alvo:",
   "targetFile": "Ficheiro alvo",

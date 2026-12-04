@@ -538,7 +538,7 @@
   "systemStatus": "系统状态",
   "reverseProxyOutdated": "反向代理配置已过时",
   "reverseProxyUnknown": "无法验证反向代理路由",
-  "reverseProxyUpdateGuidance": "如果入口由安装向导管理，请重新运行 sudo n624-latex server setup --web --ingress。如果自行管理代理，请按照 DEPLOYMENT.md 合入 deploy/reverse-proxy/ 中的路由，验证配置后重新加载代理。",
+  "reverseProxyUpdateGuidance": "如果入口由安装向导管理，请重新运行 n624-latex server setup --web --ingress。如果自行管理代理，请按照 DEPLOYMENT.md 合入 deploy/reverse-proxy/ 中的路由，验证配置后重新加载代理。",
   "target": "目标",
   "target2": "目标：",
   "targetFile": "目标文件",

@@ -538,7 +538,7 @@
   "systemStatus": "État du système",
   "reverseProxyOutdated": "la configuration du proxy inverse est obsolète",
   "reverseProxyUnknown": "Impossible de vérifier le routage du proxy inverse",
-  "reverseProxyUpdateGuidance": "Si l’assistant gère l’entrée réseau, relancez sudo n624-latex server setup --web --ingress. Si vous gérez le proxy, intégrez les routes de deploy/reverse-proxy/ selon DEPLOYMENT.md, validez la configuration, puis rechargez le proxy.",
+  "reverseProxyUpdateGuidance": "Si l’assistant gère l’entrée réseau, relancez n624-latex server setup --web --ingress. Si vous gérez le proxy, intégrez les routes de deploy/reverse-proxy/ selon DEPLOYMENT.md, validez la configuration, puis rechargez le proxy.",
   "target": "Cible",
   "target2": "Cible :",
   "targetFile": "Fichier cible",
