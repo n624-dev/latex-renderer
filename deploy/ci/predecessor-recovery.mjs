@@ -23,6 +23,7 @@ import {
   ciHostname,
   ciProxyPath,
   readStandaloneProxy,
+  standaloneSmokeArgs,
 } from "./standalone-fixture.mjs";
 
 const current = "/opt/latex-renderer/current";
@@ -789,7 +790,7 @@ export async function restorePredecessor({
     run("/usr/sbin/nginx", ["-t"]);
     systemctl("start", "nginx");
   }
-  run("/bin/sh", [join(current, "deploy/scripts/smoke-test-production.sh")]);
+  run("/usr/bin/env", standaloneSmokeArgs);
   await verifyRestoredOwnerLogin({ passwordFile, fixture });
   assert.equal(await realpath(current), baselineRoot);
   await verifyPredecessorFixture(fixture, fixture.schema);

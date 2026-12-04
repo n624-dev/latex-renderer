@@ -1185,7 +1185,7 @@ describe("non-interactive approval and secret channels", () => {
     expect(preview).toMatchObject({
       diff: [],
       generatedConfigChanges: ["nginx", "lanConfig"],
-      impact: { changes: true },
+      impact: { changes: true, trustLoopbackProxy: false },
     });
   });
 

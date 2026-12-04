@@ -256,21 +256,24 @@ per minute with a burst of 20 per client address across the forwarded routes
 The Nginx App API location and its application handlers have no request quota
 for those operations. The shim's limit applies to the forwarded Gateway routes.
 
-The shim keys requests by the socket peer by default. Server setup writes
-`STANDALONE_TRUST_LOOPBACK_PROXY=true` to `/etc/latex-renderer/renderer.env`
-when applying managed Standalone ingress. For older managed ingress or an
-operator-owned proxy, enable this setting only after verifying that every local
-proxy path to the Renderer overwrites `X-Latex-Renderer-Client-IP` with the actual
-client address. The Renderer accepts a valid header only from a loopback peer
-with the setting enabled. Restart `latex-renderer-api.service` after editing the
-setting.
+The shim keys requests by the socket peer by default. To opt in to trusting
+the client-IP header from loopback peers, review and enable
+`operator.trustLoopbackProxy` in server setup. Enable it only after verifying
+that every loopback proxy path to the Renderer overwrites
+`X-Latex-Renderer-Client-IP` with the actual client address. The setting is
+stored as `STANDALONE_TRUST_LOOPBACK_PROXY` in
+`/etc/latex-renderer/renderer.env`. Restart `latex-renderer-api.service` if you
+edit the setting directly.
 
 When the configured HTTPS origin still uses the shim, the Admin Web dashboard
 and System screen, `n624-latex admin system status`, and Admin API
 `GET /admin/api/v1/system/status` report **reverse proxy configuration is outdated**.
-The check sends each moved operation's HTTP method without credentials and
-clears the warning once all operations reach the Gateway directly. A TLS error,
-timeout, or other inconclusive response is reported as unknown.
+The check sends each moved operation with a reserved, non-authenticating
+authorization value. The Renderer shim and current Nginx configurations give
+these requests a separate rate limit. Admin reuses completed checks for 15
+seconds. It clears the warning once the Gateway confirms the method and request
+target for every operation. A TLS error, timeout, or other inconclusive response
+is reported as unknown.
 
 - For setup-managed ingress, including Akebi LAN HTTPS, run
   `sudo n624-latex server setup --web --ingress` and apply the reviewed settings.
@@ -278,6 +281,9 @@ timeout, or other inconclusive response is reported as unknown.
   [reverse proxy rules](deploy/reverse-proxy/) for `/api/v1/environment`,
   `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and
   `/api/v1/sources/downloads/*`. These routes go to `127.0.0.1:3105`.
+  Replace the old `latex_renderer_api` zone definition with the generated
+  Gateway rate zones from the Nginx example and apply the example's limits
+  to the Gateway locations.
   For Nginx, include the specific `location` and `limit_req` directives and
   the `latex_renderer_api` zone in the enclosing `http` context. Keep the
   `/api/` fallback for Renderer transfers and preserve host-specific TLS

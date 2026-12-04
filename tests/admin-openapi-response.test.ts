@@ -13,6 +13,8 @@ import {
   gatewayForwardingHeader,
   movedGatewayOperations,
   standaloneGatewayHeader,
+  standaloneGatewayMarker,
+  standaloneProbeAuthorization,
 } from "@latex-renderer/shared";
 import { openApiOperations } from "./helpers/http-route-contract.js";
 import { responseContract } from "./helpers/openapi-response.js";
@@ -163,16 +165,31 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   const sourceFilePath = `/api/v1/sources/downloads/source_${"0".repeat(32)}/file`;
   const comparePath = "/api/v1/pdf-inspections/compare";
   let forwardedPath = sourceFilePath;
-  let failure: "tls" | "method" | "missing-marker" | "rate-limited" | undefined;
-  const proxy = vi.fn<typeof fetch>((input) => {
+  let failure:
+    | "tls"
+    | "method"
+    | "missing-marker"
+    | "rate-limited"
+    | "rewritten-path"
+    | "rewritten-query"
+    | "rewritten-method"
+    | undefined;
+  const proxy = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.pathname === comparePath && failure === "tls")
       return Promise.reject(new Error("fixture offline route"));
     if (url.pathname === comparePath && failure === "method")
       return Promise.resolve(new Response(null, { status: 405 }));
     const headers = new Headers();
-    if (url.pathname !== comparePath || failure !== "missing-marker")
-      headers.set(standaloneGatewayHeader, "1");
+    if (url.pathname !== comparePath || failure !== "missing-marker") {
+      const target = url.pathname === sourceFilePath && failure === "rewritten-path"
+        ? sourceFilePath.replace(/file$/, "archive")
+        : url.pathname + (failure === "rewritten-query" ? "" : url.search);
+      const method = failure === "rewritten-method" && url.pathname === comparePath
+        ? "GET"
+        : init?.method ?? "GET";
+      headers.set(standaloneGatewayHeader, await standaloneGatewayMarker(method, target));
+    }
     if (url.pathname === forwardedPath)
       headers.set(gatewayForwardingHeader, "1");
     return Promise.resolve(
@@ -431,7 +448,14 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
 
   await conform("GET /system/status", await call("GET", "/system/status", admin), 403);
   expect(proxy).not.toHaveBeenCalled();
-  const outdatedStatus = await check("GET", "/system/status", 200);
+  let monotonicTime = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => monotonicTime);
+  onTestFinished(() => clock.mockRestore());
+  const [outdatedStatus, concurrentStatus] = await Promise.all([
+    check("GET", "/system/status", 200),
+    check("GET", "/system/status", 200),
+  ]);
+  expect(concurrentStatus).toEqual(outdatedStatus);
   expect(outdatedStatus).toMatchObject({
     reverseProxyWarning: {
       code: "REVERSE_PROXY_OUTDATED",
@@ -445,27 +469,51 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     movedGatewayOperations.map(([method, path]) => [method, new URL(path, publicOrigin)]),
   );
   for (const [, init] of proxy.mock.calls) {
-    expect(init).toMatchObject({ redirect: "error", credentials: "omit" });
-    expect(init?.headers).toBeUndefined();
+    expect(init).toMatchObject({
+      redirect: "error",
+      credentials: "omit",
+      headers: { Authorization: standaloneProbeAuthorization },
+    });
   }
+  monotonicTime = 14_999;
+  expect(await check("GET", "/system/status", 200)).toEqual(outdatedStatus);
+  expect(proxy).toHaveBeenCalledTimes(movedGatewayOperations.length);
+
+  const refreshStatus = () => {
+    monotonicTime += 15_000;
+    return check("GET", "/system/status", 200);
+  };
   forwardedPath = comparePath;
-  await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
+  await expect(refreshStatus()).resolves.toMatchObject({
     reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
   });
   failure = "tls";
   forwardedPath = sourceFilePath;
-  await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
+  await expect(refreshStatus()).resolves.toMatchObject({
     reverseProxyWarning: { code: "REVERSE_PROXY_OUTDATED" },
   });
   forwardedPath = "";
-  for (failure of ["tls", "method", "missing-marker", "rate-limited"] as const)
-    await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
+  for (failure of [
+    "tls",
+    "method",
+    "missing-marker",
+    "rate-limited",
+    "rewritten-path",
+    "rewritten-query",
+    "rewritten-method",
+  ] as const)
+    await expect(refreshStatus()).resolves.toMatchObject({
       reverseProxyWarning: { code: "REVERSE_PROXY_UNKNOWN" },
     });
   failure = undefined;
+  await expect(refreshStatus()).resolves.toMatchObject({
+    reverseProxyWarning: null,
+  });
+  failure = "tls";
   await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
     reverseProxyWarning: null,
   });
+  clock.mockRestore();
   await check("GET", "/system/config", 200);
   await check("PATCH", "/system/config", 200, {
     key: "max_queue_length",

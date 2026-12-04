@@ -4,6 +4,7 @@ import {
   movedGatewayOperations,
   movedGatewayRoutes,
   standaloneGatewayHeader,
+  standaloneProbeAuthorization,
 } from "@latex-renderer/shared";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
@@ -143,17 +144,24 @@ describe("renderer route contract", () => {
   });
 
   it("shares the socket peer budget across untrusted forwarded addresses", async () => {
-    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 204 })));
+    vi.stubGlobal("fetch", (request: Request) => Promise.resolve(new Response(null, {
+      status: request.headers.get("Authorization") === standaloneProbeAuthorization
+        ? 401
+        : 204,
+    })));
     vi.spyOn(performance, "now").mockReturnValue(0);
     onTestFinished(() => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
     const app = createRendererApp({} as never, true);
-    const request = (remoteAddress: string, forwarded: string) =>
+    const request = (remoteAddress: string, forwarded: string, authorization = "Bearer fixture") =>
       app.request("/api/v1/environment", {
-        headers: { "X-Latex-Renderer-Client-IP": forwarded },
+        headers: { "X-Latex-Renderer-Client-IP": forwarded, Authorization: authorization },
       }, { incoming: { socket: { remoteAddress } } });
+    for (let count = 1; count <= 21; count++)
+      expect((await request("127.0.0.1", "192.0.2.1", standaloneProbeAuthorization)).status).toBe(401);
+    expect((await request("127.0.0.1", "192.0.2.2", standaloneProbeAuthorization)).status).toBe(429);
     for (let count = 1; count <= 21; count++)
       expect((await request("127.0.0.1", `192.0.2.${count}`)).status).toBe(204);
     const blocked = await request("127.0.0.1", "192.0.2.22");

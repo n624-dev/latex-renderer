@@ -281,6 +281,15 @@ function showConfirmation(io, fields, value, initial, ingress) {
       warnOverride(io, item);
     }
   }
+  if (
+    value.trustLoopbackProxy !== undefined &&
+    !value.diff.some(({ name }) => name === "operator.trustLoopbackProxy")
+  ) {
+    const field = fields.get("operator.trustLoopbackProxy");
+    io.print(
+      `${t(field?.label ?? "STANDALONE_TRUST_LOOPBACK_PROXY")} · ${wizardValue(field, value.trustLoopbackProxy, t)}`,
+    );
+  }
   for (const [heading, changes] of [
     ["credentialChanges", value.credentialChanges],
     ["generatedConfigChanges", value.generatedConfigChanges],

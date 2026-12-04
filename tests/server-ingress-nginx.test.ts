@@ -15,7 +15,12 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { standaloneGatewayHeader } from "@latex-renderer/shared";
+import {
+  movedGatewayOperations,
+  standaloneGatewayHeader,
+  standaloneGatewayMarker,
+  standaloneProbeAuthorization,
+} from "@latex-renderer/shared";
 import { renderServerIngressNginx } from "../packages/server-setup-core/src/index.mjs";
 import { publicRoutingCases } from "./fixtures/public-routing.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
@@ -184,6 +189,8 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           publicOrigin: `https://localhost:${port}`,
         });
         config = config
+          // Keep the burst unchanged and make refill irrelevant to the assertions.
+          .replaceAll("rate=120r/m;", "rate=1r/m;")
           .replaceAll(
             "http://unix:/run/latex-renderer-status/status.sock",
             `http://unix:${statusSocket}`,
@@ -242,6 +249,7 @@ http {
           headers: Record<string, string> = {},
           route = "/api/v1/ingress-fixture",
           method = "GET",
+          localAddress = "127.0.0.1",
         ) =>
           new Promise<{
             status: number;
@@ -256,6 +264,7 @@ http {
                 ca: fixture.certificate,
                 path: route,
                 method,
+                localAddress,
                 headers: { Host: `localhost:${port}`, ...headers },
                 agent: false,
                 timeout: 2000,
@@ -337,7 +346,7 @@ http {
             );
             if (routing.gatewayStatus === 401)
               expect(response.headers[standaloneGatewayHeader.toLowerCase()], label)
-                .toBe("1");
+                .toBe(await standaloneGatewayMarker(method, path));
           } else if (standalone === "static") {
             expect(response.status, label).toBe(200);
             expect(response.body, label).toBe("static fixture");
@@ -355,6 +364,25 @@ http {
               });
           }
         }
+        const probeHeaders = { Authorization: standaloneProbeAuthorization };
+        const probePeer = "127.0.0.2";
+        const gatewayPath = "/api/v1/environment";
+        for (let count = 0; count < 21; count++) {
+          const [method, target] = movedGatewayOperations[count] ?? [
+            "GET",
+            gatewayPath,
+          ];
+          const response = await get(probeHeaders, target, method, probePeer);
+          expect(response.status).toBe(401);
+          expect(response.headers[standaloneGatewayHeader.toLowerCase()]).toBe(
+            await standaloneGatewayMarker(method, target),
+          );
+        }
+        expect((await get(probeHeaders, gatewayPath, "GET", probePeer)).status).toBe(429);
+        for (let count = 0; count < 21; count++)
+          expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(401);
+        expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(429);
+
         const loginStatuses: number[] = [];
         for (let attempt = 0; attempt < 8; attempt++) {
           loginStatuses.push(

@@ -14,6 +14,7 @@ import {
   publicPreviewErrorDetails,
   safeError,
   standaloneGatewayHeader,
+  standaloneProbeAuthorization,
 } from "@latex-renderer/shared";
 import {
   createGatewayForwardingLimit,
@@ -73,6 +74,7 @@ export function createRendererApp(
   installNoStore(app);
   if (standalone) {
     const retryWait = createGatewayForwardingLimit();
+    const probeRetryWait = createGatewayForwardingLimit();
     // Older Standalone proxies send these Gateway paths to the Renderer.
     for (const path of movedGatewayRoutes) {
       app.all(path, async (c) => {
@@ -83,7 +85,12 @@ export function createRendererApp(
           c.req.header("X-Latex-Renderer-Client-IP"),
           trustLoopbackProxy,
         );
-        const wait = retryWait(client);
+        // The reserved Authorization value is rejected by Gateway before any
+        // operation. Give those diagnostics a separate bounded rate limit.
+        const wait =
+          c.req.header("Authorization") === standaloneProbeAuthorization
+            ? probeRetryWait(client)
+            : retryWait(client);
         if (wait > 0) {
           c.header("Retry-After", String(Math.ceil(wait / 1000)));
           return c.json(

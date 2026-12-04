@@ -14,12 +14,16 @@ export const ciCertificate =
   "/usr/local/share/ca-certificates/latex-renderer-ci.crt";
 export const ciPrivateKey = "/etc/latex-renderer/ci/tls.key";
 export const ciProxyPath = "/etc/nginx/conf.d/latex-renderer-ci.conf";
+// Standalone smoke scripts are CI clients. Scope CA trust to their child Node
+// processes while production services use their installed trust configuration.
+export const standaloneSmokeArgs = [
+  "NODE_USE_SYSTEM_CA=1",
+  "/bin/sh",
+  "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
+];
 
 export function standaloneEnvironment(template) {
-  // Both the installed and predecessor Nginx templates overwrite the header.
-  const environment =
-    template.replaceAll("latex.example.com", ciHostname) +
-    "\nSTANDALONE_TRUST_LOOPBACK_PROXY=true\n";
+  const environment = template.replaceAll("latex.example.com", ciHostname);
   // Use the production boundary, not a CI exception for placeholder values.
   validateProfileValues(parseEnvironmentFile(environment));
   return environment;

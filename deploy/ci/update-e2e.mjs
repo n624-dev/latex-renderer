@@ -15,6 +15,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
 import {
   verifyCiReleaseArtifact,
   verifyCiValidationArtifact,
@@ -43,6 +44,7 @@ import {
   ciHostname,
   ciProxyPath,
   readStandaloneProxy,
+  standaloneSmokeArgs as smokeArgs,
   verifyPredecessorProxyContent,
   verifyPredecessorProxyRoutes,
 } from "./standalone-fixture.mjs";
@@ -115,13 +117,6 @@ if (process.env.NODE_EXTRA_CA_CERTS || process.env.NODE_USE_SYSTEM_CA)
 const root = await mkdtemp("/opt/latex-renderer/update-staging/ci-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { stdio: "inherit", timeout: 5_400_000, ...options });
-// Standalone smoke invocations are CI clients. The candidate deployer's own
-// smoke inherits CA settings from its production deployment driver.
-const smokeArgs = [
-  "NODE_USE_SYSTEM_CA=1",
-  "/bin/sh",
-  "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
-];
 function mcpbSignatureDigest(bytes) {
   const footer = Buffer.from("MCPB_SIG_END"),
     marker = Buffer.from("MCPB_SIG_V1");
@@ -660,26 +655,60 @@ try {
       } else {
         await applyWithPredecessorProxy(proxy, applyInstalled);
       }
+      if (
+        release.version === candidateRelease.version &&
+        (managedOnly || variant === "predecessor")
+      ) {
+        const trustKey = "STANDALONE_TRUST_LOOPBACK_PROXY";
+        const environment = await readFile(environmentPath, "utf8");
+        if (Object.hasOwn(parseEnv(environment), trustKey))
+          throw new Error(
+            "The predecessor fixture must start without a loopback trust setting",
+          );
+        const restartRenderer = () =>
+          run("/usr/local/bin/node", [
+            "/opt/latex-renderer/current/deploy/scripts/http-services.mjs",
+            "restart",
+            "latex-renderer-api.service",
+          ]);
+        restartRenderer();
+        const cookie = await verifyRestoredOwnerLogin({
+          passwordFile: password,
+          fixture,
+        });
+        const response = await globalThis.fetch(
+          `https://${ciHostname}/admin/api/v1/system/status`,
+          {
+            headers: { Cookie: cookie },
+            redirect: "error",
+            signal: globalThis.AbortSignal.timeout(15_000),
+          },
+        );
+        if (response.status !== 200) throw new Error("Unable to read Admin status through the retained proxy");
+        const { reverseProxyWarning } = await response.json();
+        if (reverseProxyWarning?.code !== "REVERSE_PROXY_OUTDATED")
+          throw new Error("Admin status did not warn about the retained v1.7.2 routes");
+        await verifyRetainedProxyRateLimit({ sharedBudget: true });
+        try {
+          // Both predecessor proxy templates overwrite the client-IP header.
+          const separator = environment.endsWith("\n") ? "" : "\n";
+          await writeFile(
+            environmentPath,
+            `${environment}${separator}${trustKey}=true\n`,
+          );
+          restartRenderer();
+          await verifyRetainedProxyRateLimit({ sharedBudget: false });
+        } finally {
+          await writeFile(environmentPath, environment);
+          restartRenderer();
+        }
+      }
       await verifyPredecessorProxyRoutes(
         proxy,
         await readStandaloneProxy(source),
         { predecessorVersion: baseline.version, releaseVersion: release.version },
       );
       await verifyRetainedProxyContent();
-      if (release.version === candidateRelease.version && (managedOnly || variant === "predecessor")) {
-        const cookie = await verifyRestoredOwnerLogin({ passwordFile: password, fixture });
-        const response = await globalThis.fetch(`https://${ciHostname}/admin/api/v1/system/status`, {
-          headers: { Cookie: cookie },
-          redirect: "error",
-          signal: globalThis.AbortSignal.timeout(15_000),
-        });
-        if (response.status !== 200) throw new Error("Unable to read Admin status through the retained proxy");
-        const { reverseProxyWarning } = await response.json();
-        if (reverseProxyWarning?.code !== "REVERSE_PROXY_OUTDATED")
-          throw new Error("Admin status did not warn about the retained v1.7.2 routes");
-        await verifyRetainedProxyRateLimit();
-      }
-
     } else {
       await deploy(source, release, false, candidateDeployer);
     }

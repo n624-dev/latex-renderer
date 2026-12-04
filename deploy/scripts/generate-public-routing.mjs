@@ -5,7 +5,10 @@ import {
   originIngress,
   publicUpstreams,
 } from "../../packages/server-setup-core/src/public-routing.mjs";
-import { renderPublicLocations } from "../../packages/server-setup-core/src/public-routing-nginx.mjs";
+import {
+  renderGatewayRateZones,
+  renderPublicLocations,
+} from "../../packages/server-setup-core/src/public-routing-nginx.mjs";
 import { desiredLatexRoutes } from "./sync-cloudflare-tunnel-config.mjs";
 
 const hostname = "latex.example.com";
@@ -86,6 +89,13 @@ updateFile("deploy/cloudflared/config.example.yml", () =>
     "  - service: http_status:404",
     "",
   ].join("\n"),
+);
+
+updateBlock(
+  "deploy/reverse-proxy/nginx.conf.example",
+  "# BEGIN GENERATED GATEWAY RATE ZONES",
+  "# END GENERATED GATEWAY RATE ZONES",
+  renderGatewayRateZones("$binary_remote_addr"),
 );
 
 updateBlock(

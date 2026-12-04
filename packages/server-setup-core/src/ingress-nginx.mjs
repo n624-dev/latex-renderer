@@ -1,7 +1,10 @@
 import { validateServerIngressReview } from "./ingress-review.mjs";
 import { URL } from "node:url";
 import { validateLanHttpsProvider } from "./lan-https.mjs";
-import { renderPublicLocations } from "./public-routing-nginx.mjs";
+import {
+  renderGatewayRateZones,
+  renderPublicLocations,
+} from "./public-routing-nginx.mjs";
 
 export const LAN_HTTPS_BACKEND_PORT = 3180;
 
@@ -91,7 +94,7 @@ ${networks.map((network) => `  ${network} 1;`).join("\n")}
 }
 limit_conn_zone ${peer} zone=latex_renderer_connections:10m;
 limit_req_zone ${peer} zone=latex_renderer_login:10m rate=5r/m;
-limit_req_zone ${peer} zone=latex_renderer_api:10m rate=120r/m;
+${renderGatewayRateZones(peer)}
 
 server {
   listen ${listener};

@@ -130,9 +130,9 @@ function probe(agent, path) {
   });
 }
 
-export async function verifyRetainedProxyRateLimit() {
-  // Reuse TLS connections and use fresh socket peers so the Admin probes and
-  // authenticated smoke traffic cannot consume these clients' budgets.
+export async function verifyRetainedProxyRateLimit({ sharedBudget }) {
+  // Reuse TLS connections. The predecessor proxies overwrite the client-IP
+  // header with these distinct peers, while their Renderer socket peer is shared.
   const client = new Agent({ keepAlive: true, localAddress: "127.0.0.2" });
   const other = new Agent({ keepAlive: true, localAddress: "127.0.0.3" });
   const path = "/api/v1/environment";
@@ -162,7 +162,13 @@ export async function verifyRetainedProxyRateLimit() {
       );
     assert.deepEqual(await probe(client, path), limited, "Burst request 22");
 
-    assert.deepEqual(await probe(other, path), allowed, "Separate client budget");
+    assert.deepEqual(
+      await probe(other, path),
+      sharedBudget ? limited : allowed,
+      sharedBudget
+        ? "Other client shares the socket budget"
+        : "Separate client budget",
+    );
     assert.deepEqual(
       await probe(client, path),
       limited,
@@ -174,7 +180,11 @@ export async function verifyRetainedProxyRateLimit() {
     );
 
     await setTimeout(Math.ceil(firstResponse + 500 - performance.now()));
-    assert.deepEqual(await probe(client, path), allowed, "One request refilled");
+    assert.deepEqual(
+      await probe(sharedBudget ? other : client, path),
+      allowed,
+      "One request refilled",
+    );
     assert.deepEqual(
       await probe(client, path),
       limited,

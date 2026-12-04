@@ -2,6 +2,8 @@ import {
   gatewayForwardingHeader,
   movedGatewayOperations,
   standaloneGatewayHeader,
+  standaloneGatewayMarker,
+  standaloneProbeAuthorization,
 } from "@latex-renderer/shared";
 
 const warning = {
@@ -18,12 +20,16 @@ const unknown = {
     "Check that the configured HTTPS origin is reachable and serves the Standalone Gateway routes.",
 } as const;
 
+const refreshIntervalMs = 15_000;
+type Result = typeof warning | typeof unknown | null;
+
 export function createReverseProxyStatus(
   publicOrigin: string,
   request: typeof fetch = globalThis.fetch,
 ) {
-  let pending: Promise<typeof warning | typeof unknown | null> | undefined;
-  async function probe() {
+  let pending: Promise<Result> | undefined;
+  let completed: { result: Result; refreshAt: number } | undefined;
+  async function probe(): Promise<Result> {
     // Use the configured origin even for status requests made over the local API.
     const signal = AbortSignal.timeout(3_000);
     const routes = await Promise.all(
@@ -33,6 +39,7 @@ export function createReverseProxyStatus(
             method,
             redirect: "error",
             credentials: "omit",
+            headers: { Authorization: standaloneProbeAuthorization },
             signal,
           });
           await response.body?.cancel();
@@ -40,7 +47,8 @@ export function createReverseProxyStatus(
             return "forwarded";
           if (
             response.status === 401 &&
-            response.headers.get(standaloneGatewayHeader) === "1"
+            response.headers.get(standaloneGatewayHeader) ===
+              (await standaloneGatewayMarker(method, path))
           )
             return "direct";
           return "unknown";
@@ -52,8 +60,16 @@ export function createReverseProxyStatus(
     if (routes.includes("forwarded")) return warning;
     return routes.every((route) => route === "direct") ? null : unknown;
   }
-  return () =>
-    (pending ??= probe().finally(() => {
-      pending = undefined;
-    }));
+  return () => {
+    if (completed && performance.now() < completed.refreshAt)
+      return Promise.resolve(completed.result);
+    return (pending ??= probe()
+      .then((result) => {
+        completed = { result, refreshAt: performance.now() + refreshIntervalMs };
+        return result;
+      })
+      .finally(() => {
+        pending = undefined;
+      }));
+  };
 }

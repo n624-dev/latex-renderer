@@ -1,5 +1,15 @@
 export const gatewayForwardingHeader = "X-Latex-Renderer-Gateway-Forwarded";
 export const standaloneGatewayHeader = "X-Latex-Renderer-Standalone-Gateway";
+// This reserved Authorization value cannot authenticate a Gateway request.
+export const standaloneProbeAuthorization = "LatexRendererRouteProbe";
+
+export async function standaloneGatewayMarker(method: string, target: string) {
+  const operation = new TextEncoder().encode(`${method} ${target}`);
+  const digest = await crypto.subtle.digest("SHA-256", operation);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
 
 export const movedGatewayRoutes = [
   "/api/v1/environment",

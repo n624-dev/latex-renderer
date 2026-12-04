@@ -36,6 +36,12 @@ export const OPERATOR_SETTINGS = Object.freeze({
     default: true,
     description: "Allow writes through the normal Admin API under its existing authorization checks.",
   },
+  trustLoopbackProxy: {
+    environment: "STANDALONE_TRUST_LOOPBACK_PROXY",
+    type: "boolean",
+    default: false,
+    description: "Standalone only. Enable only after verifying that every loopback proxy forwarding to Renderer replaces X-Latex-Renderer-Client-IP with the actual client address.",
+  },
 });
 
 export function validateOperatorSettings(settings, installed) {
@@ -70,9 +76,11 @@ export function importOperatorSettings(contents) {
   return Object.fromEntries(Object.entries(OPERATOR_SETTINGS)
     .filter(([, field]) => values.has(field.environment))
     .map(([name, field]) => {
-      const raw = values.get(field.environment);
+      const source = values.get(field.environment);
+      const raw = name === "trustLoopbackProxy" ? source.trim() : source;
       const value = /^(["']).*\1$/.test(raw) ? raw.slice(1, -1) : raw;
-      if (field.type === "boolean") return [name, value !== "false"];
+      if (field.type === "boolean")
+        return [name, field.default ? value !== "false" : value === "true"];
       return [name, /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN];
     }));
 }

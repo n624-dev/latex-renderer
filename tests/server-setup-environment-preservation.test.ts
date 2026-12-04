@@ -52,14 +52,15 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
       expect(after).toContain(line + "\n");
     expect(after).not.toContain("AUTH_MODE=");
     expect(after).toContain("AUTH_BACKEND=native\n");
-    expect(after).toContain("STANDALONE_TRUST_LOOPBACK_PROXY=true\n");
+    expect(after).not.toContain("STANDALONE_TRUST_LOOPBACK_PROXY=");
     expect(importServerSetupReview(after)).toEqual(review);
     expect(JSON.stringify(review)).not.toMatch(
       /PRIVATE_FIXTURE_TOKEN|opaque|fixture-secret|TICKET_SIGNING_KID|IMAGE_CLEANUP/,
     );
   });
   it("applies reviewed fields once without duplicating the original managed keys", () => {
-    const review = importServerSetupReview(before),
+    const untrusted = before + "STANDALONE_TRUST_LOOPBACK_PROXY=false\n";
+    const review = importServerSetupReview(untrusted),
       modified = {
         ...review,
         runtime: {
@@ -67,10 +68,12 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
           limits: { ...review.runtime.limits, maxLogBytes: 123456 },
         },
       };
-    const after = serverSetupEnvironmentFile("ingress", before, modified, 1001);
+    const after = serverSetupEnvironmentFile("ingress", untrusted, modified, 1001);
     expect(after.match(/^MAX_LOG_BYTES=/gm)).toHaveLength(1);
     expect(after).toContain("MAX_LOG_BYTES=123456\n");
     expect(after).toContain("TICKET_SIGNING_KID=v7\n");
+    expect(after).toContain("STANDALONE_TRUST_LOOPBACK_PROXY=false\n");
+    expect(importServerSetupReview(after).operator?.trustLoopbackProxy).toBe(false);
   });
   it("limits fixed initialization defaults to a fresh installation", () => {
     const review = importServerSetupReview(before);
@@ -83,7 +86,7 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
     expect(after).toContain("TICKET_SIGNING_KID=v1\n");
     expect(after).toContain("API_KEY_PEPPER_ID=v1\n");
     expect(after).toContain("DOCKER_HOST=unix:///run/user/1001/docker.sock\n");
-    expect(after).toContain("STANDALONE_TRUST_LOOPBACK_PROXY=true\n");
+    expect(after).not.toContain("STANDALONE_TRUST_LOOPBACK_PROXY=");
     expect(after).not.toContain("PRIVATE_FIXTURE_TOKEN");
     expect(parseEnv(after)).toMatchObject({
       IMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE: "weekly",
