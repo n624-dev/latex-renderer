@@ -36,6 +36,7 @@ const declarations = [
     "initialPublicationMode",
     "initialPublicationDecision",
     "verifiedBaseFields",
+    "requireImageReference",
     "rendererImageFromEnv",
     "cloneState",
     "serializeMutation",
