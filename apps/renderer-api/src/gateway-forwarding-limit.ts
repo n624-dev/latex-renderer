@@ -5,6 +5,15 @@ const burst = 20;
 const idleMs = (burst + 1) * requestIntervalMs;
 const maximumClients = 65_536;
 
+export function readLoopbackProxyTrust(value: string | undefined): boolean {
+  if (value === "true") return true;
+  if (value !== undefined && value !== "false")
+    console.warn(
+      "STANDALONE_TRUST_LOOPBACK_PROXY must be true or false. Loopback proxy trust is disabled.",
+    );
+  return false;
+}
+
 function normalizeAddress(address: string): string | undefined {
   switch (isIP(address)) {
     case 4:

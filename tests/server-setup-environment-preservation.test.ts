@@ -15,7 +15,10 @@ import {
   patchServerSetupReview,
   setupSettingsDiff,
 } from "../packages/server-setup-core/src/index.mjs";
-import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
+import {
+  installationSettingsUnchanged,
+  serverSetupEnvironmentFile,
+} from "../deploy/scripts/server-setup-initial-host.mjs";
 import { installationSetupUnits } from "../deploy/scripts/server-setup-units.mjs";
 
 const before = [
@@ -74,6 +77,41 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
     expect(after).toContain("TICKET_SIGNING_KID=v7\n");
     expect(after).toContain("STANDALONE_TRUST_LOOPBACK_PROXY=false\n");
     expect(importServerSetupReview(after).operator?.trustLoopbackProxy).toBe(false);
+  });
+  it.each([
+    "STANDALONE_TRUST_LOOPBACK_PROXY=tr\\ue",
+    "STANDALONE_TRUST_LOOPBACK_PROXY=true\\",
+    'STANDALONE_TRUST_LOOPBACK_PROXY="true"',
+    "STANDALONE_TRUST_LOOPBACK_PROXY='false'",
+    "STANDALONE_TRUST_LOOPBACK_PROXY= true",
+    "STANDALONE_TRUST_LOOPBACK_PROXY=false ",
+    "STANDALONE_TRUST_LOOPBACK_PROXY=TRUE",
+    "STANDALONE_TRUST_LOOPBACK_PROXY=",
+    "PRIVATE_CONTINUED=prefix\\\nSTANDALONE_TRUST_LOOPBACK_PROXY=true",
+    'PRIVATE_QUOTED="prefix\nSTANDALONE_TRUST_LOOPBACK_PROXY=true\nPRIVATE_END=suffix"',
+    "# continued comment\\\nSTANDALONE_TRUST_LOOPBACK_PROXY=true",
+  ])(
+    "rejects ambiguous loopback proxy trust in preview and no-op comparison (%j)",
+    (line) => {
+      const environment = before + line + "\n";
+      const error = /renderer\.env requires STANDALONE_TRUST_LOOPBACK_PROXY=true or STANDALONE_TRUST_LOOPBACK_PROXY=false/;
+      expect(() => importServerSetupReview(environment)).toThrow(error);
+      expect(() => installationSettingsUnchanged(
+        { environment },
+        { environment: before + "STANDALONE_TRUST_LOOPBACK_PROXY=false\n" },
+      )).toThrow(error);
+    },
+  );
+  it("imports canonical trust after quoted and escaped operator values", () => {
+    const environment = before + [
+      'PRIVATE_QUOTED="prefix',
+      'PRIVATE_END=suffix"',
+      'PRIVATE_ESCAPED="quote: \\""',
+      "PRIVATE_BACKSLASH=ends-with-escaped-backslash\\\\",
+      "STANDALONE_TRUST_LOOPBACK_PROXY=true",
+      "",
+    ].join("\n");
+    expect(importServerSetupReview(environment).operator?.trustLoopbackProxy).toBe(true);
   });
   it("limits fixed initialization defaults to a fresh installation", () => {
     const review = importServerSetupReview(before);

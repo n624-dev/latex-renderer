@@ -262,8 +262,9 @@ the client-IP header from loopback peers, review and enable
 that every loopback proxy path to the Renderer overwrites
 `X-Latex-Renderer-Client-IP` with the actual client address. The setting is
 stored as `STANDALONE_TRUST_LOOPBACK_PROXY` in
-`/etc/latex-renderer/renderer.env`. Restart `latex-renderer-api.service` if you
-edit the setting directly.
+`/etc/latex-renderer/renderer.env`. For direct edits, use a plain
+`STANDALONE_TRUST_LOOPBACK_PROXY=true` or `STANDALONE_TRUST_LOOPBACK_PROXY=false`
+assignment on its own line and restart `latex-renderer-api.service`.
 
 When the configured HTTPS origin still uses the shim, the Admin Web dashboard
 and System screen, `n624-latex admin system status`, and Admin API
@@ -281,13 +282,12 @@ is reported as unknown.
   [reverse proxy rules](deploy/reverse-proxy/) for `/api/v1/environment`,
   `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare`, and
   `/api/v1/sources/downloads/*`. These routes go to `127.0.0.1:3105`.
-  Replace the old `latex_renderer_api` zone definition with the generated
-  Gateway rate zones from the Nginx example and apply the example's limits
-  to the Gateway locations.
-  For Nginx, include the specific `location` and `limit_req` directives and
-  the `latex_renderer_api` zone in the enclosing `http` context. Keep the
-  `/api/` fallback for Renderer transfers and preserve host-specific TLS
-  and access controls. Validate the configuration and reload the proxy.
+  For Nginx, replace the old `latex_renderer_api` zone with the example's
+  `latex_renderer_api_client` and `latex_renderer_api_probe` zones in the
+  enclosing `http` context. Copy the example's Gateway `location` and
+  `limit_req` directives. Keep the `/api/` fallback for Renderer transfers
+  and preserve host-specific TLS and access controls. Run `nginx -t` and
+  reload the proxy.
 
 Bootstrap the first owner using the authentication mode already selected in
 `renderer.env`. Email is optional and never links an identity. Read secrets

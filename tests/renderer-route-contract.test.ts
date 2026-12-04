@@ -12,6 +12,7 @@ import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import {
   createGatewayForwardingLimit,
   forwardingClientAddress,
+  readLoopbackProxyTrust,
 } from "../apps/renderer-api/src/gateway-forwarding-limit.js";
 import {
   gatewayRoute,
@@ -168,6 +169,28 @@ describe("renderer route contract", () => {
     expect(blocked.status).toBe(429);
     expect(blocked.headers.get("Retry-After")).toBe("1");
     expect((await request("127.0.0.2", "192.0.2.22")).status).toBe(204);
+  });
+
+  it.each([
+    [undefined, false, 0],
+    ["false", false, 0],
+    ["true", true, 0],
+    ["", false, 1],
+    ["TRUE", false, 1],
+    [" true ", false, 1],
+    ['"true"', false, 1],
+    ["tr\\ue", false, 1],
+  ] as const)("loads loopback proxy trust from %j", (value, trusted, warnings) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => {
+      warn.mockRestore();
+    });
+    expect(readLoopbackProxyTrust(value)).toBe(trusted);
+    expect(warn).toHaveBeenCalledTimes(warnings);
+    if (warnings)
+      expect(warn).toHaveBeenCalledWith(
+        "STANDALONE_TRUST_LOOPBACK_PROXY must be true or false. Loopback proxy trust is disabled.",
+      );
   });
 
   it.each([

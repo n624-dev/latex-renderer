@@ -70,15 +70,66 @@ export function validateSourceTreeBudgets(settings) {
     throw new Error("SOURCE_TREE_USER_MAX_BYTES must not exceed SOURCE_TREE_MAX_BYTES");
 }
 
+// Track quoting and escaped newlines so a physical KEY=value line inside
+// another systemd assignment cannot be mistaken for the trust setting.
+function environmentContinuation(line, rawValue, state, legacyComments = false) {
+  // Debian 12's systemd also continues comments with an unescaped backslash.
+  if (legacyComments && (state === "comment" || (!state && line.startsWith("#"))))
+    return /(?:^|[^\\])(?:\\\\)*\\$/.test(line) ? "comment" : "";
+
+  const value = state ? line : rawValue;
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    if (state === "'") {
+      if (char === "'") state = "";
+    } else if (char === "\\") {
+      index++;
+      if (state === "") state = "unquoted";
+      if (index === value.length) return state;
+    } else if (state === '"') {
+      if (char === '"') state = "";
+    } else if (state === "") {
+      if (char === "'" || char === '"') state = char;
+      else if (char !== " " && char !== "\t") state = "unquoted";
+    }
+  }
+  return state === "'" || state === '"' ? state : "";
+}
+
 export function importOperatorSettings(contents) {
-  const values = new Map([...contents.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)]
-    .map(([, key, value]) => [key, value]));
+  const trustKey = OPERATOR_SETTINGS.trustLoopbackProxy.environment;
+  const values = new Map();
+  let continuation = "";
+  let legacyContinuation = "";
+  for (const line of contents.split("\n")) {
+    const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
+    if (match) {
+      const [, key, value] = match;
+      if (
+        key === trustKey &&
+        (continuation ||
+          legacyContinuation ||
+          (value !== "true" && value !== "false"))
+      )
+        throw new Error(
+          `renderer.env requires ${trustKey}=true or ${trustKey}=false on its own line, without quotes, whitespace or escapes`,
+        );
+      values.set(key, value);
+    }
+    const rawValue = match?.[2] ?? "";
+    continuation = environmentContinuation(line, rawValue, continuation);
+    legacyContinuation = environmentContinuation(
+      line,
+      rawValue,
+      legacyContinuation,
+      true,
+    );
+  }
   return Object.fromEntries(Object.entries(OPERATOR_SETTINGS)
     .filter(([, field]) => values.has(field.environment))
     .map(([name, field]) => {
       const source = values.get(field.environment);
-      const raw = name === "trustLoopbackProxy" ? source.trim() : source;
-      const value = /^(["']).*\1$/.test(raw) ? raw.slice(1, -1) : raw;
+      const value = /^(["']).*\1$/.test(source) ? source.slice(1, -1) : source;
       if (field.type === "boolean")
         return [name, field.default ? value !== "false" : value === "true"];
       return [name, /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN];

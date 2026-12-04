@@ -13,6 +13,7 @@ import {
   validPortEnvironment,
 } from "@latex-renderer/shared";
 import { createRendererApp } from "./app.js";
+import { readLoopbackProxyTrust } from "./gateway-forwarding-limit.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -56,7 +57,7 @@ const app = createRendererApp(
     ),
   },
   process.env.DEPLOYMENT_MODE === "standalone",
-  process.env.STANDALONE_TRUST_LOOPBACK_PROXY === "true",
+  readLoopbackProxyTrust(process.env.STANDALONE_TRUST_LOOPBACK_PROXY),
 );
 const port = validPortEnvironment(process.env, "PORT", 3100);
 const activity = createHttpActivity();
