@@ -30,9 +30,18 @@ async function checkPreview(allowRetry) {
     },
   );
   // Wait for Wrangler to claim the port before probing it over HTTP.
+  // Wrangler reports readiness over IPC. Accept the JSON string it sends today
+  // and an already structured object.
   worker.on("message", (message) => {
-    if (typeof message !== "string") return;
-    const ready = JSON.parse(message);
+    let ready = message;
+    if (typeof message === "string") {
+      try {
+        ready = JSON.parse(message);
+      } catch {
+        return;
+      }
+    }
+    if (ready === null || typeof ready !== "object") return;
     if (ready.event === "DEV_SERVER_READY" && ready.port === port) {
       listening = true;
     }
