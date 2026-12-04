@@ -28,7 +28,7 @@ async function main() {
     return;
   }
   if (journal) {
-    const host = await createInitialServerSetupHost("auto");
+    const host = await createInitialServerSetupHost("auto", { bootRecovery: true });
     const result = await host.recover(true);
     // An unprovisioned database cannot start consumers. Keep Requires failed
     // until the operator resubmits credentials through the selected frontend.

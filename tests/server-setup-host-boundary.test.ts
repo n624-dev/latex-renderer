@@ -18,6 +18,7 @@ import { serverSetupChildEnvironment } from "../deploy/scripts/server-setup.mjs"
 import { requireServerSetupRecoveryOrdering } from "../deploy/scripts/configure-authentication.mjs";
 import { serverSetupUnits } from "../deploy/scripts/authentication-change.mjs";
 import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-activation.mjs";
+import { setupRuntimeRecoveryArgs } from "../deploy/scripts/setup-runtime-recovery.mjs";
 import { signedIngressTlsFixture } from "./fixtures/server-ingress.js";
 const directories: string[] = [];
 
@@ -178,6 +179,24 @@ it("sets system CA trust on both systemd recovery entry points", async () => {
     ]),
     expect.anything(),
   );
+});
+
+it.each(["classic", "compact"])("uses a scoped worker Docker helper during %s boot recovery", async (mode) => {
+  const guard = await readFile("deploy/systemd/latex-renderer-authentication-recovery.service", "utf8");
+  expect(guard).toContain("ProtectHome=true");
+  expect(guard).toContain("NoNewPrivileges=true");
+  expect(guard).not.toContain("BindReadOnlyPaths=/run/user");
+  const image = `sha256:${"a".repeat(64)}`;
+  const args = setupRuntimeRecoveryArgs("/opt/latex-renderer/releases/v1.7.3", 1234, mode, "confirm", image);
+  expect(args).toEqual(expect.arrayContaining([
+    "--pipe", "--wait", "--property=Requires=user@1234.service",
+    "--property=After=user@1234.service network-online.target",
+    "--property=BindReadOnlyPaths=/run/user/1234", "--property=ProtectHome=tmpfs",
+    "--property=ProtectSystem=strict", "--property=PrivateDevices=yes", "--setenv=NODE_USE_SYSTEM_CA=1",
+  ]));
+  expect(args.slice(-3)).toEqual([mode, "confirm", image]);
+  expect(setupRuntimeRecoveryArgs("/opt/latex-renderer/current", 1234, mode, "replace", image).slice(-3))
+    .toEqual([mode, "replace", image]);
 });
 
 describe("prepared settings child environment", () => {

@@ -24,6 +24,8 @@ Check these three things before starting.
 
 ## Apply a stable release {#正式版を適用する}
 
+Supported upgrades start from a published release.
+
 1. Sign in as an owner and open **Administration → Updates** (`/admin/updates/`).
 2. Leave the version field empty and choose **Check for updates** to see the current version and available stable release.
 3. Choose **Download, verify, and update**, enter the reason for the change, and choose **Start update**.

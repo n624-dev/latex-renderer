@@ -1,4 +1,5 @@
 import console from "node:console";
+import { createHash } from "node:crypto";
 import { defined } from "./helpers/assert-defined.js";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -88,18 +89,25 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
     "unresolved range alongside digest match", "verified recorded snapshot date",
     "verified replacement for a locally built Base",
     "verified replacement using a retired Base identity", "replacement lacks a pinned signed CVE",
+    "verified replacement for an older pin with no saved identity",
   ] as const)(
     "checks the document's pinned Runtime before starting conversion with %s evidence",
     async (kind) => {
       const f = await fixture();
       try {
         const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
-        const pinned = digest("1"), pinnedDigest = digest("3");
+        const pinned = digest("1");
         const current = digest("4"), currentBase = digest("5"), currentDigest = digest("6");
         const affectedIndex = digest("9");
         const cleanedIndex = kind === "cleaned index ID with verified replacement" ||
           kind === "cleaned index ID without replacement";
         const pinnedBase = cleanedIndex ? affectedIndex : digest("2");
+        const olderPin = kind === "verified replacement for an older pin with no saved identity";
+        const manifest = JSON.stringify({
+          schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
+          config: { digest: pinnedBase },
+        });
+        const pinnedDigest = olderPin ? `sha256:${createHash("sha256").update(manifest).digest("hex")}` : digest("3");
         const locallyBuilt = kind === "verified replacement for a locally built Base";
         const retiredBase = kind === "verified replacement using a retired Base identity";
         const storedCve = kind === "replacement lacks a pinned signed CVE";
@@ -129,7 +137,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const affectedOnly = { id, cves, affected, publishedAt, expiresAt };
         const advisories = kind === "affected-only with separate signed fix"
           ? [affectedOnly, { ...advisory, id: "LR-SEPARATE-FIX", affected: { digests: [digest("8")] } }]
-          : locallyBuilt || retiredBase ? [advisory, { ...affectedOnly, id: "LR-UNRELATED", affected: { digests: [digest("8")] } }]
+          : locallyBuilt || retiredBase || olderPin ? [advisory, { ...affectedOnly, id: "LR-UNRELATED", affected: { digests: [digest("8")] } }]
           : kind === "unresolved snapshot range" ? [rangeAdvisory]
           : kind === "unresolved range alongside digest match" || kind === "verified recorded snapshot date"
             ? [advisory, rangeAdvisory] : [advisory];
@@ -148,7 +156,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
               baseImageId: pinnedBase, baseDigest: pinnedDigest, baseRef: `${repo}@${pinnedDigest}`,
               baseNativeDigests: [digest("c"), pinnedBase], snapshotDate: "2026-10-31",
             } } },
-          } : {
+          } : olderPin ? {} : {
             previous: {
               runtimeImageId: pinned, baseImageId: pinnedBase, baseDigest: locallyBuilt ? pinnedBase : pinnedDigest,
               baseRef: locallyBuilt ? pinnedBase : `${repo}@${pinnedDigest}`,
@@ -177,6 +185,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         });
         const base = (Id: string, registryDigest: string) => ({
           Id, RepoDigests: locallyBuilt && Id === pinnedBase ? [] : [`${repo}@${registryDigest}`],
+          Os: "linux", Architecture: process.arch === "arm64" ? "arm64" : "amd64",
           Config: { Labels: {
             "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
             ...(Id === currentBase ? {
@@ -193,7 +202,16 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const fallback = kind === "replacement conversion failure";
         const lost = kind === "replacement loses lease";
         const replaced = fallback || lost || kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
-          kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date" || locallyBuilt || retiredBase;
+          kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date" ||
+          locallyBuilt || retiredBase || olderPin;
+        const registry = olderPin ? vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          if (url.startsWith("https://ghcr.io/token?"))
+            return Promise.resolve(Response.json({ token: "fixture" }));
+          if (url === `https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests/${pinnedDigest}`)
+            return Promise.resolve(new Response(manifest, { headers: { "docker-content-digest": pinnedDigest } }));
+          return Promise.reject(new Error(`Unexpected preview metadata URL ${url}`));
+        }) : undefined;
         const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
           const reference = args.at(-1) ?? "";
           if ((cleanedIndex || kind === "verified replacement after Base cleanup") && reference === pinnedBase)
@@ -234,6 +252,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           });
         }
         await processPreview(f.database, f.config, request);
+        if (registry) expect(registry).toHaveBeenCalledTimes(2);
         if (lost) {
           expect(f.spawn).toHaveBeenCalledTimes(1);
           expect(f.database.artifacts.getDownloadable(f.job.id, "previews/page-2.png")).toBeUndefined();

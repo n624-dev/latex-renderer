@@ -161,7 +161,10 @@ function execute(command, args, options) {
       if (proxy?.httpsProxy !== readFileSync(requiredProxy, "utf8"))
         throw new Error("TeX Live could not reach its mirror through the configured proxy");
     }
-    if (existsSync(join(root, "fail-build"))) throw new Error("Fixture Runtime build failed");
+    const deniedBase = join(root, "fail-build-base");
+    if (existsSync(join(root, "fail-build")) ||
+        (existsSync(deniedBase) && readFileSync(deniedBase, "utf8") === args[1]))
+      throw new Error("Fixture Runtime build failed");
     const base = fixture.bases.find((item) => item.RepoDigests.includes(args[1]));
     const fingerprint = fixture.runtimes[0].Config.Labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"];
     const runtime = fixture.runtimes.find((item) =>

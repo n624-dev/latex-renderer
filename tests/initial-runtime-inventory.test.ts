@@ -94,6 +94,7 @@ describe.skipIf(process.platform === "win32")(
       "clears inherited setgid on first creation and interrupted directories (interrupted=%s)",
       async (interrupted) => {
         const f = await fixture();
+        await writeFile(join(f.root, "docker-build-proxies.json"), '{"proxies": {}}', { mode: 0o600 });
         await chmod(f.root, 0o2770);
         if (interrupted) {
           await mkdir(f.inventory);

@@ -226,7 +226,11 @@ export function decideReplacement(source, candidate, checkpoint, mode = {}, now 
   const observe = (base) => {
     const { affected, unresolved } = base ? evaluateAdvisories(catalog, base, now) : { affected: [], unresolved: [] };
     const identified = matches(digestPattern, base?.imageId) && matches(digestPattern, base?.digest);
-    const nativeIdentityComplete = identified && !needsNativeBaseIdentity(base);
+    const binding = identified && catalog?.version === 2 && catalog.advisories.some((entry) => entry.fixedDigest === base.digest)
+      ? catalog.platformDigests?.[base.digest] : undefined;
+    const [manifest, config] = base?.nativeDigests ?? [];
+    const nativeIdentityComplete = identified && !needsNativeBaseIdentity(base) &&
+      (!binding || (binding.includes(config) && (manifest === base.digest || binding.includes(manifest))));
     const fixes = [];
     const possibleFixes = [];
     if (base) {
@@ -271,13 +275,13 @@ export function decideReplacement(source, candidate, checkpoint, mode = {}, now 
     if (mode.requireCheckpoint && !fresh) reasons.push("No current verified signed advisory checkpoint");
     // Rebuilding the identical immutable Base preserves its stored evidence.
     // The caller still verifies the derived Runtime's build provenance.
-    if (missingCoverage.length && !sameBase) {
+    if (missingCoverage.length && !(sameBase && mode.rebuildActiveBase)) {
       reasons.push("Candidate lacks signed evidence for the required CVEs");
       if (to.fixes.some((entry) => now >= timestamp(entry.expiresAt) &&
           entry.cves.some((cve) => missingCoverage.includes(cve))))
         reasons.push("Applicable signed advisory has expired");
     }
-    if (mode.candidateCanProveFix === false && requiredCoverage.length)
+    if (mode.candidateCanProveFix === false && (requiredCoverage.length || to.fixes.length))
       reasons.push("Candidate Runtime has no verified build provenance for its signed fix");
     if (mode.preview && !from.affected.length)
       reasons.push("No applicable advisory requires preview substitution");

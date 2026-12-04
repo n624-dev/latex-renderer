@@ -78,6 +78,7 @@ import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
+import { setupRuntimeRecoveryArgs } from "./setup-runtime-recovery.mjs";
 import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import {
   prepareApplicationDatabase,
@@ -811,7 +812,7 @@ function preflightInitialRuntime(release, image, confirm = false) {
  */
 export async function createInitialServerSetupHost(
   kind = "initial",
-  { readOnly = false } = {},
+  { readOnly = false, bootRecovery = false } = {},
 ) {
   if (!["initial", "ingress", "auto"].includes(kind))
     throw new Error("Invalid setup scope");
@@ -826,6 +827,11 @@ export async function createInitialServerSetupHost(
   account("latex-renderer-update");
   account("latex-renderer-backup");
   const release = await controlledServerSetupRelease();
+  const recoverRuntime = (values, action, image) => command(
+    "/usr/bin/systemd-run",
+    setupRuntimeRecoveryArgs(release, workerUid, runtimeMode(values), action, image),
+    (action === "replace" ? 67 : 7) * 60_000,
+  );
   if (!readOnly) await prepareServerSetupDirectory(journalRoot, 0, 0o700);
   const file = (path, mode, maximum, group = gid) => ({
     path,
@@ -1244,7 +1250,8 @@ export async function createInitialServerSetupHost(
         } catch {
           // Forward recovery can publish renderer.env for the first time during
           // this boot. Compact startup has no Image Manager ExecStartPre.
-          await withScopedContainerEngine(() => command(
+          if (bootRecovery) recoverRuntime(values, "restore");
+          else await withScopedContainerEngine(() => command(
             "/bin/sh",
             [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
             5 * 60_000,
@@ -1479,39 +1486,41 @@ export async function createInitialServerSetupHost(
     },
     async confirmInitialRuntime(files) {
       const { runtime } = importServerSetupReview(files.environment);
-      await withScopedContainerEngine(
-        () => {
+      const values = runtimeEnvironment(files.environment);
+      try {
+        if (bootRecovery) recoverRuntime(values, "confirm", runtime.rendererImage);
+        else await withScopedContainerEngine(() => {
           command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
-          try {
-            preflightInitialRuntime(release, runtime.rendererImage, true);
-          } catch (error) {
-            if (error.status === 79)
-              throw Object.assign(new Error("The unpublished Runtime is affected by a signed advisory"), {
-                code: "AFFECTED_INITIAL_RUNTIME",
-              });
-            throw error;
-          }
-        },
-        runtimeEnvironment(files.environment),
-      );
+          preflightInitialRuntime(release, runtime.rendererImage, true);
+        }, values);
+      } catch (error) {
+        if (error.status === 79)
+          throw Object.assign(new Error("Signed advisories do not authorize the unpublished Runtime"), {
+            code: "AFFECTED_INITIAL_RUNTIME",
+          });
+        throw error;
+      }
     },
     async replaceAffectedInitialRuntime(files) {
       const values = runtimeEnvironment(files.environment);
       const { runtime } = importServerSetupReview(files.environment);
-      return withScopedContainerEngine(() => {
-        command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
-        const image = command("/usr/local/bin/node", [
-          `${release}/deploy/scripts/image-manager.mjs`,
-          "--prepare-initial-runtime",
-          runtime.rendererImage,
-        ], 60 * 60_000, { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" }).trim();
-        if (!/^sha256:[a-f0-9]{64}$/.test(image))
-          throw new Error("Invalid prepared TeX Runtime identity");
-        return {
-          ...files,
-          environment: files.environment.replace(/^RENDERER_IMAGE=.*$/m, `RENDERER_IMAGE=${image}`),
-        };
-      }, values);
+      const output = bootRecovery
+        ? recoverRuntime(values, "replace", runtime.rendererImage)
+        : await withScopedContainerEngine(() => {
+          command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
+          return command("/usr/local/bin/node", [
+            `${release}/deploy/scripts/image-manager.mjs`,
+            "--prepare-initial-runtime",
+            runtime.rendererImage,
+          ], 60 * 60_000, { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" });
+        }, values);
+      const image = output.trim();
+      if (!/^sha256:[a-f0-9]{64}$/.test(image))
+        throw new Error("Invalid prepared TeX Runtime identity");
+      return {
+        ...files,
+        environment: files.environment.replace(/^RENDERER_IMAGE=.*$/m, `RENDERER_IMAGE=${image}`),
+      };
     },
     async validatePublished(files, beforeStart = false) {
       const review = importServerSetupReview(files.environment);

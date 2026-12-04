@@ -116,7 +116,17 @@ describe("decideReplacement", () => {
     {
       label: "an unchanged immutable Base retains its stored CVE after an offer expires",
       source: { ...source, securityUpdate: { cves: [a] } }, target: source, entries: [],
-      allowed: true, coverage: [a],
+      mode: { rebuildActiveBase: true }, allowed: true, coverage: [a],
+    },
+    {
+      label: "first publication requires a fresh fix even when the preparation and target share a Base",
+      source: candidate, target: candidate, entries: [{ ...fixB, expiresAt: publishedAt }],
+      mode: { requireCheckpoint: true }, allowed: false, coverage: [b], reason: "signed advisory has expired",
+    },
+    {
+      label: "first publication of a signed fix requires its Runtime build proof",
+      source, entries: [fixB], mode: { requireCheckpoint: true, candidateCanProveFix: false },
+      allowed: false, coverage: [b], reason: "no verified build provenance",
     },
     {
       label: "a same-Base owner override still returns unresolved applicability",

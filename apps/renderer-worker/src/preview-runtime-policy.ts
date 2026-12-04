@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
+import { get } from "node:http";
 import console from "node:console";
-import { baseRepository } from "../../../deploy/scripts/ghcr-base-publication.mjs";
+import { baseRepository, registryClient } from "../../../deploy/scripts/ghcr-base-publication.mjs";
+import { nativeManifestFromDocker, resolveBaseNativeIdentity } from "../../../deploy/scripts/base-native-identity.mjs";
 import {
   hasTrustedRuntimeBuildProof,
   snapshotDateFromRepository,
@@ -11,6 +13,7 @@ import {
   type AdvisoryCheckpoint,
   type BaseIdentity,
   affectedImageWarning,
+  advisoryPolicy,
   decideReplacement,
   hasFreshAdvisoryCheckpoint,
 } from "../../../deploy/scripts/security-advisories.mjs";
@@ -21,6 +24,8 @@ const imageId = /^sha256:[a-f0-9]{64}$/;
 const basePrefix = `${baseRepository}@`;
 type Image = {
   Id: string;
+  Os?: string;
+  Architecture?: string;
   RepoDigests?: string[];
   Config?: { Labels?: Record<string, string> };
 };
@@ -71,7 +76,7 @@ async function runtimeBase(reference: string, allowMissingBase = false) {
     if (!allowMissingBase ||
         runtimeLabels["jp.n624.latex-renderer.runtime-kind"] !== "managed-local-v1") throw error;
     return {
-      id: runtime.Id, baseId, digests: [],
+      id: runtime.Id, baseId, digests: [] as string[],
       snapshotDate: snapshotDateFromRepository(
         runtimeLabels["jp.n624.latex-renderer.texlive.repository"],
       ),
@@ -91,6 +96,7 @@ async function runtimeBase(reference: string, allowMissingBase = false) {
     id: runtime.Id,
     baseId,
     digests,
+    base,
     snapshotDate: snapshotDateFromRepository(
       labels["jp.n624.latex-renderer.texlive.repository"],
     ) ?? snapshotDateFromRepository(runtimeLabels["jp.n624.latex-renderer.texlive.repository"]),
@@ -115,15 +121,51 @@ function originalBase(state: AdvisoryState, original: Awaited<ReturnType<typeof 
   const records = [...active, ...retired];
   const saved = active.find((row) => row.runtimeImageId === original.id) ??
     records.find((row) => row.baseNativeDigests?.length === 2) ?? records[0];
+  const digest = saved?.baseDigest ?? original.digests[0] ?? (original.base ? original.baseId : undefined);
+  const ref = saved?.baseRef ?? (original.digests[0] ? `${basePrefix}${digest}` : digest);
   return {
-    ref: saved?.baseRef, imageId: original.baseId, digest: saved?.baseDigest,
+    ref, imageId: original.baseId, digest,
     digests: [...new Set([...original.digests, ...records.flatMap((row) => [
       row.baseDigest, ...(row.baseRepoDigests ?? []),
     ])])],
-    nativeDigests: saved?.baseNativeDigests,
+    nativeDigests: saved?.baseNativeDigests ??
+      (original.base && ref === original.baseId ? [original.baseId] : undefined),
     snapshotDate: original.snapshotDate ?? saved?.snapshotDate,
     securityUpdate: { cves: [...new Set(records.flatMap((row) => row.securityUpdate?.cves ?? []))] },
   };
+}
+
+async function inspectNativeManifest(ref: string, digest: string, arch: string, signal: AbortSignal) {
+  const host = process.env.DOCKER_HOST;
+  if (!host?.startsWith("unix:///") || process.env.DOCKER_CONTEXT) return null;
+  return new Promise<string | null>((resolve, reject) => {
+    const request = get({
+      socketPath: host.slice("unix://".length),
+      path: `/v1.48/images/${encodeURIComponent(ref)}/json?manifests=true`,
+      signal,
+    }, (response) => {
+      response.on("error", reject);
+      if (response.statusCode !== 200) {
+        response.destroy();
+        resolve(null);
+        return;
+      }
+      response.setEncoding("utf8");
+      let body = "";
+      response.on("data", (chunk: string) => {
+        body += chunk;
+        if (body.length > 2 * 1024 * 1024) request.destroy(new Error("Docker response exceeds limit"));
+      });
+      response.on("end", () => {
+        try {
+          resolve(nativeManifestFromDocker(JSON.parse(body), ref, digest, arch));
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      });
+    });
+    request.on("error", reject);
+  });
 }
 
 function warnAffected(runtimeImageId: string, entries: Advisory[]) {
@@ -170,7 +212,19 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
     const original = await runtimeBase(pinned, true);
     originalId = original.id;
     const source = originalBase(state, original);
-    const observation = decideReplacement(source, null, checkpoint);
+    let observation = decideReplacement(source, null, checkpoint);
+    if (observation.unresolved.length && original.base) {
+      const signal = AbortSignal.timeout(2_000);
+      const inspected = { ...source, os: original.base.Os, architecture: original.base.Architecture };
+      await resolveBaseNativeIdentity(inspected, {
+        catalog: advisoryPolicy(checkpoint),
+        arch: process.arch === "x64" ? "amd64" : process.arch,
+        registry: registryClient({ fetchImpl: (url, init) => fetch(url, { ...init, signal }) }),
+        inspectManifest: (ref, digest, arch) => inspectNativeManifest(ref, digest, arch, signal),
+      });
+      source.nativeDigests = inspected.nativeDigests;
+      observation = decideReplacement(source, null, checkpoint);
+    }
     const { affected, unresolved } = observation.warnings.source;
     applicable = affected;
     if (unresolved.length) console.warn(JSON.stringify({
@@ -192,7 +246,10 @@ export async function previewRuntimeSelection(config: WorkerConfig, pinned: stri
             replacement.digests.includes(current.baseDigest) &&
             JSON.stringify(latest.securityCatalog) === JSON.stringify(checkpoint) &&
             JSON.stringify(latest.current) === JSON.stringify(current)) {
-          const decision = decideReplacement(originalBase(latest, original), {
+          const latestSource = originalBase(latest, original);
+          if (latestSource.digest === source.digest && source.nativeDigests?.length === 2)
+            latestSource.nativeDigests = source.nativeDigests;
+          const decision = decideReplacement(latestSource, {
             ...candidate, snapshotDate: replacement.snapshotDate ?? current.snapshotDate,
           }, latest.securityCatalog, mode);
           if (decision.allowed) return {

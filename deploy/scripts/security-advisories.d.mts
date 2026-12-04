@@ -95,7 +95,7 @@ export function decideReplacement(
   source: BaseIdentity | null,
   candidate: BaseIdentity | null,
   checkpoint: AdvisoryCheckpoint | undefined,
-  mode?: { requireCheckpoint?: boolean; reconcileLegacy?: boolean; preview?: boolean; override?: boolean; candidateCanProveFix?: boolean },
+  mode?: { requireCheckpoint?: boolean; reconcileLegacy?: boolean; preview?: boolean; override?: boolean; candidateCanProveFix?: boolean; rebuildActiveBase?: boolean },
   now?: number,
 ): {
   allowed: boolean;

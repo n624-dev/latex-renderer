@@ -21,9 +21,11 @@ Environment=NODE_USE_SYSTEM_CA=1
 ExecStart=/usr/local/bin/node deploy/scripts/server-setup-recovery.mjs
 # Initial forward recovery can build a signed fix before publishing
 # renderer.env for the first time.
-TimeoutStartSec=70min
+TimeoutStartSec=85min
 UMask=0077
 NoNewPrivileges=true
+# Runtime recovery delegates Docker access to a transient helper that sees
+# only the dedicated worker's runtime directory.
 ProtectHome=true
 PrivateTmp=true
 ProtectSystem=strict

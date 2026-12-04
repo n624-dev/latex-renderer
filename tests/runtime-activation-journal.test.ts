@@ -1,11 +1,13 @@
 import { constants, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 import { parseEnv } from "node:util";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
 import { baseRepository } from "../deploy/scripts/ghcr-base-publication.mjs";
-import { advisoryPolicy, affectedImageWarning, evaluateAdvisories } from "../deploy/scripts/security-advisories.mjs";
+import { affectedImageWarning, decideReplacement } from "../deploy/scripts/security-advisories.mjs";
+import { hasTrustedRuntimeBuildProof } from "../deploy/scripts/runtime-image-identity.mjs";
 import {
   activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
 } from "../deploy/scripts/manager-demand.mjs";
@@ -21,7 +23,8 @@ const functions = [
   "recoverInterruptedOperation", "finishOperationFailed", "readInventorySnapshot",
   "writeInventory", "restoreInventory", "verifyRendererConsumers",
   "restoreInterruptedActivation", "restoreActivation", "activateAndPersistState",
-  "recordedBase", "unresolvedAdvisoryApplicability", "setUnresolvedAdvisoryApplicability", "nextSecurityRetry",
+  "recordedBase", "unresolvedAdvisoryApplicability", "nextSecurityRetry", "replacementCheckpoint",
+  "retainRetiredBases", "recordSecurityDecision", "securityIdentity",
   "activateRuntimeState", "activationCommitted",
   "httpError", "setCountryOverride",
 ].map((name) => {
@@ -140,7 +143,7 @@ function fixture() {
       coldRestore: false,
       bootstrapInitialRuntime: false,
       imageRepository: baseRepository,
-      baseRepository, advisoryPolicy, affectedImageWarning, evaluateAdvisories,
+      baseRepository, decideReplacement, affectedImageWarning, createHash, hasTrustedRuntimeBuildProof,
       emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
       activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
       readManagerRecord: (path: string) => JSON.parse(read(path)) as unknown,
