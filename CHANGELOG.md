@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Mark a finished Job from an exact saved Project revision as final through the CLI or HTTP API. Its published PDF and SVG outputs stay available without expiry while selected. Clearing or replacing the selection restores the previous Job’s original deadline.
+- Configure separate retention for one-off Sources, one-off render outputs, and Project render outputs. Review the impact of changes in Admin Web or the Admin CLI before applying them.
+- Download an eligible one-off Source as its original ZIP or as individual files from the Web Source page, the HTTP API, Local MCP, or a direct Remote MCP connection.
+- Check the status of a host-URL MCP attachment import with its original idempotency key while the receipt is retained. Recover the Source if it is still available.
+- Choose how a Public MCP connection delivers rendered files. The editor handles narrow-screen preview switching and improves PNG fallback when an update removes PDF viewer assets.
+- Select fixed Weekly or Monthly renderer images under **Admin → TeX Environment → Version**.
+- Update the public guides in all 18 languages and pin new manual self-hosted installations to the verified Stable release.
 - Application updates preserve Standalone reverse proxy rules. The Renderer forwards moved environment, PDF comparison, and one-off Source download requests from retained v1.7.2 proxies, with a per-client limit of 120 requests per minute and a burst of 20.
 - Admin Web, CLI, and API status warn when the reverse proxy still uses Renderer forwarding. Re-run the server setup ingress step for setup-managed configurations, or merge the documented Gateway routes into an operator-owned proxy.
 

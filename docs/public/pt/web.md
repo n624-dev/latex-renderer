@@ -49,6 +49,10 @@ Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são 
 - **[Projetos](/app/projects/)** lista documentos e revisões salvos. Para converter com uma entrada anterior, abra a revisão e selecione **Converter novamente**.
 - Em **[Ambiente de renderização](/app/environment/)**, pesquise os pacotes LaTeX e as fontes disponíveis no servidor.
 
+## Baixar uma fonte {#source-downloads}
+
+Entre com a conta proprietária da fonte. Abra os detalhes da fonte no resultado de um trabalho avulso ou acesse `/app/sources/<sourceId>/` com um ID conhecido. A página mostra a disponibilidade e permite baixar o ZIP original ou um arquivo individual enquanto a fonte estiver retida e apta para download.
+
 ## Informações públicas e restritas {#公開される情報}
 
 - **Páginas com acesso autenticado.** Entre no aplicativo web (`/app/`) para consultar seus documentos e resultados no histórico ou nas páginas de resultados. A administração (`/admin/`) é exclusiva de administradores e proprietários. Consulte [Segurança da conta e dos documentos](/pt/docs/security/).

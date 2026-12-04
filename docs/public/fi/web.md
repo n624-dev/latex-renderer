@@ -49,6 +49,10 @@ Aluksi vain ensimmäisestä sivusta luodaan PNG-esikatselu. Muiden sivujen kuvat
 - **[Projektit](/app/projects/)** näyttää tallennetut asiakirjat ja versiot. Kun haluat muuntaa aiemman lähdeaineiston uudelleen, avaa versio ja valitse **Muunna uudelleen**.
 - **[Renderöintiympäristö](/app/environment/)** näyttää palvelimen LaTeX-paketit ja fontit, ja voit tehdä niistä hakuja.
 
+## Lataa syöte {#source-downloads}
+
+Kirjaudu syötteen omistajana. Avaa syötteen tiedot kertatyön tuloksesta tai siirry osoitteeseen `/app/sources/<sourceId>/`, jos tiedät tunnisteen. Sivulta näet, onko syöte saatavilla. Voit ladata alkuperäisen ZIPin tai yksittäisen tiedoston, kun syöte on säilytyksessä ja ladattavissa.
+
 ## Julkiset ja yksityiset tiedot {#公開される情報}
 
 - **Kirjautumista vaativat sivut.** Kirjaudu verkkosovellukseen (`/app/`) tarkastellaksesi asiakirjojasi ja muunnoksiasi historiassa tai tulossivuilla. Vain ylläpitäjät ja omistajat pääsevät hallinta-alueelle (`/admin/`). Katso [Tilien ja asiakirjojen tietoturva](/fi/docs/security/).

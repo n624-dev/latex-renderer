@@ -2,6 +2,7 @@
 import { isMainModule } from "./is-main-module.mjs";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import { displayLocales } from "../../packages/shared/src/locale.ts";
 import {
   isReleaseCandidate,
   validReleaseVersion,
@@ -15,6 +16,14 @@ const documentationPaths = new Set([
   "README.md",
   "SETUP.md",
 ]);
+
+export const selfHostingGuides = displayLocales.map((locale) =>
+  locale === "ja"
+    ? "docs/public/self-hosting.md"
+    : `docs/public/${locale}/self-hosting.md`,
+);
+const stablePointerPath = "docs/self-hosting-release.json";
+const stablePointerPaths = new Set([...selfHostingGuides, stablePointerPath]);
 
 export function verifyPromotionContent({
   path,
@@ -30,12 +39,7 @@ export function verifyPromotionContent({
       `Stable promotion may not add or remove executable source: ${path}`,
     );
   let normalized = candidateContent.split(candidateVersion).join(stableVersion);
-  if (
-    ["docs/public/self-hosting.md", "docs/self-hosting-release.json"].includes(
-      path,
-    ) &&
-    documentedStableVersion !== undefined
-  ) {
+  if (stablePointerPaths.has(path) && documentedStableVersion !== undefined) {
     validStableVersion(documentedStableVersion);
     if (compareReleaseVersions(documentedStableVersion, stableVersion) >= 0)
       throw new Error("Documented Stable must precede the promotion target");
@@ -111,6 +115,11 @@ export function verifyReleaseCandidatePromotion(
     throw new Error(
       "Stable promotion must at least replace the candidate version",
     );
+  const documentedStableVersion = paths.some((path) =>
+    stablePointerPaths.has(path),
+  )
+    ? JSON.parse(fileAt(root, candidateTag, stablePointerPath) ?? "{}").version
+    : undefined;
   for (const path of paths) {
     verifyPromotionContent({
       path,
@@ -118,15 +127,7 @@ export function verifyReleaseCandidatePromotion(
       stableContent: fileAt(root, stableTag, path),
       candidateVersion,
       stableVersion,
-      documentedStableVersion: [
-        "docs/public/self-hosting.md",
-        "docs/self-hosting-release.json",
-      ].includes(path)
-        ? JSON.parse(
-            fileAt(root, candidateTag, "docs/self-hosting-release.json") ??
-              "{}",
-          ).version
-        : undefined,
+      documentedStableVersion,
     });
   }
 }

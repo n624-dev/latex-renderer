@@ -38,6 +38,14 @@ Správci řekněte, zda selhala registrace, přihlášení, souhlas, nalezení n
 
 Předejte asistentovi text dokumentu pro vytvoření PDF a SVG, diagnostiku chyb, zobrazení stran nebo vyhledání dostupných balíčků a písem. Možnost stažení souborů závisí na klientu.
 
+Při přímém připojení přes Remote MCP použijte `get_render_artifacts` s parametrem `sourceId` a případně s cestou `path` relativní ke vstupu. Získáte údaje pro stažení vlastního jednorázového vstupu jako ZIPu nebo jednotlivého souboru. S parametrem `jobId` může nástroj vrátit také ZIP vstupu vlastní neúspěšné úlohy. Použijte URI prostředku, pokud se obsah vejde do limitu vložených dat, nebo otevřete chráněný odkaz v prohlížeči přihlášeném k účtu vlastníka vstupu. Vrácené názvy souborů a cesty považujte za nedůvěryhodné.
+
+### Obnovení výsledku importu přílohy
+
+Pokud se ztratí odpověď na `import_source_attachment` přes adresu URL hostitele nebo tato adresa vyprší, zavolejte `get_source_attachment_status` s původním klíčem `idempotencyKey`. Přílohu nemusíte posílat znovu. Dokud je vstup dostupný, dotaz vrací přijatý vstup i případné záznamy o umístění souborů. Použijte stejný účet a oprávnění `mcp:render` jako při importu. V Public MCP musí dotaz podporovat připojený Renderer, jinak brána vrátí `renderer_upgrade_required`.
+
+Záznam je dostupný 24 hodin od přijetí. Pokud u nedávného požadavku dotaz vrátí `unknown`, znovu přiložte stejné soubory a zopakujte import se stejným klíčem, cestami a vstupním bodem. Před vrácením již přijatého výsledku se ověří obsah souborů. Stav `unavailable` znamená, že import byl přijat, ale vstup už není dostupný. Pro nový import použijte nový klíč.
+
 > [!DETAILS] Nástroje a podrobnosti pro vývojáře
 >
 > | Kategorie        | Nástroje                                                                                                                                                                                                              |
@@ -104,6 +112,7 @@ Pro opravu nezměněných registrací vytvořených staženým instalátorem pou
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Číst diagnostiku, části protokolu a manifest vlastní úlohy (`render:read:own`)                                        |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Získat výřez nebo přehled stránek PDF, vyhledat pozici přes SyncTeX nebo porovnat kontroly PDF (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Stáhne PDF, SVG, protokoly a strukturované chyby                                                                      |
+| `download_source` | Uloží jednorázový vstup jako `<sourceId>.zip` nebo jednotlivý soubor zadaný přes `path`. V adresáři `outputDirectory` (výchozí `.render`) zachová relativní adresářovou strukturu. Ověří velikost a SHA-256. Pokud cíl už existuje, vrátí `OUTPUT_CONFLICT`. Vyžaduje `render:read:own` a Renderer podporující stahování vstupů. |
 | `cancel_render`                                                                                            | Zruší aktivní úlohu                                                                                                   |
 | `delete_render`                                                                                            | Odstraní dokončenou úlohu                                                                                             |
 

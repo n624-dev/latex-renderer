@@ -109,6 +109,45 @@ it("reserves matching Sources and replays overlapping ticket requests", async ()
   expect(database.sources.list()).toHaveLength(3);
 });
 
+it.each(["http", "web"] as const)(
+  "returns 410 for expired and 404 for deleted or missing Sources on %s ticket replay",
+  async (surface) => {
+    const { database, send } = await setup();
+    const reservation = await send(surface);
+    expect(reservation.status).toBe(201);
+    const { sourceId } = (await reservation.json()) as { sourceId: string };
+    const setStatus = database.raw.prepare(
+      "UPDATE sources SET status=?,expires_at='2000-01-01T00:00:00.000Z' WHERE id=?",
+    );
+
+    for (const status of ["ready", "expired"]) {
+      expect(setStatus.run(status, sourceId).changes).toBe(1);
+      const replay = await send(surface);
+      expect(replay.status).toBe(410);
+      await expect(replay.json()).resolves.toMatchObject({
+        error: { code: "IDEMPOTENT_RESOURCE_GONE" },
+      });
+    }
+
+    expect(setStatus.run("deleted", sourceId).changes).toBe(1);
+    const deleted = await send(surface);
+    expect(deleted.status).toBe(404);
+    await expect(deleted.json()).resolves.toMatchObject({
+      error: { code: "SOURCE_NOT_FOUND" },
+    });
+
+    database.raw
+      .prepare("DELETE FROM source_upload_nonces WHERE source_id=?")
+      .run(sourceId);
+    database.raw.prepare("DELETE FROM sources WHERE id=?").run(sourceId);
+    const missing = await send(surface);
+    expect(missing.status).toBe(404);
+    await expect(missing.json()).resolves.toMatchObject({
+      error: { code: "SOURCE_NOT_FOUND" },
+    });
+  },
+);
+
 it("shares the last reservation bytes with in-flight HTTP API and Web requests", async () => {
   const { database, tickets, send, beginRemote, peer } = await setup({
     maxUserStorageBytes: input.size,

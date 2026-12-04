@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get` en `jobs`** accepteren `--cursor` om de volgende pagina op te halen.
 - **`delete`** verbergt het project in de lijst. Bestaande taken worden niet onmiddellijk verwijderd.
 
+### Definitieve projectversie {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Definitieve projectversie](/nl/docs/projects/#project-final-version)
+
 ## Taken beheren {#ジョブ操作}
 
 ```sh

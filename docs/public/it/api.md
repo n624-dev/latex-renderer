@@ -40,6 +40,8 @@ Invia tutte le credenziali nell’intestazione HTTP `Authorization: Bearer <TOKE
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Prenotare un input o riutilizzare uno ZIP dello stesso utente |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Caricare e verificare lo ZIP di input |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Scarica lo ZIP originale di una sorgente per un rendering singolo |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Scarica i byte originali di un file indicato con `path` |
 | `POST` | `/api/v1/render-tickets` | Creare un processo da un input, riprovare gli SVG o prenotare un caricamento per un solo processo |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Riemettere un `jobTicket` per un proprio processo |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Caricare direttamente lo ZIP nel flusso precedente a processo singolo |
@@ -60,6 +62,16 @@ Invia tutte le credenziali nell’intestazione HTTP `Authorization: Bearer <TOKE
 > - **Restrizioni di manutenzione**
 >   - `reject-new-jobs` permette di consultare, rinominare ed eliminare progetti, salvare revisioni e preparare input. I nuovi processi vengono rifiutati.
 >   - `read-only` e `lockdown` rifiutano modifiche ai progetti, prenotazioni, caricamenti, revisioni e riferimenti agli input. I caricamenti già prenotati ricontrollano la modalità prima della pubblicazione e non si completano se la nuova modalità lo vieta.
+
+## Scaricare una sorgente per un rendering singolo {#単発sourceのダウンロード}
+
+Usa una chiave API di rendering con l’ambito `render:read:own` e l’ID della sorgente indicato nella prenotazione, nello stato del lavoro o nel risultato di `create_source` (`source.id`) su una connessione Remote MCP diretta. Puoi scaricare una sorgente pronta di tua proprietà, idonea al download per un rendering singolo, finché è conservata. Puoi farlo anche senza un lavoro o dopo un lavoro non riuscito. L’idoneità viene registrata alla creazione. Per le sorgenti create modificando o salvando un progetto, usa le API dei progetti.
+
+`create_source` riutilizza prima una sorgente corrispondente che si può scaricare. Se l’unica corrispondenza è una vecchia sorgente di origine sconosciuta, lo strumento ne salva una copia scaricabile, se lo consente la quota di archiviazione. Altrimenti restituisce la vecchia sorgente con il campo facoltativo `source.downloadUnavailableReason` impostato su `"legacy_origin"`. L’ID funziona ancora per il rendering, mentre entrambi gli endpoint di download restituiscono `404 SOURCE_NOT_FOUND`.
+
+Per scaricare un file, applica la codifica URL al suo percorso relativo completo nello ZIP e passalo come parametro `path`. Mantieni la grafia originale, comprese maiuscole e minuscole. Entrambi gli endpoint restituiscono un allegato con SHA-256 in `Content-Digest`, l’hash SHA-256 esadecimale tra virgolette in `ETag` e la dimensione in byte in `X-Source-Download-Size`. Puoi caricare di nuovo lo ZIP.
+
+`404` indica una sorgente sconosciuta o inaccessibile, oppure un file mancante. `409 SOURCE_NOT_READY` indica che il caricamento è ancora in corso. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` e `SOURCE_ARCHIVE_UNAVAILABLE` (archivio mancante o verifica di integrità fallita). `429 SOURCE_DOWNLOAD_LIMIT` indica che il proprietario o il servizio ha raggiunto il limite di download simultanei. Riprova dopo la fine di un trasferimento.
 
 ## Creare un processo {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Invia lo ZIP all’`uploadUrl` restituito (`/api/v1/jobs/{jobId}/source`) usando
 
 > [!DETAILS] Conservazione degli input e Idempotency-Key
 >
-> - **Input orfani e riferimenti.** Un input pronto senza revisioni attive o processi che lo referenzino viene rimosso per impostazione predefinita dopo 1 ora. Sono inclusi anche i processi terminati, tranne `deleted` e `expired`. L’amministratore può regolare `source_orphan_retention_minutes` tra 5 minuti e 24 ore. Un input con un riferimento valido rimane disponibile e riutilizzabile oltre il termine previsto per gli orfani. Se il termine è già trascorso alla scomparsa dell’ultimo riferimento, l’input diventa inaccessibile e può essere rimosso. Un riferimento non rende nuovamente pronto un input caricato solo in parte o in eliminazione.
-> - **Significato di `expiresAt`.** Prima del caricamento indica la scadenza della prenotazione incompleta (10 minuti). Quando l’input è pronto, indica quando scadrebbe senza riferimenti. Il comportamento è uguale nel web, nell’API HTTP e in MCP. Un `sourceRef` MCP dura al massimo 15 minuti e non prolunga la conservazione dell’input.
+> - **Input orfani e riferimenti.** Si applica la scadenza più lontana tra quella originale (1 ora per impostazione predefinita, regolabile da 5 minuti a 24 ore con `source_orphan_retention_minutes`) e l’eventuale scadenza di conservazione legata al rendering. All’accettazione di un processo singolo viene registrato il periodo di conservazione dell’input (7 giorni per impostazione predefinita). Un processo singolo successivo può prolungare la scadenza di un input condiviso. Revisioni salvate, input delle bozze e processi meno recenti senza un criterio di conservazione dell’input possono mantenerlo riutilizzabile oltre la scadenza. Se il termine è già trascorso quando viene meno l’ultimo riferimento di questo tipo, l’input diventa inaccessibile e può essere rimosso. Un riferimento non rende nuovamente pronto un input in fase di caricamento o di eliminazione.
+> - **Significato di `expiresAt`.** Se `uploadRequired` è `true`, il ticket dell’input indica la scadenza della prenotazione per il caricamento (10 minuti). Per un input pronto, indica la scadenza effettiva descritta sopra. I metadati di download della [pagina dell’input nell’app web](/it/docs/web/#source-downloads) usano la stessa scadenza. In questi metadati, `expiresAt` vale `null` quando i riferimenti consentono di riutilizzare l’input o il download non è disponibile. Un `sourceRef` MCP dura al massimo 15 minuti e non prolunga la conservazione.
+> - La possibilità di scaricare una sorgente singola dipende da come è stata creata. Sono idonee anche le sorgenti precedenti di cui è stata accertata l’origine singola. Una vecchia sorgente di origine sconosciuta può ancora essere utilizzabile per il rendering. Usa gli endpoint di download dei progetti per gli input delle revisioni.
 > - **Gestione di `Idempotency-Key`.** Quando si riutilizza uno ZIP identico, la chiave viene registrata per 24 ore dall’accettazione. Le ritrasmissioni non prolungano la durata. Entro il termine, contenuti diversi restituiscono `409`, un input originale scaduto restituisce `410`, uno eliminato restituisce `404` e un caricamento in corso restituisce `409`. Dopo 24 ore puoi riutilizzare la chiave senza attendere la pulizia periodica. Questo non ripristina l’input originale.
 
 ### PDF disponibile in anticipo e nuovi tentativi SVG {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Annullato | Creare un nuovo processo se occorre |
 | `deleting` / `deleted` / `expired` | In eliminazione, eliminato o scaduto | Creare un nuovo processo se occorre |
 
-**Conservazione e protezione dei download in corso**
+### Conservazione e protezione dei download in corso {#render-retention}
+
 I risultati dei nuovi processi scadono per impostazione predefinita dopo 7 giorni per i rendering singoli e dopo 30 giorni per i rendering delle revisioni di progetto. Il termine decorre dalla pubblicazione del PDF oppure dal completamento o dall’ultimo aggiornamento del processo. Dopo la scadenza, non si possono iniziare download anche se restano file in attesa di pulizia. La regola vale per web, API, renderer e Remote MCP. Download, recuperi di ZIP e letture MCP iniziati in tempo rinnovano la protezione dall’eliminazione solo durante il trasferimento dei dati. La protezione viene rilasciata al termine o alla disconnessione. In caso di interruzione anomala scade 5 minuti dopo l’ultimo rinnovo. Se il rinnovo fallisce, il trasferimento viene interrotto senza riattivare file scaduti.
+
+Ogni nuovo lavoro registra le impostazioni di conservazione all’ammissione. Le modifiche si applicano ai nuovi lavori. La [versione finale di un progetto](/it/docs/projects/#project-final-version) conserva senza scadenza il PDF selezionato e gli SVG pubblicati. Rimuovere o sostituire la selezione ripristina la scadenza originale del lavoro precedente, che potrebbe essere già passata. Vedi le [impostazioni di conservazione dell’amministrazione](/it/docs/server-setup/#render-retention-controls).
 
 ## Errori comuni {#共通エラー}
 

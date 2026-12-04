@@ -70,6 +70,10 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 
 출력은 JSON입니다. 종료 코드는 성공 0, 잘못된 입력 또는 승인 2, 인증 또는 권한 문제 3, 작업 실패 4, 복구 필요 5입니다. 중단된 경우 `server config status`를 확인하고 필요하면 `server config recover`를 실행하세요. 인증 방식을 바꾸기 전에 `server auth prepare-owner`로 소유자를 준비합니다. 비밀 값은 표준 입력 또는 비공개 파일로 전달하세요. [초기 설치, 비공개 입력 및 JSON 명세](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
+### 결과물과 소스 보관 {#render-retention-controls}
+
+[관리자 화면의 시스템](/admin/system/)에서 현재 설정과 변경 영향을 확인하거나 `n624-latex admin system config preview <key> [value]`를 사용합니다. 일회성 결과물, 프로젝트 결과물, 일회성 소스의 보관 기간을 각각 설정할 수 있습니다. 새 작업은 접수 시 설정값을 기록합니다. 초안 미리보기도 접수 시 보관 설정을 기록합니다. 관리자 화면의 변경 미리보기에서 기존 초안 미리보기와 작업 기록을 포함해 변경되는 기존 항목은 0개로 표시됩니다. 보관 값이 기록되지 않은 이전 항목을 정리할 때는 호스트의 기본값을 사용합니다. [결과 보관 기한과 전송 중 보호](/ko/docs/api/#render-retention)를 참조하세요.
+
 ### 이전 버전과 수동 배포 {#旧版-手動配置の場合}
 
 > [!DETAILS] server-setup.mjs 직접 실행

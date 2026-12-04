@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import { artifactStoragePath } from "../../packages/database/dist/repositories/artifacts.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
-import { artifactAvailabilityParameters, artifactExpirySql } from "../../packages/database/dist/artifact-availability.js";
+import { artifactAvailabilityParameters, artifactExpirySql, jobIsFinalSql } from "../../packages/database/dist/artifact-availability.js";
 import {
   auxiliaryCleanupEligibleSql,
   cleanupTerminalJobStatuses as terminalStatuses,
@@ -16,7 +16,8 @@ import {
   sourceCleanupEligibleAtSql,
   sourceCleanupEligibleSql,
 } from "../../packages/database/dist/cleanup-backlog.js";
-import { sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
+import { sourceExpirySql, sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
+import { StorageFileMismatchError, verifyStorageFile } from "../../packages/database/dist/storage-file.js";
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources, withBackupJobProtection } from "./backup-source-protection.mjs";
@@ -90,7 +91,7 @@ db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
   jobs.auxiliary_retention_hours,jobs.log_retention_hours,
   jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
   jobs.draft_preview_max_retained_bytes_per_project,jobs.draft_retention_policy_revision,
-  jobs.was_project_final,sources.render_retained_until,project_final_versions.job_id
+  jobs.was_project_final,sources.render_retained_until,sources.deletion_origin,project_final_versions.job_id
   FROM jobs,sources,project_final_versions LIMIT 0`);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
@@ -242,7 +243,7 @@ const eligibleDraftPreviewsSql = `
           COALESCE((SELECT SUM(w.bytes) FROM draft_work_cache w WHERE w.job_id=j.id),0) AS bytes
       FROM job_draft_inputs d JOIN jobs j ON j.id=d.job_id JOIN projects p ON p.id=d.project_id
       WHERE j.status IN (${terminalStatuses}) AND j.deletion_status='retained'
-        AND j.lease_owner IS NULL
+        AND j.lease_owner IS NULL AND NOT ${jobIsFinalSql}
     ), ranked AS (
       SELECT *,
         ROW_NUMBER() OVER (
@@ -336,12 +337,12 @@ for await (const record of cleanupCandidates(selectJobs)) {
     continue;
   }
   try {
-    const sourceStorage = db
+    const jobSource = db
       .prepare(
-        `SELECT s.storage_key FROM jobs j LEFT JOIN sources s ON s.id=j.source_id WHERE j.id=?`,
+        "SELECT 1 FROM sources WHERE storage_key=? AND status!='deleted'",
       )
-      .get(id)?.storage_key;
-    if (sourceStorage === `jobs/${id}/input/source.zip`) {
+      .get(`jobs/${id}/input/source.zip`);
+    if (jobSource) {
       for (const child of [
         "output",
         "outputs",
@@ -359,7 +360,6 @@ for await (const record of cleanupCandidates(selectJobs)) {
     db.exec("BEGIN IMMEDIATE");
     db.prepare("DELETE FROM artifacts WHERE job_id=?").run(id);
     deleteDraftCacheAccounting.run(id);
-    const source = db.prepare("SELECT source_id FROM jobs WHERE id=?").get(id);
     const deleted = db
       .prepare(
         `UPDATE jobs SET status='deleted',deletion_status='deleted',deletion_error=NULL,
@@ -369,11 +369,6 @@ for await (const record of cleanupCandidates(selectJobs)) {
       .run(now, now, id);
     if (deleted.changes !== 1)
       throw new Error("Job deletion ownership changed concurrently");
-    if (source?.source_id)
-      db.prepare(
-        `UPDATE sources SET expires_at=?,updated_at=? WHERE id=? AND status='ready' AND render_retained_until IS NULL
-      AND ${sourceReferenceCountSql("sources")}=0`,
-      ).run(now, now, String(source.source_id));
     db.exec("COMMIT");
     artifactsDeleted += 1;
     jobCleanupMadeProgress = true;
@@ -443,11 +438,60 @@ for await (const { id } of cleanupCandidates(() =>
   }
 }
 
+// Only a recorded automatic claim can be reversed before the deadline.
+const prematureSourceDeletionSql = `s.deletion_origin='automatic'
+  AND (s.status='deleting'
+    OR (s.status='expired' AND s.deletion_status IN ('pending','deleting','retry')))
+  AND ${sourceExpirySql("s")}>:now
+  AND (s.deletion_next_attempt_at IS NULL OR s.deletion_next_attempt_at<=:now)`;
+const selectSourceRecoveryBatch = db.prepare(
+  `SELECT s.id,s.storage_key,s.size,s.sha256,s.uploaded_at,s.updated_at,
+     s.deletion_attempts,s.deletion_error,s.deletion_next_attempt_at,${sourceExpirySql("s")} AS deadline
+   FROM sources s WHERE ${prematureSourceDeletionSql} ORDER BY s.updated_at,s.id LIMIT ?`,
+);
+const finishSourceRecovery = db.prepare(
+  `UPDATE sources AS s SET
+     status=CASE :state WHEN 'valid' THEN 'ready' WHEN 'invalid' THEN 'expired' ELSE status END,
+     deletion_status=CASE :state WHEN 'valid' THEN 'retained' WHEN 'invalid' THEN 'retry' ELSE deletion_status END,
+     deletion_origin=CASE WHEN :state='valid' THEN NULL ELSE deletion_origin END,
+     deletion_attempts=CASE WHEN :state='retry' THEN deletion_attempts ELSE 0 END,
+     deletion_error=:error,updated_at=:now,
+     deletion_next_attempt_at=CASE WHEN :state='invalid' THEN ${sourceExpirySql("s")} ELSE :nextAttempt END
+   WHERE ${prematureSourceDeletionSql} AND id=:id AND storage_key=:storage_key
+     AND size=:size AND sha256=:sha256 AND uploaded_at IS :uploaded_at AND updated_at=:updated_at
+     AND deletion_attempts=:deletion_attempts`,
+);
+let sourceRecoveryMadeProgress = false;
+for await (const source of cleanupCandidates(() =>
+  selectSourceRecoveryBatch.all({ now: new Date().toISOString() }, cleanupBatchSize),
+)) {
+  const { deadline, deletion_error, deletion_next_attempt_at, ...snapshot } = source;
+  const verification = await inspectSourceArchive(source);
+  const { state, error } = verification.state === "valid" && source.uploaded_at === null
+    ? { state: "retry", error: "Source upload was incomplete" }
+    : verification;
+  try {
+    const checkedAt = Date.now();
+    const result = finishSourceRecovery.run({
+      ...snapshot, now: new Date(checkedAt).toISOString(), state, error,
+      nextAttempt: state === "retry"
+        ? sourceVerificationRetryAt(deletion_error, deletion_next_attempt_at, snapshot.updated_at,
+          checkedAt, Date.parse(deadline))
+        : null,
+    });
+    if (result.changes === 1) sourceRecoveryMadeProgress = true;
+  } catch (failure) {
+    recordFailure("source-recovery", source.id, failure);
+  }
+  if (error !== null) recordFailure("source-archive-verification", source.id, error);
+}
+
 let sourcesProcessed = 0;
 let sourcesDeleted = 0;
+let sourceCleanupMadeProgress = false;
 const unprotectedSourceSql = `${sourceCleanupEligibleSql}
   AND s.id NOT IN (SELECT value FROM json_each(:protectedIds))`;
-const claimSources = db.prepare(
+const selectSourceBatch = db.prepare(
   `WITH eligible AS (
      SELECT s.id, s.owner_user_id, s.deletion_status='deleting' AS interrupted,
        ${sourceCleanupEligibleAtSql} AS eligible_at
@@ -459,20 +503,41 @@ const claimSources = db.prepare(
        ) AS owner_position
      FROM eligible
    )
-   UPDATE sources SET status='deleting',deletion_status='deleting',
+   SELECT s.id,s.storage_key,s.deletion_attempts,s.deletion_origin
+   FROM ranked JOIN sources s ON s.id=ranked.id
+   ORDER BY owner_position,eligible_at,s.id LIMIT :batchSize`,
+);
+const claimSources = db.prepare(
+  `UPDATE sources SET status='deleting',deletion_status='deleting',
+     deletion_origin=COALESCE(deletion_origin,'automatic'),
      deletion_attempts=deletion_attempts+1,deletion_error=NULL,
      deletion_next_attempt_at=NULL,updated_at=:now
-   WHERE id IN (
-     SELECT id FROM ranked ORDER BY owner_position,eligible_at,id LIMIT :batchSize
-   ) RETURNING id,storage_key`,
+   WHERE id IN (SELECT value FROM json_each(:ids)) RETURNING id`,
 );
-for await (const record of cleanupCandidates(claimSourceBatch)) {
+const claimedSourceSql = `id=:id AND status='deleting' AND deletion_status='deleting'
+  AND deletion_attempts=:claimAttempt AND updated_at=:claimedAt`;
+const recordSourceDeletionFailure = db.prepare(
+  `UPDATE sources SET status='expired',deletion_status=:deletionStatus,deletion_origin=:origin,
+     deletion_attempts=:attempts,deletion_error=:error,deletion_next_attempt_at=:nextAttempt,updated_at=:now
+   WHERE ${claimedSourceSql}`,
+);
+const finishSourceDeletion = db.prepare(
+  `UPDATE sources SET status='deleted',deletion_status='deleted',deletion_error=NULL,
+     deletion_next_attempt_at=NULL,deleted_at=:now,updated_at=:now
+   WHERE ${claimedSourceSql} AND ${sourceReferenceCountSql("sources")}=0`,
+);
+for await (const source of cleanupCandidates(claimSourceBatch)) {
   sourcesProcessed += 1;
-  const id = String(record.id),
-    storageKey = String(record.storage_key);
+  const { id, storage_key: storageKey, deletion_attempts: attempts, claimedAt } = source;
+  const claim = { id, claimedAt, claimAttempt: attempts + 1 };
   try {
-    if (isAbsolute(storageKey) || storageKey.split("/").includes(".."))
-      throw new Error("Unsafe source storage key");
+    assertSafeSourceStorageKey(storageKey);
+    // Fence ownership and references across removal. The status is visible
+    // to other connections only after the file has been removed.
+    db.exec("BEGIN IMMEDIATE");
+    const deleted = finishSourceDeletion.run({ ...claim, now: new Date().toISOString() });
+    if (deleted.changes !== 1)
+      throw new Error("Source deletion ownership changed concurrently");
     if (storageKey === `sources/${id}/source.zip`) {
       const directory = join(storageRoot, "sources", id);
       await rm(directory, {
@@ -481,32 +546,20 @@ for await (const record of cleanupCandidates(claimSourceBatch)) {
       });
       await syncRemovedAncestors(directory, storageRoot);
     } else await rm(join(storageRoot, storageKey), { force: true });
-    const deleted = db
-      .prepare(
-        `UPDATE sources SET status='deleted',deletion_status='deleted',deletion_error=NULL,
-       deletion_next_attempt_at=NULL,deleted_at=?,updated_at=?
-       WHERE id=? AND status='deleting' AND deletion_status='deleting'
-       AND ${sourceReferenceCountSql("sources")}=0`,
-      )
-      .run(now, now, id);
-    if (deleted.changes !== 1)
-      throw new Error("Source deletion ownership changed concurrently");
+    db.exec("COMMIT");
     sourcesDeleted += 1;
+    sourceCleanupMadeProgress = true;
   } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
     try {
-      const attempt = cleanupAttempt("sources", id),
-        retry = attempt < maxCleanupAttempts;
-      db.prepare(
-        `UPDATE sources SET status='expired',deletion_status=?,deletion_error=?,
-           deletion_next_attempt_at=?,updated_at=?
-           WHERE id=? AND status='deleting' AND deletion_status='deleting'`,
-      ).run(
-        retry ? "retry" : "failed",
-        errorMessage(error),
-        retry ? nextRetry(attempt) : null,
-        now,
-        id,
-      );
+      const retry = claim.claimAttempt < maxCleanupAttempts;
+      const result = recordSourceDeletionFailure.run({
+        ...claim, deletionStatus: retry ? "retry" : "failed",
+        origin: source.deletion_origin ?? "automatic", attempts: claim.claimAttempt,
+        error: errorMessage(error), nextAttempt: retry ? nextRetry(claim.claimAttempt) : null,
+        now: new Date().toISOString(),
+      });
+      if (result.changes === 1) sourceCleanupMadeProgress = true;
     } catch (recordError) {
       recordFailure("source-failure-record", id, recordError);
     }
@@ -658,21 +711,26 @@ if (jobCleanupMadeProgress) {
 }
 // Recheck with backup coordination so a backup-only backlog cannot keep
 // restarting cleanup. An unproductive pass falls back to the hourly timer.
-if (sourcesDeleted > 0) {
+if (sourceCleanupMadeProgress || sourceRecoveryMadeProgress) {
   try {
-    const pending = await claimUnprotectedSources(
-      process.env.BACKUP_SOURCE_COORDINATION_DIR,
-      (protectedIds) =>
-        db
-          .prepare(
-            `SELECT 1 FROM sources s WHERE ${unprotectedSourceSql} LIMIT 1`,
-          )
-          .all({
-            now: new Date(Date.now()).toISOString(),
-            protectedIds: JSON.stringify(protectedIds),
-          }),
-    );
-    sourceCleanupFollowUp = pending.length > 0;
+    const checkedAt = new Date().toISOString();
+    sourceCleanupFollowUp = sourceRecoveryMadeProgress &&
+      selectSourceRecoveryBatch.get({ now: checkedAt }, 1) !== undefined;
+    if (sourceCleanupMadeProgress && !sourceCleanupFollowUp) {
+      const pending = await claimUnprotectedSources(
+        process.env.BACKUP_SOURCE_COORDINATION_DIR,
+        (protectedIds) =>
+          db
+            .prepare(
+              `SELECT 1 FROM sources s WHERE ${unprotectedSourceSql} LIMIT 1`,
+            )
+            .all({
+              now: checkedAt,
+              protectedIds: JSON.stringify(protectedIds),
+            }),
+      );
+      sourceCleanupFollowUp = pending.length > 0;
+    }
   } catch (error) {
     recordFailure("source-follow-up", "source-backlog", error);
   }
@@ -752,18 +810,51 @@ async function* cleanupCandidates(loadBatch) {
 async function claimSourceBatch() {
   try {
     return await claimUnprotectedSources(
-      process.env.BACKUP_SOURCE_COORDINATION_DIR,
-      (protectedIds) =>
-        claimSources.all({
-          now,
-          protectedIds: JSON.stringify(protectedIds),
-          batchSize: cleanupBatchSize,
-        }),
+      coordination,
+      (protectedIds) => {
+        db.exec("BEGIN IMMEDIATE");
+        const claimedAt = new Date().toISOString();
+        const batch = selectSourceBatch.all({
+          now: claimedAt, protectedIds: JSON.stringify(protectedIds), batchSize: cleanupBatchSize,
+        });
+        const claimed = new Set(claimSources.all({
+          now: claimedAt, ids: JSON.stringify(batch.map(({ id }) => id)),
+        }).map(({ id }) => id));
+        db.exec("COMMIT");
+        return batch.filter(({ id }) => claimed.has(id)).map((source) => ({ ...source, claimedAt }));
+      },
     );
   } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
     recordFailure("source-claim", "bounded-batch", error);
     return [];
   }
+}
+
+async function inspectSourceArchive(source) {
+  try {
+    assertSafeSourceStorageKey(source.storage_key);
+    await verifyStorageFile(resolve(storageRoot), source.storage_key, source, "Source archive");
+    return { state: "valid", error: null };
+  } catch (error) {
+    const invalid = error instanceof StorageFileMismatchError || error?.code === "ENOENT";
+    return { state: invalid ? "invalid" : "retry", error: errorMessage(error) };
+  }
+}
+
+function assertSafeSourceStorageKey(storageKey) {
+  if (isAbsolute(storageKey) || storageKey.split("/").includes(".."))
+    throw new Error("Unsafe source storage key");
+}
+
+function sourceVerificationRetryAt(previousError, previousRetryAt, previousCheckAt, checkedAt, deadline) {
+  // Reuse the previous scheduled delay so verification failures do not spend
+  // the retry budget for file removal.
+  const previousDelay = previousError && previousRetryAt
+    ? Date.parse(previousRetryAt) - Date.parse(previousCheckAt)
+    : 0;
+  const delay = Math.min(15 * 60_000, Math.max(5 * 60_000, 2 * previousDelay));
+  return new Date(Math.min(checkedAt + delay, deadline)).toISOString();
 }
 
 function cleanupAttempt(table, id) {

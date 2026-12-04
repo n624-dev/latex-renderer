@@ -180,6 +180,17 @@ n624-latex projects delete <projectId> --yes
 - **`list` / `get` / `jobs`**：`--cursor` で続きのページを取得できます。
 - **`delete`**：プロジェクト一覧の記録を非表示にする操作であり、既存のジョブを直ちに完全削除するものではありません。
 
+### Project の最終版 {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[Project の最終版](/docs/projects/#project-final-version)
+
 ## ジョブ操作
 
 ```sh

@@ -40,6 +40,8 @@ OpenAPI-Definitionen beschreiben [Reservierungen und Auftragserstellung (gateway
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Quellen reservieren oder ein ZIP desselben Benutzers wiederverwenden |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Eingabe-ZIP hochladen und prüfen |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Original-ZIP einer Quelle für ein einmaliges Rendering herunterladen |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Eine Datei über `path` in ihren Originalbytes herunterladen |
 | `POST` | `/api/v1/render-tickets` | Auftrag aus Quellen erstellen, SVG wiederholen oder Upload für einen einzelnen Auftrag reservieren |
 | `POST` | `/api/v1/job-tickets/{jobId}` | `jobTicket` für einen eigenen Auftrag neu ausstellen |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | ZIP im früheren Einzelauftragsablauf direkt hochladen |
@@ -60,6 +62,16 @@ OpenAPI-Definitionen beschreiben [Reservierungen und Auftragserstellung (gateway
 > - **Einschränkungen bei Wartung**
 >   - `reject-new-jobs` erlaubt das Anzeigen, Umbenennen und Entfernen von Projekten, das Speichern von Revisionen und das Vorbereiten von Quellen. Neue Aufträge werden abgewiesen.
 >   - `read-only` und `lockdown` lehnen Projektänderungen sowie Reservierungen, Uploads, Revisionen und Referenzen von Quellen ab. Bereits reservierte Uploads prüfen den Modus vor Veröffentlichung erneut und werden nicht abgeschlossen, wenn der neue Modus dies verbietet.
+
+## Quelle für ein einmaliges Rendering herunterladen {#単発sourceのダウンロード}
+
+Verwenden Sie einen Rendering-API-Schlüssel mit `render:read:own` und die Quellen-ID aus der Reservierung, dem Auftragsstatus oder dem Ergebnis von `create_source` (`source.id`) bei direktem Remote MCP. Eine fertige eigene Quelle, die für ein einmaliges Rendering angelegt wurde, lässt sich herunterladen, solange sie aufbewahrt wird, auch ohne Auftrag oder nach einem fehlgeschlagenen Auftrag. Der Server speichert die Downloadberechtigung beim Anlegen. Quellen aus Projektänderungen oder Speichervorgängen laden Sie über die Projekt-API herunter.
+
+`create_source` verwendet zuerst eine passende Quelle, die heruntergeladen werden kann. Gibt es nur eine ältere Quelle unbekannter Herkunft, speichert das Werkzeug eine herunterladbare Kopie, sofern das Speicherkontingent reicht. Andernfalls gibt es die alte Quelle mit dem optionalen Feld `source.downloadUnavailableReason` und dem Wert `"legacy_origin"` zurück. Die ID bleibt zum Rendern verwendbar. Beide Download-Routen geben für sie `404 SOURCE_NOT_FOUND` zurück.
+
+Für eine einzelne Datei kodieren Sie den vollständigen relativen ZIP-Pfad als URL-Parameter `path`. Behalten Sie die ursprüngliche Schreibweise und Groß- und Kleinschreibung bei. Beide Routen liefern einen Anhang mit SHA-256 in `Content-Digest`, einem hexadezimalen SHA-256-Wert in Anführungszeichen als `ETag` und `X-Source-Download-Size` in Byte. Sie können das ZIP erneut hochladen.
+
+`404` steht für unbekannte oder nicht zugängliche Quellen und fehlende Dateien. `409 SOURCE_NOT_READY` bedeutet, dass der Upload noch läuft. `410` unterscheidet `SOURCE_EXPIRED`, `SOURCE_DELETED` und `SOURCE_ARCHIVE_UNAVAILABLE` (Archiv fehlt oder Integritätsprüfung fehlgeschlagen). `429 SOURCE_DOWNLOAD_LIMIT` meldet, dass der Eigentümer oder der Dienst zu viele laufende Downloads hat. Versuchen Sie es nach Abschluss einer Übertragung erneut.
 
 ## Auftrag erstellen {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Senden Sie das ZIP an die zurückgegebene `uploadUrl` (`/api/v1/jobs/{jobId}/sou
 
 > [!DETAILS] Quellenaufbewahrung und Idempotency-Key
 >
-> - **Verwaiste Quellen und Referenzen.** Vorbereitete Quellen ohne Verweis durch eine aktive Revision oder einen Auftrag werden standardmäßig nach 1 Stunde bereinigt. Abgeschlossene Aufträge zählen ebenfalls, außer `deleted` und `expired`. Die Administration kann `source_orphan_retention_minutes` zwischen 5 Minuten und 24 Stunden einstellen. Gültig referenzierte Quellen werden über die Frist für verwaiste Quellen hinaus aufbewahrt und bleiben nutzbar. Ist die Frist beim Wegfall der letzten Referenz bereits abgelaufen, werden die Quellen unzugänglich und können bereinigt werden. Eine Referenz macht nur teilweise hochgeladene oder in Löschung befindliche Quellen nicht wieder bereit.
-> - **Bedeutung von `expiresAt`.** Vor dem Upload ist dies der Ablaufzeitpunkt der unvollständigen Reservierung (10 Minuten). Bei fertigen Quellen gibt der Wert den Ablaufzeitpunkt ohne Referenzen an. Das gilt für Web, HTTP-API und MCP. Ein `sourceRef` von MCP ist höchstens 15 Minuten gültig und verlängert die Aufbewahrung der Quellen nicht.
+> - **Verwaiste Quellen und Referenzen.** Maßgeblich ist der spätere Zeitpunkt aus der ursprünglichen Frist (standardmäßig 1 Stunde, über `source_orphan_retention_minutes` auf 5 Minuten bis 24 Stunden einstellbar) und einer etwaigen renderbedingten Aufbewahrungsfrist. Bei der Annahme eines einmaligen Auftrags wird die Aufbewahrungsdauer der Quelle gespeichert (standardmäßig 7 Tage). Ein späterer einmaliger Auftrag kann die Frist für eine gemeinsam genutzte Quelle verlängern. Gespeicherte Revisionen, Entwurfseingaben und ältere Aufträge ohne eigene Quellenaufbewahrungsfrist können die Quelle darüber hinaus nutzbar halten. Ist die Frist beim Wegfall der letzten solchen Referenz bereits abgelaufen, wird die Quelle unzugänglich und kann bereinigt werden. Eine Referenz macht teilweise hochgeladene oder in Löschung befindliche Quellen nicht wieder bereit.
+> - **Bedeutung von `expiresAt`.** Wenn `uploadRequired` den Wert `true` hat, nennt das Quellticket die Frist für die Upload-Reservierung (10 Minuten). Für eine fertige Quelle nennt es die oben beschriebene Frist. Die Download-Metadaten der [Quellseite in der Webanwendung](/de/docs/web/#source-downloads) verwenden dieselbe Frist. Dort ist `expiresAt` gleich `null`, wenn Referenzen die Quelle weiter nutzbar halten oder kein Download möglich ist. Ein MCP-`sourceRef` gilt höchstens 15 Minuten und verlängert die Aufbewahrung nicht.
+> - Ob sich eine Quelle über diese Routen herunterladen lässt, hängt von ihrer Herkunft ab. Auch ältere Quellen sind zulässig, wenn sie nachweislich für ein einmaliges Rendering angelegt wurden. Quellen unbekannter Herkunft können weiterhin zum Rendern verwendbar sein. Eingaben für Projektrevisionen beziehen Sie über die Projekt-API.
 > - **Verhalten von `Idempotency-Key`.** Bei Wiederverwendung eines identischen ZIP wird der Schlüssel ab Annahme für 24 Stunden registriert. Erneutes Senden verlängert die Frist nicht. Innerhalb der Frist liefert abweichender Inhalt `409`, abgelaufene ursprüngliche Quellen liefern `410`, gelöschte Quellen `404` und ein laufender Upload `409`. Nach 24 Stunden lässt sich der Schlüssel ohne Warten auf die Bereinigung wiederverwenden. Die ursprünglichen Quellen werden dadurch nicht wiederhergestellt.
 
 ### Frühe PDF-Verfügbarkeit und SVG-Wiederholungen {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Abgebrochen | Bei Bedarf neuen Auftrag erstellen |
 | `deleting` / `deleted` / `expired` | In Löschung, gelöscht oder abgelaufen | Bei Bedarf neuen Auftrag erstellen |
 
-**Aufbewahrung und Schutz laufender Downloads**
+### Aufbewahrung und Schutz laufender Downloads {#render-retention}
+
 Die Ergebnisse neuer Aufträge laufen standardmäßig nach 7 Tagen für einmalige Renderings und nach 30 Tagen für gerenderte Projektrevisionen ab. Die Frist beginnt mit der Veröffentlichung der PDF-Datei oder ersatzweise mit dem Abschluss bzw. der letzten Aktualisierung des Auftrags. Nach Ablauf kann auch bei noch nicht bereinigten Dateien kein neuer Download beginnen. Das gilt für Web, API, Renderer und Remote MCP. Rechtzeitig begonnene Downloads, ZIP-Abrufe und MCP-Lesevorgänge erneuern ihren Löschschutz nur bei laufender Datenübertragung. Er endet bei Abschluss oder Trennung. Bei ungewöhnlichem Abbruch läuft er 5 Minuten nach der letzten Erneuerung aus. Schlägt die Erneuerung fehl, bricht die Übertragung ab, ohne abgelaufene Dateien zu reaktivieren.
+
+Bei der Annahme speichert jeder neue Auftrag seine Aufbewahrungseinstellungen. Änderungen gelten für neue Aufträge. Die als [Endfassung eines Projekts](/de/docs/projects/#project-final-version) ausgewählte PDF-Datei und die veröffentlichten SVG-Ausgaben haben keine Ablauffrist. Beim Aufheben oder Ersetzen gilt wieder die ursprüngliche, möglicherweise bereits abgelaufene Frist. Siehe [Aufbewahrungseinstellungen in der Administration](/de/docs/server-setup/#render-retention-controls).
 
 ## Häufige Fehler {#共通エラー}
 

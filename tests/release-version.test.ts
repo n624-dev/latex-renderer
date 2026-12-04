@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { selectSetupVersion } from "../deploy/scripts/n624-setup-version.mjs";
@@ -17,10 +17,12 @@ import {
   assertValidatedCandidateTag,
   compareReleaseVersions,
   isReleaseCandidate,
+  parseReleaseVersion,
   validReleaseVersion,
   validStableVersion,
 } from "../deploy/scripts/release-version.mjs";
 import { verifyPromotionContent } from "../deploy/scripts/verify-release-candidate-promotion.mjs";
+import { displayLocales } from "../packages/shared/src/locale.js";
 import { readZipTextFiles } from "./fixtures/zip-text-files.mjs";
 
 const claudeManifestPath =
@@ -265,28 +267,52 @@ describe("application release versions", () => {
     },
   );
 
-  it("accepts a same-source stable promotion and rejects functional drift", () => {
+  it("promotes the Stable pins in all 18 guides and rejects functional drift", () => {
     const verifier = fileURLToPath(
       new URL(
         "../deploy/scripts/verify-release-candidate-promotion.mjs",
         import.meta.url,
       ),
     );
+    const guides = displayLocales.map((locale) =>
+      locale === "ja"
+        ? "docs/public/self-hosting.md"
+        : `docs/public/${locale}/self-hosting.md`,
+    );
+    expect(guides).toHaveLength(18);
+    const metadataPath = "docs/self-hosting-release.json";
+    const pins = [metadataPath, ...guides];
+    const { version: previous } = JSON.parse(
+      readFileSync(metadataPath, "utf8"),
+    ) as { version: string };
+    const { major, minor, patch } = parseReleaseVersion(previous);
+    const stable = `${major}.${minor}.${patch + 1}`;
+    const candidate = `${stable}-rc.1`;
     for (const functionalDrift of [false, true]) {
       const root = mkdtempSync(join(tmpdir(), "latex-promotion-test-"));
       try {
         runGit(root, "init", "--quiet");
         runGit(root, "config", "user.name", "Release Test");
         runGit(root, "config", "user.email", "release-test@example.invalid");
-        writeFileSync(join(root, "package.json"), '{"version":"2.0.0-rc.1"}\n');
+        writeFileSync(join(root, "package.json"), `{"version":"${candidate}"}\n`);
         writeFileSync(join(root, "server.mjs"), "export const safe = true;\n");
         writeFileSync(join(root, "README.md"), "candidate documentation\n");
+        for (const path of pins) {
+          mkdirSync(dirname(join(root, path)), { recursive: true });
+          cpSync(path, join(root, path));
+        }
         runGit(root, "add", ".");
         runGit(root, "commit", "--quiet", "-m", "candidate");
-        runGit(root, "tag", "v2.0.0-rc.1");
+        runGit(root, "tag", `v${candidate}`);
 
-        writeFileSync(join(root, "package.json"), '{"version":"2.0.0"}\n');
+        writeFileSync(join(root, "package.json"), `{"version":"${stable}"}\n`);
         writeFileSync(join(root, "README.md"), "stable documentation\n");
+        for (const path of pins) {
+          const file = join(root, path);
+          const guide = readFileSync(file, "utf8");
+          expect(guide).toContain(previous);
+          writeFileSync(file, guide.replaceAll(previous, stable));
+        }
         if (functionalDrift)
           writeFileSync(
             join(root, "server.mjs"),
@@ -294,11 +320,11 @@ describe("application release versions", () => {
           );
         runGit(root, "add", ".");
         runGit(root, "commit", "--quiet", "-m", "stable");
-        runGit(root, "tag", "v2.0.0");
+        runGit(root, "tag", `v${stable}`);
 
         const result = spawnSync(
           process.execPath,
-          [verifier, "v2.0.0-rc.1", "v2.0.0"],
+          [verifier, `v${candidate}`, `v${stable}`],
           { cwd: root, encoding: "utf8" },
         );
         if (functionalDrift) {

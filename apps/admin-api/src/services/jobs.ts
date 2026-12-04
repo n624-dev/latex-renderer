@@ -869,6 +869,9 @@ export class AdminJobsService {
   delete(actor: AppActor, id: string): void {
     this.deps.database.transaction(() => {
       this.get(id);
+      const protection = this.deps.database.jobs.deletionProtection(id);
+      if (protection)
+        throw new AppError(protection.code, protection.message, 409);
       if (this.deps.database.jobs.markDeleting(id, nowIso()) !== 1)
         throw new AppError(
           "JOB_STATE_CONFLICT",
@@ -886,11 +889,17 @@ export class AdminJobsService {
     });
   }
 
-  bulkDelete(actor: AppActor, ids: string[]): string[] {
+  bulkDelete(actor: AppActor, ids: string[]) {
     const accepted: string[] = [];
+    const rejected: { id: string; code: string; message: string }[] = [];
     this.deps.database.transaction(() => {
-      for (const id of ids) {
+      for (const id of new Set(ids)) {
         if (this.deps.database.jobs.getVisible(id) === undefined) continue;
+        const protection = this.deps.database.jobs.deletionProtection(id);
+        if (protection) {
+          rejected.push({ id, ...protection });
+          continue;
+        }
         if (this.deps.database.jobs.markDeleting(id, nowIso()) === 1) {
           accepted.push(id);
           this.deps.database.audit({
@@ -904,7 +913,7 @@ export class AdminJobsService {
         }
       }
     });
-    return accepted;
+    return { accepted, rejected };
   }
 
   async retrySvg(
@@ -1117,16 +1126,20 @@ export class AdminJobsService {
     const source = this.deps.database.sources.getOwned(
       sourceId,
       identity.user_id,
+      undefined,
+      true,
     );
-    if (source === undefined)
+    if (source === undefined || source.status === "deleted")
       throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+    const deadline = sourceRetentionDeadline(source);
     if (
-      sourceRetentionDeadline(source) <= nowIso() &&
-      this.deps.database.sources.getOwnedReady(
-        sourceId,
-        identity.user_id,
-        nowIso(),
-      ) === undefined
+      source.status === "expired" ||
+      (deadline <= nowIso() &&
+        this.deps.database.sources.getOwnedReady(
+          sourceId,
+          identity.user_id,
+          nowIso(),
+        ) === undefined)
     )
       throw new AppError(
         "IDEMPOTENT_RESOURCE_GONE",
@@ -1134,9 +1147,7 @@ export class AdminJobsService {
         410,
       );
     if (source.status === "ready")
-      return {
-        sourceId, uploadRequired: false, expiresAt: sourceRetentionDeadline(source),
-      };
+      return { sourceId, uploadRequired: false, expiresAt: deadline };
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",

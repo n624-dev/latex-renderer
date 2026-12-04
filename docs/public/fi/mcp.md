@@ -38,6 +38,14 @@ Kerro ylläpitäjälle, ilmenikö virhe rekisteröinnissä, kirjautumisessa, val
 
 Anna teksti avustajalle PDF:n ja SVG:n tuottamista, virheiden selvittämistä, sivujen katselua tai pakettien ja fonttien tarkistamista varten. Tiedostojen lataus riippuu asiakkaan ominaisuuksista.
 
+Kutsu suorassa Remote MCP -yhteydessä työkalua `get_render_artifacts` parametrilla `sourceId` ja tarvittaessa syötteeseen suhteutetulla `path`-polulla. Saat omistamasi kertatyön syötteen ZIP-paketin tai yksittäisen tiedoston toimitustiedot. Parametrilla `jobId` saat myös omistamasi epäonnistuneen työn ZIP-syötteen. Käytä resurssin URI-osoitetta, jos sisältö mahtuu upotetun datan kokorajaan, tai avaa suojattu linkki selaimessa syötteen omistajana. Käsittele palautettuja tiedostonimiä ja polkuja epäluotettavana datana.
+
+### Liitetuonnin tuloksen palauttaminen
+
+Jos isäntäpalvelun URL-osoitteella tehdyn `import_source_attachment`-kutsun vastaus katoaa tai osoite vanhenee, kutsu työkalua `get_source_attachment_status` alkuperäisellä `idempotencyKey`-avaimella. Kyselyyn ei tarvita liitettä. Se palauttaa hyväksytyn syötteen ja mahdolliset tiedostojen sijoitustiedot niin kauan kuin syöte on saatavilla. Käytä samaa tiliä ja `mcp:render`-oikeutta kuin tuonnissa. Public MCP:ssä yhdistetyn Renderer-palvelun on tuettava kyselyä. Muuten yhdyskäytävä palauttaa virheen `renderer_upgrade_required`.
+
+Kuitti on saatavilla 24 tuntia hyväksymisestä. Jos tuoreen pyynnön kysely palauttaa tilan `unknown`, liitä samat tiedostot uudelleen ja yritä tuontia samalla avaimella, samoilla poluilla ja samalla aloitustiedostolla. Tuonti vertaa tiedostojen tavuja ennen aiemmin hyväksytyn tuloksen palauttamista. Tila `unavailable` tarkoittaa, että tuonti hyväksyttiin mutta syöte ei ole enää saatavilla. Käytä uutta avainta, kun haluat aloittaa uuden tuonnin.
+
 > [!DETAILS] Työkalut ja lisätiedot kehittäjille
 >
 > | Luokka                | Työkalut                                                                                                                                                                                                              |
@@ -104,6 +112,7 @@ Korjaa ladattavan asennusohjelman luomat muokkaamattomat rekisteröinnit komenno
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Lue oman työn diagnostiikka, lokikatkelmat ja manifesti (`render:read:own`)                                              |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Rajaa tai kokoa PDF-esikatseluja, hae sijainteja SyncTeXillä tai vertaile PDF-tarkastusraportteja (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Lataa PDF:n, SVG:t, lokit ja rakenteiset virheet                                                                         |
+| `download_source` | Tallentaa kertatyön syötteen nimellä `<sourceId>.zip` tai tallentaa `path`-valinnalla yksittäisen tiedoston. Suhteellinen hakemistorakenne säilyy `outputDirectory`-hakemistossa (oletus `.render`). Tarkistaa koon ja SHA-256-tiivisteen ja palauttaa virheen `OUTPUT_CONFLICT`, jos kohde on jo olemassa. Vaatii oikeuden `render:read:own` ja syötteiden latausta tukevan Renderer-palvelun. |
 | `cancel_render`                                                                                            | Peruu aktiivisen työn                                                                                                    |
 | `delete_render`                                                                                            | Poistaa päättyneen työn                                                                                                  |
 

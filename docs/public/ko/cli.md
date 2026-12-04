@@ -179,6 +179,17 @@ n624-latex projects delete <projectId> --yes
 - **`list`, `get`, `jobs`**는 `--cursor`로 다음 페이지를 가져올 수 있습니다.
 - **`delete`**는 목록에서 프로젝트를 숨깁니다. 기존 작업이 즉시 완전히 삭제되지는 않습니다.
 
+### 프로젝트 최종 버전 {#project-final-version}
+
+```sh
+n624-latex projects final <project-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id>
+n624-latex projects mark-final <project-id> <revision-id> <job-id> --expected-selection-revision <selection-revision>
+n624-latex projects unmark-final <project-id> <selection-revision>
+```
+
+[프로젝트 최종 버전](/ko/docs/projects/#project-final-version)
+
 ## 작업 관리 {#ジョブ操作}
 
 ```sh

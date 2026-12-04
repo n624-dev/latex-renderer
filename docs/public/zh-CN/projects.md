@@ -48,6 +48,14 @@ project/
 - **转换以前的版本。** 点击**重新转换**，使用已保存的文档和引擎再次运行。此处选择其他输出格式，只会向同一版本的转换记录添加新结果。
 - **跨工具共享和删除。** 同一用户可在 Web、CLI、HTTP API 和 MCP 中访问相同的项目和版本。删除项目会将其从列表中隐藏，已有输入数据和输出文件按各自的保留期限清理。需要立即彻底删除时，请联系管理员。有效版本引用的输入数据也计入用户存储配额。参见[项目共享和保留规则](/zh-CN/docs/reference/#保存プロジェクトの共有-保持)。
 
+### 项目最终版本 {#project-final-version}
+
+项目所有者可以将某个已保存修订的已完成任务标为最终版本，前提是该任务已发布的 PDF 尚未过期。选中的任务会无限期保留 PDF 和已发布的 SVG。删除项目或选中的任务之前，请先取消最终版本。取消或更换最终版本后，原任务恢复原来的到期时间，该时间可能已经过去。
+
+用 [`projects final`](/zh-CN/docs/cli/#project-final-version)读取当前 `selectionRevision`。更换最终版本时，将该令牌传给 `projects mark-final`，取消时传给 [`projects unmark-final`](/zh-CN/docs/cli/#project-final-version)。只有从未更改过选择时，标记命令才可以省略令牌。
+
+项目所有者也可以使用 API 密钥向 `/api/v1/projects/{projectId}/final-version`，或使用浏览器会话向 `/app/api/v1/projects/{id}/final-version` 发送 `GET` 和 `PATCH`。读取时，API 密钥必须有 `render:project:state:read` 权限。修改时必须有 `render:project:state:write` 权限。使用浏览器会话发送 PATCH 时，Web 应用要求 `Origin` 请求头与应用同源，并要求通过 `X-CSRF-Token` 请求头发送 CSRF 令牌。PATCH 请求中的 `expectedSelectionRevision` 使用读取到的值（如果从未更改选择，则为 `null`），`target` 包含 `revisionId` 和 `jobId`。取消选择时使用 `target: null`。收到 `409 FINAL_VERSION_CHANGED` 时，请重新读取当前选择。
+
 ### 共享项目的作业访问权限
 
 此表适用于关联到已保存修订版本的普通作业。项目所有者可以在历史记录中看到通过这四种方式创建的作业。MCP 和 HTTP 历史记录中的 `detailAccess: "different_connection"` 表示当前连接无法打开该作业的详细信息。其他用户的作业和项目均不可访问。即使条目标为 `available`，仍需具备相应操作的权限范围，且作业必须处于允许该操作的状态。

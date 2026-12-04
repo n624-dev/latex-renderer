@@ -70,6 +70,10 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 
 输出为 JSON。退出代码为 0 成功，2 输入或审批无效，3 身份验证或权限不足，4 操作失败，5 需要恢复。中断后先检查 `server config status`，必要时运行 `server config recover`。切换身份验证方式前，用 `server auth prepare-owner` 为现有所有者准备新方式。通过标准输入或私有文件传递机密。 [首次安装、机密输入和 JSON 说明](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
+### 渲染结果和源文件保留 {#render-retention-controls}
+
+在[管理端的系统页面](/admin/system/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。管理端的变更预览显示受影响的现有条目为 0，包括已有的草稿预览和作业历史记录。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
+
 ### 旧版本和手动部署 {#旧版-手動配置の場合}
 
 > [!DETAILS] 直接运行 server-setup.mjs

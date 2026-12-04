@@ -49,6 +49,10 @@ Seul l’aperçu PNG de la première page est créé initialement. Les autres so
 - **[Projets](/app/projects/)** affiche les documents et les révisions enregistrés. Pour reconvertir un jeu de sources antérieur, ouvrez la révision et cliquez sur **Convertir à nouveau**.
 - L’**[environnement de rendu](/app/environment/)** permet de rechercher les paquets LaTeX et les polices disponibles sur le serveur.
 
+## Télécharger une source {#source-downloads}
+
+Connectez-vous avec le compte propriétaire de la source. Ouvrez les détails de la source depuis le résultat d’une tâche ponctuelle ou accédez à `/app/sources/<sourceId>/` si vous connaissez son identifiant. La page indique sa disponibilité et permet de télécharger le ZIP d’origine ou un fichier tant que la source reste conservée et éligible.
+
 ## Informations publiques et privées {#公開される情報}
 
 - **Pages nécessitant une connexion.** Connectez-vous à l’application web (`/app/`) pour consulter vos documents et conversions dans l’historique ou sur la page de résultats. Seuls les administrateurs et propriétaires peuvent utiliser l’espace d’administration (`/admin/`). Consultez [Sécurité des comptes et documents](/fr/docs/security/).

@@ -1,3 +1,5 @@
+export const selfHostingGuides: readonly string[];
+
 export interface PromotionContentCheck {
   path: string;
   candidateContent: string | null;

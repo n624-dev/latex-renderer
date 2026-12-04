@@ -93,6 +93,9 @@ export class RendererJobsService {
   }
   delete(id: string, claims: TicketClaims): void {
     this.deps.database.transaction(() => {
+      const protection = this.deps.database.jobs.deletionProtection(id);
+      if (protection)
+        throw new AppError(protection.code, protection.message, 409);
       if (this.deps.database.jobs.markDeleting(id, nowIso()) !== 1)
         throw new AppError(
           "JOB_STATE_CONFLICT",

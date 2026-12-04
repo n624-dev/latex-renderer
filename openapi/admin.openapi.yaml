@@ -398,9 +398,9 @@ paths:
         "200": { $ref: "#/components/responses/AdminSourceTicket" }
         "201": { $ref: "#/components/responses/AdminSourceTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
-        "404": { $ref: "#/components/responses/Error", description: "Idempotent Source no longer exists" }
+        "404": { $ref: "#/components/responses/Error", description: "Original Source was deleted or no longer exists" }
         "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, or reservation conflict" }
-        "410": { $ref: "#/components/responses/Error", description: "Original Source reservation is no longer usable" }
+        "410": { $ref: "#/components/responses/Error", description: "Original Source expired or its upload reservation is no longer usable" }
         "429": { $ref: "#/components/responses/Error", description: "Storage quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable" }
         default: { $ref: "#/components/responses/Error" }
@@ -443,14 +443,23 @@ paths:
             schema: { $ref: "#/components/schemas/BulkDeleteJobsRequest" }
       responses:
         "202":
-          description: Accepted job IDs
+          description: Accepted job IDs and per-job rejections for jobs selected as Project final versions. Other ineligible IDs are omitted.
           content:
             application/json:
               schema:
                 type: object
-                required: [accepted]
+                required: [accepted, rejected]
                 properties:
                   accepted: { type: array, items: { type: string } }
+                  rejected:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, code, message]
+                      properties:
+                        id: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+                        code: { type: string, enum: [FINAL_VERSION_PROTECTED] }
+                        message: { type: string, description: Localized rejection message }
         "400": { $ref: "#/components/responses/Error", description: "Invalid request body" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}:
@@ -483,7 +492,7 @@ paths:
       responses:
         "202": { description: Deletion requested }
         "404": { $ref: "#/components/responses/Error", description: "Job not found" }
-        "409": { $ref: "#/components/responses/Error", description: "Job cannot be deleted in its current state" }
+        "409": { $ref: "#/components/responses/Error", description: "The Job cannot be deleted in its current state, or is selected as a Project final version (FINAL_VERSION_PROTECTED)" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/cancel:
     post:
@@ -678,12 +687,15 @@ paths:
     delete:
       x-admin-cli: [sources delete]
       summary: Delete an unreferenced retained Source
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
+      description: >-
+        Requests cleanup before or after the effective Source deadline.
+        Retention references and active download leases block the request.
+        Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
         - $ref: "#/components/parameters/BrowserCsrf"
       responses:
         "202": { description: Deletion requested }
-        "409": { $ref: "#/components/responses/Error", description: "Retained Jobs still reference the Source" }
+        "409": { $ref: "#/components/responses/Error", description: "A retention reference or active download lease blocks deletion" }
         "404": { $ref: "#/components/responses/Error", description: "Source not found" }
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}/render:
@@ -1420,7 +1432,7 @@ components:
               - $ref: "#/components/schemas/RenderTicket"
               - $ref: "#/components/schemas/SourceRenderTicket"
     AdminSourceTicket:
-      description: Source reservation with upload credentials when an upload is required
+      description: Source upload reservation with upload credentials, or an existing ready Source
       content:
         application/json:
           schema:
@@ -1429,7 +1441,13 @@ components:
             properties:
               sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
               uploadRequired: { type: boolean }
-              expiresAt: { type: string, format: date-time }
+              expiresAt:
+                type: string
+                format: date-time
+                description: >-
+                  Upload reservation deadline when uploadRequired is true. Otherwise, the
+                  later of the ready Source's original expiry and any render-retention
+                  deadline. Retention references can keep a ready Source available longer.
               uploadTicket: { type: string, minLength: 16 }
               uploadUrl: { type: string, format: uri }
             if: { properties: { uploadRequired: { const: true } } }

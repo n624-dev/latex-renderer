@@ -87,6 +87,10 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 
 管理Webのシステム設定でも実効値、設定元、ホスト既定値を確認できます。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
 
+### レンダリングと Source の保持 {#render-retention-controls}
+
+[管理画面のシステム](/admin/system/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規 Job に受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。管理画面の変更プレビューに表示される既存項目への影響件数は 0 件で、既存の下書きプレビューや Job 履歴も対象外です。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
+
 ### 旧版・手動配置の場合
 
 > [!DETAILS] server-setup.mjs を直接実行する手順

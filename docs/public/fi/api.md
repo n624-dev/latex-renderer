@@ -40,6 +40,8 @@ Lähetä kaikki tunnistetiedot HTTP-otsakkeessa `Authorization: Bearer <TOKEN>`.
 | --- | --- | --- |
 | `POST` | `/api/v1/source-tickets` | Varaa syöte tai käytä uudelleen saman käyttäjän ZIP-tiedostoa |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Lähetä ja tarkista syöte-ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Lataa kertatyön alkuperäinen ZIP-paketti |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Lataa parametrin `path` osoittaman tiedoston alkuperäiset tavut |
 | `POST` | `/api/v1/render-tickets` | Luo työ syötteestä, yritä SVG-vaihetta uudelleen tai varaa lähetys yksittäiselle työlle |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Myönnä omalle työlle uusi `jobTicket` |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Lähetä ZIP suoraan aiemmassa yksittäisen työn työnkulussa |
@@ -60,6 +62,16 @@ Lähetä kaikki tunnistetiedot HTTP-otsakkeessa `Authorization: Bearer <TOKEN>`.
 > - **Huoltotilan rajoitukset**
 >   - `reject-new-jobs` sallii projektien tarkastelun, uudelleennimeämisen ja poistamisen, versioiden tallentamisen ja syötteiden valmistelun. Uudet työt hylätään.
 >   - `read-only` ja `lockdown` estävät projekteihin tehtävät muutokset sekä syötteiden varaukset, lähetykset, versiot ja viittaukset. Jo varatun lähetyksen tila tarkistetaan uudelleen ennen julkaisua. Lähetystä ei viimeistellä, jos uusi tila estää sen.
+
+## Kertatyön syötteen lataaminen {#単発sourceのダウンロード}
+
+Käytä renderöinnin API-avainta, jolla on oikeus `render:read:own`. Syötteen tunnuksen saat varauksesta, työn tilasta tai suoran Remote MCP -yhteyden `create_source`-tuloksesta (`source.id`). Voit ladata omistamasi valmiin syötteen, joka täyttää kertatyön latausehdot, niin kauan kuin syöte on tallessa. Lataaminen onnistuu myös ilman työtä tai epäonnistuneen työn jälkeen. Latauskelpoisuus tallennetaan luonnin yhteydessä. Projektia muokattaessa tai tallennettaessa syntyneet syötteet ladataan projektien API:n kautta.
+
+`create_source` käyttää ensisijaisesti vastaavaa ladattavaa syötettä. Jos ainoa vastaava syöte on vanha ja sen alkuperää ei tunneta, työkalu tallentaa ladattavan kopion, mikäli omistajan tallennuskiintiö riittää. Muussa tapauksessa se palauttaa vanhan syötteen ja asettaa valinnaisen kentän `source.downloadUnavailableReason` arvoksi `"legacy_origin"`. Tunnus toimii yhä renderöinnissä, mutta molemmat latausreitit palauttavat `404 SOURCE_NOT_FOUND`.
+
+Kun lataat yhden tiedoston, URL-koodaa ZIP-paketin sisäinen täydellinen suhteellinen polku kyselyparametrin `path` arvoksi. Säilytä alkuperäinen kirjoitusasu ja kirjainkoko. Molemmat reitit palauttavat liitteen, jonka SHA-256 on `Content-Digest`-otsakkeessa, lainausmerkeissä oleva heksadesimaalinen SHA-256 `ETag`-otsakkeessa ja koko tavuina `X-Source-Download-Size`-otsakkeessa. ZIP-paketin voi lähettää uudelleen.
+
+`404` tarkoittaa tuntematonta tai käyttöoikeuksien ulkopuolella olevaa syötettä tai puuttuvaa tiedostoa. `409 SOURCE_NOT_READY` tarkoittaa keskeneräistä lähetystä. `410` erottaa tapaukset `SOURCE_EXPIRED`, `SOURCE_DELETED` ja `SOURCE_ARCHIVE_UNAVAILABLE` (arkisto puuttuu tai eheystarkistus epäonnistui). `429 SOURCE_DOWNLOAD_LIMIT` tarkoittaa, että omistajan tai palvelun samanaikaisten latausten raja on täynnä. Yritä uudelleen, kun jokin siirto päättyy.
 
 ## Työn luominen {#ジョブ作成}
 
@@ -131,8 +143,9 @@ Lähetä ZIP palautettuun `uploadUrl`-osoitteeseen (`/api/v1/jobs/{jobId}/source
 
 > [!DETAILS] Syötteiden säilytys ja Idempotency-Key
 >
-> - **Viittaamattomat syötteet ja viittaukset.** Valmis syöte, johon mikään aktiivinen versio tai työ ei viittaa, siivotaan oletuksena tunnin kuluttua. Myös päättyneet työt lasketaan viittauksiksi tiloja `deleted` ja `expired` lukuun ottamatta. Ylläpitäjä voi säätää asetusta `source_orphan_retention_minutes` välillä 5 minuuttia – 24 tuntia. Kelvollinen viittaus säilyttää syötteen uudelleenkäytettävänä tämän ajan jälkeenkin. Jos aika on jo päättynyt viimeisen viittauksen poistuessa, syöte ei ole enää käytettävissä ja voidaan siivota. Viittaus ei palauta keskeneräistä tai poistettavana olevaa syötettä valmiiksi.
-> - **Kentän `expiresAt` merkitys.** Ennen lähetystä arvo kertoo keskeneräisen varauksen vanhenemisajan (10 minuuttia). Valmiilla syötteellä se kertoo, milloin syöte vanhenisi ilman viittauksia. Sama koskee verkkoa, HTTP API:a ja MCP:tä. MCP:n `sourceRef` on voimassa enintään 15 minuuttia eikä pidennä syötteen säilytystä.
+> - **Viittaamattomat syötteet ja viittaukset.** Voimassa on alkuperäisestä määräajasta (oletuksena 1 tunti, säädettävissä 5 minuutista 24 tuntiin asetuksella `source_orphan_retention_minutes`) ja mahdollisesta renderöintiin liittyvästä säilytyksen määräajasta myöhempi. Kun kertaluonteinen työ otetaan vastaan, sen syötteen säilytysaika tallennetaan (oletuksena 7 päivää). Myöhempi kertaluonteinen työ voi siirtää jaetun syötteen määräaikaa. Tallennetut versiot, luonnosten syötteet ja vanhat työt ilman syötteen säilytyskäytäntöä voivat pitää syötteen käytettävissä tämän jälkeenkin. Jos määräaika on jo umpeutunut viimeisen tällaisen viittauksen poistuessa, syöte ei ole enää käytettävissä ja voidaan siivota. Viittaus ei palauta keskeneräistä tai poistettavana olevaa syötettä valmiiksi.
+> - **Kentän `expiresAt` merkitys.** Kun `uploadRequired` on `true`, syötelippu kertoo lähetysvarauksen määräajan (10 minuuttia). Valmiin syötteen lippu ilmoittaa edellä kuvatun voimassa olevan määräajan. [Verkkosovelluksen syötesivun](/fi/docs/web/#source-downloads) lataustiedoissa käytetään samaa määräaikaa. Niissä `expiresAt` on `null`, jos viittaukset pitävät syötteen uudelleenkäytettävissä tai syötettä ei voi ladata. MCP:n `sourceRef` on voimassa enintään 15 minuuttia eikä pidennä säilytystä.
+> - Syötteen luontitapa määrää, voiko sen ladata kertatyön syötteenä. Myös vanhat syötteet voi ladata, jos niiden kertakäyttöalkuperä on pystytty varmistamaan. Vanhaa syötettä, jonka alkuperää ei tunneta, voi yhä olla mahdollista käyttää renderöinnissä. Projektiversion syötteet ladataan projektien API-reiteiltä.
 > - **Kentän `Idempotency-Key` käsittely.** Kun sama ZIP käytetään uudelleen, avain rekisteröidään 24 tunniksi hyväksynnästä. Pyynnön toistaminen ei pidennä aikaa. Voimassaoloaikana eri sisältö palauttaa `409`, vanhentunut alkuperäinen syöte `410`, poistettu syöte `404` ja keskeneräinen lähetys `409`. Voit käyttää avainta uudelleen 24 tunnin kuluttua odottamatta ajastettua siivousta. Alkuperäinen syöte ei tällöin palaudu.
 
 ### PDF:n lataaminen ennen SVG-tiedostoja ja SVG-vaiheen uudelleenyritys {#pdfの先行公開とsvgの再試行}
@@ -190,8 +203,11 @@ Content-Length: <ZIP size in bytes>
 | `canceled` | Peruttu | Luo tarvittaessa uusi työ |
 | `deleting` / `deleted` / `expired` | Poistettavana, poistettu tai vanhentunut | Luo tarvittaessa uusi työ |
 
-**Säilytys ja käynnissä olevien latausten suojaus**
+### Säilytys ja käynnissä olevien latausten suojaus {#render-retention}
+
 Uusien töiden tulokset vanhenevat oletuksena 7 päivässä kertaluonteisissa töissä ja 30 päivässä projektiversioita luotaessa. Aika lasketaan PDF:n julkaisusta tai työn päättymisestä tai viimeisimmästä päivityksestä. Vanhentumisen jälkeen uusia latauksia ei voi aloittaa, vaikka tiedostoja ei olisi vielä siivottu. Tämä koskee verkkoa, API:a, käännöspalvelua ja etä-MCP:tä. Ajoissa alkaneet lataukset, ZIP-noudot ja MCP-lukuoperaatiot uusivat poiston estävää varausta vain tiedonsiirron aikana. Varaus vapautuu siirron valmistuttua tai yhteyden sulkeutuessa. Poikkeavasti katkenneen siirron varaus vanhenee viiden minuutin kuluttua viimeisestä uusimisesta. Jos uusiminen epäonnistuu, siirto keskeytetään. Vanhentuneita tiedostoja ei aktivoida uudelleen.
+
+Uuden työn säilytysasetukset tallennetaan, kun työ otetaan vastaan. Muutokset koskevat uusia töitä. [Projektin lopullisen version](/fi/docs/projects/#project-final-version) valittu PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa. Valinnan poistaminen tai vaihtaminen palauttaa edellisen työn alkuperäisen määräajan, joka on saattanut jo umpeutua. Katso [ylläpidon säilytysasetukset](/fi/docs/server-setup/#render-retention-controls).
 
 ## Yleisimmät virheet {#共通エラー}
 
