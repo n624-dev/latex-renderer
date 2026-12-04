@@ -1022,16 +1022,51 @@ it("separates native validation, immutable publication, anonymous pulls and late
   expect(daily.indexOf("ci-validate-texlive-base.sh")).toBeLessThan(
     daily.indexOf("ghcr-base-publication.mjs stage"),
   );
+  const legacyAndInstalled = ["legacy", "installed"];
   for (const name of ["server-release", "server-update-validation"]) {
     const workflow = readFileSync(`.github/workflows/${name}.yml`, "utf8");
+    const matrix =
+      workflow.match(
+        /^ {2}update-e2e:\n(?: {4}.*\n)*? {6}matrix:\n((?: {8}.*\n)+)/m,
+      )?.[1] ?? "";
     if (name === "server-release") {
-      expect(workflow).toContain("baseline: [legacy, installed]");
-      expect(workflow).toContain("baseline: native-arm64");
-      expect(workflow).toContain("architecture: arm64");
+      const [, configured = "[]", defaults = "[]"] =
+        matrix.match(
+          /^ {8}baseline: \$\{\{ fromJSON\(vars\.SERVER_UPDATE_PREDECESSOR_TAG != '' && '(\[[^']*\])' \|\| '(\[[^']*\])'\) \}\}$/m,
+        ) ?? [];
+      const defaultBaselines: unknown = JSON.parse(defaults);
+      expect(defaultBaselines).toEqual(
+        expect.arrayContaining(legacyAndInstalled),
+      );
+      expect(defaultBaselines).not.toContain("configured-predecessor");
+      expect(JSON.parse(configured)).toEqual(
+        expect.arrayContaining([
+          ...legacyAndInstalled,
+          "configured-predecessor",
+        ]),
+      );
+      expect(matrix).toMatch(/^ {8}architecture: \[amd64\]$/m);
+      for (const [baseline, architecture] of [
+        ["native-arm64", "arm64"],
+        ["previous-stable", "amd64"],
+        ["compact-origin", "amd64"],
+        ["predecessor", "amd64"],
+        ["managed-predecessor", "amd64"],
+      ]) {
+        expect(matrix).toMatch(
+          new RegExp(
+            `^ {10}- baseline: ${baseline}\n {12}architecture: ${architecture}$`,
+            "m",
+          ),
+        );
+      }
     } else {
-      expect(workflow).toContain('"baseline":"legacy"');
-      expect(workflow).toContain('"baseline":"installed"');
-      expect(workflow).toContain(
+      const allBaselineTemplate =
+        matrix.match(/format\('(\[[^']*\])'/)?.[1] ?? "[]";
+      expect(JSON.parse(allBaselineTemplate.replace("{0}", ""))).toEqual(
+        expect.arrayContaining(legacyAndInstalled),
+      );
+      expect(matrix).toContain(
         '"baseline":"native-arm64","architecture":"arm64"',
       );
       expect(workflow).toContain("default: all");
