@@ -12,51 +12,107 @@ export async function openStorageFile(root: string, key: string) {
   const filename = parts.pop() ?? "";
   if (!validStoragePathPart(filename))
     throw new Error("Backup file path is invalid");
-  return withStorageDirectory(root, parts, (openFile) => openFile(filename));
+  const directory = await openStorageDirectory(root, parts);
+  try {
+    return await openDirectoryFile(directory, filename);
+  } finally {
+    await directory.close();
+  }
 }
 
 // Pin each directory with an fd and open its child without following links.
 // lstat/realpath followed by a pathname open alone would leave a parent-swap
 // race. This requires Linux /proc/self/fd; if unavailable it
 // fails closed instead of falling back to a symlink-following pathname open.
+async function openStorageDirectory(
+  root: string,
+  parts: readonly string[],
+  visit?: (directory: FileHandle, depth: number) => Promise<void>,
+): Promise<FileHandle> {
+  if (resolve(root) !== root || !parts.every(validStoragePathPart))
+    throw new Error("Backup file path is invalid");
+  const flags =
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_DIRECTORY;
+  let directory = await open(root, flags);
+  try {
+    if ((await realpath(`/proc/self/fd/${directory.fd}`)) !== root)
+      throw new Error("Backup root must not contain symbolic links");
+    if (visit) await visit(directory, 0);
+    for (const [index, part] of parts.entries()) {
+      const parent = directory;
+      directory = await open(`/proc/self/fd/${parent.fd}/${part}`, flags);
+      await parent.close();
+      if (visit) await visit(directory, index + 1);
+    }
+    return directory;
+  } catch (error) {
+    await directory.close();
+    throw error;
+  }
+}
+
+async function openDirectoryFile(directory: FileHandle, filename: string) {
+  if (!validStoragePathPart(filename))
+    throw new Error("Backup file path is invalid");
+  const file = await open(
+    `/proc/self/fd/${directory.fd}/${filename}`,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.nlink !== 1)
+      throw new Error("Backup input must be a single-link regular file");
+    return file;
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+
 export async function withStorageDirectory<T>(
   root: string,
   parts: readonly string[],
   use: (openFile: (filename: string) => Promise<FileHandle>) => Promise<T>,
 ): Promise<T> {
-  if (resolve(root) !== root || !parts.every(validStoragePathPart))
-    throw new Error("Backup file path is invalid");
-  const directories = [];
+  const relativePath = parts.join("/") || ".";
+  const identities: { dev: bigint; ino: bigint }[] = [];
+  const directory = await openStorageDirectory(root, parts, async (handle) => {
+    const { dev, ino } = await handle.stat({ bigint: true });
+    identities.push({ dev, ino });
+  }).catch((cause: unknown) => {
+    throw new Error(
+      `Could not open storage directory ${relativePath}: ${String(cause)}`,
+      { cause },
+    );
+  });
+
   try {
-    const flags =
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_DIRECTORY;
-    let directory = await open(root, flags);
-    directories.push(directory);
-    if ((await realpath(`/proc/self/fd/${directory.fd}`)) !== root)
-      throw new Error("Backup root must not contain symbolic links");
-    for (const part of parts) {
-      directory = await open(`/proc/self/fd/${directory.fd}/${part}`, flags);
-      directories.push(directory);
-    }
-    return await use(async (filename) => {
-      if (!validStoragePathPart(filename))
-        throw new Error("Backup file path is invalid");
-      const file = await open(
-        `/proc/self/fd/${directory.fd}/${filename}`,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    const result = await use((filename) =>
+      openDirectoryFile(directory, filename),
+    );
+    try {
+      const current = await openStorageDirectory(
+        root,
+        parts,
+        async (handle, depth) => {
+          const { dev, ino } = await handle.stat({ bigint: true });
+          const expected = identities[depth];
+          if (dev !== expected?.dev || ino !== expected.ino)
+            throw new Error(
+              `Directory identity differs at ${parts.slice(0, depth).join("/") || "."}`,
+            );
+        },
       );
-      try {
-        const info = await file.stat();
-        if (!info.isFile() || info.nlink !== 1)
-          throw new Error("Backup input must be a single-link regular file");
-        return file;
-      } catch (error) {
-        await file.close();
-        throw error;
-      }
-    });
+      await current.close();
+    } catch (cause) {
+      throw new Error(
+        `Storage directory changed during backup: ${relativePath}: ${String(cause)}`,
+        { cause },
+      );
+    }
+    return result;
   } finally {
-    for (const directory of directories.reverse()) await directory.close();
+    await directory.close();
   }
 }
 

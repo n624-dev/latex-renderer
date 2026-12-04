@@ -444,23 +444,29 @@ async function copyProjectSources(sources, revisions, work, storageRoot) {
 }
 
 async function copyProjectFinalArtifacts(artifacts, work, storageRoot) {
-  // An SVG directory can contain hundreds of files. Pin its directory chain
-  // once and open each file relative to the pinned descriptor.
-  const directories = Map.groupBy(artifacts, ({ storagePath }) => dirname(storagePath));
+  // An SVG directory can contain hundreds of files. Reuse its descriptor for
+  // the batch, then check that the directory chain still matches.
+  const directories = Map.groupBy(artifacts, ({ storagePath }) =>
+    dirname(storagePath),
+  );
   for (const [directory, files] of directories) {
     await mkdir(join(work, directory), { recursive: true, mode: 0o700 });
-    await withStorageDirectory(storageRoot, directory.split("/"), async (openFile) => {
-      for (const { storagePath, size, sha256: hash } of files) {
-        await copyVerifiedRegularFile(
-          storagePath,
-          join(work, storagePath),
-          size,
-          hash,
-          () => openFile(basename(storagePath)),
-          "Project final artifact",
-        );
-      }
-    });
+    await withStorageDirectory(
+      storageRoot,
+      directory.split("/"),
+      async (openFile) => {
+        for (const { storagePath, size, sha256: hash } of files) {
+          await copyVerifiedRegularFile(
+            storagePath,
+            join(work, storagePath),
+            size,
+            hash,
+            () => openFile(basename(storagePath)),
+            "Project final artifact",
+          );
+        }
+      },
+    );
   }
 }
 
