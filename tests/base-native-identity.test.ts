@@ -113,6 +113,33 @@ it.each(["verified manifest", "different config", "different platform"] as const
   },
 );
 
+it("verifies signed index members across bindings before resolving a dangling config ID", async () => {
+  const otherConfig = hash(JSON.stringify({ ...platform, architecture: "arm64" }));
+  const otherManifest = { ...manifest, config: { digest: otherConfig } };
+  const otherBytes = JSON.stringify(otherManifest);
+  const otherManifestId = hash(otherBytes);
+  const metadata = new Map([
+    [otherManifestId, { manifest: otherManifest, bytes: otherBytes }],
+    [manifestId, { manifest, bytes: manifestBytes }],
+  ]);
+  const lookup = vi.fn((digest: string) => {
+    const found = metadata.get(digest);
+    return Promise.resolve(found ? { ...found, digest, size: Buffer.byteLength(found.bytes) } : null);
+  });
+  const result = await resolveBaseIdentity(configId, undefined, platform, {
+    inspect: () => Promise.resolve({ Id: configId, Os: platform.os, Architecture: platform.architecture, RepoDigests: [] }),
+    registry: { manifest: lookup },
+    bindings: {
+      [indexId]: [hash("pruned native manifest"), configId, otherManifestId, otherConfig].sort(),
+      [shortAlias]: [manifestId, configId, otherManifestId, otherConfig].sort(),
+    },
+  });
+  expect(lookup.mock.calls.slice(0, 3)).toEqual([[configId], [indexId], [shortAlias]]);
+  expect(lookup).toHaveBeenCalledWith(otherManifestId);
+  expect(result.identity).toEqual({ manifest: manifestId, config: configId, platform, kind: "config" });
+  expect(result.buildRef).toBe(configId);
+});
+
 it("leaves a missing index unresolved when its saved pair is for another platform", async () => {
   const result = await resolveBaseIdentity(indexId, {
     imageId: indexId, nativeDigests: [manifestId, configId],

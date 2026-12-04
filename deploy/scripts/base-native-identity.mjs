@@ -114,22 +114,23 @@ export async function resolveBaseIdentity(imageId, saved, platform, {
   const signed = selected && bindings?.[selected];
   let native = signed?.length === 1 ? { index: imageId, manifest: selected, config: signed[0] } : null;
   if (!native && registry) {
-    // Signed roots can locate metadata after RepoDigests disappear. Require
-    // a link to Docker's selected manifest or immutable native ID before
-    // using any registry metadata as identity evidence.
-    const roots = [...new Set([digest, aliases[0], selected, ...boundRoots]
-      .filter((root) => digestPattern.test(root ?? "")))];
-    for (const root of roots) {
-      const metadata = await nativeBaseIdentities(root, platform.architecture, registry).catch(() => null);
-      if (metadata && (
-        (hostMatches && (imageId === metadata.manifest || imageId === metadata.config)) ||
-        (selected && selected === metadata.manifest) ||
-        (!local && metadata.index && (imageId === metadata.manifest || imageId === metadata.config))
-      )) {
-        native = imageId !== metadata.manifest && imageId !== metadata.config
-          ? { ...metadata, index: imageId } : metadata;
-        break;
-      }
+    // Binding members mix manifest and config digests and can outlive the index.
+    const roots = new Set([digest, aliases[0], selected, ...boundRoots]);
+    const members = hostMatches
+      ? boundRoots.flatMap((root) => bindings[root]).filter((member) => member !== imageId) : [];
+    for (const candidate of new Set([...roots, ...members])) {
+      if (!digestPattern.test(candidate ?? "")) continue;
+      const metadata = await nativeBaseIdentities(candidate, platform.architecture, registry).catch(() => null);
+      if (!metadata) continue;
+      const matchesNativeId = imageId === metadata.manifest || imageId === metadata.config;
+      const verified = roots.has(candidate)
+        ? (hostMatches && matchesNativeId) || selected === metadata.manifest ||
+          (!local && metadata.index && matchesNativeId)
+        // A member must be a standalone manifest whose config Docker inspected for this host.
+        : hostMatches && !metadata.index && metadata.config === imageId;
+      if (!verified) continue;
+      native = matchesNativeId ? metadata : { ...metadata, index: imageId };
+      break;
     }
   }
   if (!native && local && readMetadata) {

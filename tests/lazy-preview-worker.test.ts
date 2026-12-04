@@ -206,7 +206,7 @@ exec cat base.tar
     "verified replacement for a locally built Base",
     "verified replacement using a retired Base identity", "replacement lacks a pinned signed CVE",
     "verified replacement for an older pin with no saved identity",
-    "verified replacement for an older pin with a dangling config ID",
+    "verified replacement for an older pin whose signed index was pruned",
   ] as const)(
     "checks the document's pinned Runtime before starting conversion with %s evidence",
     async (kind) => {
@@ -219,7 +219,7 @@ exec cat base.tar
         const cleanedIndex = kind === "cleaned index ID with verified replacement" ||
           kind === "cleaned index ID without replacement";
         const pinnedBase = cleanedIndex ? affectedIndex : digest("2");
-        const danglingPin = kind === "verified replacement for an older pin with a dangling config ID";
+        const danglingPin = kind === "verified replacement for an older pin whose signed index was pruned";
         const olderPin = kind === "verified replacement for an older pin with no saved identity" || danglingPin;
         const manifest = JSON.stringify({
           schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
@@ -292,8 +292,10 @@ exec cat base.tar
             catalog: {
               publishedAt: advisory.publishedAt, advisories,
               platformDigests: {
-                [affectedIndex]: [pinnedDigest, digest("2")], [digest("8")]: [digest("8")],
-                ...(danglingPin ? { [pinnedDigest]: [pinnedBase] } : {}),
+                [affectedIndex]: danglingPin
+                  ? [pinnedDigest, pinnedBase, digest("7"), digest("a")].sort()
+                  : [pinnedDigest, digest("2")],
+                [digest("8")]: [digest("e")],
               },
             },
           },
@@ -326,7 +328,8 @@ exec cat base.tar
         const replaced = fallback || lost || kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
           kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date" ||
           locallyBuilt || retiredBase || olderPin;
-        const manifestURL = `https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests/${pinnedDigest}`;
+        const manifestsURL = "https://ghcr.io/v2/n624-dev/latex-renderer-texlive/manifests";
+        const manifestURL = `${manifestsURL}/${pinnedDigest}`;
         const registry = olderPin ? vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
           const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
           if (url.startsWith("https://ghcr.io/token?"))
@@ -375,7 +378,6 @@ exec cat base.tar
           });
         }
         await processPreview(f.database, f.config, request);
-        if (registry) expect(registry).toHaveBeenCalledWith(manifestURL, expect.any(Object));
         if (lost) {
           expect(f.spawn).toHaveBeenCalledTimes(1);
           expect(f.database.artifacts.getDownloadable(f.job.id, "previews/page-2.png")).toBeUndefined();
@@ -383,6 +385,8 @@ exec cat base.tar
         }
         if (kind !== "missing checkpoint") expect(inspect.mock.calls[0]?.[0].at(-1)).toBe(pinned);
         expect(f.spawn.mock.calls[0]?.[1].image).toBe(replaced ? current : pinned);
+        if (registry) expect(registry).toHaveBeenCalledWith(manifestURL, expect.any(Object));
+        if (danglingPin) expect(registry).toHaveBeenCalledWith(`${manifestsURL}/${affectedIndex}`, expect.any(Object));
         expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
         if (fallback) {
           expect(f.spawn).toHaveBeenCalledTimes(2);

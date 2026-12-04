@@ -2383,9 +2383,13 @@ async function pruneBaseIndex(f: Awaited<ReturnType<typeof fixture>>) {
   return replacement;
 }
 
-it.each(["containerd", "overlay2"] as const)(
-  "refreshes an affected Runtime with a dangling %s Base despite an unrelated digest advisory",
-  async (store) => {
+it.each([
+  { store: "containerd", binding: "native manifest" },
+  { store: "overlay2", binding: "native manifest" },
+  { store: "overlay2", binding: "pruned index" },
+] as const)(
+  "refreshes an affected Runtime with a dangling $store Base and a signed $binding binding",
+  async ({ store, binding }) => {
     const f = await fixture(store);
     const replacement = await pruneBaseIndex(f);
     await writeFile(f.envPath, `RENDERER_IMAGE=${built}\n`);
@@ -2394,14 +2398,18 @@ it.each(["containerd", "overlay2"] as const)(
       current: { ...current, baseImageId: f.fixedBaseId },
     }));
     const unrelated = image("a");
+    const affectedBase = binding === "pruned index" ? digest : nativeDigest ?? "";
+    const affectedBinding = binding === "pruned index"
+      ? nativeManifests.flatMap(({ config, descriptor }) => [config, descriptor.digest]).sort()
+      : [knownBase];
     await writeFile(join(f.root, "publication.json"), JSON.stringify({
       commit: "b".repeat(40), catalog: {
         version: 2, sourceCommit: "c".repeat(40), publishedAt: f.entry.publishedAt,
         advisories: [
-          { ...f.entry, affected: { digests: [nativeDigest] }, fixedDigest: replacement },
+          { ...f.entry, affected: { digests: [affectedBase] }, fixedDigest: replacement },
           { ...f.entry, id: "LR-UNRELATED", affected: { digests: [unrelated] }, fixedDigest: undefined },
         ],
-        platformDigests: { [nativeDigest ?? ""]: [knownBase], [unrelated]: [image("e")], [replacement]: [oldBase] },
+        platformDigests: { [affectedBase]: affectedBinding, [unrelated]: [image("e")], [replacement]: [oldBase] },
       },
     }));
     await f.service(async (request) => {
@@ -2413,6 +2421,11 @@ it.each(["containerd", "overlay2"] as const)(
       current: { runtimeImageId: rebuilt, baseDigest: replacement, securityUpdate: { cves: f.entry.cves } },
       previous: { baseDigest: digest, baseNativeDigests: [nativeDigest, knownBase] },
     });
+    if (binding === "pruned index") {
+      const lookups = await readFile(join(f.root, "registry.log"), "utf8");
+      expect(lookups).toContain(`/manifests/${digest}\n`);
+      expect(lookups).toContain(`/manifests/${nativeDigest}\n`);
+    }
   },
 );
 
