@@ -14,8 +14,10 @@ import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initi
 import { imageManagerNeedsRecovery, serializeManagerRecord } from "../deploy/scripts/manager-demand.mjs";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import { initialServerSetupDefaults } from "../packages/server-setup-core/src/index.mjs";
+import { responseContract } from "./helpers/openapi-response.js";
 
 const it = baseIt.skipIf(process.platform !== "linux");
+const conform = responseContract("admin");
 const repo = resolve(".");
 const manager = join(repo, "deploy/scripts/image-manager.mjs");
 const preload = new URL("./fixtures/image-manager-host.mjs", import.meta.url).href;
@@ -23,15 +25,17 @@ const restore = await readFile(join(repo, "deploy/scripts/restore-managed-runtim
 const token = "image-manager-test-token-".repeat(2);
 const image = (digit: string) => `sha256:${digit.repeat(64)}`;
 const built = image("1"), seeded = image("2"), legacy = image("3"), rebuilt = image("8"), oldFixed = image("b");
-const knownBase = image("4"), oldBase = image("5");
+const oldBase = image("5");
 const affectedDigest = image("7");
 const mediaType = "application/vnd.oci.image.manifest.v1+json";
 const arch = process.arch === "arm64" ? "arm64" : "amd64";
 const hash = (bytes: string) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+const knownBase = hash(JSON.stringify({ os: "linux", architecture: arch }));
 const nativeManifests = (["amd64", "arm64"] as const).map((architecture) => {
-  const config = architecture === arch ? knownBase : image("e");
+  const configBytes = JSON.stringify({ os: "linux", architecture });
+  const config = hash(configBytes);
   const bytes = JSON.stringify({ schemaVersion: 2, mediaType, config: { digest: config } });
-  return { bytes, config, descriptor: {
+  return { bytes, config, configBytes, descriptor: {
     mediaType, digest: hash(bytes), size: Buffer.byteLength(bytes), platform: { os: "linux", architecture },
   } };
 });
@@ -78,6 +82,7 @@ async function fixture(store: "overlay2" | "containerd" = "overlay2") {
   const statePath = join(stateRoot, "state.json");
   const inventory = join(root, "environment");
   const tmp = join(root, "tmp");
+  const workerConfig = join(root, "worker-docker");
   for (const directory of [stateRoot, tmp]) await mkdir(directory);
   const fingerprint = await rendererRuntimeFingerprint(join(repo, "renderer"));
   const pastFingerprint = "f".repeat(64);
@@ -106,12 +111,29 @@ async function fixture(store: "overlay2" | "containerd" = "overlay2") {
       "jp.n624.latex-renderer.texlive.repository": repository,
     } },
   });
+  const manifests = Object.fromEntries<string>([
+    [digest, indexBytes], ...nativeManifests.map(({ descriptor, bytes }) => [descriptor.digest, bytes] as const),
+  ]);
+  async function exportBase(corruptNative = false) {
+    const layout = join(root, "oci");
+    const blobs = join(layout, "blobs", "sha256");
+    await mkdir(blobs, { recursive: true });
+    for (const [id, bytes] of Object.entries({
+      ...manifests, ...Object.fromEntries(nativeManifests.map(({ config, configBytes }) => [config, configBytes])),
+    })) {
+      await writeFile(join(blobs, id.slice(7)), corruptNative && id === nativeDigest ? indexBytes : bytes);
+    }
+    await writeFile(join(blobs, "0".repeat(64)), Buffer.alloc(3 * 1024 ** 2));
+    const exported = spawnSync("tar", ["-C", layout, "-cf", join(root, "base.tar"), "blobs"], {
+      encoding: "utf8",
+    });
+    expect(exported.status, exported.stderr).toBe(0);
+  }
+  if (store === "containerd") await exportBase();
   await writeFile(join(root, "images.json"), JSON.stringify({
     bases: [base(fixedBaseId, digest), base(oldBase, affectedDigest)], languages,
-    ...(store === "containerd" ? { nativeIds: { [digest]: nativeDigest } } : {}),
-    manifests: Object.fromEntries<string>([
-      [digest, indexBytes], ...nativeManifests.map(({ descriptor, bytes }) => [descriptor.digest, bytes] as const),
-    ]),
+    containerd: store === "containerd",
+    manifests,
     runtimes: [
       runtime(built, fixedBaseId, fingerprint),
       runtime(oldFixed, fixedBaseId, pastFingerprint),
@@ -146,6 +168,7 @@ async function fixture(store: "overlay2" | "containerd" = "overlay2") {
     IMAGE_MANAGER_TOKEN_FILE: tokenPath,
     IMAGE_MANAGER_STATE_ROOT: stateRoot,
     IMAGE_MANAGER_REPO_ROOT: repo,
+    DOCKER_CONFIG: workerConfig,
     RENDERER_ENV_FILE: envPath,
     RENDERER_ENVIRONMENT_ROOT: inventory,
     IMAGE_CLEANUP_INTERVAL_HOURS: "0",
@@ -217,7 +240,7 @@ chown() { :; }`)
     }
   }
   return {
-    root, stateRoot, statePath, envPath, inventory, publish, entry,
+    root, stateRoot, statePath, envPath, inventory, publish, entry, exportBase, workerConfig,
     run, restoreRuntime, service, state, lastOperation, fixedBaseId, env,
   };
 }
@@ -331,7 +354,7 @@ it.each([
         runningAffectedImage?: { advisoryIds: string[]; retryAt: string | null };
       };
       if (lock) {
-        expect(await getState()).toMatchObject({
+        expect(await conform("GET /tex-environment/state", await request("/v1/state"), 200)).toMatchObject({
           activeOperationId: null, securityDowngradePause: pause,
           updatePolicy: { securityAutoUpdateStatus: "paused-for-downgrade" },
         });
@@ -346,6 +369,7 @@ it.each([
         lastSecurityDowngradeCheck: { ...pause, status },
         updatePolicy: { securityAutoUpdateEnabled: enabled, lastSecurityCheckStatus: status },
       });
+      await conform("GET /tex-environment/state", await request("/v1/state"), 200);
       if (affected) {
         expect(rechecked.runningAffectedImage?.advisoryIds).toEqual([f.entry.id]);
         expect(Boolean(rechecked.runningAffectedImage?.retryAt)).toBe(enabled);
@@ -356,6 +380,12 @@ it.each([
       expect(Date.parse(rechecked.lastSecurityDowngradeCheck?.checkedAt ?? "")).toBeGreaterThanOrEqual(Date.parse(pause.pausedAt));
       const log = await request(`/v1/operations/${id}`).then((response) => response.json()) as Operation;
       expect(log.log).toContain(`Security automatic update: ${status}`);
+      if (affected && !enabled) {
+        const policy = await request("/v1/update-policy", { securityAutoUpdateEnabled: true });
+        expect(await conform("POST /tex-environment/update-policy", policy, 200)).toMatchObject({
+          securityAutoUpdateStatus: "affected", lastSecurityCheckStatus: "affected",
+        });
+      }
     });
   } finally {
     await lock?.release();
@@ -741,11 +771,60 @@ it.each(["overlay2", "containerd"] as const)("selects the signed native fix on %
 it("rejects a containerd index whose local native manifest does not match the signed fix", async () => {
   const f = await fixture("containerd");
   await publishAvailableFix(f, true);
-  await writeFile(join(f.root, "wrong-native"), "");
+  await f.exportBase(true);
   const prepared = f.run("--prepare-initial-runtime");
   expect(prepared.status).not.toBe(0);
   expect(prepared.stderr).toContain("Local Base image does not match signed fix evidence");
   await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it.each(["overlay2", "containerd"] as const)("rebuilds an installed fix on %s after GHCR removes its manifests", async (store) => {
+  const f = await fixture(store);
+  await publishAvailableFix(f, true);
+  const env = serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(image("0")), 1000);
+  await writeFile(f.envPath, env);
+  await f.service(async (request) => {
+    const initial = await operation(request, "reconcile");
+    expect(initial.status, initial.log).toBe("succeeded");
+  });
+  const saved = await f.state();
+  const proof = {
+    version: 1, runtimeImageId: oldFixed, baseImageId: f.fixedBaseId, baseDigest: digest,
+  };
+  // The installed Runtime predates the renderer sources in this release.
+  await writeFile(f.statePath, JSON.stringify({
+    ...saved, previous: null, current: {
+      ...saved.current, runtimeRef: oldFixed, runtimeImageId: oldFixed,
+      rendererRuntimeFingerprint: "f".repeat(64), runtimeBuildProof: proof,
+    },
+  }));
+  await writeFile(f.envPath, env.replace(image("0"), oldFixed));
+  await rm(join(f.root, "built-runtime"));
+  await writeFile(join(f.root, "registry-metadata-removed"), "");
+  await writeFile(join(f.root, "epoch-ms"), String(Date.parse(f.entry.expiresAt) + 1));
+
+  const result = f.restoreRuntime();
+  expect(result.status, result.stderr).toBe(0);
+  const restored = await f.state();
+  expect(restored).toMatchObject({
+    current: {
+      baseDigest: digest, runtimeImageId: built,
+      runtimeBuildProof: { ...proof, runtimeImageId: built },
+      securityUpdate: { fixedDigest: digest, cves: f.entry.cves },
+    },
+  });
+  await writeFile(f.statePath, JSON.stringify({
+    ...restored, previous: {
+      ...saved.current, runtimeRef: oldFixed, runtimeImageId: oldFixed,
+      rendererRuntimeFingerprint: "f".repeat(64), runtimeBuildProof: proof, legacy: true,
+    },
+  }));
+  await f.service(async (request) => {
+    const rollback = await operation(request, "rollback");
+    expect(rollback.status, rollback.log).toBe("succeeded");
+  });
+  expect((await f.state()).current).toMatchObject({ runtimeImageId: oldFixed, runtimeBuildProof: proof });
+  await expect(readFile(join(f.root, "registry.log"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 it("recovers an affected unpublished Runtime by its Base when latest cannot be pulled", async () => {
@@ -769,10 +848,29 @@ it("recovers an affected unpublished Runtime by its Base when latest cannot be p
   expect(f.restoreRuntime("--confirm-initial-image", built).status).toBe(0);
 });
 
-it("does not issue or credit security proof for an ordinary build", async () => {
+it("isolates privileged Docker clients and does not issue or credit proof for an ordinary build", async () => {
   const f = await fixture();
+  await mkdir(f.workerConfig);
+  await writeFile(join(f.workerConfig, "config.json"), JSON.stringify({
+    cliPluginsExtraDirs: [join(f.workerConfig, "plugins")],
+  }));
   const prepared = f.run("--prepare-initial-runtime");
   expect(prepared.status, prepared.stderr).toBe(0);
+  const clients = (await readFile(join(f.root, "privileged-docker.log"), "utf8"))
+    .trim().split("\n").map((line) => JSON.parse(line) as {
+      command: string; config: string; mode: number; uid: number; home: string;
+      buildx: string; hasClientConfig: boolean;
+    });
+  expect(clients.map(({ command }) => command)).toEqual(expect.arrayContaining(["build", "smoke", "inspect"]));
+  for (const client of clients) {
+    expect(client.config.startsWith(join(f.stateRoot, "operations") + "/")).toBe(true);
+    expect(client).toMatchObject({
+      mode: 0o700, uid: process.getuid?.(), home: client.config,
+      buildx: join(client.config, "buildx"), hasClientConfig: false,
+    });
+    await expect(readFile(join(client.config, "config.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  }
+  expect(await readFile(join(f.root, "worker-pull-config"), "utf8")).toBe(`DOCKER_CONFIG=${f.workerConfig}\n`);
   const stored = JSON.parse(await readFile(f.statePath, "utf8")) as {
     pendingInitialRuntime: { runtimeBuildProof?: RuntimeBuildProof };
   };

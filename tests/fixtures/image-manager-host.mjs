@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import filePromises from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
@@ -38,11 +38,7 @@ function inspect(args) {
   if (!image && ref.startsWith("latex-renderer:") && existsSync(join(root, "built-runtime")))
     image = fixture.runtimes.find((item) => item.Id === readFileSync(join(root, "built-runtime"), "utf8"));
   if (!image) throw new Error(`Missing fixture image ${ref}`);
-  if (args.includes("--platform")) {
-    const native = fixture.nativeIds?.[image.Id];
-    if (!native) throw new Error("Missing native manifest");
-    image = { ...image, Id: existsSync(join(root, "wrong-native")) ? "sha256:" + "a".repeat(64) : native };
-  }
+  if (args.includes("--platform")) throw new Error("Fixture Docker API 1.48 has no platform inspect");
   if (!format) return JSON.stringify([image]);
   if (format === "{{.Id}}") return image.Id;
   if (format === "{{json .}}") return JSON.stringify(image);
@@ -60,6 +56,15 @@ const consumers = new Set(["internal-api", "admin-api", "remote-mcp"]
   .map((name) => `latex-renderer-${name}.service`));
 const started = new Set();
 const builtImages = new Map();
+
+function recordPrivilegedDocker(command, env) {
+  const config = env.DOCKER_CONFIG;
+  const { uid, mode } = statSync(config);
+  appendFileSync(join(root, "privileged-docker.log"), `${JSON.stringify({
+    command, config, uid, mode: mode & 0o777, home: env.HOME,
+    buildx: env.BUILDX_CONFIG, hasClientConfig: existsSync(join(config, "config.json")),
+  })}\n`);
+}
 
 function execute(command, args, options) {
   if (command === "id") return String(args[0] === "-u" ? workerUid : workerGid);
@@ -95,6 +100,7 @@ function execute(command, args, options) {
     return "";
   }
   if (command === "sh" && args[0].endsWith("build-language-runtime.sh")) {
+    recordPrivilegedDocker("build", options.env);
     if (existsSync(join(root, "fail-build"))) throw new Error("Fixture Runtime build failed");
     const base = fixture.bases.find((item) => item.RepoDigests.includes(args[1]));
     const fingerprint = fixture.runtimes[0].Config.Labels["jp.n624.latex-renderer.renderer-runtime-fingerprint"];
@@ -123,17 +129,23 @@ function execute(command, args, options) {
     appendFileSync(join(root, "build-modes"), `${options.env.RUNTIME_NO_CACHE ?? "default"}\n`);
     writeFileSync(join(root, "built-runtime"), runtime.Id);
     writeFileSync(options.env.RUNTIME_BUILD_METADATA_FILE, JSON.stringify({
-      "containerimage.digest": fixture.nativeIds?.[base.Id] ? runtime.Id : "sha256:" + "f".repeat(64),
-      "containerimage.config.digest": fixture.nativeIds?.[base.Id] ? "sha256:" + "f".repeat(64) : runtime.Id,
+      "containerimage.digest": fixture.containerd ? runtime.Id : "sha256:" + "f".repeat(64),
+      "containerimage.config.digest": fixture.containerd ? "sha256:" + "f".repeat(64) : runtime.Id,
     }));
     return "";
   }
-  if (command === "sh" && args[0].endsWith("smoke-test-renderer-basic.sh")) return "";
+  if (command === "sh" && args[0].endsWith("smoke-test-renderer-basic.sh")) {
+    recordPrivilegedDocker("smoke", options.env);
+    return "";
+  }
   if (command === "runuser" || command === "docker") {
     const docker = command === "docker" ? args : args.slice(args.indexOf("docker") + 1);
+    if (command === "docker") recordPrivilegedDocker("inspect", options.env);
     appendFileSync(join(root, "docker.log"), `${JSON.stringify(docker)}\n`);
     if (docker[0] === "image" && docker[1] === "inspect") return inspect(docker);
     if (docker[0] === "pull") {
+      if (command === "runuser") appendFileSync(join(root, "worker-pull-config"),
+        `${args.find((arg) => arg.startsWith("DOCKER_CONFIG="))}\n`);
       if (docker[1].endsWith(":latest") && existsSync(join(root, "unavailable-latest")))
         throw new Error("Fixture latest is unavailable");
       return "";
@@ -158,6 +170,14 @@ childProcess.spawn = (command, args, options) => {
   if (command === "/usr/bin/flock")
     return realSpawn(command, args.map((arg) =>
       arg === "/run/latex-renderer/mutation.lock" ? join(root, "mutation.lock") : arg), options);
+  if (command === "/bin/bash" && args[3].startsWith('docker image save "$1"')) {
+    if (!fixture.containerd || !fixture.bases.some(({ RepoDigests }) => RepoDigests.includes(args[5])))
+      throw new Error("Unexpected local Base export");
+    recordPrivilegedDocker("save", options.env);
+    return realSpawn(command, [
+      ...args.slice(0, 3), args[3].replace('docker image save "$1"', 'cat "$1"'), args[4], join(root, "base.tar"),
+    ], options);
+  }
   const child = new EventEmitter();
   child.stdin = new PassThrough();
   child.stdout = new PassThrough();
@@ -206,6 +226,8 @@ globalThis.fetch = async (url, options) => {
   if (hostname === "ghcr.io") {
     if (pathname === "/token") return globalThis.Response.json({ token: "fixture" });
     appendFileSync(join(root, "registry.log"), `${pathname}\n`);
+    if (existsSync(join(root, "registry-metadata-removed")))
+      return new globalThis.Response(null, { status: 404 });
     const ref = pathname.split("/").at(-1);
     const bytes = fixture.manifests?.[ref];
     if (bytes) return new globalThis.Response(bytes, { headers: { "docker-content-digest": ref } });

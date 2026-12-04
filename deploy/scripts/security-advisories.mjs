@@ -151,7 +151,7 @@ export function advisoryPolicy(checkpoint) {
 
 export function matchesAdvisoryBase(digest, base, platformDigests) {
   const digests = [base.digest, ...(base.digests ?? [])];
-  return digests.includes(digest) ||
+  return base.imageId === digest || digests.includes(digest) ||
     (platformDigests?.[digest] ?? []).some((identity) =>
       identity === base.imageId || digests.includes(identity));
 }

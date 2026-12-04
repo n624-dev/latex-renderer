@@ -621,17 +621,23 @@ describe("immutable dual-native Base publication", () => {
   });
 
   it("requires independent pins for existing period tags in promotion and retention", async () => {
-    const { registry, index, put, pins, pause, documents } = promotionFixture();
+    const { registry, index, put, pause, documents } = promotionFixture();
+    const api = pinApiFixture();
+    const pins = api.connect();
+    const expectedRef = `refs/tags/ghcr-period/${weekly}`;
+    const backfill = readFileSync(resolve("docs/renderer-image-ci.md"), "utf8").split("## Server image update policy")[0];
+    expect(backfill).toContain("`refs/tags/ghcr-period/<tag>`");
     const repointed = remote(JSON.stringify({ ...index.manifest, annotations: { fixture: "repointed" } }));
     documents.set(weekly, repointed.bytes);
     documents.set(repointed.digest, repointed.bytes);
     await expect(promoteBase(index.digest, pin.date, registry, pins, pause, now))
-      .rejects.toThrow("already exists without a period pin");
+      .rejects.toThrow(expectedRef);
     await expect(verifyPeriodTag(weekly, registry, pins, repointed.digest))
-      .rejects.toThrow("already exists without a period pin");
+      .rejects.toThrow(expectedRef);
     expect(await pins.read(weekly)).toBeNull();
     expect(put).not.toHaveBeenCalled();
     await pins.claim(weekly, index.digest);
+    expect(api.refs.has(expectedRef)).toBe(true);
     await expect(verifyPeriodTag(weekly, registry, pins, repointed.digest))
       .rejects.toThrow("does not match its recorded period pin");
     documents.set(weekly, index.bytes);

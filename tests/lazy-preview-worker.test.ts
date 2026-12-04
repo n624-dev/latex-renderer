@@ -79,6 +79,7 @@ async function fixture() {
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
   it.each([
     "affected without replacement", "unaffected", "verified replacement", "verified replacement after Base cleanup",
+    "cleaned index ID with verified replacement", "cleaned index ID without replacement",
     "replacement conversion failure", "replacement loses lease",
     "missing build proof", "legacy build proof", "proof changed during inspection",
     "missing checkpoint", "unconfirmed checkpoint", "stale checkpoint", "checkpoint changed during inspection",
@@ -90,9 +91,12 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
       const f = await fixture();
       try {
         const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
-        const pinned = digest("1"), pinnedBase = digest("2"), pinnedDigest = digest("3");
+        const pinned = digest("1"), pinnedDigest = digest("3");
         const current = digest("4"), currentBase = digest("5"), currentDigest = digest("6");
         const affectedIndex = digest("9");
+        const cleanedIndex = kind === "cleaned index ID with verified replacement" ||
+          kind === "cleaned index ID without replacement";
+        const pinnedBase = cleanedIndex ? affectedIndex : digest("2");
         const repo = "ghcr.io/n624-dev/latex-renderer-texlive";
         f.config.image = current;
         f.config.imageManagerStatePath = join(f.root, "image-manager-state.json");
@@ -102,7 +106,8 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const advisory = {
           id: "LR-DEFERRED-PREVIEW",
           cves: ["CVE-2026-12345"],
-          fixedDigest: kind === "affected without replacement" ? digest("7") : currentDigest,
+          fixedDigest: kind === "affected without replacement" || kind === "cleaned index ID without replacement"
+            ? digest("7") : currentDigest,
           affected: { digests: [kind === "unaffected" ? digest("8") : affectedIndex] },
           publishedAt: new Date(now - 60_000).toISOString(),
           expiresAt: new Date(now + 60_000).toISOString(),
@@ -137,7 +142,7 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
             }),
             catalog: {
               publishedAt: advisory.publishedAt, advisories,
-              platformDigests: { [affectedIndex]: [pinnedDigest, pinnedBase], [digest("8")]: [digest("8")] },
+              platformDigests: { [affectedIndex]: [pinnedDigest, digest("2")], [digest("8")]: [digest("8")] },
             },
           },
         };
@@ -166,10 +171,10 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
         const fallback = kind === "replacement conversion failure";
         const lost = kind === "replacement loses lease";
         const replaced = fallback || lost || kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
-          kind === "verified recorded snapshot date";
+          kind === "cleaned index ID with verified replacement" || kind === "verified recorded snapshot date";
         const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
           const reference = args.at(-1) ?? "";
-          if (kind === "verified replacement after Base cleanup" && reference === pinnedBase)
+          if ((cleanedIndex || kind === "verified replacement after Base cleanup") && reference === pinnedBase)
             throw new Error("Base image has been cleaned up");
           if (kind === "checkpoint changed during inspection" && reference === currentBase)
             await fs.writeFile(statePath, JSON.stringify({

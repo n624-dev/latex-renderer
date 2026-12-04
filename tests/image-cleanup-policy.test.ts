@@ -43,6 +43,7 @@ describe("managed image cleanup", () => {
         workerHome: "/test/worker",
         runtimeDir: "/test/run",
         dockerHost: "unix:///test/run/docker.sock",
+        process: { env: {} },
       },
     ) as string[];
     expect(args).toEqual([
@@ -53,6 +54,7 @@ describe("managed image cleanup", () => {
       "HOME=/test/worker",
       "XDG_RUNTIME_DIR=/test/run",
       "DOCKER_HOST=unix:///test/run/docker.sock",
+      "DOCKER_CONFIG=/test/worker/.docker",
       "BUILDX_CONFIG=/test/worker/.docker/buildx-worker",
       "docker",
       "builder",

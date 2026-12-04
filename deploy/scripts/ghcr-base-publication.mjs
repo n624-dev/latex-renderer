@@ -278,26 +278,27 @@ async function boundedBody(response) {
 
 // Creating a Git ref is atomic and cannot replace an existing ref. The
 // annotated tag object stores a digest independently of GHCR tag visibility.
+function periodPinTagName(tag) {
+  if (!periodTagExpiry(tag)) throw new Error("Invalid fixed period tag");
+  return `ghcr-period/${tag}`;
+}
+
 export function periodPinStore({
   token,
   commit,
   fetchImpl = globalThis.fetch,
 }) {
   const tags = publicationTags({ token, commit, fetchImpl });
-  function name(tag) {
-    if (!periodTagExpiry(tag)) throw new Error("Invalid fixed period tag");
-    return `ghcr-period/${tag}`;
-  }
   return {
     async read(tag) {
-      const digest = await tags.read(name(tag));
+      const digest = await tags.read(periodPinTagName(tag));
       if (digest !== null && !digestPattern.test(digest))
         throw new Error(`Invalid period pin object for ${tag}`);
       return digest;
     },
     claim(tag, digest) {
       if (!digestPattern.test(digest)) throw new Error("Invalid period pin identity");
-      return tags.claim(name(tag), digest);
+      return tags.claim(periodPinTagName(tag), digest);
     },
   };
 }
@@ -762,7 +763,7 @@ async function confirmTag(tag, digest, registry, pause) {
 
 function requirePeriodPin(tag, digest, recorded) {
   if (!recorded)
-    throw new Error(`${tag} already exists without a period pin; review its original publication and create the annotated Git tag before continuing`);
+    throw new Error(`${tag} already exists without a period pin. Review its original publication and create the annotated Git tag at refs/tags/${periodPinTagName(tag)} before continuing`);
   if (recorded !== digest)
     throw new Error(`${tag} does not match its recorded period pin`);
 }

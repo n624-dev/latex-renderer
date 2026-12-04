@@ -48,9 +48,11 @@ The default `maintenance_only=false` keeps ordinary daily validation/publication
 Locally, `GHCR_DRY_RUN=true` plans retention without DELETE. Maintenance
 verifies existing unexpired Weekly and Monthly tags against their independent
 Git pins. Before cutover, review any existing unpinned tag against the original
-publication record. If the assignment is confirmed, create and push an
-annotated Git tag with the same name and the original `sha256:…` digest as its
-message, pointing to the reviewed publication commit. If the assignment
+publication record. If the assignment is confirmed, create the annotated Git
+tag `ghcr-period/<tag>` at the reviewed publication commit with the original
+`sha256:…` digest as its message, then push `refs/tags/ghcr-period/<tag>`.
+For example, the GHCR tag `weekly-2026-W48` uses
+`refs/tags/ghcr-period/weekly-2026-W48`. If the assignment
 cannot be established, resolve it explicitly before proceeding. Promotion
 and maintenance stop when they encounter an existing period tag without a pin.
 For a completed ISO week still within the 90-day window with Daily images and

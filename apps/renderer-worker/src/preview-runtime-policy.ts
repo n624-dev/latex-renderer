@@ -66,7 +66,7 @@ async function runtimeBase(reference: string, allowMissingBase = false) {
     base = await inspect(baseId);
   } catch (error) {
     // A pinned Runtime can outlive its Base. Its managed label still identifies
-    // the Base config digest, which the signed catalog binds to affected indexes.
+    // the Base image ID. It can be the signed index itself or a bound identity.
     if (!allowMissingBase ||
         runtimeLabels["jp.n624.latex-renderer.runtime-kind"] !== "managed-local-v1") throw error;
     return {

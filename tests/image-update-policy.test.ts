@@ -327,6 +327,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       advisoryIsFresh: (entry: Advisory) => advisoryIsFresh(entry, Date.parse(fixture.day)),
       startupRebuild: false,
       coldRestore: false,
+      withPrivilegedDocker: (task: (env: NodeJS.ProcessEnv) => Promise<void>) => task({}),
       verifyFixBase() {},
       activationJournalRecord, restoreActivationJournalRecord, hasTrustedRuntimeBuildProof,
       serializeManagerRecord: JSON.stringify,

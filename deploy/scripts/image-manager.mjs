@@ -33,7 +33,7 @@ import {
 } from "./image-update-policy.mjs";
 import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
 import { githubCliEnvironment } from "./github-cli-environment.mjs";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import {
@@ -104,7 +104,7 @@ const repoRoot =
 const stateRoot =
   process.env.IMAGE_MANAGER_STATE_ROOT ??
   "/var/lib/latex-renderer-image-manager";
-const dockerConfigRoot =
+const workerDockerConfig =
   process.env.DOCKER_CONFIG ?? join(stateRoot, "docker-config");
 const environmentRoot =
   process.env.RENDERER_ENVIRONMENT_ROOT ??
@@ -147,9 +147,9 @@ if (!Number.isInteger(workerUid) || workerUid < 1)
 const workerGid = Number((await runCapture("id", ["-g", workerUser])).trim());
 if (!Number.isInteger(workerGid) || workerGid < 1)
   throw new Error("Could not resolve renderer worker gid");
-await mkdir(dockerConfigRoot, { recursive: true, mode: 0o700 });
-await chown(dockerConfigRoot, workerUid, workerGid);
-await chmod(dockerConfigRoot, 0o700);
+await mkdir(workerDockerConfig, { recursive: true, mode: 0o700 });
+await chown(workerDockerConfig, workerUid, workerGid);
+await chmod(workerDockerConfig, 0o700);
 // Compact deployment invokes the cold rebuild from a root shell. Match the
 // service group when atomically replacing renderer.env and the inventory.
 if (startupRebuild && process.geteuid?.() === 0) process.setgid(workerGid);
@@ -292,15 +292,30 @@ function safeToken(received) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function rootlessEnv(extra = {}) {
-  return {
-    ...process.env,
-    HOME: workerHome,
-    XDG_RUNTIME_DIR: runtimeDir,
-    DOCKER_HOST: dockerHost,
-    DOCKER_CONFIG: dockerConfigRoot,
-    ...extra,
-  };
+async function withPrivilegedDocker(task) {
+  // The daemon belongs to the worker. The root client's configuration and
+  // Buildx state must be private, so Docker discovers only system CLI plugins.
+  const stage = await mkdtemp(join(operationsRoot, "docker-client-"));
+  try {
+    return await task({
+      ...process.env,
+      PATH: "/usr/local/bin:/usr/bin:/bin",
+      HOME: stage,
+      XDG_CONFIG_HOME: stage,
+      XDG_RUNTIME_DIR: runtimeDir,
+      DOCKER_HOST: dockerHost,
+      DOCKER_CONFIG: stage,
+      DOCKER_CONTEXT: "",
+      DOCKER_DEFAULT_PLATFORM: "",
+      DOCKER_BUILDKIT: "1",
+      BUILDX_CONFIG: join(stage, "buildx"),
+      BUILDX_BUILDER: "",
+      BUILDKIT_HOST: "",
+      RUNTIME_BUILDX_BUILDER: "",
+    });
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
 }
 
 function fetchWithTimeout(url, init = {}) {
@@ -383,8 +398,8 @@ function dockerRunuserArgs(args) {
     `HOME=${workerHome}`,
     `XDG_RUNTIME_DIR=${runtimeDir}`,
     `DOCKER_HOST=${dockerHost}`,
-    // Root-run build scripts share registry credentials, but their Buildx
-    // metadata must not make the worker's cleanup client inaccessible.
+    `DOCKER_CONFIG=${process.env.DOCKER_CONFIG ?? join(workerHome, ".docker")}`,
+    // Older root-run builds may have left private metadata in buildx/.
     `BUILDX_CONFIG=${join(workerHome, ".docker", "buildx-worker")}`,
     "docker",
     ...args,
@@ -1099,21 +1114,9 @@ async function seedCurrentRuntimeIfNeeded() {
 
 async function buildRuntime(op, base, languages, expected, requireBuildProof) {
   const tag = `latex-renderer:${expected.tag}`;
-  const stage = await mkdtemp(join(operationsRoot, "runtime-build-"));
-  try {
-    const metadataFile = join(stage, "build-metadata.json");
-    const trustedEnv = requireBuildProof ? rootlessEnv({
-      DOCKER_CONFIG: stage,
-      DOCKER_CONTEXT: "",
-      DOCKER_DEFAULT_PLATFORM: "",
-      DOCKER_BUILDKIT: "1",
-      BUILDX_CONFIG: join(stage, "buildx"),
-      BUILDX_BUILDER: "",
-      BUILDKIT_HOST: "",
-      RUNTIME_NO_CACHE: "true",
-      RUNTIME_BUILDX_BUILDER: "",
-    }) : undefined;
-    if (trustedEnv) await verifyFixBase(op, base, trustedEnv);
+  return withPrivilegedDocker(async (trustedEnv) => {
+    const metadataFile = join(trustedEnv.DOCKER_CONFIG, "build-metadata.json");
+    if (requireBuildProof) await verifyFixBase(op, base, trustedEnv);
     const originalBase = await inspectRuntimeImage(base.imageId, trustedEnv);
     await runLogged(
       op,
@@ -1126,7 +1129,8 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
         ...languages,
       ],
       { env: {
-        ...(trustedEnv ?? rootlessEnv()),
+        ...trustedEnv,
+        ...(requireBuildProof ? { RUNTIME_NO_CACHE: "true" } : {}),
         RUNTIME_BUILD_METADATA_FILE: metadataFile,
         RUNTIME_EXPECTED_BASE_ID: base.imageId,
       } },
@@ -1149,13 +1153,11 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
         !baseLayers.every((layer, i) => runtimeLayers[i] === layer))
       throw new Error("Built Runtime layers do not extend the selected Base");
     const runtime = await inspectRuntimeCandidate(built.Id, expected, trustedEnv);
-    if (trustedEnv) runtime.runtimeBuildProof = {
+    if (requireBuildProof) runtime.runtimeBuildProof = {
       version: 1, runtimeImageId: built.Id, baseImageId: base.imageId, baseDigest: base.digest,
     };
     return runtime;
-  } finally {
-    await rm(stage, { recursive: true, force: true });
-  }
+  });
 }
 
 async function inspectRuntimeCandidate(ref, expected, trustedEnv) {
@@ -1232,12 +1234,12 @@ async function acquireRuntime(op, base, languages, requireBuildProof = false) {
 }
 
 async function validateRuntime(op, runtimeRef) {
-  await runLogged(
+  await withPrivilegedDocker((env) => runLogged(
     op,
     "sh",
     [join(repoRoot, "deploy/scripts/smoke-test-renderer-basic.sh"), runtimeRef],
-    { env: rootlessEnv() },
-  );
+    { env },
+  ));
   const info = JSON.parse(
     await dockerCapture(["image", "inspect", runtimeRef]),
   )[0];
@@ -1248,7 +1250,7 @@ async function validateRuntime(op, runtimeRef) {
   const japanese = (labels["jp.n624.latex-renderer.languages"] ?? "")
     .split(",")
     .includes("collection-langjapanese");
-  await runLogged(
+  await withPrivilegedDocker((env) => runLogged(
     op,
     "sh",
     [
@@ -1256,8 +1258,8 @@ async function validateRuntime(op, runtimeRef) {
       info.Id,
       japanese ? "japanese" : "standard",
     ],
-    { env: rootlessEnv() },
-  );
+    { env },
+  ));
   const engines = ["lualatex", "pdflatex", "xelatex"];
   if (japanese) engines.push("uplatex", "platex");
   return {
@@ -1849,7 +1851,8 @@ async function rollback(op, overrideSecurityUpdate) {
     });
   }
 
-  if (seeded && securityUpdate) await verifyFixBase(op, base);
+  if (seeded && securityUpdate)
+    await withPrivilegedDocker((env) => verifyFixBase(op, base, env));
   let nextCurrent;
   let imageId;
   let inventory;
@@ -2368,27 +2371,73 @@ function securityEvidence(op, verified, base, fromDigest, previous) {
   };
 }
 
-async function verifyFixBase(op, base, trustedEnv) {
+async function localBaseMetadata(ref, digests, env) {
+  // Containerd-backed Docker exports the original OCI blobs, including on
+  // engines without platform-specific inspect. Stream past layers and only
+  // return the bounded metadata the checkpoint binds. Extract no files.
+  const exported = await withContainerEngine(() => runCapture("/bin/bash", [
+    "-o", "pipefail", "-c",
+    `docker image save "$1" | tar --extract --file=- --wildcards --to-command '
+      case " $BASE_METADATA_BLOBS " in
+        *" $TAR_FILENAME "*)
+          [ "$TAR_SIZE" -le 2097152 ] || exit 1
+          printf "%s " "$TAR_FILENAME"
+          base64 -w0 && printf "\\n"
+          ;;
+      esac
+    ' -- "blobs/sha256/*"`,
+    "verify-base", ref,
+  ], {
+    env: {
+      ...env,
+      TAR_OPTIONS: "",
+      BASE_METADATA_BLOBS: digests.map((digest) => `blobs/sha256/${digest.slice(7)}`).join(" "),
+    },
+  }));
+  const metadata = new Map();
+  for (const record of exported.trimEnd().split("\n")) {
+    const [path, encoded] = record.split(" ");
+    const bytes = Buffer.from(encoded ?? "", "base64");
+    const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+    if (digests.includes(digest) && path === `blobs/sha256/${digest.slice(7)}`)
+      metadata.set(digest, bytes);
+  }
+  return metadata;
+}
+
+async function verifyFixBase(op, base, env) {
   const arch = process.arch === "x64" ? "amd64" : process.arch;
-  const native = await nativeBaseIdentities(base.digest, arch, publicBaseRegistry());
+  const ref = `${imageRepository}@${base.digest}`;
   const catalog = state.securityCatalog?.catalog;
   const signed = catalog?.version === 2 ? catalog.platformDigests?.[base.digest] : undefined;
-  const info = await inspectRuntimeImage(`${imageRepository}@${base.digest}`, trustedEnv);
-  if (info.Id === base.imageId && info.Os === "linux" && info.Architecture === arch &&
-      (!signed || (signed.includes(native.config) &&
-        (native.manifest === base.digest || signed.includes(native.manifest))))) {
-    if (info.Id === native.config || info.Id === native.manifest) return;
-    if (info.Id === base.digest) {
-      const platform = JSON.parse(await dockerCapture([
-        "image", "inspect", `${imageRepository}@${base.digest}`, "--format", "{{json .}}",
-        "--platform", `linux/${arch}`,
-      ], trustedEnv));
-      if (platform.Id === native.manifest && platform.Os === "linux" &&
-          platform.Architecture === arch) return;
+  let failure;
+  try {
+    const info = await inspectRuntimeImage(ref, env);
+    if (info.Id === base.imageId && info.Os === "linux" && info.Architecture === arch &&
+        info.RepoDigests?.includes(ref)) {
+      // The classic store exposes the config digest. A store can also expose
+      // the native manifest digest. Both are immutable identities.
+      const legacy = signed ? null : await nativeBaseIdentities(base.digest, arch, publicBaseRegistry());
+      const bound = signed ?? [legacy.manifest, legacy.config];
+      if (info.Id !== base.digest && bound.includes(info.Id)) return;
+      if (info.Id === base.digest) {
+        const metadata = await localBaseMetadata(ref, [base.digest, ...new Set(bound)], env);
+        const native = await nativeBaseIdentities(base.digest, arch, {
+          manifest(digest) {
+            const bytes = metadata.get(digest);
+            return bytes && { digest, size: bytes.length, manifest: JSON.parse(bytes) };
+          },
+        });
+        const config = JSON.parse(metadata.get(native.config) ?? "null");
+        if ((native.manifest === base.digest || bound.includes(native.manifest)) &&
+            bound.includes(native.config) && config?.os === "linux" && config.architecture === arch) return;
+      }
     }
+  } catch (error) {
+    failure = error;
   }
   await appendLog(op, "Local native Base identities do not match the verified fix.\n");
-  throw new Error("Local Base image does not match signed fix evidence");
+  throw new Error("Local Base image does not match signed fix evidence", { cause: failure });
 }
 
 async function rememberCurrentFix(op, activeBase) {
@@ -2400,7 +2449,7 @@ async function rememberCurrentFix(op, activeBase) {
     current.baseDigest, current.securityUpdate);
   if (securityUpdate === current.securityUpdate) return;
   if (!activeBase && (await verifyCurrentSecurityBase(current)).localMissing) return;
-  await verifyFixBase(op, base);
+  await withPrivilegedDocker((env) => verifyFixBase(op, base, env));
   op.activeSecurityUpdate = securityUpdate;
   await saveOperation(op);
   const next = { ...state, current: { ...current, securityUpdate } };

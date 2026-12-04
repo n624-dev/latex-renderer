@@ -710,7 +710,19 @@ paths:
       responses:
         "200":
           description: "TeX environment state"
-          content: { application/json: { schema: { type: object, required: [desired, activeOperationId], properties: { desired: { type: object }, activeOperationId: { type: [string, "null"] }, updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" }, runningAffectedImage: { $ref: "#/components/schemas/TexAffectedImageWarning" }, current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [desired, activeOperationId]
+                properties:
+                  desired: { type: object }
+                  activeOperationId: { type: [string, "null"] }
+                  updatePolicy: { $ref: "#/components/schemas/TexImageUpdatePolicy" }
+                  runningAffectedImage: { $ref: "#/components/schemas/TexAffectedImageWarning" }
+                  current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } }
+                  securityDowngradePause: { $ref: "#/components/schemas/TexSecurityDowngradePause" }
+                  lastSecurityDowngradeCheck: { $ref: "#/components/schemas/TexSecurityDowngradeCheck" }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/images:
@@ -1773,12 +1785,32 @@ components:
         effectiveNormalAutoUpdateMode: { enum: [daily, weekly, monthly, manual] }
         securityAutoUpdateEnabled: { type: [boolean, "null"] }
         securityAutoUpdateStatus:
-          enum: [unconfigured, disabled, awaiting-trusted-evidence, base-unidentified, no-applicable-advisory, advisory-check-failed, security-update-failed, security-update-applied]
+          enum: [unconfigured, disabled, paused-for-downgrade, awaiting-trusted-evidence, affected, base-unidentified, no-applicable-advisory, advisory-check-failed, security-update-failed, security-update-applied]
         securityCheckedAt: { type: string, format: date-time }
-        lastSecurityCheckStatus:
-          type: string
-          enum: [no-applicable-advisory, base-unidentified, security-update-applied, advisory-check-failed, security-update-failed]
+        lastSecurityCheckStatus: { $ref: "#/components/schemas/TexSecurityCheckStatus" }
         lastSecurityCheckBaseDigest: { type: [string, 'null'] }
+    TexSecurityCheckStatus:
+      description: The affected result records an affected Base found during a recheck with automatic fixes disabled.
+      type: string
+      enum: [affected, no-applicable-advisory, base-unidentified, security-update-applied, advisory-check-failed, security-update-failed]
+    TexSecurityDowngradePause:
+      description: Recorded when downgrading to a release without signed-advisory support. Automatic TeX image refresh remains paused until the re-upgraded Image Manager runs its security recheck.
+      type: object
+      required: [releaseId, pausedAt, reason]
+      properties:
+        releaseId: { type: string }
+        pausedAt: { type: string, format: date-time }
+        reason: { type: string }
+    TexSecurityDowngradeCheck:
+      description: Result of the first signed-advisory recheck on re-upgrade, including the original pause record.
+      allOf:
+        - $ref: "#/components/schemas/TexSecurityDowngradePause"
+        - type: object
+          required: [status, checkedAt, operationId]
+          properties:
+            status: { $ref: "#/components/schemas/TexSecurityCheckStatus" }
+            checkedAt: { type: string, format: date-time }
+            operationId: { type: string }
     TexSecurityPhaseStatus:
       enum: [pending, running, succeeded, failed, interrupted]
     TexAffectedImageWarning:
