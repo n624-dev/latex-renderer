@@ -94,6 +94,7 @@ export interface InstallationHost {
     candidate: ServerSetupReview,
     credentials: unknown,
   ): unknown | Promise<unknown>;
+  replaceAffectedInitialRuntime?(files: InstallationFiles): InstallationFiles | Promise<InstallationFiles>;
   confirmInitialRuntime?(files: InstallationFiles): void | Promise<void>;
   validatePublished(
     this: void,

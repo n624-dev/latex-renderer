@@ -3,6 +3,7 @@ import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import filePromises from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
@@ -17,7 +18,8 @@ const fixture = JSON.parse(readFileSync(join(root, "images.json"), "utf8"));
 const workerUid = process.getuid() || 1;
 const workerGid = process.getgid() || 1;
 const clock = join(root, "epoch-ms");
-if (existsSync(clock)) Date.now = () => Number(readFileSync(clock, "utf8"));
+const systemNow = Date.now;
+Date.now = () => existsSync(clock) ? Number(readFileSync(clock, "utf8")) : systemNow();
 process.geteuid = () => 0;
 process.setgid = () => {};
 
@@ -28,7 +30,7 @@ function inspect(args) {
   const unavailableBase = join(root, "unavailable-base");
   if (base && existsSync(unavailableBase) && base.Id === readFileSync(unavailableBase, "utf8"))
     throw new Error(`Missing fixture Base ${ref}`);
-  const runtime = fixture.runtimes.find((image) => image.Id === ref);
+  const runtime = builtImages.get(ref) ?? fixture.runtimes.find((image) => image.Id === ref);
   if (runtime && existsSync(join(root, "unavailable-runtime")))
     throw new Error(`Missing fixture Runtime ${ref}`);
   let image = base ?? runtime;
@@ -43,10 +45,41 @@ function inspect(args) {
   return label ? image.Config.Labels[label] ?? "" : "";
 }
 
-function execute(command, args) {
+const realReadFile = filePromises.readFile;
+const realChown = filePromises.chown;
+filePromises.chown = (path, uid, gid) => realChown(path, uid === 0 ? process.getuid() : uid, gid);
+filePromises.readFile = (path, ...args) => path === "/proc/4200/environ"
+  ? Promise.resolve(readFileSync(join(root, "live-runtime"), "utf8"))
+  : realReadFile(path, ...args);
+const consumers = new Set(["internal-api", "admin-api", "remote-mcp"]
+  .map((name) => `latex-renderer-${name}.service`));
+const started = new Set();
+const builtImages = new Map();
+
+function execute(command, args, options) {
   if (command === "id") return String(args[0] === "-u" ? workerUid : workerGid);
   if (command === "getent") return `fixture:x:${workerUid}:${workerGid}::${root}:/bin/sh`;
-  if (command.endsWith("systemctl")) return "LoadState=not-found\nActiveState=inactive\n";
+  if (command.endsWith("systemctl")) {
+    const unit = args.at(-1);
+    if (args[0] === "is-enabled") throw new Error("Disabled fixture unit");
+    if (["start", "restart", "stop"].includes(args[0])) {
+      appendFileSync(join(root, "service.log"), `${args[0]} ${unit}\n`);
+      if (args[0] === "stop") started.delete(unit);
+      else {
+        started.add(unit);
+        const image = /^RENDERER_IMAGE=.*$/m.exec(readFileSync(process.env.RENDERER_ENV_FILE, "utf8"))?.[0];
+        writeFileSync(join(root, "live-runtime"), `${image}\0`);
+        const journal = join(process.env.IMAGE_MANAGER_STATE_ROOT, "activation-journal.json");
+        if (existsSync(journal)) writeFileSync(join(root, "observed-journal"), readFileSync(journal));
+      }
+      return "";
+    }
+    if (existsSync(join(root, "managed-consumers")) && consumers.has(unit)) {
+      if (args.includes("--property=MainPID")) return "4200";
+      return `LoadState=loaded\nActiveState=${started.has(unit) ? "active" : "inactive"}\nResult=success\n`;
+    }
+    return "LoadState=not-found\nActiveState=inactive\n";
+  }
   if (command === "/usr/local/bin/gh") {
     if (args[0] !== "attestation" || args[1] !== "verify" || !args.includes("--source-digest"))
       throw new Error("Expected signed checkpoint attestation verification");
@@ -68,7 +101,18 @@ function execute(command, args) {
     });
     if (args[3] !== `latex-renderer:${expected.tag}`)
       throw new Error("Unexpected Runtime build inputs");
+    builtImages.set(runtime.Id, {
+      ...runtime,
+      ...(existsSync(join(root, "wrong-layers")) ? { RootFS: { Layers: [runtime.Id, runtime.Id] } } : {}),
+      Config: { Labels: {
+        ...runtime.Config.Labels,
+        "jp.n624.latex-renderer.runtime-identity": expected.digest,
+        "jp.n624.latex-renderer.languages": expected.languages.join(","),
+      } },
+    });
+    appendFileSync(join(root, "builds"), `${runtime.Id}\n`);
     writeFileSync(join(root, "built-runtime"), runtime.Id);
+    writeFileSync(options.env.RUNTIME_BUILD_IID_FILE, runtime.Id);
     return "";
   }
   if (command === "sh" && args[0].endsWith("smoke-test-renderer-basic.sh")) return "";
@@ -80,8 +124,11 @@ function execute(command, args) {
     if (docker[0] === "run") {
       const script = docker.at(-1);
       if (script.includes("collection-lang")) return fixture.languages.join("\n");
-      if (script.includes("tlmgr info")) return "amsmath\ntikz\n";
-      if (script.includes("fc-list")) return "Noto Serif\n";
+      if (script.includes("tlmgr info")) return "amsmath\ntikz\nluatexja\n";
+      if (script.includes("fc-list")) {
+        if (process.env.FAIL_FONTS === "yes") throw new Error("Fixture font inventory failed");
+        return "Noto Serif\n";
+      }
       return "";
     }
   }
@@ -108,7 +155,7 @@ childProcess.spawn = (command, args, options) => {
   globalThis.queueMicrotask(() => {
     let code = 0;
     try {
-      child.stdout.end(execute(command, args));
+      child.stdout.end(execute(command, args, options));
       child.stderr.end();
     } catch (error) {
       child.stdout.end();

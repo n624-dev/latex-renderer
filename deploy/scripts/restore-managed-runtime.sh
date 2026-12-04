@@ -13,9 +13,19 @@ environment_root=${RENDERER_ENVIRONMENT_ROOT:-/var/lib/latex-renderer/environmen
 worker_user=${RENDERER_WORKER_USER:-latex-render-worker}
 repo_root=${IMAGE_MANAGER_REPO_ROOT:-/opt/latex-renderer/current}
 tmp_root=${TMPDIR:-/var/lib/latex-renderer-image-manager/tmp}
+cold=
+if [ "${1:-}" = "--cold" ]; then
+  cold=$1
+  shift
+fi
 override=
 if [ "$#" -eq 1 ] && [ "$1" = "--override-security-update" ]; then
-  override=$1
+  cold=
+if [ "${1:-}" = "--cold" ]; then
+  cold=$1
+  shift
+fi
+override=$1
   shift
 fi
 # mkdir may inherit setgid from the required 2770 shared parent. GNU install
@@ -114,47 +124,17 @@ if [ "$#" -ne 0 ]; then
   exit 0
 fi
 
-# Use the same reconciliation, activation journal and advisory gate as the
-# running manager. On a blocked rebuild it leaves renderer.env unchanged.
-managed=$(/usr/local/bin/node - "$state_file" <<'NODE'
-const fs = require('node:fs');
-if (!fs.existsSync(process.argv[2])) process.exit(0);
-const state = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-if (state.current && state.current.legacy !== true) process.stdout.write('managed');
-NODE
-)
-if [ "$managed" = managed ]; then
-  prepare_root_directory "$environment_root"
-  restore_status=0
-  rebuilt=$(restore_runtime --restore-runtime ${override:+"$override"}) || restore_status=$?
-  # Another mutation owns the state and inventory. Leave its files alone.
-  if [ "$restore_status" -eq 75 ]; then
-    configured=$(configured_runtime)
+# The manager owns all inventory publication, under the same lock as activation.
+restore_status=0
+restored=$(restore_runtime --restore-runtime ${cold:+"$cold"} ${override:+"$override"}) || restore_status=$?
+if [ "$restore_status" -eq 75 ]; then
+  # A live operation owns publication. Verify availability without writing.
+  configured=$(configured_runtime)
+  [ "$configured" = sha256:0000000000000000000000000000000000000000000000000000000000000000 ] ||
     rootless_docker image inspect "$configured" >/dev/null
-    exit 0
-  fi
-  [ "$restore_status" -eq 0 ] || exit "$restore_status"
-  if [ -n "$rebuilt" ]; then
-    echo "Restored managed TeX runtime: $rebuilt"
-    exit 0
-  fi
+  exit 0
 fi
-
-runtime_image=$(configured_runtime)
-# Ordinary deployment can start the manager before selecting its first Runtime.
-[ "$runtime_image" != sha256:0000000000000000000000000000000000000000000000000000000000000000 ] || exit 0
-
-if ! rootless_docker image inspect "$runtime_image" >/dev/null 2>&1; then
-  echo "Configured TeX Runtime is unavailable locally: $runtime_image" >&2
-  exit 78
+[ "$restore_status" -eq 0 ] || exit "$restore_status"
+if [ -n "$restored" ]; then
+  echo "Restored managed TeX runtime: $restored"
 fi
-
-collect_runtime_inventory
-prepare_root_directory "$environment_root"
-install -o root -g latex-renderer -m 0640 \
-  "$inventory_tmp/packages.txt" "$inventory_tmp/fonts.txt" "$environment_root/"
-printf '%s\n' "$runtime_image" > "$inventory_tmp/runtime-image.txt"
-install -o root -g latex-renderer -m 0640 \
-  "$inventory_tmp/runtime-image.txt" "$environment_root/"
-
-echo "Restored managed TeX runtime: $runtime_image"

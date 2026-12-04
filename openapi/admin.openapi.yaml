@@ -1775,6 +1775,10 @@ components:
         securityAutoUpdateStatus:
           enum: [unconfigured, disabled, awaiting-trusted-evidence, base-unidentified, no-applicable-advisory, advisory-check-failed, security-update-failed, security-update-applied]
         securityCheckedAt: { type: string, format: date-time }
+        lastSecurityCheckStatus:
+          type: string
+          enum: [no-applicable-advisory, base-unidentified, security-update-applied, advisory-check-failed, security-update-failed]
+        lastSecurityCheckBaseDigest: { type: [string, 'null'] }
     TexSecurityPhaseStatus:
       enum: [pending, running, succeeded, failed, interrupted]
     TexAffectedImageWarning:

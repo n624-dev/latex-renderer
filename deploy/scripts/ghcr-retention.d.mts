@@ -15,6 +15,7 @@ export interface RetentionOptions {
   log?: (record: Record<string, unknown>) => void;
   readManifestImpl?: (digest: string) => Promise<unknown>;
   readPeriodPin?: (tag: string) => Promise<string | null>;
+  verifyPeriodPin?: (tag: string, digest: string) => Promise<unknown>;
   readSecurityHolds?: typeof import("./security-advisories.mjs").readAdvisoryHolds;
   backfillBaseArchive?: (digest: string) => Promise<void>;
 }

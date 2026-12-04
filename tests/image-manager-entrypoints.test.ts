@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, expect, it as baseIt } from "vitest";
 import { rendererRuntimeFingerprint, runtimeIdentity } from "../deploy/scripts/runtime-image-identity.mjs";
 import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
+import { imageManagerNeedsRecovery, serializeManagerRecord } from "../deploy/scripts/manager-demand.mjs";
 import { initialServerSetupDefaults } from "../packages/server-setup-core/src/index.mjs";
 
 const it = baseIt.skipIf(process.platform !== "linux");
@@ -56,6 +57,7 @@ async function fixture() {
   const pastFingerprint = "f".repeat(64);
   const runtime = (id: string, baseId: string, rendererFingerprint: string) => ({
     Id: id,
+    RootFS: { Layers: [baseId, id] },
     Config: { Labels: {
       "jp.n624.latex-renderer.runtime-kind": "managed-local-v1",
       "jp.n624.latex-renderer.base-image-id": baseId,
@@ -68,7 +70,7 @@ async function fixture() {
     } },
   });
   const base = (Id: string, digest: string) => ({
-    Id, RepoDigests: [`${project}@${digest}`],
+    Id, RootFS: { Layers: [Id] }, RepoDigests: [`${project}@${digest}`],
     Config: { Labels: {
       "org.opencontainers.image.title": "latex-renderer-texlive",
       "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
@@ -179,7 +181,7 @@ chown() { :; }`)
     }
   }
   return {
-    root, statePath, envPath, inventory, publish, entry,
+    root, stateRoot, statePath, envPath, inventory, publish, entry,
     run, restoreRuntime, service, state, lastOperation,
   };
 }
@@ -331,10 +333,11 @@ it("blocks manual activation after a changed head fails download and persists th
   expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${built}\n`);
 });
 
-it.each(["reconcile", "refresh"])("fetches the signed checkpoint before first publication via %s", async (verb) => {
+it.each(["reconcile", "refresh"])("starts stopped HTTP consumers only after fetching the signed checkpoint before first publication via %s", async (verb) => {
   const f = await fixture();
   const configured = serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(built), 1000)
     .replace(built, image("0"));
+  await writeFile(join(f.root, "managed-consumers"), "");
   await writeFile(f.envPath, configured);
   await f.publish(false, true);
   await f.service(async (request) => {
@@ -346,6 +349,8 @@ it.each(["reconcile", "refresh"])("fetches the signed checkpoint before first pu
     const first = await operation(request, verb);
     expect(first.status, first.log).toBe("succeeded");
     expect(await readFile(f.envPath, "utf8")).toContain(built);
+    expect(await readFile(join(f.root, "service.log"), "utf8")).toContain("restart latex-renderer-internal-api.service");
+    expect(await readFile(join(f.root, "live-runtime"), "utf8")).toBe(`RENDERER_IMAGE=${built}\0`);
   });
   expect(await f.state()).toMatchObject({
     desired: { normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true },
@@ -396,7 +401,7 @@ it("restores inventory and persists a retry after a cold build fails, and fails 
     expect((await operation(request, "refresh")).status).toBe("succeeded");
   });
   await writeFile(join(f.root, "fail-build"), "");
-  const result = f.restoreRuntime();
+  const result = f.restoreRuntime("--cold");
   expect(result.status, result.stderr).toBe(0);
   expect(result.stderr).toContain("Rebuild will be retried");
   expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${seeded}
@@ -420,6 +425,11 @@ it("locks standalone restore before reading state while a refresh revokes the ch
       await expect.poll(async () => (await f.state()).securityCatalog?.confirmedUntil).toBeNull();
       const simultaneous = f.run("--restore-runtime");
       expect(simultaneous.status, simultaneous.stderr).toBe(75);
+      const receipt = join(f.inventory, "runtime-image.txt");
+      await writeFile(receipt, "mutation-owned inventory");
+      const wrapper = f.restoreRuntime();
+      expect(wrapper.status, wrapper.stderr).toBe(0);
+      expect(await readFile(receipt, "utf8")).toBe("mutation-owned inventory");
       expect((await f.state()).securityCatalog?.confirmedUntil).toBeNull();
     } finally {
       await writeFile(join(f.root, "resume-checkpoint"), "");
@@ -438,6 +448,12 @@ it("reloads a checkpoint revoked by standalone restore before the next manager m
     const restore = f.run("--restore-runtime");
     expect(restore.status, restore.stderr).toBe(0);
     expect((await f.state()).securityCatalog?.confirmedUntil).toBeNull();
+    expect(await request("/v1/state").then((response) => response.json())).toMatchObject({
+      updatePolicy: {
+        securityAutoUpdateStatus: "awaiting-trusted-evidence",
+        lastSecurityCheckStatus: "no-applicable-advisory",
+      },
+    });
     const changed = await request("/v1/update-policy", { normalAutoUpdateMode: "weekly" });
     expect(changed.status).toBe(200);
     expect((await f.state()).securityCatalog?.confirmedUntil).toBeNull();
@@ -495,4 +511,134 @@ it("retries a deferred deployment rebuild after verification even in Manual mode
 `);
   expect((await f.state()).pendingReconciliation).toBeUndefined();
   expect((await f.state()).previous?.runtimeImageId).toBe(legacy);
+});
+
+async function publishAvailableFix(f: Awaited<ReturnType<typeof fixture>>, latestAffected = false) {
+  const path = join(f.root, "images.json");
+  if (latestAffected) {
+    const images = JSON.parse(await readFile(path, "utf8")) as { bases: unknown[] };
+    images.bases.reverse();
+    await writeFile(path, JSON.stringify(images));
+  }
+  const publishedAt = new Date(Date.now() - 30_000).toISOString();
+  await writeFile(join(f.root, "publication.json"), JSON.stringify({
+    commit: "d".repeat(40),
+    catalog: {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt,
+      advisories: [{ ...f.entry, fixedDigest: digest }],
+      platformDigests: { [affectedDigest]: [oldBase], [digest]: [knownBase] },
+    },
+  }));
+}
+
+it("selects the signed fix when latest is already affected during initial preparation", async () => {
+  const f = await fixture();
+  await publishAvailableFix(f, true);
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  expect(prepared.stdout.trim()).toBe(built);
+  expect(await f.state()).toMatchObject({
+    pendingInitialRuntime: { baseDigest: digest, runtimeImageId: built },
+  });
+  const checked = f.restoreRuntime("--confirm-initial-image", built);
+  expect(checked.status, checked.stderr).toBe(0);
+});
+
+it("builds a signed fix despite an identically labelled, unrecorded Runtime in Docker", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await publishAvailableFix(f);
+  await writeFile(join(f.root, "built-runtime"), built);
+  await f.service(async (request) => {
+    const refreshed = await operation(request, "refresh");
+    expect(refreshed.status, refreshed.log).toBe("succeeded");
+    expect(await readFile(join(f.root, "builds"), "utf8")).toBe(`${built}\n`);
+    expect((await f.state()).current).toMatchObject({
+      runtimeBuildProof: { runtimeImageId: built, baseImageId: knownBase, baseDigest: digest },
+      securityUpdate: { fixedDigest: digest },
+    });
+  });
+});
+
+it.each(["--cold", "live"])("publishes a standalone restore under the lock with %s activation", async (mode) => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await f.service(async (request) => {
+    expect((await operation(request, "refresh")).status).toBe("succeeded");
+  });
+  const result = mode === "live" ? f.restoreRuntime() : f.restoreRuntime(mode);
+  expect(result.status, result.stderr).toBe(0);
+  expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${rebuilt}\n`);
+  const serviceLog = join(f.root, "service.log");
+  if (mode === "live") {
+    expect(await readFile(serviceLog, "utf8")).toContain("restart latex-renderer-worker.service");
+    expect(await readFile(join(f.root, "live-runtime"), "utf8")).toBe(`RENDERER_IMAGE=${rebuilt}\0`);
+  } else await expect(readFile(serviceLog, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("reports current checkpoint expiry over the API and preserves the last check", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await f.service(async (request) => {
+    expect((await operation(request, "refresh")).status).toBe("succeeded");
+    const status = async () => (await request("/v1/state").then((r) => r.json()) as {
+      updatePolicy: Record<string, unknown>;
+    }).updatePolicy;
+    const previous = await status();
+    expect(previous.securityAutoUpdateStatus).toBe("no-applicable-advisory");
+    await writeFile(join(f.root, "epoch-ms"), String((await f.state()).securityCatalog?.confirmedUntil));
+    expect(await status()).toMatchObject({
+      securityAutoUpdateStatus: "awaiting-trusted-evidence",
+      lastSecurityCheckStatus: "no-applicable-advisory",
+      securityCheckedAt: previous.securityCheckedAt,
+    });
+  });
+});
+
+it("keeps a large checkpoint recoverable by the compact watchdog", async () => {
+  const f = await fixture();
+  const publishedAt = new Date(Date.now() - 30_000).toISOString();
+  const all = (index: number) => `sha256:${index.toString(16).padStart(64, "0")}`;
+  const entries = [0, 1].map((group) => ({
+    ...f.entry, id: `LR-LARGE-${group}`, affected: {
+      digests: Array.from({ length: 300 }, (_, index) => all(1000 + 300 * group + index)),
+    },
+  }));
+  const platformDigests = Object.fromEntries(entries.flatMap((entry) => entry.affected.digests)
+    .map((index, i) => [index, Array.from({ length: 4 }, (_, j) => all(2000 + i * 4 + j))]));
+  await writeFile(join(f.root, "publication.json"), JSON.stringify({
+    commit: "e".repeat(40), catalog: {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt, advisories: entries, platformDigests,
+    },
+  }));
+  const env = serverSetupEnvironmentFile("initial", "", initialServerSetupDefaults(image("0")), 1000);
+  await writeFile(f.envPath, env);
+  await f.service(async (request) => {
+    const result = await operation(request, "reconcile");
+    expect(result.status, result.log).toBe("succeeded");
+  });
+  const captured = await readFile(join(f.root, "observed-journal"), "utf8");
+  expect(captured).not.toContain("platformDigests");
+  const journal = join(f.stateRoot, "activation-journal.json");
+  await writeFile(journal, captured, { mode: 0o640 });
+  expect(await imageManagerNeedsRecovery(f.stateRoot)).toBe(true);
+  const oversized = "x".repeat(1024 * 1024);
+  expect(() => serializeManagerRecord({ oversized })).toThrow("size limit");
+  await writeFile(journal, oversized + "x");
+  await expect(imageManagerNeedsRecovery(f.stateRoot)).rejects.toThrow("Unsafe Manager operation state");
+});
+
+it("keeps the working Runtime and retry when a signed fix build returns unrelated layers", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  await publishAvailableFix(f);
+  await writeFile(join(f.root, "wrong-layers"), "");
+  await f.service(async (request) => {
+    const refreshed = await operation(request, "refresh");
+    expect(refreshed.status).toBe("failed");
+    expect(refreshed.error).toContain("Built Runtime layers do not extend the selected Base");
+    expect(refreshed.log).toContain("Next scheduled security retry");
+    expect(await readFile(f.envPath, "utf8")).toContain(seeded);
+    expect((await f.state()).current).not.toHaveProperty("securityUpdate");
+  });
 });

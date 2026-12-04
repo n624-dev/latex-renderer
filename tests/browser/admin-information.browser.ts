@@ -1609,6 +1609,29 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   expect(errors).toEqual([]);
 });
 
+it("labels an expired checkpoint's previous security check as history", async () => {
+  const { page, errors } = await fixture("tex");
+  await page.route(origin + texApi + "/state", route => route.fulfill({
+    json: {
+      updatePolicy: {
+        effectiveNormalAutoUpdateMode: "weekly",
+        securityAutoUpdateEnabled: true,
+        securityAutoUpdateStatus: "awaiting-trusted-evidence",
+        lastSecurityCheckStatus: "no-applicable-advisory",
+        securityCheckedAt: "2026-12-03T12:00:00.000Z",
+      },
+    },
+  }));
+  await page.locator("#refresh").click();
+  const form = page.locator("#tex-update-policy-form");
+  await expect.poll(() => form.textContent()).toContain(messages("texSecurityAwaitingEvidence"));
+  expect(await form.textContent()).toContain(
+    `${messages("lastVerification")} — ${messages("texSecurityNoApplicableAdvisory")}`,
+  );
+  expect(await form.locator("time").getAttribute("datetime")).toBe("2026-12-03T12:00:00.000Z");
+  expect(errors).toEqual([]);
+});
+
 it("shows the signed fix and enables the security check in Manual mode", async () => {
   const { page, errors } = await fixture("tex");
   await page.route(origin + texApi + "/state", route => route.fulfill({

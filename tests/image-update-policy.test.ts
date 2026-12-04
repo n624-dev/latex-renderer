@@ -42,6 +42,9 @@ const declarations = [
     "sameSelector",
     "currentRuntimeMatches",
     "normalUpdateTarget",
+    "publishedUpdateCandidate",
+    "selectInitialBase",
+    "hasRuntimeBuildProof",
     "securityAutoUpdateStatus",
     "verifyCurrentSecurityBase",
     "signedFixEntries",
@@ -140,6 +143,7 @@ type Desired = {
   securityAutoUpdateEnabled?: boolean | null;
 };
 type Current = {
+  runtimeBuildProof?: { runtimeImageId: string; baseImageId: string; baseDigest: string };
   selector?: Selector;
   periodSelector?: Selector;
   snapshotDate?: string;
@@ -221,6 +225,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     registryStatus: 200,
     repoDigests: undefined as string[] | undefined,
     registryManifests: new Map<string, string>(),
+    recordedPeriodDigest: new Map<string, string>(),
     snapshotDates: new Map<string, string>(),
     allowApply: false,
     fingerprint,
@@ -312,12 +317,17 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
         return fixture.active ? "imgop_active" : null;
       },
       registryClient,
+      periodPinStore: () => ({ read: (tag: string) => fixture.recordedPeriodDigest.get(tag) ??
+        `sha256:${createHash("sha256").update(fixture.registryManifests.get(tag) ?? manifest).digest("hex")}` }),
       currentPeriodTags,
       baseRepository,
       imageRepository,
       affectedImageWarning, advisoryPolicy, applicableAdvisories, bindAdvisoryPlatforms, matchesAdvisoryBase,
       advisoryIsFresh: (entry: Advisory) => advisoryIsFresh(entry, Date.parse(fixture.day)),
       startupRebuild: false,
+      coldRestore: false,
+      verifyFixBase() {},
+      serializeManagerRecord: JSON.stringify,
       emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
       effectiveAdvisories,
       evaluateAdvisories,
@@ -442,13 +452,15 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       rendererRuntimeFingerprint: () => fixture.fingerprint,
       acquireRuntime(
         _: unknown,
-        base: { ref: string },
+        base: { ref: string; imageId: string; digest: string },
         requestedLanguages: string[],
       ) {
         if (fixture.repoDigests) expect(fixture.repoDigests).toContain(base.ref);
+        const runtime = fixture.useActivationJournal ? `sha256:${"9".repeat(64)}` : runtimeImageId;
         return {
           ref: "local-runtime",
-          imageId: fixture.useActivationJournal ? `sha256:${"9".repeat(64)}` : runtimeImageId,
+          imageId: runtime,
+          runtimeBuildProof: { runtimeImageId: runtime, baseImageId: base.imageId, baseDigest: base.digest },
           rendererFingerprint: fixture.fingerprint,
           effectiveLanguages: requestedLanguages,
           source: "local-build",
@@ -1023,9 +1035,9 @@ describe("Image Manager update policy", () => {
 });
 
 describe("signed security Base updates", () => {
-  async function setup(mode: string | null = "weekly", enabled = true) {
+  async function setup(mode: string | null = "weekly", enabled = true, current: Current = active) {
     const result = await managerFixture({
-      current: active,
+      current,
       desired: {
         normalAutoUpdateMode: mode,
         securityAutoUpdateEnabled: enabled,
@@ -1162,7 +1174,9 @@ describe("signed security Base updates", () => {
   });
 
   it("distinguishes newly recorded active fix evidence from an unsuccessful activation", async () => {
-    const { manager, fixture, saved } = await setup();
+    const { manager, fixture, saved } = await setup("weekly", true, {
+      ...active, runtimeBuildProof: { runtimeImageId, baseImageId: imageId, baseDigest: differentDigest },
+    });
     const earlier = {
       ...advisory, id: "LR-EARLIER-FIX", fixedDigest: differentDigest,
       affected: { digests: [`sha256:${"7".repeat(64)}`] },
@@ -1320,7 +1334,10 @@ describe("signed security Base updates", () => {
   it.each(["already active", "selected by normal refresh"])(
     "records all signed CVE requirements for a fix %s and retains them across restart",
     async (path) => {
-      const current = path === "already active" ? { ...active, baseDigest: digest, baseRef: digestRef } : active;
+      const current = path === "already active" ? {
+        ...active, baseDigest: digest, baseRef: digestRef,
+        runtimeBuildProof: { runtimeImageId, baseImageId: imageId, baseDigest: digest },
+      } : active;
       const configured = `RENDERER_IMAGE=${runtimeImageId}\n`;
       const initial = await managerFixture({
         current,
@@ -1458,4 +1475,21 @@ describe("signed security Base updates", () => {
     expect(pulls).toEqual(status === "security-update-failed" ? [digestRef] : []);
     expect(manager.updatePolicyView()).toMatchObject({ securityAutoUpdateStatus: status });
   });
+});
+
+it.each(["weekly", "monthly"] as const)("rejects a repointed %s tag before pulling", async (mode) => {
+  const { manager, fixture, published, pulls } = await managerFixture({
+    desired: { normalAutoUpdateMode: mode, securityAutoUpdateEnabled: false },
+    current: active,
+  }, `RENDERER_IMAGE=${runtimeImageId}\n`);
+  const [week, month] = currentPeriodTags(new Date(fixture.day));
+  const tag = mode === "weekly" ? week : month;
+  if (!tag) throw new Error("Missing period tag");
+  published.add(tag);
+  fixture.recordedPeriodDigest.set(tag, differentDigest);
+  await expect(manager.refresh()).rejects.toThrow("does not match its recorded period pin");
+  expect(pulls).toEqual([]);
+  fixture.recordedPeriodDigest.set(tag, digest);
+  await manager.refresh();
+  expect(pulls).toEqual([digestRef]);
 });

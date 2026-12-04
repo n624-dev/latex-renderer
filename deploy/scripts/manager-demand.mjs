@@ -2,7 +2,16 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
-async function record(path) {
+const maxManagerRecordBytes = 1024 * 1024;
+
+export function serializeManagerRecord(value) {
+  const contents = JSON.stringify(value) + "\n";
+  if (Buffer.byteLength(contents) > maxManagerRecordBytes)
+    throw new Error("Manager operation state exceeds the size limit");
+  return contents;
+}
+
+export async function readManagerRecord(path) {
   const file = await open(
     path,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -14,7 +23,7 @@ async function record(path) {
       info.nlink !== 1 ||
       info.uid !== process.getuid() ||
       info.mode & 0o022 ||
-      info.size > 1024 * 1024 ||
+      info.size > maxManagerRecordBytes ||
       (await realpath(path)) !== path
     )
       throw new Error("Unsafe Manager operation state");
@@ -27,7 +36,7 @@ export async function imageManagerNeedsRecovery(
   root = "/var/lib/latex-renderer-image-manager",
 ) {
   try {
-    const journal = await record(join(root, "activation-journal.json"));
+    const journal = await readManagerRecord(join(root, "activation-journal.json"));
     if (
       journal?.version !== 1 ||
       typeof journal.oldEnv !== "string" ||
@@ -38,7 +47,7 @@ export async function imageManagerNeedsRecovery(
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const state = await record(join(root, "state.json"));
+  const state = await readManagerRecord(join(root, "state.json"));
   if (
     state?.version !== 1 ||
     !state.desired ||
@@ -52,7 +61,7 @@ export async function imageManagerNeedsRecovery(
     !/^imgop_[0-9]{13}_[a-z0-9]{1,16}$/.test(state.lastOperationId)
   )
     throw new Error("Invalid image operation identity");
-  const operation = await record(
+  const operation = await readManagerRecord(
     join(root, "operations", `${state.lastOperationId}.json`),
   );
   if (

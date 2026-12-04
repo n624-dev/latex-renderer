@@ -121,9 +121,12 @@ export async function warnIfRunningAffectedImage(config: WorkerConfig): Promise<
   }
 }
 
-export async function previewRuntimeImage(config: WorkerConfig, pinned: string): Promise<string> {
+export async function previewRuntimeSelection(config: WorkerConfig, pinned: string): Promise<{
+  image: string;
+  usePinned?: () => string;
+}> {
   const path = config.imageManagerStatePath;
-  if (!path) return pinned;
+  if (!path) return { image: pinned };
   let originalId = pinned;
   let applicable: ReturnType<typeof applicableAdvisories> = [];
   try {
@@ -141,7 +144,7 @@ export async function previewRuntimeImage(config: WorkerConfig, pinned: string):
       message: "No confirmed fresh signed advisory checkpoint for the pinned Runtime",
       runtimeImageId: pinned,
     }));
-    if (!original || !catalog?.advisories.length) return pinned;
+    if (!original || !catalog?.advisories.length) return { image: pinned };
     originalId = original.id;
     const recorded = [state.current, state.previous].find(
       (row) => row?.runtimeImageId === original.id && row.baseImageId === original.baseId,
@@ -180,7 +183,13 @@ export async function previewRuntimeImage(config: WorkerConfig, pinned: string):
             latest.current.baseImageId === current.baseImageId &&
             applicable.every((entry) => entry.cves.every((cve) =>
               coverage.some((fix) => fix.cves.includes(cve)),
-            ))) return replacement.id;
+            ))) return {
+          image: replacement.id,
+          usePinned() {
+            warnAffected(original.id, applicable);
+            return original.id;
+          },
+        };
       }
     }
   } catch (error) {
@@ -191,5 +200,5 @@ export async function previewRuntimeImage(config: WorkerConfig, pinned: string):
     }));
   }
   warnAffected(originalId, applicable);
-  return originalId;
+  return { image: originalId };
 }

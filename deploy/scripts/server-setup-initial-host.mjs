@@ -1246,7 +1246,7 @@ export async function createInitialServerSetupHost(
           // this boot. Compact startup has no Image Manager ExecStartPre.
           await withScopedContainerEngine(() => command(
             "/bin/sh",
-            [`${release}/deploy/scripts/restore-managed-runtime.sh`],
+            [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
             5 * 60_000,
             { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
           ), values);
@@ -1263,7 +1263,7 @@ export async function createInitialServerSetupHost(
       if (kind === "initial" && runtimeMode(values) === "compact") {
         command(
           "/bin/sh",
-          [`${release}/deploy/scripts/restore-managed-runtime.sh`],
+          [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold"],
           5 * 60_000,
           { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" },
         );
@@ -1482,10 +1482,34 @@ export async function createInitialServerSetupHost(
       await withScopedContainerEngine(
         () => {
           command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
-          preflightInitialRuntime(release, runtime.rendererImage, true);
+          try {
+            preflightInitialRuntime(release, runtime.rendererImage, true);
+          } catch (error) {
+            if (error.status === 79)
+              throw Object.assign(new Error("The unpublished Runtime is affected by a signed advisory"), {
+                code: "AFFECTED_INITIAL_RUNTIME",
+              });
+            throw error;
+          }
         },
         runtimeEnvironment(files.environment),
       );
+    },
+    async replaceAffectedInitialRuntime(files) {
+      const values = runtimeEnvironment(files.environment);
+      return withScopedContainerEngine(() => {
+        command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
+        const image = command("/usr/local/bin/node", [
+          `${release}/deploy/scripts/image-manager.mjs`,
+          "--prepare-initial-runtime",
+        ], 60 * 60_000, { ...childEnvironment, LATEX_RENDERER_RESTORE_LOCK_HELD: "1" }).trim();
+        if (!/^sha256:[a-f0-9]{64}$/.test(image))
+          throw new Error("Invalid prepared TeX Runtime identity");
+        return {
+          ...files,
+          environment: files.environment.replace(/^RENDERER_IMAGE=.*$/m, `RENDERER_IMAGE=${image}`),
+        };
+      }, values);
     },
     async validatePublished(files, beforeStart = false) {
       const review = importServerSetupReview(files.environment);

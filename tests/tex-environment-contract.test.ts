@@ -154,10 +154,10 @@ describe("managed TeX Live image pipeline", () => {
     expect(builder).not.toContain("CMD []");
     expect(manager).not.toContain("if (languages.length === 0) return");
     expect(manager).toContain(
-      "Derived runtime is missing the current renderer runtime fingerprint",
+      "Runtime image identity metadata does not match the requested environment",
     );
     expect(manager).toContain(
-      "Selected language collections were not installed",
+      "Local Runtime is missing selected language collections",
     );
     expect(manager).toContain('baseKind !== "texlive-only-v1"');
     expect(manager).toContain("base.ref,");
@@ -272,7 +272,7 @@ describe("managed TeX Live image pipeline", () => {
     expect(manager).toContain(
       "effectiveLanguageCollections: runtime.effectiveLanguages",
     );
-    expect(manager).toContain("const missing = languages.filter");
+    expect(manager).toContain("const missing = expected.languages.filter");
     expect(manager).not.toContain("installed.length !== languages.length");
     expect(manager).toContain("effectiveLanguages: installed");
     expect(restore).toContain("--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m");
@@ -333,8 +333,8 @@ describe("managed TeX Live image pipeline", () => {
     const installHost = read("deploy/scripts/install-host.sh");
     const prepare = read("deploy/scripts/prepare-host.sh");
 
-    expect(restore).toContain("state.current.legacy !== true");
-    expect(restore).toContain("Configured TeX Runtime is unavailable locally");
+    expect(manager).toContain("const managed = current && !current.legacy");
+    expect(manager).toContain("Configured Runtime must be one immutable image ID");
     expect(restore).toContain("restore_runtime --restore-runtime");
     expect(manager).toContain("await reconcileConfiguredRuntime(op, overrideSecurityUpdate)");
     expect(manager).toContain("await inspectRuntimeCandidate(localRef, expected)");
@@ -353,7 +353,7 @@ describe("managed TeX Live image pipeline", () => {
     expect(manager).toContain("effectiveLanguageCollections");
     expect(prepare).toContain("migrate-legacy-languages");
     expect(managerUnit).toContain(
-      "ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh",
+      "ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh --cold",
     );
     expect(managerUnit).toContain(
       "Environment=TMPDIR=/var/lib/latex-renderer-image-manager/tmp",

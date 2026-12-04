@@ -385,6 +385,8 @@ describe("immutable dual-native Base publication", () => {
       .mockResolvedValueOnce(null);
     documents.set(weekly, previous.bytes);
     documents.set(monthly, previous.bytes);
+    await pins.claim(weekly, previous.digest);
+    await pins.claim(monthly, previous.digest);
     await expect(
       promoteBase(index.digest, pin.date, registry, pins, pause, now),
     ).resolves.toBeUndefined();
@@ -643,6 +645,7 @@ describe("immutable dual-native Base publication", () => {
       ["weekly-2027-W01", index.bytes],
     ]);
     expect(documents.get("weekly-2026-W52")).toBe(legacy);
+    expect(await pins.read("weekly-2026-W52")).toBe(hash(legacy));
   });
 
   it.each(["amd64", "arm64"] as const)(

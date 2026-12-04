@@ -39,32 +39,28 @@ async function fixture(legacy = false) {
   const mocks = `
 id(){ if [ "$#" = 1 ]; then echo 0; else echo 10000; fi; }
 chown(){ :; }
-getent(){ printf 'fixture:x:10000:10000::%s:/bin/sh\\n' "$FIXTURE_ROOT"; }
-install(){ if [ "$1" = -d ]; then for target; do :; done; command install -d -m 0750 "$target"; else shift 6; command install -m 0640 "$@"; fi; }
-runuser(){
- case "$*" in
-  *"${image}"*) ;;
-  *) echo 'wrong Runtime identity' >&2; return 1;;
- esac
- case "$*" in
-  *"image inspect"*) return 0;;
-  *"tlmgr info"*) printf 'amsmath\\ntikz\\nluatexja\\n';;
-  *"fc-list"*) if [ "\${FAIL_FONTS:-}" = yes ]; then return 1; fi; printf 'Noto Serif CJK JP\\n';;
-  *) echo 'unexpected Docker operation' >&2; return 1;;
- esac
-}
+getent(){ printf 'fixture:x:10000:10000::%s:/bin/sh\n' "$FIXTURE_ROOT"; }
 `;
+  const token = join(root, "token");
+  await writeFile(token, "fixture".repeat(6));
+  await writeFile(join(root, "images.json"), JSON.stringify({
+    runtimes: [{ Id: image, Config: { Labels: {} } }],
+    bases: [],
+    languages: [],
+  }));
   const run = (extra: Record<string, string> = {}) =>
-    spawnSync("sh", ["-s"], {
+    spawnSync("sh", ["-s", "--", "--cold"], {
       input:
-        mocks +
-        source
-          .replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath))
-          .replaceAll("/usr/sbin/runuser", "runuser"),
+        mocks + source.replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath)),
       encoding: "utf8",
       timeout: 10000,
       env: {
         ...process.env,
+        NODE_OPTIONS: `--import=${new URL("./fixtures/image-manager-host.mjs", import.meta.url).href}`,
+        IMAGE_MANAGER_TEST_HOST: root,
+        IMAGE_MANAGER_TOKEN_FILE: token,
+        IMAGE_MANAGER_STATE_ROOT: join(root, "manager"),
+        IMAGE_MANAGER_REPO_ROOT: process.cwd(),
         IMAGE_MANAGER_STATE_FILE: state,
         RENDERER_ENV_FILE: env,
         RENDERER_ENVIRONMENT_ROOT: inventory,

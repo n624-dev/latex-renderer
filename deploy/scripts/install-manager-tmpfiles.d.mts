@@ -20,3 +20,5 @@ export function migrateManagerDirectory(
     copyDirectory?: (previous: string, stage: string) => void | Promise<void>;
   },
 ): Promise<void>;
+
+export function configureRuntimeRestore(source: string, units?: string): Promise<boolean>;

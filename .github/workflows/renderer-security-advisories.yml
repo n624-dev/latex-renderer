@@ -10,6 +10,10 @@ on:
         required: true
         default: catalog
         type: string
+      renew_previous:
+        description: "Renew the last valid signed catalog while resolving a new entry"
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -34,6 +38,7 @@ jobs:
           node-version: "26.13.0"
       - name: Validate catalog and public fixed Base indexes
         env:
+          ADVISORY_RENEW_PREVIOUS: ${{ inputs.renew_previous || false }}
           ADVISORY_CATALOG_ID: ${{ inputs.catalog_id || 'catalog' }}
           GH_TOKEN: ${{ github.token }}
         run: |

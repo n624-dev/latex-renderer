@@ -17,7 +17,8 @@ import {
   maxAdvisoryBytes,
   parseAdvisoryCatalog,
 } from "../deploy/scripts/security-advisories.mjs";
-import { registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
+import { publicationEntries, readHistoricalBaseManifest } from "../deploy/ci/publish-renderer-advisories.mjs";
+import { baseBindingArchive, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 
 const affectedDigest = `sha256:${"1".repeat(64)}`;
 const fixedDigest = `sha256:${"2".repeat(64)}`;
@@ -33,7 +34,7 @@ const sourceCommit = "a".repeat(40);
 const publicationCommit = "b".repeat(40);
 const priorCommit = "c".repeat(40);
 const maxAgeMs = 3 * 86_400_000;
-const catalog = { version: 2, sourceCommit, publishedAt: advisory.publishedAt, advisories: [advisory] };
+const catalog = { version: 2 as const, sourceCommit, publishedAt: advisory.publishedAt, advisories: [advisory] };
 const replacement = {
   ...advisory,
   id: "LR-2",
@@ -266,4 +267,41 @@ describe("signed advisory catalog", () => {
       digest: `sha256:${"4".repeat(64)}`, snapshotDate: "2025-01-01",
     }))).toBe(true);
   });
+});
+
+it("authenticates archived bytes for a deleted pre-cutover Base and names unbindable entries", async () => {
+  const bytes = JSON.stringify({
+    schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
+    config: { digest: affectedDigest },
+  });
+  const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+  const entry = { ...advisory, affected: { digests: [digest] } };
+  const reviewed = { ...catalog, advisories: [entry] };
+  const absent = vi.fn(() => Promise.resolve(null));
+  const fetchImpl = vi.fn(() => Promise.resolve(new Response(null, { status: 404 })));
+  const readGit = vi.fn((verb: string) => {
+    if (verb === "ls-tree") return `100644 blob ${"f".repeat(40)}\tdeploy/advisories/manifests/${digest.slice(7)}.json`;
+    if (verb === "cat-file") return "200";
+    return JSON.stringify([bytes]);
+  });
+  const historical = baseBindingArchive({
+    fetchImpl,
+    readHistorical: (id) => readHistoricalBaseManifest(id, sourceCommit, readGit),
+  });
+  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false, historical))
+    .resolves.toEqual({ [digest]: [affectedDigest] });
+  expect(absent).not.toHaveBeenCalled();
+  expect(readGit).toHaveBeenCalledWith("show", `${sourceCommit}:deploy/advisories/manifests/${digest.slice(7)}.json`);
+
+  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false))
+    .rejects.toThrow(`Cannot bind Base ${digest} for advisory ${entry.id}`);
+  const changed = baseBindingArchive({ fetchImpl, readHistorical: () => JSON.stringify([bytes + " "]) });
+  await expect(bindAdvisoryPlatforms(reviewed, undefined, { manifest: absent }, false, changed))
+    .rejects.toThrow("Invalid archived Base manifest");
+
+  const readReviewed = vi.fn(() => [entry]);
+  expect(publicationEntries({ catalog }, true, readReviewed)).toEqual(catalog.advisories);
+  expect(readReviewed).not.toHaveBeenCalled();
+  expect(publicationEntries({ catalog }, false, readReviewed)).toEqual([entry]);
+  expect(() => publicationEntries(undefined, true, readReviewed)).toThrow("No signed advisory publication");
 });

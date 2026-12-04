@@ -43,6 +43,7 @@ interface TexState {
     securityAutoUpdateEnabled: boolean | null;
     securityAutoUpdateStatus: keyof typeof securityStatusLabels | "disabled" | "unconfigured";
     securityCheckedAt?: string;
+    lastSecurityCheckStatus?: keyof typeof securityStatusLabels;
   };
   current?: TexRuntime | null;
   previous?: TexRuntime | null;
@@ -131,6 +132,9 @@ async function texEnvironment(){
   const statusLabel = status && status !== "disabled" && status !== "unconfigured"
     ? securityStatusLabels[status] : undefined;
   const checkedAt = state.updatePolicy?.securityCheckedAt;
+  const lastStatus = state.updatePolicy?.lastSecurityCheckStatus;
+  const lastStatusLabel = lastStatus ? securityStatusLabels[lastStatus] : undefined;
+  const checkTime = checkedAt ? `<time datetime="${esc(checkedAt)}">${esc(fmt(checkedAt))}</time>` : "";
   const securityUpdate = state.current?.securityUpdate;
   const affected = state.runningAffectedImage;
   const affectedNotice = affected
@@ -157,7 +161,10 @@ async function texEnvironment(){
           <option value="false" ${securityEnabled === false ? "selected" : ""}>${esc(adminMessage("disabled"))}</option>
         </select>
         ${statusLabel
-          ? `<small>${esc(adminMessage(statusLabel))}${checkedAt ? ` · <time datetime="${esc(checkedAt)}">${esc(fmt(checkedAt))}</time>` : ""}</small>`
+          ? `<small>${esc(adminMessage(statusLabel))}${checkTime && (!lastStatus || status === lastStatus) ? ` · ${checkTime}` : ""}</small>`
+          : ""}
+        ${lastStatusLabel && lastStatus !== status && checkTime
+          ? `<small>${esc(adminMessage("lastVerification"))} — ${esc(adminMessage(lastStatusLabel))} · ${checkTime}</small>`
           : ""}
       </label>
       ${securityUpdate ? `<p class="wide"><code>${esc([...securityUpdate.advisoryIds, ...securityUpdate.cves].join(", "))}</code></p>` : ""}

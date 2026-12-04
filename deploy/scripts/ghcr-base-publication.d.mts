@@ -46,7 +46,7 @@ export interface PeriodPins {
   claim(tag: string, digest: string): Promise<string>;
 }
 export function periodPinStore(options: {
-  token: string;
+  token?: string;
   commit?: string;
   fetchImpl?: typeof fetch;
 }): PeriodPins;
@@ -55,6 +55,7 @@ export interface BaseBindingArchive {
   save(manifestBytes: string, registry: Pick<Registry, "manifest">): Promise<void>;
 }
 export function baseBindingArchive(options?: {
+  readHistorical?: (digest: string) => string | null | Promise<string | null>;
   token?: string;
   commit?: string;
   fetchImpl?: typeof fetch;
@@ -125,4 +126,11 @@ export function stageBase(
 export function nativeBaseDigest(
   arch: Architecture,
   registry?: Registry,
+): Promise<string>;
+
+export function verifyAndPinPeriodTag(
+  tag: string,
+  registry: Registry,
+  pins: ReturnType<typeof periodPinStore>,
+  expectedDigest?: string,
 ): Promise<string>;

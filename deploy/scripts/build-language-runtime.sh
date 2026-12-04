@@ -28,6 +28,10 @@ case "$base_image_id" in
   sha256:[0-9a-f][0-9a-f]*) ;;
   *) echo "Could not resolve immutable base image ID: $base_image" >&2; exit 65 ;;
 esac
+if [ -n "${RUNTIME_EXPECTED_BASE_ID:-}" ] && [ "$base_image_id" != "$RUNTIME_EXPECTED_BASE_ID" ]; then
+  echo "Base image ID changed before Runtime build" >&2
+  exit 65
+fi
 # Keep a registry image on its immutable digest-qualified reference. Docker's
 # containerd image store may resolve lazy GHCR layers during export; replacing
 # the reference with a docker.io local tag loses the original pull scope. A
@@ -168,6 +172,10 @@ case "${RUNTIME_NO_CACHE:-false}" in
   false) ;;
   *) echo "RUNTIME_NO_CACHE must be true or false" >&2; exit 64 ;;
 esac
+
+if [ -n "${RUNTIME_BUILD_IID_FILE:-}" ]; then
+  set -- "$@" --iidfile "$RUNTIME_BUILD_IID_FILE"
+fi
 
 "$@" \
   --load \

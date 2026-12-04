@@ -46,7 +46,9 @@ For cleanup without any image build/publication, manually dispatch
 and the same workflow concurrency group serializes publication and retention.
 The default `maintenance_only=false` keeps ordinary daily validation/publication.
 Locally, `GHCR_DRY_RUN=true` plans retention without DELETE. Maintenance only
-reads existing tags and never promotes a date tag.
+verifies existing unexpired Weekly and Monthly tags and records missing pins
+without promoting a date tag. Run this dispatch before enabling host updates
+that follow period pins.
 For a completed ISO week still within the 90-day window with Daily images and
 no Weekly tag, retention holds the newest dated source. This covers the
 cutover from the delayed Weekly policy. Dry runs report the source tag and
@@ -577,3 +579,13 @@ The temporary containers and output volume are removed on success and failure;
 failure to remove them fails the smoke test rather than reporting success.
 Base fixtures also copy input to their temporary workspace, so Docker does not
 need access to a caller's private checkout directory.
+
+If a newly reviewed advisory names a deleted Base with no archive record, the
+publisher logs the advisory ID and digest. When the original OCI metadata is
+available, commit `deploy/advisories/manifests/<digest-without-sha256-prefix>.json`
+with a JSON array of the original manifest text. For an index, include its
+original text first, followed by both original platform manifest texts. CI
+checks the exact bytes against the advisory digest and index descriptors before
+signing the platform identities. Use the advisory workflow's
+`renew_previous=true` dispatch to renew the last verified catalog while
+resolving an unbindable new entry.

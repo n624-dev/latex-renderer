@@ -567,6 +567,11 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
 
 it("shows the affected image warning in TeX status without changing JSON output", async () => {
   const state = {
+    updatePolicy: {
+      securityAutoUpdateStatus: "awaiting-trusted-evidence",
+      lastSecurityCheckStatus: "no-applicable-advisory",
+      securityCheckedAt: "2026-12-03T12:00:00.000Z",
+    },
     runningAffectedImage: {
       message: "Running an affected image", advisoryIds: ["LR-CLI"], cves: ["CVE-2026-12345"],
     },

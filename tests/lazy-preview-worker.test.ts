@@ -79,6 +79,7 @@ async function fixture() {
 describe("bounded lazy preview publication (fixture conversion, no TeX)", () => {
   it.each([
     "affected without replacement", "unaffected", "verified replacement", "verified replacement after Base cleanup",
+    "replacement conversion failure", "replacement loses lease",
     "missing checkpoint", "unconfirmed checkpoint", "stale checkpoint", "checkpoint changed during inspection",
     "revoked checkpoint after new head download fails", "unresolved snapshot range",
     "unresolved range alongside digest match", "verified recorded snapshot date",
@@ -155,7 +156,9 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           [current, runtime(current, currentBase)],
           [currentBase, base(currentBase, currentDigest)],
         ]);
-        const replaced = kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
+        const fallback = kind === "replacement conversion failure";
+        const lost = kind === "replacement loses lease";
+        const replaced = fallback || lost || kind === "verified replacement" || kind === "verified replacement after Base cleanup" ||
           kind === "verified recorded snapshot date";
         const inspect = vi.spyOn(docker, "runDocker").mockImplementation(async (args) => {
           const reference = args.at(-1) ?? "";
@@ -168,11 +171,34 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           return JSON.stringify(images.get(reference));
         });
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-        await processPreview(f.database, f.config, f.claim());
+        const request = f.claim();
+        if (fallback || lost) {
+          f.spawn.mockImplementationOnce(async (_db, _config, _job, _input, output) => {
+            await fs.writeFile(join(output, "replacement-output"), "discard me");
+            if (lost) f.database.raw.prepare("UPDATE job_preview_requests SET lease_expires_at=?").run("1970-01-01T00:00:00.000Z");
+            return { exitCode: 1, timedOut: false, stderr: "Cannot convert retained PDF" };
+          });
+          if (fallback) f.spawn.mockImplementationOnce(async (_db, config, _job, _input, output) => {
+            expect(config.image).toBe(pinned);
+            expect(await fs.readdir(output)).toEqual([]);
+            await fs.mkdir(join(output, "previews"));
+            await fs.writeFile(join(output, "previews/page-2.png"), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+            return { exitCode: 0, timedOut: false, stderr: "" };
+          });
+        }
+        await processPreview(f.database, f.config, request);
+        if (lost) {
+          expect(f.spawn).toHaveBeenCalledTimes(1);
+          expect(f.database.artifacts.getDownloadable(f.job.id, "previews/page-2.png")).toBeUndefined();
+          return;
+        }
         if (kind !== "missing checkpoint") expect(inspect.mock.calls[0]?.[0].at(-1)).toBe(pinned);
         expect(f.spawn.mock.calls[0]?.[1].image).toBe(replaced ? current : pinned);
         expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
-        if (replaced || kind === "unaffected") expect(warning).not.toHaveBeenCalled();
+        if (fallback) {
+          expect(f.spawn).toHaveBeenCalledTimes(2);
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining(advisory.id));
+        } else if (replaced || kind === "unaffected") expect(warning).not.toHaveBeenCalled();
         else if (kind === "unresolved snapshot range" || kind === "unresolved range alongside digest match") {
           expect(warning).toHaveBeenCalledWith(expect.stringContaining(rangeAdvisory.id));
           expect(inspect.mock.calls.some(([args]) => args.at(-1) === current)).toBe(false);

@@ -157,24 +157,36 @@ async function stop(host, units) {
   for (const unit of units)
     if (await host.active(unit)) throw new Error("Consumer did not stop");
 }
-async function publishInitialInstallation(store, host, journal) {
+async function publishInitialInstallation(store, host, journal, recover = false) {
   if (journal.kind === "initial" && host.confirmInitialRuntime) {
     const { environment } = await store.snapshotFiles({ environment: null });
     if (environment !== journal.after.environment) {
-      await store.replace(journal.after, (name) => {
-        if (name === "environment") return host.confirmInitialRuntime(journal.after);
+      const publish = (files) => store.replace(files, (name) => {
+        if (name === "environment") return host.confirmInitialRuntime(files);
       });
-      return;
+      try {
+        await publish(journal.after);
+      } catch (error) {
+        if (!recover || environment !== journal.before.environment ||
+            error.code !== "AFFECTED_INITIAL_RUNTIME" || !host.replaceAffectedInitialRuntime)
+          throw error;
+        const after = await host.replaceAffectedInitialRuntime(journal.after);
+        journal = validateInstallationJournal({ ...journal, phase: "owner-ready", after });
+        await store.saveJournal(journal);
+        await publish(after);
+      }
+      return journal;
     }
   }
   await store.replace(journal.after);
+  return journal;
 }
 
-async function finish(store, host, journal) {
+async function finish(store, host, journal, recover = false) {
   await stop(host, journal.units);
   // Also covers a crash between SQLite commit and the owner's phase update.
   await store.saveJournal({ ...journal, phase: "owner-ready" });
-  await publishInitialInstallation(store, host, journal);
+  journal = await publishInitialInstallation(store, host, journal, recover);
   await host.validatePublished(journal.after);
   await host.prepareServices?.(journal.after, journal.units);
   await host.activateEngine?.(journal.after, journal.units);
@@ -307,13 +319,13 @@ export async function recoverInstallation(
       for (const unit of journal.units)
         if (await host.active(unit))
           throw new Error("Boot recovery requires stopped services");
-      await publishInitialInstallation(store, host, journal);
-      await host.validatePublished(journal.after, true);
-      await host.prepareServices?.(journal.after, journal.units, true);
+      const updated = await publishInitialInstallation(store, host, journal, true);
+      await host.validatePublished(updated.after, true);
+      await host.prepareServices?.(updated.after, updated.units, true);
       // Keep the journal until an explicit foreground recovery proves health.
       return { recovered: true, pendingHealth: true };
     }
-    await finish(store, host, journal);
+    await finish(store, host, journal, true);
     return { recovered: true, committed: true };
   }
   if (journal.phase !== "pending")

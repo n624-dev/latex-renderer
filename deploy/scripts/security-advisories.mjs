@@ -145,7 +145,7 @@ export function effectiveAdvisories(catalog) {
 
 export function advisoryPolicy(checkpoint) {
   return checkpoint?.platformDigests
-    ? { ...checkpoint.catalog, platformDigests: checkpoint.platformDigests }
+    ? { ...checkpoint.catalog, platformDigests: { ...checkpoint.platformDigests, ...checkpoint.catalog.platformDigests } }
     : checkpoint?.catalog;
 }
 
@@ -203,11 +203,17 @@ export function affectedImageWarning(entries) {
 
 export async function bindAdvisoryPlatforms(catalog, previous, registry, includeFixes = true, archive) {
   const bindings = { ...previous, ...catalog.platformDigests };
-  const digests = new Set(effectiveAdvisories(catalog).flatMap((entry) =>
-    [...(entry.affected.digests ?? []), ...(includeFixes && advisoryIsFresh(entry) ? [entry.fixedDigest] : [])]));
-  for (const digest of digests) {
-    if (Object.hasOwn(bindings, digest)) continue;
-    bindings[digest] = await archive?.read(digest) ?? await baseDigestIdentities(digest, registry);
+  for (const entry of effectiveAdvisories(catalog)) {
+    const digests = [...(entry.affected.digests ?? []),
+      ...(includeFixes && advisoryIsFresh(entry) ? [entry.fixedDigest] : [])];
+    for (const digest of digests) {
+      if (Object.hasOwn(bindings, digest)) continue;
+      try {
+        bindings[digest] = await archive?.read(digest) ?? await baseDigestIdentities(digest, registry);
+      } catch (error) {
+        throw new Error(`Cannot bind Base ${digest} for advisory ${entry.id}: ${error.message}`, { cause: error });
+      }
+    }
   }
   return bindings;
 }

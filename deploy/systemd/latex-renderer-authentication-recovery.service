@@ -19,9 +19,9 @@ RuntimeDirectoryPreserve=yes
 WorkingDirectory=/opt/latex-renderer/current
 Environment=NODE_USE_SYSTEM_CA=1
 ExecStart=/usr/local/bin/node deploy/scripts/server-setup-recovery.mjs
-# Initial forward recovery can wait for rootless Docker and the signed head
-# before it publishes renderer.env for the first time.
-TimeoutStartSec=10min
+# Initial forward recovery can build a signed fix before publishing
+# renderer.env for the first time.
+TimeoutStartSec=70min
 UMask=0077
 NoNewPrivileges=true
 ProtectHome=true

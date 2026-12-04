@@ -26,7 +26,7 @@ RuntimeDirectoryMode=0770
 # the directory across Image Manager restarts so systemd does not unlink it.
 RuntimeDirectoryPreserve=yes
 ExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh
-ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh
+ExecStartPre=/bin/sh deploy/scripts/restore-managed-runtime.sh --cold
 ExecStart=/bin/sh deploy/scripts/start-image-manager.sh
 ExecStartPost=/bin/sh deploy/scripts/wait-image-manager-http.sh
 Restart=on-failure

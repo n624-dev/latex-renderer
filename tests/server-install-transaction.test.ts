@@ -238,6 +238,35 @@ it.each([false, true])("gates first publication again after owner-ready recovery
   }
 });
 
+it.each([false, true])("durably replaces an affected unpublished Runtime without recreating the owner (boot=%s)", async (beforeStart) => {
+  const f = await fixture();
+  const affected = Object.assign(new Error("Affected by a newly signed advisory"), { code: "AFFECTED_INITIAL_RUNTIME" });
+  const review = await reviewInstallation(f.store, f.host, model());
+  const confirm = vi.fn<NonNullable<InstallationHost["confirmInitialRuntime"]>>((files) => {
+    if (files.environment === "new-environment") throw affected;
+  });
+  f.host.confirmInitialRuntime = confirm;
+  await expect(applyInstallation(f.store, f.host, review, {})).rejects.toThrow("RECOVERY_REQUIRED");
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  const journal = await f.store.journal();
+  const replaceRuntime = vi.fn((files: InstallationFiles) => ({ ...files, environment: "fixed-environment" }));
+  f.host.replaceAffectedInitialRuntime = replaceRuntime;
+  confirm.mockImplementation(async (files) => {
+    if (files.environment === "new-environment") throw affected;
+    expect(await f.store.journal()).toMatchObject({
+      id: journal?.id, phase: "owner-ready", after: { environment: "fixed-environment" },
+    });
+    throw new Error("Interrupted before publication");
+  });
+  await expect(recoverInstallation(f.store, f.host, beforeStart)).rejects.toThrow("Interrupted");
+  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+  confirm.mockImplementation(() => {});
+  await expect(recoverInstallation(f.store, f.host, beforeStart)).resolves.toMatchObject({ recovered: true });
+  expect(await f.store.read(f.store.slot("environment"))).toBe("fixed-environment");
+  expect(replaceRuntime).toHaveBeenCalledOnce();
+  expect(f.host.createOwner).toHaveBeenCalledOnce();
+});
+
 it("rejects a local image without TeX before journaling, then restores inventory during initial apply and recovery", async () => {
   const f = await fixture();
   const release = join(f.root, "release");
@@ -280,6 +309,7 @@ esac
 scripts=$(dirname "$0")
 fixture_root="$scripts/../../.."
 IMAGE_MANAGER_STATE_ROOT="$fixture_root/image-manager"
+IMAGE_MANAGER_REPO_ROOT="$fixture_root/release"
 RENDERER_ENV_FILE="$fixture_root/environment"
 RENDERER_ENVIRONMENT_ROOT="$fixture_root/inventory"
 TMPDIR="$fixture_root/restore-tmp"
@@ -292,6 +322,19 @@ getent() { echo 'latex-render-worker:x:1980:1980::/home/latex-render-worker:/bin
       .replaceAll("/usr/sbin/runuser", '"$scripts/runuser"')
       .replaceAll("-o root -g latex-renderer ", ""),
   );
+  await writeFile(join(scripts, "image-manager.mjs"), `
+import { mkdirSync, writeFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import { readFileSync } from "node:fs";
+if (process.argv.slice(2).join(" ") !== "--restore-runtime --cold")
+  throw new Error("Expected a cold Image Manager restore");
+const root = process.env.RENDERER_ENVIRONMENT_ROOT;
+const { RENDERER_IMAGE } = parseEnv(readFileSync(process.env.RENDERER_ENV_FILE, "utf8"));
+mkdirSync(root, { recursive: true });
+for (const [name, value] of [["packages", "amsmath"], ["fonts", "Noto"], ["runtime-image", RENDERER_IMAGE]])
+  writeFileSync(root + "/" + name + ".txt", value + "\\n", { mode: 0o640 });
+console.log(RENDERER_IMAGE);
+`);
   const source = await readFile(
     new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url),
     "utf8",

@@ -67,14 +67,18 @@ export function validateManagerStateOverrides(environment, path = managerDirecto
     throw new Error("Image Manager state overrides must use the protected store or its legacy compatibility path");
 }
 
-async function installCompatibilityUnit() {
-  const units = "/etc/systemd/system";
+async function writeCompatibilityUnit(units) {
   const dependency = join(units, "latex-renderer-image-manager.service.d");
   await mkdir(dependency, { recursive: true, mode: 0o755 });
   await writeAtomic(join(units, compatibilityUnit),
     await readFile(new URL(`../systemd/${compatibilityUnit}`, import.meta.url)), 0o644);
   await writeAtomic(join(dependency, "state-compatibility.conf"),
-    `[Unit]\nRequires=${compatibilityUnit}\nAfter=${compatibilityUnit}\n`, 0o644);
+    `[Unit]\nRequires=${compatibilityUnit}\nAfter=${compatibilityUnit}\n[Service]\nReadWritePaths=${managerDirectory} ${oldManagerDirectory}\n`, 0o644);
+}
+
+async function installCompatibilityUnit() {
+  const units = "/etc/systemd/system";
+  await writeCompatibilityUnit(units);
   execFileSync("systemctl", ["enable", compatibilityUnit], { timeout: 30_000 });
   await syncDirectory(join(units, "sysinit.target.wants"));
   await syncDirectory(units);
@@ -241,11 +245,39 @@ export async function installManagerTmpfiles(
   }
 }
 
+// Keep the legacy restore script out of both deployment and later manager
+// startups. The Runtime and inventory already published by the current driver
+// remain the configuration used by the old application's consumers.
+export async function configureRuntimeRestore(source, units = "/etc/systemd/system") {
+  const advisoryGate = await lstat(join(source, "deploy/scripts/security-advisories.mjs")).catch(absent);
+  const gated = advisoryGate?.isFile() === true;
+  const managerDropIn = join(units, "latex-renderer-image-manager.service.d");
+  const refreshDropIn = join(units, "latex-renderer-image-refresh.service.d");
+  const guard = join(managerDropIn, "preserve-runtime.conf");
+  const refresh = join(refreshDropIn, "preserve-runtime.conf");
+  if (gated) {
+    for (const path of [refresh, guard]) {
+      if (!await stat(path).catch(absent)) continue;
+      await rm(path);
+      await syncDirectory(dirname(path));
+    }
+  } else {
+    await writeCompatibilityUnit(units);
+    await mkdir(managerDropIn, { recursive: true, mode: 0o755 });
+    await mkdir(refreshDropIn, { recursive: true, mode: 0o755 });
+    await writeAtomic(guard, "[Service]\nExecStartPre=\nExecStartPre=/bin/sh deploy/scripts/wait-rootless-docker.sh\n", 0o644);
+    await writeAtomic(refresh, `[Unit]\nConditionPathExists=!${guard}\n`, 0o644);
+  }
+  return gated;
+}
+
 if (isMainModule(import.meta.url)) {
-  if (process.getuid() !== 0 || process.argv.length !== 2)
-    throw new Error(
-      "Manager tmpfiles installation requires root without arguments",
-    );
+  if (process.getuid() !== 0) throw new Error("Manager tmpfiles installation requires root");
+  if (process.argv[2] === "--configure-runtime-restore" && process.argv.length === 4) {
+    console.log(await configureRuntimeRestore(process.argv[3]) ? "gated" : "preserve");
+    process.exit(0);
+  }
+  if (process.argv.length !== 2) throw new Error("Unexpected manager tmpfiles arguments");
   const gid = Number(execFileSync("getent", ["group", "latex-renderer"], {
     encoding: "utf8", timeout: 5_000,
   }).split(":")[2]);

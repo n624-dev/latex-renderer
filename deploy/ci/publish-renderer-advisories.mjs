@@ -41,6 +41,27 @@ export function readReviewedAdvisories(id, sourceCommit, readGit = git) {
   return JSON.parse(readGit("show", `${sourceCommit}:${path}`));
 }
 
+export function readHistoricalBaseManifest(digest, sourceCommit, readGit = git) {
+  if (!/^sha256:[a-f0-9]{64}$/.test(digest) || !/^[a-f0-9]{40}$/.test(sourceCommit))
+    throw new Error("Invalid historical Base identity");
+  const path = `deploy/advisories/manifests/${digest.slice(7)}.json`;
+  const record = readGit("ls-tree", sourceCommit, "--", path);
+  if (!record) return null;
+  if (!/^100644 blob [a-f0-9]{40}\t/.test(record))
+    throw new Error("Historical Base manifest must be a committed regular file");
+  const ref = `${sourceCommit}:${path}`;
+  if (Number(readGit("cat-file", "-s", ref)) > maxAdvisoryBytes)
+    throw new Error("Historical Base metadata exceeds the size limit");
+  return readGit("show", ref);
+}
+
+/** @returns {unknown} */
+export function publicationEntries(previous, renewPrevious, readReviewed) {
+  if (!renewPrevious) return readReviewed();
+  if (!previous) throw new Error("No signed advisory publication to renew");
+  return previous.catalog.advisories;
+}
+
 function remoteHead(branch) {
   return git("ls-remote", "origin", branch).split(/\s+/)[0];
 }
@@ -135,11 +156,15 @@ async function publish(phase, directory, bundlePath) {
       version: 2,
       sourceCommit,
       publishedAt: new Date().toISOString(),
-      advisories: readReviewedAdvisories(process.env.ADVISORY_CATALOG_ID, sourceCommit),
+      advisories: publicationEntries(previous, process.env.ADVISORY_RENEW_PREVIOUS === "true",
+        () => readReviewedAdvisories(process.env.ADVISORY_CATALOG_ID, sourceCommit)),
     }));
     const platformDigests = await bindAdvisoryPlatforms(
       reviewed, previous?.catalog.platformDigests, registryClient(), true,
-      baseBindingArchive({ token: process.env.GH_TOKEN }),
+      baseBindingArchive({
+        token: process.env.GH_TOKEN,
+        readHistorical: (digest) => readHistoricalBaseManifest(digest, sourceCommit),
+      }),
     );
     const payload = JSON.stringify({ ...reviewed, platformDigests });
     const catalog = parseAdvisoryCatalog(payload);

@@ -371,7 +371,7 @@ function publicationTags({ token, commit, fetchImpl }) {
 
 // Archive the original OCI bytes. The reviewed index digest authenticates the
 // index, and its descriptors authenticate each platform's manifest bytes.
-export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch } = {}) {
+export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch, readHistorical } = {}) {
   const tags = publicationTags({ token, commit, fetchImpl });
   function name(digest) {
     if (!digestPattern.test(digest)) throw new Error("Invalid archived Base digest");
@@ -394,8 +394,8 @@ export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch
   }
   return {
     async read(digest) {
-      const contents = await tags.read(name(digest));
-      return contents === null ? null : verify(digest, contents);
+      const contents = await tags.read(name(digest)) ?? await readHistorical?.(digest);
+      return contents == null ? null : verify(digest, contents);
     },
     async save(manifestBytes, registry) {
       const digest = hash(manifestBytes);
@@ -744,6 +744,24 @@ async function confirmTag(tag, digest, registry, pause) {
   throw new Error(`${tag} promotion digest not confirmed after 6 reads`);
 }
 
+export async function verifyAndPinPeriodTag(tag, registry, pins, expectedDigest) {
+  const existing = await registry.manifest(tag);
+  if (!existing || (expectedDigest && existing.digest !== expectedDigest))
+    throw new Error(`${tag} does not match its verified publication inventory`);
+  const recorded = await pins.read(tag);
+  if (recorded && recorded !== existing.digest)
+    throw new Error(`${tag} does not match its recorded period pin`);
+  if (recorded) return recorded;
+  await nativeBaseDigest("amd64", registry, existing.digest);
+  if (indexTypes.includes(existing.manifest.mediaType))
+    await nativeBaseDigest("arm64", registry, existing.digest);
+  if ((await registry.manifest(tag))?.digest !== existing.digest)
+    throw new Error(`${tag} changed during period pin verification`);
+  if (await pins.claim(tag, existing.digest) !== existing.digest)
+    throw new Error(`${tag} does not match its recorded period pin`);
+  return existing.digest;
+}
+
 export async function promoteBase(
   digest,
   date,
@@ -771,6 +789,7 @@ export async function promoteBase(
     if (existing) {
       if (recorded && existing.digest !== recorded)
         throw new Error(`${tag} does not match its recorded period pin`);
+      if (!recorded) await verifyAndPinPeriodTag(tag, registry, pins, existing.digest);
       continue;
     }
     const chosen = recorded ?? (await pins.claim(tag, digest));

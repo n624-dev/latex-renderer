@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { baseBindingArchive, baseRepository, periodPinStore, registryClient, releasedAdvisoryDigest } from "./ghcr-base-publication.mjs";
+import { baseBindingArchive, baseRepository, periodPinStore, registryClient, releasedAdvisoryDigest, verifyAndPinPeriodTag } from "./ghcr-base-publication.mjs";
 import {
   currentPeriodTags,
   periodTagExpiry,
@@ -41,6 +41,7 @@ export async function runGhcrRetention({
   readPeriodPin,
   readSecurityHolds = readAdvisoryHolds,
   backfillBaseArchive,
+  verifyPeriodPin,
 } = {}) {
   const token = env.GITHUB_TOKEN;
   const owner = env.GHCR_OWNER ?? "n624-dev";
@@ -396,6 +397,14 @@ export async function runGhcrRetention({
       heldDigests.add(digest);
     }
   }
+  if (projectBase && !dryRun && verifyPeriodPin) {
+    for (const version of list) {
+      for (const tag of tagsOf(version)) {
+        const expiry = periodTagExpiry(tag);
+        if (expiry && expiry > today) await verifyPeriodPin(tag, version.name);
+      }
+    }
+  }
   if (projectBase && readPeriodPin) {
     for (const tag of periodTags) {
       const digest = await readPeriodPin(tag);
@@ -626,11 +635,12 @@ export async function runGhcrRetention({
 }
 
 if (isMainModule(import.meta.url)) {
-  const { read } = periodPinStore({ token: process.env.GITHUB_TOKEN });
+  const pins = periodPinStore({ token: process.env.GITHUB_TOKEN, commit: process.env.GITHUB_SHA });
   const archive = baseBindingArchive({ token: process.env.GITHUB_TOKEN, commit: process.env.GITHUB_SHA });
   const registry = registryClient();
   runGhcrRetention({
-    readPeriodPin: read,
+    readPeriodPin: pins.read,
+    verifyPeriodPin: (tag, digest) => verifyAndPinPeriodTag(tag, registry, pins, digest),
     async backfillBaseArchive(digest) {
       const manifest = await registry.manifest(digest);
       if (!manifest) throw new Error(`Cannot archive Base before retention: ${digest}`);
