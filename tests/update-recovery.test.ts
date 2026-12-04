@@ -40,6 +40,10 @@ import {
   wasIngressActiveBeforeSnapshot,
   withQuiescedRecovery,
 } from "../deploy/scripts/update-recovery-host.mjs";
+import {
+  assertManagedIngressRestored,
+  ingressDigest,
+} from "../deploy/scripts/managed-ingress-state.mjs";
 
 const roots: string[] = [];
 const now = 1789430400000;
@@ -1199,6 +1203,60 @@ it("retains the recovery journal after failed deployment and blocks an unsafe re
       async () => {},
     ),
   ).rejects.toThrow("RECOVERY_REVIEW_REQUIRED");
+});
+
+it("stops unverified ingress and its bridge while restoring render units after a failed deployment", async () => {
+  const f = await quiescedFixture();
+  const ingress = "latex-renderer-ingress.service";
+  const bridge = "latex-renderer-lan-https.service";
+  f.enabled.add(ingress).add(bridge);
+  const path = join(f.root, "ingress.conf");
+  const previous = "predecessor config";
+  const candidate = "unverified migration config";
+  const options = {
+    ...f.options,
+    assertIngressRestored: () => assertManagedIngressRestored(path),
+  };
+  await expect(
+    withQuiescedRecovery(options, async () => {
+      await writeFile(
+        path + ".update-pending",
+        `${ingressDigest(previous)}\n${ingressDigest(candidate)}\n`,
+        { mode: 0o600 },
+      );
+      await writeFile(path, candidate, { mode: 0o640 });
+      f.enabled.add(ingress).add(bridge);
+      throw Object.assign(new Error("Could not restore predecessor"), {
+        code: "ENOSPC",
+      });
+    }),
+  ).rejects.toThrow("predecessor bytes could not be confirmed");
+  const ingressCalls = f.calls.filter(
+    ([, unit]) => unit === ingress || unit === bridge,
+  );
+  expect(ingressCalls).toEqual([
+    ["stop", bridge],
+    ["stop", ingress],
+    ["stop", bridge],
+    ["stop", ingress],
+  ]);
+  expect([...f.enabled].sort()).toEqual(f.original.sort());
+  expect(await readdir(f.store.root)).toContain("operation.json");
+  expect(await readFile(path, "utf8")).toBe(candidate);
+
+  await writeFile(path, previous);
+  await expect(
+    withQuiescedRecovery(
+      {
+        ...options,
+        owner: (pid = 123) =>
+          Promise.resolve({ pid, start: "124", boot: "new-boot" }),
+      },
+      async () => {},
+    ),
+  ).rejects.toThrow("inspect the interrupted deployment");
+  expect(f.enabled.has(ingress)).toBe(true);
+  expect(f.enabled.has(bridge)).toBe(true);
 });
 
 it("does not report a completed deployment as failed solely because post-update GC fails", async () => {

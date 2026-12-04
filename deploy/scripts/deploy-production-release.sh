@@ -114,10 +114,22 @@ http_control() {
     /usr/local/bin/node "$source_root/deploy/scripts/http-services.mjs" "$@"
 }
 
+assert_managed_ingress_restored() {
+  ingress_state="$source_root/deploy/scripts/managed-ingress-state.mjs"
+  if [ ! -f "$ingress_state" ]; then
+    ingress_state="$tools_root/deploy/scripts/managed-ingress-state.mjs"
+  fi
+  /usr/local/bin/node "$ingress_state"
+}
+
 # Configuration and private state live outside the release tree. Restart the
 # native bridge against the new signed binary; never re-enroll or replace keys
 # as a side effect of an application update.
 restore_lan_services() {
+  if ! assert_managed_ingress_restored; then
+    systemctl stop latex-renderer-lan-https.service latex-renderer-ingress.service || true
+    return 1
+  fi
   if [ -f /etc/latex-renderer/lan-https-client.json ]; then
     /usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs client check \
       --config /etc/latex-renderer/lan-https-client.json || return 1
@@ -151,7 +163,7 @@ restore_services_after_failure() {
     latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service \
     >/dev/null 2>&1 || recovery_failed=true
   http_control restart latex-renderer-worker.service >/dev/null 2>&1 || recovery_failed=true
-  restore_lan_services >/dev/null 2>&1 || recovery_failed=true
+  restore_lan_services >/dev/null || recovery_failed=true
   if [ "${deployment_mode:-}" = standalone ]; then
     http_control restart latex-renderer-standalone-gateway.service >/dev/null 2>&1 || recovery_failed=true
     http_control ready latex-renderer-standalone-gateway.service >/dev/null 2>&1 || recovery_failed=true

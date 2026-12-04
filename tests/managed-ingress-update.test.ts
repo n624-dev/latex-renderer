@@ -15,10 +15,11 @@ import {
   renderServerIngressNginx,
   wrapManagedIngressNginx,
 } from "../packages/server-setup-core/src/ingress-nginx.mjs";
+import { planManagedIngressMigration } from "../deploy/scripts/managed-ingress-layout.mjs";
 import {
+  assertManagedIngressRestored,
   ingressDigest,
-  planManagedIngressMigration,
-} from "../deploy/scripts/managed-ingress-layout.mjs";
+} from "../deploy/scripts/managed-ingress-state.mjs";
 import {
   managedIngressBackup,
   migrateManagedIngress,
@@ -259,7 +260,12 @@ describe("managed Nginx route migration", () => {
       );
       expect(await readFile(path, "utf8")).toBe(edited);
       await writeFile(path, published ? current : predecessorIngress);
+      if (published)
+        await expect(assertManagedIngressRestored(path)).rejects.toThrow(
+          "does not match the predecessor",
+        );
       expect(await recoverManagedIngress({ path, gid })).toBe(true);
+      await expect(assertManagedIngressRestored(path)).resolves.toBeUndefined();
       expect(await readFile(path, "utf8")).toBe(predecessorIngress);
       await expect(lstat(pending)).resolves.toBeDefined();
       const unsafe = vi.fn();

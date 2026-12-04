@@ -1,14 +1,9 @@
-import { createHash } from "node:crypto";
 import { URL } from "node:url";
 import {
   renderLanHttpsBackendNginx,
   renderServerIngressNginx,
   wrapManagedIngressNginx,
 } from "../../packages/server-setup-core/src/ingress-nginx.mjs";
-
-export function ingressDigest(contents) {
-  return createHash("sha256").update(contents).digest("hex");
-}
 
 // Preserve the historical generator's fixed directives, whitespace and order.
 const v172Locations = String.raw`  location = /api/v1/render-tickets { limit_req zone=latex_renderer_api burst=20 nodelay; proxy_pass http://127.0.0.1:3105; }

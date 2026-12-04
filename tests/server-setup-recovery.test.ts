@@ -168,6 +168,7 @@ it("queues one finisher that verifies ingress before authentication under one lo
   await recoverSetupAtBoot(true);
   expect(fixture.events.slice(5)).toEqual([
     "lock",
+    "restore ingress bytes",
     "verify restored ingress",
     "verify restored authentication",
     "unlock",
@@ -179,6 +180,58 @@ it("queues one finisher that verifies ingress before authentication under one lo
     false,
     true,
   );
+});
+
+it("finishes authentication when the confirmed predecessor listener has an expired certificate", async () => {
+  fixture.authenticationStatus.mockResolvedValue({ format: 2 });
+  await recoverSetupAtBoot();
+  fixture.events.length = 0;
+
+  const certificateError = new Error("Certificate expired");
+  fixture.recoverIngress
+    .mockImplementationOnce(() => {
+      fixture.events.push("confirm predecessor bytes");
+      return Promise.resolve(true);
+    })
+    .mockImplementationOnce(() => {
+      fixture.events.push("verify expired listener");
+      return Promise.reject(certificateError);
+    });
+  fixture.recoverAuthentication.mockImplementationOnce(() => {
+    fixture.events.push("clear authentication journal");
+    fixture.authenticationStatus.mockResolvedValue(null);
+    return Promise.resolve();
+  });
+  await expect(recoverSetupAtBoot(true)).rejects.toBe(certificateError);
+  expect(fixture.events).toEqual([
+    "lock",
+    "confirm predecessor bytes",
+    "verify expired listener",
+    "clear authentication journal",
+    "unlock",
+  ]);
+
+  fixture.events.length = 0;
+  await recoverSetupAtBoot(true);
+  expect(fixture.events).toEqual([
+    "lock",
+    "restore ingress bytes",
+    "verify restored ingress",
+    "unlock",
+  ]);
+});
+
+it("retains both activation failures after attempting each one", async () => {
+  fixture.authenticationStatus.mockResolvedValue({ format: 2 });
+  const ingressError = new Error("Certificate expired");
+  const authError = new Error("Authentication unavailable");
+  fixture.recoverIngress
+    .mockResolvedValueOnce(true)
+    .mockRejectedValueOnce(ingressError);
+  fixture.recoverAuthentication.mockRejectedValueOnce(authError);
+  await expect(recoverSetupAtBoot(true)).rejects.toMatchObject({
+    errors: [ingressError, authError],
+  });
 });
 
 it("reconciles ingress under the mutation lock before an existing settings write", async () => {

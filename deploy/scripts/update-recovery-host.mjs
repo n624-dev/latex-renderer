@@ -4,6 +4,7 @@ import {
   httpSocketUnit,
 } from "./http-services.mjs";
 import { isMainModule } from "./is-main-module.mjs";
+import { assertManagedIngressRestored } from "./managed-ingress-state.mjs";
 import { execFileSync } from "node:child_process";
 import { lstat, readFile, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -159,13 +160,37 @@ export async function wasIngressActiveBeforeSnapshot({
   return false;
 }
 
-async function restoreUnits(original, run = systemctl) {
+const managedIngressUnits = [
+  "latex-renderer-lan-https.service",
+  "latex-renderer-ingress.service",
+];
+
+async function restoreUnits(
+  original,
+  run = systemctl,
+  assertIngressRestored = assertManagedIngressRestored,
+) {
   const errors = [];
+  let ingressSafe = true;
+  try {
+    await assertIngressRestored();
+  } catch {
+    ingressSafe = false;
+    errors.push("managed ingress (predecessor bytes could not be confirmed)");
+    for (const unit of managedIngressUnits) {
+      try {
+        run("stop", unit);
+      } catch {
+        errors.push(`stop ${unit}`);
+      }
+    }
+  }
   // Start applications before timers, and attempt every restoration even when
   // an individual unit fails. Never turn on a previously inactive unit here.
   for (const unit of [...original].sort(
     (a, b) => Number(a.endsWith(".timer")) - Number(b.endsWith(".timer")),
   )) {
+    if (!ingressSafe && managedIngressUnits.includes(unit)) continue;
     try {
       run("start", unit);
     } catch {
@@ -188,6 +213,7 @@ export async function withQuiescedRecovery(
     run = systemctl,
     owner = ownerIdentity,
     preflight,
+    assertIngressRestored = assertManagedIngressRestored,
   },
   action,
 ) {
@@ -213,7 +239,7 @@ export async function withQuiescedRecovery(
     }
     if (running && JSON.stringify(running) === JSON.stringify(previous.owner))
       throw new Error("RECOVERY_BUSY: previous owner is still running");
-    await restoreUnits(previous.units, run);
+    await restoreUnits(previous.units, run, assertIngressRestored);
     if (previous.pointId)
       throw new Error(
         "RECOVERY_REVIEW_REQUIRED: inspect the interrupted deployment before acknowledging its recovery point",
@@ -260,7 +286,7 @@ export async function withQuiescedRecovery(
       );
     throw error;
   } finally {
-    await restoreUnits(original, run);
+    await restoreUnits(original, run, assertIngressRestored);
     if (completed || !point) {
       await rm(journalPath);
       await store.sync();

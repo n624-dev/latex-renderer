@@ -59,22 +59,40 @@ export async function recoverSetupAtBoot(finishActivation = false) {
     return;
   const lock = await retryBusyMutation(acquireMutationLock);
   try {
-    let needsActivation = await recoverHostManagedIngress({ beforeStart });
-    const authentication = await authenticationChangeStatus();
-    if (authentication) {
-      const { store, host } = createAuthenticationChangeHost(
-        authentication.format === 2,
-      );
-      host.queueRecoveryActivation = () => {
-        needsActivation = true;
-      };
-      await recoverAuthenticationChange(
-        store,
-        host,
-        beforeStart,
-        finishActivation,
-      );
+    // Confirm the predecessor bytes before treating an ingress failure as an
+    // activation failure. The two activation steps can then finish independently.
+    const ingressRestored = await recoverHostManagedIngress({
+      beforeStart: true,
+    });
+    const failures = [];
+    if (finishActivation && ingressRestored) {
+      await recoverHostManagedIngress({ beforeStart: false }).catch((error) => {
+        failures.push(error);
+      });
     }
+    let needsActivation = ingressRestored;
+    try {
+      const authentication = await authenticationChangeStatus();
+      if (authentication) {
+        const { store, host } = createAuthenticationChangeHost(
+          authentication.format === 2,
+        );
+        host.queueRecoveryActivation = () => {
+          needsActivation = true;
+        };
+        await recoverAuthenticationChange(
+          store,
+          host,
+          beforeStart,
+          finishActivation,
+        );
+      }
+    } catch (error) {
+      failures.push(error);
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1)
+      throw new AggregateError(failures, "Setup recovery activation failed");
     if (beforeStart && needsActivation) queueSetupRecoveryActivation();
   } finally {
     await lock.release();

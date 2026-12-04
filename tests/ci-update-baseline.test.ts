@@ -372,16 +372,29 @@ it("keeps the original external proxy in place during both installed applies", a
     const candidateProxy =
       predecessorProxy +
       "location = /api/v1/environment { proxy_pass http://127.0.0.1:3105; }\n";
-    const apply = vi.fn(async () => {
+    const operations = [{ id: "transition-apply" }, { id: "current-apply" }];
+    const apply = vi.fn(async (operation: { id: string }) => {
       expect(await readFile(path, "utf8")).toBe(predecessorProxy);
+      return operation;
     });
     await writeFile(path, predecessorProxy);
-    await applyWithPredecessorProxy(predecessorProxy, apply, path);
-    await applyWithPredecessorProxy(predecessorProxy, apply, path);
+    for (const operation of operations) {
+      const result = await applyWithPredecessorProxy(
+        predecessorProxy,
+        () => apply(operation),
+        path,
+      );
+      expect(result.id).toBe(operation.id);
+      expect(result).toBe(operation);
+    }
     expect(apply).toHaveBeenCalledTimes(2);
     await writeFile(path, candidateProxy);
     await expect(
-      applyWithPredecessorProxy(predecessorProxy, apply, path),
+      applyWithPredecessorProxy(
+        predecessorProxy,
+        () => apply({ id: "unexpected-apply" }),
+        path,
+      ),
     ).rejects.toThrow(
       "External proxy must use the predecessor configuration before apply",
     );

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { ingressDigest } from "../deploy/scripts/managed-ingress-state.mjs";
 
 it.skipIf(process.platform === "win32")(
   "restores compact Gateway through activation before a later recovery acknowledgement",
@@ -106,5 +107,134 @@ it.skipIf(process.platform === "win32").each([0, 1])(
     expect(result.status).toBe(recoveryExit);
     expect(result.stdout).toContain("restored-probe");
     expect(result.stdout.includes("completed")).toBe(recoveryExit === 0);
+  },
+);
+
+it.skipIf(process.platform === "win32").each([
+  { lan: true, restored: false },
+  { lan: false, restored: false },
+  { lan: true, restored: true },
+  { lan: false, restored: true },
+])(
+  "checks the predecessor before cleanup can start ingress (LAN=$lan, restored=$restored)",
+  async ({ lan, restored }) => {
+    const root = await mkdtemp(join(tmpdir(), "failed-ingress-recovery-"));
+    try {
+      const driver = await readFile(
+        new URL(
+          "../deploy/scripts/deploy-production-release.sh",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      const migration =
+        / {2}deployment_checkpoint managed-nginx-ingress\n([\s\S]*?)\nfi\n\ndeployment_finished=true/.exec(
+          driver,
+        )?.[1];
+      if (!migration)
+        throw new Error("Missing deployment migration and recovery sequence");
+      const restoreAndCleanup = driver
+        .slice(
+          driver.indexOf("restore_lan_services() {"),
+          driver.indexOf("\nenvironment_file="),
+        )
+        .replace(
+          "[ -f /etc/latex-renderer/lan-https-client.json ]",
+          lan ? "true" : "false",
+        )
+        .replace(
+          "/usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs",
+          "lan_check",
+        );
+      const path = join(root, "ingress.conf");
+      const predecessor = "predecessor bytes";
+      const candidate = "unverified candidate bytes";
+      await writeFile(path, restored ? predecessor : candidate, {
+        mode: 0o640,
+      });
+      await writeFile(
+        path + ".update-pending",
+        `${ingressDigest(predecessor)}\n${ingressDigest(candidate)}\n`,
+        { mode: 0o600 },
+      );
+      const guard = new URL(
+        "../deploy/scripts/managed-ingress-state.mjs",
+        import.meta.url,
+      );
+      const result = spawnSync(
+        "/bin/sh",
+        [
+          "-eu",
+          "-c",
+          `
+        deployment_quiesced=true
+        deployment_finished=false
+        deployment_mode=standalone
+        ingress_was_active=true
+        lan_authority_active=false
+        web_service=latex-renderer-web.service
+        temporary_root=
+        admin_local_root=
+        client_smoke_root=
+        mcpb_verify_root=
+        gateway_runtime_config=
+        rm() { :; }
+        deployment_report_failure() { :; }
+        lan_check() { :; }
+        systemctl() {
+          case "$*" in *latex-renderer-ingress.service*) printf '%s\n' "$*" >&2 ;; esac
+        }
+        exec 3>&2
+        http_control() { printf '%s\n' "$*" >&3; }
+        node_binary=$1
+        guard=$2
+        fixture=$3
+        ${restoreAndCleanup}
+        assert_managed_ingress_restored() {
+          "$node_binary" --input-type=module -e 'const { assertManagedIngressRestored } = await import(process.argv[1]); await assertManagedIngressRestored(process.argv[2]);' "$guard" "$fixture"
+        }
+        managed_ingress_update() {
+          if [ "$#" -gt 0 ]; then
+            echo "${restored ? "CERT_HAS_EXPIRED" : "ENOSPC"}" >&2
+          fi
+          return 1
+        }
+        ${migration}
+      `,
+          "fixture",
+          process.execPath,
+          guard.href,
+          path,
+        ],
+        { encoding: "utf8", timeout: 5000 },
+      );
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toContain("restart latex-renderer-worker.service");
+      expect(result.stderr).toContain("restart latex-renderer-api.service");
+      expect(result.stderr).toContain(
+        "ready latex-renderer-standalone-gateway.service",
+      );
+      if (restored) {
+        expect(result.stderr).toContain(
+          lan
+            ? "restart latex-renderer-ingress.service latex-renderer-lan-https.service"
+            : "start latex-renderer-ingress.service",
+        );
+        expect(result.stderr).not.toContain(
+          "stop latex-renderer-lan-https.service",
+        );
+      } else {
+        expect(result.stderr).toContain("ENOSPC");
+        expect(result.stderr).toContain(
+          "stop latex-renderer-lan-https.service latex-renderer-ingress.service",
+        );
+        expect(result.stderr).not.toMatch(
+          /^(start|restart).*latex-renderer-ingress\.service/m,
+        );
+        expect(await readFile(path, "utf8")).toBe(candidate);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   },
 );

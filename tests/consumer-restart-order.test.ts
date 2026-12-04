@@ -195,6 +195,7 @@ it.skipIf(process.platform === "win32").each([false, true])(
         "-c",
         `set -eu
  lan_authority_active=false
+ assert_managed_ingress_restored() { return 0; }
  node_fixture(){ return 0; }
  systemctl(){ if [ "$1" = is-active ] && [ "$3" = latex-renderer-lan-https.service ] && [ ${stuck} = true ]; then return 1; fi; return 0; }
  ${body}
@@ -219,6 +220,7 @@ it.skipIf(process.platform === "win32")("restores only a previously active custo
     const result = spawnSync("/bin/sh", ["-eu", "-c", `
       ingress_was_active=${prior}
       lan_authority_active=false
+      assert_managed_ingress_restored() { return 0; }
       systemctl() { printf '%s\n' "$*"; }
       ${body.replace("[ -f /etc/latex-renderer/lan-https-client.json ]", "false")}
       restore_lan_services
