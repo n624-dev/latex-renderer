@@ -41,12 +41,17 @@ status=0
 
 # Scan every non-merge commit reachable from the head but not the base,
 # including commits brought in from other branches. Git traverses every
-# merge parent. Merge patches are excluded here:
-# a merge of the base branch into the PR would otherwise replay content that
-# is already on the base. The squash diff below covers anything a merge
-# itself introduces, such as a conflict resolution.
-echo 'Scanning all commits introduced by the pull request.'
+# merge parent. Merge patches against a parent are excluded here: a merge of
+# the base branch into the PR would otherwise replay content that is already
+# on the base.
+echo 'Scanning all non-merge commits introduced by the pull request.'
 "${scan[@]}" --log-opts="-p --no-merges ${base_sha}..${head_sha}" || status=$?
+
+# Scan what each merge in the pull request changed relative to Git's
+# automatic merge of its parents, such as a conflict resolution. This keeps
+# content a later merge removes again, which the squash diff would not show.
+echo 'Scanning merge resolutions introduced by the pull request.'
+"${scan[@]}" --log-opts="-p --diff-merges=remerge --merges ${base_sha}..${head_sha}" || status=$?
 
 # --diff-merges=1 emits the test merge's patch against its first parent, the base.
 echo 'Scanning the combined squash diff against the pull request base.'

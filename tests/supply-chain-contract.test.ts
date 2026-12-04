@@ -120,6 +120,9 @@ describe("public supply-chain controls", () => {
       '--log-opts="-p --no-merges ${base_sha}..${head_sha}"',
     );
     expect(script).toContain(
+      '--log-opts="-p --diff-merges=remerge --merges ${base_sha}..${head_sha}"',
+    );
+    expect(script).toContain(
       '--log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}"',
     );
     // Merge patches would replay base content merged into the PR branch.
