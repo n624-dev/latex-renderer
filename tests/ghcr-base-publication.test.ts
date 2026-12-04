@@ -277,6 +277,28 @@ describe("advisory publication", () => {
     documents.delete(receipt("arm64").manifest.digest);
     await expect(verifyFixedBases(catalog, registry, now)).rejects.toThrow("Published native Base is missing");
   });
+
+  it("publishes affected-only evidence without looking up or holding a fixed Base", async () => {
+    const { registry } = fixture();
+    const publishedAt = "2026-12-01T00:00:00.000Z";
+    const affected = hash("affected index");
+    const platformDigests = { [affected]: [hash("affected platform")] };
+    const catalog = parseAdvisoryCatalog(JSON.stringify({
+      version: 2, sourceCommit: pin.commit, publishedAt,
+      advisories: [{
+        id: "LR-AFFECTED", cves: ["CVE-2026-12345"], affected: { digests: [affected] },
+        publishedAt, expiresAt: "2026-12-30T00:00:00.000Z",
+      }],
+    }), Date.parse(publishedAt));
+    expect(await bindAdvisoryPlatforms(catalog, platformDigests, registry)).toEqual(platformDigests);
+    const publish = vi.fn();
+    await publishWithAdvisoryKeeps({ ...catalog, platformDigests }, {
+      registry, publicRegistry: registry, readKeepTags: () => new Map(), publish, now: Date.parse(publishedAt),
+    });
+    expect(publish).toHaveBeenCalledOnce();
+    expect(registry.manifest).not.toHaveBeenCalled();
+    expect(registry.put).not.toHaveBeenCalled();
+  });
 });
 
 function pinApiFixture() {

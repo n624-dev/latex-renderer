@@ -341,7 +341,7 @@ describe("production hardening", () => {
     expect(wait).toContain('[ -S "$socket_path" ]');
     expect(wait).toContain('sleep "$retry_delay"');
   });
-  it("orders explicit deployment reconciliation between manager readiness and consumer restart", () => {
+  it("defers rebuilding the configured Runtime for both updater and direct deployments", () => {
     const deploy = read("deploy/scripts/deploy-production-release.sh"),
       managerReady = "http_control ready latex-renderer-image-manager.service",
       reconcile = "reconcile-managed-runtime.mjs",
@@ -351,18 +351,20 @@ describe("production hardening", () => {
     );
     const ready = deploy.indexOf(managerReady);
     expect(ready).toBeGreaterThanOrEqual(0);
-    const reconcileAt = deploy.indexOf(reconcile, ready);
-    expect(reconcileAt).toBeGreaterThan(ready);
-    expect(deploy.indexOf(consumers, ready)).toBeGreaterThan(reconcileAt);
-    expect(deploy).toContain(
-      'if [ "$parent_mutation_lock" = application-update ]',
-    );
+    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --cold --defer-rebuild';
+    const lock = deploy.indexOf("flock --exclusive --nonblock --conflict-exit-code 75 9");
+    expect(lock).toBeGreaterThan(deploy.indexOf('if [ -z "$parent_mutation_lock" ]; then', deploy.indexOf('runtime_mode=$(')));
+    expect(deploy.indexOf(restore)).toBeGreaterThan(lock);
+    expect(deploy.indexOf(restore)).toBeLessThan(ready);
+    const sync = deploy.slice(ready, deploy.indexOf(consumers, ready));
+    expect(sync).toContain('if [ "$bootstrap_runtime" = true ]; then');
+    expect(sync).toContain(reconcile);
+    expect(deploy).not.toContain("--keep-current-on-security-block");
+    expect(deploy.indexOf("latex-renderer-image-refresh.timer", deploy.indexOf(consumers, ready)))
+      .toBeGreaterThan(deploy.indexOf("http_control restart latex-renderer-worker.service", ready));
     expect(deploy).toContain("${UPDATE_MANAGER_STATE_ROOT:-}");
     expect(deploy).toContain("/var/lib/latex-renderer/update-manager");
     expect(deploy).toContain("${UPDATE_MANAGER_SOCKET:-}");
-    expect(deploy).toContain(
-      'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --cold',
-    );
   });
   it("restores local services when deployment fails after Image Manager quiesce", () => {
     const deploy = read("deploy/scripts/deploy-production-release.sh");

@@ -6,7 +6,7 @@ export interface Advisory {
   affected:
     | { digests: string[]; snapshotRange?: never }
     | { digests?: never; snapshotRange: { from: string; through: string } };
-  fixedDigest: string;
+  fixedDigest?: string;
   publishedAt: string;
   expiresAt: string;
   supersedes?: string[];
@@ -63,7 +63,7 @@ export function advisoryAffects(
   platformDigests?: Record<string, string[]>,
 ): boolean;
 export function matchesAdvisoryBase(
-  digest: string,
+  digest: string | undefined,
   base: BaseIdentity,
   platformDigests?: Record<string, string[]>,
 ): boolean;

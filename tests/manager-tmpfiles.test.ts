@@ -427,7 +427,7 @@ ${beforePrepare}
     `${join(scripts, "release-assembly.mjs")} --assert-sealed-control-tree ${forward}`,
     `${join(forwardScripts, "install-manager-tmpfiles.mjs")} --configure-runtime-restore ${legacy}`,
   ]);
-  const start = deployment.indexOf('if [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]');
+  const start = deployment.indexOf('if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ]');
   const end = deployment.indexOf("\nhttp_control enable latex-renderer-image-manager.service", start);
   expect(start).toBeGreaterThan(0);
   expect(end).toBeGreaterThan(start);
@@ -446,6 +446,34 @@ ${deployment.slice(start, end)}
   });
   expect(direct.status, direct.stderr).toBe(0);
   expect(direct.stdout).toContain("Preserving the configured TeX Runtime");
+
+  const mutationLock = join(root, "mutation.lock");
+  await writeFile(mutationLock, "");
+  const runtimePreparation = deployment.slice(start, end)
+    .replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath))
+    .replaceAll("/run/latex-renderer/mutation.lock", JSON.stringify(mutationLock));
+  for (const parentLock of ["", "application-update"]) {
+    const deploymentRestore = spawnSync("sh", ["-s"], {
+      input: `set -eu
+sh() {
+  case "$1" in
+    */wait-rootless-docker.sh) return 0 ;;
+    */restore-managed-runtime.sh)
+      shift
+      printf '%s\n' "$LATEX_RENDERER_RESTORE_LOCK_HELD" "$@"
+      ;;
+    *) return 1 ;;
+  esac
+}
+${runtimePreparation}
+`,
+      env: { ...process.env, source_root: forward, runtime_mode: "classic", runtime_restore: "gated",
+        parent_mutation_lock: parentLock, environment_file: envPath },
+      encoding: "utf8",
+    });
+    expect(deploymentRestore.status, deploymentRestore.stderr).toBe(0);
+    expect(deploymentRestore.stdout.trim().split("\n")).toEqual(["1", "--cold", "--defer-rebuild"]);
+  }
 
   const compatibility = await readFile(join(managerDropIn, "state-compatibility.conf"), "utf8");
   expect(legacyUnit).toContain("ProtectSystem=strict");

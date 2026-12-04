@@ -76,6 +76,7 @@ mcpb_verify_root=
 gateway_runtime_config=
 deployment_quiesced=false
 deployment_finished=false
+direct_mutation_lock=false
 . "$source_root/deploy/scripts/deployment-checks.sh"
 deployment_checkpoint preflight
 
@@ -165,6 +166,10 @@ cleanup() {
   fi
   if [ "$deployment_quiesced" = true ] && [ "$deployment_finished" != true ]; then
     restore_services_after_failure
+  fi
+  if [ "$direct_mutation_lock" = true ]; then
+    /usr/bin/flock --unlock 9 || status=1
+    exec 9<&-
   fi
   exit "$status"
 }
@@ -463,25 +468,46 @@ runtime_mode=$(/usr/local/bin/node "$source_root/deploy/scripts/runtime-mode.mjs
 if [ "$runtime_mode" = compact ]; then
   sh "$source_root/deploy/scripts/configure-rootless-docker.sh"
 fi
-if [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]; then
+if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ] || [ "$parent_mutation_lock" = application-update ]; then
   sh "$source_root/deploy/scripts/wait-rootless-docker.sh"
-  if [ "$runtime_restore" = gated ]; then
-    if [ "$parent_mutation_lock" = application-update ]; then
-      LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --cold
+fi
+bootstrap_runtime=false
+if [ "$runtime_restore" = gated ]; then
+  if [ -z "$parent_mutation_lock" ]; then
+    # A first deployment with the placeholder still needs a Runtime before
+    # the production render smoke. The Image Manager owns that operation.
+    configured_image=$(/usr/local/bin/node --input-type=module - "$environment_file" <<'NODE'
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+console.log(parseEnv(readFileSync(process.argv[2], "utf8")).RENDERER_IMAGE ?? "");
+NODE
+    )
+    if [ "$configured_image" = sha256:0000000000000000000000000000000000000000000000000000000000000000 ]; then
+      bootstrap_runtime=true
     else
-      sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --cold
+      # The Updater has prepared the shared lock. Keep it through readiness,
+      # smoke and pruning, so a timer or Admin request cannot race deployment.
+      exec 9</run/latex-renderer/mutation.lock
+      /usr/bin/flock --exclusive --nonblock --conflict-exit-code 75 9 || {
+        echo "Another application or TeX environment mutation is already running" >&2
+        exit 75
+      }
+      direct_mutation_lock=true
     fi
-  else
-    echo "Preserving the configured TeX Runtime for the legacy application release."
   fi
+  if [ "$bootstrap_runtime" = false ]; then
+    LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --cold --defer-rebuild
+  fi
+else
+  echo "Preserving the configured TeX Runtime for the legacy application release."
 fi
 http_control enable latex-renderer-image-manager.service
 http_control restart latex-renderer-image-manager.service
 http_control ready latex-renderer-image-manager.service
-if [ "$parent_mutation_lock" = application-update ] || [ "$runtime_restore" = preserve ]; then
-  echo "Application deployment is using the saved TeX Runtime."
+if [ "$bootstrap_runtime" = true ]; then
+  /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs
 else
-  /usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs --keep-current-on-security-block
+  echo "Application deployment is using the saved TeX Runtime."
 fi
 http_control enable latex-renderer-api.service latex-renderer-internal-api.service \
   latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service latex-renderer-worker.service

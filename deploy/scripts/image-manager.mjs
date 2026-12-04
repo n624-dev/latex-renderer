@@ -167,7 +167,7 @@ if (!Number.isInteger(workerGid) || workerGid < 1)
 await mkdir(workerDockerConfig, { recursive: true, mode: 0o700 });
 await chown(workerDockerConfig, workerUid, workerGid);
 await chmod(workerDockerConfig, 0o700);
-// Compact deployment invokes the cold rebuild from a root shell. Match the
+// Deployment invokes cold restore from a root shell. Match the
 // service group when atomically replacing renderer.env and the inventory.
 if (startupRebuild && process.geteuid?.() === 0) process.setgid(workerGid);
 await mkdir(environmentRoot, { recursive: true, mode: 0o750 });
@@ -336,19 +336,22 @@ async function withPrivilegedDocker(task) {
   }
 }
 
-function validMigratedBuildProxy(key, value) {
-  if (typeof value !== "string" || !value || value.length > 4096 || /[^ -~]/.test(value))
-    return false;
+function migratedBuildProxyValue(key, value) {
+  if (typeof value !== "string" || !value || value.length > 4096)
+    return null;
   if (key === "noProxy") {
     // Host patterns, IPv4/IPv6, optional ports, and CIDR ranges.
-    return value.split(",").every((entry) =>
-      /^(?:[\w.*-]+|\[[\da-f:.]+\]|[\da-f:.]+)(?::\d{1,5}|\/\d{1,3})?$/i.test(entry.trim()));
+    const entries = value.split(",").map((entry) => entry.trim()).filter(Boolean);
+    return entries.every((entry) =>
+      /^(?:[\w.*-]+|\[[\da-f:.]+\]|[\da-f:.]+)(?::\d{1,5}|\/\d{1,3})?$/i.test(entry))
+      ? entries.join(",") : null;
   }
   // Copy proxy endpoints only. User info, paths, queries and fragments can carry credentials.
+  if (/[^ -~]/.test(value)) return null;
   const endpoint = /^(?:(?:https?|ftp|socks(?:4a?|5h?)?):\/\/)?([\w.-]+|\[[\da-f:.]+\])(?::(\d{1,5}))?\/?$/i.exec(value);
-  if (!endpoint) return false;
+  if (!endpoint) return null;
   const [, hostname, port] = endpoint;
-  return URL.canParse(`http://${hostname}${port ? `:${port}` : ""}`);
+  return URL.canParse(`http://${hostname}${port ? `:${port}` : ""}`) ? value : null;
 }
 
 async function readWorkerDockerProxies(path, source) {
@@ -383,41 +386,40 @@ async function migrateDockerBuildProxies() {
   if (managerConfig !== homeConfig)
     paths.push(["worker home Docker config", homeConfig]);
   const sources = [];
-  for (const [source, path] of paths)
-    sources.push([source, await readWorkerDockerProxies(path, source)]);
+  for (const [source, path] of paths) {
+    const config = await readWorkerDockerProxies(path, source);
+    // Docker selects an exact daemon scope in place of that file's default.
+    const scope = config && Object.hasOwn(config, dockerHost) ? dockerHost : "default";
+    const settings = config?.[scope];
+    if (settings && typeof settings === "object" && !Array.isArray(settings))
+      sources.push([`${scope}, ${source}`, settings]);
+  }
   const deployment = parseEnv(await readFile(rendererEnv, "utf8").catch((error) => {
     if (error.code !== "ENOENT") throw error;
     return "";
   }));
-  const proxies = {};
+  const settings = {};
   const migrated = [];
-  for (const scope of ["default", dockerHost]) {
-    const clientSettings = sources.flatMap(([source, config]) => {
-      const settings = config?.[scope];
-      return settings && typeof settings === "object" && !Array.isArray(settings) ? [[source, settings]] : [];
-    });
-    // An exact daemon scope replaces Docker's default, even when it is empty.
-    if (scope !== "default" && !clientSettings.length) continue;
-    const settings = {};
-    for (const [key, variable] of Object.entries(dockerBuildProxyKeys)) {
-      const candidates = [
-        ...clientSettings.map(([source, config]) => [source, config[key]]),
-        ["renderer.env", deployment[variable] ?? deployment[variable.toLowerCase()]],
-        ["process environment", process.env[variable] ?? process.env[variable.toLowerCase()]],
-      ];
-      for (const [source, value] of candidates) {
-        if (value === undefined || value === "") continue;
-        if (!validMigratedBuildProxy(key, value)) {
-          console.warn(`Docker build proxy migration skipped invalid or credentialed ${key} (${scope}, ${source})`);
-          continue;
-        }
-        settings[key] = value;
-        migrated.push(`${key} (${scope}, ${source})`);
-        break;
+  for (const [key, variable] of Object.entries(dockerBuildProxyKeys)) {
+    const candidates = [
+      ...sources.map(([source, config]) => [source, config[key]]),
+      ["renderer.env", deployment[variable] ?? deployment[variable.toLowerCase()]],
+      ["process environment", process.env[variable] ?? process.env[variable.toLowerCase()]],
+    ];
+    for (const [source, value] of candidates) {
+      if (value === undefined || value === "") continue;
+      const validated = migratedBuildProxyValue(key, value);
+      if (validated === null) {
+        console.warn(`Docker build proxy migration skipped invalid or credentialed ${key} (${source})`);
+        continue;
       }
+      if (!validated) continue;
+      settings[key] = validated;
+      migrated.push(`${key} (${source})`);
+      break;
     }
-    if (clientSettings.length || Object.keys(settings).length) proxies[scope] = settings;
   }
+  const proxies = Object.keys(settings).length ? { default: settings } : {};
 
   const parent = dirname(dockerBuildProxyPath);
   const directory = await lstat(parent);
@@ -450,8 +452,10 @@ async function configureDockerBuildProxies(directory) {
   let config;
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.uid !== 0 || (info.mode & 0o022) || info.size > maxDockerConfigBytes)
-      throw new Error("Docker build proxy configuration must be a root-owned regular file without group or other write access");
+    if (!info.isFile() || info.uid !== 0 || info.size > maxDockerConfigBytes)
+      throw new Error("Docker build proxy configuration must be a root-owned regular file within the size limit");
+    if (info.mode & 0o077)
+      throw new Error(`Docker build proxy configuration must be private to root. Set permissions to 0600 on ${dockerBuildProxyPath}`);
     const contents = await file.readFile("utf8");
     try {
       config = JSON.parse(contents);
@@ -1705,9 +1709,8 @@ async function monitorRuntimeRecovery() {
     }));
   }
   if (state.securityDowngradePause && !activeOperationId && !quiescing && !activationRecoveryPending) {
-    // Deployment enables the timer after starting the Runtime consumers and
-    // submitting any direct reconciliation. Application Update also holds
-    // the mutation lock until its deployment commits.
+    // Deployment enables the timer after starting the Runtime consumers.
+    // A deployment preserving its Runtime holds the mutation lock until it ends.
     const refreshEnabled = await runCapture("systemctl", [
       "is-active", "--quiet", "latex-renderer-image-refresh.timer",
     ]).then(() => true, () => false);
@@ -2255,7 +2258,7 @@ async function selectInitialBase(op, pendingBase) {
   const affected = targetAdvisories(base);
   if (!affected.length) return { base, fixes: [] };
   const digest = affected[0].fixedDigest;
-  if (!affected.every((entry) => entry.fixedDigest === digest && advisoryIsFresh(entry)))
+  if (!digest || !affected.every((entry) => entry.fixedDigest === digest && advisoryIsFresh(entry)))
     throw new Error("Applicable signed advisories do not offer a common current fix");
   const fixed = await pullOrRebuildBase(op, { mode: "digest", value: digest }, false);
   await gateTarget(op, fixed);
@@ -2781,6 +2784,17 @@ async function refreshAdvisoryCheckpoint() {
   return checkpoint;
 }
 
+async function scheduleAffectedRuntimeRetry(op) {
+  const baseDigest = state.current.baseDigest;
+  const previous = state.securityRetry;
+  const attempts = previous?.baseDigest === baseDigest ? Math.min(previous.attempts + 1, 3) : 1;
+  const retryAt = new Date(Date.now() + 3_600_000 * 2 ** (attempts - 1)).toISOString();
+  state.securityRetry = { baseDigest, attempts, retryAt };
+  await persistState();
+  await auditAffectedRuntime(op);
+  await appendLog(op, `Next scheduled security retry is due at ${retryAt}.\n`);
+}
+
 async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
   const { desired } = state;
   let { current } = state;
@@ -2821,6 +2835,12 @@ async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
       await report("affected");
       return checkpoint;
     }
+    if (applicable.some((entry) => !entry.fixedDigest)) {
+      await report("affected");
+      await appendLog(op, "WARNING: A signed advisory for the configured Runtime has no verified fixed Base yet.\n");
+      await scheduleAffectedRuntimeRetry(op);
+      return null;
+    }
     const digest = applicable[0].fixedDigest;
     if (!applicable.every((entry) => advisoryIsFresh(entry)))
       throw new Error("Applicable signed advisory has expired");
@@ -2847,16 +2867,7 @@ async function refreshSecurityUpdate(op, { applyFixes = true } = {}) {
   } catch (error) {
     if (!activationCommitted(op.id, op.securityActivationTarget)) {
       await report(failure);
-      if (runningAffectedImage()) {
-        const baseDigest = state.current.baseDigest;
-        const previous = state.securityRetry;
-        const attempts = previous?.baseDigest === baseDigest ? Math.min(previous.attempts + 1, 3) : 1;
-        const retryAt = new Date(Date.now() + 3_600_000 * 2 ** (attempts - 1)).toISOString();
-        state.securityRetry = { baseDigest, attempts, retryAt };
-        await persistState();
-        if (!op.runningAffectedImage) await auditAffectedRuntime(op);
-        await appendLog(op, `Next scheduled security retry is due at ${retryAt}.\n`);
-      }
+      if (runningAffectedImage()) await scheduleAffectedRuntimeRetry(op);
     }
     throw error;
   }
@@ -3446,7 +3457,7 @@ if (startupRebuild) {
     await finishRestore();
   }
   if (deferRebuild) {
-    // Classic boot orders consumers after this preflight. Leave any rebuild
+    // Boot and deployment order consumers after this preflight. Leave any rebuild
     // to the scheduled refresh, which runs after the consumers have started.
     if (!state.pendingReconciliation) {
       state.pendingReconciliation = { message: "A TeX Runtime rebuild is pending" };

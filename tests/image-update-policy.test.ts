@@ -66,6 +66,7 @@ const declarations = [
     "rememberCurrentFix",
     "confirmSecurityActivation",
     "applySignedFix",
+    "scheduleAffectedRuntimeRetry",
     "refreshSecurityUpdate",
     "refreshAutomaticUpdates",
     "assertPublicRegistryResponse",

@@ -420,14 +420,18 @@ worker Docker client configuration (`$DOCKER_CONFIG/config.json`, normally
 `~/.docker/config.json`, then proxy environment variables in `renderer.env` and
 inherited by the manager or setup command. The environment fallback accepts
 `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `FTP_PROXY`, and `ALL_PROXY` in uppercase
-or lowercase. The startup log records the migrated setting names and sources.
+or lowercase. Within each Docker configuration, migration uses the local
+daemon's entry when present and otherwise uses the default scope. The startup
+log records the migrated setting names and sources.
 
 Migration copies proxy endpoints and `noProxy` lists. It skips credentials,
 including URLs with user information, paths, query strings, or fragments, and
 all unrelated Docker client settings. The file starts with an empty `proxies`
 object if no proxy settings were configured. Edit this file as root to change
-build proxies or configure an authenticated proxy. The Image Manager preserves
-an existing file and reads it for each Runtime build.
+build proxies or configure an authenticated proxy. When provisioning this file
+manually, set root ownership and mode `0600` before adding credentials. The Image
+Manager preserves an existing file and checks its ownership and permissions
+when reading it for each Runtime build.
 
 ```json
 {
@@ -540,10 +544,13 @@ latex-render-admin tex operation <operation-id>
 ```
 
 Application releases preserve this desired selector, language list, and
-automatic-update setting. Running `deploy-production-release.sh` after a code
-update asks Image Manager to reconcile those saved values before renderer
-consumers start: `latest` is checked for a new digest, pinned selectors remain
-pinned, and changed renderer files are overlaid on the selected clean Base.
+automatic-update setting. The `deploy-production-release.sh` script starts
+renderer consumers with the configured Runtime. If updated renderer files
+require a Runtime rebuild, the Image Manager records it as pending.
+The scheduled image refresh retries the
+rebuild from the saved Base after deployment releases the mutation lock. A
+direct first deployment with the empty Runtime placeholder prepares the
+initial Runtime before running the production render smoke.
 Credentials, `/etc/latex-renderer`, Image Manager state, databases, and
 host-specific Worker/Tunnel configuration remain outside Git.
 

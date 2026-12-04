@@ -70,7 +70,7 @@ export function parseAdvisoryCatalog(contents, now = Date.now()) {
     requireValid(
       matches(idPattern, entry?.id) && !seen.has(entry.id) &&
       uniqueStrings(entry.cves, cvePattern, 100) &&
-      matches(digestPattern, entry.fixedDigest) &&
+      (!Object.hasOwn(entry, "fixedDigest") || matches(digestPattern, entry.fixedDigest)) &&
       issued <= published && expires > issued && expires - issued <= maxLifetime,
       "Invalid advisory identity, fixed digest, CVEs or lifetime",
     );
@@ -115,6 +115,7 @@ export function parseAdvisoryCatalog(contents, now = Date.now()) {
   }
   if (catalog.platformDigests) {
     for (const entry of effectiveAdvisories(catalog)) {
+      if (!entry.fixedDigest) continue;
       const fixed = { digest: entry.fixedDigest, digests: catalog.platformDigests[entry.fixedDigest] };
       requireValid(
         !entry.affected.digests?.some((digest) => matchesAdvisoryBase(digest, fixed, catalog.platformDigests)),
@@ -150,6 +151,7 @@ export function advisoryPolicy(checkpoint) {
 }
 
 export function matchesAdvisoryBase(digest, base, platformDigests) {
+  if (!digest) return false;
   const digests = [base.digest, ...(base.digests ?? [])];
   return base.imageId === digest || digests.includes(digest) ||
     (platformDigests?.[digest] ?? []).some((identity) =>
@@ -205,7 +207,7 @@ export async function bindAdvisoryPlatforms(catalog, previous, registry, include
   const bindings = { ...previous, ...catalog.platformDigests };
   for (const entry of effectiveAdvisories(catalog)) {
     const digests = [...(entry.affected.digests ?? []),
-      ...(includeFixes && advisoryIsFresh(entry) ? [entry.fixedDigest] : [])];
+      ...(includeFixes && entry.fixedDigest && advisoryIsFresh(entry) ? [entry.fixedDigest] : [])];
     for (const digest of digests) {
       if (Object.hasOwn(bindings, digest)) continue;
       try {
@@ -345,7 +347,7 @@ export async function confirmAdvisoryHead(verified, fetchImpl, maxAgeMs) {
 
 export function advisoryHoldDigests(catalog, now = Date.now()) {
   return [...new Set(effectiveAdvisories(catalog)
-    .filter((entry) => advisoryIsFresh(entry, now))
+    .filter((entry) => entry.fixedDigest && advisoryIsFresh(entry, now))
     .map((entry) => entry.fixedDigest))];
 }
 

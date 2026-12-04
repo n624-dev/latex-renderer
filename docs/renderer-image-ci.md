@@ -121,8 +121,8 @@ the applied selector, Base digest and update reason.
 
 ### Signed Base security advisories
 
-After a fixed Base passes the existing native publication checks and a
-maintainer confirms remediation of each listed CVE on amd64 and arm64, dispatch
+Once a maintainer confirms that a CVE affects a project Base, publish the
+affected scope even if a fix is still in progress. Dispatch
 `renderer-security-advisories` on `main` after merging a PR that updates
 `deploy/advisories/catalog.json`. Dispatch accepts the ID of a committed
 catalog in that directory, with `catalog` as the default. The daily checkpoint
@@ -133,14 +133,17 @@ has the following fields.
 | --- | --- |
 | `id`, `cves` | Unique advisory ID and array of CVE IDs |
 | `affected` | Either `{"digests":["sha256:…"]}` or `{"snapshotRange":{"from":"2026-11-30","through":"2026-12-02"}}` (both dates inclusive) |
-| `fixedDigest` | Exact project Base index digest approved for this fix. A matching fixed digest is excluded from that entry's affected range. |
+| `fixedDigest` | Optional exact project Base index digest approved for this fix. Omit the field while a fix is unavailable. A matching fixed digest is excluded from that entry's affected range. |
 | `publishedAt`, `expiresAt` | UTC ISO timestamps with milliseconds. A fix can be offered for up to 90 days after publication. |
 | `supersedes` | Optional IDs of earlier entries replaced by this entry. List those entries first and include their CVEs. |
 | `withdrawsAffectedScope` | Optional subset of `supersedes`. Use only when the review approves dropping part of an earlier entry's affected scope. Without this field, each superseded digest list or snapshot range must be fully covered. |
 
 Include every previously published entry unchanged. Append a new advisory to
-extend, correct or replace earlier evidence. Describe the full affected scope
-and use a common fixed digest when several advisories affect the same Base.
+extend, correct or replace earlier evidence. When a fixed Base passes the
+native publication checks and a maintainer confirms remediation of every
+listed CVE on amd64 and arm64, append an entry with the fixed digest that
+supersedes the affected-only entry and preserves its affected scope. Use a
+common fixed digest when several advisories affect the same Base.
 For each active fix, CI confirms the public GHCR digest has an amd64/arm64
 index and validates each platform's Base provenance.
 The dedicated workflow signs the catalog with GitHub Artifact Attestations and
@@ -169,12 +172,14 @@ applicability, and reconfirms the publication head and fix expiry immediately
 before replacing `renderer.env`. Publish the initial checkpoint and set up a
 managed Runtime before enabling security refresh on a legacy installation.
 
-When a refresh cannot install a fix,
-rendering continues on the configured Runtime. Admin Web and CLI status show **Running an affected
-image** with the advisory and CVE IDs, including after activation recovery.
-For enabled security updates, failed attempts defer the next scheduled retry
-by one, two, and then four hours while an affected Base remains active. Owners can retry
-immediately with a manual refresh.
+When a signed entry confirms that the configured Runtime is affected,
+rendering continues on that Runtime while a verified fix is unavailable.
+Admin Web, CLI status and the Admin API show **Running an affected image**
+with the advisory and CVE IDs, including after restart and activation recovery.
+With security updates enabled, the host checks later checkpoints for a fix,
+spacing scheduled retries by one, two, and then four hours. Owners can retry
+immediately with a manual refresh. Automatic security activation requires a
+verified fixed digest that covers all applicable advisories and installed CVEs.
 
 When signed evidence identifies the active or selected Base as a fix, the
 manager records its CVEs. A normal refresh can replace that Base only with a

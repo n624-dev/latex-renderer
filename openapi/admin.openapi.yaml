@@ -1790,7 +1790,7 @@ components:
         lastSecurityCheckStatus: { $ref: "#/components/schemas/TexSecurityCheckStatus" }
         lastSecurityCheckBaseDigest: { type: [string, 'null'] }
     TexSecurityCheckStatus:
-      description: The affected result records an affected Base found during a recheck with automatic fixes disabled.
+      description: The affected result records a signed advisory that applies to the running Base when the catalog offers no fixed digest for an applicable advisory or automatic fixes are disabled.
       type: string
       enum: [affected, no-applicable-advisory, base-unidentified, security-update-applied, advisory-check-failed, security-update-failed]
     TexSecurityDowngradePause:
@@ -1814,13 +1814,17 @@ components:
     TexSecurityPhaseStatus:
       enum: [pending, running, succeeded, failed, interrupted]
     TexAffectedImageWarning:
+      description: Persisted signed advisory evidence for the running Base, including advisories published before a fixed digest is available.
       type: object
       required: [message, advisoryIds, cves]
       properties:
         message: { type: string }
         advisoryIds: { type: array, items: { type: string } }
         cves: { type: array, items: { type: string } }
-        retryAt: { type: [string, "null"], format: date-time }
+        retryAt:
+          type: [string, "null"]
+          format: date-time
+          description: Next scheduled check for a verified fix, when a retry is scheduled.
         runtimeImageId: { type: string }
     TexSecurityUpdate:
       type: object

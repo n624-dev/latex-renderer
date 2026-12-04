@@ -1663,10 +1663,17 @@ it("shows the signed fix and enables the security check in Manual mode", async (
   expect(errors).toEqual([]);
 });
 
-it("warns that rendering continues on an affected image when the update fails", async () => {
+it("warns that rendering continues on an affected image while a verified fix is unavailable", async () => {
   const { page, errors } = await fixture("tex");
   await page.route(origin + texApi + "/state", (route) => route.fulfill({
     json: {
+      updatePolicy: {
+        effectiveNormalAutoUpdateMode: "manual",
+        securityAutoUpdateEnabled: true,
+        securityAutoUpdateStatus: "affected",
+        lastSecurityCheckStatus: "affected",
+        securityCheckedAt: "2026-12-03T12:00:00.000Z",
+      },
       runningAffectedImage: {
         message: "Running an affected image",
         advisoryIds: ["LR-RENDER"], cves: ["CVE-2026-12345"],
@@ -1677,6 +1684,7 @@ it("warns that rendering continues on an affected image when the update fails", 
   await page.locator("#refresh").click();
   const warning = page.getByRole("alert").filter({ hasText: messages("texRunningAffectedImage") });
   await expect.poll(() => warning.textContent()).toContain("LR-RENDER, CVE-2026-12345");
+  expect(await warning.locator("p").count()).toBe(2);
   expect(errors).toEqual([]);
 });
 

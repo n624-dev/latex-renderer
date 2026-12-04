@@ -753,6 +753,65 @@ async function publishAvailableFix(f: Awaited<ReturnType<typeof fixture>>, lates
   }));
 }
 
+it("persists an affected-only warning and applies a verified fix from a later scheduled check", async () => {
+  const f = await fixture();
+  await configureColdRuntime(f);
+  const publication = join(f.root, "publication.json");
+  const { id, cves, affected, publishedAt } = f.entry;
+  const notice = { id, cves, affected, publishedAt, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+  await writeFile(publication, JSON.stringify({
+    commit: "b".repeat(40),
+    catalog: {
+      version: 2, sourceCommit: "c".repeat(40), publishedAt,
+      advisories: [notice], platformDigests: { [affectedDigest]: [oldBase] },
+    },
+  }));
+  await f.service(async (request) => {
+    const checked = await operation(request, "refresh", { scheduled: true });
+    expect(checked.status, checked.error).toBe("succeeded");
+    expect(checked.log).toContain("WARNING: Running an affected image");
+    expect(checked.log).toContain("no verified fixed Base yet");
+    expect(checked).not.toHaveProperty("securityUpdate");
+    const blocked = await operation(request, "reconcile");
+    expect(blocked.error).toContain("Target Base is affected by signed advisories");
+  });
+  expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${seeded}\n`);
+  await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
+  const saved = await f.state();
+  expect(saved.securityCatalog?.catalog.advisories).toEqual([notice]);
+  expect(saved.securityRetry).toMatchObject({ baseDigest: affectedDigest, attempts: 1 });
+  const retryAt = saved.securityRetry?.retryAt;
+  if (!retryAt) throw new Error("Missing retry time");
+
+  const nextPublishedAt = new Date(Date.parse(publishedAt) + 1000).toISOString();
+  await publishAvailableFix(f, false, nextPublishedAt);
+  const signed = JSON.parse(await readFile(publication, "utf8")) as {
+    commit: string; catalog: AdvisoryCatalog;
+  };
+  signed.catalog.advisories = [notice, {
+    ...notice, id: "LR-SEEDED-FIX", fixedDigest: digest, publishedAt: nextPublishedAt, supersedes: [id],
+  }];
+  await writeFile(publication, JSON.stringify(signed));
+  await f.service(async (request) => {
+    const value = await conform("GET /tex-environment/state", await request("/v1/state"), 200);
+    expect(value).toMatchObject({
+      runningAffectedImage: { message: "Running an affected image", advisoryIds: [id], cves, retryAt },
+      updatePolicy: { securityAutoUpdateStatus: "affected", lastSecurityCheckStatus: "affected" },
+    });
+    const deferred = await operation(request, "refresh", { scheduled: true });
+    expect(deferred.log).toContain(`Security retry deferred until ${retryAt}`);
+    await writeFile(join(f.root, "epoch-ms"), String(Date.parse(retryAt) + 1000));
+    const refreshed = await operation(request, "refresh", { scheduled: true });
+    expect(refreshed.status, refreshed.log).toBe("succeeded");
+    expect(await request("/v1/state").then((response) => response.json())).not.toHaveProperty("runningAffectedImage");
+  });
+  expect((await f.state()).current).toMatchObject({
+    runtimeImageId: built,
+    securityUpdate: { fixedDigest: digest, advisoryIds: ["LR-SEEDED-FIX"], cves },
+  });
+  expect((await f.state()).securityRetry).toBeUndefined();
+});
+
 it.each(["overlay2", "containerd"] as const)("selects the signed native fix on %s when latest is affected", async (store) => {
   const f = await fixture(store);
   await publishAvailableFix(f, true);
@@ -847,7 +906,7 @@ it("uses Docker 1.48 native manifest metadata to rebuild an installed fix withou
   await expect(readFile(join(f.root, "registry.log"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-it("keeps a working Runtime serving through a stalled export and retries after the pipeline is gone", async () => {
+it("defers a deployment rebuild until consumers start and deployment releases the mutation lock", async () => {
   const f = await fixture("containerd");
   await installOldFixedRuntime(f);
   await writeFile(join(f.root, "stall-base-export"), "");
@@ -856,17 +915,24 @@ it("keeps a working Runtime serving through a stalled export and retries after t
   expect(unit).toContain("restore-managed-runtime.sh --cold --defer-rebuild");
   const refreshUnit = await readFile("deploy/systemd/latex-renderer-image-refresh.service", "utf8");
   expect(refreshUnit).toMatch(/^After=.*latex-renderer-worker\.service/m);
-  const startup = f.restoreRuntime("--cold", "--defer-rebuild");
-  expect(startup.status, startup.stderr).toBe(0);
-  await expect(readFile(pidFile)).rejects.toMatchObject({ code: "ENOENT" });
-  expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${oldFixed}\n`);
-  expect((await f.state()).pendingReconciliation).toBeDefined();
-  // Model the consumers starting once the manager's ExecStartPre succeeds.
-  await writeFile(join(f.root, "live-runtime"), `RENDERER_IMAGE=${oldFixed}\0`);
-
+  const deployment = await acquireMutationLockForPath(join(f.root, "mutation.lock"));
   try {
+    f.env.LATEX_RENDERER_RESTORE_LOCK_HELD = "1";
+    const startup = f.restoreRuntime("--cold", "--defer-rebuild");
+    delete f.env.LATEX_RENDERER_RESTORE_LOCK_HELD;
+    expect(startup.status, startup.stderr).toBe(0);
+    await expect(readFile(pidFile)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(join(f.inventory, "runtime-image.txt"), "utf8")).toBe(`${oldFixed}\n`);
+    expect((await f.state()).pendingReconciliation).toBeDefined();
+    await writeFile(join(f.root, "live-runtime"), `RENDERER_IMAGE=${oldFixed}\0`);
     await f.service(async (request) => {
-      const failed = await operation(request, "refresh");
+      const busy = await request("/v1/refresh", { scheduled: true });
+      expect(busy.status).toBe(409);
+      expect(await busy.json()).toMatchObject({ error: { code: "MUTATION_LOCK_BUSY" } });
+      await expect(readFile(pidFile)).rejects.toMatchObject({ code: "ENOENT" });
+      await deployment.release();
+
+      const failed = await operation(request, "refresh", { scheduled: true });
       expect(failed.status).toBe("failed");
       expect(failed.error).toContain("verification timed out");
       const pid = Number(await readFile(pidFile, "utf8"));
@@ -881,10 +947,11 @@ it("keeps a working Runtime serving through a stalled export and retries after t
       await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
 
       await rm(join(f.root, "stall-base-export"));
-      const retried = await operation(request, "refresh");
+      const retried = await operation(request, "refresh", { scheduled: true });
       expect(retried.status, retried.log).toBe("succeeded");
     });
   } finally {
+    await deployment.release();
     const pid = Number(await readFile(pidFile, "utf8").catch(() => ""));
     if (pid > 0) {
       try {
@@ -970,7 +1037,7 @@ it("builds an ordinary Runtime with only root-managed Docker proxy settings", as
   }));
   const workerUid = process.getuid?.() || 1;
   const daemon = `unix:///run/user/${workerUid}/docker.sock`;
-  const proxy = "http://tex-proxy.example:3128";
+  const proxy = "http://operator:credential-fixture@tex-proxy.example:3128";
   const defaults = { httpProxy: "http://default-proxy.example:3128", noProxy: "localhost" };
   const configPath = join(f.root, "docker-build-proxies.json");
   const operatorConfig = JSON.stringify({
@@ -981,10 +1048,13 @@ it("builds an ordinary Runtime with only root-managed Docker proxy settings", as
   });
   await writeFile(configPath, operatorConfig, { mode: 0o600 });
   await writeFile(join(f.root, "required-build-proxy"), proxy);
-  await chmod(configPath, 0o666);
-  const untrusted = f.run("--prepare-initial-runtime");
-  expect(untrusted.status).not.toBe(0);
-  expect(untrusted.stderr).toContain("Docker build proxy configuration must be a root-owned regular file");
+  for (const mode of [0o640, 0o604, 0o666]) {
+    await chmod(configPath, mode);
+    const untrusted = f.run("--prepare-initial-runtime");
+    expect(untrusted.status).not.toBe(0);
+    expect(untrusted.stderr).toContain("Docker build proxy configuration must be private to root. Set permissions to 0600");
+    expect(untrusted.stderr).not.toContain("credential-fixture");
+  }
   await expect(readFile(join(f.root, "builds"))).rejects.toMatchObject({ code: "ENOENT" });
 
   await chmod(configPath, 0o600);
@@ -1033,7 +1103,10 @@ it("migrates allowlisted worker Docker proxies before the first setup build", as
         ftpProxy: `http://proxy.example:3128/?token=${credential}`,
         extra: credential,
       },
-      [daemon]: { httpsProxy: proxy, noProxy: ["localhost"], ftpProxy: "ftp://proxy.example:21" },
+      [daemon]: {
+        httpsProxy: proxy, noProxy: ["localhost"], ftpProxy: "ftp://proxy.example:21",
+        httpProxy: `http://user:${credential}@proxy.example:3128`,
+      },
       "unix:///other.sock": { httpsProxy: "http://unrelated.example:3128" },
     },
   });
@@ -1044,7 +1117,7 @@ it("migrates allowlisted worker Docker proxies before the first setup build", as
   expect(result.stdout.trim()).toBe(built);
   expect(result.stderr).toContain("httpsProxy (" + daemon + ", Image Manager Docker config)");
   expect(result.stderr).toContain("noProxy (default, worker home Docker config)");
-  expect(result.stderr).toContain("skipped invalid or credentialed httpsProxy");
+  expect(result.stderr).toContain("skipped invalid or credentialed httpProxy");
   expect(result.stderr).toContain("skipped invalid or credentialed noProxy");
   expect(result.stderr).not.toContain(credential);
   const configPath = join(f.root, "docker-build-proxies.json");
@@ -1052,11 +1125,12 @@ it("migrates allowlisted worker Docker proxies before the first setup build", as
   const migrated = await readFile(configPath, "utf8");
   expect(JSON.parse(migrated)).toEqual({ proxies: {
     default: {
-      httpProxy: "proxy.example:3128",
-      noProxy: "localhost, .example, 10.0.0.0/8, ::1, [::1]:443",
+      httpProxy: "http://legacy-proxy.example:3128",
+      httpsProxy: proxy,
+      noProxy: "localhost,.example,10.0.0.0/8,::1,[::1]:443",
+      ftpProxy: "ftp://proxy.example:21",
       allProxy: "socks5h://[::1]:1080",
     },
-    [daemon]: { httpsProxy: proxy, ftpProxy: "ftp://proxy.example:21" },
   } });
   expect(await readFile(managerConfig, "utf8")).toBe(legacyConfig);
   await writeFile(managerConfig, JSON.stringify({ proxies: { default: { httpsProxy: "https://new.example" } } }));
@@ -1064,6 +1138,34 @@ it("migrates allowlisted worker Docker proxies before the first setup build", as
   expect(repeated.status, repeated.stderr).toBe(0);
   expect(repeated.stderr).not.toContain("Initialized /etc/latex-renderer/docker-build-proxies.json");
   expect(await readFile(configPath, "utf8")).toBe(migrated);
+});
+
+it("uses the manager's effective HTTPS proxy when the worker has a daemon-specific bypass list", async () => {
+  const f = await fixture();
+  const daemon = `unix:///run/user/${process.getuid?.() || 1}/docker.sock`;
+  const proxy = "http://manager-proxy.example:3128";
+  await mkdir(f.workerConfig);
+  await writeFile(join(f.workerConfig, "config.json"), JSON.stringify({
+    proxies: { default: { httpsProxy: proxy } },
+  }));
+  await mkdir(join(f.root, ".docker"));
+  await writeFile(join(f.root, ".docker", "config.json"), JSON.stringify({
+    proxies: { default: { ftpProxy: "ftp://ignored.example:21" }, [daemon]: { noProxy: "mirror.example" } },
+  }));
+  await writeFile(join(f.root, "required-build-proxy"), proxy);
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  expect(JSON.parse(await readFile(join(f.root, "docker-build-proxies.json"), "utf8")))
+    .toEqual({ proxies: { default: { httpsProxy: proxy, noProxy: "mirror.example" } } });
+});
+
+it("preserves valid NO_PROXY entries around empty elements during migration", async () => {
+  const f = await fixture();
+  f.env.NO_PROXY = " localhost, ,mirror.example,";
+  const prepared = f.run("--prepare-initial-runtime");
+  expect(prepared.status, prepared.stderr).toBe(0);
+  expect(JSON.parse(await readFile(join(f.root, "docker-build-proxies.json"), "utf8")))
+    .toEqual({ proxies: { default: { noProxy: "localhost,mirror.example" } } });
 });
 
 it("recovers Runtime builds during upgrade with the deployment proxy environment", async () => {
@@ -1076,8 +1178,8 @@ it("recovers Runtime builds during upgrade with the deployment proxy environment
   await writeFile(join(f.root, "required-build-proxy"), proxy);
   const restored = f.restoreRuntime("--cold");
   expect(restored.status, restored.stderr).toBe(0);
-  expect(restored.stderr).toContain("httpsProxy (default, renderer.env)");
-  expect(restored.stderr).toContain("noProxy (default, process environment)");
+  expect(restored.stderr).toContain("httpsProxy (renderer.env)");
+  expect(restored.stderr).toContain("noProxy (process environment)");
   expect(JSON.parse(await readFile(join(f.root, "docker-build-proxies.json"), "utf8")))
     .toEqual({ proxies: { default: { httpsProxy: proxy, noProxy: "localhost" } } });
   // A host upgrading without a verified checkpoint defers the build to refresh.

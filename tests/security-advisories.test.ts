@@ -13,6 +13,7 @@ import {
   readAdvisoryHolds,
   advisoryIsFresh,
   effectiveAdvisories,
+  evaluateAdvisories,
   fetchAdvisoryCatalog,
   maxAdvisoryBytes,
   parseAdvisoryCatalog,
@@ -107,6 +108,26 @@ describe("signed advisory catalog", () => {
       ...options(), fetchImpl: feed(JSON.stringify(tampered)),
     })).rejects.toThrow("Signature verification failed");
     expect(await readdir(directory)).toEqual([]);
+  });
+
+  it("verifies an affected-only snapshot advisory without treating unknown Base identities as fixed", async () => {
+    const entry = {
+      id: advisory.id, cves: advisory.cves, publishedAt: advisory.publishedAt, expiresAt: advisory.expiresAt,
+      affected: { snapshotRange: { from: "2024-12-01", through: "2025-01-01" } },
+    };
+    const notice = { ...catalog, advisories: [entry] };
+    const verified = await fetchAdvisoryCatalog({
+      ...options(), fetchImpl: feed(JSON.stringify(signed(notice))),
+    });
+    expect(evaluateAdvisories(verified.catalog, { snapshotDate: "2025-01-01" })).toEqual({
+      affected: [entry], unresolved: [],
+    });
+    expect(evaluateAdvisories(verified.catalog, {})).toEqual({ affected: [], unresolved: [entry] });
+    for (const invalid of [null, "", affectedDigest.slice(1)]) {
+      expect(() => parseAdvisoryCatalog(JSON.stringify({
+        ...notice, advisories: [{ ...entry, fixedDigest: invalid }],
+      }))).toThrow("Invalid advisory identity, fixed digest");
+    }
   });
 
   it("rejects a still-fresh superseded catalog on first use", async () => {
