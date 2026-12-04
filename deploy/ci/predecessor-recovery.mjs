@@ -21,6 +21,12 @@ import { retryCiMutation } from "./retry-ci-mutation.mjs";
 const current = "/opt/latex-renderer/current";
 const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const settingsPath = "/etc/latex-renderer/renderer.env";
+const imageManagerRoot = "/var/lib/latex-renderer/image-manager";
+const hostClient = {
+  launcher: "/usr/local/bin/n624-latex",
+  render: "/usr/local/lib/n624-latex/latex-render.cjs",
+  admin: "/usr/local/lib/n624-latex/latex-render-admin.mjs",
+};
 const settings = {
   ARTIFACT_RETENTION_HOURS: "53",
   MAX_QUEUE_LENGTH: "107",
@@ -39,6 +45,12 @@ export async function seedPredecessorSettings() {
   await writeFile(settingsPath, seeded);
 }
 
+/**
+ * @template Result
+ * @param {string} path
+ * @param {(db: DatabaseSync) => Result} read
+ * @returns {Result}
+ */
 function readDatabase(path, read) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -70,8 +82,18 @@ function retentionHours(db, id) {
     .get(id)?.artifact_retention_hours;
 }
 
-export function readPredecessorFixture(schema) {
-  return readDatabase(databasePath, (db) => {
+function sqliteSchema(db) {
+  // VACUUM INTO may move B-trees. Compare the definitions, including implicit
+  // indexes, while excluding physical root page numbers.
+  return db
+    .prepare(
+      "SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name, tbl_name",
+    )
+    .all();
+}
+
+export function readPredecessorFixture(schema, path = databasePath) {
+  return readDatabase(path, (db) => {
     // The baseline production smoke renders a real Job and soft-deletes it.
     // Its recent history row survives cleanup and is included in migration 041.
     const row = db
@@ -88,11 +110,22 @@ export function readPredecessorFixture(schema) {
     assert.equal(baselineJob.user_id, baselineOwner?.id);
     return {
       schema,
+      sqliteSchema: sqliteSchema(db),
       owner: baselineOwner,
       job: baselineJob,
       retention: schema >= 41 ? retentionHours(db, row.id) : undefined,
     };
   });
+}
+
+export function verifyPredecessorSchema(fixture, path = databasePath) {
+  readDatabase(path, (db) =>
+    assert.deepEqual(
+      sqliteSchema(db),
+      fixture.sqliteSchema,
+      "SQLite schema definitions differ from the predecessor",
+    ),
+  );
 }
 
 export async function verifyPredecessorFixture(
@@ -140,6 +173,126 @@ export async function expectedSchema(source) {
     (name) => name.endsWith(".sql"),
   );
   return files.length;
+}
+
+async function installedClientIdentity(paths) {
+  const entries = await Promise.all(
+    Object.entries(paths).map(async ([name, path]) => {
+      const info = await lstat(path);
+      assert(
+        info.isFile(),
+        `Expected a host-installed client program at ${path}`,
+      );
+      return [
+        name,
+        {
+          uid: info.uid,
+          gid: info.gid,
+          mode: info.mode & 0o7777,
+          digest: createHash("sha256")
+            .update(await readFile(path))
+            .digest("hex"),
+        },
+      ];
+    }),
+  );
+  return Object.fromEntries(entries);
+}
+
+async function imageManagerIdentity(root, environment) {
+  await assert.rejects(lstat(join(root, "activation-journal.json")), {
+    code: "ENOENT",
+  });
+  const state = JSON.parse(await readFile(join(root, "state.json"), "utf8"));
+  const image = parseEnv(environment).RENDERER_IMAGE;
+  assert(
+    /^sha256:[a-f0-9]{64}$/.test(image ?? ""),
+    "Missing immutable predecessor Runtime",
+  );
+  assert.equal(
+    state.current?.runtimeImageId,
+    image,
+    "Image Manager and renderer.env select different Runtimes",
+  );
+  return {
+    version: state.version,
+    current: state.current,
+    previous: state.previous,
+    desired: state.desired,
+  };
+}
+
+function syncImageManagerState(run, source, destination) {
+  run("/usr/bin/rsync", [
+    "-a",
+    "--checksum",
+    "--delete",
+    "--include=/state.json",
+    "--include=/operations/***",
+    "--include=/activation-journal.json",
+    "--include=/migrate-legacy-languages",
+    "--exclude=*",
+    `${source}/`,
+    `${destination}/`,
+  ]);
+}
+
+export async function capturePredecessorHost({
+  root,
+  run,
+  paths = hostClient,
+  managerRoot = imageManagerRoot,
+  environmentPath = settingsPath,
+}) {
+  const snapshot = join(root, "predecessor-image-manager");
+  await mkdir(snapshot, { mode: 0o700 });
+  const savedEnvironment = await readFile(environmentPath, "utf8");
+  const imageManager = await imageManagerIdentity(
+    managerRoot,
+    savedEnvironment,
+  );
+  syncImageManagerState(run, managerRoot, snapshot);
+  assert.deepEqual(
+    await imageManagerIdentity(snapshot, savedEnvironment),
+    imageManager,
+  );
+  return {
+    snapshot,
+    savedEnvironment,
+    imageManager,
+    client: await installedClientIdentity(paths),
+  };
+}
+
+export function restorePredecessorHost({
+  run,
+  baselineRoot,
+  host,
+  managerRoot = imageManagerRoot,
+}) {
+  run("/bin/sh", [join(baselineRoot, "deploy/scripts/install-n624-latex.sh")]);
+  syncImageManagerState(run, host.snapshot, managerRoot);
+}
+
+export async function verifyPredecessorHost({
+  host,
+  paths = hostClient,
+  managerRoot = imageManagerRoot,
+  environmentPath = settingsPath,
+}) {
+  assert.deepEqual(
+    await installedClientIdentity(paths),
+    host.client,
+    "Host-installed client differs from the predecessor",
+  );
+  assert.deepEqual(
+    await imageManagerIdentity(
+      managerRoot,
+      await readFile(environmentPath, "utf8"),
+    ),
+    host.imageManager,
+    "Image Manager startup changed the predecessor Runtime or policy",
+  );
 }
 
 // The caller has already checked the root-owned summary, ciphertext digest
@@ -233,7 +386,7 @@ export async function restorePredecessor({
   baselineRoot,
   baselineUpdater,
   slots,
-  savedEnvironment,
+  host,
   fixture,
   sentinel,
   data,
@@ -294,8 +447,9 @@ export async function restorePredecessor({
     } finally {
       await rm(databaseStage, { recursive: true, force: true });
     }
-    await writeFile(settingsPath, savedEnvironment);
+    await writeFile(settingsPath, host.savedEnvironment);
     await verifyPredecessorFixture(fixture, fixture.schema);
+    verifyPredecessorSchema(fixture);
     run("/bin/sh", [
       join(baselineRoot, "deploy/scripts/configure-renderer-storage-acl.sh"),
       storage,
@@ -318,6 +472,7 @@ export async function restorePredecessor({
     const link = join(root, "restored-current");
     await symlink(baselineRoot, link);
     await rename(link, current);
+    restorePredecessorHost({ run, baselineRoot, host });
     const units = join(baselineRoot, "deploy/systemd");
     for (const name of await readdir(units))
       if (/^latex-renderer-.*\.(?:service|socket|timer)$/.test(name))
@@ -389,6 +544,29 @@ export async function restorePredecessor({
   run("/bin/sh", [join(current, "deploy/scripts/smoke-test-production.sh")]);
   assert.equal(await realpath(current), baselineRoot);
   await verifyPredecessorFixture(fixture, fixture.schema);
+  verifyPredecessorSchema(fixture);
+  await verifyPredecessorHost({ host });
+  assert.equal(
+    run(hostClient.launcher, ["--version"], {
+      encoding: "utf8",
+      stdio: "pipe",
+    }).trim(),
+    baseline.version,
+    "Host launcher did not run the predecessor client",
+  );
+  const token = (
+    await readFile("/etc/latex-renderer/secrets/image-manager-token", "utf8")
+  ).trim();
+  const manager = await globalThis.fetch("http://127.0.0.1:3110/v1/state", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: globalThis.AbortSignal.timeout(10_000),
+  });
+  assert.equal(manager.status, 200);
+  assert.equal(
+    (await manager.json()).current?.runtimeImageId,
+    host.imageManager.current.runtimeImageId,
+    "Running Image Manager did not load the predecessor Runtime",
+  );
   console.log(
     JSON.stringify({
       event: "ci.predecessor_restore.passed",

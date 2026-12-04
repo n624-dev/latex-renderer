@@ -21,6 +21,26 @@ const options = {
   apiToken: "ci_fixture",
   run: vi.fn(),
 };
+const legacyPolicy = {
+  schemaVersion: 1,
+  minimumSourceVersion: "1.1.0",
+  rollbackCompatible: false,
+};
+const receiptPolicy = {
+  ...legacyPolicy,
+  buildReceiptTransitionVersion: "1.7.3",
+};
+const legacyManifest = { ...legacyPolicy, version: "1.7.3-rc.1" };
+const receiptIdentity = {
+  schemaVersion: 1,
+  rollbackCompatible: false,
+  version: "1.7.4-rc.1",
+};
+const receiptManifest = {
+  ...receiptIdentity,
+  minimumApplicationVersion: receiptPolicy.minimumSourceVersion,
+  buildReceiptTransitionVersion: "1.7.3",
+};
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -41,45 +61,92 @@ it("pins the predecessor to a configurable stable tag", () => {
   for (const tag of ["latest", "1.7.3", "v1.7.3-rc.1", "v1.7.3\n"])
     expect(() => updateBaselineTag("predecessor", "x64", tag)).toThrow();
   expect(() =>
-    updateTransitionTag("predecessor", "v1.7.3", { version: "1.7.3-rc.1" }),
+    updateTransitionTag("predecessor", "v1.7.3", legacyManifest, legacyPolicy),
   ).toThrow("older than the candidate");
 });
 
 it.each([
-  ["predecessor", "v1.7.2", { version: "1.7.3-rc.1" }, null],
+  ["predecessor", "v1.7.2", legacyManifest, legacyPolicy, null],
   [
     "predecessor",
     "v1.7.2",
-    { version: "1.7.3", buildReceiptTransitionVersion: "1.7.3" },
+    { ...receiptPolicy, version: "1.7.3-rc.1" },
+    receiptPolicy,
+    null,
+  ],
+  [
+    "predecessor",
+    "v1.7.2",
+    { ...receiptPolicy, version: "1.7.3" },
+    receiptPolicy,
     null,
   ],
   ...["predecessor", "previous-stable", "compact-origin"].map(
     (variant) =>
-      [
-        variant,
-        "v1.7.2",
-        {
-          version: "1.7.4-rc.1",
-          minimumApplicationVersion: "1.1.0",
-          buildReceiptTransitionVersion: "1.7.3",
-        },
-        "v1.7.3",
-      ] as const,
+      [variant, "v1.7.2", receiptManifest, receiptPolicy, "v1.7.3"] as const,
   ),
   [
     "predecessor",
     "v1.7.3",
-    {
-      version: "1.7.4",
-      minimumApplicationVersion: "1.1.0",
-      buildReceiptTransitionVersion: "1.7.3",
-    },
+    { ...receiptManifest, version: "1.7.4" },
+    receiptPolicy,
     null,
   ],
 ] as const)(
   "selects the transition for %s from %s using the signed manifest",
-  (variant, tag, manifest, transition) => {
-    expect(updateTransitionTag(variant, tag, manifest)).toBe(transition);
+  (variant, tag, manifest, policy, transition) => {
+    expect(updateTransitionTag(variant, tag, manifest, policy)).toBe(
+      transition,
+    );
+  },
+);
+
+it("rejects a v1.7.4-rc.1 receipt manifest missing minimumApplicationVersion", () => {
+  expect(() =>
+    updateTransitionTag(
+      "predecessor",
+      "v1.7.2",
+      {
+        ...receiptIdentity,
+        buildReceiptTransitionVersion: "1.7.3",
+      },
+      receiptPolicy,
+    ),
+  ).toThrow("Release update floor does not match");
+});
+
+it("rejects the wrong transition even when the signed policy agrees and the baseline is newer", () => {
+  expect(() =>
+    updateTransitionTag(
+      "predecessor",
+      "v1.7.2",
+      {
+        ...receiptManifest,
+        buildReceiptTransitionVersion: "1.6.0",
+      },
+      {
+        ...receiptPolicy,
+        buildReceiptTransitionVersion: "1.6.0",
+      },
+    ),
+  ).toThrow("v1.7.3 build receipt transition");
+});
+
+it.each([
+  [
+    { ...receiptIdentity, minimumApplicationVersion: "1.1.0" },
+    legacyPolicy,
+  ],
+  [{ ...receiptManifest, minimumSourceVersion: "1.1.0" }, receiptPolicy],
+  [{ ...receiptManifest, minimumApplicationVersion: "1.2.0" }, receiptPolicy],
+  [receiptManifest, { ...receiptPolicy, minimumApplicationVersion: "1.1.0" }],
+  [receiptManifest, { ...receiptPolicy, rollbackCompatible: true }],
+])(
+  "rejects inconsistent fields before making a deployment decision",
+  (manifest, policy) => {
+    expect(() =>
+      updateTransitionTag("legacy", "v1.3.4-rc.5", manifest, policy),
+    ).toThrow();
   },
 );
 

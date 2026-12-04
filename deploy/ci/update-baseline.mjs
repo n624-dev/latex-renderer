@@ -3,6 +3,7 @@ import { activateStandaloneHttps } from "./standalone-https.mjs";
 import { reportBaselineTransportFailure } from "./baseline-transport-diagnostics.mjs";
 import {
   compareReleaseVersions,
+  validReleaseVersion,
   validStableVersion,
 } from "../scripts/release-version.mjs";
 
@@ -32,21 +33,52 @@ export function usesInstalledBaselineUpdater(variant) {
   return ["previous-stable", "compact-origin", "predecessor"].includes(variant);
 }
 
-export function updateTransitionTag(variant, baselineTag, manifest) {
-  if (!usesInstalledBaselineUpdater(variant)) return null;
+export function updateTransitionTag(variant, baselineTag, manifest, policy) {
+  const transition = [1, 7, 3].join(".");
+  const version = validReleaseVersion(manifest.version);
   const baselineVersion = baselineTag.slice(1);
   if (
     variant === "predecessor" &&
-    compareReleaseVersions(baselineVersion, manifest.version) >= 0
+    compareReleaseVersions(baselineVersion, version) >= 0
   )
     throw new Error("Predecessor must be older than the candidate");
-  if (manifest.minimumApplicationVersion === undefined) return null;
-  const transition = validStableVersion(manifest.buildReceiptTransitionVersion);
-  if (compareReleaseVersions(transition, manifest.version) >= 0)
+
+  const order = compareReleaseVersions(version.split("-rc.")[0], transition);
+  const hasTransition = manifest.buildReceiptTransitionVersion !== undefined;
+  if (
+    manifest.schemaVersion !== 1 ||
+    policy.schemaVersion !== 1 ||
+    typeof policy.rollbackCompatible !== "boolean" ||
+    manifest.rollbackCompatible !== policy.rollbackCompatible ||
+    manifest.buildReceiptTransitionVersion !==
+      policy.buildReceiptTransitionVersion ||
+    (hasTransition &&
+      (manifest.buildReceiptTransitionVersion !== transition || order < 0)) ||
+    (order > 0 && !hasTransition) ||
+    policy.minimumApplicationVersion !== undefined
+  )
     throw new Error(
-      "Build receipt transition must be older than the candidate",
+      "Release manifest and signed policy must agree on the v1.7.3 build receipt transition",
     );
-  return compareReleaseVersions(baselineVersion, transition) < 0
+
+  const receiptRequired = order > 0;
+  const [floor, otherFloor] = receiptRequired
+    ? [manifest.minimumApplicationVersion, manifest.minimumSourceVersion]
+    : [manifest.minimumSourceVersion, manifest.minimumApplicationVersion];
+  if (
+    floor === undefined ||
+    otherFloor !== undefined ||
+    validStableVersion(floor) !==
+      validStableVersion(policy.minimumSourceVersion) ||
+    compareReleaseVersions(floor, version) >= 0
+  )
+    throw new Error(
+      "Release update floor does not match its build format and signed policy",
+    );
+
+  return receiptRequired &&
+    usesInstalledBaselineUpdater(variant) &&
+    compareReleaseVersions(baselineVersion, transition) < 0
     ? `v${transition}`
     : null;
 }

@@ -9,7 +9,17 @@ export function updateTransitionTag(
   variant: string,
   baselineTag: string,
   manifest: {
+    schemaVersion: number;
     version: string;
+    rollbackCompatible: boolean;
+    minimumSourceVersion?: string;
+    minimumApplicationVersion?: string;
+    buildReceiptTransitionVersion?: string;
+  },
+  policy: {
+    schemaVersion: number;
+    rollbackCompatible: boolean;
+    minimumSourceVersion: string;
     minimumApplicationVersion?: string;
     buildReceiptTransitionVersion?: string;
   },

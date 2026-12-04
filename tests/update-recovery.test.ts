@@ -13,10 +13,16 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { writeFileSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  capturePredecessorHost,
   extractPredecessorRecovery,
+  readPredecessorFixture,
+  restorePredecessorHost,
+  verifyPredecessorFixture,
+  verifyPredecessorHost,
+  verifyPredecessorSchema,
   verifyRecoveryContents,
 } from "../deploy/ci/predecessor-recovery.mjs";
 import {
@@ -102,6 +108,138 @@ it("encrypts and actually decrypt-verifies the DB, complete storage and empty di
   await writeFile(output, "PDF altered");
   await expect(verifyRecoveryContents(recovered, point)).rejects.toThrow(
     "Recovery file digest changed",
+  );
+});
+
+it("rejects a decrypted recovery copy with the predecessor ledger and a candidate-only column", async () => {
+  const f = await fixture();
+  const db = new DatabaseSync(f.database);
+  try {
+    db.exec(`
+      CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY);
+      INSERT INTO schema_migrations VALUES (1);
+      CREATE TABLE users(id TEXT PRIMARY KEY, display_name TEXT, role TEXT, status TEXT);
+      INSERT INTO users VALUES ('owner-id', 'Owner', 'owner', 'active');
+      CREATE TABLE service_accounts(id TEXT PRIMARY KEY, purpose TEXT);
+      INSERT INTO service_accounts VALUES ('smoke', 'production-smoke');
+      CREATE TABLE jobs(id TEXT PRIMARY KEY, user_id TEXT, source_sha256 TEXT, created_at TEXT, service_account_id TEXT);
+      INSERT INTO jobs VALUES ('job-id', 'owner-id', 'source-digest', '2026-12-04', 'smoke');
+      CREATE INDEX job_owned ON jobs(user_id);
+    `);
+    const predecessor = readPredecessorFixture(1, f.database);
+    const decrypt = (id: string) =>
+      execFileSync("age", [
+        "-d",
+        "-i",
+        f.identity,
+        join(f.store.root, "points", id, "recovery.tar.age"),
+      ]);
+    const correctPoint = await f.store.create(f);
+    const clean = join(f.root, "clean");
+    await mkdir(clean);
+    const cleanRoot = await extractPredecessorRecovery(
+      clean,
+      correctPoint,
+      decrypt(correctPoint.id),
+      execFileSync,
+    );
+    expect(() =>
+      verifyPredecessorSchema(predecessor, join(cleanRoot, "renderer.sqlite3")),
+    ).not.toThrow();
+
+    db.exec("ALTER TABLE jobs ADD COLUMN candidate_only TEXT");
+    const mixedPoint = await f.store.create({ ...f, now: now + 1 });
+    const mixedRoot = await extractPredecessorRecovery(
+      f.root,
+      mixedPoint,
+      decrypt(mixedPoint.id),
+      execFileSync,
+    );
+    const mixedDatabase = join(mixedRoot, "renderer.sqlite3");
+    expect(mixedPoint.applicationSchemaVersion).toBe(1);
+    await expect(
+      verifyPredecessorFixture(predecessor, 1, mixedDatabase),
+    ).resolves.toBeUndefined();
+    expect(() => verifyPredecessorSchema(predecessor, mixedDatabase)).toThrow(
+      "SQLite schema definitions differ",
+    );
+    expect(() => verifyPredecessorSchema(predecessor, f.database)).toThrow(
+      "SQLite schema definitions differ",
+    );
+  } finally {
+    db.close();
+  }
+});
+
+it("restores host-installed client programs and Image Manager state before checking them at startup", async () => {
+  const root = await mkdtemp(join(tmpdir(), "predecessor-host-"));
+  roots.push(root);
+  const paths = {
+    launcher: join(root, "n624-latex"),
+    render: join(root, "latex-render.cjs"),
+    admin: join(root, "latex-render-admin.mjs"),
+  };
+  const managerRoot = join(root, "image-manager");
+  const operationRoot = join(managerRoot, "operations");
+  const environmentPath = join(root, "renderer.env");
+  const statePath = join(managerRoot, "state.json");
+  const baselineRoot = join(root, "verified-predecessor");
+  const runtime = `sha256:${"a".repeat(64)}`;
+  const candidateRuntime = `sha256:${"b".repeat(64)}`;
+  const state = {
+    version: 1,
+    current: { runtimeImageId: runtime },
+    previous: null,
+    desired: { languages: ["collection-langenglish"] },
+    lastOperationId: "predecessor-op",
+  };
+  await mkdir(operationRoot, { recursive: true });
+  await writeFile(environmentPath, `RENDERER_IMAGE=${runtime}\n`);
+  await writeFile(statePath, JSON.stringify(state));
+  await writeFile(join(operationRoot, "predecessor-op.json"), "{}");
+  for (const [name, path] of Object.entries(paths))
+    writeFileSync(path, `predecessor ${name}`);
+  const host = await capturePredecessorHost({
+    root,
+    run: execFileSync,
+    paths,
+    managerRoot,
+    environmentPath,
+  });
+  const options = { host, paths, managerRoot, environmentPath };
+  const candidateState = {
+    ...state,
+    current: { runtimeImageId: candidateRuntime },
+  };
+
+  await writeFile(paths.render, "candidate render");
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "Host-installed client differs",
+  );
+  await writeFile(statePath, JSON.stringify(candidateState));
+  await writeFile(join(operationRoot, "candidate-op.json"), "{}");
+  await writeFile(join(managerRoot, "activation-journal.json"), "{}");
+  const run = vi.fn((command: string, args: string[]) => {
+    if (command === "/bin/sh") {
+      for (const [name, path] of Object.entries(paths))
+        writeFileSync(path, `predecessor ${name}`);
+    } else {
+      execFileSync(command, args);
+    }
+  });
+  restorePredecessorHost({ run, baselineRoot, host, managerRoot });
+  expect(run).toHaveBeenCalledWith("/bin/sh", [
+    join(baselineRoot, "deploy/scripts/install-n624-latex.sh"),
+  ]);
+  expect(await readdir(operationRoot)).toEqual(["predecessor-op.json"]);
+  expect(readFileSync(statePath, "utf8")).toBe(JSON.stringify(state));
+  await expect(verifyPredecessorHost(options)).resolves.toBeUndefined();
+
+  // Startup can rewrite renderer.env to match leftover candidate state.
+  await writeFile(statePath, JSON.stringify(candidateState));
+  await writeFile(environmentPath, `RENDERER_IMAGE=${candidateRuntime}\n`);
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    "Image Manager startup changed the predecessor Runtime",
   );
 });
 it("keeps two generations, expires after seven days, and leaves unrelated backups untouched", async () => {

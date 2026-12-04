@@ -27,13 +27,21 @@ import {
   usesInstalledBaselineUpdater,
 } from "./update-baseline.mjs";
 import {
+  capturePredecessorHost,
   expectedSchema,
   extractPredecessorRecovery,
   readPredecessorFixture,
   restorePredecessor,
   seedPredecessorSettings,
   verifyPredecessorFixture,
+  verifyPredecessorSchema,
 } from "./predecessor-recovery.mjs";
+import {
+  applyWithInstalledController,
+  installedController,
+  verifyControllerIdentity,
+  waitForInstalledController,
+} from "./installed-update-apply.mjs";
 import { verifyActivationCommitBarrier } from "./updater-activation-barrier.mjs";
 import { retryCiMutation } from "./retry-ci-mutation.mjs";
 import { runCiProcessGroup } from "./process-group.mjs";
@@ -254,12 +262,23 @@ try {
   };
   const oldStage = join(root, "baseline");
   await mkdir(oldStage);
+  async function readBuildPolicy(source) {
+    const files = [
+      ".latex-renderer-release.json",
+      "deploy/release-policy.json",
+    ];
+    return Promise.all(
+      files.map(async (path) =>
+        JSON.parse(await readFile(join(source, path), "utf8")),
+      ),
+    );
+  }
+  const [candidateManifest, candidatePolicy] = await readBuildPolicy(candidate);
   const transitionTag = updateTransitionTag(
     variant,
     updateBaselineTag(variant, process.arch, predecessorTag),
-    JSON.parse(
-      await readFile(join(candidate, ".latex-renderer-release.json"), "utf8"),
-    ),
+    candidateManifest,
+    candidatePolicy,
   );
   const transition = transitionTag
     ? { tag: transitionTag, stage: join(root, "transition") }
@@ -274,6 +293,19 @@ try {
     apiToken,
     run,
   });
+  if (intermediate) {
+    const [manifest, policy] = await readBuildPolicy(intermediate.source);
+    if (
+      manifest.tag !== transitionTag ||
+      manifest.version !== intermediate.version ||
+      manifest.commit !== intermediate.commit ||
+      manifest.buildReceiptTransitionVersion !== intermediate.version
+    )
+      throw new Error(
+        "Signed transition release identity does not match its published tag",
+      );
+    updateTransitionTag(variant, baselineTag, manifest, policy);
+  }
   // Install the gate before either deployment can schedule its delayed job.
   // Historical releases schedule the bootstrap directly after ten seconds;
   // creating this drop-in only after owner/render smoke leaves a live job
@@ -286,6 +318,16 @@ try {
     "[Unit]\nConditionPathExists=!/etc/latex-renderer-ci-host.json\n",
     { mode: 0o644 },
   );
+  if (predecessor) {
+    const restartDropIn =
+      "/run/systemd/system/latex-renderer-update-manager-restart-.service.d";
+    await mkdir(restartDropIn, { recursive: true });
+    // v1.7.2 also schedules a controller-only restart after it saves success.
+    await copyFile(
+      join(activationDropIn, "90-ci-explicit-activation.conf"),
+      join(restartDropIn, "90-ci-explicit-activation.conf"),
+    );
+  }
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (predecessor) await seedPredecessorSettings();
   await deploy(baseline.source, { ...baseline, tag: baselineTag }, true);
@@ -318,7 +360,7 @@ try {
   if (useInstalledUpdater || ["installed", "native-arm64"].includes(variant)) {
     baselineUpdater = await runningUpdater(baseline);
     // Exercise the verified installed helper and its own deployment tools.
-    if (useInstalledUpdater)
+    if (useInstalledUpdater && !predecessor)
       candidateDeployer = await updaterHelper(baselineUpdater);
     const installedBootstrap = await readFile(
       "/opt/latex-renderer/updater/bootstrap-v1/published-release.mjs",
@@ -366,9 +408,6 @@ try {
     sentinel = "/var/lib/latex-renderer/storage/update-e2e-sentinel";
   await writeFile(sentinel, data, { mode: 0o640 });
   run("/usr/bin/chown", ["latex-renderer:latex-renderer", sentinel]);
-  const savedEnvironment = predecessor
-    ? await readFile(environmentPath, "utf8")
-    : null;
   run("/bin/sh", [
     "/opt/latex-renderer/current/deploy/scripts/smoke-test-production.sh",
   ]);
@@ -376,6 +415,9 @@ try {
     ? readPredecessorFixture(await expectedSchema(baseline.source))
     : null;
   if (fixture) await verifyPredecessorFixture(fixture, fixture.schema);
+  const predecessorHost = predecessor
+    ? await capturePredecessorHost({ root, run })
+    : null;
   // This disposable host drives activation synchronously. Prevent the signed
   // driver's delayed systemd job from racing our positive/negative fixtures.
   // The bootstrap itself remains unchanged and still takes the normal lock.
@@ -575,21 +617,33 @@ try {
         recoveredTar,
         run,
       );
-      await verifyPredecessorFixture(
-        fixture,
-        fixture.schema,
-        join(recovered, "renderer.sqlite3"),
-      );
+      const database = join(recovered, "renderer.sqlite3");
+      await verifyPredecessorFixture(fixture, fixture.schema, database);
+      verifyPredecessorSchema(fixture, database);
     }
   };
   let previousRelease = baseline;
+  const candidateRelease = { version: tag.slice(1), tag, commit };
+  const apply = async (release, source, pins) => {
+    if (predecessor) {
+      await applyWithInstalledController({
+        slots,
+        run,
+        from: { ...previousRelease, tag: `v${previousRelease.version}` },
+        release: { ...release, ...pins },
+      });
+    } else {
+      await deploy(source, release, false, candidateDeployer);
+    }
+  };
   if (intermediate) {
-    await deploy(
-      intermediate.source,
-      { ...intermediate, tag: transitionTag },
-      false,
-      candidateDeployer,
-    );
+    await apply({ ...intermediate, tag: transitionTag }, intermediate.source, {
+      artifact: join(
+        transition.stage,
+        `latex-renderer-server-${intermediate.version}.tar.gz`,
+      ),
+      attestationBundle: join(transition.stage, "attestation.jsonl"),
+    });
     await verifyCompactController();
     await savePredecessorRecovery(baseline, previousDatabaseVersion);
     if (fixture)
@@ -601,7 +655,16 @@ try {
       "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs",
       "activate",
     ]);
-    candidateDeployer = await updaterHelper(await runningUpdater(intermediate));
+    const transitionUpdater = await runningUpdater(intermediate);
+    if (predecessor) {
+      verifyControllerIdentity(
+        await waitForInstalledController(await installedController()),
+        { ...intermediate, tag: transitionTag },
+        (await slots.state()).current,
+      );
+    } else {
+      candidateDeployer = await updaterHelper(transitionUpdater);
+    }
     previousRelease = intermediate;
     previousDatabaseVersion = databaseVersions();
     if (compactOrigin) {
@@ -609,12 +672,12 @@ try {
       compactControllerPid = readCompactControllerPid();
     }
   }
-  await deploy(
-    candidate,
-    { version: tag.slice(1), tag, commit },
-    false,
-    candidateDeployer,
-  );
+  await apply(candidateRelease, candidate, {
+    artifact,
+    digest,
+    attestationBundle,
+    sourceRef: validationSourceRef,
+  });
   await verifyCompactController();
   // Imports and resolved source paths cannot expose a silent CLI no-op.
   // Exercise the actual current alias used by configure-host-access and both
@@ -688,6 +751,11 @@ try {
     throw new Error("Independent Updater cutover did not finish");
   await savePredecessorRecovery(previousRelease, previousDatabaseVersion);
   if (fixture) {
+    verifyControllerIdentity(
+      await waitForInstalledController(await installedController()),
+      candidateRelease,
+      active.current,
+    );
     const schema = await expectedSchema(candidate);
     await verifyPredecessorFixture(fixture, schema);
     const liveRelease = JSON.parse(
@@ -1178,7 +1246,7 @@ try {
       baselineRoot,
       baselineUpdater,
       slots,
-      savedEnvironment,
+      host: predecessorHost,
       fixture,
       sentinel,
       data,
@@ -1193,6 +1261,7 @@ try {
       sourceRef: validationSourceRef ?? `refs/tags/${tag}`,
       baselineTag,
       installedBaselineUpdater: useInstalledUpdater,
+      installedControllerApply: predecessor,
       transitionTag,
       predecessorRestored: predecessor,
       compactOriginUpdate: compactOrigin,
