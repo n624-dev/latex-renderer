@@ -65,6 +65,12 @@ merge, resolve PR false positives in a way that survives the squash. For example
 replace a matching synthetic test value in the commit that introduced it, then
 rerun the scans before merging. Never add path or rule exclusions.
 
+Changes to `.github/workflows/**`, `deploy/ci/scan-pr-leaks.sh`, and `.gitleaks*`
+are security-control changes and require explicit review before merging. The PR
+scan takes its scanner and Gitleaks policy from the PR base revision. The
+introducing PR (#551) uses a checksum-pinned scanner because its base predates
+the script. Its Gitleaks configuration and ignore file still come from the base.
+
 ## License
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this project is licensed under the Apache License 2.0, without additional terms or conditions.

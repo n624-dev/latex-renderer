@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -61,7 +62,7 @@ describe("public supply-chain controls", () => {
   it.each([
     ["ci", "validate"],
     ["security", "secret-scan"],
-  ])("scans PR history and the squash diff in %s/%s", (workflow, job) => {
+  ])("uses base-revision leak scan controls in %s/%s", (workflow, job) => {
     const jobs = read(`.github/workflows/${workflow}.yml`).split("\njobs:\n")[1];
     const jobBody = jobs?.split(`\n  ${job}:\n`)[1]?.split(/^ {2}\S/m)[0];
     expect(jobBody).toBeDefined();
@@ -83,21 +84,51 @@ describe("public supply-chain controls", () => {
       "PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
     );
     expect(scan).toContain(
-      'run: bash deploy/ci/scan-pr-leaks.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"',
+      'controls_dir=$(mktemp -d "$RUNNER_TEMP/pr-leak-controls.XXXXXX")',
     );
-    expect(scan).not.toMatch(/--(?:first-parent|no-merges)\b/);
+    expect(scan).toContain("scanner=deploy/ci/scan-pr-leaks.sh");
+    expect(scan).toContain(
+      'git show "$PR_BASE_SHA:$scanner" > "$controls_dir/scan-pr-leaks.sh"',
+    );
+    for (const file of [".gitleaks.toml", ".gitleaksignore"]) {
+      expect(scan).toContain(
+        `git show "$PR_BASE_SHA:${file}" > "$controls_dir/${file}"`,
+      );
+    }
+    expect(scan).toContain(
+      'bash "$controls_dir/scan-pr-leaks.sh" "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"',
+    );
+    expect(scan).not.toContain("bash deploy/ci/scan-pr-leaks.sh");
 
+    expect(scan).toContain("PR_NUMBER: ${{ github.event.pull_request.number }}");
+    expect(scan).toContain("PR_REPOSITORY: ${{ github.repository }}");
+    expect(scan).toContain(
+      'elif [[ "$PR_REPOSITORY" == n624-dev/latex-renderer && "$PR_NUMBER" == 551 ]]; then',
+    );
+    const digest = createHash("sha256")
+      .update(readFileSync("deploy/ci/scan-pr-leaks.sh"))
+      .digest("hex");
+    expect(scan).toContain(`printf '%s  %s\\n' ${digest} \\\n`);
+    expect(scan).toContain(
+      '"$controls_dir/scan-pr-leaks.sh" | sha256sum --strict --check -',
+    );
+    expect(scan).toMatch(/else\n\s+echo .*pull request base is missing.*\n\s+exit 1/);
+  });
+
+  it("scans both PR patches with the pinned Gitleaks and isolated policy files", () => {
     const script = read("deploy/ci/scan-pr-leaks.sh");
     expect(script).toContain("version=8.24.3");
     expect(script).toContain("sha256sum --strict --check");
+    expect(script).toContain('git init --bare --quiet --template= "$repository"');
+    expect(script).toContain('git --config "$controls_dir/.gitleaks.toml"');
     expect(script).toContain(
-      "git --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore",
+      '--gitleaks-ignore-path "$controls_dir/.gitleaksignore" --verbose --redact=100 "$repository"',
     );
     expect(script).toContain(
-      '--log-opts="--diff-merges=1 ${base_sha}..${head_sha}"',
+      '--log-opts="-p --diff-merges=1 ${base_sha}..${head_sha}"',
     );
     expect(script).toContain(
-      '--log-opts="--diff-merges=1 --max-count=1 ${merge_sha}"',
+      '--log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}"',
     );
     expect(script).not.toMatch(/--(?:first-parent|no-merges)\b/);
   });

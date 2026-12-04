@@ -4,6 +4,7 @@ set -euo pipefail
 base_sha=$1
 head_sha=$2
 merge_sha=$3
+controls_dir=$(dirname -- "${BASH_SOURCE[0]}")
 
 # On pull_request, GitHub checks out a test merge of these two commits.
 # Its patch against the base parent is the patch a squash merge would apply.
@@ -27,15 +28,23 @@ curl --fail --show-error --silent --location \
 printf '%s  %s\n' "$archive_sha256" "$archive" | sha256sum --strict --check -
 tar -xzf "$archive" -C "$work_dir" --no-same-owner --no-same-permissions gitleaks
 
-scan=("$work_dir/gitleaks" git --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --verbose --redact=100)
+# Gitleaks also reads .gitleaksignore from the scanned repository. Use a bare
+# repository that shares only Git objects with the PR checkout.
+repository="$work_dir/repository.git"
+objects_dir=$(git rev-parse --path-format=absolute --git-path objects)
+git init --bare --quiet --template= "$repository"
+printf '%s\n' "$objects_dir" > "$repository/objects/info/alternates"
+
+scan=("$work_dir/gitleaks" git --config "$controls_dir/.gitleaks.toml"
+  --gitleaks-ignore-path "$controls_dir/.gitleaksignore" --verbose --redact=100 "$repository")
 status=0
 
 # --diff-merges=1 emits each merge's patch against its first parent.
 # Git still traverses every parent when selecting commits in the range.
 echo 'Scanning all commits introduced by the pull request.'
-"${scan[@]}" --log-opts="--diff-merges=1 ${base_sha}..${head_sha}" || status=$?
+"${scan[@]}" --log-opts="-p --diff-merges=1 ${base_sha}..${head_sha}" || status=$?
 
 echo 'Scanning the combined squash diff against the pull request base.'
-"${scan[@]}" --log-opts="--diff-merges=1 --max-count=1 ${merge_sha}" || status=$?
+"${scan[@]}" --log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}" || status=$?
 
 exit "$status"

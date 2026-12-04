@@ -64,7 +64,29 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bash deploy/ci/scan-pr-leaks.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          controls_dir=$(mktemp -d "$RUNNER_TEMP/pr-leak-controls.XXXXXX")
+          trap 'rm -rf -- "$controls_dir"' EXIT
+          scanner=deploy/ci/scan-pr-leaks.sh
+          base_entry=$(git ls-tree "$PR_BASE_SHA" -- "$scanner")
+          if [[ -n "$base_entry" ]]; then
+            git show "$PR_BASE_SHA:$scanner" > "$controls_dir/scan-pr-leaks.sh"
+          elif [[ "$PR_REPOSITORY" == n624-dev/latex-renderer && "$PR_NUMBER" == 551 ]]; then
+            # Only PR #551 introduces the scanner. Pin its reviewed bytes until it lands.
+            git show "$GITHUB_SHA:$scanner" > "$controls_dir/scan-pr-leaks.sh"
+            printf '%s  %s\n' 406318e56e92c281f961f0c85e372a3ae067c9dbe35bfb46440f73b9398ce8fb \
+              "$controls_dir/scan-pr-leaks.sh" | sha256sum --strict --check -
+          else
+            echo 'The pull request base is missing deploy/ci/scan-pr-leaks.sh.' >&2
+            exit 1
+          fi
+          git show "$PR_BASE_SHA:.gitleaks.toml" > "$controls_dir/.gitleaks.toml"
+          git show "$PR_BASE_SHA:.gitleaksignore" > "$controls_dir/.gitleaksignore"
+          bash "$controls_dir/scan-pr-leaks.sh" "$PR_BASE_SHA" "$PR_HEAD_SHA" "$GITHUB_SHA"
 
   dependency-review:
     if: github.event_name == 'pull_request'
