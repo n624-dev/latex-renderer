@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
@@ -16,7 +16,8 @@ import {
   sourceCleanupEligibleAtSql,
   sourceCleanupEligibleSql,
 } from "../../packages/database/dist/cleanup-backlog.js";
-import { sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
+import { sourceExpirySql, sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
+import { verifyStorageFile } from "../../packages/database/dist/storage-file.js";
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources, withBackupJobProtection } from "./backup-source-protection.mjs";
@@ -90,7 +91,7 @@ db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
   jobs.auxiliary_retention_hours,jobs.log_retention_hours,
   jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
   jobs.draft_preview_max_retained_bytes_per_project,jobs.draft_retention_policy_revision,
-  jobs.was_project_final,sources.render_retained_until,project_final_versions.job_id
+  jobs.was_project_final,sources.render_retained_until,sources.deletion_origin,project_final_versions.job_id
   FROM jobs,sources,project_final_versions LIMIT 0`);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
@@ -359,7 +360,6 @@ for await (const record of cleanupCandidates(selectJobs)) {
     db.exec("BEGIN IMMEDIATE");
     db.prepare("DELETE FROM artifacts WHERE job_id=?").run(id);
     deleteDraftCacheAccounting.run(id);
-    const source = db.prepare("SELECT source_id FROM jobs WHERE id=?").get(id);
     const deleted = db
       .prepare(
         `UPDATE jobs SET status='deleted',deletion_status='deleted',deletion_error=NULL,
@@ -369,11 +369,6 @@ for await (const record of cleanupCandidates(selectJobs)) {
       .run(now, now, id);
     if (deleted.changes !== 1)
       throw new Error("Job deletion ownership changed concurrently");
-    if (source?.source_id)
-      db.prepare(
-        `UPDATE sources SET expires_at=?,updated_at=? WHERE id=? AND status='ready' AND render_retained_until IS NULL
-      AND ${sourceReferenceCountSql("sources")}=0`,
-      ).run(now, now, String(source.source_id));
     db.exec("COMMIT");
     artifactsDeleted += 1;
     jobCleanupMadeProgress = true;
@@ -443,6 +438,52 @@ for await (const { id } of cleanupCandidates(() =>
   }
 }
 
+// Migration 045 can extend the deadline of an already claimed Source.
+// Claims are fenced by the repaired deadline while the archive is verified.
+const prematureSourceDeletionSql = `s.deletion_origin IS NOT 'explicit'
+  AND (s.status='deleting'
+    OR (s.status='expired' AND s.deletion_status IN ('pending','deleting','retry')))
+  AND ${sourceExpirySql("s")}>:now
+  AND (s.deletion_next_attempt_at IS NULL OR s.deletion_next_attempt_at<=:now)`;
+const selectSourceRecoveryBatch = db.prepare(
+  `SELECT id,storage_key,size,sha256,uploaded_at,updated_at,deletion_attempts
+   FROM sources s WHERE ${prematureSourceDeletionSql} ORDER BY s.updated_at,s.id LIMIT ?`,
+);
+const finishSourceRecovery = db.prepare(
+  `UPDATE sources AS s SET
+     status=CASE WHEN :error IS NULL THEN 'ready' ELSE 'expired' END,
+     deletion_status=CASE WHEN :error IS NULL THEN 'retained' ELSE 'retry' END,
+     deletion_origin=CASE WHEN :error IS NULL THEN NULL ELSE 'automatic' END,
+     deletion_attempts=0,deletion_error=:error,updated_at=:now,
+     deletion_next_attempt_at=CASE WHEN :error IS NOT NULL THEN ${sourceExpirySql("s")} END
+   WHERE ${prematureSourceDeletionSql} AND id=:id AND storage_key=:storage_key
+     AND size=:size AND sha256=:sha256 AND uploaded_at IS :uploaded_at AND updated_at=:updated_at
+     AND deletion_attempts=:deletion_attempts`,
+);
+let sourceRecoveryMadeProgress = false;
+for await (const source of cleanupCandidates(() =>
+  selectSourceRecoveryBatch.all({ now: new Date().toISOString() }, cleanupBatchSize),
+)) {
+  let error = null;
+  try {
+    if (source.uploaded_at === null) throw new Error("Source upload was incomplete");
+    await verifyStorageFile(resolve(storageRoot), source.storage_key, source, "Source archive");
+  } catch (failure) {
+    error = errorMessage(failure);
+  }
+  try {
+    const result = finishSourceRecovery.run({
+      ...source, now: new Date().toISOString(), error,
+    });
+    if (result.changes === 1) {
+      sourceRecoveryMadeProgress = true;
+      if (error !== null) recordFailure("source-archive-verification", source.id, error);
+    }
+  } catch (failure) {
+    recordFailure("source-recovery", source.id, failure);
+  }
+}
+
 let sourcesProcessed = 0;
 let sourcesDeleted = 0;
 const unprotectedSourceSql = `${sourceCleanupEligibleSql}
@@ -460,6 +501,7 @@ const claimSources = db.prepare(
      FROM eligible
    )
    UPDATE sources SET status='deleting',deletion_status='deleting',
+     deletion_origin=COALESCE(deletion_origin,'automatic'),
      deletion_attempts=deletion_attempts+1,deletion_error=NULL,
      deletion_next_attempt_at=NULL,updated_at=:now
    WHERE id IN (
@@ -481,6 +523,7 @@ for await (const record of cleanupCandidates(claimSourceBatch)) {
       });
       await syncRemovedAncestors(directory, storageRoot);
     } else await rm(join(storageRoot, storageKey), { force: true });
+    const deletedAt = new Date().toISOString();
     const deleted = db
       .prepare(
         `UPDATE sources SET status='deleted',deletion_status='deleted',deletion_error=NULL,
@@ -488,7 +531,7 @@ for await (const record of cleanupCandidates(claimSourceBatch)) {
        WHERE id=? AND status='deleting' AND deletion_status='deleting'
        AND ${sourceReferenceCountSql("sources")}=0`,
       )
-      .run(now, now, id);
+      .run(deletedAt, deletedAt, id);
     if (deleted.changes !== 1)
       throw new Error("Source deletion ownership changed concurrently");
     sourcesDeleted += 1;
@@ -504,7 +547,7 @@ for await (const record of cleanupCandidates(claimSourceBatch)) {
         retry ? "retry" : "failed",
         errorMessage(error),
         retry ? nextRetry(attempt) : null,
-        now,
+        new Date().toISOString(),
         id,
       );
     } catch (recordError) {
@@ -658,21 +701,26 @@ if (jobCleanupMadeProgress) {
 }
 // Recheck with backup coordination so a backup-only backlog cannot keep
 // restarting cleanup. An unproductive pass falls back to the hourly timer.
-if (sourcesDeleted > 0) {
+if (sourcesDeleted > 0 || sourceRecoveryMadeProgress) {
   try {
-    const pending = await claimUnprotectedSources(
-      process.env.BACKUP_SOURCE_COORDINATION_DIR,
-      (protectedIds) =>
-        db
-          .prepare(
-            `SELECT 1 FROM sources s WHERE ${unprotectedSourceSql} LIMIT 1`,
-          )
-          .all({
-            now: new Date(Date.now()).toISOString(),
-            protectedIds: JSON.stringify(protectedIds),
-          }),
-    );
-    sourceCleanupFollowUp = pending.length > 0;
+    const checkedAt = new Date().toISOString();
+    sourceCleanupFollowUp = sourceRecoveryMadeProgress &&
+      selectSourceRecoveryBatch.get({ now: checkedAt }, 1) !== undefined;
+    if (sourcesDeleted > 0 && !sourceCleanupFollowUp) {
+      const pending = await claimUnprotectedSources(
+        process.env.BACKUP_SOURCE_COORDINATION_DIR,
+        (protectedIds) =>
+          db
+            .prepare(
+              `SELECT 1 FROM sources s WHERE ${unprotectedSourceSql} LIMIT 1`,
+            )
+            .all({
+              now: checkedAt,
+              protectedIds: JSON.stringify(protectedIds),
+            }),
+      );
+      sourceCleanupFollowUp = pending.length > 0;
+    }
   } catch (error) {
     recordFailure("source-follow-up", "source-backlog", error);
   }
@@ -755,7 +803,7 @@ async function claimSourceBatch() {
       process.env.BACKUP_SOURCE_COORDINATION_DIR,
       (protectedIds) =>
         claimSources.all({
-          now,
+          now: new Date().toISOString(),
           protectedIds: JSON.stringify(protectedIds),
           batchSize: cleanupBatchSize,
         }),

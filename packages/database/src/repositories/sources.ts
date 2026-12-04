@@ -42,6 +42,7 @@ export interface SourceRow {
   upload_lease_expires_at: string | null;
   deletion_status:
     "retained" | "pending" | "deleting" | "retry" | "failed" | "deleted";
+  deletion_origin: "automatic" | "explicit" | null;
   deletion_attempts: number;
   deletion_error: string | null;
   deletion_next_attempt_at: string | null;
@@ -218,6 +219,7 @@ export class SourcesRepository {
            s.expires_at,s.render_retained_until,s.uploaded_at,s.paths_json,s.dedupe_eligible,
            s.native_attachment,s.one_off_download,s.legacy_origin_unknown,s.deleted_at,
            s.upload_received_bytes,s.upload_lease_owner,s.upload_lease_expires_at,
+           s.deletion_status,s.deletion_origin,s.deletion_attempts,s.deletion_error,s.deletion_next_attempt_at,
            COUNT(j.id) AS job_count,
            ${sourceReferenceCountSql("s")} AS blocking_reference_count,
            (SELECT j2.id FROM jobs j2 WHERE j2.source_id=s.id AND ${userJobSql("j2")} AND j2.deleted_at IS NULL
@@ -265,7 +267,7 @@ export class SourcesRepository {
     return Number(
       this.db
         .prepare(
-          `UPDATE sources SET status='deleting',deletion_status='pending',deletion_attempts=0,
+          `UPDATE sources SET status='deleting',deletion_status='pending',deletion_origin='explicit',deletion_attempts=0,
            deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
            WHERE id=? AND status IN ('ready','expired')
         AND ${sourceReferenceCountSql("sources")}=0

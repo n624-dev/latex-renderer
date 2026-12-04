@@ -416,7 +416,13 @@ paths:
                 required: [availability, expiresAt, paths]
                 properties:
                   availability: { enum: [ready, expired, deleted, not_eligible, not_ready, unavailable] }
-                  expiresAt: { type: [string, "null"], format: date-time, description: Orphan deadline for a ready unreferenced Source. }
+                  expiresAt:
+                    type: [string, "null"]
+                    format: date-time
+                    description: >-
+                      For a ready Source without retention references, the later of its
+                      original expiry and any render-retention deadline. Null if
+                      references keep it reusable or it is unavailable for download.
                   paths: { type: array, items: { type: string }, description: Exact relative file paths for a ready eligible Source. }
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}/archive:

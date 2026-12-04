@@ -327,12 +327,26 @@ schema 44 after startup. Downgrading requires the pre-update recovery point.
 Updates both render admission triggers to keep the latest of the original
 Source expiry, the recorded render-retention deadline, and the new Job's
 Source deadline. Migration 045 raises existing render-retention deadlines
-that precede the original expiry. It leaves Source status as recorded.
-Recovering archives already removed by cleanup requires a backup.
+that precede the original expiry. Job cleanup preserves the stored Source
+deadline when the last Job reference disappears.
 
-Deploy the application and scheduled cleanup together after the backup,
-restore test and migration preflight. Verify schema 45 after startup.
-Downgrading requires the pre-update recovery point.
+Migration 045 classifies in-flight deletions. Pending administrator requests
+and requests with a matching audit record retain their explicit override.
+Other claims and retries honor the effective deadline. The upgraded cleanup
+verifies the recorded size and SHA-256 of each archive requeued by the
+migration before making it ready again. A missing or invalid archive stays
+unavailable and is eligible for cleanup at the effective deadline.
+
+After the backup, restore test and migration preflight, stop the cleanup timer
+and any active cleanup service before deploying the application and cleanup
+together. Verify schema 45 after startup, restart the timer, and run
+`latex-renderer-cleanup.service` to reconcile in-flight deletions during the
+upgrade. Check the cleanup log for archive verification failures.
+
+Recovery of a deleted archive requires a pre-deletion copy containing its ZIP.
+Normal backups can include a one-off Source's database row while omitting
+its ZIP. A successful restore test verifies only the files included in the backup.
+Downgrading requires the matching pre-upgrade database and storage recovery point.
 
 ## Migration 022: PDF-bound preview requests
 

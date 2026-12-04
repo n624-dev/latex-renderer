@@ -678,12 +678,15 @@ paths:
     delete:
       x-admin-cli: [sources delete]
       summary: Delete an unreferenced retained Source
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
+      description: >-
+        Requests cleanup before or after the effective Source deadline.
+        Retention references and active download leases block the request.
+        Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
         - $ref: "#/components/parameters/BrowserCsrf"
       responses:
         "202": { description: Deletion requested }
-        "409": { $ref: "#/components/responses/Error", description: "Retained Jobs still reference the Source" }
+        "409": { $ref: "#/components/responses/Error", description: "A retention reference or active download lease blocks deletion" }
         "404": { $ref: "#/components/responses/Error", description: "Source not found" }
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}/render:

@@ -32,15 +32,17 @@ export const auxiliaryCleanupEligibleSql = `
   AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
 
 export const sourceCleanupEligibleSql = `(
-  (s.deletion_status='retained' AND s.status IN ('ready','expired') AND ${sourceExpirySql("s")}<=:now)
+  (s.deletion_status='retained' AND s.status IN ('ready','expired'))
   OR (s.status='deleting' AND s.deletion_status IN ('retained','pending','deleting'))
   OR (s.deletion_status IN ('pending','deleting','retry')
       AND (s.deletion_next_attempt_at IS NULL OR s.deletion_next_attempt_at<=:now))
-) AND ${sourceReferenceCountSql("s")}=0 AND ${noSourceDownloadLeaseSql("s", ":now")}`;
+) AND (s.deletion_origin='explicit' OR ${sourceExpirySql("s")}<=:now)
+  AND ${sourceReferenceCountSql("s")}=0 AND ${noSourceDownloadLeaseSql("s", ":now")}`;
 
 export const sourceCleanupEligibleAtSql = `CASE
   WHEN s.deletion_status='retained' AND s.status<>'deleting' THEN ${sourceExpirySql("s")}
-  ELSE COALESCE(s.deletion_next_attempt_at,s.updated_at)
+  WHEN s.deletion_origin='explicit' THEN COALESCE(s.deletion_next_attempt_at,s.updated_at)
+  ELSE MAX(${sourceExpirySql("s")},COALESCE(s.deletion_next_attempt_at,s.updated_at))
 END`;
 
 /** Remaining work in the budgeted Job, auxiliary artifact, and Source cleanup batches. Backup

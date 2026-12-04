@@ -1,4 +1,5 @@
 import { execFile, fork } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   chmod,
@@ -22,6 +23,7 @@ import {
 } from "@latex-renderer/database";
 import { adminArtifactResponse, adminPreviewResponse } from "../apps/admin-api/src/services/artifacts.js";
 import { AdminJobsService } from "../apps/admin-api/src/services/jobs.js";
+import { AdminSourcesService } from "../apps/admin-api/src/services/sources.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import type { AdminDependencies } from "../apps/admin-api/src/types.js";
 import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
@@ -32,6 +34,7 @@ import {
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
+import { sourceLimitZip } from "./helpers/source-limit-files.js";
 
 const execFileAsync = promisify(execFile),
   roots: string[] = [];
@@ -294,6 +297,141 @@ describe("scheduled cleanup", () => {
       expect((await runProcess({ clock: originalExpiry })).code).toBe(0);
       expect(db.sources.get(source.id)?.status).toBe("deleted");
       await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps the original Source deadline after cleaning its last pre-041 Job", async () => {
+    const { db, now, lastJob, lastSource, run } = await cleanupBacklogFixture(1, 40);
+    const hour = 3_600_000;
+    const deadline = now + 24 * hour;
+    const expiresAt = new Date(deadline).toISOString();
+    vi.stubEnv("ARTIFACT_RETENTION_HOURS", "24");
+    try {
+      db.raw.prepare("UPDATE sources SET expires_at=? WHERE id=?").run(expiresAt, lastSource.id);
+      db.raw.prepare("UPDATE jobs SET source_id=?,completed_at=? WHERE id=?")
+        .run(lastSource.id, new Date(now - 23 * hour).toISOString(), lastJob.id);
+      db.migrate();
+      expect(db.raw.prepare("SELECT source_retention_hours FROM jobs WHERE id=?").get(lastJob.id))
+        .toEqual({ source_retention_hours: null });
+      expect(db.sources.get(lastSource.id)?.render_retained_until).toBeNull();
+
+      expect(await run({ clock: now + hour })).toMatchObject({ artifactsDeleted: 1, sourcesDeleted: 0 });
+      expect(db.jobs.get(lastJob.id)?.status).toBe("deleted");
+      expect(db.sources.getOwnedReady(lastSource.id, "user", new Date(now + hour).toISOString()))
+        .toMatchObject({ expires_at: expiresAt });
+      await expect(readFile(lastSource.path, "utf8")).resolves.toBe("x");
+      expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 1 });
+      expect(db.sources.get(lastSource.id)).toMatchObject({ status: "deleted", deletion_origin: "automatic" });
+      await expect(stat(lastSource.path)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      db.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reconciles premature schema-44 deletion claims and retries against storage", async () => {
+    const { db, now, addSource, run } = await cleanupBacklogFixture(1, 44);
+    const hour = 3_600_000;
+    const claimAt = new Date(now).toISOString();
+    const deadline = now + 24 * hour;
+    const expiresAt = new Date(deadline).toISOString();
+    const archive = sourceLimitZip(1);
+    const digest = createHash("sha256").update(archive).digest("hex");
+    try {
+      const [interrupted, retry, missing, corrupt, explicit, failed] = await Promise.all([
+        addSource(1, expiresAt),
+        addSource(2, expiresAt),
+        addSource(3, expiresAt),
+        addSource(4, expiresAt),
+        addSource(5, expiresAt),
+        addSource(6, expiresAt),
+      ]);
+      const legacyClaim = db.raw.prepare(
+        `UPDATE sources SET status=?,deletion_status=?,deletion_attempts=1,
+         size=?,sha256=?,uploaded_at=?,updated_at=?,render_retained_until=?
+         WHERE id=?`,
+      );
+      for (const source of [interrupted, retry, missing, corrupt, explicit, failed]) {
+        const claimed = source === interrupted || source === missing;
+        legacyClaim.run(claimed ? "deleting" : "expired", claimed ? "deleting" : "retry",
+          archive.length, digest, claimAt, claimAt, claimAt, source.id);
+        await writeFile(source.path, source === corrupt ? Buffer.alloc(archive.length) : archive);
+      }
+      db.raw.prepare("UPDATE sources SET deletion_status='failed',deletion_attempts=10 WHERE id=?")
+        .run(failed.id);
+      await rm(missing.path);
+      db.audit({
+        actorType: "user", actorId: "user", action: "admin.source.deleted",
+        targetType: "source", targetId: explicit.id, result: "requested",
+      });
+      db.migrate();
+      expect(db.raw.prepare("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").get())
+        .toEqual({ version: 45 });
+      expect(db.sources.get(interrupted.id)).toMatchObject({
+        status: "expired", deletion_status: "retry", deletion_origin: "automatic",
+      });
+      expect(await run({ clock: now + hour })).toMatchObject({ sourcesDeleted: 2, itemFailureCount: 2 });
+      for (const source of [interrupted, retry, failed]) {
+        expect(db.sources.getOwnedReady(source.id, "user", new Date(now + hour).toISOString()))
+          .toMatchObject({
+            expires_at: expiresAt, render_retained_until: expiresAt,
+            deletion_status: "retained", deletion_origin: null, deletion_attempts: 0,
+          });
+        await expect(readFile(source.path)).resolves.toEqual(archive);
+      }
+      for (const source of [missing, corrupt]) {
+        expect(db.sources.get(source.id)).toMatchObject({
+          status: "expired", deletion_status: "retry", deletion_origin: "automatic",
+          deletion_next_attempt_at: expiresAt,
+        });
+      }
+      expect(db.sources.get(explicit.id)).toMatchObject({ status: "deleted", deletion_origin: "explicit" });
+      await expect(stat(explicit.path)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await stat(corrupt.path)).size).toBe(archive.length);
+      expect(await run({ clock: deadline - 1 })).toMatchObject({ sourcesDeleted: 0, itemFailureCount: 0 });
+      expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 5 });
+      for (const source of [interrupted, retry, missing, corrupt, failed]) {
+        expect(db.sources.get(source.id)).toMatchObject({ status: "deleted", deletion_origin: "automatic" });
+        await expect(stat(source.path)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+      expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("gates automatic claims and retries even when archive reconciliation cannot update the row", async () => {
+    const { db, now, addSource, run } = await cleanupBacklogFixture(1);
+    const deadline = now + 3_600_000;
+    const expiresAt = new Date(deadline).toISOString();
+    try {
+      const interrupted = await addSource(1, expiresAt);
+      const retry = await addSource(2);
+      const explicit = await addSource(3, expiresAt);
+      db.raw.prepare("UPDATE sources SET render_retained_until=? WHERE id=?").run(expiresAt, retry.id);
+      const setState = db.raw.prepare(
+        "UPDATE sources SET status=?,deletion_status=?,deletion_origin='automatic' WHERE id=?",
+      );
+      setState.run("deleting", "deleting", interrupted.id);
+      setState.run("expired", "retry", retry.id);
+      // Leave the state in flight even if cleanup attempts to reconcile it.
+      db.raw.exec(`CREATE TRIGGER stop_recovery BEFORE UPDATE OF status ON sources
+        WHEN OLD.status IN ('deleting','expired') AND NEW.status IN ('ready','expired')
+        BEGIN SELECT RAISE(IGNORE); END;`);
+      new AdminSourcesService({ database: db } as AdminDependencies).delete(
+        { type: "user", id: "user", userId: "user", role: "owner" }, explicit.id,
+      );
+      expect(db.sources.get(explicit.id)).toMatchObject({ deletion_origin: "explicit", deletion_status: "pending" });
+      expect(await run({ clock: now })).toMatchObject({
+        sourcesDeleted: 2, cleanupBacklog: { count: 0 },
+      });
+      expect(db.sources.get(interrupted.id)?.status).toBe("deleting");
+      expect(db.sources.get(retry.id)?.deletion_status).toBe("retry");
+      for (const source of [interrupted, retry])
+        await expect(readFile(source.path, "utf8")).resolves.toBe("x");
+      expect(await run({ clock: deadline })).toMatchObject({ sourcesDeleted: 2 });
     } finally {
       db.close();
     }
@@ -1277,11 +1415,7 @@ describe("scheduled cleanup", () => {
         f.db.raw
           .prepare("UPDATE sources SET expires_at=? WHERE id=?")
           .run(atHours(-1), f.lastSource.id);
-        f.db.raw
-          .prepare(
-            "UPDATE sources SET status='deleting',deletion_status='pending',updated_at=? WHERE id=?",
-          )
-          .run(atHours(0), pending);
+        expect(f.db.sources.markDeleting(pending, atHours(0))).toBe(1);
         const setRetry = f.db.raw.prepare(
           "UPDATE sources SET deletion_status='retry',deletion_next_attempt_at=? WHERE id=?",
         );
@@ -2693,7 +2827,7 @@ function seedLegacyDeletedProjects(db: RendererDatabase) {
   });
 }
 
-async function cleanupBacklogFixture(size = 105) {
+async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
   const root = await mkdtemp(join(tmpdir(), "latex-cleanup-backlog-"));
   roots.push(root);
   const databasePath = join(root, "renderer.sqlite3"),
@@ -2704,7 +2838,8 @@ async function cleanupBacklogFixture(size = 105) {
     sha256 = "a".repeat(64);
   await mkdir(coordination);
   const db = new RendererDatabase(databasePath);
-  db.migrate();
+  if (schemaVersion === undefined) db.migrate();
+  else applyMigrationsThrough(db, schemaVersion);
   db.raw
     .prepare(
       `INSERT INTO users(id,email,display_name,role,status,security_version,created_by,created_at,updated_at)
@@ -2853,7 +2988,7 @@ async function cleanupBacklogFixture(size = 105) {
         )
         .all();
     },
-    async run(options?: Parameters<typeof runProcess>[0]) {
+    run: async (options?: Parameters<typeof runProcess>[0]) => {
       const { code, stdout } = await runProcess(options);
       expect(code).toBe(0);
       return JSON.parse(stdout) as unknown;

@@ -191,8 +191,8 @@ Idempotency-Key: <16〜200文字>
 
 > [!DETAILS] Source の保持期限と Idempotency-Key の詳細仕様を表示
 >
-> - **孤立 Source と参照保持**：どの Job（`deleted` / `expired` 以外。終了済み Job も含む）にも有効な Project 改訂にも参照されない ready Source は既定 1 時間（管理画面の `source_orphan_retention_minutes` で 5 分〜24 時間に変更可）で cleanup されます。有効な Job または改訂から参照されている間は、この孤立期限を過ぎても保持・再利用できます（最後の参照が消えた時点で期限切れなら利用不可・cleanup 対象になります。参照によってアップロード途中・削除中の Source が ready に戻ることはありません）。
-> - **`expiresAt` の意味**：アップロード前は「未完了予約の期限（10 分）」、ready 後は「参照がない場合の孤立期限」を表します（参照保持を含めた一律の期限ではありません）。この判定は Web・HTTP API・MCP で共通です（MCP の `sourceRef` は最大 15 分で、Source 自体の保持は延長しません）。
+> - **Source の保持**。元の有効期限（既定 1 時間。管理画面の `source_orphan_retention_minutes` で 5 分〜24 時間に変更可）とレンダーによる保持期限のうち、遅い方が適用されます。保存済みの Project 改訂、Draft の入力、Source 保持ポリシーが記録されていない旧 Job の参照があれば、期限後も再利用できます。処理中の Job も削除を防ぎます。Source 保持ポリシーが記録された単発 Job は、完了後に入力より長く残る場合があります。
+> - **`expiresAt` の意味**。Source チケットでは、`uploadRequired` が true ならアップロード予約の期限（10 分）、それ以外は Source の有効期限です。ダウンロード情報では、参照により再利用できる場合やダウンロードできない場合は `null` です。MCP の `sourceRef` は最大 15 分で、Source の保持期間は延長しません。
 > - **`Idempotency-Key` の扱い**：同一 ZIP 再利用時のキーは受付から 24 時間記録されます（再送で延長なし）。有効期間中に同じキーを別内容へ使うと `409`、元 Source が期限切れなら `410`、削除済みなら `404`、アップロード進行中なら `409` になります。24 時間を過ぎたキーは定期 cleanup を待たず再利用できますが、元 Source を復活させることはありません。
 
 ### PDFの先行公開とSVGの再試行
