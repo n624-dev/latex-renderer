@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { resolveBaseIdentity } from "../deploy/scripts/base-native-identity.mjs";
+import { readLocalBaseMetadata, resolveBaseIdentity } from "../deploy/scripts/base-native-identity.mjs";
 import { baseRepository } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { needsNativeBaseIdentity, selectAndPrepareCandidate } from "../deploy/scripts/security-advisories.mjs";
 
@@ -21,6 +21,15 @@ const indexBytes = JSON.stringify({
 const indexId = hash(indexBytes);
 const shortAlias = hash("registry alias");
 const ref = (digest: string) => `${baseRepository}@${digest}`;
+
+it.each([
+  ["--help", [configId]],
+  [ref(indexId), [configId]],
+  [indexId, ["blobs/sha256/invalid"]],
+])("rejects invalid Base metadata export parameters for %s", async (id, digests) => {
+  await expect(readLocalBaseMetadata(id, digests, { env: {}, timeoutMs: 100 }))
+    .rejects.toThrow("Invalid immutable Base metadata request");
+});
 
 it.each([
   { name: "registry config ID with a RepoDigest", id: configId, alias: manifestId, kind: "config" },

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, normalize } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   advisoryKeepTagPattern,
@@ -26,8 +26,8 @@ import {
 
 const ref = `refs/heads/${advisoryPublicationBranch}`;
 const holdRef = `refs/heads/${advisoryHoldBranch}`;
-const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const verify = (args) => execFileSync("gh", args, { stdio: "inherit", timeout: 90_000 });
+const git = (...args) => execFileSync("/usr/bin/git", args, { encoding: "utf8" }).trim();
+const verify = (args) => execFileSync("/usr/bin/gh", args, { stdio: "inherit", timeout: 90_000 });
 
 /** @returns {unknown} */
 export function readReviewedAdvisories(id, sourceCommit, readGit = git) {
@@ -63,7 +63,10 @@ export function publicationEntries(previous, renewPrevious, readReviewed) {
 }
 
 function remoteHead(branch) {
-  return git("ls-remote", "origin", branch).split(/\s+/)[0];
+  const head = git("ls-remote", "origin", branch).split(/\s+/)[0];
+  if (head && !/^[a-f0-9]{40}$/.test(head))
+    throw new Error("Invalid remote advisory commit");
+  return head;
 }
 
 function assertMainCommit(commit) {
@@ -82,7 +85,7 @@ export async function verifyFixedBases(catalog, registry = registryClient(), now
 }
 
 function packageKeepTags() {
-  const rows = execFileSync("gh", [
+  const rows = execFileSync("/usr/bin/gh", [
     "api", "--paginate",
     "/users/n624-dev/packages/container/latex-renderer-texlive/versions?state=active&per_page=100",
     "--jq",
@@ -140,6 +143,10 @@ export async function publishWithAdvisoryKeeps(catalog, {
 }
 
 async function publish(phase, directory, bundlePath) {
+  const runnerTemp = process.env.RUNNER_TEMP;
+  if (!runnerTemp || !isAbsolute(runnerTemp) || normalize(runnerTemp) !== runnerTemp ||
+      directory !== join(runnerTemp, "renderer-advisories"))
+    throw new Error("Expected the advisory staging directory under RUNNER_TEMP");
   const payloadPath = join(directory, "catalog.json");
   if (phase === "prepare") {
     const sourceCommit = git("rev-parse", "HEAD");
@@ -183,8 +190,8 @@ async function publish(phase, directory, bundlePath) {
 
     const input = join(directory, advisoryFilename);
     await writeFile(input, contents);
-    const blob = git("hash-object", "-w", input);
-    const tree = execFileSync("git", ["mktree"], {
+    const blob = git("hash-object", "-w", "--", input);
+    const tree = execFileSync("/usr/bin/git", ["mktree"], {
       input: `100644 blob ${blob}\t${advisoryFilename}\n`, encoding: "utf8",
     }).trim();
     const commit = (parent, message) => git("-c", "user.name=github-actions[bot]",

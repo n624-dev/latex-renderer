@@ -80,13 +80,13 @@ async function writeCompatibilityUnit(units) {
 async function installCompatibilityUnit() {
   const units = "/etc/systemd/system";
   await writeCompatibilityUnit(units);
-  execFileSync("systemctl", ["enable", compatibilityUnit], { timeout: 30_000 });
+  execFileSync("/usr/bin/systemctl", ["enable", compatibilityUnit], { timeout: 30_000 });
   await syncDirectory(join(units, "sysinit.target.wants"));
   await syncDirectory(units);
 }
 
 function activateCompatibilityMount() {
-  execFileSync("systemctl", ["start", compatibilityUnit], { timeout: 30_000 });
+  execFileSync("/usr/bin/systemctl", ["start", compatibilityUnit], { timeout: 30_000 });
 }
 
 function copyManagerDirectory(previous, stage) {
@@ -126,6 +126,9 @@ export async function migrateManagerDirectory(path, previous, uid, gid, {
   activateAlias = activateCompatibilityMount,
   copyDirectory = copyManagerDirectory,
 } = {}) {
+  if ([path, previous].some((directory) =>
+    typeof directory !== "string" || !directory.startsWith("/") || resolve(directory) !== directory))
+    throw new Error("Image Manager state migration requires absolute normalized paths");
   validateManagerStateOverrides(environment, path, previous);
   await verifyParent(dirname(path), uid);
   const parent = dirname(previous);
@@ -171,7 +174,7 @@ export async function migrateManagerDirectory(path, previous, uid, gid, {
           await verifySource(stage, uid, gid, true);
           await revokeMigratedCheckpoint(stage, uid, gid);
           await writeAtomic(join(stage, readyMarker), "", 0o600);
-          execFileSync("/usr/bin/sync", ["-f", stage], { timeout: 120_000 });
+          execFileSync("/usr/bin/sync", ["-f", "--", stage], { timeout: 120_000 });
           if (target) await rm(path, { recursive: true });
           // Publishing the ready marker and its complete store is one rename.
           // Before this point a retry copies the live legacy store again.
@@ -199,7 +202,7 @@ export async function migrateManagerDirectory(path, previous, uid, gid, {
 export async function installManagerTmpfiles(
   directory = "/etc/tmpfiles.d",
   apply = (path) =>
-    execFileSync("systemd-tmpfiles", ["--create", path], { timeout: 30_000 }),
+    execFileSync("/usr/bin/systemd-tmpfiles", ["--create", "--", path], { timeout: 30_000 }),
 ) {
   directory = resolve(directory);
   const parent = await lstat(directory);
@@ -295,7 +298,7 @@ if (isMainModule(import.meta.url)) {
     process.exit(0);
   }
   if (process.argv.length !== 2) throw new Error("Unexpected manager tmpfiles arguments");
-  const gid = Number(execFileSync("getent", ["group", "latex-renderer"], {
+  const gid = Number(execFileSync("/usr/bin/getent", ["group", "latex-renderer"], {
     encoding: "utf8", timeout: 5_000,
   }).split(":")[2]);
   if (!Number.isInteger(gid) || gid <= 0) throw new Error("Invalid Image Manager group");

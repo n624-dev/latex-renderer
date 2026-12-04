@@ -15,6 +15,7 @@ import {
   recoverPreviewRequests,
 } from "../apps/renderer-worker/src/preview-processor.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
+import * as commandOutput from "../deploy/scripts/command-output.mjs";
 import * as docker from "../apps/renderer-worker/src/docker.js";
 import * as artifacts from "../apps/renderer-worker/src/artifact-validator.js";
 
@@ -120,14 +121,13 @@ describe("bounded lazy preview publication (fixture conversion, no TeX)", () => 
           await fs.writeFile(join(blobs, descriptor.digest.slice(7)), metadata === "corrupt manifest" ? "{}" : manifest);
           await fs.writeFile(join(blobs, hash(config).slice(7)), metadata === "corrupt config" ? "{}" : config);
         }
-        execFileSync("tar", ["-C", f.root, "-cf", join(f.root, "base.tar"), "blobs"]);
-        await fs.writeFile(join(f.root, "docker"), `#!/bin/sh
-[ "$*" = "image save ${pinnedBase}" ] || exit 1
-cd -- "$(dirname -- "$0")" || exit 1
-touch exported
-exec cat base.tar
-`, { mode: 0o700 });
-        vi.stubEnv("PATH", `${f.root}:/usr/bin:/bin`);
+        execFileSync("tar", ["--format=pax", "-C", f.root, "-cf", join(f.root, "base.tar"), "blobs"]);
+        const capture = commandOutput.runCapture;
+        const saved = vi.spyOn(commandOutput, "runCapture").mockImplementation((command, args, options) => {
+          expect(command).toBe("/usr/bin/docker");
+          expect(args).toEqual(["image", "save", "--", pinnedBase]);
+          return capture("/usr/bin/cat", ["--", join(f.root, "base.tar")], options);
+        });
         vi.stubEnv("DOCKER_HOST", undefined);
         vi.stubEnv("RENDERER_RUNTIME_MODE", "classic");
         vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
@@ -180,7 +180,7 @@ exec cat base.tar
           },
         }));
         await processPreview(f.database, f.config, f.claim());
-        await expect(fs.stat(join(f.root, "exported"))).resolves.toBeDefined();
+        expect(saved).toHaveBeenCalled();
         expect(f.spawn.mock.calls[0]?.[1].image).toBe(metadata === "valid" ? current : pinned);
         expect(f.database.previews.get(f.job.id, 2)?.status).toBe("succeeded");
         if (metadata !== "valid") {

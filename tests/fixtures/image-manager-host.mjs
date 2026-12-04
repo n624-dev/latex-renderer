@@ -103,8 +103,8 @@ function recordPrivilegedDocker(command, env) {
 }
 
 function execute(command, args, options) {
-  if (command === "id") return String(args[0] === "-u" ? workerUid : workerGid);
-  if (command === "getent") return `fixture:x:${workerUid}:${workerGid}::${root}:/bin/sh`;
+  if (command === "/usr/bin/id") return String(args[0] === "-u" ? workerUid : workerGid);
+  if (command === "/usr/bin/getent") return `fixture:x:${workerUid}:${workerGid}::${root}:/bin/sh`;
   if (command.endsWith("systemctl")) {
     const unit = args.at(-1);
     if (args[0] === "is-enabled") throw new Error("Disabled fixture unit");
@@ -152,7 +152,7 @@ function execute(command, args, options) {
       })),
     });
   }
-  if (command === "sh" && args[0].endsWith("build-language-runtime.sh")) {
+  if (command === "/bin/sh" && args[0].endsWith("build-language-runtime.sh")) {
     recordPrivilegedDocker("build", options.env);
     const requiredProxy = join(root, "required-build-proxy");
     if (existsSync(requiredProxy)) {
@@ -198,7 +198,7 @@ function execute(command, args, options) {
     }));
     return "";
   }
-  if (command === "sh" && args[0].endsWith("smoke-test-renderer-basic.sh")) {
+  if (command === "/bin/sh" && args[0].endsWith("smoke-test-renderer-basic.sh")) {
     recordPrivilegedDocker("smoke", options.env);
     const deniedBase = join(root, "fail-validation-base");
     const builtFrom = join(root, "built-from");
@@ -207,13 +207,13 @@ function execute(command, args, options) {
       throw new Error("Fixture Runtime validation failed");
     return "";
   }
-  if (command === "runuser" || command === "docker") {
-    const docker = command === "docker" ? args : args.slice(args.indexOf("docker") + 1);
-    if (command === "docker") recordPrivilegedDocker("inspect", options.env);
+  if (command === "/usr/sbin/runuser" || command === "/usr/bin/docker") {
+    const docker = command === "/usr/bin/docker" ? args : args.slice(args.indexOf("/usr/bin/docker") + 1);
+    if (command === "/usr/bin/docker") recordPrivilegedDocker("inspect", options.env);
     appendFileSync(join(root, "docker.log"), `${JSON.stringify(docker)}\n`);
     if (docker[0] === "image" && docker[1] === "inspect") return inspect(docker);
     if (docker[0] === "pull") {
-      if (command === "runuser") appendFileSync(join(root, "worker-pull-config"),
+      if (command === "/usr/sbin/runuser") appendFileSync(join(root, "worker-pull-config"),
         `${args.find((arg) => arg.startsWith("DOCKER_CONFIG="))}\n`);
       if (docker[1].endsWith(":latest") && existsSync(join(root, "unavailable-latest")))
         throw new Error("Fixture latest is unavailable");
@@ -244,17 +244,18 @@ childProcess.spawn = (command, args, options) => {
   if (command === "/usr/bin/flock")
     return realSpawn(command, args.map((arg) =>
       arg === "/run/latex-renderer/mutation.lock" ? join(root, "mutation.lock") : arg), options);
-  if (command === "/bin/bash" && args[3].startsWith('docker image save "$1"')) {
-    if (!fixture.containerd || !fixture.bases.some(({ Id }) => Id === args[5]))
+  if (command === "/usr/bin/docker" && args[0] === "image" && args[1] === "save") {
+    if (options.shell !== false || args[2] !== "--" ||
+        !fixture.containerd || !fixture.bases.some(({ Id }) => Id === args[3]))
       throw new Error("Unexpected local Base export");
     recordPrivilegedDocker("save", options.env);
-    const stalled = join(root, "stalled-save-pid");
-    const source = existsSync(join(root, "stall-base-export"))
-      ? '(head -c 512 "$1"; printf "%s\\n" "$BASHPID" > "$2"; exec /bin/sleep 60)'
-      : 'cat "$1"';
-    return realSpawn(command, [
-      ...args.slice(0, 3), args[3].replace('docker image save "$1"', source), args[4], join(root, "base.tar"), stalled,
-    ], options);
+    const archive = join(root, "base.tar");
+    if (existsSync(join(root, "stall-base-export"))) {
+      const child = realSpawn("/bin/sleep", ["60"], options);
+      writeFileSync(join(root, "stalled-save-pid"), `${child.pid}\n`);
+      return child;
+    }
+    return realSpawn("/usr/bin/cat", ["--", archive], options);
   }
   const child = new EventEmitter();
   child.stdin = new PassThrough();

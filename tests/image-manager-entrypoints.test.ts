@@ -249,6 +249,30 @@ chown() { :; }`)
   };
 }
 
+it("rejects invalid worker names from the environment and image references from renderer.env", async () => {
+  const f = await fixture();
+  await writeFile(f.envPath, "RENDERER_IMAGE=--help\n");
+  f.env.RENDERER_WORKER_USER = "--invalid";
+  const invalidWorker = f.run("--restore-runtime", "--cold");
+  expect(invalidWorker.status).not.toBe(0);
+  expect(invalidWorker.stderr).toContain("Invalid renderer worker account name");
+  delete f.env.RENDERER_WORKER_USER;
+  const invalidImage = f.run("--restore-runtime", "--cold");
+  expect(invalidImage.status).not.toBe(0);
+  expect(invalidImage.stderr).toContain("Invalid Docker image reference");
+  await expect(readFile(join(f.root, "docker.log"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("rejects malformed image selectors from HTTP before calling Docker", async () => {
+  const f = await fixture();
+  await f.service(async (request) => {
+    const result = await request("/v1/apply", { selector: { mode: "digest", value: "--help" }, languages: [] });
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({ error: { code: "INVALID_SELECTOR" } });
+  });
+  await expect(readFile(join(f.root, "docker.log"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 async function operation(request: ManagerRequest, verb: string, body: object = {}) {
   const response = await request(`/v1/${verb}`, body);
   const started = await response.json() as Operation;

@@ -161,7 +161,7 @@ describe("post-review TeX environment regressions", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
     const routes = read("apps/admin-api/src/routes/tex-environment.ts");
     const cli = read("apps/admin-cli/src/index.ts");
-    expect(manager).toContain('await runCapture("curl", [');
+    expect(manager).toContain('await runCapture("/usr/bin/curl", [');
     expect(manager).toMatch(/"--connect-timeout",\s*"10",\s*"--max-time"/);
     expect(manager).toContain('magic.toString("hex") !== "fd377a585a00"');
     expect(routes).toContain("registryUnavailable: true");
