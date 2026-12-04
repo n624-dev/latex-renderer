@@ -2,7 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import {
   ARTIFACT_AVAILABLE_SQL,
-  artifactAvailabilityCutoff,
+  ARTIFACT_CURRENT_GENERATION_SQL,
+  artifactAvailabilityParameters,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
 
@@ -49,6 +50,19 @@ export function artifactStoragePath(
 
 export class ArtifactsRepository {
   constructor(private readonly db: DatabaseSync) {}
+
+  isFinalJob(jobId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM project_final_versions WHERE job_id=?").get(jobId) !== undefined;
+  }
+
+  finalVersionArtifactPaths(jobId: string): string[] {
+    const rows = this.db.prepare(
+      `SELECT a.relative_path FROM project_final_versions f
+       JOIN project_final_version_artifacts a ON a.project_id=f.project_id
+       WHERE f.job_id=?`,
+    ).all(jobId) as { relative_path: string }[];
+    return rows.map(({ relative_path }) => relative_path);
+  }
 
   referencedGenerations(jobId: string): number[] {
     return (
@@ -116,12 +130,28 @@ export class ArtifactsRepository {
     );
   }
 
+  hasPublishedLog(jobId: string, relativePath: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM artifacts a WHERE a.job_id=? AND a.relative_path=? AND a.type='log' AND ${ARTIFACT_CURRENT_GENERATION_SQL}`,
+        )
+        .get(jobId, relativePath) !== undefined
+    );
+  }
+
   recordedPdf(jobId: string): ArtifactRow | undefined {
     return this.db
       .prepare(
         "SELECT * FROM artifacts WHERE job_id=? AND type='pdf' AND relative_path='result.pdf'",
       )
       .get(jobId) as ArtifactRow | undefined;
+  }
+
+  listRecorded(jobId: string): ArtifactRow[] {
+    return this.db
+      .prepare("SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path")
+      .all(jobId) as unknown as ArtifactRow[];
   }
 
   listDownloadable(
@@ -134,8 +164,8 @@ export class ArtifactsRepository {
       JOIN jobs j ON j.id=a.job_id WHERE a.job_id=? AND ${ARTIFACT_AVAILABLE_SQL} ORDER BY a.relative_path`,
       )
       .all(
+        artifactAvailabilityParameters(policy),
         jobId,
-        artifactAvailabilityCutoff(policy),
       ) as unknown as ArtifactRow[];
   }
 
@@ -150,9 +180,9 @@ export class ArtifactsRepository {
       JOIN jobs j ON j.id=a.job_id WHERE a.job_id=? AND a.relative_path=? AND ${ARTIFACT_AVAILABLE_SQL}`,
       )
       .get(
+        artifactAvailabilityParameters(policy),
         jobId,
         relativePath,
-        artifactAvailabilityCutoff(policy),
       ) as unknown as ArtifactRow | undefined;
   }
 
@@ -218,7 +248,8 @@ export class ArtifactsRepository {
       .prepare(
         `INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at,storage_generation)
       VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(job_id,relative_path) DO UPDATE SET
-      type=excluded.type,size=excluded.size,sha256=excluded.sha256,created_at=excluded.created_at,storage_generation=excluded.storage_generation`,
+      type=excluded.type,size=excluded.size,sha256=excluded.sha256,created_at=excluded.created_at,
+      storage_generation=excluded.storage_generation,storage_available=1`,
       )
       .run(
         input.id,

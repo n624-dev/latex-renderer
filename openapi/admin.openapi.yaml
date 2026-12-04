@@ -330,6 +330,33 @@ paths:
                     items: { $ref: "#/components/schemas/RenderTarget" }
                   sourceLimits: { $ref: "#/components/schemas/SourceLimits" }
         default: { $ref: "#/components/responses/Error" }
+  /jobs/render-capabilities:
+    get:
+      x-admin-cli: [jobs render-capabilities]
+      summary: List supported TeX engines and verified outputs for the current Runtime
+      description: Requires an administrator session or an admin API key with `admin:jobs:write`. If the Runtime inventory cannot be verified, the server reports LuaLaTeX with unknown verification and omits per-engine output support.
+      responses:
+        "200":
+          description: Engine capabilities used by the administrator render workflow
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [engines, engineVerification]
+                properties:
+                  engines: { type: array, items: { $ref: "#/components/schemas/AdminRenderEngine" } }
+                  engineVerification: { enum: [verified, unknown] }
+                  engineOutputs:
+                    type: array
+                    items:
+                      type: object
+                      required: [engine, pdf, svg, placement]
+                      properties:
+                        engine: { $ref: "#/components/schemas/AdminRenderEngine" }
+                        pdf: { type: boolean }
+                        svg: { type: boolean }
+                        placement: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
   /jobs/render-tickets:
     post:
       x-admin-cli: { reason: Web submits directly from a ZIP or from a Source selected in the UI }
@@ -346,7 +373,7 @@ paths:
       responses:
         "201": { $ref: "#/components/responses/AdminRenderTicket" }
         "200": { $ref: "#/components/responses/AdminRenderTicket" }
-        "409": { $ref: "#/components/responses/Error", description: "The render identity or Source is unavailable, or the request conflicts" }
+        "409": { $ref: "#/components/responses/Error", description: "The render identity, engine, or Source is unavailable, or the request conflicts" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Idempotent Job no longer exists" }
         "410": { $ref: "#/components/responses/Error", description: "Original upload reservation expired" }
@@ -372,7 +399,7 @@ paths:
         "201": { $ref: "#/components/responses/AdminSourceTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Idempotent Source no longer exists" }
-        "409": { $ref: "#/components/responses/Error", description: "Render identity unavailable or reservation conflict" }
+        "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, or reservation conflict" }
         "410": { $ref: "#/components/responses/Error", description: "Original Source reservation is no longer usable" }
         "429": { $ref: "#/components/responses/Error", description: "Storage quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable" }
@@ -678,7 +705,7 @@ paths:
         "201": { $ref: "#/components/responses/SourceRenderTicket" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid body or idempotency key" }
         "404": { $ref: "#/components/responses/Error", description: "Idempotent Job no longer exists" }
-        "409": { $ref: "#/components/responses/Error", description: "Source or render identity unavailable or idempotency key conflicts" }
+        "409": { $ref: "#/components/responses/Error", description: "Source, render identity, or engine unavailable, or idempotency key conflicts" }
         "422": { $ref: "#/components/responses/Error", description: "Invalid or missing entrypoint" }
         "429": { $ref: "#/components/responses/Error", description: "Render quota exceeded" }
         "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable" }
@@ -733,10 +760,20 @@ paths:
   /tex-environment/images:
     get:
       x-admin-cli: [tex images]
-      summary: List available Daily and Weekly GHCR image selectors
+      summary: List available Daily, Weekly, and Monthly GHCR image selectors
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       responses:
-        "200": { description: "Available image tags or degraded registryUnavailable response", content: { application/json: { schema: { type: object, required: [daily], properties: { daily: { type: array, items: { type: string } } } } } } }
+        "200":
+          description: Available image tags or degraded registryUnavailable response
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [daily]
+                properties:
+                  daily: { type: array, items: { type: string } }
+                  weekly: { type: array, items: { type: string } }
+                  monthly: { type: array, items: { type: string } }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/languages:
@@ -1053,6 +1090,7 @@ paths:
     patch:
       x-admin-cli: [system config set]
       summary: Update a mutable limit
+      description: Retention overrides apply at Job admission. Successful changes require a reason and are audited.
       requestBody:
         required: true
         content:
@@ -1063,13 +1101,34 @@ paths:
           description: "Updated"
           content: { application/json: { schema: { type: object, required: [key, value], properties: { key: { $ref: "#/components/schemas/RuntimeSettingKey" }, value: { type: integer, minimum: 0 } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /system/config/preview:
+    get:
+      x-admin-cli: [system config preview]
+      summary: Preview an override or reset of a new-Job retention setting
+      description: >-
+        Requires admin:system:read. Omit value to preview a reset.
+        Saving the change applies the proposed policy to future admissions.
+        A future one-off render that reuses an existing Source may extend its
+        deadline to the later of its current deadline and the new Job's Source deadline.
+      parameters:
+        - { in: query, name: key, required: true, schema: { $ref: "#/components/schemas/RetentionSettingKey" } }
+        - { in: query, name: value, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Configured values, applicable caps, and immediate count of changed existing items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetentionPreview"
+        default: { $ref: "#/components/responses/Error" }
   /system/config/reset:
     post:
       x-admin-cli: [system config reset]
       summary: Clear a runtime setting override
       description: >-
         Requires admin:system:write. Only an owner can reset a limit to a
-        higher value. Returns the effective entry as in GET /system/config,
+        higher value. Retention for newly admitted Jobs can be reset by admins within the host policy.
+        Returns the effective entry as in GET /system/config,
         including when the override is already absent. Successful requests
         are recorded in the audit log.
       requestBody:
@@ -1780,6 +1839,11 @@ components:
         - type: object
           required: [mode, value]
           properties:
+            mode: { type: string, const: monthly }
+            value: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$" }
+        - type: object
+          required: [mode, value]
+          properties:
             mode: { type: string, const: digest }
             value: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
     TexImageUpdatePolicy:
@@ -1957,6 +2021,9 @@ components:
         apiKeyId: { type: string, minLength: 1, maxLength: 128 }
         size: { type: integer, minimum: 1 }
         sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        engine:
+          description: Optional render precondition. If the verified Runtime lacks this engine, a fresh render is rejected before Source reservation.
+          $ref: "#/components/schemas/AdminRenderEngine"
     BulkDeleteJobsRequest:
       type: object
       additionalProperties: false
@@ -1984,42 +2051,73 @@ components:
       properties:
         apiKeyId: { type: string, minLength: 1, maxLength: 128 }
     RuntimeSettingKey:
+      oneOf:
+        - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, source_orphan_retention_minutes] }
+        - { $ref: "#/components/schemas/RetentionSettingKey" }
+    RetentionPreview:
+      type: object
+      required: [key, currentValue, proposedValue, unit, existingItemsChanged]
+      properties:
+        key: { $ref: "#/components/schemas/RetentionSettingKey" }
+        currentValue: { type: integer, description: Current configured value for new admissions }
+        proposedValue: { type: integer, description: Proposed configured value for new admissions }
+        unit: { type: string }
+        existingItemsChanged: { type: integer, const: 0, description: Existing records changed immediately by the set or reset }
+        effectiveHours:
+          type: object
+          description: Included for log and preview retention. Each duration is capped at that Job type's configured artifact lifetime.
+          required: [oneOff, project]
+          properties:
+            oneOff: { $ref: "#/components/schemas/RetentionHoursChange" }
+            project: { $ref: "#/components/schemas/RetentionHoursChange" }
+        sharedSourceDeadlineMayExtend:
+          type: boolean
+          const: true
+          description: Included for Source retention. A future one-off render can extend an existing shared Source deadline.
+    RetentionHoursChange:
+      type: object
+      required: [current, proposed]
+      properties:
+        current: { type: integer }
+        proposed: { type: integer }
+    RetentionSettingKey:
       type: string
-      enum:
-        [
-          max_queue_length,
-          max_user_storage_bytes,
-          max_user_active_jobs,
-          source_orphan_retention_minutes,
-        ]
+      enum: [artifact_retention_hours, source_retention_hours, project_artifact_retention_hours, preview_retention_hours, log_retention_hours, draft_preview_retention_hours, draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project, job_history_retention_days]
     UpdateSystemConfigRequest:
       type: object
       additionalProperties: false
       required: [key, value, reason]
       properties:
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
-        value: { type: integer, minimum: 1 }
-        reason: { type: string, minLength: 1, maxLength: 500 }
+        value: { type: integer, minimum: 0 }
+        reason: { $ref: "#/components/schemas/AdminMutationReason" }
+      if:
+        properties:
+          value: { const: 0 }
+      then:
+        properties:
+          key: { enum: [draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project] }
     ResetSystemConfigRequest:
       type: object
       additionalProperties: false
       required: [key, reason]
       properties:
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
-        reason: { type: string, minLength: 1, maxLength: 500 }
+        reason: { $ref: "#/components/schemas/AdminMutationReason" }
     EffectiveSystemConfigEntry:
       type: object
       required:
         [key, value, source, unit, minimum, maximum, fallback, environment]
       properties:
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
-        value: { type: integer, minimum: 1 }
+        value: { type: integer, minimum: 0 }
         source: { type: string, enum: [database, host, default] }
-        unit: { type: string, enum: [jobs, bytes, minutes] }
-        minimum: { type: integer, minimum: 1 }
+        unit: { type: string, enum: [jobs, bytes, minutes, hours, days, count] }
+        minimum: { type: integer, minimum: 0 }
         maximum: { type: integer, minimum: 1 }
-        fallback: { type: integer, minimum: 1 }
+        fallback: { type: integer, minimum: 0 }
         environment: { type: [string, "null"] }
+        appliesToNewJobs: { type: boolean, const: true }
     EnableMaintenanceRequest:
       type: object
       additionalProperties: false

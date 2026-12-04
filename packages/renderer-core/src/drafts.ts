@@ -333,8 +333,11 @@ export class RendererDrafts {
         actor.userId,
         archive,
         files.map(({ path }) => path),
-        (sourceId) => {
-          accepted = apply(sourceId, true);
+        {
+          oneOffDownload: false,
+          onReady: (sourceId) => {
+            accepted = apply(sourceId, true);
+          },
         },
       );
     } catch (error) {
@@ -431,8 +434,11 @@ export class RendererDrafts {
       actor.userId,
       archive,
       [path],
-      (sourceId) => {
-        draft = drafts.startEmptyInTransaction(actor, projectId, sourceId);
+      {
+        oneOffDownload: false,
+        onReady: (sourceId) => {
+          draft = drafts.startEmptyInTransaction(actor, projectId, sourceId);
+        },
       },
     );
     if (!draft) throw new Error("Draft initialization did not commit");
@@ -519,11 +525,14 @@ export class RendererDrafts {
       actor.userId,
       archive,
       [target],
-      (sourceId) => {
-        updated = drafts.updateInTransaction(actor, projectId, {
-          version,
-          files: [{ path: target, sourceId, sourcePath: target }],
-        });
+      {
+        oneOffDownload: false,
+        onReady: (sourceId) => {
+          updated = drafts.updateInTransaction(actor, projectId, {
+            version,
+            files: [{ path: target, sourceId, sourcePath: target }],
+          });
+        },
       },
     );
     if (updated === undefined) throw new Error("Draft update did not commit");
@@ -681,6 +690,7 @@ export class RendererDrafts {
           sha256,
           metadata.size,
           now,
+          { oneOffDownload: false },
         );
         if (existing === undefined)
           this.database.sources.transitionBeforeExpiry(
@@ -918,11 +928,14 @@ export class RendererDrafts {
         actor.userId,
         archive,
         draft.files.map(({ path }) => path),
-        (sourceId) => {
-          const timestamp = nowIso();
-          revision = replay(timestamp);
-          if (revision !== undefined) throw alreadySaved;
-          revision = save(sourceId, timestamp);
+        {
+          oneOffDownload: false,
+          onReady: (sourceId) => {
+            const timestamp = nowIso();
+            revision = replay(timestamp);
+            if (revision !== undefined) throw alreadySaved;
+            revision = save(sourceId, timestamp);
+          },
         },
       );
       if (revision === undefined)

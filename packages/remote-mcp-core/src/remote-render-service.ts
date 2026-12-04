@@ -1,3 +1,4 @@
+import { buffer } from "node:stream/consumers";
 import type {
   RendererDatabase,
   RenderRegistrationLimits,
@@ -7,6 +8,7 @@ import type {
 import {
   AppError,
   DEFAULT_RESOURCE_LIMITS,
+  sha256Hex,
   type ResourceLimits,
 } from "@latex-renderer/shared";
 import type {
@@ -18,6 +20,7 @@ import type {
   ProjectDocumentCondition,
   RenderEngine,
   RenderReproducibility,
+  SourceDownloadTarget,
 } from "@latex-renderer/contracts";
 import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
@@ -26,6 +29,7 @@ import {
   DocumentRequirementInventory,
   rendererCapabilities,
   type DocumentRequirement,
+  type RenderLogReadOptions,
   type RenderJobSummary as RemoteJobSummary,
   inlineArtifactLimit,
   type EnvironmentSearch as RemoteEnvironmentSearch,
@@ -34,6 +38,7 @@ import {
   RendererSavedSources,
   type DraftChangeBatch,
   RendererSourceStore,
+  openSourceDownload,
 } from "@latex-renderer/renderer-core";
 import { requireScope, type RemoteMcpIdentity } from "./oauth.js";
 import { RemoteArtifacts, type RemoteArtifactContent } from "./artifacts.js";
@@ -78,9 +83,9 @@ export class RemoteRenderService {
 
   constructor(
     private readonly database: RendererDatabase,
-    storageRoot: string,
+    private readonly storageRoot: string,
     rendererVersion: string,
-    publicOrigin: string,
+    private readonly publicOrigin: string,
     maxQueueLength = 100,
     maxUserStorageBytes = 1024 * 1024 * 1024,
     environmentRoot = "/var/lib/latex-renderer/environment",
@@ -274,6 +279,10 @@ export class RemoteRenderService {
 
   verifyAttachmentOrigin(identity: RemoteMcpIdentity, downloadUrl: string) {
     return this.attachments.verifyAttachmentOrigin(identity, downloadUrl);
+  }
+
+  sourceAttachmentStatus(identity: RemoteMcpIdentity, idempotencyKey: string) {
+    return this.attachments.sourceAttachmentStatus(identity, idempotencyKey);
   }
 
   importSourceAttachment(
@@ -666,6 +675,101 @@ export class RemoteRenderService {
     return this.jobs.job(identity, jobId);
   }
 
+  jobArtifacts(identity: RemoteMcpIdentity, jobId: string, relayed: boolean) {
+    return this.artifacts.jobArtifacts(identity, jobId, relayed);
+  }
+
+  async jobArtifactDownloads(identity: RemoteMcpIdentity, jobId: string, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const job = this.jobArtifacts(identity, jobId, false);
+    if (job.sourceId === null || job.projectRevisionId !== null) return { job };
+    const expectedSha256 = this.database.jobs.get(jobId)?.source_sha256;
+    if (!expectedSha256) return { job };
+    try {
+      return { job, sourceDownload: await this.sourceDelivery(identity, { sourceId: job.sourceId }, signal, expectedSha256) };
+    } catch (error) {
+      signal.throwIfAborted();
+      const code = error instanceof AppError ? error.code : "SOURCE_ARCHIVE_UNAVAILABLE";
+      return code === "SOURCE_NOT_FOUND" ? { job } : { job, sourceUnavailableReason: code };
+    }
+  }
+
+  async sourceDelivery(
+    identity: RemoteMcpIdentity,
+    source: SourceDownloadTarget,
+    signal: AbortSignal,
+    expectedSha256?: string,
+  ) {
+    const { sourceId, path } = source;
+    const kind = path === undefined ? "archive" : "file";
+    const { stream, closed, ...metadata } = await this.openSource(identity, source, signal, expectedSha256);
+    stream.destroy();
+    await closed;
+    signal.throwIfAborted();
+    const query = new URLSearchParams({ sha256: metadata.sha256 });
+    if (path !== undefined) query.set("path", path);
+    const url = new URL(`/app/api/v1/sources/downloads/${sourceId}/${kind}?${query}`, this.publicOrigin);
+    const inline = metadata.size <= this.maxInlineArtifactBytes;
+    return {
+      sourceId,
+      ...(path === undefined ? {} : { path }),
+      ...metadata,
+      availability: "available" as const,
+      untrustedNamesAndPaths: true as const,
+      inlineMaxBytes: this.maxInlineArtifactBytes,
+      deliveryModes: [...(inline ? ["mcp_resource"] : []), "protected_web_download"],
+      protectedFallback: { url: url.href, access: "renderer_sign_in", renewWith: "get_render_artifacts" },
+      ...(inline ? {
+        resourceUri: `latex-renderer://sources/${sourceId}/${kind}/${metadata.sha256}${path === undefined ? "" : `?path=${encodeURIComponent(path)}`}`,
+      } : {}),
+    };
+  }
+
+  async sourceResource(
+    identity: RemoteMcpIdentity,
+    source: SourceDownloadTarget,
+    expectedSha256: string,
+    signal: AbortSignal,
+  ) {
+    const { stream, closed, size, sha256, mimeType } = await this.openSource(
+      identity, source, signal, expectedSha256, this.maxInlineArtifactBytes,
+    );
+    try {
+      const bytes = await buffer(stream);
+      if (bytes.length !== size || sha256Hex(bytes) !== sha256)
+        throw new AppError("SOURCE_ARCHIVE_UNAVAILABLE", "Source bytes changed during download", 410);
+      return { bytes, size, mimeType };
+    } finally {
+      stream.destroy();
+      await closed;
+    }
+  }
+
+  private openSource(
+    identity: RemoteMcpIdentity,
+    { sourceId, path }: SourceDownloadTarget,
+    signal: AbortSignal,
+    expectedSha256: string | undefined,
+    inlineMaxBytes?: number,
+  ) {
+    return openSourceDownload({
+      database: this.database,
+      storageRoot: this.storageRoot,
+      limits: this.resourceLimits,
+      authorize: () => {
+        requireScope(identity.scopes, "mcp:read");
+        if (this.database.users.get(identity.userId)?.status !== "active")
+          throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+        return identity;
+      },
+      sourceId,
+      target: path === undefined ? { kind: "archive" } : { kind: "file", path },
+      signal,
+      ...(expectedSha256 === undefined ? {} : { expectedSha256 }),
+      ...(inlineMaxBytes === undefined ? {} : { inlineMaxBytes }),
+    });
+  }
+
   cancel(identity: RemoteMcpIdentity, jobId: string): RemoteJobSummary {
     return this.jobs.cancel(identity, jobId);
   }
@@ -695,17 +799,15 @@ export class RemoteRenderService {
     identity: RemoteMcpIdentity,
     jobId: string,
     stage: "pdf" | "svg",
-    startByte?: number,
-    startLine?: number,
-    sha256?: string,
+    range: RenderLogReadOptions,
+    signal?: AbortSignal,
   ) {
     return this.artifacts.readRenderLog(
       identity,
       jobId,
       stage,
-      startByte,
-      startLine,
-      sha256,
+      range,
+      signal,
     );
   }
 

@@ -48,9 +48,9 @@ const forgeSetup = `
 it("uses the upstream RSA fixes and removes every locked sprintf-js copy", () => {
   const workspace = readFileSync("pnpm-workspace.yaml", "utf8");
   const lock = readFileSync("pnpm-lock.yaml", "utf8");
-  expect(workspace).toContain("node-forge: 1.4.3");
-  expect(lock).toContain("node-forge@1.4.3:");
-  expect(lock).not.toMatch(/node-forge@1\.4\.[012](?:[:(]|$)/m);
+  expect(workspace).toContain('"node-forge@>=1.0.0 <=1.4.3": 1.4.4');
+  expect(lock).toContain("node-forge@1.4.4:");
+  expect(lock).not.toMatch(/node-forge@1\.4\.[0-3](?:[:(]|$)/m);
   expect(lock).not.toMatch(/^ {2}sprintf-js@/m);
   expect(lock).not.toMatch(
     /^ {2}(?:['"]?@anthropic-ai\/mcpb@|zod@3\.|zod-to-json-schema@)/m,
@@ -148,18 +148,20 @@ it("uses bounded glob preprocessing through all real lint consumers", () => {
     const parser = createRequire(tseslint.resolve("@typescript-eslint/parser"));
     const estree = createRequire(parser.resolve("@typescript-eslint/typescript-estree"));
     for (const consumer of [eslint, array, estree]) {
-      assert.equal(consumer("minimatch/package.json").version, "11.0.3");
+      assert.equal(consumer("minimatch/package.json").version, "11.0.8");
       const { minimatch, Minimatch } = consumer("minimatch");
       assert(minimatch("apps/web/src/page.ts", "apps/**/*.ts"));
       assert(!minimatch("apps/web/dist/page.js", "apps/**/*.ts"));
       assert(minimatch("日本語/数式.tex", "**/*.tex"));
       assert(minimatch(".config/test.ts", "**/*.ts", { dot: true }));
       assert(new Minimatch("apps/**/*.ts").match("apps/web/src", true));
-      // Repeated **/.. branches previously grew without respecting this cap.
-      const bounded = new Minimatch("**/../a/b/".repeat(12) + "file", {
-        optimizationLevel: 2, braceExpandMax: 32
-      });
+      const options = { optimizationLevel: 2, braceExpandMax: 32 };
+      const bounded = new Minimatch("**/../a/b/".repeat(3) + "file", options);
       assert(bounded.set.length > 1 && bounded.set.length <= 32);
+      assert.throws(
+        () => new Minimatch("**/../a/b/".repeat(12) + "file", options),
+        { name: "RangeError", message: /too many patterns/ }
+      );
     }
     const { ESLint } = root("eslint");
     const engine = new ESLint();

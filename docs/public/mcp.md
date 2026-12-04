@@ -33,6 +33,14 @@ ChatGPT や Claude（Web・デスクトップ等）からサーバーに接続�
 
 保存した最終版を `render_project_revision` で描画し、成功時も同じJobで `get_render_diagnostics` を確認します。`get_render_artifacts` のPDFの `pageCount` を使い、`get_render_preview` で必要な物理ページを取得して全ページを確認します。保存したTeX ZIPと確認済みのPDFを取得するときは、`get_project_revision_downloads` に `projectId`、`revisionId`、確認した `jobId` を指定します。PDFのSHA-256と取得期限を結果で確認できます。
 
+直接Remote MCPでは、`get_render_artifacts` に `sourceId` と任意のSource内の相対 `path` を指定すると、所有する単発SourceのZIPまたは個別ファイルの取得方法を確認できます。`jobId` を指定した場合は、失敗したJobでも対応するSource ZIPが利用可能なら取得できます。inline上限内ならresource URIを使用でき、保護されたリンクはSource所有者としてブラウザーにサインインして開けます。ファイル名とパスは信頼できないデータとして扱ってください。
+
+### 添付の取り込み結果を確認する
+
+ホストURL経由の `import_source_attachment` で応答が失われたりURLが失効したりした場合は、元の `idempotencyKey` を指定して `get_source_attachment_status` を呼び出します。添付を送らなくても、保存済みのSourceとファイルの配置・ハッシュ情報を確認できます。取り込み時と同じアカウントと `mcp:render` 権限が必要です。公開MCPでこの操作を使うには接続先のRendererが対応している必要があります。未対応の場合は `renderer_upgrade_required` が返ります。
+
+受付結果は24時間保持されます。直近の要求で `unknown` が返った場合は、同じファイルを再添付し、元のキー、配置先、エントリーポイントで再試行します。再試行ではファイルの内容を照合します。`unavailable` は、取り込みが受け付けられた後にSourceが利用できなくなったことを示します。取り込み直す場合は新しいキーを使います。
+
 ### ChatGPTに添付したPDFを検査する
 
 接続先が添付取り込みに対応している場合は、ChatGPTにPDFを添付して「LaTeX RendererでこのPDFを検査して」と依頼できます。`request_attached_pdf_inspection` が添付PDFを受け付け、`get_attached_pdf_inspection` が用紙寸法、フォント、文字抽出、しおり、PDF構造の検査結果を返します。ページ番号と範囲を指定すると、数式や図を拡大できます。
@@ -76,6 +84,7 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 > - **利用者識別とスコープ**：`get_profile` は認証済み利用者を識別する不透明な固定 ID だけを返します（トークン更新や再接続後も同一ですが、メールアドレスや表示名は返しません）。各ツールが必要とする OAuth スコープはツール一覧で宣言され、実行時に検査されます。
 > - **Source の作成と上限**：
 >   - 小さな複数ファイル Source は text または base64 を含む `create_source` で直接作成します（上限：合計 4 MiB、1 ファイル 1 MiB、100 ファイルまで。サーバー設定上限がそれより小さい場合はサーバー設定を適用し、完成 ZIP も設定上限で検証します）。
+>   - 添付に対応する接続では `import_source_attachment` を使えます。ZIP の `archiveReceipt` にはホストが渡した元ファイル名（省略時は `null`）と原本の SHA-256、`source.paths` には ZIP 内の配置が含まれます。個別添付の元ファイル名・配置・SHA-256 は `receipts` で確認できます。`nonUtf8Paths` は UTF-8 として読めないテキストファイルの配置を示します。空配列は対象ファイルが UTF-8 検査に通ったことを示し、項目のない過去の取り込み結果は未検査です。原本バイトはそのまま保存されます。
 >   - 大きな ZIP は `begin_source_upload` で予約し、最大 512 KiB の base64 チャンクを offset 順に `upload_source_chunk` で送って `finalize_source_upload` します（既定上限：ZIP 20 MiB、展開後 100 MiB、500 ファイル、1 ファイル 20 MiB。未完了アップロードは 10 分で失効）。上限値は `get_renderer_capabilities` の `directBytes` / `directFiles` / `directFileBytes`（直接作成）と `uploadBytes` / `files` / `fileBytes`（ZIP アップロード）で確認できます。
 >   - 改訂のファイル更新がサイズ上限を超えると、エラーにバイト単位の上限と分割アップロードの案内が表示されます。`finalize_source_upload` が ZIP の上限超過を検出した場合、予約と送信済みのチャンクはすぐに削除されます。
 >   - `update_source_file` と `delete_source_file` は元の Source を書き換えず、新しい不変の Source revision を返します。Remote MCP 内で作った Source は `sourceId` のまま render 可能です。別経路へ 15 分間の owner-scoped handoff が必要な場合のみ `create_source_ref` で `sourceRef` を作ります。
@@ -162,6 +171,7 @@ claude mcp add --scope user latex-renderer -- latex-renderer-mcp
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | 所有Jobの診断、ログ範囲、マニフェストを取得 (`render:read:own`)                                                                      |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDFの拡大領域、コンタクトシート、SyncTeX位置、検査結果の比較を取得 (`render:pdf:inspect`)                                            |
 | `download_render_artifacts`                                                                                | PDF、SVG、ログ、構造化エラーをローカルへ取得                                                                                         |
+| `download_source` | 単発Sourceの原本ZIPを `<sourceId>.zip` として保存。`path` を指定すると相対階層を維持して個別ファイルを `outputDirectory`（既定 `.render`）に保存。サイズとSHA-256を検証し、既存の保存先には `OUTPUT_CONFLICT` を返す。`render:read:own` が必要。 |
 | `cancel_render`                                                                                            | 実行中ジョブを中止                                                                                                                   |
 | `delete_render`                                                                                            | 終了済みジョブを削除                                                                                                                 |
 

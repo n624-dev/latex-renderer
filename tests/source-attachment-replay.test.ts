@@ -2,7 +2,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RendererDatabase } from "../packages/database/src/index.js";
+import { RendererDatabase } from "@latex-renderer/database";
+import * as durableStorage from "../deploy/scripts/durable-storage.mjs";
 import * as attachmentDownload from "../packages/remote-mcp-core/src/attachment-download.js";
 import { RemoteAttachments } from "../packages/remote-mcp-core/src/attachments.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
@@ -52,6 +53,7 @@ describe("ChatGPT ZIP attachment replay", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     database.close();
@@ -89,6 +91,9 @@ describe("ChatGPT ZIP attachment replay", () => {
     await expect(importZip(expiredFile)).rejects.toMatchObject({
       code: "ATTACHMENT_EXPIRED",
     });
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "unknown",
+    });
     expect(database.sources.list()).toEqual([]);
 
     const accepted = await importZip(firstFile);
@@ -120,9 +125,9 @@ describe("ChatGPT ZIP attachment replay", () => {
 
   it("verifies reissued bytes against the Source for an existing URL-bound record", async () => {
     const original = await archive("legacy");
-    const accepted = await sources.storeReadySource(identity.userId, original, [
-      "章/main.tex",
-    ]);
+    const accepted = await sources.storeReadySource(
+      identity.userId, original, ["章/main.tex"], { oneOffDownload: true },
+    );
     const createdAt = nowIso();
     database.security.insertIdempotency({
       actorType: "oauth",
@@ -141,10 +146,17 @@ describe("ChatGPT ZIP attachment replay", () => {
       expiresAt: new Date(Date.parse(createdAt) + 86_400_000).toISOString(),
     });
     const fetch = download(original);
-    await expect(importZip(reissuedFile)).resolves.toMatchObject({
-      id: accepted.id,
-      sha256: accepted.sha256,
+    expect(attachments.sourceAttachmentStatus(identity, key)).toMatchObject({
+      status: "accepted",
+      source: { id: accepted.id, sha256: accepted.sha256 },
     });
+    expect(fetch).not.toHaveBeenCalled();
+    const replay = await importLoose({ file: reissuedFile });
+    expect(replay).toMatchObject({
+      source: { id: accepted.id, sha256: accepted.sha256 },
+    });
+    expect(replay).not.toHaveProperty("archiveReceipt");
+    expect(replay).not.toHaveProperty("nonUtf8Paths");
     const different = await archive("changed");
     fetch.mockImplementationOnce((_url, _origins, path) =>
       writeFile(path, different),
@@ -153,6 +165,72 @@ describe("ChatGPT ZIP attachment replay", () => {
       code: "IDEMPOTENCY_CONFLICT",
     });
     expect(database.sources.list().map(({ id }) => id)).toEqual([accepted.id]);
+  });
+
+  it("discards a partial ZIP on disconnect and accepts a retry with the same key", async () => {
+    const original = await archive("interrupted");
+    download(original).mockImplementationOnce(async (_url, _origins, path) => {
+      await writeFile(path, original.subarray(0, 10));
+      throw new Error("Socket disconnected while reading attachment");
+    });
+    await expect(importZip(firstFile)).rejects.toMatchObject({
+      code: "ATTACHMENT_UNAVAILABLE",
+    });
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "unknown",
+    });
+    expect(database.sources.list()).toEqual([]);
+    await expect(readdir(storage)).resolves.toEqual([]);
+    const accepted = await importZip(reissuedFile);
+    expect(accepted).toMatchObject({ status: "ready", sha256: sha256Hex(original) });
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "accepted",
+      source: accepted,
+      archiveReceipt: { originalName: null, sha256: accepted.sha256 },
+      nonUtf8Paths: [],
+    });
+  });
+
+  it("does not revive an unavailable Source and ages out the receipt at 24 hours", async () => {
+    download(await archive("retained"));
+    const clock = Date.now();
+    vi.setSystemTime(clock);
+    const accepted = await importZip(firstFile);
+    const receipt = () => database.security.idempotency(
+      "oauth", identity.userId, operation, sha256Hex(key), nowIso(),
+    );
+    const recorded = receipt();
+    expect(recorded?.expires_at).toBe(new Date(clock + 86_400_000).toISOString());
+    const deadline = Date.parse(accepted.expiresAt);
+    vi.setSystemTime(deadline - 1);
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "accepted",
+      source: accepted,
+      archiveReceipt: { originalName: null, sha256: accepted.sha256 },
+      nonUtf8Paths: [],
+    });
+    vi.setSystemTime(deadline);
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "unavailable",
+    });
+    expect(database.sources.markDeleting(accepted.id, nowIso())).toBe(1);
+    await expect(importZip(reissuedFile)).rejects.toMatchObject({
+      code: "SOURCE_NOT_READY",
+    });
+    expect(database.sources.list().map(({ id }) => id)).toEqual([accepted.id]);
+    database.sources.transition(accepted.id, ["deleting"], "deleted", nowIso());
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "unavailable",
+    });
+    await expect(importZip(reissuedFile)).rejects.toMatchObject({
+      code: "SOURCE_NOT_FOUND",
+    });
+    expect(database.sources.list()).toEqual([]);
+    expect(receipt()).toEqual(recorded);
+    vi.setSystemTime(clock + 86_400_000);
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "unknown",
+    });
   });
 
   it("rejects a ZIP whose bytes change before publication", async () => {
@@ -182,14 +260,68 @@ describe("ChatGPT ZIP attachment replay", () => {
     const original = await archive("concurrent");
     download(original);
     const [first, second] = await Promise.all([
-      importZip(firstFile),
-      importZip(reissuedFile),
+      importLoose({ file: { ...firstFile, file_name: "原本.zip" } }),
+      importLoose({ file: { ...reissuedFile, file_name: "再添付.zip" } }),
     ]);
     expect(second).toEqual(first);
-    expect(database.sources.list().map(({ id }) => id)).toEqual([first.id]);
+    expect(first.archiveReceipt).toMatchObject({ sha256: sha256Hex(original) });
+    expect(first.nonUtf8Paths).toEqual([]);
+    expect(database.sources.list().map(({ id }) => id)).toEqual([first.source.id]);
     await expect(readdir(join(storage, "sources"))).resolves.toEqual([
-      first.id,
+      first.source.id,
     ]);
+  });
+
+  it("keeps a receipt hidden until publication commits and rolls back a failed receipt write", async () => {
+    const original = await archive("publication");
+    download(original);
+    let published!: (path: string) => void;
+    const atPublication = new Promise<string>((resolve) => { published = resolve; });
+    let resume!: () => void;
+    const paused = new Promise<void>((resolve) => { resume = resolve; });
+    const sync = durableStorage.syncPublishedAncestors;
+    vi.spyOn(durableStorage, "syncPublishedAncestors").mockImplementationOnce(
+      async (path, root) => {
+        await sync(path, root);
+        published(path);
+        await paused;
+      },
+    );
+    const failure = new Error("Injected receipt write failure");
+    const insert = database.security.insertIdempotency.bind(database.security);
+    const receiptWrite = vi.spyOn(database.security, "insertIdempotency")
+      .mockImplementationOnce((receipt) => {
+        insert(receipt);
+        throw failure;
+      });
+    const pending = importZip(firstFile);
+    try {
+      const path = await Promise.race([
+        atPublication,
+        pending.then(() => { throw new Error("Import finished before the publication pause"); }),
+      ]);
+      expect(database.sources.list()).toMatchObject([{ status: "reserved" }]);
+      await expect(readFile(path)).resolves.toEqual(original);
+      expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({ status: "unknown" });
+      expect(receiptWrite).not.toHaveBeenCalled();
+    } finally {
+      resume();
+      await expect(pending).rejects.toThrow(failure);
+    }
+    expect(receiptWrite).toHaveBeenCalledTimes(1);
+    expect(database.sources.list()).toEqual([]);
+    await expect(readdir(join(storage, "sources"))).resolves.toEqual([]);
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({ status: "unknown" });
+
+    const accepted = await importZip(reissuedFile);
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "accepted",
+      source: accepted,
+      archiveReceipt: { originalName: null, sha256: accepted.sha256 },
+      nonUtf8Paths: [],
+    });
+    expect(database.sources.list()).toMatchObject([{ id: accepted.id, status: "ready" }]);
+    await expect(readFile(join(storage, "sources", accepted.id, "source.zip"))).resolves.toEqual(original);
   });
 
   const files = [
@@ -208,10 +340,15 @@ describe("ChatGPT ZIP attachment replay", () => {
     expect(accepted).toMatchObject({
       source: { status: "ready", paths: paths.toReversed() },
       entrypoint: paths[0],
+      nonUtf8Paths: [paths[1]],
       receipts: [
         { originalName: "データ.csv", path: paths[1], sha256: sha256Hex(csv) },
         { originalName: "章/本文.tex", path: paths[0], sha256: sha256Hex(tex) },
       ],
+    });
+    expect(attachments.sourceAttachmentStatus(identity, key)).toEqual({
+      status: "accepted",
+      ...accepted,
     });
     const zip = join(storage, "sources", accepted.source.id, "source.zip");
     const bytes = await readFile(zip);
@@ -279,11 +416,40 @@ describe("ChatGPT ZIP attachment replay", () => {
     await expect(readdir(storage)).resolves.toEqual([]);
     const accepted = await importLoose(input);
     expect(accepted.entrypoint).toBe(paths[0]);
+    expect(accepted.nonUtf8Paths).toEqual([]);
     expect(accepted.receipts).toContainEqual({
       originalName: null,
       path: "section.tex",
       sha256: sha256Hex("test"),
     });
+  });
+
+  it.each([false, true])("replays staged encoding after chunk removal (existing digest receipt: %s)", async (existingReceipt) => {
+    const input = {
+      files: [{ file_id: "upload-id", file_name: "本文.tex" }],
+    };
+    const bytes = Buffer.from([0xe3, 0x81]);
+    if (existingReceipt) {
+      download(bytes);
+      await importLoose({ files: [{ ...firstFile, file_name: "本文.tex" }] });
+    }
+    const staged = vi.fn((_id: string, path: string) => writeFile(path, bytes));
+    const accepted = await attachments.importSourceAttachment(
+      identity,
+      input,
+      key,
+      staged,
+    );
+    expect(accepted).toMatchObject({
+      source: { status: "ready", paths: ["本文.tex"] },
+      entrypoint: "本文.tex",
+      nonUtf8Paths: ["本文.tex"],
+    });
+    staged.mockRejectedValue(new Error("Upload discarded"));
+    await expect(
+      attachments.importSourceAttachment(identity, input, key, staged),
+    ).resolves.toEqual(accepted);
+    expect(staged).toHaveBeenCalledTimes(1);
   });
 
   function importLoose(

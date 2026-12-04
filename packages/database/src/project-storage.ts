@@ -5,6 +5,7 @@ import {
   assertSourceWritable,
   jobRetainsDraftInputSql,
   jobRetainsSourceSql,
+  sourceExpirySql,
   sourceReferenceKindsSql,
   sourceReferenceSetsSql,
 } from "./source-lifecycle.js";
@@ -32,7 +33,7 @@ export class ProjectStorage {
     const references = this.db.raw
       .prepare(
         `WITH project_jobs AS (
-      SELECT j.id,j.source_id,j.status,j.lease_owner FROM jobs j
+      SELECT j.id,j.source_id,j.status,j.lease_owner,j.source_retention_hours FROM jobs j
       JOIN (
         SELECT id FROM jobs WHERE project_revision_id IN (
           SELECT id FROM project_revisions WHERE project_id=:projectId
@@ -65,7 +66,7 @@ export class ProjectStorage {
       UNION ALL
       SELECT s.id,s.size,'source',j.id,NULL
       FROM project_sources s JOIN jobs j ON j.source_id=s.id
-      WHERE j.user_id=s.owner_user_id AND ${userJobSql("j")} AND ${jobRetainsSourceSql("j")}
+      WHERE j.user_id=s.owner_user_id AND ${userJobSql("j")} AND j.status NOT IN ('deleted','expired')
       UNION ALL
       SELECT DISTINCT s.id,s.size,'draft_input',j.id,NULL
       FROM project_sources s JOIN job_draft_input_files f ON f.source_id=s.id
@@ -410,7 +411,7 @@ export class ProjectStorage {
          UNION SELECT j.id, j.lease_owner FROM job_draft_input_files f
          JOIN jobs j ON j.id=f.job_id WHERE f.source_id=:id AND ${jobRetainsDraftInputSql("j")}
        )
-       SELECT s.expires_at, s.deletion_status, ${sourceReferenceKindsSql("s")} AS referenceKinds,
+       SELECT ${sourceExpirySql("s")} AS expires_at, s.deletion_status, ${sourceReferenceKindsSql("s")} AS referenceKinds,
         EXISTS(SELECT 1 FROM retaining_jobs j WHERE j.lease_owner IS NOT NULL) AS worker,
         EXISTS(SELECT 1 FROM retaining_jobs j JOIN artifact_download_leases l ON l.job_id=j.id
           WHERE l.expires_at>:now) AS download

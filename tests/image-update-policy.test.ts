@@ -622,6 +622,42 @@ describe("Image Manager update policy", () => {
       : `/v2/${imagePath}/manifests/${mode === "daily" ? "latest" : "weekly-2026-W49"}`);
   });
 
+  it.each([false, true])("applies a language change on the active Monthly Base by digest (signed fix: %s)", async (signedFix) => {
+    const monthly = { mode: "monthly", value: "2026-12" };
+    const pinned = { mode: "digest", value: digest };
+    const { manager, fixture, published, pulls, saved } = await managerFixture({
+      current: active,
+      desired: {
+        ...policy.freshImageUpdatePolicy,
+        normalAutoUpdateMode: "monthly",
+        selector: { mode: "latest", value: null },
+        languages,
+      },
+    });
+    published.add("monthly-2026-12");
+    if (signedFix) fixture.advisoryResult = verification([{
+      ...advisory,
+      affected: { digests: [`sha256:${"8".repeat(64)}`] },
+    }]);
+    await manager.refresh();
+    expect(pulls).toEqual([digestRef]);
+
+    const changedLanguages = [...languages, "collection-langjapanese"];
+    await manager.apply({ selector: monthly, languages: changedLanguages });
+    expect(pulls).toEqual([digestRef]);
+    expect(saved().current).toMatchObject({
+      selector: pinned,
+      periodSelector: monthly,
+      baseDigest: digest,
+      languages: changedLanguages,
+    });
+    if (signedFix) expect(saved().current?.securityUpdate).toMatchObject({
+      fixedDigest: digest,
+      advisoryIds: [advisory.id],
+      cves: advisory.cves,
+    });
+  });
+
   it("keeps a midweek Latest installation when the Weekly snapshot is older", async () => {
     const { manager, fixture, published, pulls, validated, saved } =
       await managerFixture({

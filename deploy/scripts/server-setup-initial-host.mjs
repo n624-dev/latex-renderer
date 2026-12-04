@@ -1665,7 +1665,7 @@ export async function createInitialServerSetupHost(
       ...(current
         ? {
             current,
-            overrides: await readSetupRuntimeOverrides(current.runtime.limits),
+            overrides: await readSetupRuntimeOverrides(current),
           }
         : {}),
       unchanged,
@@ -1696,9 +1696,7 @@ export async function createInitialServerSetupHost(
         kind === "ingress"
           ? async (before) => {
               const current = importServerSetupReview(before.environment);
-              const overrides = await readSetupRuntimeOverrides(
-                current.runtime.limits,
-              );
+              const overrides = await readSetupRuntimeOverrides(current);
               if (
                 JSON.stringify(overrides) !== JSON.stringify(reviewed.overrides)
               )
@@ -1736,7 +1734,7 @@ export async function createInitialServerSetupHost(
           ? {}
           : {
               overrides: await readSetupRuntimeOverrides(
-                importServerSetupReview(contents).runtime.limits,
+                importServerSetupReview(contents),
               ),
               configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(([, key]) => key),
             }),

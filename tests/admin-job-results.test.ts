@@ -13,6 +13,7 @@ import {
 import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js";
+import { runAdminCli } from "../apps/admin-cli/src/index.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
@@ -60,6 +61,10 @@ describe("administrator Job results and Sources", () => {
     await check("post /jobs/source-refs", 201, { apiKeyId, sourceId });
     await check("get /jobs", 200);
     await check("get /jobs/render-targets", 200);
+    await expect(check("get /jobs/render-capabilities", 200)).resolves.toEqual({
+      engines: ["lualatex"],
+      engineVerification: "unknown",
+    });
     await check("get /jobs/{id}", 200, jobId);
     await check("post /jobs/{id}/access-ticket", 200, jobId);
     await check("get /jobs/{id}/artifacts/{path}", 404, jobId);
@@ -118,6 +123,205 @@ describe("administrator Job results and Sources", () => {
     await expect(
       check("post /jobs/{id}/retry-svg", 200, svgJobId),
     ).resolves.toEqual({ id: svgJobId, reused: true });
+  });
+
+  it("reports the same verified render capabilities to the browser and scoped Admin API keys", async () => {
+    const rendererVersion = `example/runtime@sha256:${"a".repeat(64)}`;
+    const fixture = await setup(undefined, rendererVersion);
+    const { app, environmentRoot, headers } = fixture;
+    const engineOutputs = [
+      { engine: "lualatex", pdf: true, svg: true, placement: true },
+      { engine: "xelatex", pdf: true, svg: false, placement: false },
+    ];
+    await mkdir(environmentRoot);
+    await writeFile(
+      join(environmentRoot, "engines.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        runtimeImage: rendererVersion,
+        engines: engineOutputs,
+      }),
+    );
+    const keys = new AdminApiKeysService(fixture);
+    const owner = {
+      type: "user",
+      id: "user_owner",
+      userId: "user_owner",
+      role: "owner",
+    } as const;
+    const read = keys.create(owner, "sa_web", {
+      name: "Job reader",
+      scopes: ["admin:jobs:read"],
+    });
+    const write = keys.create(owner, "sa_web", {
+      name: "Job operator",
+      scopes: ["admin:jobs:write"],
+    });
+    const path = "/admin/api/v1/jobs/render-capabilities";
+    const authorize = (apiKey: string) => ({
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    expect((await app.request(path, authorize(read.apiKey))).status).toBe(403);
+    const expected = {
+      engines: ["lualatex", "xelatex"],
+      engineVerification: "verified",
+      engineOutputs,
+    };
+    const web = await app.request("/app/api/v1/environment", { headers });
+    expect(web.status).toBe(200);
+    await expect(web.json()).resolves.toMatchObject(expected);
+    for (const options of [{ headers }, authorize(write.apiKey)]) {
+      const admin = await app.request(path, options);
+      await expect(
+        adminResponse("GET /jobs/render-capabilities", admin, 200),
+      ).resolves.toEqual(expected);
+    }
+  });
+
+  it("rejects fresh CLI renders for unavailable engines and replays accepted jobs after a Runtime change", async () => {
+    const origin = "https://latex.example.com";
+    const rendererVersion = `example/runtime@sha256:${"b".repeat(64)}`;
+    const reducedVersion = `example/runtime@sha256:${"c".repeat(64)}`;
+    const readFreeStorageBytes = () => 100_000_000;
+    const fixture = await setup(readFreeStorageBytes, rendererVersion);
+    const { database, environmentRoot, root, tickets } = fixture;
+    const credential = new AdminApiKeysService(fixture).create(
+      { type: "user", id: "user_owner", userId: "user_owner", role: "owner" },
+      "sa_web",
+      { name: "Job operator", scopes: ["admin:jobs:write"] },
+    );
+    const renderer = createRendererApp({
+      database,
+      tickets,
+      storageRoot: root,
+      minFreeStorageBytes: 1,
+      readFreeStorageBytes,
+      maxUploadBytes: 1_000_000,
+      artifactRetentionHours: 24,
+    });
+    const input = join(root, "input");
+    await mkdir(input);
+    await writeFile(join(input, "main.tex"), "Fixture input\n");
+    await mkdir(environmentRoot);
+    const inventory = (runtimeImage: string, engines: string[]) =>
+      writeFile(
+        join(environmentRoot, "engines.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          runtimeImage,
+          engines: engines.map((engine) => ({
+            engine,
+            pdf: true,
+            svg: false,
+            placement: false,
+          })),
+        }),
+      );
+    const available = ["lualatex", "pdflatex", "xelatex"];
+    const reducedAdmin = createAdminApp({
+      ...fixture.deps,
+      rendererVersion: reducedVersion,
+    });
+    let admin = reducedAdmin;
+    await inventory(reducedVersion, available);
+    const requests: string[] = [];
+    vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+    vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+    vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", credential.apiKey);
+    vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+    vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      requests.push(`${request.method} ${path}`);
+      return Promise.resolve(
+        path.startsWith("/admin/") ? admin.fetch(request) : renderer.fetch(request),
+      );
+    });
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const run = (...args: string[]) => {
+      stdout.mockClear();
+      stderr.mockClear();
+      return runAdminCli([
+        process.execPath,
+        "admin",
+        "--json",
+        "sources",
+        ...args,
+        "--yes",
+      ]);
+    };
+    const create = (engine: string, key: string) =>
+      run(
+        "create",
+        input,
+        "--key",
+        "key_web",
+        "--render",
+        "--engine",
+        engine,
+        "--idempotency-key",
+        key,
+      );
+    const counts = () =>
+      database.raw
+        .prepare(
+          "SELECT (SELECT COUNT(*) FROM sources) AS sources, (SELECT COUNT(*) FROM jobs) AS jobs",
+        )
+        .get();
+    const expectUnavailable = () => {
+      expect(stdout).not.toHaveBeenCalled();
+      expect(stderr.mock.calls.map(([line]) => String(line)).join("")).toContain(
+        '"code":"RENDER_ENGINE_UNAVAILABLE"',
+      );
+    };
+    try {
+      for (const engine of ["platex", "uplatex"]) {
+        expect(await create(engine, `unavailable-engine-${engine}`)).toBe(1);
+        expectUnavailable();
+      }
+      expect(counts()).toEqual({ sources: 0, jobs: 0 });
+      expect(
+        requests.some((request) => /^(PUT |POST .*\/render$)/.test(request)),
+      ).toBe(false);
+
+      admin = fixture.app;
+      await inventory(rendererVersion, [...available, "platex", "uplatex"]);
+      const acceptedKey = "accepted-before-runtime-change";
+      expect(await create("platex", acceptedKey)).toBe(0);
+      const receipt = String(stdout.mock.calls.at(-1)?.[0]);
+      const { sourceId, jobId } = JSON.parse(receipt) as {
+        sourceId: string;
+        jobId: string;
+      };
+      expect(database.jobs.get(jobId)?.engine).toBe("platex");
+      const sourceOnlyKey = "source-only-before-runtime-change";
+      expect(
+        await run("create", input, "--key", "key_web", "--idempotency-key", sourceOnlyKey),
+      ).toBe(0);
+
+      admin = reducedAdmin;
+      await inventory(reducedVersion, available);
+      expect(await create("platex", sourceOnlyKey)).toBe(1);
+      expectUnavailable();
+      for (const engine of ["platex", "uplatex"]) {
+        expect(
+          await run("render", sourceId, "--api-key-id", "key_web", "--engine", engine),
+        ).toBe(1);
+        expectUnavailable();
+      }
+      requests.length = 0;
+      expect(await create("platex", acceptedKey)).toBe(0);
+      expect(stdout.mock.calls.at(-1)?.[0]).toBe(receipt);
+      expect(requests.some((request) => request.startsWith("PUT "))).toBe(false);
+      expect(counts()).toEqual({ sources: 1, jobs: 1 });
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("matches the Admin Sources OpenAPI request, response, status and auth contracts", async () => {
@@ -948,6 +1152,7 @@ describe("administrator Job results and Sources", () => {
         body: JSON.stringify({
           apiKeyId: "key_web",
           entrypoint: "chapters/one.tex",
+          engine: "platex",
         }),
       },
     );
@@ -956,7 +1161,12 @@ describe("administrator Job results and Sources", () => {
     expect(fixture.database.jobs.get(rendered.jobId)).toMatchObject({
       source_id: reusable,
       entrypoint: "chapters/one.tex",
+      engine: "platex",
     });
+    const queued = fixture.database.auditLogs.list().find(
+      (row) => row.action === "render.queued" && row.target_id === rendered.jobId,
+    );
+    expect(queued?.metadata_json).toContain('"engine":"platex"');
     const reference = await fixture.app.request(
       `/admin/api/v1/sources/${reusable}/source-ref`,
       {
@@ -1104,7 +1314,10 @@ describe("shared Runtime inventory", () => {
   });
 });
 
-async function setup(readFreeStorageBytes?: () => number) {
+async function setup(
+  readFreeStorageBytes?: () => number,
+  rendererVersion = "test",
+) {
   const database = new RendererDatabase(":memory:");
   databases.push(database);
   database.migrate();
@@ -1146,7 +1359,7 @@ async function setup(readFreeStorageBytes?: () => number) {
       new Map([["v1", Buffer.alloc(32, 1)]]),
       "v1",
     ),
-    app = createAdminApp({
+    deps = {
       database,
       apiKeys,
       browserAuth: legacyTestBrowserAuth(database, access),
@@ -1156,7 +1369,7 @@ async function setup(readFreeStorageBytes?: () => number) {
       writeEnabled: true,
       storageRoot: root,
       environmentRoot,
-      rendererVersion: "test",
+      rendererVersion,
       maxOutputBytes: 1,
       maxQueueLength: 20,
       maxUserStorageBytes: 1_000_000,
@@ -1169,9 +1382,11 @@ async function setup(readFreeStorageBytes?: () => number) {
         tickets,
         rendererPublicUrl: "https://latex.example.com",
       },
-    });
+    } satisfies Parameters<typeof createAdminApp>[0],
+    app = createAdminApp(deps);
   return {
     database,
+    deps,
     root,
     environmentRoot,
     app,
@@ -1415,6 +1630,7 @@ function seedSource(
     timestamp,
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     dedupeEligible: true,
+    oneOffDownload: true,
   });
   database.raw
     .prepare(

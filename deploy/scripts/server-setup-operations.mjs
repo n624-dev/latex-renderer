@@ -131,7 +131,7 @@ export async function readSetupHost({ includeInventory = false } = {}) {
   return {
     current,
     ...(includeInventory ? { inventory: await readSettingsInventory(contents, gid) } : {}),
-    overrides: await readSetupRuntimeOverrides(current.runtime.limits),
+    overrides: await readSetupRuntimeOverrides(current),
     configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(
       ([, name]) => name,
     ),
@@ -201,7 +201,7 @@ async function reviewExisting(candidate, store) {
   const ready = ownerReady(candidate);
   return {
     current: old,
-    overrides: await readSetupRuntimeOverrides(old.runtime.limits),
+    overrides: await readSetupRuntimeOverrides(old),
     binding: {
       envelope: prepared.envelope,
       oidcSecret: await store.oidcSecret(),
@@ -461,7 +461,7 @@ async function reviewOwner(candidate, request, store) {
       secretBindingBefore !== secretBindingAfter);
   return {
     binding: { envelope, secretBefore, readiness, secretBindingBefore },
-    overrides: await readSetupRuntimeOverrides(old.runtime.limits),
+    overrides: await readSetupRuntimeOverrides(old),
     plan: {
       before,
       secretBefore,

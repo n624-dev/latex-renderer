@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { AppError, nowIso } from "@latex-renderer/shared";
+import { artifactAvailabilityCutoff, artifactHoursForJob } from "./artifact-availability.js";
 import type { RendererDatabase } from "./index.js";
 import {
   assertRenderAdmission,
@@ -85,6 +86,8 @@ export class SvgRetryOperations {
           );
         return { id: jobId, reused: true };
       }
+      if (this.db.artifacts.isFinalJob(jobId))
+        throw new AppError("FINAL_VERSION_PROTECTED", "Clear the final version before retrying this Job's SVG stage", 409);
       const checkpoint = this.db.outputStages.checkpoint(jobId);
       const activeRuntime = this.limits.runtimeImage;
       if (
@@ -108,7 +111,10 @@ export class SvgRetryOperations {
         Math.max(0, maxOutput - (row.output_size ?? 0)),
       );
       const timestamp = nowIso(),
-        cutoff = new Date(Date.now() - retention * 3600000).toISOString();
+        cutoff = artifactAvailabilityCutoff({
+          retentionHours: artifactHoursForJob(row, retention),
+          now: Date.parse(timestamp),
+        });
       if (
         !this.db.outputStages.requeueSvg(
           jobId,

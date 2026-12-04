@@ -11,6 +11,10 @@ stdout are terminals. With redirected streams, specify a subcommand.
 Most commands write one JSON value to stdout by default. Use `--json` for
 automation. It also selects JSON for `auth login` (`{"stored":true}`) and
 `system config` (effective limits with host defaults and Admin overrides).
+Use `system config preview <key> [value] --json` before setting a retention
+override. Omit the value to preview a reset. The count is zero because these
+overrides apply when new jobs are admitted. Use `set` or `reset` with
+`--reason` and `--yes` to make an audited change without restarting services.
 Without the flag those two commands retain their human-readable output.
 
 With `--json`, stderr emits JSON lines. An error line contains
@@ -53,6 +57,15 @@ if pruning failed. Always check the exit code before using stdout.
   preparation/upload have a 30-minute deadline. For `sources create` or
   `sources render`, pass and retain an explicit `--idempotency-key` to
   reconcile the same request after a lost response.
+- Use `jobs render-capabilities --json` with `admin:jobs:write` to discover
+  the current Runtime's `engines` and per-engine PDF and SVG support in
+  `engineOutputs`. `engineVerification: "unknown"` reports the LuaLaTeX
+  fallback with `engineOutputs` omitted. Choose the engine with `--engine` on
+  `sources render` or `sources create --render`. Omit it to use LuaLaTeX.
+  The interactive menu offers the engines reported by the verified Runtime.
+  A fresh render with an unavailable engine returns `RENDER_ENGINE_UNAVAILABLE`
+  before a Source is reserved or a Job is queued. Keep the engine and other
+  render options the same to replay an accepted request after a Runtime change.
 - `tex apply/rollback/revalidate/cleanup/refresh` and
   `update apply/rollback` submit once and poll the returned ID for up to
   90 minutes. Capture the ID from stderr and run `tex operation <id>` or

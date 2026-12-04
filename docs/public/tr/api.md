@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Siliniyor, silinmiş veya süresi dolmuş | Gerekirse yeni iş oluşturun |
 
 **Saklama ve devam eden indirmelerin korunması**
-Tamamlanmadan (bu bilgi olmayan eski işlerde son güncellemeden) itibaren `ARTIFACT_RETENTION_HOURS` (varsayılan 24 saat) geçince temizlenmeyi bekleyen dosyalar hâlâ bulunsa bile yeni indirme başlatılamaz. Bu kural web, API, işleyici ve Remote MCP için geçerlidir. Zamanında başlayan indirmeler, ZIP alımları ve MCP okumaları silinmeye karşı korumayı yalnızca veri aktarılırken yeniler. Koruma işlem bittiğinde veya bağlantı kesildiğinde bırakılır. Aktarım olağan dışı kesilirse son yenilemeden 5 dakika sonra sona erer. Yenileme başarısız olursa süresi dolmuş dosyalar yeniden açılmadan aktarım iptal edilir.
+Yeni işlerin çıktıları varsayılan olarak tek seferlik işlemlerde 7 gün, proje sürümlerinin işlenmesinde 30 gün sonra sona erer. Süre PDF'nin yayımlanmasıyla veya bu bilgi yoksa işin tamamlanması ya da son güncellemeyle başlar. Süre dolduğunda temizlenmeyi bekleyen dosyalar hâlâ bulunsa bile yeni indirme başlatılamaz. Bu kural web, API, işleyici ve Remote MCP için geçerlidir. Zamanında başlayan indirmeler, ZIP alımları ve MCP okumaları silinmeye karşı korumayı yalnızca veri aktarılırken yeniler. Koruma işlem bittiğinde veya bağlantı kesildiğinde bırakılır. Aktarım olağan dışı kesilirse son yenilemeden 5 dakika sonra sona erer. Yenileme başarısız olursa süresi dolmuş dosyalar yeniden açılmadan aktarım iptal edilir.
 
 ## Sık hatalar {#共通エラー}
 

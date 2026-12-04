@@ -163,6 +163,7 @@ export function createGateway(options: {
     dispatch,
     references,
     maxRequestBytes: limits.maxBodyBytes,
+    maxResponseBytes: limits.maxResponseBytes,
     maxSourceBytes: limits.maxSourceBytes,
     maxDownloadBytes: limits.maxDownloadBytes,
     transport: (id) => store.transport(id),

@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,14 +16,187 @@ const scripts = (path: string) =>
   (JSON.parse(read(path)) as { scripts: Record<string, string> }).scripts;
 
 function workflowStepRun(workflow: string, name: string): string {
-  const step = workflow.split(`      - name: ${name}\n`)[1];
-  const block = step?.match(/^ {8}run: \|\n((?: {10}.*\n)+)/)?.[1];
+  const step = workflow
+    .split(/^ {6}- /m)
+    .find((candidate) => candidate.startsWith(`name: ${name}\n`));
+  const block = step?.match(/^ {8}run: \|\n((?: {10}.*\n|\n)+)/m)?.[1];
   if (block === undefined) throw new Error(`Missing workflow step: ${name}`);
   return block
     .split("\n")
     .map((line) => line.slice(10))
     .join("\n");
 }
+
+describe("MCPB required check", () => {
+  const workflow = read(".github/workflows/mcpb.yml");
+
+  it("runs the gate on every PR, merge group, and main push", () => {
+    expect(workflow.split("\npermissions:")[0]).toBe(
+      "name: mcpb\n\non:\n  pull_request:\n  merge_group:\n    types: [checks_requested]\n  push:\n    branches: [main]\n",
+    );
+    expect(workflow).toContain(
+      "\n  mcpb-gate:\n    name: mcpb-gate\n    if: always()\n    needs: [path-check, clean-install]\n",
+    );
+    expect(workflow).toContain(
+      "PATH_RESULT: ${{ needs.path-check.result }}\n" +
+        "          REQUIRED: ${{ needs.path-check.outputs.required }}\n" +
+        "          INSTALL_RESULT: ${{ needs.clean-install.result }}",
+    );
+    expect(workflow).toContain(
+      "\n  clean-install:\n    needs: path-check\n" +
+        "    if: ${{ !cancelled() && (github.event_name == 'push' || " +
+        "(needs.path-check.result == 'success' && needs.path-check.outputs.required == 'true')) }}\n",
+    );
+    expect(workflow).toContain("required: ${{ steps.paths.outputs.required }}");
+    expect(workflow).toContain("github.event.pull_request.base.sha");
+    expect(workflow).toContain("github.event.pull_request.head.sha");
+    for (const action of workflow.matchAll(/^\s+- uses: (\S+)/gm)) {
+      expect(action[1]).toMatch(/^(?:\.\/|[^@]+@[a-f0-9]{40}$)/);
+    }
+  });
+
+  it
+    .skipIf(process.platform === "win32")
+    .each(["pull_request", "merge_group", "push"])(
+    "accepts only determinate passing job results on %s",
+    (event) => {
+      const script = workflowStepRun(workflow, "Verify MCPB results");
+      const results = [
+        "success",
+        "failure",
+        "cancelled",
+        "timed_out",
+        "skipped",
+        "unknown",
+        "",
+      ];
+      const combinations = results.flatMap((pathResult) =>
+        results.flatMap((installResult) =>
+          ["true", "false", "unknown", ""].map((required) => ({
+            pathResult,
+            installResult,
+            required,
+          })),
+        ),
+      );
+      const result = spawnSync(
+        "bash",
+        [
+          "-c",
+          `while IFS=: read -r PATH_RESULT INSTALL_RESULT REQUIRED; do
+            (
+              ${script}
+            ) >/dev/null
+            printf '%s\\n' "$?"
+          done`,
+        ],
+        {
+          encoding: "utf8",
+          env: { ...process.env, GITHUB_EVENT_NAME: event },
+          input:
+            combinations
+              .map(({ pathResult, installResult, required }) =>
+                [pathResult, installResult, required].join(":"),
+              )
+              .join("\n") + "\n",
+        },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const exitCodes = result.stdout.trim().split("\n");
+      expect(exitCodes).toHaveLength(combinations.length);
+      combinations.forEach((combination, index) => {
+        const { pathResult, installResult, required } = combination;
+        const passes =
+          pathResult === "success" &&
+          ((installResult === "success" &&
+            (required === "true" || required === "false")) ||
+            (event !== "push" &&
+              installResult === "skipped" &&
+              required === "false"));
+        expect(exitCodes[index], JSON.stringify(combination)).toBe(
+          passes ? "0" : "1",
+        );
+      });
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "uses the event commits and fails closed when a diff cannot be computed",
+    () => {
+      const script = workflowStepRun(workflow, "Check MCPB paths");
+      const root = mkdtempSync(join(tmpdir(), "ci-mcpb-paths-"));
+      const output = join(root, "output");
+      const gitEnv = {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+      };
+      const git = (...args: string[]) => {
+        const result = spawnSync("git", args, {
+          cwd: root,
+          encoding: "utf8",
+          env: gitEnv,
+        });
+        expect(result.status, result.stderr).toBe(0);
+        return result.stdout.trim();
+      };
+      const check = (base: string, head: string, event = "pull_request") => {
+        writeFileSync(output, "");
+        const result = spawnSync("bash", ["-c", script], {
+          cwd: root,
+          env: {
+            ...gitEnv,
+            BASE_SHA: base,
+            HEAD_SHA: head,
+            GITHUB_EVENT_NAME: event,
+            GITHUB_OUTPUT: output,
+          },
+        });
+        return [result.status, readFileSync(output, "utf8").trim()];
+      };
+      try {
+        git("init", "-b", "main");
+        git("config", "user.name", "CI fixture");
+        git("config", "user.email", "ci@example.com");
+        git("commit", "--allow-empty", "-m", "Common ancestor");
+        git("checkout", "-b", "pr");
+        mkdirSync(join(root, "client", "nested"), { recursive: true });
+        mkdirSync(join(root, "pnpm-lock.yaml"));
+        writeFileSync(
+          join(root, "client", "nested", "foo-mcpb.mjs"),
+          "fixture",
+        );
+        writeFileSync(join(root, "pnpm-lock.yaml", "fixture"), "fixture");
+        git("add", "client", "pnpm-lock.yaml");
+        git("commit", "-m", "Unrelated nested files");
+        const unrelated = git("rev-parse", "HEAD");
+        git("mv", "client/nested/foo-mcpb.mjs", "client/foo-mcpb.mjs");
+        git("commit", "-m", "Move into a covered path");
+        const related = git("rev-parse", "HEAD");
+        git("mv", "client/foo-mcpb.mjs", "foo.mjs");
+        git("commit", "-m", "Move out of a covered path");
+        const renamed = git("rev-parse", "HEAD");
+        git("checkout", "main");
+        writeFileSync(join(root, "package.json"), "{}");
+        git("add", "package.json");
+        git("commit", "-m", "Base-only change to a covered file");
+        const base = git("rev-parse", "HEAD");
+        expect(check(base, unrelated)).toEqual([0, "required=false"]);
+        expect(check(base, related)).toEqual([0, "required=true"]);
+        expect(check(related, renamed)).toEqual([0, "required=true"]);
+        expect(check("", renamed)).toEqual([1, ""]);
+        expect(check(base, "0".repeat(40))).toEqual([128, ""]);
+        expect(check("", "", "push")).toEqual([0, "required=true"]);
+
+        git("checkout", "--orphan", "unrelated");
+        git("commit", "--allow-empty", "-m", "No merge base");
+        expect(check(base, git("rev-parse", "HEAD"))).toEqual([1, ""]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+});
 
 describe("cache-free CI validation", () => {
   it("exercises metadata-only registry cleanup on both native Linux CI runners", () => {

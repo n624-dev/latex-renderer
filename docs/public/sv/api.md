@@ -191,7 +191,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Under borttagning, borttaget eller utgånget | Skapa ett nytt jobb vid behov |
 
 **Lagring och skydd för pågående hämtningar**
-När `ARTIFACT_RETENTION_HOURS` (normalt 24 timmar) gått sedan slutförandet eller, för gamla jobb utan sluttid, senaste uppdateringen, går det inte att påbörja en hämtning även om filer väntar på rensning. Det gäller webb, API, renderaren och Remote MCP. Hämtningar, återläsning av ZIP och MCP-läsningar som startats i tid förnyar ett skydd mot radering endast under dataöverföringen. Det släpps vid avslut eller frånkoppling. Vid onormalt avbrott går det ut 5 minuter efter senaste förnyelsen. Om förnyelsen misslyckas avbryts överföringen utan att utgångna filer återaktiveras.
+Resultat från nya jobb sparas som standard i 7 dagar för engångsrendering och 30 dagar för rendering av projektrevisioner. Tiden räknas från PDF-publiceringen eller från jobbets slut eller senaste uppdatering. Efter utgången går det inte att påbörja en hämtning även om filer väntar på rensning. Det gäller webb, API, renderaren och Remote MCP. Hämtningar, återläsning av ZIP och MCP-läsningar som startats i tid förnyar ett skydd mot radering endast under dataöverföringen. Det släpps vid avslut eller frånkoppling. Vid onormalt avbrott går det ut 5 minuter efter senaste förnyelsen. Om förnyelsen misslyckas avbryts överföringen utan att utgångna filer återaktiveras.
 
 ## Vanliga fel {#共通エラー}
 

@@ -312,7 +312,7 @@ export function sameServerSetupReview(
       operator: operatorSettingValues({
         ...inherited?.operator,
         ...review.operator,
-      }),
+      }, { preserveUnset: true }),
       backupSchedule:
         review.backupSchedule ?? inherited?.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
       backupPreflight: {

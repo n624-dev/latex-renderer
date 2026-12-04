@@ -1,8 +1,9 @@
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ApiKeyService } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import { retentionSettingDefinitions } from "../packages/server-setup-core/src/runtime-settings.mjs";
 import type {
   AdminActor,
   AdminDependencies,
@@ -235,6 +236,145 @@ describe("POST /system/config/reset", () => {
     expect(database.settings.value("max_queue_length", null)).toBe(100);
     expect(database.settings.value("maintenance_mode", null)).toBe("normal");
     expect(database.auditLogs.list()).toEqual([]);
+  });
+});
+
+it.each([
+  ["artifact_retention_hours", "RENDER_ARTIFACT_RETENTION_HOURS", 876000],
+  ["draft_preview_keep_generations", "DRAFT_PREVIEW_KEEP_GENERATIONS", 1000],
+  ["job_history_retention_days", "JOB_HISTORY_RETENTION_DAYS", 36500],
+] as const)("enforces the declared maximum for %s from the host environment", (key, environment, maximum) => {
+  expect(retentionSettingDefinitions({ [environment]: String(maximum) })[key]).toMatchObject({
+    fallback: maximum,
+    maximum,
+  });
+  expect(() => retentionSettingDefinitions({ [environment]: String(maximum + 1) }))
+    .toThrow(`${environment} must be an integer`);
+});
+
+it("previews and audits Admin retention changes and resets within host limits", async () => {
+  vi.stubEnv("ARTIFACT_RETENTION_HOURS", "72");
+  vi.stubEnv("SOURCE_RETENTION_HOURS", "120");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { app, database, createKey } = resetFixture();
+  const reader = createKey("owner", ["admin:system:read"]);
+  const actor = createKey("admin", ["admin:system:write"]);
+  const key = "source_retention_hours";
+  const call = (suffix: string, method = "GET", body?: object, credential = method === "GET" ? reader : actor) =>
+    app.request("/admin/api/v1/system/config" + suffix, {
+      method,
+      headers: { Authorization: `Bearer ${credential.token}`, "Content-Type": "application/json" },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  const preview = await call(`/preview?key=${key}&value=336`);
+  expect(preview.status).toBe(200);
+  await expect(preview.json()).resolves.toEqual({
+    key, currentValue: 120, proposedValue: 336, existingItemsChanged: 0, unit: "hours",
+    sharedSourceDeadlineMayExtend: true,
+  });
+  expect((await call(`/preview?key=${key}&value=336`, "GET", undefined, actor)).status).toBe(403);
+  expect((await call("", "PATCH", { key, value: 336, reason: "Read only" }, reader)).status).toBe(403);
+  expect((await call("/reset", "POST", { key, reason: "Read only" }, reader)).status).toBe(403);
+  expect(database.auditLogs.list()).toEqual([]);
+  for (const value of ["-1", "1e2", "876001"])
+    expect((await call(`/preview?key=${key}&value=${value}`)).status).toBe(400);
+  expect((await call("", "PATCH", { key, value: 336, reason: "  " })).status).toBe(400);
+  expect((await call("", "PATCH", {
+    key: "draft_preview_retention_hours", value: 73, reason: "Too long",
+  })).status).toBe(400);
+  expect((await call("", "PATCH", { key, value: 336, reason: "More time" })).status).toBe(200);
+  expect((await call("", "PATCH", {
+    key: "draft_preview_keep_generations", value: 0, reason: "Disable threshold",
+  })).status).toBe(200);
+  const resetPreview = await call(`/preview?key=${key}`);
+  await expect(resetPreview.json()).resolves.toMatchObject({
+    currentValue: 336, proposedValue: 120, existingItemsChanged: 0,
+    sharedSourceDeadlineMayExtend: true,
+  });
+  const reset = await call("/reset", "POST", { key, reason: "Restore host settings" });
+  expect(reset.status).toBe(200);
+  await expect(reset.json()).resolves.toMatchObject({ value: 120, source: "host" });
+  expect(database.settings.get(key)).toBeUndefined();
+  expect(database.auditLogs.list()).toHaveLength(3);
+  expect(database.auditLogs.list()).toContainEqual(expect.objectContaining({
+    actor_id: actor.id,
+    action: "system.config_updated",
+    target_id: key,
+    metadata_json: JSON.stringify({
+      oldValue: 120, newValue: 336, reason: "More time", existingItemsChanged: 0, restartRequired: false,
+    }),
+  }));
+  expect(database.auditLogs.list()).toContainEqual(expect.objectContaining({
+    actor_type: "admin_key",
+    actor_id: actor.id,
+    action: "system.config.reset",
+    target_id: key,
+    metadata_json: JSON.stringify({
+      oldValue: 336, newValue: 120, reason: "Restore host settings", existingItemsChanged: 0, restartRequired: false,
+    }),
+  }));
+});
+
+it.each([undefined, "24"])("caps Draft preview retention with ARTIFACT_RETENTION_HOURS=%s", async (cap) => {
+  vi.stubEnv("ARTIFACT_RETENTION_HOURS", cap);
+  vi.stubEnv("DRAFT_PREVIEW_RETENTION_HOURS", "48");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { app, database, createKey, timestamp } = resetFixture();
+  const actor = createKey("admin");
+  const headers = { Authorization: `Bearer ${actor.token}`, "Content-Type": "application/json" };
+  const path = "/admin/api/v1/system/config";
+  const key = "draft_preview_retention_hours";
+  const config = await app.request(path, { headers });
+  expect(config.status).toBe(200);
+  const { effective } = await config.json() as { effective: unknown[] };
+  expect(effective).toContainEqual(expect.objectContaining({ key, value: 24, maximum: 24 }));
+  expect((await app.request(`${path}/preview?key=${key}&value=72`, { headers })).status).toBe(400);
+  expect((await app.request(path, {
+    method: "PATCH", headers, body: JSON.stringify({ key, value: 72, reason: "Longer retention" }),
+  })).status).toBe(400);
+
+  // An override saved before the host cap was reduced is also bounded at admission.
+  database.settings.upsert(key, 72, actor.id, timestamp);
+  const principal = database.webPrincipals.ensure("user_admin");
+  database.jobs.insertDraftRender({
+    id: "draft", userId: "user_admin", serviceAccountId: principal.service_account_id,
+    apiKeyId: principal.api_key_id, rendererVersion: "test", manifestSha256: "a".repeat(64),
+    entrypoint: "main.tex", engine: "lualatex", timestamp, reservedOutputBytes: 0,
+  });
+  expect(database.jobs.get("draft")?.artifact_retention_hours).toBe(24);
+});
+
+it.each(["log", "preview"])("shows the configured and capped %s durations for set and reset", async (artifact) => {
+  vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "12");
+  vi.stubEnv("PROJECT_ARTIFACT_RETENTION_HOURS", "72");
+  vi.stubEnv(`${artifact.toUpperCase()}_RETENTION_HOURS`, "24");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { app, database, createKey, timestamp } = resetFixture();
+  const { token, id } = createKey("admin", ["admin:system:read"]);
+  database.settings.upsert("project_artifact_retention_hours", 36, id, timestamp);
+  const key = `${artifact}_retention_hours`;
+  const preview = async (suffix: string) => {
+    const response = await app.request(`/admin/api/v1/system/config/preview?key=${key}${suffix}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(response.status).toBe(200);
+    const result: unknown = await response.json();
+    return result;
+  };
+  await expect(preview("&value=48")).resolves.toMatchObject({
+    currentValue: 24, proposedValue: 48, existingItemsChanged: 0,
+    effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
+  });
+  database.settings.upsert(key, 48, id, timestamp);
+  await expect(preview("")).resolves.toMatchObject({
+    currentValue: 48, proposedValue: 24, existingItemsChanged: 0,
+    effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 36, proposed: 24 } },
   });
 });
 

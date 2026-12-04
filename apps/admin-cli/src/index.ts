@@ -23,8 +23,11 @@ import { Command, Option } from "commander";
 import { RendererClient } from "@latex-renderer/api-client";
 import { uploadProjectSource } from "@latex-renderer/client-core";
 import {
+  defaultRenderEngine,
+  renderEngineSchema,
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
+  type RenderEngine,
 } from "@latex-renderer/contracts";
 import {
   ADMIN_API_PREFIX,
@@ -356,6 +359,9 @@ jobs
   .description("List available render credentials and input limits")
   .action(async () => print(await request("GET", "/jobs/render-targets")));
 jobs
+  .command("render-capabilities")
+  .action(async () => print(await requestRenderCapabilities()));
+jobs
   .command("bulk-delete")
   .description("Delete a list of completed jobs")
   .argument("<ids...>")
@@ -501,6 +507,36 @@ for (const action of ["pause", "resume", "drain"] as const)
     .requiredOption("--yes")
     .action(async () => print(await request("POST", `/worker/${action}`, {})));
 
+function sourceEngineOption(): Option {
+  return new Option("--engine <engine>").choices(renderEngineSchema.options);
+}
+
+function requestRenderCapabilities(signal?: AbortSignal) {
+  return request("GET", "/jobs/render-capabilities", undefined, {}, signal);
+}
+
+export async function loadRenderEngines(
+  signal?: AbortSignal,
+): Promise<readonly RenderEngine[]> {
+  try {
+    const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    const capabilities = asRecord(
+      await requestRenderCapabilities(
+        signal ? AbortSignal.any([deadline, signal]) : deadline,
+      ),
+    );
+    const engines = renderEngineSchema
+      .array()
+      .min(1)
+      .safeParse(capabilities.engines);
+    if (capabilities.engineVerification === "verified" && engines.success)
+      return engines.data;
+  } catch {
+    signal?.throwIfAborted();
+  }
+  return [defaultRenderEngine];
+}
+
 const sources = program.command("sources");
 addReadCommands(sources, "/sources", ["--status <status>"]);
 sources
@@ -510,6 +546,7 @@ sources
   .requiredOption("--key <apiKeyId>", humanText("sourceOwnerKey"))
   .option("--render", humanText("renderSourceAfterRegistration"))
   .option("--entrypoint <path>")
+  .addOption(sourceEngineOption())
   .option("--svg")
   .option("--idempotency-key <key>")
   .requiredOption("--yes")
@@ -518,6 +555,12 @@ sources
       path: string,
       options: SourceRenderOptions & { key: string; render?: boolean },
     ) => {
+      if (options.engine !== undefined && !options.render)
+        throw new AppError(
+          "INVALID_OPTION",
+          "sources create requires --render when --engine is supplied",
+          400,
+        );
       const idempotencyKey = options.idempotencyKey ?? randomUUID();
       const base = adminBaseUrl();
       const renderer = new RendererClient(base.origin, "", {
@@ -536,7 +579,7 @@ sources
               await request(
                 "POST",
                 "/jobs/source-tickets",
-                { apiKeyId: options.key, size, sha256 },
+                { apiKeyId: options.key, size, sha256, engine: options.engine },
                 { "Idempotency-Key": key },
               ),
             );
@@ -593,6 +636,7 @@ sources
   .argument("<id>")
   .requiredOption("--api-key-id <id>")
   .option("--entrypoint <path>")
+  .addOption(sourceEngineOption())
   .option("--svg")
   .option("--idempotency-key <key>")
   .requiredOption("--yes")
@@ -636,6 +680,7 @@ type EffectiveSetting = {
   unit: string;
   minimum: number;
   maximum: number;
+  appliesToNewJobs?: true;
 };
 const configSourceLabels = {
   database: "adminOverride",
@@ -661,16 +706,77 @@ const systemConfig = system.command("config").action(async () => {
     });
     return;
   }
-  for (const entry of effective) {
+  for (const { appliesToNewJobs, ...entry } of effective) {
     const source = humanText(configSourceLabels[entry.source]);
     process.stdout.write(
       entry.key +
         "\n  " +
         humanText("runtimeSettingSummary", { ...entry, source }) +
+        (appliesToNewJobs ? "\n  " + humanText("retentionImpact", { count: 0 }) : "") +
         "\n",
     );
   }
 });
+function configInteger(raw: string): number {
+  const value = Number(raw);
+  if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value))
+    throw new AppError("INVALID_OPTION", humanText("configIntegerRequired"), 400);
+  return value;
+}
+
+systemConfig
+  .command("preview")
+  .description(humanText("previewRetentionChange"))
+  .argument("<key>")
+  .argument("[value]", humanText("previewRetentionReset"))
+  .action(async (key: string, raw?: string) => {
+    const result = await request("GET", withQuery("/system/config/preview", {
+      key, ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
+    }));
+    if (jsonOutput()) {
+      print(result);
+      return;
+    }
+    const {
+      currentValue, proposedValue, existingItemsChanged, unit,
+      effectiveHours, sharedSourceDeadlineMayExtend,
+    } = asRecord(result);
+    const oneOff = asRecord(asRecord(effectiveHours).oneOff);
+    const project = asRecord(asRecord(effectiveHours).project);
+    if (
+      typeof currentValue !== "number" ||
+      typeof proposedValue !== "number" ||
+      typeof existingItemsChanged !== "number" ||
+      typeof unit !== "string" ||
+      (effectiveHours !== undefined &&
+        [oneOff.current, oneOff.proposed, project.current, project.proposed]
+          .some((hours) => typeof hours !== "number"))
+    )
+      throw new AppError(
+        "INVALID_ADMIN_RESPONSE",
+        "The Admin API returned an invalid retention preview.",
+        502,
+      );
+    const displayUnit =
+      unit === "hours" ? "hour" : unit === "days" ? "day" : unit === "bytes" ? "byte" : undefined;
+    const number = new Intl.NumberFormat(terminalDisplayLocale(process.env), displayUnit === undefined ? undefined : {
+      style: "unit", unit: displayUnit, unitDisplay: "long",
+    });
+    const range = (current: number, proposed: number) =>
+      `${number.format(current)} → ${number.format(proposed)}`;
+    const lines = [
+      `${key} · ${effectiveHours ? humanText("retentionConfigured") + " · " : ""}${range(currentValue, proposedValue)}`,
+    ];
+    if (effectiveHours) {
+      lines.push(
+        `${humanText("retentionOneOffEffective")} · ${range(oneOff.current as number, oneOff.proposed as number)}`,
+        `${humanText("retentionProjectEffective")} · ${range(project.current as number, project.proposed as number)}`,
+      );
+    }
+    lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
+    if (sharedSourceDeadlineMayExtend === true) lines.push(humanText("retentionSharedSource"));
+    process.stdout.write(lines.join("\n") + "\n");
+  });
 systemConfig
   .command("set")
   .argument("<key>")
@@ -678,13 +784,7 @@ systemConfig
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
   .action(async (key: string, raw: string, options: { reason: string }) => {
-    const value = Number(raw);
-    if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value) || value < 1)
-      throw new AppError(
-        "INVALID_OPTION",
-        "The value must be a positive integer",
-        400,
-      );
+    const value = configInteger(raw);
     print(
       await request("PATCH", "/system/config", {
         key,
@@ -1106,7 +1206,7 @@ async function run(argv: string[], stdin: AdminStdin): Promise<void> {
     await program.parseAsync(argv);
     return;
   }
-  const invocation = await openAdminMenu(program);
+  const invocation = await openAdminMenu(program, loadRenderEngines);
   if (invocation === undefined) return;
   terminalSecret = invocation.secret;
   delete invocation.secret;
@@ -1265,6 +1365,7 @@ function issueApiKey(
 
 interface SourceRenderOptions {
   entrypoint?: string;
+  engine?: RenderEngine;
   svg?: boolean;
   idempotencyKey?: string;
 }
@@ -1279,6 +1380,7 @@ function renderAdminSource(
     {
       apiKeyId: options.apiKeyId,
       entrypoint: options.entrypoint,
+      engine: options.engine,
       outputs: options.svg ? ["pdf", "svg"] : ["pdf"],
     },
     { "Idempotency-Key": options.idempotencyKey ?? randomUUID() },

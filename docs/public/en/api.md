@@ -52,6 +52,8 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/source-tickets` | Read current ZIP limits with a rendering API key |
 | `POST` | `/api/v1/source-tickets` | Reserve a source or reuse an existing ZIP owned by the same user |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Upload and validate a source ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Download the original one-off Source ZIP |
+| `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Download one file as its original bytes using `path` |
 | `POST` | `/api/v1/render-tickets` | Create a job from a source, retry SVG extraction, or reserve a legacy single-job upload |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reissue a `jobTicket` for an owned job |
 | `POST` | `/api/v1/job-tickets/{jobId}/retry` | Queue a new Job using a finished Job’s retained Source and settings |
@@ -77,6 +79,8 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Read conditions, adoption, and optional revision change history |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Set or clear the adopted revision |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Read the owned Project's final version and retained outputs |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Set, replace, or clear the exact final Job. Clearing restores its original expiry. |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | List or record PDF reviews for the project |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Read project storage, owner-visible Source references, and account quota |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Set or clear explicit saved-revision protection |
@@ -91,6 +95,16 @@ Independently issued keys receive `404` for these operations, even when they bel
 > - **Maintenance restrictions**
 >   - `reject-new-jobs` permits viewing, renaming, and deleting projects, saving revisions, and preparing sources. New jobs are rejected.
 >   - `read-only` and `lockdown` reject project changes and all source reservations, uploads, revisions, and reference creation. Even reserved uploads check maintenance mode just before publication and cannot complete if the mode has changed to prohibit it.
+
+## Download a one-off Source {#単発sourceのダウンロード}
+
+Use a render API key with `render:read:own` and the Source ID from a Source reservation, Job status, or the `create_source` result (`source.id`) from a direct Remote MCP connection. An owned ready Source eligible for one-off download can be retrieved without a Job or after its Job fails, as long as the Source is still retained. Eligibility is recorded at creation. Sources created by Project edits or saves use the Project APIs.
+
+`create_source` reuses a downloadable match first. If the only match is a legacy Source of unknown origin, it stores a new downloadable copy when quota permits. If the copy would exceed the owner's storage quota, the tool returns the legacy Source and sets the optional `source.downloadUnavailableReason` field to `"legacy_origin"`. The returned ID still works for rendering. Both one-off download routes return `404 SOURCE_NOT_FOUND` for that ID.
+
+For a single file, URL-encode its full relative ZIP path as the `path` query value, including the original case and spelling. Both routes return attachments with a SHA-256 `Content-Digest`, a quoted hexadecimal SHA-256 `ETag`, and `X-Source-Download-Size` in bytes. The ZIP response is suitable for re-upload.
+
+`404` covers unknown or inaccessible Sources and missing files. `409 SOURCE_NOT_READY` means the upload has yet to complete. `410` distinguishes `SOURCE_EXPIRED`, `SOURCE_DELETED`, and `SOURCE_ARCHIVE_UNAVAILABLE` (storage missing or failed integrity verification). `429 SOURCE_DOWNLOAD_LIMIT` means the owner or service has reached its active download limit. Retry once a transfer finishes.
 
 ## Create a job {#ジョブ作成}
 
@@ -222,7 +236,7 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Being deleted, deleted, or expired | Create a new job if needed |
 
 **Retention and active downloads**
-Once `ARTIFACT_RETENTION_HOURS` (24 hours by default) has elapsed from completion, or from the last update for older jobs without a completion time, no new download can start even if files await cleanup. This applies to the web app, API, renderer, and Remote MCP. Downloads, ZIP retrievals, and MCP reads started before expiry automatically renew a deletion-prevention reservation only during transfer and release it on completion or disconnect. After abnormal termination the reservation expires 5 minutes after its last renewal. Failure to renew aborts the transfer. Expired artifacts cannot be revived.
+For new Jobs, artifacts expire by default after 7 days for one-off renders and 30 days for Project revision renders. Retention starts at PDF publication, falling back to completion or the last update for older Jobs. After expiry, no new download can start even if files await cleanup. This applies to the web app, API, renderer, and Remote MCP. Downloads, ZIP retrievals, and MCP reads started before expiry automatically renew a deletion-prevention reservation only during transfer and release it on completion or disconnect. After abnormal termination the reservation expires 5 minutes after its last renewal. Failure to renew aborts the transfer. Expired artifacts cannot be revived.
 
 ## Common errors {#共通エラー}
 

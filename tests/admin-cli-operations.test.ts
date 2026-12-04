@@ -266,6 +266,8 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
         "key_one",
         "--entrypoint",
         "main.tex",
+        "--engine",
+        "uplatex",
         "--svg",
         "--idempotency-key",
         "fixture-render-request",
@@ -441,6 +443,7 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
     expect(requests[8]?.body).toEqual({
       apiKeyId: "key_one",
       entrypoint: "main.tex",
+      engine: "uplatex",
       outputs: ["pdf", "svg"],
     });
     expect(requests[9]?.body).toEqual({ apiKeyId: "key_one" });
@@ -766,12 +769,35 @@ it("registers a ZIP or directory and renders through the existing Source route w
     await expect(create(folder, "--key", renderKey)).rejects.toThrow(
       /required option '--yes'/,
     );
+    const withoutRender = create(
+      folder,
+      "--key",
+      renderKey,
+      "--engine",
+      "xelatex",
+      "--yes",
+    );
+    await expect(withoutRender).rejects.toHaveProperty("stdout", "");
+    await expect(withoutRender).rejects.toThrow(/"code":"INVALID_OPTION"/);
+    const invalidEngine = create(
+      folder,
+      "--key",
+      renderKey,
+      "--render",
+      "--engine",
+      "latex",
+      "--yes",
+    );
+    await expect(invalidEngine).rejects.toHaveProperty("stdout", "");
+    await expect(invalidEngine).rejects.toThrow(/"code":"INVALID_ARGUMENTS"/);
     const flags = [
       "--key",
       renderKey,
       "--render",
       "--entrypoint",
       "reports/report.tex",
+      "--engine",
+      "xelatex",
       "--svg",
       "--idempotency-key",
       idempotencyKey,
@@ -812,7 +838,7 @@ it("registers a ZIP or directory and renders through the existing Source route w
     expect(reservations).toEqual([
       ...Array.from({ length: 2 }, () => ({
         ...identity,
-        body: { apiKeyId: renderKey, ...metadata },
+        body: { apiKeyId: renderKey, ...metadata, engine: "xelatex" },
       })),
       {
         ...identity,
@@ -826,6 +852,7 @@ it("registers a ZIP or directory and renders through the existing Source route w
         body: {
           apiKeyId: renderKey,
           entrypoint: "reports/report.tex",
+          engine: "xelatex",
           outputs: ["pdf", "svg"],
         },
       })),

@@ -7,6 +7,8 @@ import { acquireMutationLockForPath } from "./mutation-lock.mjs";
 
 const leaseName = /^lease-[a-f0-9-]{36}$/;
 const sourceId = /^source_[a-f0-9]{32}$/;
+const jobId = /^job_[a-f0-9]{32}$/;
+const backupId = /^(?:source|job)_[a-f0-9]{32}$/;
 
 async function tryLock(path) {
   try {
@@ -18,8 +20,13 @@ async function tryLock(path) {
 }
 
 export async function protectBackupSources(directory, snapshot) {
+  const { files: sources, release } = await protectBackupFiles(directory, snapshot, (rows) => rows.map(({ id }) => id));
+  return { sources, release };
+}
+
+export async function protectBackupFiles(directory, snapshot, fileIds) {
   // Standalone backup/cleanup fixtures do not have a managed host lifecycle.
-  if (!directory) return { sources: await snapshot(), release: async () => {} };
+  if (!directory) return { files: await snapshot(), release: async () => {} };
   const guard = join(directory, "snapshot.lock");
   let registration;
   const deadline = Date.now() + 30_000;
@@ -31,11 +38,11 @@ export async function protectBackupSources(directory, snapshot) {
     await delay(100);
   }
   try {
-    const sources = await snapshot();
-    const ids = sources.map((source) => source.id);
-    if (!ids.every((id) => sourceId.test(id)))
-      throw new Error("Backup snapshot contains an invalid Source ID");
-    if (ids.length === 0) return { sources, release: async () => {} };
+    const files = await snapshot();
+    const ids = [...new Set(fileIds(files))];
+    if (!ids.every((id) => backupId.test(id)))
+      throw new Error("Backup snapshot contains an invalid storage ID");
+    if (ids.length === 0) return { files, release: async () => {} };
 
     const path = join(directory, `lease-${randomUUID()}`);
     const handle = await open(path, "wx", 0o640);
@@ -48,7 +55,7 @@ export async function protectBackupSources(directory, snapshot) {
       }
       const lease = await acquireMutationLockForPath(path);
       return {
-        sources,
+        files,
         async release() {
           await lease.release();
           await rm(path, { force: true });
@@ -67,8 +74,16 @@ export function claimUnprotectedSources(directory, claim) {
   return withBackupSourceProtection(directory, (ids) => ids === null ? [] : claim([...ids]), true);
 }
 
+export function withBackupJobProtection(directory, use) {
+  return withBackupProtection(directory, (ids) => ids === null ? undefined : use([...ids].filter((id) => jobId.test(id))), true);
+}
+
+export function withBackupSourceProtection(directory, use, removeStale = false) {
+  return withBackupProtection(directory, (ids) => use(ids === null ? null : new Set([...ids].filter((id) => sourceId.test(id)))), removeStale);
+}
+
 // Read existing leases under the guard. Null means protection could not be observed.
-export async function withBackupSourceProtection(directory, use, removeStale = false) {
+async function withBackupProtection(directory, use, removeStale) {
   if (!directory) return use(new Set());
   const guard = join(directory, "snapshot.lock");
   const registration = await (removeStale ? tryLock(guard) : tryReadOnlyLock(guard))
@@ -111,7 +126,7 @@ export async function withBackupSourceProtection(directory, use, removeStale = f
         const ids = JSON.parse(await handle.readFile("utf8"));
         if (
           !Array.isArray(ids) ||
-          !ids.every((id) => typeof id === "string" && sourceId.test(id))
+          !ids.every((id) => typeof id === "string" && backupId.test(id))
         )
           throw new Error("Invalid active backup Source lease");
         for (const id of ids) protectedIds.add(id);

@@ -5,6 +5,7 @@ import type {
   RenderEngine,
 } from "@latex-renderer/contracts";
 import {
+  artifactHoursForJob,
   artifactRetentionExpiresAt,
   type JobRow,
   type RendererDatabase,
@@ -59,25 +60,29 @@ export function summarizeRenderJob(
   row: JobRow,
   retentionHours: number,
   publicOrigin: string,
+  now = Date.now(),
 ): RenderJobSummary {
   const stages = database.outputStages.publicState(row.id);
+  const pdfPublished = stages?.pdf.status === "succeeded" &&
+    stages.pdf.completedAt !== null;
   const authoringProfile = database.projects.authoringProfile(
     row.project_revision_id,
   );
-  const artifacts = database.artifacts.listDownloadable(row.id, {
-      retentionHours: retentionHours,
-    }),
+  const policy = { retentionHours, now };
+  const artifacts = database.artifacts.listDownloadable(row.id, policy),
     generatedPages = artifacts
       .filter((artifact) => artifact.type === "preview")
       .map((artifact) => previewPage(artifact.relative_path))
       .filter((page): page is number => page !== null)
       .sort((left, right) => left - right),
-    { document, recovery } = database.previews.resultMetadata(row.id, {
-      retentionHours: retentionHours,
-    }),
-    previewPages = document
-      ? Array.from({ length: document.page_count }, (_, index) => index + 1)
-      : generatedPages;
+    { document, recovery, previewExpired } = database.previews.resultMetadata(
+      row.id,
+      policy,
+    ),
+    previewPages =
+      document && !previewExpired
+        ? Array.from({ length: document.page_count }, (_, index) => index + 1)
+        : generatedPages;
   return {
     id: row.id,
     status: row.status,
@@ -94,7 +99,8 @@ export function summarizeRenderJob(
     startedAt: row.started_at,
     finishedAt: row.completed_at,
     retentionExpiresAt:
-      artifacts.length > 0 || row.completed_at !== null
+      !database.artifacts.isFinalJob(row.id) &&
+        (pdfPublished || artifacts.length > 0 || row.completed_at !== null)
         ? renderArtifactExpiry(database, row, retentionHours)
         : null,
     exitCode: row.exit_code,
@@ -131,13 +137,14 @@ export function renderArtifactExpiry(
   database: RendererDatabase,
   job: JobRow,
   retentionHours: number,
+  auxiliary?: "preview" | "log",
 ) {
   return artifactRetentionExpiresAt(
     database.outputStages.retentionStart(
       job.id,
       job.completed_at ?? job.updated_at,
     ),
-    retentionHours,
+    artifactHoursForJob(job, retentionHours, auxiliary),
   );
 }
 
@@ -359,6 +366,16 @@ export function artifactMimeType(type: string): string {
       svg_manifest: "application/json",
     }[type] ?? "application/octet-stream"
   );
+}
+
+export function webArtifactRoute(relativePath: string): string | null {
+  if (/^previews\/page-[0-9]{1,3}\.png$/.test(relativePath)) {
+    const page = previewPage(relativePath);
+    return page !== null && page >= 1 && page <= 100 ? relativePath : null;
+  }
+  if (/^(?:result\.pdf|compile\.log|errors\.json|dependencies\.json|svg\/(?:compile\.log|errors\.json|dependencies\.json|manifest\.json)|svg\/objects\/(?:math|tikz)-[0-9]{6}\.svg)$/.test(relativePath))
+    return `artifacts/${relativePath}`;
+  return null;
 }
 
 export function previewPage(relativePath: string): number | null {

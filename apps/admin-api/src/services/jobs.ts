@@ -1,9 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import { AppError, newId, nowIso } from "@latex-renderer/shared";
+import {
+  AppError,
+  effectiveResourceLimits,
+  newId,
+  nowIso,
+} from "@latex-renderer/shared";
 import {
   ProjectDraftOperations,
   SvgRetryOperations,
   sourceRequestExpiresAt,
+  sourceRetentionDeadline,
   registerReadyRender,
   registerReservedRender,
   registerWholeRenderRetry,
@@ -21,6 +27,10 @@ import {
 } from "@latex-renderer/contracts";
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
 import type { JobTicketAuthScope } from "@latex-renderer/ticket";
+import {
+  RendererEnvironment,
+  inlineArtifactLimit,
+} from "@latex-renderer/renderer-core";
 import type { AdminDependencies, AppActor } from "../types.js";
 import { artifactContentType, retentionExpiresAt } from "./artifacts.js";
 
@@ -35,6 +45,62 @@ const RETAINED = new Set([
 
 export class AdminJobsService {
   constructor(private readonly deps: AdminDependencies) {}
+
+  async renderCapabilities() {
+    const environment = new RendererEnvironment(
+      this.deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
+      this.deps.rendererVersion,
+      effectiveResourceLimits(this.deps),
+      inlineArtifactLimit(this.deps.maxOutputBytes),
+    );
+    const { engines, engineVerification, engineOutputs } =
+      await environment.verifiedCapabilities();
+    return { engines, engineVerification, engineOutputs };
+  }
+
+  private async requireAvailableEngine(engine: RenderEngine | undefined) {
+    if (engine === undefined || engine === defaultRenderEngine) return;
+    const capabilities = await this.renderCapabilities();
+    if (
+      capabilities.engineVerification === "verified" &&
+      !capabilities.engines.includes(engine)
+    )
+      throw new AppError(
+        "RENDER_ENGINE_UNAVAILABLE",
+        "The selected TeX engine is unavailable in the current Runtime",
+        409,
+      );
+  }
+
+  private async requireAvailableSourceEngine(
+    actor: AppActor,
+    keyHash: string,
+    input: { apiKeyId: string; engine?: RenderEngine | undefined },
+    sourceId?: string,
+  ) {
+    const { engine, apiKeyId } = input;
+    if (engine === undefined || engine === defaultRenderEngine) return;
+    if (sourceId !== undefined) {
+      const render = this.deps.database.security.idempotency(
+        actor.type,
+        actor.id,
+        "admin.render.create",
+        keyHash,
+        nowIso(),
+      );
+      const job = render?.resource_id
+        ? this.deps.database.jobs.get(render.resource_id)
+        : undefined;
+      // The Job endpoint still checks the complete render request hash.
+      if (
+        job?.source_id === sourceId &&
+        job.api_key_id === apiKeyId &&
+        job.engine === engine
+      )
+        return;
+    }
+    await this.requireAvailableEngine(engine);
+  }
   async createDraftPreview(
     actor: AppActor,
     projectId: string,
@@ -85,17 +151,18 @@ export class AdminJobsService {
     if (row === undefined)
       throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
     const stages = this.deps.database.outputStages.publicState(id);
+    const final = this.deps.database.artifacts.isFinalJob(id);
     const terminalAt = this.deps.database.outputStages.retentionStart(
         id,
         row.completed_at ?? row.updated_at,
       ),
       retention =
         RETAINED.has(row.status) || stages?.pdf.status === "succeeded"
-          ? retentionExpiresAt(this.deps, terminalAt)
+          ? retentionExpiresAt(this.deps, row, terminalAt)
           : null,
       available =
-        retention !== null &&
-        Date.parse(retention) > Date.now() &&
+        (final || (retention !== null && Date.parse(retention) > Date.now())) &&
+        row.deletion_status === "retained" &&
         !["expired", "deleting", "deleted"].includes(row.status),
       artifacts = available
         ? this.deps.database.artifacts.listDownloadable(id, {
@@ -123,7 +190,7 @@ export class AdminJobsService {
             : null,
       };
     };
-    const { document: previewDocument, recovery } =
+    const { document: previewDocument, recovery, previewExpired } =
       this.deps.database.previews.resultMetadata(id, {
         retentionHours: this.deps.artifactRetentionHours ?? 24,
       });
@@ -151,7 +218,7 @@ export class AdminJobsService {
               Date.parse(row.completed_at) - Date.parse(row.started_at),
             )
           : null,
-      retention_expires_at: retention,
+      retention_expires_at: final ? null : retention,
       artifacts_available: available,
       exit_code: row.exit_code,
       error_code: row.error_code,
@@ -166,7 +233,7 @@ export class AdminJobsService {
       previews: artifacts
         .filter((artifact) => artifact.type === "preview")
         .map(item),
-      ...(previewDocument
+      ...(previewDocument && !previewExpired
         ? { preview_page_count: previewDocument.page_count }
         : {}),
       ...(recovery && {
@@ -307,6 +374,7 @@ export class AdminJobsService {
         value: await this.issueExisting(existing.resource_id),
       };
     }
+    await this.requireAvailableEngine(selectedEngine);
     const identity = this.deps.database.apiKeys.renderIdentity(
       input.apiKeyId,
       timestamp,
@@ -392,7 +460,12 @@ export class AdminJobsService {
 
   async createSource(
     actor: AppActor,
-    input: { apiKeyId: string; size: number; sha256: string },
+    input: {
+      apiKeyId: string;
+      size: number;
+      sha256: string;
+      engine?: RenderEngine | undefined;
+    },
     idempotencyKey: string,
   ) {
     assertSourceWritable(this.deps.database);
@@ -412,9 +485,13 @@ export class AdminJobsService {
         "Selected render target is unavailable",
         409,
       );
+    // The engine is a render precondition. The Source reservation keeps its
+    // original content identity so requests accepted by older releases replay.
+    const { engine, ...sourceInput } = input;
+    const renderPrecondition = { apiKeyId: sourceInput.apiKeyId, engine };
     const keyHash = createHash("sha256").update(idempotencyKey).digest("hex"),
       requestHash = createHash("sha256")
-        .update(JSON.stringify(input))
+        .update(JSON.stringify(sourceInput))
         .digest("hex"),
       existing = this.deps.database.security.idempotency(
         actor.type,
@@ -436,6 +513,12 @@ export class AdminJobsService {
           "Original request is incomplete",
           409,
         );
+      await this.requireAvailableSourceEngine(
+        actor,
+        keyHash,
+        renderPrecondition,
+        existing.resource_id,
+      );
       return {
         status: 200 as const,
         value: await this.issueExistingSource(identity, existing.resource_id),
@@ -446,6 +529,13 @@ export class AdminJobsService {
       input.sha256,
       input.size,
       nowIso(),
+      { oneOffDownload: true },
+    );
+    await this.requireAvailableSourceEngine(
+      actor,
+      keyHash,
+      renderPrecondition,
+      ready?.id,
     );
     if (ready !== undefined) {
       try {
@@ -496,7 +586,7 @@ export class AdminJobsService {
         value: {
           sourceId: ready.id,
           uploadRequired: false,
-          expiresAt: ready.expires_at,
+          expiresAt: sourceRetentionDeadline(ready),
         },
       };
     }
@@ -656,6 +746,7 @@ export class AdminJobsService {
         value: await this.issueExistingSourceJob(existing.resource_id),
       };
     }
+    await this.requireAvailableEngine(input.engine);
     requireReadyRenderSource(this.deps.database, {
       sourceId: input.sourceId,
       userId: identity.user_id,
@@ -1030,7 +1121,7 @@ export class AdminJobsService {
     if (source === undefined)
       throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
     if (
-      source.expires_at <= nowIso() &&
+      sourceRetentionDeadline(source) <= nowIso() &&
       this.deps.database.sources.getOwnedReady(
         sourceId,
         identity.user_id,
@@ -1043,7 +1134,9 @@ export class AdminJobsService {
         410,
       );
     if (source.status === "ready")
-      return { sourceId, uploadRequired: false, expiresAt: source.expires_at };
+      return {
+        sourceId, uploadRequired: false, expiresAt: sourceRetentionDeadline(source),
+      };
     if (source.status !== "reserved")
       throw new AppError(
         "IDEMPOTENCY_IN_PROGRESS",
@@ -1218,12 +1311,20 @@ export class AdminJobsService {
   }
 
   private assertJobAccessAvailable(row: JobRow): void {
-    if (["deleted", "deleting", "expired"].includes(row.status))
+    if (
+      row.deletion_status !== "retained" ||
+      ["deleted", "deleting", "expired"].includes(row.status)
+    )
       throw new AppError("JOB_UNAVAILABLE", "Job is no longer available", 410);
     if (
       RETAINED.has(row.status) &&
+      !this.deps.database.artifacts.isFinalJob(row.id) &&
       Date.parse(
-        retentionExpiresAt(this.deps, row.completed_at ?? row.updated_at),
+        retentionExpiresAt(
+          this.deps,
+          row,
+          this.deps.database.outputStages.retentionStart(row.id, row.completed_at ?? row.updated_at),
+        ),
       ) <= Date.now()
     )
       throw new AppError(

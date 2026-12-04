@@ -209,7 +209,7 @@ export function patchServerSetupReview(
           : "A setting is outside this setup scope",
       );
     if (value === null && Object.hasOwn(definition, "default")) {
-      values[name] = definition.default;
+      values[name] = definition.allowUnset ? null : definition.default;
       continue;
     }
     if (
@@ -413,7 +413,9 @@ export function setupSettingsView(
       host,
       override,
       effective: name === "operator.draftPreviewRetentionHours"
-        ? Math.min(host ?? Infinity, values["operator.artifactRetentionHours"])
+        ? Math.min(override ?? host ?? Infinity, values["operator.artifactRetentionHours"])
+        : schema.inherits && readPath(review, name) == null
+          ? override ?? review.operator?.artifactRetentionHours ?? host
         : override ?? host ?? fallback,
       ...(schema.environment
         ? {
@@ -428,25 +430,28 @@ export function setupSettingsView(
 export function setupSettingsDiff(base, candidate, overrides = {}) {
   const previous = base ? setupSettingsValues(base) : {};
   const draftRetention = "operator.draftPreviewRetentionHours";
-  const previousDraftEffective = Math.min(
-    previous[draftRetention] ?? Infinity, previous["operator.artifactRetentionHours"],
-  );
-  return setupSettingsView(
-    {
-      ...candidate,
-      operator: { ...base?.operator, ...candidate.operator },
-      backupSchedule: candidate.backupSchedule ?? base?.backupSchedule,
-      backupPreflight: {
-        ...base?.backupPreflight,
-        ...candidate.backupPreflight,
-      },
+  const artifactRetention = "operator.artifactRetentionHours";
+  const previousDraftHost = Math.min(previous[draftRetention] ?? Infinity, previous[artifactRetention]);
+  const mergedCandidate = {
+    ...candidate,
+    operator: { ...base?.operator, ...candidate.operator },
+    backupSchedule: candidate.backupSchedule ?? base?.backupSchedule,
+    backupPreflight: {
+      ...base?.backupPreflight,
+      ...candidate.backupPreflight,
     },
-    overrides,
-  )
+  };
+  const proposed = setupSettingsValues(mergedCandidate);
+  const draftHost = Math.min(proposed[draftRetention] ?? Infinity, proposed[artifactRetention]);
+  return setupSettingsView(mergedCandidate, overrides)
     .filter(
       (item) =>
         JSON.stringify(previous[item.name] ?? null) !==
-        JSON.stringify(item.host) || (base && item.name === draftRetention && previousDraftEffective !== item.effective),
+        JSON.stringify(item.host) || (base && (
+          item.name === draftRetention && previousDraftHost !== draftHost ||
+          item.allowUnset && (readPath(base, item.name) ?? null) !==
+            (readPath(mergedCandidate, item.name) ?? null)
+        )),
     )
     .map(({ name, host, effective, override }) => ({
       name,
@@ -455,7 +460,7 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
       effective,
       shadowed: override !== null,
       ...(base && (
-        name === draftRetention ? effective < previousDraftEffective :
+        name === draftRetention ? draftHost < previousDraftHost :
         /^operator\.(artifactRetentionHours|(?:jobHistory|sourceHistory|auditLog)RetentionDays)$/.test(name)
           ? host < previous[name] :
         /^operator\.draftPreview(?:KeepGenerations|MaxRetainedBytesPerProject)$/.test(name) &&

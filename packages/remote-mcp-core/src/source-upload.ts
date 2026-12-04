@@ -16,6 +16,7 @@ import { basename, dirname, join } from "node:path";
 import {
   assertSourceWritable,
   registerReservedSourceBatch,
+  sourceRetentionDeadline,
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
@@ -83,14 +84,16 @@ export class RemoteSourceUploads {
     this.validateUpload({ expectedBytes, sha256 });
     const existing = nativeAttachment
       ? undefined
-      : this.database.sources.findReady(identity.userId, sha256, expectedBytes, nowIso());
+      : this.database.sources.findReady(
+          identity.userId, sha256, expectedBytes, nowIso(), { oneOffDownload: true },
+        );
     if (existing !== undefined)
       return {
         uploadId: existing.id,
         sourceId: existing.id,
         expectedBytes,
         receivedBytes: expectedBytes,
-        expiresAt: existing.expires_at,
+        expiresAt: sourceRetentionDeadline(existing),
         maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
       };
     const [upload] = await this.reserveUploads(
@@ -293,7 +296,7 @@ export class RemoteSourceUploads {
         ? "ready"
         : source.status !== "deleted" &&
             source.status !== "deleting" &&
-            source.expires_at <= now
+            sourceRetentionDeadline(source) <= now
           ? "expired"
           : source.status;
     return {
@@ -715,7 +718,7 @@ function uploadProgress(
     sourceId: source.id,
     expectedBytes: source.size,
     receivedBytes,
-    expiresAt: source.expires_at,
+    expiresAt: sourceRetentionDeadline(source),
     maxChunkBytes: SOURCE_UPLOAD_CHUNK_MAX_BYTES,
   };
 }

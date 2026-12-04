@@ -291,7 +291,33 @@ describe("effective setup environment inventory", () => {
     ).toThrow(/Invalid/);
   });
 
-  it("removes the optional Draft override without restarting services and preserves older reviews", () => {
+  it("shows inherited render retention and supports independent reset", () => {
+    const current = importServerSetupReview(before);
+    const candidate = patchServerSetupReview(current, {
+      "operator.renderArtifactRetentionHours": 168,
+      "operator.projectArtifactRetentionHours": 720,
+      "operator.sourceRetentionHours": 336,
+    }, "existing");
+    const { after } = serverSetupChangeReview(before, candidate);
+    expect(parseEnv(after)).toMatchObject({
+      ARTIFACT_RETENTION_HOURS: "72", RENDER_ARTIFACT_RETENTION_HOURS: "168",
+      PROJECT_ARTIFACT_RETENTION_HOURS: "720", SOURCE_RETENTION_HOURS: "336",
+    });
+    const reset = patchServerSetupReview(importServerSetupReview(after), {
+      "operator.sourceRetentionHours": null,
+    }, "existing");
+    const resetEnv = serverSetupChangeReview(after, reset).after;
+    expect(parseEnv(resetEnv)).not.toHaveProperty("SOURCE_RETENTION_HOURS");
+    const inventory = setupEnvironmentInventory(importServerSetupReview(resetEnv), {
+      configuredEnvironment: Object.keys(parseEnv(resetEnv)),
+    });
+    expect(inventory).toEqual(expect.arrayContaining([
+      expect.objectContaining({ environment: "SOURCE_RETENTION_HOURS", default: 168, effective: 72, source: "ARTIFACT_RETENTION_HOURS" }),
+      expect.objectContaining({ environment: "PROJECT_ARTIFACT_RETENTION_HOURS", effective: 720, source: "renderer.env" }),
+    ]));
+  });
+
+  it("restarts admission services when removing the host Draft override and preserves older reviews", () => {
     const contents = before + "DRAFT_PREVIEW_RETENTION_HOURS=12\n";
     const current = importServerSetupReview(contents);
     const { operator, ...older } = current;
@@ -312,7 +338,13 @@ describe("effective setup environment inventory", () => {
     expect(
       serverSetupEnvironmentFile("ingress", contents, candidate, 1001),
     ).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
-    expect(serverSetupChangeUnits(contents, after)).toEqual([]);
+    expect(serverSetupChangeUnits(contents, after)).toEqual([
+      "latex-renderer-api.service",
+      "latex-renderer-admin-api.service",
+      "latex-renderer-remote-mcp.service",
+      "latex-renderer-standalone-gateway.service",
+      "latex-renderer-internal-api.service",
+    ]);
     expect(serverSetupChangeReview(after, candidate).unchanged).toBe(true);
   });
 

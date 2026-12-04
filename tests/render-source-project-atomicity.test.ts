@@ -27,7 +27,7 @@ describe("Render Source and Project atomicity", () => {
   });
 
   it.each(["deleted", "expired"])(
-    "does not retain input for a %s Job",
+    "releases the active reference for a %s Job while preserving the Source deadline",
     (status) => {
       const fixture = setup(),
         { database, sourceId, now } = fixture;
@@ -40,7 +40,9 @@ describe("Render Source and Project atomicity", () => {
         .run(now, sourceId);
       expect(database.sources.isRetained(sourceId)).toBe(false);
       expect(database.sources.blockingReferenceCount(sourceId)).toBe(0);
-      expect(database.sources.getReady(sourceId, now)).toBeUndefined();
+      expect(database.sources.getReady(sourceId, now)).toBeDefined();
+      const after = new Date(Date.parse(now) + 7 * 86_400_000).toISOString();
+      expect(database.sources.getReady(sourceId, after)).toBeUndefined();
       expect(database.sources.markDeleting(sourceId, now)).toBe(1);
     },
   );
@@ -82,6 +84,7 @@ describe("Render Source and Project atomicity", () => {
         database.raw
           .prepare("UPDATE jobs SET user_id='other_user' WHERE id=?")
           .run(fixture.jobId);
+        database.raw.prepare("UPDATE sources SET render_retained_until=NULL WHERE id=?").run(sourceId);
       } else {
         database.projects.insert({
           id: "other_project",
@@ -164,7 +167,9 @@ describe("Render Source and Project atomicity", () => {
     database.raw
       .prepare("UPDATE jobs SET status='deleted' WHERE id=?")
       .run(fixture.jobId);
-    expect(database.sources.getReady(sourceId, now)).toBeUndefined();
+    expect(database.sources.getReady(sourceId, now)).toBeDefined();
+    const after = new Date(Date.parse(now) + 7 * 86_400_000).toISOString();
+    expect(database.sources.getReady(sourceId, after)).toBeUndefined();
   });
 
   it("refuses a queued Job after the Source leaves ready state", () => {
@@ -185,6 +190,25 @@ describe("Render Source and Project atomicity", () => {
     expect(fixture.database.sources.get(fixture.sourceId)?.status).toBe(
       "ready",
     );
+  });
+
+  it("starts a reserved Job's Source clock at upload and protects in-flight use past expiry", () => {
+    const { database, jobId, sourceId, userId, now } = setup();
+    const uploadAt = new Date(Date.parse(now) + 60_000).toISOString();
+    const expiry = new Date(Date.parse(uploadAt) + 7 * 86_400_000).toISOString();
+    database.jobs.insertReserved({
+      id: jobId, userId, sourceId, serviceAccountId: "sa_atomic", apiKeyId: "key_atomic",
+      rendererVersion: "renderer:test", sourceSize: 10, sourceSha256: "a".repeat(64),
+      timestamp: now, reservedOutputBytes: 0,
+    });
+    database.raw.prepare("UPDATE sources SET expires_at=? WHERE id=?").run(uploadAt, sourceId);
+    expect(database.sources.get(sourceId)?.render_retained_until).toBeNull();
+    database.transitionJob(jobId, ["reserved"], "uploading");
+    database.transitionJob(jobId, ["uploading"], "queued", { queued_at: uploadAt });
+    expect(database.sources.get(sourceId)?.render_retained_until).toBe(expiry);
+    expect(database.sources.getOwnedReady(sourceId, userId, expiry)).toBeUndefined();
+    expect(database.sources.getReadyForRender(sourceId, expiry)?.id).toBe(sourceId);
+    expect(database.sources.markDeleting(sourceId, expiry)).toBe(0);
   });
 
   it("never reassigns an existing Job to a different Project revision", () => {

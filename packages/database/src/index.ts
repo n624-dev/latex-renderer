@@ -22,6 +22,7 @@ export {
   jobTicketCredential,
 } from "./job-credentials.js";
 export * from "./runtime-settings.js";
+export { draftRetentionPolicyRevisionKey } from "./repositories/settings.js";
 export {
   assertMinimumFreeStorage,
   assertRenderAdmission,
@@ -51,7 +52,10 @@ export * from "./operation-requests.js";
 export { draftRequestOperation } from "./repositories/security.js";
 export { ProjectOperations, type ProjectActor } from "./project-operations.js";
 export { ProjectDraftOperations, type DraftUpdate } from "./project-drafts.js";
-export type { DraftWorkCacheIdentity } from "./repositories/drafts.js";
+export {
+  DRAFT_WORK_CACHE_VERSION,
+  type DraftWorkCacheIdentity,
+} from "./repositories/drafts.js";
 export {
   SvgRetryOperations,
   type SvgRetryActor,
@@ -59,16 +63,22 @@ export {
 } from "./svg-retry-operations.js";
 export {
   sourceRequestExpiresAt,
+  sourceRetentionDeadline,
   assertSourceWritable,
   createSourceReference,
   registerReservedSource,
   registerReservedSourceBatch,
 } from "./source-lifecycle.js";
-export { artifactRetentionExpiresAt } from "./artifact-availability.js";
+export {
+  artifactHoursForJob,
+  artifactRetentionExpiresAt,
+  legacyArtifactRetentionHours,
+} from "./artifact-availability.js";
 export { waitForPreview } from "./preview-wait.js";
 export {
   bindArtifactDownloadLeases,
   protectArtifactDownloadLeases,
+  protectDownloadLeases,
   ARTIFACT_DOWNLOAD_LEASE_MS,
 } from "./artifact-download-lease.js";
 import {

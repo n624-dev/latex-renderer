@@ -200,6 +200,7 @@ export class OutputStagesRepository {
         `UPDATE jobs SET status='queued',render_status=NULL,queued_at=?,updated_at=?,
       completed_at=NULL,error_code=NULL,error_message=NULL,exit_code=NULL,cancel_requested_at=NULL,reserved_output_bytes=?
       WHERE id=? AND user_id=? AND status IN ('failed','timeout','canceled') AND lease_owner IS NULL
+      AND deletion_status='retained'
       AND EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=jobs.id AND p.pdf_status='succeeded'
         AND p.source_sha256=jobs.source_sha256 AND p.entrypoint=jobs.entrypoint
         AND p.source_id IS jobs.source_id AND p.project_revision_id IS jobs.project_revision_id

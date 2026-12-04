@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
+import { loadRenderEngines, program } from "../apps/admin-cli/src/index.js";
 import { chooseAdminInvocation } from "../apps/admin-cli/src/menu.js";
 
 type MenuCommand = Parameters<typeof chooseAdminInvocation>[0];
@@ -13,13 +14,84 @@ const { Command } = requireAdmin("commander") as {
 function terminal(answers: string[]) {
   return {
     write: vi.fn(),
-    ask: vi.fn(() => {
+    ask: vi.fn<(prompt: string, secret?: boolean) => Promise<string>>(() => {
       const value = answers.shift();
       if (value === undefined) throw new Error("Unexpected terminal prompt");
       return Promise.resolve(value);
     }),
   };
 }
+
+it("offers only the verified Runtime engines and rejects unlisted menu choices", async () => {
+  const sources = program.commands.find(
+    (command) => command.name() === "sources",
+  );
+  if (!sources) throw new Error("Missing sources command");
+  const render = sources.commands.find((command) => command.name() === "render");
+  if (!render) throw new Error("Missing render command");
+  const io = terminal([
+    String(program.commands.indexOf(sources) + 1),
+    String(sources.commands.indexOf(render) + 1),
+    "source_fixture",
+    "y",
+    "key_fixture",
+    "",
+    "platex",
+    "uplatex",
+    "xelatex",
+    "n",
+    "",
+    "y",
+  ]);
+  const origin = "https://menu.example.test";
+  const fetch = vi.fn<typeof globalThis.fetch>(() =>
+    Promise.resolve(
+      Response.json({
+        engineVerification: "verified",
+        engines: ["lualatex", "pdflatex", "xelatex"],
+      }),
+    ),
+  );
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", "fixture-key");
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const invocation = await chooseAdminInvocation(
+      program,
+      io,
+      false,
+      loadRenderEngines,
+    );
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      new URL("/admin/api/v1/jobs/render-capabilities", origin),
+      expect.anything(),
+    );
+    const enginePrompts = io.ask.mock.calls
+      .map(([prompt]) => prompt)
+      .filter((prompt) => prompt.startsWith("--engine"));
+    expect(enginePrompts).toEqual(
+      Array<string>(3).fill(
+        "--engine <engine> (lualatex, pdflatex, xelatex) (optional): ",
+      ),
+    );
+    expect(io.write).toHaveBeenCalledWith("Choose a listed value.\n");
+    expect(invocation?.args).toEqual([
+      "sources",
+      "render",
+      "--api-key-id=key_fixture",
+      "--engine=xelatex",
+      "--yes",
+      "--",
+      "source_fixture",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 
 it("keeps secrets out of command arguments and requires explicit confirmation", async () => {
   const program = new Command();

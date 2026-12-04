@@ -3199,8 +3199,16 @@ async function startApply(body) {
   return startOperation("apply", async (op) => {
     const source = await prepareReplacementSource(op);
     const previous = state.desired;
-    const base = source?.securityUpdate && !overrideSecurityUpdate && sameSelector(selector, previous.selector)
-      ? await inspectBase(source.ref) : null;
+    const current = state.current;
+    const activeSelector = current?.periodSelector ?? current?.selector;
+    // Keep the active Monthly Base even after its tag moves or expires.
+    const activeMonthlyRef = selector.mode === "monthly" && sameSelector(selector, activeSelector)
+      ? current?.baseRef
+      : null;
+    const signedFixRef = source?.securityUpdate && !overrideSecurityUpdate &&
+      sameSelector(selector, previous.selector) ? source.ref : null;
+    const retainedRef = activeMonthlyRef ?? signedFixRef;
+    const base = retainedRef ? await inspectBase(retainedRef) : null;
     let normalAutoUpdateMode = previous.normalAutoUpdateMode;
     const followsLatest = selector.mode === "latest" &&
       (autoUpdate ?? effectiveNormalUpdateMode(previous) === "daily");
@@ -3211,22 +3219,26 @@ async function startApply(body) {
         normalAutoUpdateMode = "manual";
       if (autoUpdate === true) normalAutoUpdateMode = "daily";
     }
-    await applyRuntime(op, {
-      selector,
-      languages,
-      source,
-      overrideSecurityUpdate,
-      rebuildIfMissing: body.rebuildIfMissing !== false,
-      desired: {
-        ...previous,
+    await applyRuntime(
+      op,
+      {
+        source,
+        overrideSecurityUpdate,
         selector,
         languages,
-        normalAutoUpdateMode,
-        autoUpdate: normalAutoUpdateMode == null
-          ? followsLatest
-          : legacyAutoUpdateFlag(normalAutoUpdateMode, selector),
+        rebuildIfMissing: body.rebuildIfMissing !== false,
+        desired: {
+          ...previous,
+          selector,
+          languages,
+          normalAutoUpdateMode,
+          autoUpdate: normalAutoUpdateMode == null
+            ? followsLatest
+            : legacyAutoUpdateFlag(normalAutoUpdateMode, selector),
+        },
       },
-    }, base);
+      base,
+    );
   });
 }
 

@@ -245,6 +245,26 @@ export const projectIdSchema = z.string().regex(/^project_[a-f0-9]{32}$/);
 export const projectRevisionIdSchema = z
   .string()
   .regex(/^revision_[a-f0-9]{32}$/);
+export const projectFinalVersionUpdateSchema = z.strictObject({
+  expectedSelectionRevision: z.string().regex(/^final_[a-f0-9]{32}$/).nullable(),
+  target: z.strictObject({ revisionId: projectRevisionIdSchema, jobId: jobIdSchema }).nullable(),
+});
+export const projectFinalVersionSchema = z.object({
+  projectId: projectIdSchema,
+  selectionRevision: z.string().regex(/^final_[a-f0-9]{32}$/).nullable(),
+  finalVersion: z.object({
+    revisionId: projectRevisionIdSchema,
+    jobId: jobIdSchema,
+    sourceId: z.string(),
+    markedAt: z.iso.datetime(),
+    artifacts: z.array(z.object({
+      relativePath: z.string(), type: z.string(), size: z.number(),
+      sha256: z.string(), generation: z.number().nullable(),
+    })),
+  }).nullable(),
+});
+export type ProjectFinalVersion = z.infer<typeof projectFinalVersionSchema>;
+export type ProjectFinalVersionUpdate = z.infer<typeof projectFinalVersionUpdateSchema>;
 export const renderIdempotencyKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
 export const renderRecoverySchema = z.object({
   jobId: jobIdSchema.optional()

@@ -468,6 +468,7 @@ install -o latex-renderer -g latex-renderer -m 0400 \
   "$admin_local_root/api-key-pepper"
 runuser -u latex-renderer -- env \
   DATABASE_PATH=/var/lib/latex-renderer/renderer.sqlite3 \
+  RENDERER_ENV_FILE="$environment_file" \
   API_KEY_PEPPER_ID=v1 \
   API_KEY_PEPPER_FILE="$admin_local_root/api-key-pepper" \
   LATEX_RENDERER_ADMIN_GID="$(id -g latex-renderer)" \

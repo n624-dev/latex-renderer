@@ -15,8 +15,12 @@ import {
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
   ProjectDraftOperations,
+  type DraftUpdate,
   ProjectOperations,
+  RendererDatabase,
 } from "@latex-renderer/database";
+import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import type { AdminDependencies } from "../apps/admin-api/src/types.js";
 import { defined } from "./helpers/assert-defined.js";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -31,7 +35,7 @@ import {
   documentRequirementsInventoryMaxBytes,
 } from "../deploy/scripts/document-requirements-inventory.mjs";
 import { diagnosticWriter } from "../deploy/scripts/service-diagnostics.mjs";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as docker from "../apps/renderer-worker/src/docker.js";
 import {
   downloadJobArtifacts,
@@ -55,6 +59,51 @@ import {
 } from "../apps/renderer-worker/src/memory-plan.js";
 
 describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined ? "deterministic renderer, NOT TeX" : "real TeX container"})`, () => {
+  it("picks up Admin retention updates and resets for new jobs without restarting admission", async () => {
+    vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "48");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const f = await sourcePipelineFixture();
+    onTestFinished(f.close);
+    const adminDatabase = new RendererDatabase(f.config.databasePath);
+    onTestFinished(() => adminDatabase.close());
+    const system = new AdminSystemService({
+      database: adminDatabase,
+    } as AdminDependencies);
+    const actor = {
+      type: "user",
+      id: "operator",
+      userId: "operator",
+      role: "admin",
+    } as const;
+    const key = "artifact_retention_hours";
+    const source = await f.renders.createSource(
+      { userId: "pipeline_user", scopes: ["mcp:render", "mcp:read"] },
+      [{ path: "main.tex", text: pipelineDocument() }],
+    );
+    const admitJobs = async () => {
+      const upload = await f.client.createTicket(1, "a".repeat(64), randomUUID());
+      const ready = await f.sibling.createSourceJob(
+        source.id,
+        "main.tex",
+        randomUUID(),
+      );
+      return [upload.jobId, ready.jobId];
+    };
+    const before = await admitJobs();
+    system.updateConfig(actor, { key, value: 12, reason: "Shorten result retention" });
+    const after = await admitJobs();
+    system.resetConfig(actor, { key, reason: "Restore host retention" });
+    const reset = await admitJobs();
+
+    const recorded = (ids: string[]) =>
+      ids.map((id) => defined(f.database.jobs.get(id)).artifact_retention_hours);
+    expect(recorded(before)).toEqual([48, 48]);
+    expect(recorded(after)).toEqual([12, 12]);
+    expect(recorded(reset)).toEqual([48, 48]);
+  });
+
   it.skipIf(realPipelineImage !== undefined)(
     "reports Runtime timings and missing samples for the published PDF and each SVG attempt",
     async () => {
@@ -1181,170 +1230,278 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
   it.skipIf(realPipelineImage === undefined)(
     "reuses a real Draft seed after a body edit and rebuilds after bibliography, image or file edits",
     async () => {
-      const f = await sourcePipelineFixture();
+      const cache = await draftCacheFixture(true);
       try {
-        f.config.draftWorkCacheBytes = 2 * 1024 ** 2;
-        const actor = {
-          type: "user",
-          id: "pipeline_user",
-          userId: "pipeline_user",
-        };
-        const bibliography = (title: string) =>
-          `@book{sample, author={Ada Example}, title={${title}}, publisher={Example}, year={2026}}\n`;
-        const document = (body: string) =>
-          [
-            "\\documentclass{article}",
-            "\\usepackage{graphicx}",
-            "\\begin{document}",
-            body,
-            "\\includegraphics[width=15mm]{figure.png}",
-            "\\input{chapter.tex}",
-            "Reference~\\cite{sample}.",
-            "\\bibliographystyle{plain}",
-            "\\bibliography{refs}",
-            "\\end{document}",
-            "",
-          ].join("\n");
-        const black =
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
-        const white =
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==";
-        const source = await f.renders.createSource(
-          { userId: actor.userId, scopes: ["mcp:render"] },
-          [
-            { path: "main.tex", text: document("First paragraph.") },
-            { path: "chapter.tex", text: "First chapter." },
-            { path: "refs.bib", text: bibliography("First Reference") },
-            { path: "figure.png", base64: black },
-          ],
-        );
-        const projects = new ProjectOperations(f.database);
-        const drafts = new ProjectDraftOperations(f.database);
-        const project = projects.create(actor, "Runtime preview");
-        projects.attachRevision(actor, {
-          projectId: project.id,
-          sourceId: source.id,
-          entrypoint: "main.tex",
-          displayName: "First draft",
-          originalFilename: "preview.zip",
-          outputs: ["pdf"],
-        });
-        let draft = drafts.open(actor, project.id);
-        const principal = await f.renders.createRender(
-          { userId: actor.userId, scopes: ["mcp:render"] },
-          { sourceId: source.id, entrypoint: "main.tex" },
-        );
-        const row = defined(f.database.jobs.get(principal.id));
-        f.database.raw
-          .prepare("UPDATE jobs SET status='canceled' WHERE id=?")
-          .run(principal.id);
-        const observations: Readonly<Record<string, unknown>>[] = [];
-        const diagnostic = diagnosticWriter(f.storage, "renderer-worker");
-        f.config.diagnostic = diagnostic;
-        const preview = async (usesSeed: boolean, expectedText: string) => {
-          const ticket = drafts.queuePreview(actor, project.id, draft.version, {
-            serviceAccountId: row.service_account_id,
-            apiKeyId: row.api_key_id,
-            rendererVersion: "pipeline-test",
-            runtime: f.config.image,
-            maxOutputBytes: 256 * 1024,
-            maxQueueLength: 100,
-            maxUserStorageBytes: 1024 ** 3,
-          });
-          await f.runNext();
+        const diagnostic = diagnosticWriter(cache.storage, "renderer-worker");
+        cache.config.diagnostic = diagnostic;
+        const preview = async (
+          warm: boolean,
+          expectedText: string,
+          options?: Parameters<typeof cache.preview>[1],
+        ) => {
+          const result = await cache.preview(warm, options);
+          expect(result.pages().join("\n")).toContain(expectedText);
           await diagnostic.flush();
           const records = await readFile(
-            join(f.storage, "diagnostics", "renderer-worker.jsonl"),
+            join(cache.storage, "diagnostics", "renderer-worker.jsonl"),
             "utf8",
           );
-          const last = JSON.parse(
-            records.trimEnd().split("\n").at(-1) ?? "",
-          ) as Record<string, unknown>;
-          expect(last.event).toBe("renderer_worker.draft_preview_completed");
-          observations.push(last);
-          const pdf = defined(
-            f.database.artifacts.getDownloadable(ticket.jobId, "result.pdf"),
-          );
-          const log = defined(
-            f.database.artifacts.getDownloadable(ticket.jobId, "compile.log"),
-          );
-          const used = (
-            await readFile(artifactStoragePath(f.storage, log), "utf8")
-          ).includes("renderer: work cache used");
-          expect(used).toBe(usesSeed);
-          expect(
-            runPdfTool(f, artifactStoragePath(f.storage, pdf), "pdftotext", [
-              "/input.pdf",
-              "-",
-            ]).toString("utf8"),
-          ).toContain(expectedText);
-          expect(observations.at(-1)).toMatchObject({
-            jobId: ticket.jobId,
-            workCacheHit: usesSeed,
+          const last = defined(records.trimEnd().split("\n").at(-1));
+          expect(JSON.parse(last)).toMatchObject({
+            event: "renderer_worker.draft_preview_completed",
+            jobId: result.jobId,
+            workCacheHit: warm,
             compileMs: expect.any(Number) as unknown,
             validationMs: expect.any(Number) as unknown,
           });
-          return artifactStoragePath(f.storage, pdf);
+          return result;
         };
         await preview(false, "First paragraph.");
-        draft = await f.renders.draftFiles.saveDraftText(
-          actor,
-          project.id,
-          draft.version,
-          "main.tex",
-          document("Edited paragraph."),
-        );
+        await cache.editDocument({ body: "Edited paragraph." });
         await preview(true, "Edited paragraph.");
-        draft = await f.renders.draftFiles.saveDraftText(
-          actor,
-          project.id,
-          draft.version,
-          "refs.bib",
-          bibliography("Updated Reference"),
-        );
+        await cache.saveText("refs.bib", cacheBibliography("Updated Reference"));
         const withBlack = await preview(false, "Updated Reference");
-        const replacement = Buffer.from(white, "base64");
-        draft = await f.renders.draftFiles.saveDraftFileContent(
-          actor,
-          project.id,
-          {
-            version: draft.version,
-            path: "figure.png",
-            size: replacement.length,
-            utf8: false,
-          },
-          new Response(new Uint8Array(replacement)).body,
-          AbortSignal.timeout(10_000),
-        );
+        await cache.replaceImage();
         const withWhite = await preview(false, "Updated Reference");
-        const raster = (path: string) =>
-          runPdfTool(f, path, "pdftoppm", [
-            "-r",
-            "45",
-            "-singlefile",
-            "/input.pdf",
-          ]);
-        expect(raster(withWhite).equals(raster(withBlack))).toBe(false);
-        draft = await f.renders.draftFiles.saveDraftText(
-          actor,
-          project.id,
-          draft.version,
-          "chapter.tex",
-          "Updated chapter.",
-        );
-        await preview(false, "Updated chapter.");
-        if (process.env.EDITOR_PREVIEW_BENCHMARK === "1") {
-          for (const [index, record] of observations.entries()) {
-            const timing = { ...record };
-            delete timing.jobId;
-            console.log(JSON.stringify({ case: index + 1, ...timing }));
-          }
-        }
+        expect(withWhite.raster(1).equals(withBlack.raster(1))).toBe(false);
+        await cache.saveText("chapter.tex", "Updated chapter.");
+        // The previous four renders have filled this project's cache quota.
+        await preview(false, "Updated chapter.", { cacheStored: false });
       } finally {
-        await f.close();
+        await cache.close();
       }
     },
   );
+
+  describe("Draft preview cache invalidation", () => {
+    it("reuses a completed preview, then uses a working seed for a body-only edit", async () => {
+      const cache = await draftCacheFixture();
+      try {
+        const original = await cache.preview(false);
+        cache.database.raw
+          .prepare("UPDATE jobs SET completed_at=?,artifact_retention_hours=72 WHERE id=?")
+          .run(new Date(Date.now() - 48 * 3_600_000).toISOString(), original.jobId);
+        expect(cache.queue()).toMatchObject({
+          jobId: original.jobId,
+          reused: true,
+        });
+        await cache.editDocument({ body: "Edited paragraph." });
+        const warm = await cache.preview(true);
+        if (realPipelineImage !== undefined) {
+          const cold = await cache.preview(false, { clean: true });
+          const pages = warm.pages();
+          expect(pages).toHaveLength(2);
+          expect(pages[0]).toContain("Edited paragraph.");
+          expect(pages[0]).toMatch(/Cross-page reference\s+2 on page\s+2\./);
+          expect(pages[0]).toMatch(/Reference\s+\[1\]/);
+          expect(pages[1]).toContain("First Reference");
+          expect(pages).toEqual(cold.pages());
+          for (const page of [1, 2])
+            expect(warm.raster(page).equals(cold.raster(page))).toBe(true);
+        }
+      } finally {
+        await cache.close();
+      }
+    });
+
+    it.each([
+      [
+        "a legacy seed",
+        "UPDATE job_stage_observations SET container_sample_json=json_remove(container_sample_json, '$.draftWorkCacheVersion') WHERE job_id=? AND stage='pdf'",
+      ],
+      [
+        "no stage observation",
+        "DELETE FROM job_stage_observations WHERE job_id=? AND stage='pdf'",
+      ],
+    ])("rebuilds a retained preview with %s", async (_, simulateUpgrade) => {
+      const cache = await draftCacheFixture();
+      try {
+        await cache.preview(false);
+        await cache.editDocument({ body: "Edited paragraph." });
+        const legacy = await cache.preview(true);
+        expect(
+          cache.database.raw.prepare(simulateUpgrade).run(legacy.jobId).changes,
+        ).toBe(1);
+        const replacement = await cache.preview(true);
+        expect(replacement.jobId).not.toBe(legacy.jobId);
+        expect(cache.queue()).toMatchObject({
+          jobId: replacement.jobId,
+          reused: true,
+        });
+      } finally {
+        await cache.close();
+      }
+    });
+
+    it.skipIf(realPipelineImage === undefined)(
+      "matches the clean PDF when a body conditional disables the table of contents",
+      async () => {
+        const cache = await draftCacheFixture();
+        try {
+          const baseline = await cache.preview(false);
+          expect(baseline.pages().join("\n")).toContain("Table state present.");
+          await cache.editDocument({ contentsEnabled: false });
+          const warm = await cache.preview(true);
+          const cold = await cache.preview(false, { clean: true });
+          const coldPages = cold.pages();
+          expect(coldPages.join("\n")).toContain("Table state absent.");
+          expect(warm.pages()).toEqual(coldPages);
+          for (const [index] of coldPages.entries())
+            expect(warm.raster(index + 1).equals(cold.raster(index + 1))).toBe(
+              true,
+            );
+        } finally {
+          await cache.close();
+        }
+      },
+    );
+
+    const changes: Array<{
+      name: string;
+      edit: (cache: DraftCacheFixture) => void | Promise<void>;
+      text?: string;
+      rasterChanges?: boolean;
+      engine?: DraftUpdate["engine"];
+      warm?: boolean;
+      externalBibliography?: boolean;
+    }> = [
+      {
+        name: "preamble",
+        edit: (cache) =>
+          cache.editDocument({
+            preamble: "\\renewcommand{\\contentsname}{Updated Contents}",
+          }),
+        text: "Updated Contents",
+      },
+      {
+        name: "bibliography",
+        edit: (cache) =>
+          cache.saveText("refs.bib", cacheBibliography("Updated Reference")),
+        text: "Updated Reference",
+        externalBibliography: true,
+      },
+      {
+        name: "image",
+        edit: (cache) => cache.replaceImage(),
+        rasterChanges: true,
+      },
+      {
+        name: "included file",
+        edit: (cache) => cache.saveText("chapter.tex", "Updated chapter."),
+        text: "Updated chapter.",
+      },
+      {
+        name: "file deletion",
+        edit: (cache) =>
+          cache.update({ files: [{ path: "chapter.tex", remove: true }] }),
+        text: "Chapter removed.",
+      },
+      {
+        name: "graphics option",
+        edit: (cache) => cache.editDocument({ figureWidth: "30mm" }),
+        rasterChanges: true,
+      },
+      {
+        name: "entrypoint setting",
+        edit: (cache) =>
+          cache.update({ files: [], entrypoint: "alternate.tex" }),
+        text: "Entrypoint alternate.",
+      },
+      {
+        name: "engine switch",
+        edit: (cache) => cache.update({ files: [], engine: "pdflatex" }),
+        engine: "pdflatex",
+      },
+      {
+        name: "table of contents removal",
+        edit: (cache) => cache.editDocument({ contents: false }),
+        text: "Table state absent.",
+        warm: true,
+      },
+    ];
+    it.each(changes)(
+      "rebuilds after a change to $name",
+      async ({
+        edit,
+        text,
+        rasterChanges,
+        engine,
+        warm = false,
+        externalBibliography,
+      }) => {
+        const cache = await draftCacheFixture(externalBibliography);
+        try {
+          const before = await cache.preview(false);
+          await edit(cache);
+          const after = await cache.preview(warm);
+          expect(after.jobId).not.toBe(before.jobId);
+          if (engine !== undefined)
+            expect(cache.database.jobs.get(after.jobId)?.engine).toBe(engine);
+          if (realPipelineImage !== undefined) {
+            if (text !== undefined) {
+              expect(before.pages().join("\n")).not.toContain(text);
+              expect(after.pages().join("\n")).toContain(text);
+            }
+            if (rasterChanges)
+              expect(after.raster(1).equals(before.raster(1))).toBe(false);
+          }
+        } finally {
+          await cache.close();
+        }
+      },
+    );
+
+    // The Worker sees the immutable image ID. These fixture image IDs model
+    // separate changes to renderer code, installed fonts, and installed packages.
+    it.skipIf(realPipelineImage !== undefined).each([
+      ["image", { revision: 2 }],
+      ["installed fonts", { fonts: ["lm", "noto"] }],
+      [
+        "installed packages",
+        { packages: ["latexmk", "collection-langjapanese"] },
+      ],
+    ] as const)(
+      "invalidates both cache paths after a change to %s",
+      async (_, change) => {
+        const cache = await draftCacheFixture();
+        try {
+          const inventory = {
+            revision: 1,
+            fonts: ["lm"],
+            packages: ["latexmk"],
+          };
+          const imageId = (content: {
+            revision: number;
+            fonts: readonly string[];
+            packages: readonly string[];
+          }) =>
+            "sha256:" +
+            createHash("sha256").update(JSON.stringify(content)).digest("hex");
+          cache.config.image = imageId(inventory);
+          await cache.preview(false);
+          await cache.editDocument({ body: "Edited paragraph." });
+          const oldRuntime = await cache.preview(true);
+          expect(cache.queue()).toMatchObject({
+            jobId: oldRuntime.jobId,
+            reused: true,
+          });
+
+          cache.config.image = imageId({ ...inventory, ...change });
+          // The same frozen version previously hit the completed cache and
+          // still has an older compatible seed under the original image.
+          const newRuntime = await cache.preview(false);
+          expect(newRuntime.jobId).not.toBe(oldRuntime.jobId);
+          expect(
+            cache.database.jobs.get(newRuntime.jobId)?.runtime_digest,
+          ).toBe(cache.config.image);
+          await cache.editDocument({ body: "Another paragraph." });
+          await cache.preview(true);
+        } finally {
+          await cache.close();
+        }
+      },
+    );
+  });
   it.skipIf(realPipelineImage === undefined).each([5000, 10000])(
     "keeps an actual Docker outer timeout at %ims and renders normally afterward",
     async (timeout) => {
@@ -2316,6 +2473,223 @@ const pdfTestIdentity = {
 } as const;
 const latinModernRomanFont = /\b(?:LMRoman|LatinModernRoman)/u;
 type PipelineFixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
+
+type DraftCacheFixture = Awaited<ReturnType<typeof draftCacheFixture>>;
+
+function cacheBibliography(title: string) {
+  return `@book{sample, author={Ada Example}, title={${title}}, publisher={Example}, year={2026}}\n`;
+}
+
+function cacheDocument({
+  body = "First paragraph.",
+  preamble = "",
+  figureWidth = "15mm",
+  contents = true,
+  contentsEnabled = true,
+  externalBibliography = false,
+} = {}) {
+  return [
+    "% pipeline-pages: 2",
+    "\\documentclass{article}",
+    "\\usepackage{graphicx}",
+    preamble,
+    "\\begin{document}",
+    contentsEnabled ? "\\iftrue" : "\\iffalse",
+    contents ? "\\tableofcontents" : "",
+    "\\fi",
+    "\\section{First Section}",
+    body,
+    "\\par Entrypoint \\texttt{\\jobname}.",
+    "\\par Cross-page reference~\\ref{sec:second} on page~\\pageref{sec:second}.",
+    "Reference~\\cite{sample}.",
+    `\\includegraphics[width=${figureWidth}]{figure.png}`,
+    "\\par\\InputIfFileExists{chapter.tex}{}{Chapter removed.}",
+    "\\newpage",
+    "\\section{Second Section}\\label{sec:second}",
+    "\\IfFileExists{\\jobname.toc}{Table state present.}{Table state absent.}",
+    ...(externalBibliography
+      ? ["\\bibliographystyle{plain}", "\\bibliography{refs}"]
+      : [
+          "\\begin{thebibliography}{1}",
+          "\\bibitem{sample} Ada Example. First Reference. Example, 2026.",
+          "\\end{thebibliography}",
+        ]),
+    "\\end{document}",
+    "",
+  ].join("\n");
+}
+
+async function draftCacheFixture(externalBibliography = false) {
+  const f = await sourcePipelineFixture({}, { listenForHttp: false });
+  try {
+    f.config.draftWorkCacheBytes = 2 * 1024 ** 2;
+    const actor = {
+      type: "user",
+      id: pdfTestIdentity.userId,
+      userId: pdfTestIdentity.userId,
+    };
+    const black =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+    const white =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==";
+    const source = await f.renders.createSource(pdfTestIdentity, [
+      { path: "main.tex", text: cacheDocument({ externalBibliography }) },
+      { path: "alternate.tex", text: cacheDocument({ externalBibliography }) },
+      { path: "chapter.tex", text: "First chapter." },
+      { path: "refs.bib", text: cacheBibliography("First Reference") },
+      { path: "figure.png", base64: black },
+    ]);
+    const projects = new ProjectOperations(f.database);
+    const drafts = new ProjectDraftOperations(f.database);
+    const project = projects.create(actor, "Draft cache matrix");
+    projects.attachRevision(actor, {
+      projectId: project.id,
+      sourceId: source.id,
+      entrypoint: "main.tex",
+      displayName: "First draft",
+      originalFilename: "preview.zip",
+      outputs: ["pdf"],
+    });
+    let draft = drafts.open(actor, project.id);
+    const principal = await f.renders.createRender(pdfTestIdentity, {
+      sourceId: source.id,
+      entrypoint: "main.tex",
+    });
+    const row = defined(f.database.jobs.get(principal.id));
+    f.renders.cancel(
+      { ...pdfTestIdentity, scopes: ["mcp:cancel"] },
+      principal.id,
+    );
+    const queue = (runtime: string | null = f.config.image) =>
+      drafts.queuePreview(actor, project.id, draft.version, {
+        serviceAccountId: row.service_account_id,
+        apiKeyId: row.api_key_id,
+        rendererVersion: "pipeline-test",
+        runtime,
+        maxOutputBytes: 256 * 1024,
+        maxQueueLength: 100,
+        maxUserStorageBytes: 1024 ** 3,
+      });
+    const saveText = async (path: string, text: string) => {
+      draft = await f.renders.draftFiles.saveDraftText(
+        actor,
+        project.id,
+        draft.version,
+        path,
+        text,
+      );
+    };
+    const update = (change: Omit<DraftUpdate, "version">) => {
+      draft = drafts.update(actor, project.id, {
+        ...change,
+        version: draft.version,
+      });
+    };
+    return {
+      ...f,
+      queue,
+      saveText,
+      update,
+      editDocument: (options: Parameters<typeof cacheDocument>[0]) =>
+        saveText(
+          "main.tex",
+          cacheDocument({ externalBibliography, ...options }),
+        ),
+      async replaceImage() {
+        const replacement = Buffer.from(white, "base64");
+        draft = await f.renders.draftFiles.saveDraftFileContent(
+          actor,
+          project.id,
+          {
+            version: draft.version,
+            path: "figure.png",
+            size: replacement.length,
+            utf8: false,
+          },
+          new Response(new Uint8Array(replacement)).body,
+          AbortSignal.timeout(10_000),
+        );
+      },
+      async preview(
+        warm: boolean,
+        { clean = false, cacheStored = !clean }: {
+          clean?: boolean;
+          cacheStored?: boolean;
+        } = {},
+      ) {
+        const cacheBytes = f.config.draftWorkCacheBytes ?? 0;
+        // An unpinned request bypasses completed-result lookup. The actual
+        // compiler still runs the same pinned image and frozen Draft version.
+        const { jobId, reused } = queue(clean ? null : f.config.image);
+        expect(reused).toBe(false);
+        if (clean) f.config.draftWorkCacheBytes = 0;
+        try {
+          await f.runNext();
+        } finally {
+          f.config.draftWorkCacheBytes = cacheBytes;
+        }
+        const log = defined(
+          f.database.artifacts.getDownloadable(jobId, "compile.log"),
+        );
+        const compileLog = await readFile(
+          artifactStoragePath(f.storage, log),
+          "utf8",
+        );
+        expect(f.database.jobs.get(jobId)?.status, compileLog).toBe(
+          "succeeded",
+        );
+        const stages = f.database.jobs.stageObservations(jobId);
+        expect(stages).toMatchObject([{ stage: "pdf", workCacheUsed: warm }]);
+        expect(stages[0]?.telemetry?.workCacheFallbackReason, compileLog).toBe(
+          warm || clean ? undefined : "seed_unavailable",
+        );
+        const stored = f.database.raw
+          .prepare("SELECT 1 FROM draft_work_cache WHERE job_id=?")
+          .get(jobId);
+        expect(stored !== undefined).toBe(cacheStored);
+        if (process.env.EDITOR_PREVIEW_BENCHMARK === "1")
+          console.log(JSON.stringify(stages[0]));
+        if (realPipelineImage !== undefined)
+          expect(
+            compileLog.includes("renderer: work cache used (input media checks)"),
+            compileLog,
+          ).toBe(warm);
+        const pdf = defined(
+          f.database.artifacts.getDownloadable(jobId, "result.pdf"),
+        );
+        const path = artifactStoragePath(f.storage, pdf);
+        return {
+          jobId,
+          pages: () => {
+            const pages = runPdfTool(f, path, "pdftotext", [
+              "-layout",
+              "/input.pdf",
+              "-",
+            ])
+              .toString("utf8")
+              .split("\f");
+            expect(pages.pop()).toBe("");
+            return pages;
+          },
+          raster: (page: number) =>
+            runPdfTool(f, path, "pdftoppm", [
+              "-f",
+              String(page),
+              "-l",
+              String(page),
+              "-r",
+              "45",
+              "-singlefile",
+              "/input.pdf",
+            ]),
+        };
+      },
+    };
+  } catch (error) {
+    await f.close();
+    throw error;
+  }
+}
 
 function runPdfTool(
   fixture: PipelineFixture,

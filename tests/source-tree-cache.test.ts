@@ -3,6 +3,7 @@ import {
   lstat,
   mkdir,
   readFile,
+  readdir,
   rename,
   rm,
   symlink,
@@ -175,8 +176,14 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       );
       await mkdir(staging);
       await mkdir(output, { recursive: true });
-      await writeFile(join(staging, "main.aux"), "auxiliary");
-      await writeFile(join(staging, "main.pdf"), "never seed public output");
+      await writeFile(join(staging, ".input-checks"), "1");
+      for (const extension of [
+        "fdb_latexmk", "fls", "aux", "toc", "lof", "lot", "out", "bbl", "pdf",
+      ])
+        await writeFile(
+          join(staging, "main." + extension),
+          "old generated content",
+        );
       expect(
         await storeDraftWorkCache(
           f.database,
@@ -188,9 +195,8 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
         ),
       ).toBe(true);
       const reader = { ...first.key, version: first.key.version + 1 };
-      const seed = join(f.root, "seed-copy");
       const load = (key = reader) =>
-        loadDraftWorkCache(f.database, f.config, key, "main.tex", seed);
+        loadDraftWorkCache(f.database, f.config, key);
       expect(await load()).toBe("seed_unavailable");
       f.database.artifacts.insert({
         id: "draft-pdf",
@@ -223,11 +229,10 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       const second = await claim();
       expect(second.key.key).toBe(first.key.key);
       expect(await load(second.key)).toBe("loaded");
-      expect(await readFile(join(seed, "main.aux"), "utf8")).toBe("auxiliary");
-      await expect(lstat(join(seed, "main.pdf"))).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-      await writeFile(join(output, ".draft-work/main.aux"), "different-size");
+      const stored = join(output, ".draft-work");
+      expect(await readdir(stored)).toEqual([".input-checks"]);
+      expect(await readFile(join(stored, ".input-checks"), "utf8")).toBe("1");
+      await writeFile(join(stored, ".input-checks"), "corrupted");
       expect(await load(second.key)).toBe("seed_invalid");
       const newRuntime = await identifyDraftWorkCache(
         f.database,
@@ -239,7 +244,7 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect(
         await storeDraftWorkCache(
           f.database,
-          { ...f.config, draftWorkCacheBytes: 8 },
+          { ...f.config, draftWorkCacheBytes: 7 },
           second.key,
           second.job,
           staging,
@@ -337,7 +342,7 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
         const call = defined(vi.mocked(docker.spawnRenderer).mock.lastCall);
         expect(call[1]).toBe(job.id);
         expect(call[8]).toBe(engine);
-        expect(typeof call[7]?.workSeed === "string").toBe(warm);
+        expect(call[7]?.reuseInputChecks === true).toBe(warm);
         return job;
       };
 

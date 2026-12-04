@@ -95,9 +95,9 @@ export function openVerifiedProjectSource(
   );
 }
 
-export async function openVerifiedDownload(
+export async function openSizedDownload(
   path: string,
-  expected: { size: number; sha256: string },
+  size: number,
   signal: AbortSignal,
   unavailable: () => AppError,
 ) {
@@ -107,13 +107,34 @@ export async function openVerifiedDownload(
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
   ).catch((error: unknown) => {
     const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (code === "ENOENT" || code === "ELOOP") throw unavailable();
+    if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP")
+      throw unavailable();
     throw error;
   });
   try {
     const stat = await file.stat();
     signal.throwIfAborted();
-    if (!stat.isFile() || stat.size !== expected.size) throw unavailable();
+    if (!stat.isFile() || stat.size !== size) throw unavailable();
+    return { file, stat };
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+
+export async function openVerifiedDownload(
+  path: string,
+  expected: { size: number; sha256: string },
+  signal: AbortSignal,
+  unavailable: () => AppError,
+) {
+  const { file, stat } = await openSizedDownload(
+    path,
+    expected.size,
+    signal,
+    unavailable,
+  );
+  try {
     const hash = createHash("sha256");
     const buffer = Buffer.alloc(128 * 1024);
     let position = 0;

@@ -37,6 +37,8 @@
 | Jobの個別削除                                      |  ○   |      ○       |    ○    | `jobs delete`。                                                                                                                                                                             |
 | Jobの一括削除                                      |  ○   |      ○       |    ○    | `jobs bulk-delete` に対象IDを列挙。                                                                                                                                                         |
 | 管理者として使える描画先と入力上限を確認           |  ○   |      ○       |    ○    | `jobs render-targets`。                                                                                                                                                                     |
+| Runtimeで利用できるTeXエンジンと出力形式を確認      |  ○   |      ○       |    ○    | `jobs render-capabilities`。Webの描画画面と同じRuntime検証結果を参照。                                                                                                                        |
+| TeXエンジンを選んで登録済みまたは新規のSourceを描画 |  ○   |      ○       |    ○    | `sources render <id> --engine xelatex`、または `sources create <path> --render --engine xelatex`。省略時はLuaLaTeX。                                                                         |
 | 管理画面から入力を登録して描画・描画先を選ぶ       |  ○   |      ○       |    ○    | `sources create <path> --key <apiKeyId> --yes` で所有者を選んで登録し、`--render` で描画。Webではジョブまたは入力ファイルから操作。                                                         |
 | 管理者としてPDF・SVG等の個別ファイルを取得         |  ○   |      ○       |    ○    | `jobs download <id> --artifact result.pdf --output result.pdf`。                                                                                                                            |
 | 管理者として成果物の一括ZIPを取得                  |  ○   |      ○       |    ○    | `jobs download <id> --output artifacts.zip`。                                                                                                                                               |
@@ -47,6 +49,7 @@
 | 既存Sourceの引き渡し用参照の発行                   |  ○   |      ○       |    ○    | `sources reference`。                                                                                                                                                                       |
 | Sourceを削除                                       |  ○   |      ○       |    ○    | `sources delete`。削除可能なSourceが対象。                                                                                                                                                  |
 | 実効値・設定元・ホスト既定値を表示                 |  ○   |      ○       |    ○    | `system config`。設定キーは下表。                                                                                                                                                           |
+| 保持設定の変更・解除の影響を確認                   |  ○   |      ○       |    ○    | `system config preview <key> [value]` (`GET /system/config/preview`)。値を省略すると解除を確認。 |
 | 実効設定を上書き                                   |  ○   |      ○       |    ○    | `system config set`、または管理Webの「編集」。                                                                                                                                              |
 | 上書きを解除してホスト既定値に戻す                 |  ○   |      ○       |    ○    | `system config reset <key> --reason <reason> --yes`、または管理Webの「ホスト既定値に戻す」。                                                                                                |
 | 保守モードの確認・開始・終了                       |  ○   |      ○       |    ○    | `maintenance status`、`maintenance enable`、`maintenance disable`。                                                                                                                                                 |
@@ -83,7 +86,7 @@
 
 ### 管理Webと管理CLIで変更できる実効設定
 
-各キーの実効値、設定元（管理者による上書き、ホスト設定、組み込みの既定値）、ホスト既定値は `n624-latex admin system config` と管理Webのシステム設定に表示されます。ホストに対応する設定がないキーは、組み込みの既定値をホスト既定値として表示します。上書きと解除には管理APIの書き込み権限と理由が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
+各キーの実効値、設定元（管理者による上書き、ホスト設定、組み込みの既定値）、ホスト既定値は `n624-latex admin system config` と管理Webのシステム設定に表示されます。ホストに対応する設定がないキーは、組み込みの既定値をホスト既定値として表示します。上書きと解除には管理APIの書き込み権限と理由が必要です。リソース上限の緩和にはOwner権限が必要です。下記の新規Job向け保持設定は管理者が許容範囲内で変更できます。
 
 | 設定キー                          | 対話 | サブコマンド | 管理Web |
 | --------------------------------- | :--: | :----------: | :-----: |
@@ -91,6 +94,17 @@
 | `max_user_storage_bytes`          |  ○   |      ○       |    ○    |
 | `max_user_active_jobs`            |  ○   |      ○       |    ○    |
 | `source_orphan_retention_minutes` |  ○   |      ○       |    ○    |
+| `artifact_retention_hours` | ○ | ○ | ○ |
+| `source_retention_hours` | ○ | ○ | ○ |
+| `project_artifact_retention_hours` | ○ | ○ | ○ |
+| `preview_retention_hours` | ○ | ○ | ○ |
+| `log_retention_hours` | ○ | ○ | ○ |
+| `draft_preview_retention_hours` | ○ | ○ | ○ |
+| `draft_preview_keep_generations` | ○ | ○ | ○ |
+| `draft_preview_max_retained_bytes_per_project` | ○ | ○ | ○ |
+| `job_history_retention_days` | ○ | ○ | ○ |
+
+保持設定は再起動なしで新たに受け付けるJobに適用されます。プレビューとログの取得期限はJobの成果物期限が上限です。Draftプレビューの世代数と容量はProject単位で、0は該当する条件の無効化です。
 
 ## サーバー設定ウィザード
 

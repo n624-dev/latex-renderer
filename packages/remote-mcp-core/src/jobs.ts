@@ -175,6 +175,7 @@ export class RemoteJobs {
                 identity.userId,
                 input.inlineSource,
                 entrypoint,
+                this.registrationLimits.maxOutputBytes,
               );
     assertRenderEntrypoint(this.database, source, entrypoint);
     const acceptedId = this.database.transaction(() => {

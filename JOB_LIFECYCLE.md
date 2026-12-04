@@ -13,6 +13,27 @@ Cancellation prevents queued work from entering `running` and stops an active na
 
 Ready-Source renders, new draft previews, and both kinds of retry check free storage at registration. Legacy reservations check free storage when the upload arrives. Each new draft preview records a `render.draft_preview.queued` audit event with the project ID, draft version, and Job ID in the registration transaction. Reusing an existing preview creates no registration event.
 
+New one-off render artifacts default to 168 hours and Project revision render
+artifacts default to 720 hours. Each Job records its duration at registration.
+The clock starts when the PDF is published, or at Job completion when there is
+no PDF publication timestamp. Older Jobs without either timestamp fall back to
+their last update. New downloads stop at expiry even when cleanup is pending.
+Ordinary previews and compile logs have a 168-hour lifetime by default, capped
+at the Job artifact lifetime. Scheduled cleanup removes expired previews and
+logs from finished Jobs after their download leases end, including Jobs
+selected as a Project's final version. The selected PDF and SVG outputs
+remain available without expiry while selected. Draft preview cleanup
+applies generation and storage thresholds per Project and admission policy
+revision.
+
+One-off Source retention defaults to 168 hours from Job admission. An upload
+reserved for a Job starts that clock when the upload queues the Job. Sharing a
+Source across new one-off Jobs retains it through the latest recorded deadline.
+Artifact cleanup leaves that deadline intact. An unused Source still has its
+separate orphan deadline, and saved Project Sources remain usable through their
+valid references. Active workers can finish using an input past its reuse
+deadline. Downloads, reads and SVG-only retries leave both deadlines intact.
+
 The renderer reports timeout stages separately in Job `errorCode`: `LATEX_COMPILE_TIMEOUT`
 for LaTeX, `PREVIEW_TIMEOUT` for PDF inspection/PNG generation, and `SVG_TIMEOUT`
 for SVG capture/conversion. Each has terminal Job status `timeout`. The outer

@@ -71,6 +71,13 @@ export function serverSetupConsumerUnits(contents) {
 }
 export const serverSetupManagerUnits = setupManagerUnits;
 const workerUnit = "latex-renderer-worker.service";
+const renderAdmissionUnits = [
+  "latex-renderer-admin-api.service",
+  "latex-renderer-remote-mcp.service",
+  "latex-renderer-api.service",
+  "latex-renderer-internal-api.service",
+  "latex-renderer-standalone-gateway.service",
+];
 const operatorConsumers = {
   sourceTreeMaxBytes: [workerUnit],
   sourceTreeUserMaxBytes: [workerUnit],
@@ -84,6 +91,15 @@ const operatorConsumers = {
     "latex-renderer-internal-api.service",
     "latex-renderer-standalone-gateway.service", // Requires the Internal API.
   ],
+  renderArtifactRetentionHours: renderAdmissionUnits,
+  projectArtifactRetentionHours: renderAdmissionUnits,
+  sourceRetentionHours: renderAdmissionUnits,
+  previewRetentionHours: renderAdmissionUnits,
+  logRetentionHours: renderAdmissionUnits,
+  draftPreviewRetentionHours: renderAdmissionUnits,
+  draftPreviewKeepGenerations: renderAdmissionUnits,
+  draftPreviewMaxRetainedBytesPerProject: renderAdmissionUnits,
+  jobHistoryRetentionDays: renderAdmissionUnits,
   relayClockSkewMs: ["latex-renderer-remote-mcp.service"],
   adminApiWriteEnabled: ["latex-renderer-admin-api.service"],
 };
@@ -109,8 +125,8 @@ export function serverSetupChangeUnits(before, after) {
     return units;
 
   // Compare complete EnvironmentFiles so a removed override uses its default.
-  const previousPolicy = operatorSettingValues(previous.operator);
-  const targetPolicy = operatorSettingValues(target.operator);
+  const previousPolicy = operatorSettingValues(previous.operator, { preserveUnset: true });
+  const targetPolicy = operatorSettingValues(target.operator, { preserveUnset: true });
   const affected = new Set(
     Object.entries(operatorConsumers).flatMap(([name, consumers]) =>
       previousPolicy[name] === targetPolicy[name] ? [] : consumers,
@@ -266,7 +282,7 @@ export function serverSetupChangeReview(
     review.deployment.authentication,
   );
   const values = serverRuntimeReviewEnvironment(review.runtime);
-  const currentPolicy = operatorSettingValues(previous.operator);
+  const currentPolicy = operatorSettingValues(previous.operator, { preserveUnset: true });
   const policyChanges = Object.fromEntries(
     Object.entries(review.operator ?? {}).filter(([name, value]) => value !== currentPolicy[name]),
   );
@@ -438,7 +454,7 @@ function checkedJournal(value) {
     // the partial review does not inherit the setting from the old file.
     for (const [name, field] of Object.entries(OPERATOR_SETTINGS))
       if (
-        field.default === null &&
+        (field.default === null || field.allowUnset) &&
         Object.hasOwn(before.operator ?? {}, name) &&
         !Object.hasOwn(operator, name)
       )

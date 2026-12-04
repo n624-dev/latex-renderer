@@ -125,13 +125,14 @@ async function editSetting(io, item, draft, edited) {
           ? ["custom", "automatic"]
           : ["custom"]
         : item.values;
+  const canReset = item.default === null || item.allowUnset;
   const entry = (
     await io.ask(
-      `${t(item.label)} [${wizardValue(item, current, t)}${choices ? " / " + choices.join(", ") : ""}${item.default === null ? " / default" : ""}; ${t("keepValue")}] `,
+      `${t(item.label)} [${wizardValue(item, current, t)}${choices ? " / " + choices.join(", ") : ""}${canReset ? " / default" : ""}; ${t("keepValue")}] `,
     )
   ).trim();
   if (!entry) return;
-  if (item.default === null && entry === "default") {
+  if (canReset && entry === "default") {
     draft[name] = null;
     return;
   }
@@ -423,7 +424,9 @@ export async function runServerSetupCui(host, io) {
             .filter(
               (item) =>
                 applicable(item) &&
-                (draft[item.name] !== null || item.default === null) &&
+                (draft[item.name] !== null ||
+                  item.default === null ||
+                  item.allowUnset) &&
                 (JSON.stringify(draft[item.name]) !==
                   JSON.stringify(baseline[item.name]) ||
                   (initial &&

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   assertSourceWritable,
   createSourceReference,
+  sourceRetentionDeadline,
   type RendererDatabase,
   type SourceRow,
 } from "@latex-renderer/database";
@@ -35,6 +36,7 @@ export interface RemoteSourceSummary {
   createdAt: string;
   expiresAt: string;
   revisionOf: string | null;
+  downloadUnavailableReason?: "legacy_origin";
 }
 
 export class RemoteSourceIngest {
@@ -138,13 +140,19 @@ export class RemoteSourceIngest {
     assertTexSource(prepared.map((file) => file.path));
     const archive = await zipFiles(prepared, this.sources.zipLimits());
     const source = await this.validateAndStoreSource(identity.userId, archive);
-    return summarizeSource(this.database, source, null);
+    return {
+      ...summarizeSource(this.database, source, null),
+      ...(source.legacy_origin_unknown === 1 && source.one_off_download === 0
+        ? { downloadUnavailableReason: "legacy_origin" }
+        : {}),
+    };
   }
 
   async createInlineSource(
     userId: string,
     content: string,
     entrypoint: string,
+    outputReservationBytes: number,
   ): Promise<SourceRow> {
     assertSourceWritable(this.database);
     const contentBytes = Buffer.byteLength(content, "utf8");
@@ -173,12 +181,14 @@ export class RemoteSourceIngest {
         [{ path: entrypoint, bytes: Buffer.from(content, "utf8") }],
         this.sources.zipLimits(),
       ),
+      outputReservationBytes,
     );
   }
 
   private async validateAndStoreSource(
     userId: string,
     archive: Buffer,
+    outputReservationBytes = 0,
   ): Promise<SourceRow> {
     if (archive.byteLength > this.resourceLimits.maxUploadBytes)
       throw new AppError(
@@ -202,6 +212,11 @@ export class RemoteSourceIngest {
           userId,
           archive,
           verified.paths,
+          {
+            oneOffDownload: true,
+            allowUnknownLegacyOrigin: true,
+            outputReservationBytes,
+          },
         );
       return source;
     } finally {
@@ -222,7 +237,7 @@ export function summarizeSource(
     sha256: source.sha256,
     paths: database.sources.paths(source),
     createdAt: source.created_at,
-    expiresAt: source.expires_at,
+    expiresAt: sourceRetentionDeadline(source),
     revisionOf,
   };
 }

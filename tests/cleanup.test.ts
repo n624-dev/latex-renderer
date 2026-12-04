@@ -20,7 +20,10 @@ import {
   ProjectStorage,
   RendererDatabase,
 } from "@latex-renderer/database";
+import { adminArtifactResponse, adminPreviewResponse } from "../apps/admin-api/src/services/artifacts.js";
+import { AdminJobsService } from "../apps/admin-api/src/services/jobs.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import type { AdminDependencies } from "../apps/admin-api/src/types.js";
 import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
 import {
   readAuditDatabaseState,
@@ -39,6 +42,288 @@ afterEach(async () => {
 });
 
 describe("scheduled cleanup", () => {
+  it("uses recorded one-off, Source and Project deadlines for availability and cleanup", async () => {
+    const f = await cleanupBacklogFixture(1);
+    const { db, now } = f;
+    const day = 86_400_000;
+    const iso = (time: number) => new Date(time).toISOString();
+    const actor = { type: "user", id: "user", userId: "user" };
+    const principal = db.webPrincipals.ensure(actor.userId);
+    const source = await f.addSource(1, iso(now + 3_600_000));
+    const projectSource = await f.addSource(2, iso(now + 3_600_000));
+    db.raw.prepare("UPDATE sources SET paths_json='[\"main.tex\"]' WHERE id=?").run(projectSource.id);
+    const projects = new ProjectOperations(db);
+    const project = projects.create(actor, "Retention split");
+    const revision = projects.attachRevision(actor, {
+      projectId: project.id, sourceId: projectSource.id, entrypoint: "main.tex",
+      displayName: "Saved", originalFilename: "source.zip", outputs: ["pdf"],
+    });
+    db.raw.exec("DELETE FROM jobs");
+    const queue = (id: string, sourceId: string, timestamp: string, projectRevisionId?: string) => {
+      expect(db.jobs.insertQueued({
+        id, sourceId, timestamp, userId: actor.userId,
+        serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+        rendererVersion: "test", entrypoint: "main.tex", reservedOutputBytes: 0,
+        ...(projectRevisionId === undefined ? {} : { projectRevisionId }),
+      })).toBe(1);
+    };
+    const oneOff = `job_${"a".repeat(32)}`;
+    const saved = `job_${"b".repeat(32)}`;
+    try {
+      queue(oneOff, source.id, iso(now));
+      queue(saved, projectSource.id, iso(now), revision.id);
+      for (const id of [oneOff, saved]) {
+        const completedAt = iso(now + day);
+        db.transitionJob(id, ["queued"], "succeeded", { completed_at: completedAt });
+        for (const [type, path] of [["pdf", "result.pdf"], ["log", "compile.log"]] as const) {
+          const file = join(f.storageRoot, "jobs", id, "output", path);
+          await mkdir(dirname(file), { recursive: true });
+          await writeFile(file, "x");
+          db.raw.prepare(`INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
+            VALUES (?,?,?,?,1,?,?)`).run(id + type, id, type, path, "a".repeat(64), completedAt);
+        }
+      }
+      expect(db.artifacts.listDownloadable(oneOff, { now: now + 8 * day - 1 })).toHaveLength(2);
+      expect(db.artifacts.listDownloadable(oneOff, { now: now + 8 * day, retentionHours: 1000 })).toEqual([]);
+      expect(db.artifacts.listDownloadable(saved, { now: now + 8 * day, retentionHours: 1 })
+        .map((artifact) => artifact.type)).toEqual(["pdf"]);
+      expect(db.artifacts.listDownloadable(saved, { now: now + 31 * day })).toEqual([]);
+      expect(db.sources.getOwnedReady(source.id, actor.userId, iso(now + 7 * day - 1))).toBeDefined();
+      expect(db.sources.getOwnedReady(source.id, actor.userId, iso(now + 7 * day))).toBeUndefined();
+      expect(db.sources.getOwnedReady(projectSource.id, actor.userId, iso(now + 31 * day))).toBeDefined();
+
+      const cleanup = await f.runProcess({ clock: now + 7 * day });
+      expect(cleanup.code).toBe(0);
+      expect(db.sources.get(source.id)?.status).toBe("deleted");
+      expect(db.jobs.get(oneOff)?.status).toBe("succeeded");
+      expect((await f.runProcess({ clock: now + 8 * day })).code).toBe(0);
+      expect(db.jobs.get(oneOff)?.status).toBe("deleted");
+      expect(db.jobs.get(saved)?.status).toBe("succeeded");
+      const savedOutput = join(f.storageRoot, "jobs", saved, "output");
+      await expect(stat(join(savedOutput, "compile.log"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(join(savedOutput, "result.pdf"), "utf8")).resolves.toBe("x");
+      expect((await f.runProcess({ clock: now + 31 * day })).code).toBe(0);
+      expect(db.jobs.get(saved)?.status).toBe("deleted");
+      expect(db.sources.get(projectSource.id)?.status).toBe("ready");
+    } finally {
+      db.close();
+    }
+  });
+
+  it.each([false, true])("cleans expired auxiliary files while respecting leases (selected final: %s)", async (final) => {
+    const { db, now, lastJob, lastSource, storageRoot, runProcess } = await cleanupBacklogFixture(1);
+    const hour = 3_600_000;
+    const completedAt = final ? now - 3 * hour : now;
+    const time = (hours: number) => new Date(completedAt + hours * hour).toISOString();
+    const { id } = lastJob;
+    try {
+      db.raw.prepare("UPDATE sources SET expires_at=? WHERE id=?").run(time(720), lastSource.id);
+      db.raw.prepare(`UPDATE jobs SET completed_at=?,artifact_retention_hours=?,
+        auxiliary_retention_hours=1,log_retention_hours=?,output_size=5 WHERE id=?`)
+        .run(time(0), final ? 1 : 720, final ? 4 : 1, id);
+      const root = join(storageRoot, "jobs", id);
+      const paths = {
+        pdf: join(root, "output", "result.pdf"),
+        svg: join(root, "outputs", "2", "svg/objects/math-000001.svg"),
+        svg_manifest: join(root, "outputs", "2", "svg/manifest.json"),
+        log: join(root, "outputs", "2", "svg/compile.log"),
+        preview: join(root, "outputs", "3", "previews/page-1.png"),
+      };
+      for (const [type, relativePath, generation] of [
+        ["pdf", "result.pdf", null],
+        ["svg", "svg/objects/math-000001.svg", 2],
+        ["svg_manifest", "svg/manifest.json", 2],
+        ["log", "svg/compile.log", 2],
+        ["preview", "previews/page-1.png", 3],
+      ] as const) {
+        await mkdir(dirname(paths[type]), { recursive: true });
+        await writeFile(paths[type], "x");
+        db.artifacts.insert({
+          id: type, job_id: id, type, relative_path: relativePath, storage_generation: generation,
+          size: 1, sha256: "a".repeat(64), created_at: time(0),
+        });
+      }
+      if (final) {
+        const actor = { type: "user", id: "user", userId: "user", role: "owner" } as const;
+        const projects = new ProjectOperations(db);
+        const project = projects.create(actor, "Retained outputs");
+        db.raw.prepare("UPDATE sources SET paths_json='[\"main.tex\"]' WHERE id=?").run(lastSource.id);
+        const revision = projects.attachRevision(actor, {
+          projectId: project.id, sourceId: lastSource.id, entrypoint: "main.tex",
+          displayName: "Saved", originalFilename: "source.zip", outputs: ["pdf", "svg"],
+        });
+        db.raw.prepare("INSERT INTO project_final_versions VALUES (?,?,?)").run(project.id, id, time(0));
+        db.raw.prepare(`UPDATE jobs SET source_id=?,project_revision_id=?,was_project_final=1
+          WHERE id=?`).run(lastSource.id, revision.id, id);
+        db.raw.prepare(`INSERT INTO project_final_version_artifacts
+          SELECT ?,relative_path,id,type,size,sha256,storage_generation FROM artifacts
+          WHERE job_id=? AND type IN ('pdf','svg','svg_manifest')`).run(project.id, id);
+
+        const deps = { database: db, storageRoot } as AdminDependencies;
+        expect(new AdminSystemService(deps).previewRetention("project_artifact_retention_hours", 24))
+          .toMatchObject({ proposedValue: 24, existingItemsChanged: 0 });
+        expect(new AdminJobsService(deps).get(id)).toMatchObject({
+          retention_expires_at: null,
+          artifacts_available: true,
+          artifacts: [{ type: "pdf" }, { type: "svg_manifest" }, { type: "svg" }],
+          previews: [],
+        });
+        for (const path of ["result.pdf", "svg/manifest.json", "svg/objects/math-000001.svg"]) {
+          const response = adminArtifactResponse(deps, actor, id, path, false, false);
+          expect(response.status).toBe(200);
+          await expect(response.text()).resolves.toBe("x");
+        }
+        expect(() => adminArtifactResponse(deps, actor, id, "svg/compile.log", false, false))
+          .toThrow(expect.objectContaining({ code: "ARTIFACT_NOT_AVAILABLE", status: 410 }));
+        await expect(adminPreviewResponse(deps, actor, id, "page-1.png", new AbortController().signal))
+          .rejects.toMatchObject({ code: "PREVIEW_EXPIRED", status: 410 });
+
+        db.artifacts.createLease({ id: "pdf-download", jobId: id, artifactId: "pdf", createdAt: time(0.9), expiresAt: time(3) });
+      }
+      db.artifacts.createLease({ id: "log-download", jobId: id, artifactId: "log", createdAt: time(0.9), expiresAt: time(2) });
+      expect((await runProcess({ clock: completedAt + hour - 1 })).code).toBe(0);
+      await expect(readFile(paths.preview, "utf8")).resolves.toBe("x");
+      const first = await runProcess({ clock: completedAt + hour });
+      expect(first.code).toBe(0);
+      expect(JSON.parse(first.stdout)).toMatchObject({ auxiliaryArtifactsDeleted: 1, artifactsDeleted: 0 });
+      await expect(stat(paths.preview)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(paths.log, "utf8")).resolves.toBe("x");
+      expect(db.jobs.get(id)?.output_size).toBe(4);
+      expect(db.artifacts.listDownloadable(id, { now: completedAt + hour }).map(({ type }) => type))
+        .toEqual(["pdf", "svg_manifest", "svg"]);
+
+      const second = await runProcess({ clock: final ? now : completedAt + 2 * hour });
+      expect(second.code).toBe(0);
+      expect(JSON.parse(second.stdout)).toMatchObject({ auxiliaryArtifactsDeleted: 1, artifactsDeleted: 0 });
+      await expect(stat(paths.log)).rejects.toMatchObject({ code: "ENOENT" });
+      for (const path of [paths.pdf, paths.svg, paths.svg_manifest])
+        await expect(readFile(path, "utf8")).resolves.toBe("x");
+      expect(db.jobs.get(id)).toMatchObject({ status: "succeeded", output_size: 3 });
+      expect(db.raw.prepare("SELECT type FROM artifacts WHERE job_id=? ORDER BY type").all(id)).toEqual([
+        { type: "pdf" }, { type: "svg" }, { type: "svg_manifest" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("applies SQLite retention to new jobs and keeps old artifact, Source and history deadlines", async () => {
+    const f = await cleanupBacklogFixture(1);
+    const { db, now } = f;
+    const hour = 3_600_000;
+    const iso = (time: number) => new Date(time).toISOString();
+    try {
+      const principal = db.webPrincipals.ensure("user");
+      async function add(index: number) {
+        const source = await f.addSource(index + 1, iso(now + hour));
+        const jobId = `job_${index.toString().padStart(32, "a")}`;
+        expect(db.jobs.insertQueued({
+          id: jobId, sourceId: source.id, userId: "user",
+          serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+          rendererVersion: "test", entrypoint: "main.tex", timestamp: iso(now),
+          reservedOutputBytes: 0,
+        })).toBe(1);
+        db.transitionJob(jobId, ["queued"], "succeeded", { completed_at: iso(now) });
+        const output = join(f.storageRoot, "jobs", jobId, "output");
+        for (const [type, path] of [
+          ["pdf", "result.pdf"],
+          ["preview", "previews/page-1.png"],
+          ["log", "compile.log"],
+        ] as const) {
+          const file = join(output, path);
+          await mkdir(dirname(file), { recursive: true });
+          await writeFile(file, "x");
+          db.raw.prepare(`INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
+            VALUES (?,?,?,?,1,?,?)`).run(jobId + type, jobId, type, path, "a".repeat(64), iso(now));
+        }
+        return { jobId, source, output };
+      }
+      const before = await add(1);
+      const overrides = {
+        artifact_retention_hours: 10,
+        preview_retention_hours: 2,
+        log_retention_hours: 3,
+        source_retention_hours: 4,
+        job_history_retention_days: 1,
+      };
+      for (const [key, value] of Object.entries(overrides))
+        db.settings.upsert(key, value, "admin", iso(now));
+      const after = await add(2);
+
+      const types = (id: string, elapsedHours: number) =>
+        db.artifacts.listDownloadable(id, { now: now + elapsedHours * hour }).map((a) => a.type).sort();
+      expect(types(before.jobId, 10)).toEqual(["log", "pdf", "preview"]);
+      expect(types(after.jobId, 2)).toEqual(["log", "pdf"]);
+      expect(types(after.jobId, 3)).toEqual(["pdf"]);
+      expect(types(after.jobId, 10)).toEqual([]);
+      expect(db.sources.getOwnedReady(after.source.id, "user", iso(now + 4 * hour))).toBeUndefined();
+      expect(db.sources.getOwnedReady(before.source.id, "user", iso(now + 4 * hour))).toBeDefined();
+
+      expect((await f.runProcess({ clock: now + 10 * hour })).code).toBe(0);
+      expect(db.jobs.get(after.jobId)?.status).toBe("deleted");
+      expect(db.sources.get(after.source.id)?.status).toBe("deleted");
+      await expect(stat(after.output)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(after.source.path)).rejects.toMatchObject({ code: "ENOENT" });
+
+      for (const key of Object.keys(overrides)) db.settings.delete(key);
+      expect((await f.runProcess({ clock: now + 35 * hour })).code).toBe(0);
+      expect(db.jobs.get(after.jobId)).toBeUndefined();
+      expect(db.jobs.get(before.jobId)?.status).toBe("succeeded");
+      expect(db.sources.get(before.source.id)?.status).toBe("ready");
+      await expect(readFile(join(before.output, "result.pdf"), "utf8")).resolves.toBe("x");
+      await expect(readFile(before.source.path, "utf8")).resolves.toBe("x");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("preserves a shared Source after shorter one-off artifact cleanup", async () => {
+    vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "24");
+    vi.stubEnv("SOURCE_RETENTION_HOURS", "336");
+    const f = await cleanupBacklogFixture(1);
+    const { db, now } = f;
+    const day = 86_400_000;
+    const iso = (time: number) => new Date(time).toISOString();
+    try {
+      const source = await f.addSource(1, iso(now + 3_600_000));
+      const principal = db.webPrincipals.ensure("user");
+      const queue = (offset: number) => {
+        const id = `job_${String(offset).padStart(32, "a")}`;
+        const timestamp = iso(now + offset * day);
+        expect(db.jobs.insertQueued({
+          id, sourceId: source.id, timestamp, userId: "user",
+          serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+          rendererVersion: "test", entrypoint: "main.tex", reservedOutputBytes: 0,
+        })).toBe(1);
+        db.transitionJob(id, ["queued"], "succeeded", { completed_at: timestamp });
+      };
+      queue(0);
+      const service = new AdminSystemService({ database: db } as never);
+      const admin = { type: "user", id: "user", userId: "user", role: "owner" } as const;
+      const key = "source_retention_hours";
+      expect(service.previewRetention(key, 360)).toMatchObject({
+        currentValue: 336, proposedValue: 360, existingItemsChanged: 0,
+        sharedSourceDeadlineMayExtend: true,
+      });
+      service.updateConfig(admin, { key, value: 360, reason: "Retain future rerenders longer" });
+      expect(db.sources.get(source.id)?.render_retained_until).toBe(iso(now + 14 * day));
+      queue(1);
+      service.resetConfig(admin, { key, reason: "Restore the host duration" });
+      expect((await f.runProcess({ clock: now + 2 * day })).code).toBe(0);
+      expect(db.jobs.listOwned("user")).toEqual([]);
+      expect(db.sources.get(source.id)?.render_retained_until).toBe(iso(now + 16 * day));
+      expect(await readFile(source.path, "utf8")).toBe("x");
+      queue(2);
+      expect(db.sources.getOwnedReady(source.id, "user", iso(now + 16 * day - 1))).toBeDefined();
+      expect(db.sources.getOwnedReady(source.id, "user", iso(now + 16 * day))).toBeUndefined();
+      expect((await f.runProcess({ clock: now + 16 * day })).code).toBe(0);
+      expect(db.sources.get(source.id)?.status).toBe("deleted");
+    } finally {
+      db.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("resumes a bounded Project scrub after upgrading a database with retained history", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-cleanup-projects-"));
     roots.push(root);
@@ -242,6 +527,39 @@ describe("scheduled cleanup", () => {
     },
   );
 
+  it.runIf(process.platform === "linux")(
+    "does not claim any Jobs when backup lease scanning fails",
+    async () => {
+      const f = await cleanupBacklogFixture(1);
+      const invalidLease = join(f.coordination, "lease-00000000-0000-0000-0000-000000000001");
+      try {
+        await mkdir(invalidLease);
+        const report = await f.run() as { itemFailures: { stage: string; id: string; error: string }[] };
+        expect(report).toMatchObject({
+          result: "partial",
+          jobsProcessed: 0,
+          artifactsDeleted: 0,
+        });
+        expect(report.itemFailures).toContainEqual({
+          stage: "job-backup-protection",
+          id: "bounded-batch",
+          error: "Unexpected backup Source lease entry",
+        });
+        expect(f.db.jobs.get(f.lastJob.id)).toMatchObject({
+          status: "succeeded",
+          deletion_attempts: 0,
+        });
+        expect(await readFile(f.lastJob.path, "utf8")).toBe("x");
+
+        await rm(invalidLease, { recursive: true });
+        expect(await f.run()).toMatchObject({ jobsProcessed: 1, artifactsDeleted: 1 });
+        expect(f.db.jobs.get(f.lastJob.id)?.status).toBe("deleted");
+      } finally {
+        f.db.close();
+      }
+    },
+  );
+
   it("finishes the current batch when the budget expires and resumes on the next run", async () => {
     const f = await cleanupBacklogFixture();
     try {
@@ -371,10 +689,13 @@ describe("scheduled cleanup", () => {
         );
         try {
           expect(await run(f.now, 0)).toMatchObject({
+            jobsProcessed: 0,
+            jobCleanupFollowUp: false,
             sourcesProcessed: 0,
             sourceCleanupFollowUp: false,
-            cleanupBacklog: { count: 331, oldestPendingSeconds: 172_800 },
+            cleanupBacklog: { count: 436, oldestPendingSeconds: 172_800 },
           });
+          expect(await readFile(f.lastJob.path, "utf8")).toBe("x");
           expect(await readFile(f.lastSource.path, "utf8")).toBe("x");
         } finally {
           await guard.release();
@@ -382,6 +703,8 @@ describe("scheduled cleanup", () => {
 
         const first = await run(f.now, 75);
         expect(first).toMatchObject({
+          jobsProcessed: 105,
+          artifactsDeleted: 105,
           sourcesProcessed: 200,
           sourcesDeleted: 200,
           sourceCleanupFollowUp: true,
@@ -1110,6 +1433,61 @@ describe("scheduled cleanup", () => {
     }
   });
 
+  it("keeps mixed-policy Drafts in separate cleanup rankings after set and reset", async () => {
+    vi.stubEnv("ARTIFACT_RETENTION_HOURS", "24");
+    vi.stubEnv("DRAFT_PREVIEW_RETENTION_HOURS", "1");
+    vi.stubEnv("DRAFT_PREVIEW_KEEP_GENERATIONS", "1");
+    const { db, now, storageRoot, runProcess } = await cleanupBacklogFixture(1);
+    const completedAt = new Date(now - 30_000).toISOString();
+    const admin = { type: "user", id: "user", userId: "user", role: "owner" } as const;
+    const service = new AdminSystemService({ database: db } as never);
+    const key = "draft_preview_retention_hours";
+    try {
+      const project = new ProjectOperations(db).create(admin, "Draft retention revisions");
+      const principal = db.webPrincipals.ensure("user");
+      async function admit(version: number) {
+        const id = `job_${String(version).padStart(32, "a")}`;
+        db.jobs.insertDraftRender({
+          id, userId: "user", serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+          rendererVersion: "test", manifestSha256: "a".repeat(64), entrypoint: "main.tex",
+          engine: "lualatex", timestamp: completedAt, reservedOutputBytes: 1,
+        });
+        db.drafts.attachRender(id, project.id, version, null);
+        db.transitionJob(id, ["queued"], "succeeded", { completed_at: completedAt });
+        const path = join(storageRoot, "jobs", id, "output", "result.pdf");
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, "x");
+        db.artifacts.insert({
+          id, job_id: id, type: "pdf", relative_path: "result.pdf",
+          size: 1, sha256: "a".repeat(64), created_at: completedAt,
+        });
+        return { id, path };
+      }
+      const older = await admit(1);
+      service.updateConfig(admin, { key, value: 24, reason: "Extend Draft retention" });
+      const extended = await admit(2);
+      const afterSet = await runProcess({ clock: now });
+      expect(afterSet.code).toBe(0);
+      expect(JSON.parse(afterSet.stdout)).toMatchObject({ draftPreviewsScheduled: 0 });
+      for (const job of [older, extended]) expect(db.jobs.get(job.id)?.status).toBe("succeeded");
+
+      service.resetConfig(admin, { key, reason: "Restore one hour" });
+      const resetFirst = await admit(3);
+      const resetLatest = await admit(4);
+      const afterReset = await runProcess({ clock: now });
+      expect(afterReset.code).toBe(0);
+      expect(JSON.parse(afterReset.stdout)).toMatchObject({ draftPreviewsScheduled: 1 });
+      await expect(stat(resetFirst.path)).rejects.toMatchObject({ code: "ENOENT" });
+      for (const job of [older, extended, resetLatest]) {
+        expect(db.jobs.get(job.id)?.status).toBe("succeeded");
+        await expect(readFile(job.path, "utf8")).resolves.toBe("x");
+      }
+    } finally {
+      db.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("collects obsolete draft output while retaining the latest PDF and leased work", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-draft-retention-"));
     roots.push(root);
@@ -1117,6 +1495,11 @@ describe("scheduled cleanup", () => {
       storageRoot = join(root, "storage");
     const db = new RendererDatabase(databasePath);
     db.migrate();
+    for (const [key, value] of Object.entries({
+      draft_preview_retention_hours: 1,
+      draft_preview_keep_generations: 2,
+      draft_preview_max_retained_bytes_per_project: 10,
+    })) db.settings.upsert(key, value, "admin", new Date().toISOString());
     const recent = new Date(Date.now() - 30000).toISOString();
     const old = new Date(Date.now() - 2 * 3600000).toISOString();
     const future = new Date(Date.now() + 60000).toISOString();
@@ -1169,15 +1552,24 @@ describe("scheduled cleanup", () => {
         db.drafts.attachRender(jobId, projectId, version, null);
         db.raw
           .prepare(
-            `UPDATE jobs SET status=?,completed_at=?,lease_owner=?,error_code=? WHERE id=?`,
+            `UPDATE jobs SET status=?,completed_at=?,lease_owner=?,error_code=?,lease_generation=? WHERE id=?`,
           )
           .run(
             status,
             time,
             options.worker ?? null,
             options.superseded ? "DRAFT_SUPERSEDED" : null,
+            status === "succeeded" ? 1 : 0,
             jobId,
           );
+        if (status === "succeeded")
+          db.jobs.recordStageObservation({
+            jobId,
+            stage: "pdf",
+            generation: 1,
+            rendererMs: 1,
+            workCacheUsed: false,
+          });
         const output = join(storageRoot, "jobs", jobId, "output");
         await mkdir(output, { recursive: true });
         const file = status === "succeeded" ? "result.pdf" : "compile.log";
@@ -1217,6 +1609,11 @@ describe("scheduled cleanup", () => {
         createdAt: recent,
         expiresAt: future,
       });
+      // Subsequent policy changes must leave the already admitted Drafts on
+      // the original deadlines and generation and size thresholds.
+      db.settings.upsert("draft_preview_retention_hours", 24, "admin", recent);
+      db.settings.upsert("draft_preview_keep_generations", 0, "admin", recent);
+      db.settings.upsert("draft_preview_max_retained_bytes_per_project", 0, "admin", recent);
       const cleanup = () =>
         execFileAsync(
           process.execPath,
@@ -1227,9 +1624,6 @@ describe("scheduled cleanup", () => {
               DATABASE_PATH: databasePath,
               STORAGE_ROOT: storageRoot,
               ARTIFACT_RETENTION_HOURS: "24",
-              DRAFT_PREVIEW_RETENTION_HOURS: "1",
-              DRAFT_PREVIEW_KEEP_GENERATIONS: "2",
-              DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT: "10",
             },
           },
         );
@@ -1322,6 +1716,7 @@ describe("scheduled cleanup", () => {
           rendererVersion: "test",
           sourceId,
           entrypoint: "main.tex",
+          projectRevisionId: "revision_retained",
           timestamp: new Date().toISOString(),
           reservedOutputBytes: 0,
         }),

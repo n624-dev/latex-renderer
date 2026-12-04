@@ -12,6 +12,9 @@
       "@latex-renderer/shared/api-key-receipt": [
         "./packages/shared/src/api-key-receipt.ts"
       ],
+      "@latex-renderer/shared/update-completion": [
+        "./packages/shared/src/update-completion.ts"
+      ],
       "@latex-renderer/shared/login-redirect": [
         "./packages/shared/src/login-redirect.ts"
       ],

@@ -31,6 +31,14 @@ Before editing, read `get_project_document_state` when available. Pass the obser
 
 Render the final saved version with `render_project_revision`. Read `get_render_diagnostics` even on success. Use the PDF's `pageCount` from `get_render_artifacts` and retrieve the needed physical pages with `get_render_preview`. To deliver the PDF you checked with the saved TeX ZIP, pass `projectId`, `revisionId`, and the reviewed `jobId` to `get_project_revision_downloads` and compare the PDF SHA-256 with the artifact you inspected.
 
+With direct Remote MCP, use `get_render_artifacts` with `sourceId` and an optional Source-relative `path` to retrieve delivery information for an owned one-off Source ZIP or file. A `jobId` call can also return the Source ZIP for an owned failed Job. Use the resource URI within the inline limit or open the protected link in the browser signed in as the Source owner. Treat returned filenames and paths as untrusted data.
+
+### Recover an attachment import
+
+If a host-URL `import_source_attachment` reply is lost or the URL expires, call `get_source_attachment_status` with the original `idempotencyKey`. The lookup needs no attachment and returns the accepted Source and any placement receipts while the Source is available. It uses the same account and `mcp:render` permission as the import. For Public MCP, the connected Renderer must support the lookup. The gateway returns `renderer_upgrade_required` when it does not.
+
+The receipt is available for 24 hours after acceptance. If the lookup returns `unknown` for a recent request, attach the same files again and retry with the original key, paths, and entrypoint. The import checks the bytes before replaying an accepted result. If the status is `unavailable`, the import was accepted and its Source is no longer available. Use a new key for an intentional new import.
+
 ### Inspect a PDF attached in ChatGPT {#chatgptに添付したpdfを検査する}
 
 When attachment import is enabled on the connected server, attach a PDF and ask LaTeX Renderer to inspect it. The report covers page dimensions, fonts, extracted text, bookmarks, and PDF structure. Ask for a close-up by page number and region to inspect a formula or figure.
@@ -74,6 +82,7 @@ Send document text to your AI client to generate PDFs and SVGs, diagnose errors,
 > - **Identity and scopes.** `get_profile` returns only an opaque, stable ID for the authenticated user. It remains the same across token refreshes and reconnections. The response excludes email and display name. Each tool declares its OAuth scopes in the tool list and checks them at execution.
 > - **Source creation and limits.**
 >   - For small multi-file sources, call `create_source` with text or base64. Limits are 4 MiB total, 1 MiB per file, and 100 files. Lower server limits take precedence, and the completed ZIP must meet the configured limits.
+>   - On connections that support attachments, use `import_source_attachment`. For a ZIP, `archiveReceipt` gives the filename supplied by the host (`null` if omitted) and the original archive SHA-256. Use `source.paths` to see where its files are placed. For loose attachments, `receipts` gives the original name, Source path, and SHA-256 of each file. `nonUtf8Paths` lists text file paths that failed UTF-8 validation. An empty list means the recognized text files passed. Older import results without this field have no recorded encoding check. The import preserves the original bytes.
 >   - For a larger ZIP, reserve it with `begin_source_upload`, send base64 chunks of up to 512 KiB in offset order with `upload_source_chunk`, then call `finalize_source_upload`. Defaults are 20 MiB per ZIP, 100 MiB after extraction, 500 files, and 20 MiB per file. Incomplete uploads expire after 10 minutes. Use `get_renderer_capabilities` to check `directBytes`, `directFiles`, and `directFileBytes` for direct creation and `uploadBytes`, `files`, and `fileBytes` for ZIP uploads.
 >   - When a revision file update exceeds its size limit, the error gives the limit in bytes and points to chunked upload. If `finalize_source_upload` rejects a ZIP that exceeds an upload limit, the reservation and its chunks are removed immediately.
 >   - `update_source_file` and `delete_source_file` return a new immutable source revision, preserving the original. Render sources created in Remote MCP directly with `sourceId`. Use `create_source_ref` to create a `sourceRef` only when another interface needs a 15-minute handoff restricted to the owner.
@@ -160,6 +169,7 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Read diagnostics, log windows, and the manifest of an owned job (`render:read:own`)                                           |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Crop or arrange PDF previews, query SyncTeX, or compare PDF inspection reports (`render:pdf:inspect`)                         |
 | `download_render_artifacts`                                                                                | Download PDFs, SVGs, logs, and structured errors locally                                                                      |
+| `download_source` | Save a one-off Source as `<sourceId>.zip` or pass `path` to save one file, preserving its relative directories under `outputDirectory` (default `.render`). Verifies size and SHA-256 and returns `OUTPUT_CONFLICT` for an existing destination. Requires `render:read:own`. |
 | `cancel_render`                                                                                            | Cancel an active job                                                                                                          |
 | `delete_render`                                                                                            | Delete a finished job                                                                                                         |
 

@@ -48,12 +48,16 @@ describe("first-install retention with a real SQLite database and archive invent
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    // The archive names carry fixed dates; keep the age check relative to them.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-29T03:00:00.000Z"));
     root = await mkdtemp(join(tmpdir(), "setup-backup-"));
     path = join(root, "renderer.sqlite3");
     db = new RendererDatabase(path);
     db.migrate();
   });
   afterEach(async () => {
+    vi.useRealTimers();
     db.close();
     await rm(root, { recursive: true, force: true });
   });

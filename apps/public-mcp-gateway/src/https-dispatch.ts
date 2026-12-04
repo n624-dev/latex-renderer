@@ -232,7 +232,12 @@ export function createHttpsDispatch(options: {
         }).catch((error: unknown) => {
           if (error instanceof HttpsAcceptanceExpired)
             throw new DispatchFailure("operation_expired");
-          if (error instanceof HttpsResponseError && error.status === 404)
+          // Older relays reject this validated lookup as an unknown operation.
+          if (
+            error instanceof HttpsResponseError &&
+            (error.status === 404 ||
+              (error.status === 400 && tool === "get_source_attachment_status"))
+          )
             throw new DispatchFailure("renderer_upgrade_required");
           if (error instanceof HttpsResponseError && error.status === 403)
             throw new DispatchFailure("insufficient_scope");

@@ -7,10 +7,18 @@ const assetPattern =
   /^(?:editor\.js|styles\.css|locales\/[a-z]{2}(?:-[A-Z]{2})?\.js|pdf\/(?:pdf(?:\.worker)?\.mjs|(?:cmaps|standard_fonts|iccs|wasm)\/[A-Za-z0-9_.-]+\.(?:bcmap|pfb|ttf|icc|wasm|mjs)|wasm\/(?:jbig2|openjpeg)_nowasm_fallback\.js))$/;
 const assetDirectory = new URL("../dist/editor-assets/", import.meta.url);
 
-export function readEditorAssetVersion(): string | undefined {
+export function createEditorAssets(directory = assetDirectory) {
+  return {
+    version: readVersion(directory),
+    serve: (path: string, request: Request) =>
+      serveAsset(directory, path, request),
+  };
+}
+
+function readVersion(directory: URL): string | undefined {
   try {
     const version = readFileSync(
-      new URL("version.txt", assetDirectory),
+      new URL("version.txt", directory),
       "utf8",
     ).trim();
     if (!/^[a-f0-9]{64}$/.test(version))
@@ -23,9 +31,10 @@ export function readEditorAssetVersion(): string | undefined {
   }
 }
 
-export async function editorAsset(
+async function serveAsset(
+  directory: URL,
   path: string,
-  encodings?: string,
+  request: Request,
 ): Promise<Response> {
   if (!assetPattern.test(path)) return new Response(null, { status: 404 });
   const scripts =
@@ -36,9 +45,9 @@ export async function editorAsset(
   const compressed =
     scripts &&
     /(?:^|,)\s*gzip\s*(?:;\s*q=(?:1(?:\.0{1,3})?|0\.\d{0,2}[1-9]\d*))?\s*(?:,|$)/i.test(
-      encodings ?? "",
+      request.headers.get("Accept-Encoding") ?? "",
     );
-  const asset = new URL(path + (compressed ? ".gz" : ""), assetDirectory);
+  const asset = new URL(path + (compressed ? ".gz" : ""), directory);
   const file = await stat(asset).catch((error: unknown) => {
     if (error instanceof Error && "code" in error && error.code === "ENOENT")
       return undefined;
@@ -53,15 +62,17 @@ export async function editorAsset(
       : name.endsWith(".wasm")
         ? "application/wasm"
         : "application/octet-stream";
-  return new Response(
-    Readable.toWeb(createReadStream(asset)) as ReadableStream<Uint8Array>,
-    {
-      headers: {
-        "Content-Type": type,
-        "Content-Length": String(file.size),
-        ...(scripts ? { Vary: "Accept-Encoding" } : {}),
-        ...(compressed ? { "Content-Encoding": "gzip" } : {}),
-      },
+  // Hono dispatches HEAD through the GET handler and discards its body.
+  const body =
+    request.method === "HEAD"
+      ? null
+      : (Readable.toWeb(createReadStream(asset)) as ReadableStream<Uint8Array>);
+  return new Response(body, {
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(file.size),
+      ...(scripts ? { Vary: "Accept-Encoding" } : {}),
+      ...(compressed ? { "Content-Encoding": "gzip" } : {}),
     },
-  );
+  });
 }

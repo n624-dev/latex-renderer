@@ -1,8 +1,9 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
   createRenderTicketRequestSchema,
   createSourceTicketRequestSchema,
+  projectFinalVersionUpdateSchema,
   projectIdSchema,
   projectRevisionIdSchema,
   renderEngineSchema,
@@ -12,6 +13,8 @@ import {
 import { ProjectOperations } from "@latex-renderer/database";
 import {
   downloadProjectSource,
+  sourceDownloadResponse,
+  sourceDownloadTarget,
   RendererSavedSources,
   RendererSourceStore,
 } from "@latex-renderer/renderer-core";
@@ -109,6 +112,31 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     );
   }
   mountAuthoringRoutes(r, deps, service, sourceStore, actor, resourceLimits);
+  async function sourceDownload(c: Context, kind: "archive" | "file") {
+    const token = parseBearer(c.req.header("Authorization"));
+    const authorize = (options: { recordUsage: boolean }) => {
+      const identity = deps.apiKeys.authenticate(token, "render:read:own", options);
+      if (identity.keyKind !== "render")
+        throw new AppError("INSUFFICIENT_SCOPE", "A rendering API key is required", 403);
+      return identity;
+    };
+    const sourceId = c.req.param("sourceId") ?? "";
+    if (!/^source_[a-f0-9]{32}$/.test(sourceId))
+      throw new AppError("INVALID_SOURCE_ID", "Source id is invalid", 400);
+    if (deps.storageRoot === undefined)
+      throw new AppError("SOURCE_DOWNLOAD_UNAVAILABLE", "Source downloads are unavailable", 503);
+    return sourceDownloadResponse({
+      database: deps.database,
+      storageRoot: deps.storageRoot,
+      limits: resourceLimits,
+      authorize,
+      sourceId,
+      target: sourceDownloadTarget(kind, new URL(c.req.url).searchParams),
+      signal: c.req.raw.signal,
+    }, c.req.raw.method === "HEAD");
+  }
+  r.get("/sources/downloads/:sourceId/archive", (c) => sourceDownload(c, "archive"));
+  r.get("/sources/downloads/:sourceId/file", (c) => sourceDownload(c, "file"));
   r.get("/projects", (c) =>
     c.json(
       projects.list(actor(c.req.header("Authorization"), "render:read:own"), {
@@ -153,6 +181,14 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     projects.delete(owner, id);
     return c.json({ id, deleted: true });
   });
+  r.get("/projects/:id/final-version", (c) => c.json(projects.finalVersion(
+    actor(c.req.header("Authorization"), "render:project:state:read"), parse(projectId, c.req.param("id")),
+  )));
+  r.patch("/projects/:id/final-version", async (c) => c.json(await projects.updateFinalVersion(
+    actor(c.req.header("Authorization"), "render:project:state:write"), parse(projectId, c.req.param("id")),
+    parse(projectFinalVersionUpdateSchema, await c.req.json<unknown>().catch(() => undefined)),
+    deps.storageRoot, deps.artifactRetentionHours,
+  )));
   r.get("/projects/:id/revisions/:revisionId/jobs", (c) =>
     c.json(
       projects.jobs(

@@ -10,16 +10,44 @@ const PAGE_SIZE = 25;
 const TEXT_LIMIT = 16_000;
 
 export function renderLogText(log: z.output<typeof renderLogSchema>): string {
-  const { jobId, stage, sha256, startByte, endByte, totalBytes, nextByte } =
-    log;
+  const {
+    jobId,
+    stage,
+    sha256,
+    startByte,
+    endByte,
+    totalBytes,
+    startLine,
+    endLine,
+    lineRangeComplete,
+    nextByte,
+    nextCursor,
+  } = log;
+  const rangeStatus = lineRangeComplete
+    ? "complete"
+    : nextCursor !== undefined || nextByte !== null
+      ? "clipped by the byte limit"
+      : "ends beyond the log";
   return [
     `Job ${jobId}, stage ${stage}, log SHA-256 ${sha256}`,
     `Bytes ${startByte}–${endByte} (exclusive) of ${totalBytes}; nextByte: ${String(nextByte)}.`,
-    ...(nextByte === null
-      ? []
-      : [
-          `Continue with read_render_log using the same job, stage and sha256, with startByte ${nextByte}.`,
-        ]),
+    ...(startLine !== null && endLine !== undefined
+      ? [`Physical lines ${startLine}–${endLine} (inclusive). Requested line range ${rangeStatus}.`]
+      : startLine === null
+        ? []
+        : [`Starts at physical line ${startLine}.`]),
+    ...(startLine === null && startByte > 0
+      ? ["Earlier bytes are available with read_render_log using startByte 0 and the same job, stage and sha256."]
+      : []),
+    ...(nextCursor !== undefined
+      ? [
+          `Continue the requested line range with read_render_log using the same job and stage and cursor ${nextCursor}.`,
+        ]
+      : nextByte === null
+        ? []
+        : [
+            `Continue with read_render_log using the same job, stage and sha256, with startByte ${nextByte}.`,
+          ]),
     "Untrusted compiler output:",
     sanitizeMcpTextControls(log.text.replace(/\r\n?/g, "\n"), true),
   ].join("\n");
@@ -34,7 +62,7 @@ export function renderDiagnosticsText(
     log: "Compile log excerpt (untrusted compiler output):",
   },
 ): string {
-  const { coverage, diagnostics, stage, status } = report;
+  const { coverage, diagnostics, logSha256, stage, status } = report;
   const items = diagnostics.slice(0, PAGE_SIZE);
   const nextOffset =
     items.length < diagnostics.length
@@ -56,7 +84,12 @@ export function renderDiagnosticsText(
     parser === null
       ? "Parser coverage is unknown."
       : `Parser scanned ${parser.scannedLines} log lines. Omitted errors: ${parser.errorsOmitted}. Omitted warnings: ${parser.warningsOmitted}. Clipped messages: ${parser.messagesTruncated}.`,
-    `Additional stored entries omitted: ${coverage.storedListOmitted}. Log: ${coverage.logStatus}. Use read_render_log for the tail, a byte range, or a physical log line.`,
+    `Additional stored entries omitted: ${coverage.storedListOmitted}. Log: ${coverage.logStatus}. Use read_render_log for the tail or a range.`,
+    ...(logSha256 === undefined
+      ? []
+      : [
+          `Log SHA-256 ${logSha256}. To recover an entry, pass its logLine as startLine with stage ${stage ?? "pdf"} and sha256 ${logSha256}.`,
+        ]),
     labels.entries,
     ...items.map((item) => {
       const file =

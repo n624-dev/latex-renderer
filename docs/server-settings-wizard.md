@@ -480,11 +480,20 @@ controls under advanced Runtime settings. For example:
 ```sh
 sudo n624-latex server config preview \
   --set operator.sourceTreeMaxBytes=134217728 \
-  --set operator.artifactRetentionHours=48
+  --set operator.renderArtifactRetentionHours=168 \
+  --set operator.projectArtifactRetentionHours=720 \
+  --set operator.sourceRetentionHours=336
 sudo n624-latex server config preview --reset operator.draftPreviewRetentionHours
 ```
 
-An unset Draft preview lifetime inherits the artifact lifetime. Clear the Draft
+The default retention periods are 168 hours for one-off artifacts and Sources
+and 720 hours for Project revision artifacts. Each setting applies to newly
+registered Jobs. An explicitly configured `ARTIFACT_RETENTION_HOURS` supplies
+the inherited value until you set the corresponding new key. Reset a new key to
+restore inheritance. The orphan Source lifetime is a separate setting.
+
+An unset Draft preview lifetime inherits the legacy artifact limit, which
+defaults to 24 hours. Clear the Draft
 lifetime field in Web or enter `default` in CUI to restore inheritance.
 Review warns if a smaller retention window or Draft cleanup threshold can
 remove existing data. Cleanup-only changes in existing setup take effect on

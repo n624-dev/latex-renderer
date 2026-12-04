@@ -230,6 +230,11 @@ async function fixture(
     },
     undefined,
   );
+  const sourceSetting = {
+    key: "source_retention_hours", value: 168, source: "default", fallback: 168,
+    minimum: 1, maximum: 876000, unit: "hours", appliesToNewJobs: true,
+  };
+  const logSetting = { ...sourceSetting, key: "log_retention_hours", value: 24, fallback: 24 };
   page.on("pageerror", (error) => errors.push(error.message));
   // WebKit routes blob URLs through wildcards. Let the browser resolve them locally.
   await page.route(/^https?:\/\//, async (route) => {
@@ -278,9 +283,11 @@ async function fixture(
         return;
       }
       if (url.pathname === "/admin/api/v1/system/config/reset") {
-        queueSetting.source = "host";
-        queueSetting.value = queueSetting.fallback;
-        await route.fulfill({ json: queueSetting });
+        const { key } = request.postDataJSON() as { key: string };
+        const setting = key === sourceSetting.key ? sourceSetting : queueSetting;
+        setting.source = key === sourceSetting.key ? "default" : "host";
+        setting.value = setting.fallback;
+        await route.fulfill({ json: setting });
         return;
       }
       if (
@@ -291,8 +298,9 @@ async function fixture(
           key: string;
           value: number;
         };
-        storageSetting.value = value;
-        storageSetting.source = "database";
+        const setting = key === sourceSetting.key ? sourceSetting : storageSetting;
+        setting.value = value;
+        setting.source = "database";
         await route.fulfill({ json: { key, value } });
         return;
       }
@@ -406,6 +414,19 @@ async function fixture(
       return;
     }
     const path = url.pathname.slice("/admin/api/v1".length);
+    if (path === "/system/config/preview") {
+      const isLog = url.searchParams.get("key") === logSetting.key;
+      const setting = isLog ? logSetting : sourceSetting;
+      await route.fulfill({ json: {
+        currentValue: setting.value,
+        proposedValue: Number(url.searchParams.get("value") ?? setting.fallback),
+        existingItemsChanged: 0,
+        ...(isLog ? {
+          effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
+        } : { sharedSourceDeadlineMayExtend: true }),
+      } });
+      return;
+    }
     if (pagedAccounts && (path === "/service-accounts" || path.startsWith("/service-accounts/"))) {
       accountState.requests.push(path + url.search);
       const last = {
@@ -543,6 +564,8 @@ async function fixture(
         effective: [
           queueSetting,
           storageSetting,
+          sourceSetting,
+          logSetting,
           {
             key: "max_user_active_jobs",
             value: 20,
@@ -844,7 +867,7 @@ it("shows effective system limits and resets an override after confirmation", as
   expect(await page.getByText("ホスト設定", { exact: true }).count()).toBe(1);
   expect(
     await page.getByText("組み込みの既定値", { exact: true }).count(),
-  ).toBe(1);
+  ).toBe(3);
   expect(await page.locator("[data-config-reset]").count()).toBe(1);
 
   await queue.locator("[data-config]").click();
@@ -909,6 +932,43 @@ it("sends storage limits in bytes when the editor displays MiB", async () => {
       }),
     },
   ]);
+  expect(errors).toEqual([]);
+});
+
+it("previews a prospective retention update and reset in Japanese before saving", async () => {
+  const { page, errors, mutations } = await fixture("system");
+  const dialog = page.getByRole("dialog");
+  await page.locator('[data-config="source_retention_hours"]').click();
+  await dialog.locator('input[name="value"]').fill("336");
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  await dialog.getByText("今後の単発レンダリングで、既存の共有ソースの保持期限が延長されることがあります。").waitFor();
+  expect(mutations).toEqual([]);
+  await dialog.locator('textarea[name="reason"]').fill("保持期間を変更");
+  await dialog.locator('button[type="submit"]').click();
+  await page.locator('[data-config-reset="source_retention_hours"]').click();
+  await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  expect(mutations).toHaveLength(1);
+  await dialog.locator('textarea[name="reason"]').fill("既定値に戻す");
+  await dialog.locator('button[type="submit"]').click();
+  await page.locator('[data-config-reset="source_retention_hours"]').waitFor({ state: "detached" });
+  expect(mutations.map(({ body }) => JSON.parse(body ?? "{}") as unknown)).toEqual([
+    { key: "source_retention_hours", value: 336, reason: "保持期間を変更" },
+    { key: "source_retention_hours", reason: "既定値に戻す" },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("shows both job types' capped durations and the configured log duration", async () => {
+  const { page, errors, mutations } = await fixture("system");
+  const dialog = page.getByRole("dialog");
+  await page.locator('[data-config="log_retention_hours"]').click();
+  await dialog.locator('input[name="value"]').fill("48");
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.getByText(/^設定値 · 24\s*時間 → 48\s*時間$/).waitFor();
+  await dialog.getByText(/^単発ジョブの実効保持期間 · 12\s*時間 → 12\s*時間$/).waitFor();
+  await dialog.getByText(/^プロジェクトジョブの実効保持期間 · 24\s*時間 → 36\s*時間$/).waitFor();
+  expect(mutations).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -1608,6 +1668,59 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   }]);
   expect(errors).toEqual([]);
 });
+
+it.each(["saved selector", "active digest"])(
+  "keeps the Monthly Base selected when applying a language change (%s)",
+  async (selection) => {
+    const { page, errors } = await fixture("tex");
+    const month = { mode: "monthly", value: "2026-12" };
+    const language = "collection-langjapanese";
+    const savedMonthly = selection === "saved selector";
+    await page.route(origin + texApi + "/state", route => route.fulfill({
+      json: {
+        desired: {
+          selector: savedMonthly ? month : { mode: "latest", value: null },
+          languages: [],
+        },
+        current: savedMonthly ? null : {
+          selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+          periodSelector: month,
+        },
+        updatePolicy: { effectiveNormalAutoUpdateMode: "monthly" },
+      },
+    }));
+    await page.route(origin + texApi + "/images", route => route.fulfill({
+      json: { monthly: ["2026-12", "2026-11"] },
+    }));
+    await page.route(origin + texApi + "/languages", route => route.fulfill({
+      json: { items: [{ id: language, name: "Japanese" }] },
+    }));
+    await page.route(origin + texApplyPath, route => route.fulfill({
+      status: 202,
+      json: { id: "imgop_monthly", status: "succeeded" },
+    }));
+    await page.locator("#refresh").click();
+    await page.getByRole("checkbox", { name: "Japanese" }).check();
+    expect(await page.locator("#tex-image-mode").inputValue()).toBe(month.mode);
+    expect(await page.locator("#tex-image-value").inputValue()).toBe(month.value);
+    expect(await page.locator('#tex-image-values option[value="2026-11"]').count()).toBe(1);
+
+    await page.locator("#tex-apply").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("textarea").fill("Add Japanese support");
+    const [response] = await Promise.all([
+      page.waitForResponse(origin + texApplyPath),
+      dialog.locator('button[type="submit"]').click(),
+    ]);
+    expect(response.request().postDataJSON()).toEqual({
+      selector: month,
+      languages: [language],
+      rebuildIfMissing: true,
+      reason: "Add Japanese support",
+    });
+    expect(errors).toEqual([]);
+  },
+);
 
 it("labels an expired checkpoint's previous security check as history", async () => {
   const { page, errors } = await fixture("tex");

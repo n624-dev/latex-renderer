@@ -7,10 +7,11 @@ import {
   open,
   realpath,
   rm,
+  type FileHandle,
 } from "node:fs/promises";
 import { dirname, extname, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { Transform, type Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import yauzl, { type Entry, type ZipFile } from "yauzl";
 import { AppError } from "@latex-renderer/shared";
 export {
@@ -233,15 +234,23 @@ export async function validateAndExtract(
   }
 }
 
+type SourceArchive =
+  | string
+  | { file: FileHandle; size: number; signal: AbortSignal };
+
 /** Read the central directory of an already validated immutable Source. */
 export async function listValidatedSourceFiles(
-  archivePath: string,
+  archive: SourceArchive,
   limits: ZipLimits,
 ): Promise<{ path: string; size: number }[]> {
-  const zip = await openZip(archivePath);
+  const zip =
+    typeof archive === "string"
+      ? await openZip(archive)
+      : await openZipReader(archive.file, archive.size);
   const files: { path: string; size: number }[] = [];
   try {
     for (let count = 0; ; count++) {
+      if (typeof archive !== "string") archive.signal.throwIfAborted();
       const entry = await nextEntry(zip);
       if (entry === null) return files;
       if (count >= limits.maxEntries)
@@ -310,10 +319,33 @@ export async function withValidatedSourceFile<T>(
   limits: ZipLimits,
   read: (stream: Readable, size: number) => Promise<T>,
 ): Promise<T> {
+  const entry = await openValidatedSourceEntry(archivePath, sourcePath, limits);
+  try {
+    const stream = await entry.openStream();
+    try {
+      return await read(stream, entry.size);
+    } finally {
+      stream.destroy();
+    }
+  } finally {
+    entry.close();
+  }
+}
+
+/** Read an entry from the same open archive descriptor that was hash-verified. */
+export async function openValidatedSourceEntry(
+  archive: SourceArchive,
+  sourcePath: string,
+  limits: ZipLimits,
+): Promise<{ size: number; openStream: () => Promise<Readable>; close: () => void }> {
   const path = validateSourceFilePath(sourcePath, limits);
-  const zip = await openZip(archivePath);
+  const verified = typeof archive !== "string";
+  const zip = verified
+    ? await openZipReader(archive.file, archive.size)
+    : await openZip(archive);
   try {
     for (let count = 0; count < limits.maxEntries; count++) {
+      if (verified) archive.signal.throwIfAborted();
       const entry = await nextEntry(zip);
       if (entry === null) break;
       if (normalizeEntry(entry.fileName, limits) !== path) continue;
@@ -324,20 +356,21 @@ export async function withValidatedSourceFile<T>(
           "Source file exceeds the file limit",
           422,
         );
-      const stream = await openEntry(zip, entry);
-      try {
-        return await read(stream, entry.uncompressedSize);
-      } finally {
-        stream.destroy();
-      }
+      if (verified) await assertLocalHeader(archive.file, entry);
+      return {
+        size: entry.uncompressedSize,
+        openStream: () => openEntry(zip, entry),
+        close: () => zip.close(),
+      };
     }
     throw new AppError(
       "SOURCE_FILE_NOT_FOUND",
       "Source file does not exist",
       404,
     );
-  } finally {
+  } catch (error) {
     zip.close();
+    throw error;
   }
 }
 
@@ -649,6 +682,36 @@ function openZip(path: string): Promise<ZipFile> {
   return new Promise((resolvePromise, reject) => {
     yauzl.open(
       path,
+      { lazyEntries: true, strictFileNames: true, validateEntrySizes: true },
+      (error, zip) => {
+        if (error !== null)
+          reject(new AppError("INVALID_ZIP", "ZIP could not be opened", 422));
+        else resolvePromise(zip);
+      },
+    );
+  });
+}
+
+function openZipReader(file: FileHandle, size: number): Promise<ZipFile> {
+  // Keep ownership of the descriptor with the caller, including on cancellation.
+  const reader = new (class extends yauzl.RandomAccessReader {
+    override _readStreamForRange(start: number, end: number): Readable {
+      return Readable.from(readRange(), { objectMode: false });
+      async function* readRange() {
+        while (start < end) {
+          const bytes = Buffer.allocUnsafe(Math.min(64 * 1024, end - start));
+          const { bytesRead } = await file.read(bytes, 0, bytes.length, start);
+          if (bytesRead === 0) throw new Error("Unexpected end of Source ZIP");
+          start += bytesRead;
+          yield bytes.subarray(0, bytesRead);
+        }
+      }
+    }
+  })();
+  return new Promise((resolvePromise, reject) => {
+    yauzl.fromRandomAccessReader(
+      reader,
+      size,
       { lazyEntries: true, strictFileNames: true, validateEntrySizes: true },
       (error, zip) => {
         if (error !== null)

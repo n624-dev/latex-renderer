@@ -472,6 +472,19 @@ export const english = {
   retentionDeletionList: "Backups marked for deletion",
   retentionFirstBackupRequired:
     "Create the first backup to get suggested limits.",
+  oneOffArtifactRetention: "One-off artifact retention",
+  oneOffSourceRetention: "One-off Source retention",
+  projectArtifactRetention: "Project artifact retention",
+  renderPreviewRetention: "Render preview retention",
+  renderLogRetention: "Render log retention",
+  draftPreviewRetention: "Draft preview retention",
+  draftPreviewSizeLimit: "Draft preview size limit per Project",
+  jobHistoryRetention: "Job history retention",
+  retentionImpact: "Existing items changed: {count}. Applies to newly admitted jobs.",
+  retentionConfigured: "Configured",
+  retentionOneOffEffective: "Effective for one-off Jobs",
+  retentionProjectEffective: "Effective for Project Jobs",
+  retentionSharedSource: "A future one-off render can extend the deadline of an existing shared Source.",
   retentionForUnusedInputFiles: "Retention for unused input files",
   retentionImmediateDeletion:
     "Confirming saves these limits and immediately deletes eligible local backups. Deletion is permanent.",
@@ -675,6 +688,8 @@ export const english = {
   updateApplication: "Update application",
   updateCandidate: "Update candidate",
   updateChannel: "Update channel:",
+  updateOperationReceiptUnconfirmed:
+    "The request may have started an operation. Check the current release and operation log before retrying.",
   updatePolicy: "Update policy",
   updaterDetails: "Updater details",
   updates: "Updates",

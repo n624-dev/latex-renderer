@@ -280,6 +280,16 @@ export function appJobPage(locale: DisplayLocale = "ja"): string {
   );
 }
 
+export function appSourcePage(locale: DisplayLocale = "ja"): string {
+  const t = appLabels(locale);
+  return shell(
+    "source",
+    t("sourceDetails"),
+    `<div class="hero"><h1>${escapeHtml(t("sourceDetails"))}</h1></div><section id="app-source-detail">${loadingStatus(t("loading"))}</section>`,
+    locale,
+  );
+}
+
 export function appEnvironmentPage(locale: DisplayLocale = "ja"): string {
   const t = appLabels(locale);
   return shell(

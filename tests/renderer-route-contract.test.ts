@@ -176,6 +176,7 @@ describe("renderer route contract", () => {
 
 const gatewayOpenApi = "openapi/gateway.openapi.yaml";
 const gatewayIds: Record<string, string> = {
+  sourceId: `source_${"d".repeat(32)}`,
   projectId: `project_${"a".repeat(32)}`,
   revisionId: `revision_${"b".repeat(32)}`,
   jobId: `job_${"c".repeat(32)}`,

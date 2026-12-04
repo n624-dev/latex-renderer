@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import {
   cp,
@@ -48,14 +48,19 @@ import {
 import {
   ProjectDraftOperations,
   ProjectDocumentState,
+  ProjectOperations,
   RendererDatabase,
   pdfInspectionUploadDirectory,
   pdfInspectionUploadResult,
 } from "@latex-renderer/database";
 import { AppError, DEFAULT_RESOURCE_LIMITS, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
+import { displayLocales } from "@latex-renderer/shared/locale";
 import { RendererDrafts } from "../packages/renderer-core/src/drafts.js";
 import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
-import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
+import {
+  rendererMcpToolDefinitions,
+  renderLogSchema,
+} from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import {
   RemoteOAuthService,
@@ -68,6 +73,7 @@ import {
   AnonymousRegistrationLimiter,
 } from "../apps/remote-mcp/src/app.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
+import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
 import { rendererIdentityFromEnvironment } from "../apps/remote-mcp/src/relay-identity.js";
@@ -119,7 +125,6 @@ describe("Remote MCP HTTP server", () => {
     });
     const catalog = assertCompleteWireCatalog(result);
     expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
-    expect(catalog.bytes).toBeLessThan(256 * 1024);
     const scopesByTool = Object.fromEntries(
       (result.tools ?? []).map(({ name, _meta }) => [name, _meta?.securitySchemes]),
     );
@@ -131,6 +136,23 @@ describe("Remote MCP HTTP server", () => {
         ]),
       ),
     );
+  });
+
+  it.each(displayLocales)("keeps the complete %s tool catalogue under budget", async (locale) => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+    vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "user_test");
+    const { app, database, oauth } = await createFixture();
+    const token = issueAccessToken(oauth);
+    expect(database.users.setDisplayLocale("user_test", locale)).toBe(true);
+    const wire = await mcpWire(app, token, {
+      jsonrpc: "2.0", id: 1, method: "tools/list",
+    });
+    const { result } = parseJsonRpcResponse(wire);
+    expect(result.tools?.map(({ name }) => name).sort()).toEqual(
+      Object.keys(rendererMcpToolPolicies).sort(),
+    );
+    expect(result).not.toHaveProperty("nextCursor");
+    expect(Buffer.byteLength(wire)).toBeLessThan(256 * 1024);
   });
 
   it.each([false, true])("reports connection capabilities with attachments configured: %s", async (enabled) => {
@@ -178,6 +200,180 @@ describe("Remote MCP HTTP server", () => {
         ?.map(({ uriTemplate }) => uriTemplate)
         .sort(),
     ).toEqual(Object.values(otherUris).sort());
+  });
+
+  it("delivers owner-only one-off Source files and the exact ZIP from a failed Job", async () => {
+    const f = await createFixture();
+    const owner = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const token = issueAccessToken(f.oauth, owner.userId, "mcp:read");
+    const path = "章/ファイル e\u0301+#%.tex";
+    const longPath = `${("章".repeat(84) + "/").repeat(9)}main.tex`;
+    const bytes = Buffer.from([0x82, 0xa0, 0x00, 0x0d, 0x0a]);
+    const { id: sourceId, sha256 } = await f.renders.createSource(owner, [
+      { path: "main.tex", text: "Source download" },
+      { path, base64: bytes.toString("base64") },
+      { path: longPath, text: "Long encoded delivery URLs" },
+    ]);
+    const archive = await readFile(join(f.storage, "sources", sourceId, "source.zip"));
+    const tool = (args: Record<string, unknown>, access = token, app = f.app) =>
+      callTool(app, access, 2, "get_render_artifacts", args);
+    const read = (uri: string, app = f.app, access = token) => mcpWire(app, access, {
+      jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri },
+    });
+    const activeLeases = f.database.raw.prepare("SELECT COUNT(*) AS count FROM source_download_leases WHERE source_id=?");
+    const ownedFile = await tool({ sourceId, path });
+    expect(activeLeases.get(sourceId)).toEqual({ count: 0 });
+    const download = structuredObject(ownedFile, "sourceDownload");
+    expect(download).toMatchObject({
+      sourceId, path, filename: path.split("/").at(-1),
+      availability: "available", expiresAt: f.database.sources.get(sourceId)?.expires_at,
+      size: bytes.length, sha256: sha256Hex(bytes), mimeType: "application/octet-stream",
+      deliveryModes: ["mcp_resource", "protected_web_download"],
+      untrustedNamesAndPaths: true,
+    });
+    expect(contentText(ownedFile)).toContain("untrusted data");
+    const longDownload = { sourceId, path: longPath };
+    const modern = await callTool(f.app, token, 2, "get_render_artifacts", longDownload, "2025-06-18");
+    const { resourceUri, protectedFallback } = structuredObject(modern, "sourceDownload");
+    const { url: protectedUrl } = protectedFallback as { url: string };
+    const legacy = await callTool(f.app, token, 2, "get_render_artifacts", longDownload, "2025-03-26");
+    const noVersion = await callTool(f.app, token, 2, "get_render_artifacts", longDownload);
+    for (const reply of [modern, legacy, noVersion]) {
+      expect(contentText(reply)).toContain(`Protected download URL (Renderer owner sign-in required): ${JSON.stringify(protectedUrl)}`);
+      expect(contentText(reply)).toContain(`MCP resource URI: ${JSON.stringify(resourceUri)}`);
+      const links = reply === modern ? [
+        { type: "resource_link", uri: resourceUri },
+        { type: "resource_link", uri: protectedUrl },
+      ] : [];
+      expect(reply.result.content).toMatchObject([{ type: "text" }, ...links]);
+    }
+    expect(JSON.parse(await read(String(download.resourceUri)))).toMatchObject({
+      result: { contents: [{ blob: bytes.toString("base64"), mimeType: "application/octet-stream" }] },
+    });
+    expect(activeLeases.get(sourceId)).toEqual({ count: 0 });
+
+    const job = await f.renders.createRender(owner, { sourceId });
+    f.database.raw.prepare("UPDATE jobs SET status='failed' WHERE id=?").run(job.id);
+    const jobResult = await tool({ jobId: job.id });
+    expect(activeLeases.get(sourceId)).toEqual({ count: 0 });
+    expect(structuredObject(jobResult, "job")).toMatchObject({ id: job.id, status: "failed" });
+    const zip = structuredObject(jobResult, "sourceDownload");
+    const retainedUntil = f.database.sources.get(sourceId)?.render_retained_until;
+    expect(retainedUntil).toEqual(expect.any(String));
+    expect(zip).toMatchObject({ sourceId, sha256, size: archive.length, mimeType: "application/zip", expiresAt: retainedUntil });
+    expect(JSON.parse(await read(String(zip.resourceUri)))).toMatchObject({
+      result: { contents: [{ blob: archive.toString("base64"), mimeType: "application/zip" }] },
+    });
+
+    const other = "user_other";
+    f.database.users.insertInvitation({
+      id: other, email: "other@example.test", displayName: "Other",
+      role: "admin", createdBy: "test", timestamp: new Date().toISOString(),
+    });
+    f.database.raw.prepare("UPDATE users SET access_subject='other-subject' WHERE id=?").run(other);
+    const otherToken = issueAccessToken(f.oauth, other, "mcp:read");
+    expect(await tool({ sourceId, path }, otherToken)).toMatchObject({
+      result: { structuredContent: { error: { code: "SOURCE_NOT_FOUND" } } },
+    });
+    expect(JSON.parse(await read(String(download.resourceUri), f.app, otherToken))).toMatchObject({
+      error: { data: { code: "SOURCE_NOT_FOUND" } },
+    });
+    const renderOnly = issueAccessToken(f.oauth, owner.userId, "mcp:render");
+    expect(await tool({ sourceId, path }, renderOnly)).toMatchObject({
+      result: { structuredContent: { error: { code: "INSUFFICIENT_SCOPE" } } },
+    });
+
+    const smaller = remoteFixtureServices(f.database, f.storage, ORIGIN, undefined, 1);
+    expect(structuredObject(await tool({ sourceId, path }, token, smaller.app), "sourceDownload")).toMatchObject({
+      inlineMaxBytes: 1, deliveryModes: ["protected_web_download"],
+    });
+    expect(structuredObject(await tool({ sourceId }, token, smaller.app), "sourceDownload")).not.toHaveProperty("resourceUri");
+    expect(JSON.parse(await read(String(download.resourceUri), smaller.app))).toMatchObject({
+      error: { data: { code: "ARTIFACT_TOO_LARGE" } },
+    });
+
+    const access = fixtureAccess();
+    vi.spyOn(access, "verify").mockImplementation((assertion) => Promise.resolve({
+      provider: "cloudflare-access", issuer: ORIGIN, subject: assertion, payload: { sub: assertion },
+    }));
+    const web = protectedSourceWeb(f, access);
+    const fallback = download.protectedFallback as { url: string; access: string };
+    expect(fallback.access).toBe("renderer_sign_in");
+    expect((await web.request(fallback.url)).status).toBe(401);
+    expect((await web.request(fallback.url, { headers: { "Cf-Access-Jwt-Assertion": "other-subject" } })).status).toBe(404);
+    const headers = { "Cf-Access-Jwt-Assertion": "access-subject" };
+    const response = await web.request(fallback.url, { headers });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toContain("attachment");
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+    const stale = new URL(fallback.url);
+    stale.searchParams.set("sha256", "0".repeat(64));
+    expect((await web.request(stale, { headers })).status).toBe(409);
+    f.database.raw.prepare("UPDATE sources SET status='expired' WHERE id=?").run(sourceId);
+    expect((await web.request(fallback.url, { headers })).status).toBe(410);
+    expect(JSON.parse(await read(String(download.resourceUri)))).toMatchObject({
+      error: { data: { code: "SOURCE_EXPIRED" } },
+    });
+  });
+
+  it("preserves Job artifacts when optional Source I/O fails and propagates cancellation", async () => {
+    const f = await createFixture();
+    const owner = { userId: "user_test", scopes: ["mcp:read", "mcp:render"] as const };
+    const { id: sourceId } = await f.renders.createSource(owner, [{ path: "main.tex", text: "Source I/O" }]);
+    const job = await f.renders.createRender(owner, { sourceId });
+    const denied = Object.assign(new Error("private storage path"), { code: "EACCES" });
+    const delivery = vi.spyOn(f.renders, "sourceDelivery").mockRejectedValueOnce(denied);
+    const reply = await callTool(f.app, issueAccessToken(f.oauth), 1, "get_render_artifacts", { jobId: job.id });
+    expect(structuredResult(reply)).toMatchObject({
+      job: { id: job.id, sourceId }, sourceUnavailableReason: "SOURCE_ARCHIVE_UNAVAILABLE",
+    });
+    expect(contentText(reply)).not.toContain(denied.message);
+    const controller = new AbortController();
+    const reason = new Error("request cancelled");
+    delivery.mockImplementationOnce(() => {
+      controller.abort(reason);
+      return Promise.reject(denied);
+    });
+    await expect(f.renders.jobArtifactDownloads(owner, job.id, controller.signal)).rejects.toBe(reason);
+  });
+
+  it.each(["browser disconnect", "lease loss"])("releases protected Source downloads promptly on %s", async (interruption) => {
+    if (interruption === "lease loss") vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const f = await createFixture();
+    const owner = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const { id: sourceId } = await f.renders.createSource(owner, [
+      { path: "main.tex", text: "Interruptible download" },
+      { path: "data.png", base64: randomBytes(512 * 1024).toString("base64") },
+    ]);
+    const token = issueAccessToken(f.oauth, owner.userId, "mcp:read");
+    const target = interruption === "browser disconnect" ? { sourceId, path: "data.png" } : { sourceId };
+    const reply = await callTool(f.app, token, 1, "get_render_artifacts", target);
+    const { url } = structuredObject(reply, "sourceDownload").protectedFallback as { url: string };
+    const controller = new AbortController();
+    const response = await protectedSourceWeb(f).request(url, {
+      headers: { "Cf-Access-Jwt-Assertion": "access-subject" }, signal: controller.signal,
+    });
+    expect(response.status).toBe(200);
+    if (response.body === null) throw new Error("Expected a protected response body");
+    const reader = response.body.getReader();
+    try {
+      expect((await reader.read()).done).toBe(false);
+      const releases = f.database.raw.prepare("SELECT COUNT(*) AS count FROM source_download_leases WHERE source_id=?");
+      expect(releases.get(sourceId)).toEqual({ count: 1 });
+      const rejected = expect(reader.closed).rejects.toMatchObject({ name: "AbortError" });
+      if (interruption === "browser disconnect") {
+        controller.abort();
+      } else {
+        f.database.raw.prepare("UPDATE source_download_leases SET expires_at=? WHERE source_id=?")
+          .run("2000-01-01T00:00:00.000Z", sourceId);
+        await vi.advanceTimersByTimeAsync(30_000);
+      }
+      await rejected;
+      await vi.waitFor(() => expect(releases.get(sourceId)).toEqual({ count: 0 }));
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
   });
 
   it.each(["runtime", "numbered"])("keeps existing inspection records through the %s migration", async (migration) => {
@@ -246,6 +442,190 @@ describe("Remote MCP HTTP server", () => {
       success: false,
       error: { code: "ATTACHMENT_ORIGIN_INVALID" },
     });
+  });
+
+  it("reports attached ZIP provenance and non-UTF-8 paths through MCP", async () => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+    const path = "章/分割.TEX";
+    const file = {
+      file_id: "file-original",
+      download_url: "https://files.example.test/file?temporary=secret",
+      file_name: "制作原本.zip",
+    };
+    const archive = await testZip([
+      {
+        path: "main.tex",
+        bytes: Buffer.from("a".repeat(65_535) + "章"),
+      },
+      { path, bytes: Buffer.from([0xe3, 0x81]) },
+      { path: "画像.png", bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+    ]);
+    vi.spyOn(attachmentDownload, "downloadAttachment")
+      .mockImplementation((_url, _origins, destination) =>
+        writeFile(destination, archive),
+      );
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const args = { file, idempotencyKey: "attached-source-request-0001" };
+    const imported = await callTool(f.app, token, 2, "import_source_attachment", args);
+    const sha256 = sha256Hex(archive);
+    expect(structuredResult(imported)).toMatchObject({
+      source: { status: "ready", paths: ["main.tex", path, "画像.png"], sha256 },
+      archiveReceipt: { originalName: file.file_name, sha256 },
+      nonUtf8Paths: [path],
+    });
+    const source = structuredObject(imported, "source");
+    const stored = f.database.sources.getOwned(String(source.id), "user_test");
+    if (stored === undefined) throw new Error("Missing imported Source");
+    expect(stored.one_off_download).toBe(1);
+    await expect(readFile(join(f.storage, stored.storage_key))).resolves.toEqual(archive);
+    expect(contentText(imported)).toContain(file.file_name);
+    expect(contentText(imported)).toContain(sha256);
+    expect(contentText(imported)).toContain("invalid UTF-8");
+    expect(contentText(imported)).toContain(path);
+    expect(JSON.stringify(imported)).not.toContain(file.download_url);
+
+    const replay = await callTool(f.app, token, 3, "import_source_attachment", {
+      ...args,
+      file: {
+        file_id: "file-reissued",
+        download_url: "https://files.example.test/file?temporary=refreshed",
+        file_name: "renamed.zip",
+      },
+    });
+    expect(replay.result).toEqual(imported.result);
+    const nameless = await callTool(f.app, token, 4, "import_source_attachment", {
+      idempotencyKey: "attached-source-request-0002",
+      file: { file_id: file.file_id, download_url: file.download_url },
+    });
+    expect(structuredResult(nameless)).toMatchObject({
+      archiveReceipt: { originalName: null, sha256 },
+      nonUtf8Paths: [path],
+    });
+  });
+
+  it.each([
+    { label: "valid UTF-8", bytes: Buffer.from("本文"), nonUtf8Paths: [] },
+    { label: "invalid UTF-8", bytes: Buffer.from([0xe3, 0x81]), nonUtf8Paths: ["main.tex"] },
+  ])("recovers a lost staged import reply after rollback with $label", async ({ bytes, nonUtf8Paths }) => {
+    const f = await createFixture(undefined, false, ORIGIN, true);
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    const sha256 = sha256Hex(bytes);
+    const { uploadId } = await f.renders.beginSourceUpload(identity, bytes.length, sha256, true);
+    await f.renders.uploadSourceChunk(identity, uploadId, 0, bytes.toString("base64"));
+    const chunkRoot = join(f.storage, "sources", uploadId, ".chunks");
+    expect(await readdir(chunkRoot)).toHaveLength(1);
+
+    const operation = {
+      method: "tools/call",
+      name: "import_source_attachment",
+      arguments: {
+        stagedFiles: [{ file_id: uploadId, file_name: "main.tex" }],
+        idempotencyKey: "staged-import-rollback-retry",
+      },
+    } as const;
+    const send = () => dispatchRelayOperation({
+      handler: createRemoteMcpHandler(f.renders, "test-current"),
+      publicOrigin: ORIGIN,
+      ...identity,
+      clientId: "staged-attachment-test",
+      operation,
+      signal: new AbortController().signal,
+    });
+    const lostReply = await send();
+    expect(lostReply.status).toBe(200);
+    await lostReply.body?.cancel();
+    await expect(stat(chunkRoot)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(f.database.sources.get(uploadId)).toBeUndefined();
+    const [source] = f.database.sources.list();
+    expect(source).toMatchObject({ status: "ready", one_off_download: 1 });
+    if (!source) throw new Error("Missing committed Source");
+
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "apps/remote-mcp/testing/previous-staged-attachment.mjs",
+      f.storage,
+      JSON.stringify({ publicOrigin: ORIGIN, ...identity, operation }),
+    ], { timeout: 10_000 });
+    const expected = {
+      source: expect.objectContaining({ id: source.id, status: "ready", paths: ["main.tex"] }) as unknown,
+      entrypoint: "main.tex",
+      receipts: [{ originalName: "main.tex", path: "main.tex", sha256 }],
+    };
+    expect(parseJsonRpcResponse(stdout).result.structuredContent).toEqual({
+      success: true,
+      operation: operation.name,
+      result: expected,
+    });
+    expect(structuredResult(parseJsonRpcResponse(await (await send()).text())))
+      .toEqual({ ...expected, nonUtf8Paths });
+    expect(f.database.sources.list().map(({ id }) => id)).toEqual([source.id]);
+  });
+
+  it("recovers a lost attachment reply by key after the host URL expires", async () => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+    const { app, database, oauth } = await createFixture();
+    const token = issueAccessToken(oauth, "user_test", "mcp:render");
+    const readOnly = issueAccessToken(oauth, "user_test", "mcp:read");
+    database.users.insertInvitation({
+      id: "other-owner",
+      displayName: "Other owner",
+      role: "user",
+      createdBy: "test",
+      timestamp: new Date().toISOString(),
+    });
+    const other = issueAccessToken(oauth, "other-owner", "mcp:render");
+    const archive = await testZip([{ path: "章/main.tex", bytes: Buffer.from("Hello") }]);
+    const download = vi.spyOn(attachmentDownload, "downloadAttachment")
+      .mockImplementationOnce((_url, _origins, path) => writeFile(path, archive))
+      .mockRejectedValue(new AppError("ATTACHMENT_EXPIRED", "Host rejected URL", 409));
+    const idempotencyKey = "attachment-lost-reply-001";
+    const file = {
+      file_id: "file-test",
+      download_url: "https://files.example.test/source?temporary=secret",
+      file_name: "原本.zip",
+    };
+    const submit = (id: number) => callTool(app, token, id, "import_source_attachment", {
+      idempotencyKey, file,
+    });
+    const lookup = (access: string, id: number) =>
+      callTool(app, access, id, "get_source_attachment_status", { idempotencyKey });
+    expect(structuredResult(await lookup(token, 1))).toEqual({ status: "unknown" });
+    await submit(2);
+    const [source] = database.sources.list();
+    if (!source) throw new Error("The import did not publish its Source");
+
+    const expired = await submit(3);
+    expect(expired.result.structuredContent).toMatchObject({
+      success: false,
+      error: { code: "ATTACHMENT_EXPIRED", status: 409 },
+    });
+    expect(contentText(expired)).toContain("get_source_attachment_status");
+    expect(contentText(expired)).toContain("original idempotencyKey");
+    expect(contentText(expired)).toContain("attach the same files again");
+
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "");
+    const recovered = await lookup(token, 4);
+    expect(structuredResult(recovered)).toMatchObject({
+      status: "accepted",
+      archiveReceipt: { originalName: file.file_name, sha256: digest(archive) },
+      nonUtf8Paths: [],
+      source: {
+        id: source.id,
+        sha256: digest(archive),
+        paths: ["章/main.tex"],
+        expiresAt: source.expires_at,
+      },
+    });
+    expect(contentText(recovered)).toContain(source.id);
+    expect(contentText(recovered)).toContain(file.file_name);
+    expect(JSON.stringify([expired, recovered])).not.toContain("temporary=secret");
+    expect(structuredResult(await lookup(other, 5))).toEqual({ status: "unknown" });
+    expect((await lookup(readOnly, 6)).result.structuredContent).toMatchObject({
+      success: false,
+      error: { code: "INSUFFICIENT_SCOPE", status: 403 },
+    });
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(database.sources.list()).toEqual([source]);
   });
 
   it("receives an attached PDF once, verifies its digest, and restricts its report to its owner", async () => {
@@ -754,7 +1134,7 @@ describe("Remote MCP HTTP server", () => {
       jobId = await seedCompletedRemoteJob(f, "failed"),
       identity = { userId: "user_test", scopes: ["mcp:read"] as const };
     const completed = f.database.jobs.get(jobId)?.completed_at;
-    const deadline = Date.parse(completed ?? "") + 24 * 3_600_000;
+    const deadline = Date.parse(completed ?? "") + 168 * 3_600_000;
     const clock = vi.spyOn(Date, "now").mockReturnValue(deadline - 1);
     expect(
       (await f.renders.diagnostics(identity, jobId)).diagnostics.length,
@@ -777,14 +1157,8 @@ describe("Remote MCP HTTP server", () => {
       undefined,
       undefined,
       undefined,
-      48,
+      336,
     );
-    expect(
-      (await longer.artifact(identity, jobId, "compile.log")).bytes.length,
-    ).toBeGreaterThan(0);
-    f.database.raw
-      .prepare("UPDATE jobs SET status='expired' WHERE id=?")
-      .run(jobId);
     await expect(
       longer.artifact(identity, jobId, "compile.log"),
     ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND" });
@@ -1369,6 +1743,7 @@ describe("Remote MCP HTTP server", () => {
         "delete_project_file",
         "render_project_revision",
         "get_profile",
+        "get_source_attachment_status",
         "create_source",
         "begin_source_upload",
         "upload_source_chunk",
@@ -1715,6 +2090,93 @@ describe("Remote MCP HTTP server", () => {
       /^(job_[a-f0-9]{32}): /gm,
       jobIds,
     );
+  });
+
+  it("keeps the Project PDF downloadable after preview availability and recovery expire", async () => {
+    vi.stubEnv("ARTIFACT_RETENTION_HOURS", undefined);
+    vi.stubEnv("PROJECT_ARTIFACT_RETENTION_HOURS", undefined);
+    const f = await createFixture();
+    const { identity, projectId, revisionId } = await draftProject(f, "Preview retention");
+    const { id: jobId } = await f.renders.renderProjectRevision(identity, projectId, revisionId);
+    const completedAt = new Date();
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(completedAt.toISOString(), jobId);
+    await mkdir(join(f.storage, "jobs", jobId, "output", "previews"), { recursive: true });
+    await seedRemoteArtifact(f, jobId, "pdf", "result.pdf", TEST_PDF);
+    await seedRemoteArtifact(f, jobId, "preview", "previews/page-1.png", TEST_PNG);
+    const pdf = f.database.artifacts.getDownloadable(jobId, "result.pdf");
+    if (!pdf) throw new Error("Missing PDF fixture");
+    f.database.previews.register({
+      job_id: jobId,
+      pdf_artifact_id: pdf.id,
+      pdf_sha256: pdf.sha256,
+      page_count: 2,
+      runtime_image: "fixture",
+      created_at: completedAt.toISOString(),
+    });
+    expect(f.renders.job(identity, jobId)).toMatchObject({
+      previewAvailable: true,
+      previewPages: [1, 2],
+    });
+
+    const previewExpiry = completedAt.getTime() + 7 * 86_400_000;
+    const previewExpiresAt = new Date(previewExpiry).toISOString();
+    const pdfExpiresAt = new Date(completedAt.getTime() + 30 * 86_400_000).toISOString();
+    expect(f.renders.jobArtifacts(identity, jobId, false)).toMatchObject({
+      retentionExpiresAt: pdfExpiresAt,
+      artifacts: [
+        { relativePath: "previews/page-1.png", availability: "available", expiresAt: previewExpiresAt },
+        { relativePath: "result.pdf", availability: "available", expiresAt: pdfExpiresAt },
+      ],
+      unavailableArtifacts: [],
+    });
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(previewExpiry);
+    const job = f.renders.job(identity, jobId);
+    expect(job).toMatchObject({
+      previewAvailable: false,
+      previewPages: [],
+      artifacts: [{ relativePath: "result.pdf", pageCount: 2 }],
+    });
+    expect(job).not.toHaveProperty("previewRecovery");
+    expect(f.renders.jobArtifacts(identity, jobId, false)).toMatchObject({
+      retentionExpiresAt: pdfExpiresAt,
+      artifacts: [{ relativePath: "result.pdf", availability: "available", expiresAt: pdfExpiresAt }],
+      unavailableArtifacts: [{
+        relativePath: "previews/page-1.png",
+        availability: "expired",
+        expiresAt: previewExpiresAt,
+        deliveryModes: [],
+      }],
+    });
+    await expect(f.renders.artifact(identity, jobId, "result.pdf")).resolves.toMatchObject({
+      bytes: TEST_PDF,
+    });
+    await expect(f.renders.artifact(identity, jobId, "previews/page-1.png")).rejects.toMatchObject({
+      code: "PREVIEW_EXPIRED",
+      details: { retryable: false },
+    });
+    expect(f.database.previews.get(jobId, 1)).toBeUndefined();
+
+    await new ProjectOperations(f.database).updateFinalVersion(
+      { id: identity.userId, userId: identity.userId, type: "user" },
+      projectId,
+      { expectedSelectionRevision: null, target: { revisionId, jobId } },
+      f.storage,
+    );
+    vi.setSystemTime(new Date(pdfExpiresAt));
+    expect(f.renders.jobArtifacts(identity, jobId, false)).toMatchObject({
+      retentionExpiresAt: null,
+      artifacts: [{ relativePath: "result.pdf", availability: "available", expiresAt: null }],
+      unavailableArtifacts: [{
+        relativePath: "previews/page-1.png",
+        availability: "expired",
+        expiresAt: previewExpiresAt,
+        deliveryModes: [],
+      }],
+    });
   });
 
   it("labels Project revision Jobs according to Remote MCP detail access", async () => {
@@ -5576,10 +6038,17 @@ describe("Remote MCP HTTP server", () => {
           identity.userId,
           timestamp,
         );
-      else
+      else {
         fixture.database.raw
           .prepare("UPDATE jobs SET status='deleted' WHERE source_id=?")
           .run(source.id);
+        await expect(fixture.renders.finalizeSourceUpload(identity, upload.uploadId))
+          .resolves.toMatchObject({ id: source.id, status: "ready" });
+        fixture.database.raw
+          .prepare("UPDATE sources SET render_retained_until='2000-01-01T00:00:00.000Z' WHERE id=?")
+          .run(source.id);
+      }
+      const expired = fixture.database.sources.get(source.id);
       await expect(
         fixture.renders.finalizeSourceUpload(identity, upload.uploadId),
       ).rejects.toMatchObject({ code: "SOURCE_NOT_READY", status: 409 });
@@ -5591,7 +6060,7 @@ describe("Remote MCP HTTP server", () => {
           "ignored",
         ),
       ).rejects.toMatchObject({ code: "SOURCE_NOT_READY", status: 409 });
-      expect(fixture.database.sources.get(source.id)).toEqual(before);
+      expect(fixture.database.sources.get(source.id)).toEqual(expired);
     },
   );
 
@@ -5641,6 +6110,11 @@ describe("Remote MCP HTTP server", () => {
     ).toMatch(/^source_ref_/);
     fixture.database.raw
       .prepare("UPDATE jobs SET status='deleted' WHERE source_id=?")
+      .run(source.id);
+    expect(fixture.renders.createSourceReference(identity, source.id).sourceRef)
+      .toMatch(/^source_ref_/);
+    fixture.database.raw
+      .prepare("UPDATE sources SET render_retained_until='2000-01-01T00:00:00.000Z' WHERE id=?")
       .run(source.id);
     expect(() =>
       fixture.renders.createSourceReference(identity, source.id),
@@ -5722,6 +6196,7 @@ describe("Remote MCP HTTP server", () => {
           status: "failed",
           engine: "lualatex",
           retryable: true,
+          coverage: { storedItems: 2, offset: 0, nextOffset: null },
           diagnostics: [
             {
               severity: "error",
@@ -5756,6 +6231,26 @@ describe("Remote MCP HTTP server", () => {
       "sensitive preamble line 1\\n",
     );
 
+    const offsetOnly = await callTool(
+      fixture.app,
+      token,
+      4,
+      "get_render_diagnostics",
+      { jobId: jobIdValue, offset: 1 },
+    );
+    expect(offsetOnly.result.structuredContent).toMatchObject({
+      error: {
+        code: "DIAGNOSTICS_RANGE",
+        message: "A diagnostic offset requires an explicit limit",
+      },
+    });
+    const page = await callTool(fixture.app, token, 4, "get_render_diagnostics", {
+      jobId: jobIdValue,
+      limit: 1,
+    });
+    expect(page.result.structuredContent).toMatchObject({
+      result: { diagnostics: { coverage: { offset: 0, nextOffset: 1 } } },
+    });
     const log = await mcpRequest(fixture.app, token, {
       jsonrpc: "2.0",
       id: 5,
@@ -6697,7 +7192,7 @@ describe("Remote MCP HTTP server", () => {
     );
 
     const publishedAt = "2000-01-01T00:00:00.000Z";
-    const expiresAt = "2000-01-02T00:00:00.000Z";
+    const expiresAt = "2000-01-31T00:00:00.000Z";
     f.database.raw
       .prepare(
         "UPDATE job_output_stages SET pdf_completed_at=?, svg_status='queued' WHERE job_id=?",
@@ -7464,6 +7959,9 @@ describe("Remote MCP HTTP server", () => {
     expect(diagnostics.result.structuredContent).toMatchObject({
       result: {
         diagnostics: {
+          diagnostics: expect.arrayContaining([
+            expect.objectContaining({ severity: "error", line: 164 }),
+          ]) as unknown,
           coverage: { logStatus: "available", logExcerptTruncated: true },
           logExcerpt: expect.stringContaining(
             "Fatal error at end of source",
@@ -7475,15 +7973,162 @@ describe("Remote MCP HTTP server", () => {
     const range = await callTool(f.app, token, 10, "read_render_log", {
       jobId,
       startLine: 2,
+      endLine: 2,
     });
     expect(range.result.structuredContent).toMatchObject({
       result: {
         log: {
           text: "Fatal error at end of source\n",
           startByte: filler.length + 1,
+          endLine: 2,
+          lineRangeComplete: true,
           nextByte: null,
         },
       },
+    });
+  });
+
+  it("bounds SVG log ranges, scopes their digest, and distinguishes unavailable logs", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const jobId = await seedCompletedRemoteJob(f, "failed");
+    const relativePath = "svg/compile.log";
+    const output = join(f.storage, "jobs", jobId, "output");
+    await mkdir(join(output, "svg"));
+    const preamble = "first\r\n";
+    const longLine = "x".repeat(8191) + "字";
+    const log = Buffer.from(preamble + longLine + "\r\nfinal");
+    const sha256 = digest(log);
+    const read = (args: Record<string, unknown>) =>
+      callTool(f.app, token, 1, "read_render_log", {
+        jobId,
+        stage: "svg",
+        ...args,
+      });
+    expect((await read({})).result.structuredContent).toMatchObject({
+      error: { code: "LOG_NOT_FOUND" },
+    });
+    await seedRemoteArtifact(f, jobId, "log", relativePath, log);
+    const range = await read({ sha256, startLine: 2, endLine: 2 });
+    const nextByte = preamble.length + 8191;
+    expect(range.result.structuredContent).toMatchObject({
+      result: {
+        log: {
+          jobId,
+          stage: "svg",
+          sha256,
+          startLine: 2,
+          endLine: 2,
+          lineRangeComplete: false,
+          startByte: preamble.length,
+          endByte: nextByte,
+          nextByte: null,
+          text: longLine.slice(0, -1),
+        },
+      },
+    });
+    expect(contentText(range)).toContain(
+      "Requested line range clipped by the byte limit.",
+    );
+    const { nextCursor } = renderLogSchema.parse(structuredResult(range).log);
+    expect(nextCursor).toBeDefined();
+    const sameRange = await read({ cursor: nextCursor });
+    expect(sameRange.result.structuredContent).toMatchObject({
+      result: {
+        log: {
+          startByte: nextByte,
+          startLine: 2,
+          endLine: 2,
+          lineRangeComplete: true,
+          nextByte: null,
+          text: "字\r\n",
+        },
+      },
+    });
+    expect(
+      renderLogSchema.parse(structuredResult(sameRange).log).nextCursor,
+    ).toBeUndefined();
+    const continued = await read({ sha256, startByte: nextByte });
+    expect(continued.result.structuredContent).toMatchObject({
+      result: {
+        log: { startByte: nextByte, nextByte: null, text: "字\r\nfinal" },
+      },
+    });
+    for (const [endLine, lineRangeComplete] of [[3, true], [4, false]] as const) {
+      const result = await read({ startLine: 3, endLine });
+      expect(result.result.structuredContent).toMatchObject({
+        result: {
+          log: { endLine: 3, lineRangeComplete, nextByte: null, text: "final" },
+        },
+      });
+    }
+    for (const [args, code] of [
+      [{ stage: "pdf", sha256 }, "LOG_CHANGED"],
+      [{ startLine: 4 }, "LOG_RANGE_INVALID"],
+      [{ startLine: 3, endLine: 2 }, "LOG_RANGE_INVALID"],
+      [{ endLine: 2 }, "LOG_RANGE_INVALID"],
+      [{ cursor: nextCursor, startByte: 0 }, "LOG_RANGE_INVALID"],
+      [{ cursor: "invalid-cursor" }, "LOG_RANGE_INVALID"],
+    ] as const)
+      expect((await read(args)).result.structuredContent).toMatchObject({
+        error: { code },
+      });
+
+    await rm(join(output, relativePath));
+    expect((await read({})).result.structuredContent).toMatchObject({
+      error: { code: "LOG_UNAVAILABLE" },
+    });
+    f.database.raw
+      .prepare(`UPDATE jobs SET completed_at=?,artifact_retention_hours=72,
+        auxiliary_retention_hours=48,log_retention_hours=1 WHERE id=?`)
+      .run(new Date(Date.now() - 2 * 3_600_000).toISOString(), jobId);
+    expect((await read({})).result.structuredContent).toMatchObject({
+      error: { code: "LOG_EXPIRED" },
+    });
+    f.database.users.insertInvitation({
+      id: "user_other",
+      email: "other@example.test",
+      displayName: "Other User",
+      role: "user",
+      createdBy: "test",
+      timestamp: "2026-08-12T00:00:00.000Z",
+    });
+    const foreign = await callTool(
+      f.app,
+      issueAccessToken(f.oauth, "user_other"),
+      2,
+      "read_render_log", { jobId, stage: "svg", sha256, startLine: 2, endLine: 2 },
+    );
+    expect(foreign.result.structuredContent).toMatchObject({
+      error: { code: "JOB_NOT_FOUND" },
+    });
+  });
+
+  it("releases the compile log lease when an admitted read is canceled", async () => {
+    const f = await createFixture();
+    const jobId = await seedCompletedRemoteJob(f, "failed");
+    const identity = { userId: "user_test", scopes: ["mcp:read"] as const };
+    const controller = new AbortController();
+    const reason = new Error("Log request canceled");
+    const artifacts = f.database.artifacts;
+    const createLease = artifacts.createLease.bind(artifacts);
+    vi.spyOn(artifacts, "createLease").mockImplementationOnce((lease) => {
+        createLease(lease);
+        controller.abort(reason);
+      });
+    await expect(
+      f.renders.readRenderLog(
+        identity, jobId, "pdf", { startLine: 2 }, controller.signal,
+      ),
+    ).rejects.toBe(reason);
+    expect(artifacts.hasActiveTransfers(jobId, new Date().toISOString())).toBe(
+      false,
+    );
+    await expect(
+      f.renders.readRenderLog(identity, jobId, "pdf", { startLine: 2, endLine: 2 }),
+    ).resolves.toMatchObject({
+      lineRangeComplete: true,
+      text: "sensitive preamble line 2\n",
     });
   });
 
@@ -7512,6 +8157,152 @@ describe("Remote MCP HTTP server", () => {
         relativePath,
       ),
     ).rejects.toMatchObject({ code: "ARTIFACT_TOO_LARGE", status: 413 });
+  });
+
+  it.each([undefined, 1024 * 1024])(
+    "advertises artifact delivery at the inline boundary with output limit %s",
+    async (maxOutputBytes) => {
+      vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "168");
+      const fixture = await createFixture();
+      const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
+      const { app, oauth } = remoteFixtureServices(
+        fixture.database, fixture.storage, ORIGIN, undefined, maxOutputBytes,
+      );
+      const token = issueAccessToken(oauth);
+      const capabilities = structuredObject(
+        await callTool(app, token, 1, "get_renderer_capabilities", {}),
+        "capabilities",
+      );
+      const limit = maxOutputBytes ?? 16 * 1024 * 1024;
+      expect(capabilities.maxInlineArtifactBytes).toBe(limit);
+      const updateSize = fixture.database.raw.prepare(
+        "UPDATE artifacts SET size=? WHERE job_id=? AND relative_path=?",
+      );
+      updateSize.run(limit, jobId, "previews/page-1.png");
+      updateSize.run(limit + 1, jobId, "result.pdf");
+
+      const response = await callTool(app, token, 2, "get_render_artifacts", { jobId });
+      const job = structuredObject(response, "job");
+      const pdf = fixture.database.artifacts.recordedPdf(jobId);
+      if (!pdf) throw new Error("Missing PDF fixture");
+      const pdfUrl = `${ORIGIN}/app/api/v1/jobs/${jobId}/artifacts/result.pdf?sha256=${pdf.sha256}`;
+      const pdfUri = `latex-renderer://jobs/${jobId}/output.pdf`;
+      const previewUri = `latex-renderer://jobs/${jobId}/preview/1`;
+      expect(job).toMatchObject({
+        artifacts: [
+          {
+            availability: "available", resourceUri: previewUri, size: limit,
+            inlineMaxBytes: limit, expiresAt: job.retentionExpiresAt,
+            deliveryModes: ["mcp_resource", "protected_web_download"],
+          },
+          {
+            availability: "available", resourceUri: pdfUri, size: limit + 1,
+            inlineMaxBytes: limit, expiresAt: job.retentionExpiresAt,
+            deliveryModes: ["protected_web_download"],
+            protectedFallback: { url: pdfUrl, access: "renderer_sign_in" },
+          },
+        ],
+        unavailableArtifacts: [],
+      });
+      expect(response.result.content).toContainEqual(expect.objectContaining({
+        type: "resource_link", uri: previewUri,
+      }));
+      expect(response.result.content).not.toContainEqual(expect.objectContaining({
+        type: "resource_link", uri: pdfUri,
+      }));
+      expect(contentText(response)).toContain(pdfUrl);
+
+      const expiredAt = new Date(Date.now() - 8 * 86_400_000).toISOString();
+      fixture.database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+        .run(expiredAt, jobId);
+      const expired = await callTool(app, token, 3, "get_render_artifacts", { jobId });
+      expect(structuredObject(expired, "job")).toMatchObject({
+        artifacts: [],
+        unavailableArtifacts: [
+          { relativePath: "previews/page-1.png", availability: "expired", deliveryModes: [] },
+          { relativePath: "result.pdf", availability: "expired", sha256: pdf.sha256, deliveryModes: [] },
+        ],
+      });
+      expect(contentText(expired)).not.toContain(pdfUrl);
+    },
+  );
+
+  it("reports the PDF expiry when a queued SVG retry crosses its retention deadline", async () => {
+    vi.stubEnv("ARTIFACT_RETENTION_HOURS", "24");
+    vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "168");
+    const fixture = await createFixture();
+    const { app, database, oauth, storage } = fixture;
+    const jobId = await seedCompletedRemoteJob(fixture, "succeeded");
+    const deadline = Date.now() + 2_000;
+    const expiresAt = new Date(deadline).toISOString();
+    const publishedAt = new Date(deadline - 7 * 86_400_000).toISOString();
+    const completedAt = new Date(deadline - 1_000).toISOString();
+    const pdf = database.artifacts.recordedPdf(jobId);
+    if (!pdf) throw new Error("Missing PDF fixture");
+    const generation = join(storage, "jobs", jobId, "outputs", "1");
+    await mkdir(generation, { recursive: true });
+    await rename(
+      join(storage, "jobs", jobId, "output", "result.pdf"),
+      join(generation, "result.pdf"),
+    );
+    database.raw.prepare("UPDATE artifacts SET storage_generation=1 WHERE id=?")
+      .run(pdf.id);
+    database.raw.prepare(`
+      UPDATE jobs SET status='failed', completed_at=?, outputs_json='["pdf","svg"]'
+      WHERE id=?
+    `).run(completedAt, jobId);
+    database.raw.prepare(`
+      INSERT INTO job_output_stages (
+        job_id, source_sha256, source_id, entrypoint, project_revision_id,
+        renderer_image, pdf_status, svg_status, pdf_generation, pdf_sha256,
+        synctex_sha256, pdf_completed_at, svg_completed_at
+      )
+      SELECT id, source_sha256, source_id, entrypoint, project_revision_id,
+        ?, 'succeeded', 'failed', 1, ?, ?, ?, ?
+      FROM jobs WHERE id=?
+    `).run(
+      process.env.RENDERER_IMAGE ?? "test-runtime",
+      pdf.sha256,
+      "0".repeat(64),
+      publishedAt,
+      completedAt,
+      jobId,
+    );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(deadline - 1);
+    const token = issueAccessToken(oauth);
+    const retry = await callTool(app, token, 1, "retry_svg_render", {
+      jobId,
+      idempotencyKey: "svg-retry-pdf-retention",
+    });
+    expect(structuredObject(retry, "job")).toMatchObject({
+      status: "queued",
+      finishedAt: null,
+      retentionExpiresAt: expiresAt,
+    });
+    const before = await callTool(app, token, 2, "get_render_artifacts", { jobId });
+    expect(structuredObject(before, "job")).toMatchObject({
+      artifacts: expect.arrayContaining([
+        expect.objectContaining({ relativePath: "result.pdf", availability: "available", expiresAt }),
+      ]) as unknown,
+    });
+    vi.setSystemTime(deadline);
+    const after = await callTool(app, token, 3, "get_render_artifacts", { jobId });
+    expect(structuredObject(after, "job")).toMatchObject({
+      status: "queued",
+      finishedAt: null,
+      retentionExpiresAt: expiresAt,
+      artifacts: [],
+      unavailableArtifacts: expect.arrayContaining([
+        expect.objectContaining({
+          relativePath: "result.pdf",
+          sha256: pdf.sha256,
+          availability: "expired",
+          expiresAt,
+          deliveryModes: [],
+        }),
+      ]) as unknown,
+    });
   });
 
   it("does not expose another user's artifacts through MCP resources", async () => {
@@ -7880,6 +8671,42 @@ describe("Remote MCP HTTP server", () => {
     expect(lifetime).toBeLessThanOrEqual(301_000);
   });
 
+  it("reports an uploaded Source as expired when its completed one-off render retention ends", async () => {
+    vi.stubEnv("SOURCE_RETENTION_HOURS", "1");
+    const f = await createFixture();
+    const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+    f.database.settings.upsert(
+      "source_orphan_retention_minutes", 24 * 60, "test", new Date().toISOString(),
+    );
+    const bytes = await testZip([{ path: "main.tex", bytes: Buffer.from("fixture") }]);
+    const upload = await f.renders.beginSourceUpload(identity, bytes.length, digest(bytes));
+    await f.renders.uploadSourceChunk(identity, upload.uploadId, 0, bytes.toString("base64"));
+    const source = await f.renders.finalizeSourceUpload(identity, upload.uploadId);
+    const { id: jobId } = await f.renders.createRender(identity, { sourceId: source.id });
+    const job = f.database.jobs.get(jobId);
+    if (!job?.queued_at) throw new Error("Missing queued Job fixture");
+    f.database.raw
+      .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+      .run(job.queued_at, jobId);
+    const deadline = Date.parse(job.queued_at) + 3_600_000;
+    const expiresAt = new Date(deadline).toISOString();
+    expect(Date.parse(source.expiresAt)).toBeGreaterThan(deadline);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(deadline - 1);
+    expect(f.renders.sourceUploadStatus(identity, upload.uploadId)).toMatchObject({
+      status: "ready",
+      expiresAt,
+    });
+    vi.setSystemTime(deadline);
+    expect(f.database.sources.getOwnedReady(source.id, identity.userId, expiresAt)).toBeUndefined();
+    expect(f.database.sources.get(source.id)?.status).toBe("ready");
+    expect(f.renders.sourceUploadStatus(identity, upload.uploadId)).toMatchObject({
+      status: "expired",
+      expiresAt,
+    });
+  });
+
   it("returns tool-level 429 semantics and writes metadata-only audit records", async () => {
     const fixture = await createFixture(),
       identity = { userId: "user_test", scopes: ["mcp:read"] as const };
@@ -8106,11 +8933,24 @@ function fixtureAccess(): AccessJwtVerifier {
   } as unknown as AccessJwtVerifier;
 }
 
+function protectedSourceWeb(f: Awaited<ReturnType<typeof createFixture>>, access = fixtureAccess()) {
+  return createAdminApp({
+    database: f.database,
+    apiKeys: new ApiKeyService(f.database, new Map([["v1", Buffer.alloc(32, 1)]]), "v1"),
+    browserAuth: legacyTestBrowserAuth(f.database, access),
+    deploymentMode: "cloudflare", publicOrigin: ORIGIN, allowedOrigins: new Set(),
+    writeEnabled: true, storageRoot: f.storage, rendererVersion: "renderer:test",
+    maxOutputBytes: 1024 * 1024, maxQueueLength: 20, maxUserStorageBytes: 1024 * 1024,
+    minFreeStorageBytes: 1, activeTicketKid: "v1", verificationTicketKids: [],
+  });
+}
+
 function remoteFixtureServices(
   database: RendererDatabase,
   storage: string,
   publicOrigin: string,
   resourceLimits?: Readonly<ResourceLimits>,
+  maxOutputBytes?: number,
 ) {
   const environment = join(storage, "environment");
   const oauth = new RemoteOAuthService(database, publicOrigin, RESOURCE),
@@ -8123,6 +8963,7 @@ function remoteFixtureServices(
       1024 * 1024 * 1024,
       environment,
       resourceLimits,
+      maxOutputBytes,
     ),
     app = createRemoteMcpApp({
       database,

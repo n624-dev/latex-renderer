@@ -20,6 +20,7 @@ export const gatewayIngressPaths = [
   publicHealthPaths.api,
   "/api/v1/render-tickets",
   "/api/v1/source-tickets",
+  "/api/v1/sources/downloads/*",
   "/api/v1/job-tickets/*",
   "/api/v1/environment",
   "/api/v1/environment/*",

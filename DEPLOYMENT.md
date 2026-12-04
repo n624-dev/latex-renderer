@@ -22,16 +22,27 @@ Migration 036 adds the optional authoring profile to the Project revision key.
 Migration 037 indexes idempotency receipt cleanup and Source history lookups.
 Migration 038 records which Source uploads were reserved for native attachments.
 Migration 039 records the date policy that each job was admitted under.
+Migration 040 records one-off Source download eligibility and adds temporary download leases.
+Migration 041 records the retention policy for one-off and Project revision Jobs.
+Migration 042 preserves direct and inline Remote MCP reuse of Sources with unknown legacy origin.
+Migration 043 records Project final-version selections and their verified artifacts.
+Migration 044 records Admin retention settings and Draft retention policy revisions at Job admission.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 39 after
+application services and scheduled cleanup together. Verify schema 44 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
 [036](MIGRATIONS.md#migration-036-saved-revision-authoring-profile),
-[037](MIGRATIONS.md#migration-037-idempotency-cleanup-indexes), and
-[038](MIGRATIONS.md#migration-038-native-attachment-reservations).
+[037](MIGRATIONS.md#migration-037-idempotency-cleanup-indexes),
+[038](MIGRATIONS.md#migration-038-native-attachment-reservations),
+[039](MIGRATIONS.md#migration-039-job-reproducibility-policy),
+[040](MIGRATIONS.md#migration-040-source-download-leases),
+[041](MIGRATIONS.md#migration-041-render-and-source-retention),
+[042](MIGRATIONS.md#migration-042-legacy-source-origin),
+[043](MIGRATIONS.md#migration-043-project-final-versions), and
+[044](MIGRATIONS.md#migration-044-admin-retention-overrides).
 
-Draft previews are subject to the regular artifact lifetime. The cleanup timer
+Draft previews are subject to the legacy artifact limit. The cleanup timer
 keeps up to three completed previews and targets 32 MiB of retained preview
 files per project. `DRAFT_PREVIEW_KEEP_GENERATIONS` and
 `DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT` override those thresholds. Zero
@@ -694,11 +705,13 @@ by the exact RC-to-stable version replacement.
 
 Use this release order:
 
-1. Merge the reviewed candidate with package version `X.Y.Z-rc.N`, create the
-   protected tag, and run `server-release` with `release_kind=candidate` and no
-   `candidate_tag`.
-2. Independently verify all four draft assets and their attestations, verify the
-   repository immutable-release setting, then publish the draft as a
+1. Merge the reviewed candidate with package version `X.Y.Z-rc.N` and create the
+   protected tag. Verify the repository immutable-release setting, then run
+   `server-release` with `release_kind=candidate` and no `candidate_tag`.
+2. Independently verify all nine draft files: the eight distribution assets
+   listed below and `SHA256SUMS`. Check every asset against `SHA256SUMS` and
+   verify its attestation. Verify the repository immutable-release setting
+   again, then publish the draft as a
    **prerelease** with Latest disabled. Confirm the API reports
    `immutable=true`, `prerelease=true`, and `draft=false`.
 3. Keep the validation host in **normal** maintenance mode, wait for active
@@ -718,15 +731,21 @@ Use this release order:
 5. Promote by replacing `X.Y.Z-rc.N` with `X.Y.Z` and updating documentation;
    do not change executable behavior. Create the protected stable tag and run
    `server-release` with `release_kind=stable` and the tested RC in
-   `candidate_tag`. The workflow verifies that the RC is a published immutable
+   `candidate_tag` after verifying the immutable-release setting. The workflow verifies that the RC is a published immutable
    prerelease, is an ancestor of the stable tag, shares the same version core,
    and has no executable difference other than the exact version replacement.
-6. Independently verify the new draft and immutable-release setting again, then
-   publish Stable/Latest. The server bundle records `validatedCandidateTag` in
+6. Independently verify all nine files of the new draft, their checksums and
+   attestations, and the immutable-release setting again, then publish
+   Stable/Latest. The server bundle records `validatedCandidateTag` in
    `.latex-renderer-release.json`.
 
-Both workflow modes upload the server bundle, client ZIP, signed MCPB, and
-combined checksums to a draft first. Publication locks the tag and assets. The
+Both workflow modes upload nine files to a draft first: the server bundle
+(`latex-renderer-server-X.Y.Z.tar.gz`), the client ZIP
+(`latex-renderer-client-X.Y.Z.zip`), the signed MCPB
+(`latex-renderer-local-X.Y.Z.mcpb`), the authoring, ChatGPT and Claude plugin
+ZIPs (`latex-renderer-{authoring,chatgpt,claude}-plugin-X.Y.Z.zip`), the
+Windows x64 and arm64 CLI ZIPs (`n624-latex-X.Y.Z-windows-{x64,arm64}.zip`),
+and the combined `SHA256SUMS`. Publication locks the tag and assets. The
 workflow's repository-scoped token cannot read the administrative
 immutable-release setting, so a maintainer verifies that setting before every
 candidate or stable publication. Latest checks and automatic policy deliberately

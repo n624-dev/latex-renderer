@@ -236,6 +236,17 @@ Adds indexes for bounded cleanup of Remote render receipts by acceptance time, o
 
 Deploy the application and scheduled cleanup together after backup, restore testing, and migration preflight. Verify schema 37 at startup. Previous application versions reject schema 37, so `rollbackCompatible` stays `false` and downgrade requires the pre-migration backup.
 
+## Migration 038: Native attachment reservations
+
+Adds a marker for new native attachment reservations. Existing reservations
+retain their upload progress and remain unmarked, including any native intake
+that was still pending at upgrade. Restart those native intakes after upgrading.
+Ordinary resumable uploads can continue using their existing upload IDs.
+
+Deploy after the backup, restore test and migration preflight. Verify schema
+38. Previous versions reject this schema, so downgrades require restoring the
+pre-migration backup.
+
 ## Migration 039: Job reproducibility policy
 
 Adds a date-policy version to each job's reproducibility record. Existing jobs
@@ -248,16 +259,68 @@ Deploy after the backup, restore test and migration preflight. Verify schema
 39. Previous versions reject this schema, so downgrades require restoring the
 pre-migration backup.
 
-## Migration 038: Native attachment reservations
+## Migration 040: Source download leases
 
-Adds a marker for new native attachment reservations. Existing reservations
-retain their upload progress and remain unmarked, including any native intake
-that was still pending at upgrade. Restart those native intakes after upgrading.
-Ordinary resumable uploads can continue using their existing upload IDs.
+Adds temporary leases that protect Source archives during owner downloads.
+Existing Sources keep their identifiers, archives and retention deadlines.
+One-off download eligibility is recorded at Source creation. For existing
+data, the migration recognizes recorded upload reservations and the legacy
+Job input path. Sources whose upload origin cannot be established remain
+available through their existing operations.
 
-Deploy after the backup, restore test and migration preflight. Verify schema
-38. Previous versions reject this schema, so downgrades require restoring the
-pre-migration backup.
+Deploy the API and scheduled cleanup together after the backup, restore test
+and migration preflight. Restore the pre-migration backup for downgrade.
+
+## Migration 041: Render and Source retention
+
+The application migrator records the installed `ARTIFACT_RETENTION_HOURS`
+value on every existing Job, with a 24-hour fallback. Run the migrator with the
+installed renderer environment so it captures any explicit legacy value. The
+numbered SQL by itself uses the 24-hour fallback. New one-off and Project
+revision Jobs record their own settings. Existing Source references and history
+stay in place. The migration claims no files and performs no cleanup.
+
+Verify schema 41 after startup. Keep `rollbackCompatible: false` and use a
+verified pre-upgrade recovery point for downgrade. Reverting a setting cannot
+restore files already removed by cleanup.
+
+## Migration 042: Legacy Source origin
+
+Migration 042 marks Sources without one-off download eligibility whose
+creation timestamp is at or before the recorded application time of migration
+040. Direct and inline Remote MCP requests can reuse these ready archives for
+the same owner and prefer a downloadable copy when one exists.
+
+The timestamp is a heuristic. A fast clock can leave a pre-040 Source outside
+the cutoff, so a repeat submission at quota can fail. A clock rollback can put
+a newer Project Source inside the cutoff, including after restoring a schema
+040 or 041 backup that carries the original cutoff. The flag permits only
+same-owner reuse of matching content. One-off downloads still require the
+eligibility recorded by migration 040 or at Source creation.
+
+## Migration 043: Project final versions
+
+Adds one optional final-version selection per Project, a revision token for
+updates to that selection, and the recorded identities of the retained output
+files. Existing Projects start with no final version. Existing Sources, Jobs
+and retention deadlines are preserved.
+
+Deploy the application, cleanup, backup and restore verification together
+after a verified backup and migration preflight. Verify schema 43 after
+startup. Downgrading requires the matching pre-upgrade database and storage
+recovery point.
+
+## Migration 044: Admin retention overrides
+
+Adds nullable Job fields for log retention, Draft generation and byte
+thresholds, and Job history retention. New Draft Jobs record their admission
+policy revision and store their lifetime in the existing artifact retention
+field. Existing Jobs start at revision zero and keep their recorded settings
+or legacy host defaults. An artifact download lease index supports scheduled
+log and preview cleanup.
+
+Deploy the Admin API, renderer and cleanup together after migration. Verify
+schema 44 after startup. Downgrading requires the pre-update recovery point.
 
 ## Migration 022: PDF-bound preview requests
 
