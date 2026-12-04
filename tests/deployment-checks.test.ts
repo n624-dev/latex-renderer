@@ -1,10 +1,14 @@
 import { execFile, spawnSync } from "node:child_process";
-import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
+import { signedIngressTlsFixture } from "./fixtures/server-ingress.js";
 
 const exec = promisify(execFile);
 const helper = resolve("deploy/scripts/deployment-checks.sh");
@@ -12,6 +16,68 @@ const script = await readFile(
   "deploy/scripts/deploy-production-release.sh",
   "utf8",
 );
+
+it("uses OS CA trust for the deployment driver's first public asset check", async () => {
+  const tls = signedIngressTlsFixture();
+  const version = "1.7.3";
+  const archive = `latex-renderer-client-${version}.zip`;
+  const body = Buffer.from("fixture release archive");
+  const sha256 = createHash("sha256").update(body).digest("hex");
+  const manifest = JSON.stringify({ archive, version, sha256, size: body.length });
+  const server = createHttpsServer(
+    { cert: tls.certificate, key: tls.key },
+    (req, res) => {
+      if (req.url?.startsWith("/manifest.json?")) res.end(manifest);
+      else if (req.url?.startsWith(`/${archive}?`)) res.end(body);
+      else res.writeHead(404).end();
+    },
+  );
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing HTTPS fixture port");
+    const localManifest = join(tls.root, "manifest.json");
+    const archiveOutput = join(tls.root, archive);
+    await writeFile(localManifest, manifest);
+    const prelude = script.slice(
+      script.indexOf("release_id=$1\n"),
+      script.indexOf("source_root="),
+    );
+    const verify = /^actual_hash=\$\([^\n]*verify-public-client-assets\.mjs[^\n]*\n[^\n]*\)$/m
+      .exec(script)?.[0];
+    if (!verify) throw new Error("Missing deployment asset verification command");
+    const run = (setup: string) => exec(
+      "/bin/sh",
+      ["-eu", "-c", `
+        ${setup}
+        ${verify.replace("/usr/local/bin/node", '"$node_binary"')}
+        printf '%s' "$actual_hash"
+      `, "fixture", version],
+      {
+        env: {
+          PATH: "/usr/bin:/bin",
+          SSL_CERT_FILE: tls.caPath,
+          NODE_USE_SYSTEM_CA: "0",
+          LATEX_RENDER_CLIENT_ASSET_ATTEMPTS: "1",
+          source_root: process.cwd(),
+          node_binary: process.execPath,
+          client_base: `https://127.0.0.1:${address.port}`,
+          local_manifest_path: localManifest,
+          archive_path: archiveOutput,
+        },
+        timeout: 5000,
+      },
+    );
+    await expect(run("release_id=$1")).rejects.toThrow("fetch failed");
+    await expect(run(prelude)).resolves.toMatchObject({ stdout: sha256 });
+    await expect(readFile(archiveOutput)).resolves.toEqual(body);
+  } finally {
+    await new Promise<void>((done) => server.close(() => done()));
+    tls.cleanup();
+  }
+});
 
 it.each([
   ["complete", 0, ""],

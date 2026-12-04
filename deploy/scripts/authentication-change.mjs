@@ -102,6 +102,7 @@ const operatorConsumers = {
   jobHistoryRetentionDays: renderAdmissionUnits,
   relayClockSkewMs: ["latex-renderer-remote-mcp.service"],
   adminApiWriteEnabled: ["latex-renderer-admin-api.service"],
+  trustLoopbackProxy: ["latex-renderer-api.service"],
 };
 
 export function serverSetupChangeUnits(before, after) {

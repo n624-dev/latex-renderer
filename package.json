@@ -16,6 +16,7 @@
     "build:mcpb": "node client/build-mcpb.mjs",
     "build:authoring-plugin": "node client/build-authoring-plugin.mjs",
     "verify:mcpb": "node client/verify-mcpb.mjs",
+    "verify:release-draft": "node deploy/scripts/verify-release-draft.mjs",
     "test:mcpb:clean": "node client/test-mcpb-clean-install.mjs",
     "test:client:deployment": "node client/test-deployment-smoke.mjs",
     "typecheck": "pnpm --filter @latex-renderer/gateway-worker typecheck && tsc -p tsconfig.json",

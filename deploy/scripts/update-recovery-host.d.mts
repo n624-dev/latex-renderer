@@ -19,3 +19,9 @@ export function withHostRecovery<T>(
 export function assertNormalMaintenanceForDeployment(
   databasePath?: string,
 ): Promise<void>;
+export function wasIngressActiveBeforeSnapshot(options?: {
+  readJournal?: () => Promise<unknown>;
+  owner?: (
+    pid: number,
+  ) => Promise<{ pid: number; boot: string; start: string }>;
+}): Promise<boolean>;

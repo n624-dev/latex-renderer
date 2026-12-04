@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       baseline:
-        description: Run all historical hosts or diagnose the previous-Stable migration
+        description: Run all update hosts or select the historical stable or predecessor case
         required: false
         default: all
         type: choice
-        options: [all, previous-stable]
+        options: [all, previous-stable, predecessor]
       measure_idle:
         description: Compare three runtime modes over real one-hour quiet intervals
         required: false
@@ -70,7 +70,10 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/* ]]
           [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
           version=$(node -p 'require("./package.json").version')
-          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]]
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]]; then
+            echo "::error::Branch update validation requires a release candidate version (X.Y.Z-rc.N) in package.json. Found $version."
+            exit 1
+          fi
           echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "version-tag=v$version" >> "$GITHUB_OUTPUT"
           pnpm install --frozen-lockfile
@@ -131,7 +134,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.baseline == 'previous-stable' && '[{"baseline":"previous-stable","architecture":"amd64"}]' || '[{"baseline":"legacy","architecture":"amd64"},{"baseline":"installed","architecture":"amd64"},{"baseline":"native-arm64","architecture":"arm64"},{"baseline":"previous-stable","architecture":"amd64"},{"baseline":"compact-origin","architecture":"amd64"}]') }}
+        baseline: >-
+          ${{ fromJSON(inputs.baseline == 'previous-stable' && '["previous-stable"]' ||
+          inputs.baseline == 'predecessor' && '["predecessor","managed-predecessor"]' ||
+          format('["legacy","installed","previous-stable","compact-origin","predecessor","managed-predecessor"{0}]',
+          vars.SERVER_UPDATE_PREDECESSOR_TAG != '' && ',"configured-predecessor"' || '')) }}
+        architecture: [amd64]
+        include: ${{ fromJSON(inputs.baseline == 'all' && '[{"baseline":"native-arm64","architecture":"arm64"}]' || '[]') }}
     runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.baseline == 'installed' && inputs.measure_idle && 240 || 90 }}
     permissions:
@@ -174,6 +183,7 @@ jobs:
       - name: Run the shared real update and recovery E2E
         env:
           CI_UPDATE_BASELINE: ${{ matrix.baseline }}
+          CI_UPDATE_PREDECESSOR_TAG: ${{ matrix.baseline == 'configured-predecessor' && vars.SERVER_UPDATE_PREDECESSOR_TAG || '' }}
           CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}
           VERSION_TAG: ${{ needs.build.outputs.version-tag }}
           SOURCE_COMMIT: ${{ needs.build.outputs.commit }}
@@ -184,9 +194,9 @@ jobs:
           digest="sha256:$(sha256sum "$artifact" | cut -d' ' -f1)"
           sudo --preserve-env=CI_RELEASE_GITHUB_TOKEN env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             CI_UPDATE_BASELINE="$CI_UPDATE_BASELINE" \
+            CI_UPDATE_PREDECESSOR_TAG="$CI_UPDATE_PREDECESSOR_TAG" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
-            NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/latex-renderer-ci.crt \
-            /usr/local/bin/node deploy/ci/update-e2e.mjs \
+            /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \
             "$artifact" "$VERSION_TAG" "$SOURCE_COMMIT" "$digest" \
             "$RUNNER_TEMP/validation-assets/PROVENANCE.jsonl" "$GITHUB_REF"
       - name: Compare the verified image with isolated rootless engines

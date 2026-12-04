@@ -140,6 +140,25 @@ async function ownerIdentity(pid = process.pid) {
     start: stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19],
   };
 }
+// The v1.7.2 updater cannot pass the previously active units to the new
+// deployment driver. Its live, private recovery journal records them instead.
+export async function wasIngressActiveBeforeSnapshot({
+  readJournal = () => privateJson(join(root, "operation.json")),
+  owner = ownerIdentity,
+} = {}) {
+  try {
+    const journal = validateJournal(await readJournal());
+    if (
+      journal.pointId &&
+      JSON.stringify(await owner(journal.owner.pid)) === JSON.stringify(journal.owner)
+    )
+      return journal.units.includes("latex-renderer-ingress.service");
+  } catch (error) {
+    if (!["ENOENT", "ESRCH"].includes(error.code)) throw error;
+  }
+  return false;
+}
+
 async function restoreUnits(original, run = systemctl) {
   const errors = [];
   // Start applications before timers, and attempt every restoration even when

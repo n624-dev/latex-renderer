@@ -11,6 +11,8 @@ if [ "$#" -ne 1 ]; then
 fi
 
 release_id=$1
+# Public checks use issuers added to the OS store.
+export NODE_USE_SYSTEM_CA=1
 parent_mutation_lock=${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}
 # Compatibility for the updater release immediately before the explicit marker
 # was introduced. Update Manager passes these fixed service variables to its
@@ -39,6 +41,17 @@ if ! command -v unzip >/dev/null 2>&1; then
   exit 69
 fi
 web_service=latex-renderer-admin-web.service
+ingress_was_active=false
+if systemctl is-active --quiet latex-renderer-ingress.service; then
+  ingress_was_active=true
+elif [ "$parent_mutation_lock" = application-update ]; then
+  # Rollback uses this driver with the older application's source tree.
+  recovery_reader="$source_root/deploy/scripts/ingress-was-active.mjs"
+  if [ ! -f "$recovery_reader" ]; then
+    recovery_reader="$tools_root/deploy/scripts/ingress-was-active.mjs"
+  fi
+  ingress_was_active=$(/usr/local/bin/node "$recovery_reader")
+fi
 lan_authority_active=false
 if systemctl is-active --quiet latex-renderer-lan-authority.service; then
   lan_authority_active=true
@@ -120,13 +133,22 @@ http_control() {
 # as a side effect of an application update.
 restore_lan_services() {
   if [ -f /etc/latex-renderer/lan-https-client.json ]; then
-    /usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs client check \
-      --config /etc/latex-renderer/lan-https-client.json || return 1
-    systemctl restart latex-renderer-ingress.service latex-renderer-lan-https.service || return 1
+    if ! /usr/local/bin/node /opt/latex-renderer/current/deploy/lan-https/cli.mjs client check \
+      --config /etc/latex-renderer/lan-https-client.json ||
+      ! systemctl restart latex-renderer-ingress.service latex-renderer-lan-https.service; then
+      systemctl stop latex-renderer-lan-https.service latex-renderer-ingress.service || true
+      return 1
+    fi
     systemctl start latex-renderer-lan-renew.timer || return 1
     systemctl is-active --quiet latex-renderer-ingress.service || return 1
     systemctl is-active --quiet latex-renderer-lan-https.service || return 1
     systemctl is-active --quiet latex-renderer-lan-renew.timer || return 1
+  elif [ "${ingress_was_active:-false}" = true ]; then
+    if ! systemctl restart latex-renderer-ingress.service; then
+      systemctl stop latex-renderer-ingress.service || true
+      return 1
+    fi
+    systemctl is-active --quiet latex-renderer-ingress.service || return 1
   fi
   if [ "$lan_authority_active" = true ]; then
     systemctl restart latex-renderer-lan-authority.service || return 1
@@ -144,7 +166,7 @@ restore_services_after_failure() {
     latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service \
     >/dev/null 2>&1 || recovery_failed=true
   http_control restart latex-renderer-worker.service >/dev/null 2>&1 || recovery_failed=true
-  restore_lan_services >/dev/null 2>&1 || recovery_failed=true
+  restore_lan_services >/dev/null || recovery_failed=true
   if [ "${deployment_mode:-}" = standalone ]; then
     http_control restart latex-renderer-standalone-gateway.service >/dev/null 2>&1 || recovery_failed=true
     http_control ready latex-renderer-standalone-gateway.service >/dev/null 2>&1 || recovery_failed=true
@@ -504,7 +526,6 @@ http_control enable latex-renderer-api.service latex-renderer-internal-api.servi
 http_control restart latex-renderer-api.service latex-renderer-internal-api.service \
   latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service
 http_control restart latex-renderer-worker.service
-restore_lan_services
 if [ -f "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" ]; then
   systemctl try-restart systemd-journald@latex-renderer-mcp-gateway.service
   systemctl try-restart latex-renderer-public-mcp-gateway.service
@@ -551,6 +572,8 @@ for timer in latex-renderer-update-refresh.timer latex-renderer-image-refresh.ti
   systemctl is-active --quiet "$timer"
 done
 /opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh
+
+restore_lan_services
 
 if [ "$deployment_mode" = cloudflare ]; then
   deployment_checkpoint public-worker-deployment

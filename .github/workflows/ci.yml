@@ -90,6 +90,8 @@ jobs:
         run: |
           pnpm test:client:deployment
           pnpm test:mcpb:clean -- linux
+      - name: Verify native Debian package schema and dry setup plan
+        run: sh deploy/ci/check-apt-package.sh
 
   validate:
     runs-on: ubuntu-24.04
@@ -161,22 +163,6 @@ jobs:
         run: node deploy/ci/measure-phase.mjs typecheck -- pnpm typecheck
       - name: Build all workspaces and client distributions once
         run: node deploy/ci/measure-phase.mjs build -- pnpm build:workspaces
-      - name: Verify server config schema from the extracted Debian package
-        run: |
-          package_dir=$(mktemp -d "${RUNNER_TEMP}/n624-latex-deb.XXXXXX")
-          trap 'rm -rf "$package_dir"' EXIT
-          node deploy/apt/build-package.mjs amd64 "$package_dir"
-          dpkg-deb --extract "$package_dir"/*.deb "$package_dir/extracted"
-          sudo install -d /usr/lib/n624-latex
-          sudo unshare --mount --propagation private -- bash -euc '
-            mount --bind "$1/usr/lib/n624-latex" /usr/lib/n624-latex
-            "$1/usr/bin/n624-latex" server config schema
-          ' bash "$package_dir/extracted" > "$package_dir/schema.json"
-          node -e '
-            const { ok, settings } = JSON.parse(require("node:fs").readFileSync(process.argv[1]));
-            if (!ok || !settings.some(({ name }) => name === "operator.artifactRetentionHours"))
-              throw new Error("The packaged server config schema is incomplete");
-          ' "$package_dir/schema.json"
       - name: Compare bounded Source and artifact I/O candidates
         run: node deploy/ci/renderer-io-benchmark.mjs
       - name: Check generated public routing
@@ -199,3 +185,5 @@ jobs:
         run: node deploy/ci/measure-phase.mjs mcpb -- pnpm verify:mcpb
       - name: Verify packaged client deployment and bounded failure diagnostics
         run: node deploy/ci/measure-phase.mjs client-deployment -- pnpm test:client:deployment
+      - name: Verify native Debian package schema and dry setup plan
+        run: sh deploy/ci/check-apt-package.sh

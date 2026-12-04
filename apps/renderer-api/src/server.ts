@@ -13,6 +13,7 @@ import {
   validPortEnvironment,
 } from "@latex-renderer/shared";
 import { createRendererApp } from "./app.js";
+import { readLoopbackProxyTrust } from "./gateway-forwarding-limit.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -38,22 +39,26 @@ const tickets = new TicketService(
   signingKeys.active,
   signingKeys.verification,
 );
-const app = createRendererApp({
-  database,
-  tickets,
-  storageRoot,
-  ...loadResourceLimits(process.env),
-  minFreeStorageBytes: positiveBytesEnvironment(
-    process.env,
-    "MIN_FREE_STORAGE_BYTES",
-    5 * 1024 * 1024 * 1024,
-  ),
-  artifactRetentionHours: positiveIntegerEnvironment(
-    process.env,
-    "ARTIFACT_RETENTION_HOURS",
-    24,
-  ),
-});
+const app = createRendererApp(
+  {
+    database,
+    tickets,
+    storageRoot,
+    ...loadResourceLimits(process.env),
+    minFreeStorageBytes: positiveBytesEnvironment(
+      process.env,
+      "MIN_FREE_STORAGE_BYTES",
+      5 * 1024 * 1024 * 1024,
+    ),
+    artifactRetentionHours: positiveIntegerEnvironment(
+      process.env,
+      "ARTIFACT_RETENTION_HOURS",
+      24,
+    ),
+  },
+  process.env.DEPLOYMENT_MODE === "standalone",
+  readLoopbackProxyTrust(process.env.STANDALONE_TRUST_LOOPBACK_PROXY),
+);
 const port = validPortEnvironment(process.env, "PORT", 3100);
 const activity = createHttpActivity();
 startHttpService(

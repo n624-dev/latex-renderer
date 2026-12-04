@@ -12,8 +12,9 @@ import {
   ciHostname,
   ciCertificate,
   ciPrivateKey,
+  ciProxyPath,
+  readStandaloneProxy,
   standaloneEnvironment,
-  standaloneProxy,
   standaloneNginxIdentity,
 } from "./standalone-fixture.mjs";
 
@@ -135,13 +136,7 @@ run("/usr/bin/openssl", [
   "-out",
   cert,
 ]);
-const proxy = standaloneProxy(
-  await readFile(
-    resolve(source, "deploy/reverse-proxy/nginx.conf.example"),
-    "utf8",
-  ),
-);
-await writeFile("/etc/nginx/conf.d/latex-renderer-ci.conf", proxy);
+await writeFile(ciProxyPath, await readStandaloneProxy(source));
 run("/usr/sbin/nginx", ["-t"]);
 await writeFile("/etc/latex-renderer/renderer.env", environment, {
   mode: 0o640,

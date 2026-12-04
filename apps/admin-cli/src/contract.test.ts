@@ -26,6 +26,11 @@ const response = {
   maintenance: { mode: "normal" },
   worker: { status: "idle" },
   rendering: { queued: 0 },
+  reverseProxyWarning: {
+    code: "REVERSE_PROXY_OUTDATED",
+    message: "reverse proxy configuration is outdated",
+    guidance: "Re-run server setup --web --ingress or merge the documented routes.",
+  },
 };
 const updateResult = {
   id: update,

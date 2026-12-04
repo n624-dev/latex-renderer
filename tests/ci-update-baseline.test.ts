@@ -1,11 +1,24 @@
+import { createHash } from "node:crypto";
 import { createServer, request } from "node:https";
 import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, afterEach, expect, it, vi } from "vitest";
 import {
   acquireUpdateBaseline,
+  readUpdateBuildPolicy,
   updateBaselineTag,
+  updateTransitionTag,
 } from "../deploy/ci/update-baseline.mjs";
 import { baselineFailureIdentity } from "../deploy/ci/baseline-transport-diagnostics.mjs";
+import {
+  applyWithPredecessorProxy,
+  ciHostname,
+  verifyPredecessorProxyContent,
+  verifyPredecessorProxyRoutes,
+} from "../deploy/ci/standalone-fixture.mjs";
+import { gatewayRoutes } from "../packages/gateway-core/src/index.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
 const baseline = {
@@ -13,12 +26,225 @@ const baseline = {
   version: "1.3.4-rc.5",
   commit: "a".repeat(40),
 };
+
+it("probes all newly routed Gateway operations over HTTPS on each applicable hop", async () => {
+  const candidate = await readFile(
+    new URL("../deploy/reverse-proxy/nginx.conf.example", import.meta.url),
+    "utf8",
+  );
+  const moved =
+    /^\/api\/v1\/(?:environment(?:\/|$)|pdf-inspections\/compare$|sources\/downloads\/)/;
+  const predecessor = candidate
+    .split("\n")
+    .filter((line) => {
+      const path = /^\s*location (?:=|\^~) (\/api\/[^\s]+)/.exec(line)?.[1];
+      return path === undefined || !moved.test(path);
+    })
+    .join("\n");
+  const request = vi.fn<typeof fetch>(() =>
+    Promise.resolve(
+      Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 }),
+    ),
+  );
+  const operations = gatewayRoutes
+    .filter(({ path }) => moved.test(path))
+    .flatMap(({ path, methods }) =>
+      methods.map((method) => `${method} ${path}`),
+    )
+    .sort();
+  const probed = () =>
+    request.mock.calls
+      .map(([input, init]) => {
+        if (typeof input !== "string") throw new Error("Expected a URL string");
+        const { origin, pathname } = new URL(input);
+        expect(origin).toBe(`https://${ciHostname}`);
+        return `${init?.method} ${pathname.replace(/source_[a-f0-9]{32}/, "{sourceId}")}`;
+      })
+      .sort();
+
+  const versions = {
+    predecessorVersion: "1.7.2",
+    releaseVersion: "1.7.4-rc.1",
+  };
+  for (const releaseVersion of [
+    "1.7.3-rc.1",
+    "1.7.3",
+    versions.releaseVersion,
+  ]) {
+    await verifyPredecessorProxyRoutes(
+      predecessor,
+      candidate.replaceAll(
+        "proxy_pass http://127.0.0.1:3105;",
+        "proxy_pass  http://127.0.0.1:3105;",
+      ),
+      { ...versions, releaseVersion },
+      request,
+    );
+    expect(probed()).toEqual(operations);
+    request.mockClear();
+  }
+  await verifyPredecessorProxyRoutes(
+    candidate,
+    candidate,
+    { ...versions, predecessorVersion: "1.7.3" },
+    request,
+  );
+  expect(request).not.toHaveBeenCalled();
+
+  for (const template of [
+    predecessor,
+    candidate.replace(
+      /^\s*location \^~ \/api\/v1\/sources\/downloads\/ .*$/m,
+      "",
+    ),
+  ]) {
+    await expect(
+      verifyPredecessorProxyRoutes(predecessor, template, versions, request),
+    ).rejects.toThrow("Gateway locations differ from the expected operations");
+  }
+  expect(request).not.toHaveBeenCalled();
+
+  request.mockResolvedValueOnce(
+    Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 }),
+  );
+  await expect(
+    verifyPredecessorProxyRoutes(predecessor, candidate, versions, request),
+  ).rejects.toThrow(/Predecessor proxy (GET|POST) \/api\/v1\//);
+});
+
+it.each(["valid", "JSON", "bytes", "digest"] as const)(
+  "checks authenticated JSON and Source downloads over HTTPS (%s)",
+  async (variant) => {
+    const token = "fixture-key";
+    const archive = Buffer.from([80, 75, 0, 255]);
+    const file = Buffer.from("日本語\r\n");
+    const filePath = "chapters/日本語.tex";
+    const id = `source_${"a".repeat(32)}`;
+    const download = (bytes: Buffer, type: string, name: string) => {
+      const digest = createHash("sha256").update(bytes).digest();
+      const headers = {
+        "Content-Type": type,
+        "Content-Length": String(bytes.length),
+        "X-Source-Download-Size": String(bytes.length),
+        "Content-Disposition": `attachment; filename="${name.replace(/[^a-zA-Z0-9._-]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        "Content-Digest":
+          variant === "digest"
+            ? "invalid"
+            : `sha-256=:${digest.toString("base64")}:`,
+        ETag: `"${digest.toString("hex")}"`,
+        "Cache-Control": "no-store",
+      };
+      const body = variant === "bytes" ? Buffer.alloc(bytes.length) : bytes;
+      return new Response(Uint8Array.from(body), { headers });
+    };
+    const fetchFixture = vi
+      .fn<typeof fetch>()
+      .mockImplementation((input, init) => {
+        if (typeof input !== "string") throw new Error("Expected a URL string");
+        const url = new URL(input);
+        const origin = `https://${ciHostname}`;
+        const [method, path] = [
+          init?.method ?? "GET",
+          url.pathname + url.search,
+        ];
+        expect(url.origin).toBe(origin);
+        expect(init?.redirect).toBe("error");
+        expect(init?.signal).toBeInstanceOf(AbortSignal);
+        expect(new Headers(init?.headers).get("Authorization")).toBe(
+          `Bearer ${method === "PUT" ? "upload-ticket" : token}`,
+        );
+        switch (`${method} ${path}`) {
+          case "GET /api/v1/environment":
+            return Promise.resolve(
+              Response.json(
+                variant === "JSON"
+                  ? {}
+                  : {
+                      capabilities: {
+                        contractVersion: 2,
+                        serverVersion: "1.7.3",
+                      },
+                    },
+              ),
+            );
+          case "POST /api/v1/environment/packages/check":
+            expect(init?.body).toBe(JSON.stringify({ names: ["amsmath"] }));
+            return Promise.resolve(
+              Response.json({
+                packages: [{ name: "amsmath", available: true }],
+              }),
+            );
+          case "POST /api/v1/source-tickets":
+            return Promise.resolve(
+              Response.json(
+                {
+                  sourceId: id,
+                  uploadRequired: true,
+                  uploadTicket: "upload-ticket",
+                  uploadUrl: `${origin}/api/v1/sources/${id}/content`,
+                },
+                { status: 201 },
+              ),
+            );
+          case `PUT /api/v1/sources/${id}/content`:
+            expect(init?.body).toEqual(archive);
+            return Promise.resolve(new Response(null, { status: 204 }));
+          case `GET /api/v1/sources/downloads/${id}/archive`:
+            return Promise.resolve(
+              download(archive, "application/zip", `${id}.zip`),
+            );
+          case `GET /api/v1/sources/downloads/${id}/file?path=${encodeURIComponent(filePath)}`:
+            return Promise.resolve(
+              download(file, "application/octet-stream", "日本語.tex"),
+            );
+          default:
+            throw new Error(`Unexpected probe ${method} ${path}`);
+        }
+      });
+    const check = verifyPredecessorProxyContent(
+      { token, archive, filePath, file },
+      fetchFixture,
+    );
+    if (variant === "valid") {
+      await expect(check).resolves.toBeUndefined();
+      expect(fetchFixture).toHaveBeenCalledTimes(6);
+    } else {
+      await expect(check).rejects.toThrow(
+        {
+          JSON: /Invalid Gateway capabilities/,
+          bytes: /bytes differ/,
+          digest: /Content-Digest/,
+        }[variant],
+      );
+    }
+  },
+);
 const options = {
   variant: "legacy",
   architecture: "x64",
   stage: "/fixture",
   apiToken: "ci_fixture",
   run: vi.fn(),
+};
+const legacyPolicy = {
+  schemaVersion: 1,
+  minimumSourceVersion: "1.1.0",
+  rollbackCompatible: false,
+};
+const receiptPolicy = {
+  ...legacyPolicy,
+  buildReceiptTransitionVersion: "1.7.3",
+};
+const legacyManifest = { ...legacyPolicy, version: "1.7.2" };
+const receiptIdentity = {
+  schemaVersion: 1,
+  rollbackCompatible: false,
+  version: "1.7.4-rc.1",
+};
+const receiptManifest = {
+  ...receiptIdentity,
+  minimumApplicationVersion: receiptPolicy.minimumSourceVersion,
+  buildReceiptTransitionVersion: "1.7.3",
 };
 afterEach(() => {
   vi.restoreAllMocks();
@@ -30,14 +256,261 @@ it.each([
   ["native-arm64", "arm64", "v1.5.0-rc.1"],
   ["previous-stable", "x64", "v1.5.7"],
   ["compact-origin", "x64", "v1.5.8"],
+  ["predecessor", "x64", "v1.7.2"],
+  ["managed-predecessor", "x64", "v1.7.2"],
 ])("retains the verified historical baseline for %s", (variant, arch, tag) => {
   expect(updateBaselineTag(variant, arch)).toBe(tag);
+});
+it("keeps the v1.7.2 predecessor and its transition hop when another predecessor is configured", () => {
+  const pinned = updateBaselineTag("predecessor", "x64", "v1.7.3");
+  const configured = updateBaselineTag(
+    "configured-predecessor",
+    "x64",
+    "v1.7.3",
+  );
+  expect(pinned).toBe("v1.7.2");
+  expect(configured).toBe("v1.7.3");
+  expect(
+    updateTransitionTag("predecessor", pinned, receiptManifest, receiptPolicy),
+  ).toBe("v1.7.3");
+  expect(
+    updateTransitionTag(
+      "configured-predecessor",
+      configured,
+      receiptManifest,
+      receiptPolicy,
+    ),
+  ).toBeNull();
+  expect(updateBaselineTag("previous-stable", "x64", "v1.7.3")).toBe("v1.5.7");
+  for (const tag of [undefined, "latest", "1.7.3", "v1.7.3-rc.1", "v1.7.3\n"])
+    expect(() =>
+      updateBaselineTag("configured-predecessor", "x64", tag),
+    ).toThrow();
+  expect(() =>
+    updateTransitionTag(
+      "configured-predecessor",
+      configured,
+      legacyManifest,
+      legacyPolicy,
+    ),
+  ).toThrow("older than the candidate");
+});
+
+it.each([
+  ["previous-stable", "v1.5.7", legacyManifest, legacyPolicy, null],
+  [
+    "predecessor",
+    "v1.7.2",
+    { ...receiptPolicy, version: "1.7.3-rc.1" },
+    receiptPolicy,
+    null,
+  ],
+  [
+    "predecessor",
+    "v1.7.2",
+    { ...receiptPolicy, version: "1.7.3" },
+    receiptPolicy,
+    null,
+  ],
+  ...["predecessor", "previous-stable", "compact-origin"].map(
+    (variant) =>
+      [variant, "v1.7.2", receiptManifest, receiptPolicy, "v1.7.3"] as const,
+  ),
+  [
+    "predecessor",
+    "v1.7.3",
+    { ...receiptManifest, version: "1.7.4" },
+    receiptPolicy,
+    null,
+  ],
+] as const)(
+  "selects the transition for %s from %s using the signed manifest",
+  (variant, tag, manifest, policy, transition) => {
+    expect(updateTransitionTag(variant, tag, manifest, policy)).toBe(
+      transition,
+    );
+  },
+);
+
+it.each(["1.7.3", "1.7.3-rc.1", "1.7.4-rc.1"])(
+  "requires the transition marker in both signed files for v%s",
+  (version) => {
+    for (const [manifest, policy] of [
+      [{ ...legacyPolicy, version }, legacyPolicy],
+      [{ ...legacyPolicy, version }, receiptPolicy],
+      [{ ...receiptPolicy, version }, legacyPolicy],
+    ] as const)
+      expect(() =>
+        updateTransitionTag("predecessor", "v1.7.2", manifest, policy),
+      ).toThrow(
+        /lacks the transition build policy.*must declare buildReceiptTransitionVersion=1.7.3/,
+      );
+  },
+);
+
+it("fails closed with the signed policy path when the transition asset omits it", async () => {
+  const source = await mkdtemp(join(tmpdir(), "release-policy-"));
+  try {
+    await writeFile(
+      join(source, ".latex-renderer-release.json"),
+      JSON.stringify({ ...receiptPolicy, version: "1.7.3" }),
+    );
+    await expect(readUpdateBuildPolicy(source)).rejects.toThrow(
+      "Signed release v1.7.3 lacks the transition build policy: missing deploy/release-policy.json",
+    );
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
+});
+
+it("keeps the original external proxy in place during both installed applies", async () => {
+  const root = await mkdtemp(join(tmpdir(), "predecessor-proxy-"));
+  try {
+    const path = join(root, "nginx.conf");
+    const predecessorProxy =
+      "location ^~ /api/ { proxy_pass http://127.0.0.1:3100; }\n";
+    const candidateProxy =
+      predecessorProxy +
+      "location = /api/v1/environment { proxy_pass http://127.0.0.1:3105; }\n";
+    const apply = vi.fn(async () => {
+      expect(await readFile(path, "utf8")).toBe(predecessorProxy);
+    });
+    await writeFile(path, predecessorProxy);
+    await applyWithPredecessorProxy(predecessorProxy, apply, path);
+    await applyWithPredecessorProxy(predecessorProxy, apply, path);
+    expect(apply).toHaveBeenCalledTimes(2);
+    await writeFile(path, candidateProxy);
+    await expect(
+      applyWithPredecessorProxy(predecessorProxy, apply, path),
+    ).rejects.toThrow(
+      "External proxy must use the predecessor configuration before apply",
+    );
+    expect(apply).toHaveBeenCalledTimes(2);
+    await writeFile(path, predecessorProxy);
+    await expect(
+      applyWithPredecessorProxy(
+        predecessorProxy,
+        () => writeFile(path, candidateProxy),
+        path,
+      ),
+    ).rejects.toThrow(
+      "Apply changed the predecessor external proxy configuration",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("rejects a v1.7.4-rc.1 receipt manifest missing minimumApplicationVersion", () => {
+  expect(() =>
+    updateTransitionTag(
+      "predecessor",
+      "v1.7.2",
+      {
+        ...receiptIdentity,
+        buildReceiptTransitionVersion: "1.7.3",
+      },
+      receiptPolicy,
+    ),
+  ).toThrow("The v1.7.4-rc.1 manifest must declare only minimumApplicationVersion");
+});
+
+it("rejects the wrong transition even when the signed policy agrees and the baseline is newer", () => {
+  expect(() =>
+    updateTransitionTag(
+      "predecessor",
+      "v1.7.2",
+      {
+        ...receiptManifest,
+        buildReceiptTransitionVersion: "1.6.0",
+      },
+      {
+        ...receiptPolicy,
+        buildReceiptTransitionVersion: "1.6.0",
+      },
+    ),
+  ).toThrow("v1.7.3 build receipt transition");
+});
+
+it.each([
+  [{ ...receiptIdentity, minimumApplicationVersion: "1.1.0" }, legacyPolicy],
+  [{ ...receiptManifest, minimumSourceVersion: "1.1.0" }, receiptPolicy],
+  [{ ...receiptManifest, minimumApplicationVersion: "1.2.0" }, receiptPolicy],
+  [receiptManifest, { ...receiptPolicy, minimumApplicationVersion: "1.1.0" }],
+  [receiptManifest, { ...receiptPolicy, rollbackCompatible: true }],
+])(
+  "rejects inconsistent fields before making a deployment decision",
+  (manifest, policy) => {
+    expect(() =>
+      updateTransitionTag("legacy", "v1.3.4-rc.5", manifest, policy),
+    ).toThrow();
+  },
+);
+
+it("verifies both immutable releases before activating the HTTPS fixture", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const transition = { tag: "v1.7.3", stage: "/fixture/transition" };
+  const predecessor = { ...baseline, version: "1.7.2" };
+  const intermediate = { ...baseline, version: "1.7.3" };
+  const download = vi
+    .fn()
+    .mockResolvedValueOnce(predecessor)
+    .mockResolvedValueOnce(intermediate);
+  const activateHttps = vi.fn(() => {
+    expect(download).toHaveBeenCalledTimes(2);
+    return Promise.resolve();
+  });
+  await expect(
+    acquireUpdateBaseline(
+      {
+        ...options,
+        variant: "predecessor",
+        predecessorTag: "v1.7.3",
+        transition,
+      },
+      {
+        download,
+        activateHttps,
+      },
+    ),
+  ).resolves.toEqual({
+    baseline: predecessor,
+    baselineTag: "v1.7.2",
+    intermediate,
+  });
+  expect(download).toHaveBeenNthCalledWith(1, "v1.7.2", options.stage, {
+    apiToken: options.apiToken,
+  });
+  expect(download).toHaveBeenNthCalledWith(
+    2,
+    transition.tag,
+    transition.stage,
+    { apiToken: options.apiToken },
+  );
+  expect(activateHttps).toHaveBeenCalledOnce();
+  expect(activateHttps).toHaveBeenCalledWith(options.run, predecessor);
+
+  const error = new Error("Transition attestation failed");
+  download.mockResolvedValueOnce(predecessor).mockRejectedValueOnce(error);
+  activateHttps.mockClear();
+  await expect(
+    acquireUpdateBaseline(
+      { ...options, variant: "predecessor", transition },
+      {
+        download,
+        activateHttps,
+        reportFailure: vi.fn().mockResolvedValue(undefined),
+      },
+    ),
+  ).rejects.toBe(error);
+  expect(activateHttps).not.toHaveBeenCalled();
 });
 it.each([
   ["legacy", "arm64"],
   ["native-arm64", "x64"],
   ["previous-stable", "arm64"],
   ["compact-origin", "arm64"],
+  ["predecessor", "arm64"],
   ["__proto__", "x64"],
 ])(
   "rejects unsupported identity before acquisition or activation (%s/%s)",
