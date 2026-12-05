@@ -106,6 +106,12 @@ describe("post-review TeX environment regressions", () => {
     expect(manager).toContain('url.pathname === "/v1/reconcile"');
     expect(deploy).toContain("--bootstrap-initial-runtime");
     expect(deploy).toContain("--reconcile-legacy");
+    // Update Manager deployments queue legacy migration as direct ones do.
+    const gated = deploy.indexOf('if [ "$runtime_restore" = gated ]; then');
+    const queued = deploy.indexOf("set -- --cold --defer-rebuild --reconcile-legacy", gated);
+    expect(gated).toBeGreaterThanOrEqual(0);
+    expect(queued).toBeGreaterThan(gated);
+    expect(queued).toBeLessThan(deploy.indexOf('if [ "$direct_mutation_lock" = true ]; then', gated));
     expect(manager).toContain("await reconcileConfiguredRuntime(op, overrideSecurityUpdate)");
   });
 
