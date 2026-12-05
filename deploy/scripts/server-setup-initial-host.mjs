@@ -927,6 +927,7 @@ export async function createInitialServerSetupHost(
     },
     async preflight(review, before, after) {
       const pending = await store.journal();
+      let initialRuntimeRejection;
       const env = await store.read(store.slot("environment"));
       const previous =
         kind === "ingress" ? importServerSetupReview(env) : undefined;
@@ -1005,7 +1006,12 @@ export async function createInitialServerSetupHost(
             throw new Error("Rootless Docker is not prepared");
           if (kind === "initial" && after) {
             preflightInitialRuntime(release, review.runtime.rendererImage);
-            preflightInitialRuntime(release, review.runtime.rendererImage, true);
+            try {
+              preflightInitialRuntime(release, review.runtime.rendererImage, true);
+            } catch (error) {
+              if (error.status !== 79) throw error;
+              initialRuntimeRejection = error;
+            }
             return;
           }
           const inspected = command("/usr/sbin/runuser", [
@@ -1111,6 +1117,18 @@ export async function createInitialServerSetupHost(
             "latex-renderer-ingress-staged-check",
           ),
         );
+      if (initialRuntimeRejection) {
+        // Stage and confirm a signed fix before journaling or creating the owner.
+        // Publication checks the replacement again before writing renderer.env.
+        try {
+          const initialRuntimeReplacement =
+            await adapter.replaceAffectedInitialRuntime(after);
+          await adapter.confirmInitialRuntime(initialRuntimeReplacement);
+          return { initialRuntimeReplacement };
+        } catch (cause) {
+          throw Object.assign(initialRuntimeRejection, { cause });
+        }
+      }
       if (kind === "ingress") {
         await checkAuthenticationHealth(env, true);
         if (!ingressRepair)

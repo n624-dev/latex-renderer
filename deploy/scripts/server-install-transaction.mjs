@@ -389,19 +389,20 @@ export async function applyInstallation(
     throw Object.assign(new Error("Installation review is stale"), {
       code: "STALE_APPROVAL",
     });
+  // A staged signed fix replaces the reviewed Runtime in the applied state.
+  const appliedAfter = recovery?.initialRuntimeReplacement ?? after;
   if (
     pending &&
     (installationSnapshotDigest(pending.after) !==
-      installationSnapshotDigest(after) ||
+      installationSnapshotDigest(appliedAfter) ||
       installationSnapshotDigest(pending.before) !==
         installationSnapshotDigest(before))
   )
     throw new Error(
       "Pending installation differs; recover the reviewed configuration first",
     );
-  const journal =
-    pending ??
-    validateInstallationJournal({
+  const journal = validateInstallationJournal({
+    ...(pending ?? {
       format: 1,
       kind: host.kind ?? "initial",
       id: randomBytes(24).toString("hex"),
@@ -409,9 +410,10 @@ export async function applyInstallation(
       ...(recovery?.recoverForward === true ? { recoverForward: true } : {}),
       ...(recovery?.rollback ? { rollback: recovery.rollback } : {}),
       before,
-      after,
       units: host.units(envelope.candidate, before, after),
-    });
+    }),
+    after: appliedAfter,
+  });
   const previouslyActive = [];
   if (verifyQuiesced)
     for (const unit of journal.units)
