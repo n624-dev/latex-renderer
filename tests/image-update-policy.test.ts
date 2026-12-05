@@ -332,6 +332,7 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
     };
   })()`,
     {
+      structuredClone,
       get activeOperationId() {
         return fixture.active ? "imgop_active" : null;
       },
@@ -945,7 +946,7 @@ describe("Image Manager update policy", () => {
     const rebuilds: unknown[] = [];
     const apply = (_op: unknown, input: unknown) => { rebuilds.push(input); };
     const context = {
-      state, join, repoRoot: "repo",
+      state, join, structuredClone, repoRoot: "repo",
       rendererRuntimeFingerprint: () => fingerprint,
       appendLog: (_: unknown, message: string) => logs.push(message),
     };
