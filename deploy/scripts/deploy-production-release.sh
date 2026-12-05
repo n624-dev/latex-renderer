@@ -497,7 +497,9 @@ if [ "$runtime_restore" = gated ] || [ "$runtime_mode" = compact ] || [ "$parent
   sh "$source_root/deploy/scripts/wait-rootless-docker.sh"
 fi
 if [ "$runtime_restore" = gated ]; then
-  set -- --cold --defer-rebuild
+  # Every deployment path, including the Update Manager, queues migration of a
+  # Runtime seeded from an older release for the scheduled refresh.
+  set -- --cold --defer-rebuild --reconcile-legacy
   if [ "$direct_mutation_lock" = true ]; then
     configured_image=$(/usr/local/bin/node --input-type=module - "$environment_file" <<'NODE'
 import { readFileSync } from "node:fs";
@@ -509,8 +511,6 @@ NODE
       # Let the offline Image Manager initialize policy and bootstrap the first
       # Runtime under our lock, before starting its HTTP service or consumers.
       set -- --cold --bootstrap-initial-runtime
-    else
-      set -- "$@" --reconcile-legacy
     fi
   fi
   LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" "$@"
