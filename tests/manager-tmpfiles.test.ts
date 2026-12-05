@@ -409,6 +409,13 @@ runuser() {
   expect(prepare).toBeGreaterThan(deployment.indexOf('--configure-runtime-restore "$source_root"'));
   const migration = '--configure-runtime-restore /opt/latex-renderer/current';
   expect(deployment.indexOf(migration)).toBeLessThan(prepare);
+  // A first upgrade from a legacy release has no guard yet; install it
+  // before preparation so a failed preparation cannot restart the legacy
+  // manager without it.
+  const firstGuard = deployment.lastIndexOf("\n  if [", deployment.indexOf(migration));
+  expect(deployment.slice(firstGuard, deployment.indexOf(migration))).toBe(
+    "\n  if [ ! -f /opt/latex-renderer/current/deploy/scripts/security-advisories.mjs ]; then\n    /usr/local/bin/node \"$runtime_policy_root/deploy/scripts/install-manager-tmpfiles.mjs\" \\\n      ",
+  );
   expect(prepare).toBeLessThan(deployment.lastIndexOf(migration));
   const updater = join(root, "updater-slot");
   const updaterScripts = join(updater, "deploy/scripts");
