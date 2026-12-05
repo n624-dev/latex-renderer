@@ -312,7 +312,7 @@ async function restoreImageUpdateState(interruptedOperationId) {
 function cloneState(value = state) {
   // State holds only JSON values. A structured clone copies each field
   // separately, so diagnostic text never becomes part of another field.
-  return structuredClone(value);
+  return globalThis.structuredClone(value);
 }
 
 async function persistState(value = state, onRename) {
